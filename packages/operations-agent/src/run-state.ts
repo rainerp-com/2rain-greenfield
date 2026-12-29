@@ -531,14 +531,17 @@ function fromOutside(
         refuse('badWait');
       // In time is what was given in time, however late it is heard.
       if (wait.until !== null && givenAt >= wait.until) refuse('badWait');
-      return { ...endWait(event.waitId, event.answer), same: 0 };
+      return {
+        ...byAnother(endWait(event.waitId, event.answer), wait),
+        same: 0,
+      };
     }
     case 'timeUp': {
       const wait = run.waits.find((w) => w.waitId === event.waitId);
       if (wait?.state !== 'open' || wait.until === null)
         return refuse('badWait');
       if (event.at < wait.until) refuse('badWait');
-      return endWait(event.waitId, 'timeUp');
+      return byAnother(endWait(event.waitId, 'timeUp'), wait);
     }
     case 'helperEnded': {
       const helper = run.helpers.find((h) => h.runId === event.runId);
@@ -588,6 +591,13 @@ function fromOutside(
       return run;
   }
 }
+
+/** What wakes it is not a word of its own person, who may be long gone: until
+ * they speak, nobody is in the talk (`somebodyThere`). */
+const byAnother = (run: RunState, wait: RunWait): RunState =>
+  wait.for.kind === 'person' && wait.for.who === 'another'
+    ? { ...run, chain: Math.max(run.chain, 1) }
+    : run;
 
 const withStep = (
   run: RunState,

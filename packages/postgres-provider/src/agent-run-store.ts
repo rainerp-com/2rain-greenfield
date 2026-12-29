@@ -39,6 +39,7 @@ import {
   type TaskList,
 } from '../../operations-agent/src/task-list.js';
 import type {
+  AskedNow,
   AskedPerson,
   NewAsk,
 } from '../../operations-agent/src/run-asks.js';
@@ -154,7 +155,11 @@ export class AgentRunUnreadable extends Error {
   }
 }
 
-class NotAskable extends Error {}
+class NotAskable extends Error {
+  constructor(readonly stands: AskedNow & { asked: false }) {
+    super('They cannot be asked now.');
+  }
+}
 
 /** The moment to write, from the database's own. Only timing tests give one. */
 export type RunClock = (database: number) => number;
@@ -360,10 +365,11 @@ class Journal {
     ]);
   }
 
-  /** What people answered and the run has not noted; it is noted first of all. */
+  /** What people answered and the run has not noted, and who of them is not here
+   * any more: it is noted first of all. */
   async hear<S extends StoredRun>(run: S, now: number): Promise<S> {
     const given = await this.#ask<
-      readonly { askId: string; answer: unknown; at: number }[]
+      readonly { askId: string; answer?: unknown; at?: number }[]
     >('agent_run_asks($1)', [run.run.runId]);
     return given.length === 0
       ? run
@@ -375,20 +381,32 @@ class Journal {
               waitId: askId,
               answer: 'answered',
               plan: null,
-              givenAt: at,
+              ...(at === undefined ? {} : { givenAt: at }),
               at: now,
             },
-            words: [{ what: 'askEnd', body: { askId, answer, at } }],
+            words: [
+              {
+                what: 'askEnd',
+                body: {
+                  askId,
+                  answer: answer ?? { how: 'gone' },
+                  at: at ?? now,
+                },
+              },
+            ],
           })),
         );
   }
 
-  people(runId: string) {
-    return this.#ask<readonly AskedPerson[]>('agent_run_people($1)', [runId]);
+  people(runId: string, lookedFor: string) {
+    return this.#ask<readonly AskedPerson[]>('agent_run_people($1,$2)', [
+      runId,
+      lookedFor,
+    ]);
   }
 
   ask(runId: string, { askId, personId, body, until }: NewAsk) {
-    return this.#ask<boolean>('agent_run_ask($1,$2,$3,$4,$5)', [
+    return this.#ask<AskedNow>('agent_run_ask($1,$2,$3,$4,$5)', [
       runId,
       askId,
       personId,
@@ -724,7 +742,13 @@ export class AgentRunWorker {
           );
           act = nextRunAct(run.run, this.workerId, now);
         }
-        if (act.do === 'nothing' || !runFree(run.run, now)) return 'next';
+        if (act.do === 'nothing' || !runFree(run.run, now)) {
+          // Looked at for its questions: when next is written down, or it would
+          // be taken again at once.
+          if (act.do === 'nothing' && !run.run.worker)
+            await journal.heard({ ...run.run, at: now });
+          return 'next';
+        }
         run = await journal.add(run, [
           { event: { kind: 'taken', workerId: this.workerId, at: now } },
         ]);
@@ -836,33 +860,57 @@ export class AgentRunWorker {
     });
   }
 
-  /** Whom it may ask something, by name. */
-  people(held: HeldRun): Promise<readonly AskedPerson[]> {
-    return this.#in((journal) => journal.people(held.run.runId));
+  /** Whom it may ask something: at most 50 whose name holds these letters. */
+  people(held: HeldRun, lookedFor: string): Promise<readonly AskedPerson[]> {
+    return this.#in((journal) => journal.people(held.run.runId, lookedFor));
   }
 
   /**
    * Asks a person. `entries` holds the wait for it and is written in the same
-   * moment; `null`, and nothing written, where they cannot be asked now.
+   * moment; nothing is written where they cannot be asked now.
    */
   async ask(
     held: HeldRun,
     ask: NewAsk,
-    entries: readonly RunEntry<WorkerRunEvent>[],
-  ): Promise<HeldRun | null> {
+    entries: (
+      now: AskedNow & { asked: true },
+    ) => readonly RunEntry<WorkerRunEvent>[],
+  ): Promise<HeldRun | (AskedNow & { asked: false })> {
     try {
       return await this.#held(held, [], async (journal, mine, now) => {
-        const after = await journal.add(
+        const [wait, ...then] = entries({
+          asked: true,
+          open: 0,
+          oldestDays: null,
+        });
+        const waits = await journal.add(
           mine,
-          workerEntries(entries, held.fence, now),
+          workerEntries([wait!], held.fence, now),
         );
-        if (!(await journal.ask(held.run.runId, ask))) throw new NotAskable();
-        return after;
+        const stands = await journal.ask(held.run.runId, ask);
+        if (!stands.asked) throw new NotAskable(stands);
+        // What the AI is told says how much waits for them already.
+        return then.length === 0
+          ? waits
+          : journal.add(
+              waits,
+              workerEntries(entries(stands).slice(1), held.fence, now),
+            );
       });
     } catch (error) {
-      if (error instanceof NotAskable) return null;
+      if (error instanceof NotAskable) return error.stands;
       throw error;
     }
+  }
+
+  /** The words of a run of an installation this worker works for. */
+  wordsOf(
+    _held: HeldRun,
+    runId: string,
+    after: number,
+    most: number,
+  ): Promise<readonly StoredWords[]> {
+    return this.#in((journal) => journal.words(runId, after, most));
   }
 
   /** The other chats of its person in its company, and itself. */

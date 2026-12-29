@@ -12,6 +12,7 @@ import type { ServerResponse } from 'node:http';
 
 import {
   nameOf,
+  openAsks,
   OperationsAgentSession,
   readTaskBoard,
   RunRefusal,
@@ -42,7 +43,13 @@ import {
   type PersonTaskEvent,
   type StoredRun,
 } from '../../../packages/postgres-provider/src/agent-run-store.js';
-import { readWhole } from '../../../packages/postgres-provider/src/workflow-answers.js';
+import type { SeenField } from '../../../packages/operations-agent/src/ask-figures.js';
+import {
+  keptFrom,
+  seenFields,
+} from '../../../packages/postgres-provider/src/seen-by-person.js';
+import { CURRENCY_MINOR_UNITS_V0 } from '../../../packages/canonical-model/src/index.js';
+import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   ASSISTANT_DEFAULT_PRICES,
@@ -199,32 +206,30 @@ export function createAssistantRuns(
   };
 
   const host: RunHost = {
-    // As that person, with their rights of this moment: a list or a record they
-    // may read whole, an act they may do. What cannot be told is a no.
-    async mayKnow({ companyId }, personId, used) {
+    isCurrency: (code) => Object.hasOwn(CURRENCY_MINOR_UNITS_V0, code),
+    // As that person, with their rights of this moment. Whoever cannot be found
+    // sees nothing.
+    async sees({ companyId }, personId) {
       const cookie = await cookieOf(personId).catch(() => null);
-      if (cookie === null) return false;
-      return runtime.entry.run({ headers: { cookie } }, async (view) => {
-        const { nothingKept, ownOnly } = readWhole(runtime.queryGateway);
-        const queries = new Set(
-          (
-            view.projections.query.payload as unknown as {
-              readonly queries: readonly { readonly queryId: string }[];
-            }
-          ).queries.map(({ queryId }) => queryId),
-        );
-        for (const id of used) {
-          const may = queries.has(id)
-            ? (await nothingKept(view, id, companyId)) &&
-              !(await ownOnly(view, id, companyId))
-            : id !== '?' &&
-              (await runtime.operationGateway
-                .previewTaskEligibility(view as never, [id], companyId)
-                .catch(() => null)) === 'eligible';
-          if (!may) return false;
-        }
-        return true;
-      });
+      const as = <T>(
+        work: (view: RequestRuntimeView) => Promise<T>,
+        nobody: T,
+      ): Promise<T> =>
+        cookie === null
+          ? Promise.resolve(nobody)
+          : runtime.entry.run({ headers: { cookie } }, work);
+      return {
+        fields: (ids) =>
+          as(
+            (view) => seenFields(runtime, view, companyId, ids),
+            new Map() as ReadonlyMap<string, SeenField>,
+          ),
+        kept: (used) =>
+          as(
+            (view) => keptFrom(runtime, view, companyId, used),
+            ['everything'],
+          ),
+      };
     },
     limits: ({ companyId }) =>
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
@@ -682,6 +687,9 @@ export function createAssistantRuns(
           type: 'state',
           name: nameOf(now.talk.title),
           ...listed(standing),
+          ...(standing.now === 'waitsForAnother' && {
+            says: `Waits for ${[...new Set(openAsks(now.run).flatMap(({ waitId }) => now.talk.asks.get(waitId)?.name ?? []))].join(', ')}`,
+          }),
           leadId: now.run.leadId,
           pending: waiting(now)?.card ?? null,
           did: now.talk.lastChange(),

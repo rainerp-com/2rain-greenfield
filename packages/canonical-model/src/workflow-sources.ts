@@ -28,6 +28,7 @@ export const WORKFLOW_COLUMN = {
   act: `${P}:column.act`,
   says: `${P}:column.says`,
   workflow: `${P}:column.workflow`,
+  asker: `${P}:column.asker`,
   since: `${P}:column.since`,
   run: `${P}:column.run`,
   step: `${P}:column.step`,
@@ -166,7 +167,9 @@ export const workflowColumns = (
           : []),
         text(WORKFLOW_COLUMN.act, 'What it would do', false),
         text(WORKFLOW_COLUMN.says, 'What the workflow says'),
-        text(WORKFLOW_COLUMN.workflow, 'Workflow', false),
+        // Every kind of asker by its name; a question has no workflow.
+        text(WORKFLOW_COLUMN.asker, 'Asked by', false),
+        text(WORKFLOW_COLUMN.workflow, 'Workflow'),
         {
           columnId: WORKFLOW_COLUMN.since,
           label: 'Since',
@@ -313,7 +316,7 @@ registerEngineSourceProvider({
                     ...(acted.length ? [WORKFLOW_COLUMN.title] : []),
                     WORKFLOW_COLUMN.act,
                     WORKFLOW_COLUMN.says,
-                    WORKFLOW_COLUMN.workflow,
+                    WORKFLOW_COLUMN.asker,
                     WORKFLOW_COLUMN.since,
                   ],
                   sort: [

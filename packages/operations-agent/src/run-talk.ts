@@ -115,9 +115,16 @@ export interface TalkWords {
   /** What came of it: what that person answered, or that nobody did. */
   readonly askEnd: {
     readonly askId: string;
-    readonly answer: AskAnswer | { readonly how: 'noReply' };
+    /** `gone`: they are not here any more. */
+    readonly answer: AskAnswer | { readonly how: 'noReply' | 'gone' };
     readonly at: number;
   };
+  /** Not asked, because the company wants a person to do it. */
+  readonly askHeld: AskBody & { readonly name: string };
+  /** The AI was told what this person may not see. */
+  readonly askTold: { readonly personId: string };
+  /** Amounts of which it was asked once where they may be seen. */
+  readonly askDoubt: { readonly figures: readonly string[] };
   /**
    * By the worker, when the talk gets too long for the model: `text` stands
    * for all but the newest `keep` entries from here on.
@@ -240,6 +247,8 @@ export const NOT_SHOWN: readonly (keyof TalkWords)[] = [
   'waiting',
   'summed',
   'talk',
+  'askTold',
+  'askDoubt',
 ];
 
 /** Below the store's own bound for one part. */
@@ -262,7 +271,6 @@ type Kept = Pick<
   | 'openedBy'
   | 'reported'
   | 'answered'
-  | 'heardChats'
 > & {
   readonly entries: readonly (readonly [ConversationEntry, string | null])[];
   readonly system: string | null;
@@ -280,6 +288,8 @@ type Kept = Pick<
   readonly undone: readonly string[];
   readonly waiting: readonly TalkWords['waiting'][];
   readonly asks: readonly TalkAsk[];
+  readonly askTold: readonly string[];
+  readonly askDoubts: readonly string[];
 };
 
 /** All that was learned, each once, the newest last. */
@@ -338,8 +348,8 @@ export class RunTalk {
   readonly waiting = new Map<string, TalkWords['waiting']>();
   /** Asked of other people, by the id of the question. */
   readonly asks = new Map<string, TalkAsk>();
-  /** Another chat wrote here, of what it had read. */
-  heardChats = false;
+  readonly askTold = new Set<string>();
+  readonly askDoubts = new Set<string>();
   /** What the chat that opened this one was called. */
   openedBy = '';
   /** The chat that opened this one has its answer. */
@@ -362,7 +372,6 @@ export class RunTalk {
           this.company = company ?? '';
           this.#words.push(`(The chat that opened you:) ${text ?? ''}`);
         }
-        this.heardChats = true;
         const card = { runId: word.fromRunId, name: from ?? '' };
         this.shown.push({ type: 'heard', ...card, text: text ?? '' });
         this.#hear(word.seq, 'told', text ?? '', null, card);
@@ -487,15 +496,30 @@ export class RunTalk {
         this.waiting.set(word.body.callId, word.body);
         break;
       case 'ask': {
-        const { askId, personId, name, question, until } = word.body;
+        const { askId, personId, name, question, options = [] } = word.body;
         this.asks.set(askId, {
           ...{ askId, personId, name, question },
           end: null,
           told: false,
         });
-        this.shown.push({ type: 'asked', name, text: question, until });
+        this.shown.push({ type: 'asked', name, text: question, options });
         break;
       }
+      case 'askHeld':
+        this.shown.push({
+          type: 'asked',
+          held: true,
+          name: word.body.name,
+          text: word.body.question,
+          options: word.body.options ?? [],
+        });
+        break;
+      case 'askTold':
+        this.askTold.add(word.body.personId);
+        break;
+      case 'askDoubt':
+        for (const one of word.body.figures) this.askDoubts.add(one);
+        break;
       case 'askEnd': {
         const ask = this.asks.get(word.body.askId);
         if (!ask) break;
@@ -641,7 +665,8 @@ export class RunTalk {
       title: this.title,
       waiting: [...this.waiting.values()],
       asks: [...this.asks.values()],
-      heardChats: this.heardChats,
+      askTold: [...this.askTold],
+      askDoubts: [...this.askDoubts],
       openedBy: this.openedBy,
       reported: this.reported,
       answered: this.answered,
@@ -694,11 +719,13 @@ export class RunTalk {
     talk.undone.push(...kept.undone);
     for (const one of kept.waiting) talk.waiting.set(one.callId, one);
     for (const one of kept.asks) talk.asks.set(one.askId, one);
+    for (const one of kept.askTold) talk.askTold.add(one);
+    for (const one of kept.askDoubts) talk.askDoubts.add(one);
     const { seq, request, company, spentBefore, calls } = kept;
-    const { title, openedBy, reported, answered, heardChats } = kept;
+    const { title, openedBy, reported, answered } = kept;
     return Object.assign(talk, {
       ...{ seq, request, company, spentBefore, calls },
-      ...{ title, openedBy, reported, answered, heardChats },
+      ...{ title, openedBy, reported, answered },
     });
   }
 

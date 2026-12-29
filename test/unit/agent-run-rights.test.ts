@@ -7,6 +7,7 @@ import {
   STEP_CATALOG,
   type StepCatalogEntry,
 } from '../../packages/canonical-model/src/step-catalog.js';
+import { ASK_TOOLS } from '../../packages/operations-agent/src/run-asks.js';
 import { CHAT_TOOLS } from '../../packages/operations-agent/src/run-chats.js';
 import { OPERATIONS_AGENT_TOOLS } from '../../packages/operations-agent/src/tools.js';
 import { CONFIRMATION_CLASSES } from '../../packages/operations-agent/src/risk.js';
@@ -121,8 +122,12 @@ test('an amount as text becomes the smallest unit, and never looks smaller', () 
 
 test('neither the AI nor company code can reach the limits', () => {
   // What the model is offered in a kept chat is these tools, and no more.
-  for (const { name } of [...OPERATIONS_AGENT_TOOLS, ...CHAT_TOOLS])
-    assert.doesNotMatch(name, /limit/iu);
+  for (const { name } of [
+    ...OPERATIONS_AGENT_TOOLS,
+    ...CHAT_TOOLS,
+    ...ASK_TOOLS,
+  ])
+    assert.doesNotMatch(name, /limit|answer/iu);
   // The doors of the store: who names them. An operation, a step, a function
   // for company code or a tool would stand in another file. The page of the
   // company reads them (`composition-root`); an owner's own two buttons write.
@@ -171,4 +176,31 @@ test('neither the AI nor company code can reach the limits', () => {
     for (const file of readdirSync(folder, { encoding: 'utf8' }))
       if (file.endsWith('.ts'))
         assert.doesNotMatch(readFileSync(`${folder}/${file}`, 'utf8'), buttons);
+});
+
+test('ASK-PERSON-1: no tool, step, rule or company code gives an answer for a person', () => {
+  // The database cannot tell a person's own assistant from them: it works in
+  // their name. So nothing of the AI may lead to the press.
+  const doors = /person_ask_answer|\banswerAskEngine\b|\.answer\(one, said\)/u;
+  const named = ['packages', 'apps'].flatMap((root) =>
+    readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .map((file) => `${root}/${file}`)
+      .filter(
+        (file) =>
+          /\/src\/.*\.ts$/u.test(file) &&
+          !file.includes('/node_modules/') &&
+          doors.test(readFileSync(file, 'utf8')),
+      ),
+  );
+  assert.deepEqual(named.sort(), [
+    'packages/postgres-provider/src/person-asks.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+  ]);
+  const { notAStep, proposable, ticked, onRow, workflowMayPrepare } =
+    STEP_CATALOG.answerAsk;
+  assert.ok(notAStep);
+  assert.deepEqual(
+    [proposable, ticked, onRow, workflowMayPrepare],
+    [undefined, undefined, undefined, undefined],
+  );
 });

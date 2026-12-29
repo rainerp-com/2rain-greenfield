@@ -348,21 +348,28 @@ interface FlowReadOptions {
 
 /** Whether a person may have all that a read of records shows. */
 export function readWhole(queries: Omit<Queries, 'invoke'>) {
+  /** Asked as the read itself is: a type that all companies share is asked
+   * without one, so a role held in one company alone does not open it. */
+  const eligible = async (
+    view: RequestRuntimeView,
+    queryId: string,
+    company: string,
+  ) =>
+    (await queries.previewEligibility(
+      view as never,
+      queryId,
+      registeredSemanticQueryFromPinnedView(view, queryId)?.legalEntityScope
+        ? company
+        : null,
+    )) === 'eligible';
   /** Whether they may ask it, and no field and no total of it is kept back. */
   const nothingKept = async (
     view: RequestRuntimeView,
     queryId: string,
     company: string,
   ) => {
-    // Asked as the read itself is: a type that all companies share is asked
-    // without one, so a role held in one company alone does not open it.
-    const scoped = registeredSemanticQueryFromPinnedView(view, queryId);
     return (
-      (await queries.previewEligibility(
-        view as never,
-        queryId,
-        scoped?.legalEntityScope ? company : null,
-      )) === 'eligible' &&
+      (await eligible(view, queryId, company)) &&
       (await queries.previewWithheldFields(view as never, queryId, [company]))
         .size === 0 &&
       (await queries.previewWithheldTotals(view as never, queryId, [company]))
@@ -371,7 +378,7 @@ export function readWhole(queries: Omit<Queries, 'invoke'>) {
   };
   const ownOnly = (view: RequestRuntimeView, id: string, company: string) =>
     queries.previewOwnRecordsOnly(view as never, id, [company]);
-  return { nothingKept, ownOnly };
+  return { eligible, nothingKept, ownOnly };
 }
 
 /** What one person may read of a workflow's records, and with it what

@@ -12,10 +12,14 @@
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import type { ConfirmationClass } from './risk.js';
 
+/** What a limit can be about: every kind of plan, and asking a person, which is
+ * no deed on a record. */
+export type LimitedKind = ConfirmationClass | 'askPerson';
+
 export interface AiLimit {
   readonly limitId: string;
   /** Which kinds of deed; `all` is every one, also those added later. */
-  readonly kinds: readonly ConfirmationClass[] | 'all';
+  readonly kinds: readonly LimitedKind[] | 'all';
   /** Which record types; `all` is every one. */
   readonly recordTypeIds: readonly string[] | 'all';
   readonly how: 'ask' | 'never';
@@ -29,7 +33,7 @@ export interface AiLimit {
 
 /** One thing the AI is about to do, as the host reads it from the design. */
 export interface AiDeed {
-  readonly kinds: readonly ConfirmationClass[];
+  readonly kinds: readonly LimitedKind[];
   readonly recordTypeIds: readonly string[];
   /** Whether a person is in the talk now. */
   readonly somebodyThere: boolean;

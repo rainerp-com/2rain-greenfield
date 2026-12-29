@@ -176,6 +176,13 @@ export function answerAskEngine(pool: Pool): StepEngine {
         { label: 'An answer helps until', value: one.until.slice(0, 10) },
       ],
     },
+    {
+      kind: 'follows',
+      sentences: [
+        `${one.askedBy} wrote this, not they themself. It never needs a password.`,
+        'Question and answer are kept until that chat is erased.',
+      ],
+    },
   ];
   return {
     kind: 'answerAsk',

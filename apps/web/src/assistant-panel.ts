@@ -369,13 +369,15 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   const asked = (event) => {
     const box = log.appendChild(element('section', null, 'assistant-between'));
     box.setAttribute('data-assistant-asked', event.type);
-    box.appendChild(element('p', (event.type === 'asked' ? 'Asked ' : 'Answer of ') + event.name, 'assistant-muted'));
+    box.appendChild(element('p', (event.type === 'askEnd' ? 'Answer of ' : event.held ? 'Not sent, because your company wants a person to ask it: to ' : 'Asked ') + event.name, 'assistant-muted'));
     box.appendChild(element('div', event.text));
+    if (event.options && event.options.length) box.appendChild(element('div', 'To choose from: ' + event.options.join(', '), 'assistant-muted'));
     const said = event.answer;
     if (said) box.appendChild(element('div',
       said.how === 'answer' ? (said.value === null ? 'Done' : said.value)
         : said.how === 'notDone' ? 'Not done: ' + said.why
         : said.how === 'somebodyElse' ? 'Somebody else should do this: ' + said.why
+        : said.how === 'gone' ? 'Is not here any more.'
         : 'Nobody answered in time.', 'assistant-asked-answer'));
     if (reply) log.appendChild(reply);
   };

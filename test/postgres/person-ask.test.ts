@@ -10,12 +10,19 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import test from 'node:test';
 
+import { createAssistantEndpoint } from '../../apps/api/src/assistant-endpoint.js';
 import {
   createAssistantRuns,
   type AssistantRunsOptions,
 } from '../../apps/api/src/assistant-runs.js';
+import {
+  WORKFLOW_ASKS_PART,
+  WORKFLOW_COLUMN,
+  WORKFLOW_OPEN_SOURCE,
+} from '../../packages/canonical-model/src/workflow-sources.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import type {
   AskAnswer,
@@ -35,6 +42,7 @@ import {
   type RunClock,
 } from '../../packages/postgres-provider/src/agent-run-store.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { workflowSourceRows } from '../../packages/postgres-provider/src/workflow-source-reads.js';
 import { personAsks } from '../../packages/postgres-provider/src/person-asks.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -94,8 +102,10 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
       input,
     })),
   ];
-  const next = calls[results.length];
-  if (next) return [next];
+  // Told first what the person may not see, it asks the same once more.
+  const told = results.filter((one) => one.includes('not asked yet')).length;
+  const next = calls[results.length - told];
+  if (next && told < 3) return [next];
   return `asked: ${results.slice(look ? 1 : 0).join(' ')}`;
 }
 let made = 0;
@@ -152,7 +162,11 @@ const mortal = (store: RunStore, life: Life): RunStore =>
         if (name === 'claim' && life.dead) return Promise.resolve(null);
         // Reads, signs of life and looking for work are no moments, or they
         // would not be the same twice.
-        if (['claim', 'heard', 'words', 'people'].includes(String(name)))
+        if (
+          ['claim', 'heard', 'words', 'wordsOf', 'people'].includes(
+            String(name),
+          )
+        )
           return life.dead ? Promise.reject(new Error('killed')) : call(...of);
         return life.does(() => call(...of));
       };
@@ -283,10 +297,28 @@ test(
               answer: AskAnswer | null;
               digest: string;
             }>(
-              'SELECT proposal_id AS id,status,reason,answer,plan_digest AS digest FROM platform.workflow_proposals WHERE agent_run_id=$1 ORDER BY proposed_at',
+              'SELECT proposal_id AS id,status,reason,answer,north_star_internal.person_ask_digest(q) AS digest FROM platform.workflow_proposals q WHERE agent_run_id=$1 ORDER BY proposed_at',
               [runId],
             )
           ).rows;
+        /** So much of the time to answer has gone by. */
+        const goesBy = async (runId: string, milliseconds: number) => {
+          const events = (how: string) =>
+            w.pool.query(
+              `ALTER TABLE platform.agent_run_events ${how} TRIGGER USER`,
+            );
+          await events('DISABLE');
+          await w.pool.query(
+            `UPDATE platform.agent_run_events SET data=jsonb_set(data,'{until}',to_jsonb((data->>'until')::bigint-$2::bigint))
+            WHERE run_id=$1 AND kind='waits'`,
+            [runId, milliseconds],
+          );
+          await events('ENABLE');
+          await w.pool.query(
+            'UPDATE platform.workflow_proposals SET until_at=until_at-$2 WHERE agent_run_id=$1',
+            [runId, milliseconds],
+          );
+        };
         const answer = (
           actor: Actor,
           ask: { id: string; digest: string },
@@ -620,23 +652,7 @@ test(
             await until('buyer', runId, waits);
             await app.close();
             const [ask] = await rows(runId);
-            // The seven days go by: the wait ended a moment after it began.
-            const almost = 7 * 86_400_000 - 1_000;
-            await w.pool.query(
-              'ALTER TABLE platform.agent_run_events DISABLE TRIGGER USER',
-            );
-            await w.pool.query(
-              `UPDATE platform.agent_run_events SET data=jsonb_set(data,'{until}',to_jsonb((data->>'until')::bigint-$2::bigint))
-              WHERE run_id=$1 AND kind='waits'`,
-              [runId, almost],
-            );
-            await w.pool.query(
-              'ALTER TABLE platform.agent_run_events ENABLE TRIGGER USER',
-            );
-            await w.pool.query(
-              'UPDATE platform.workflow_proposals SET until_at=until_at-$2 WHERE proposal_id=$1',
-              [ask!.id, almost],
-            );
+            await goesBy(runId, 7 * 86_400_000 - 1_000);
             await new Promise((done) => setTimeout(done, 1_100));
             assert.equal(await answer('manager', ask!), 'lapsed');
             assert.ok(!(await page('manager').get()).includes(COUNT.question));
@@ -684,11 +700,569 @@ test(
               assert.equal(await answer('manager', ask!), 'lapsed');
               // Erased with the chat, for both.
               await runsOf('buyer', (runs) => runs.erase(runId));
-              const { rows: kept } = await w.pool.query<{ plan: string }>(
-                "SELECT convert_from(plan,'UTF8') AS plan FROM platform.workflow_proposals WHERE agent_run_id=$1",
+              const { rows: kept } = await w.pool.query<{ all: string }>(
+                `SELECT (SELECT string_agg(to_jsonb(q)::text,'') FROM platform.workflow_proposals q WHERE q.agent_run_id=$1)
+                   || (SELECT string_agg(to_jsonb(v)::text,'') FROM platform.agent_run_events v WHERE v.run_id=$1)
+                   || (SELECT string_agg(to_jsonb(c)::text,'') FROM platform.agent_run_contents c WHERE c.run_id=$1)
+                   || (SELECT to_jsonb(r)::text FROM platform.agent_runs r WHERE r.run_id=$1) AS all`,
                 [runId],
               );
-              assert.deepEqual(kept, [{ plan: '{}' }]);
+              for (const word of ['bin 14', 'give me the number', BEN])
+                assert.ok(!kept[0]!.all.includes(word), word);
+            } finally {
+              await app.close();
+            }
+          });
+
+          await t.test(
+            'an answer that waits is heard before anything else, and once',
+            async () => {
+              // Given in time, and the program was away until long after.
+              const app = process();
+              const [late, stopped, paused] = [
+                await begin('buyer', `ask ${JSON.stringify([COUNT])}`),
+                await begin('buyer', `ask ${JSON.stringify([COUNT])}`),
+                await begin('buyer', `ask ${JSON.stringify([COUNT])}`),
+              ] as const;
+              for (const runId of [late, stopped, paused])
+                await until('buyer', runId, waits);
+              await app.close();
+              for (const runId of [late, stopped, paused])
+                assert.equal(
+                  await answer('manager', (await rows(runId))[0]!),
+                  'now',
+                );
+              await goesBy(late, 6 * 86_400_000 + 86_398_000);
+              await new Promise((done) => setTimeout(done, 2_100));
+              await runsOf('buyer', (runs) =>
+                runs.add(stopped, [{ event: { kind: 'stopAsked' } }]),
+              );
+              await runsOf('buyer', (runs) =>
+                runs.add(paused, [{ event: { kind: 'paused' } }]),
+              );
+              const again = process();
+              try {
+                await until('buyer', late, rests);
+                assert.equal(
+                  (await answersOf('buyer', late)).at(-1),
+                  'came: {"how":"answer","value":"7"}',
+                );
+                await until(
+                  'buyer',
+                  stopped,
+                  (run) => run.status === 'stopped',
+                );
+                await until(
+                  'buyer',
+                  paused,
+                  (run) => run.waits[0]!.state === 'answered',
+                );
+                // None of them is due any more, also the paused one.
+                const { rows: due } = await w.pool.query<{
+                  next: string | null;
+                }>(
+                  'SELECT next_at AS next FROM platform.agent_runs WHERE run_id=ANY($1)',
+                  [[late, stopped, paused]],
+                );
+                assert.deepEqual(
+                  due.map(({ next }) => next),
+                  [null, null, null],
+                );
+                await runsOf('buyer', (runs) =>
+                  runs.add(paused, [{ event: { kind: 'goOn', limit: null } }]),
+                );
+                await until('buyer', paused, rests);
+                assert.equal((await answersOf('buyer', paused)).length, 2);
+                assert.deepEqual(troubles, []);
+              } finally {
+                await again.close();
+              }
+            },
+          );
+
+          await t.test('the worker can never make a yes of it', async () => {
+            const store = new AgentRunWorker(working, scope, randomUUID());
+            const runId = await begin('buyer', 'hello');
+            let held = (await store.claim())!;
+            assert.equal(held.run.runId, runId);
+            const [yes, ask] = [randomUUID(), randomUUID()];
+            const later = Date.now() + 1_000_000;
+            held = {
+              ...held,
+              ...(await store.add(held, [
+                {
+                  event: {
+                    kind: 'waits',
+                    waitId: yes,
+                    for: { kind: 'yes', plan: 'P', deeds: 1 },
+                    until: later,
+                  },
+                },
+                {
+                  event: {
+                    kind: 'waits',
+                    waitId: ask,
+                    for: { kind: 'person', taskId: ask, who: 'another' },
+                    until: later,
+                  },
+                },
+              ])),
+            };
+            const ben = await principalOf('manager');
+            const asWorker = async <T>(sql: string, values: unknown[]) => {
+              const client = await working.connect();
+              try {
+                await client.query('BEGIN');
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                  [scope.tenant_id, scope.environment_id],
+                );
+                const found = await client.query<{ it: T }>(sql, values);
+                await client.query('COMMIT');
+                return found.rows[0]!.it;
+              } catch (error) {
+                await client.query('ROLLBACK');
+                throw error;
+              } finally {
+                client.release();
+              }
+            };
+            const put = (id: string) =>
+              asWorker<{ asked: boolean }>(
+                'SELECT platform.agent_run_ask($1,$2,$3,$4,$5) AS it',
+                [
+                  runId,
+                  id,
+                  ben,
+                  JSON.stringify({ question: 'Ok?', kind: 'text' }),
+                  later,
+                ],
+              );
+            // A question under the wait for a yes is refused.
+            await assert.rejects(put(yes), /agent\.invalid/u);
+            assert.equal((await put(ask)).asked, true);
+            const [asked] = await rows(runId);
+            assert.equal(
+              await answer('manager', asked!, { how: 'answer', value: 'ok' }),
+              'now',
+            );
+            const { rows: at } = await w.pool.query<{ ms: string }>(
+              'SELECT floor(extract(epoch FROM answered_at)*1000)::bigint AS ms FROM platform.workflow_proposals WHERE proposal_id=$1',
+              [ask],
+            );
+            const note = (data: object) =>
+              asWorker(
+                `SELECT platform.agent_run_append($1,NULL,$2,$3::jsonb,'{"status":"open","standing":{}}') AS it`,
+                [
+                  runId,
+                  held.seq,
+                  JSON.stringify([
+                    {
+                      kind: 'answered',
+                      at: Number(at[0]!.ms) + 1,
+                      data: {
+                        waitId: ask,
+                        answer: 'answered',
+                        plan: null,
+                        givenAt: Number(at[0]!.ms),
+                        ...data,
+                      },
+                    },
+                  ]),
+                ],
+              );
+            await new Promise((done) => setTimeout(done, 5));
+            for (const wrong of [
+              { answer: 'yes', plan: 'P' },
+              { answer: 'yes' },
+              { plan: 'P' },
+              { waitId: yes, answer: 'yes', plan: 'P' },
+              { givenAt: Number(at[0]!.ms) - 1 },
+            ])
+              await assert.rejects(
+                note(wrong),
+                /agent\.notYours/u,
+                JSON.stringify(wrong),
+              );
+            assert.equal(await note({}), held.seq + 1);
+            await assert.rejects(note({}), /agent\.(?:sequence|notYours)/u);
+          });
+
+          await t.test(
+            'the question that was read is the one that is answered',
+            async () => {
+              const app = process();
+              const runId = await begin(
+                'buyer',
+                `ask ${JSON.stringify([{ who: BEN, question: 'Which van?', answer: 'choice', options: ['Red', 'Blue'] }])}`,
+              );
+              await until('buyer', runId, waits);
+              await app.close();
+              const [ask] = await rows(runId);
+              await w.pool.query(
+                `UPDATE platform.workflow_proposals SET ask_body=jsonb_set(ask_body,'{options,1}','"Green"') WHERE proposal_id=$1`,
+                [ask!.id],
+              );
+              assert.equal(await answer('manager', ask!), 'changed');
+              // A right that goes away while the answer waits for the run is gone.
+              const [now] = await rows(runId);
+              const holds = await w.pool.connect();
+              try {
+                await holds.query('BEGIN');
+                await holds.query(
+                  'SELECT 1 FROM platform.agent_runs WHERE run_id=$1 FOR UPDATE',
+                  [runId],
+                );
+                const pressed = answer('manager', now!, {
+                  how: 'answer',
+                  value: 'Red',
+                });
+                await new Promise((done) => setTimeout(done, 300));
+                await w.pool.query(
+                  "UPDATE platform.staff_accounts SET status='inactive' WHERE display_name=$1",
+                  [BEN],
+                );
+                await holds.query('COMMIT');
+                assert.equal(await pressed, 'refused');
+              } finally {
+                holds.release();
+              }
+              // Whoever is not here any more is told of: the daily look.
+              assert.deepEqual(
+                await as('manager', (view) => personAsks(pages, view).open()),
+                { rows: [], more: false },
+              );
+              const { rows: next } = await w.pool.query<{ days: string }>(
+                'SELECT (next_at-extract(epoch FROM clock_timestamp())*1000)/86400000 AS days FROM platform.agent_runs WHERE run_id=$1',
+                [runId],
+              );
+              assert.ok(
+                Number(next[0]!.days) > 0.9 && Number(next[0]!.days) <= 1,
+              );
+              await w.pool.query(
+                'UPDATE platform.agent_runs SET next_at=1 WHERE run_id=$1',
+                [runId],
+              );
+              const again = process();
+              try {
+                await until('buyer', runId, rests);
+                assert.equal(
+                  (await answersOf('buyer', runId)).at(-1),
+                  'came: {"how":"gone"}',
+                );
+                const gone = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([COUNT])}`,
+                );
+                await until('buyer', gone, rests);
+                assert.deepEqual(await rows(gone), []);
+              } finally {
+                await again.close();
+                await w.pool.query(
+                  "UPDATE platform.staff_accounts SET status='active' WHERE display_name=$1",
+                  [BEN],
+                );
+              }
+              assert.deepEqual(
+                (await rows(runId)).map(({ status, reason }) => [
+                  status,
+                  reason,
+                ]),
+                [['lapsed', 'left']],
+              );
+            },
+          );
+
+          await t.test(
+            'who asked is not here any more: the question is taken back',
+            async () => {
+              const app = process();
+              const runId = await begin(
+                'buyer',
+                `ask ${JSON.stringify([COUNT])}`,
+              );
+              await until('buyer', runId, waits);
+              await app.close();
+              const [ask] = await rows(runId);
+              const inactive = (status: string) =>
+                w.pool.query(
+                  'UPDATE platform.staff_accounts SET status=$2 WHERE display_name=$1',
+                  [ANA, status],
+                );
+              await inactive('inactive');
+              await w.pool.query(
+                'UPDATE platform.agent_runs SET next_at=1 WHERE run_id=$1',
+                [runId],
+              );
+              const again = process();
+              for (let tries = 0; tries < 200; tries += 1) {
+                if ((await rows(runId))[0]!.status !== 'open') break;
+                await new Promise((done) => setTimeout(done, 25));
+              }
+              await again.close();
+              assert.equal((await rows(runId))[0]!.status, 'withdrawn');
+              assert.equal(await answer('manager', ask!), 'withdrawn');
+              await inactive('active');
+            },
+          );
+
+          await t.test(
+            'two of a name, and too many for one person',
+            async () => {
+              const app = process();
+              const ana = await principalOf('buyer');
+              const ben = await principalOf('manager');
+              try {
+                const first = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([COUNT])}`,
+                );
+                await until('buyer', first, waits);
+                assert.match(
+                  (await answersOf('buyer', first))[0]!,
+                  /Ben Cole gets no message: they see it when they open their list/u,
+                );
+                // Another Ben, with an account and the same role.
+                const other = randomUUID();
+                const { rows: columns } = await w.pool.query<{ role: string }>(
+                  'SELECT role_id AS role FROM platform.current_policy_memberships WHERE principal_id=$1 AND revoked_at IS NULL LIMIT 1',
+                  [ben],
+                );
+                await w.pool.query(
+                  `INSERT INTO platform.staff_accounts(tenant_id,environment_id,principal_id,user_handle,display_name,recovery_contact,status)
+               VALUES ($1,$2,$3,sha256('other'),$4,'none','active')`,
+                  [scope.tenant_id, scope.environment_id, other, BEN],
+                );
+                await w.pool.query(
+                  'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)',
+                  [
+                    scope.tenant_id,
+                    scope.environment_id,
+                    other,
+                    columns[0]!.role,
+                  ],
+                );
+                const both = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([COUNT])}`,
+                );
+                await until('buyer', both, rests);
+                assert.match(
+                  (await answersOf('buyer', both))[0]!,
+                  /more than one person has that name/u,
+                );
+                assert.deepEqual(await rows(both), []);
+                await w.pool.query(
+                  "UPDATE platform.staff_accounts SET status='inactive' WHERE principal_id=$1",
+                  [other],
+                );
+                // From many chats together: 501 stand there, and none more comes.
+                await w.pool.query(
+                  `INSERT INTO platform.workflow_proposals(tenant_id,environment_id,proposal_id,company_id,asked_by,agent_run_id,asked_of,until_at,ask_body)
+               SELECT $1,$2,gen_random_uuid(),$3,'agent',$4,$5,9999999999999,'{"question":"Filled in","kind":"done"}' FROM generate_series(1,501)`,
+                  [scope.tenant_id, scope.environment_id, COMPANY, first, ben],
+                );
+                const many = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([COUNT])}`,
+                );
+                await until('buyer', many, rests);
+                assert.match(
+                  (await answersOf('buyer', many))[0]!,
+                  /not asked: 50\d questions of assistants wait for Ben Cole already/u,
+                );
+                assert.deepEqual(await rows(many), []);
+
+                // One kind never hides the other.
+                const listed = (
+                  open: { rows: readonly unknown[]; more: boolean },
+                  actor: Actor,
+                ) =>
+                  as(actor, (view) =>
+                    workflowSourceRows(
+                      {
+                        open: () => Promise.resolve(open),
+                        title: () => Promise.resolve('A wobble'),
+                      } as never,
+                      {
+                        view,
+                        pool: pages,
+                        company: COMPANY,
+                        sourceId: WORKFLOW_OPEN_SOURCE,
+                        partIds: ['made.up:entity.wobble', WORKFLOW_ASKS_PART],
+                      },
+                    ),
+                  );
+                const act = {
+                  proposalId: randomUUID(),
+                  workflowId: 'levy',
+                  runId: randomUUID(),
+                  act: 'made.up:operation.wobble_do',
+                  record: {
+                    recordTypeId: 'made.up:entity.wobble',
+                    recordId: randomUUID(),
+                  },
+                  company: COMPANY,
+                  proposedAt: new Date().toISOString(),
+                  says: 'Please',
+                };
+                const full = await listed(
+                  { rows: [act], more: false },
+                  'manager',
+                );
+                assert.ok(full.kind === 'rows');
+                assert.deepEqual(
+                  [full.rows.map(({ rowId }) => rowId), full.unread],
+                  [[act.proposalId], [WORKFLOW_ASKS_PART]],
+                );
+                await w.pool.query(
+                  `UPDATE platform.workflow_proposals SET status='withdrawn' WHERE ask_body->>'question'='Filled in'`,
+                );
+                const mine = await listed({ rows: [], more: true }, 'manager');
+                assert.ok(mine.kind === 'rows');
+                assert.deepEqual(mine.unread, ['made.up:entity.wobble']);
+                assert.ok(mine.rows.length > 0);
+                assert.ok(
+                  mine.rows.every(
+                    ({ values }) =>
+                      values[WORKFLOW_COLUMN.asker] ===
+                      `The assistant of ${ANA}`,
+                  ),
+                );
+                // Another company of theirs has none of it, and Ana none at all.
+                assert.deepEqual(
+                  await as('manager', (view) =>
+                    personAsks(pages, view).open(randomUUID()),
+                  ),
+                  { rows: [], more: false },
+                );
+                assert.equal(
+                  (await as('buyer', (view) => personAsks(pages, view).open()))
+                    .rows.length,
+                  0,
+                  ana,
+                );
+              } finally {
+                await app.close();
+              }
+            },
+          );
+
+          await t.test(
+            'an open question keeps nobody from their own chat',
+            async () => {
+              const app = process();
+              const endpoint = createAssistantEndpoint({
+                runtime,
+                immediateEdits: firstPartyImmediateEdits(),
+                businessCalendar: BUSINESS_CALENDAR,
+                model: () => Promise.resolve(adapter),
+                company: () =>
+                  Promise.resolve({ companyId: COMPANY, label: 'Foothills' }),
+                runs: app,
+              });
+              const server = createServer((request, response) => {
+                void endpoint.handle(
+                  request,
+                  response,
+                  new URL(request.url!, 'http://local'),
+                );
+              });
+              await new Promise<void>((done) =>
+                server.listen(0, '127.0.0.1', done),
+              );
+              const url = `http://127.0.0.1:${String((server.address() as { port: number }).port)}`;
+              const post = async (action: string, body: object) => {
+                const response = await fetch(`${url}/?assistant=${action}`, {
+                  method: 'POST',
+                  headers: {
+                    'content-type': 'application/json',
+                    'x-northstar-assistant': '1',
+                    origin: url,
+                    cookie: cookie('buyer'),
+                  },
+                  body: JSON.stringify({ page: '', screen: null, ...body }),
+                });
+                return { status: response.status, text: await response.text() };
+              };
+              try {
+                const runId = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([COUNT])}`,
+                );
+                await until('buyer', runId, waits);
+                const { text: watched } = await post('watch', {
+                  conversation: runId,
+                  after: 0,
+                });
+                assert.match(watched, /"says":"Waits for Ben Cole"/u);
+                assert.doesNotMatch(watched, /Needs your answer/u);
+                // She speaks: it is taken, and the question stays.
+                const said = await post('say', {
+                  conversation: runId,
+                  text: 'and how are you?',
+                });
+                assert.equal(said.status, 200, said.text);
+                await until(
+                  'buyer',
+                  runId,
+                  async (run) =>
+                    waits(run) &&
+                    (await answersOf('buyer', runId)).at(-1) === 'heard',
+                );
+                assert.equal((await rows(runId))[0]!.status, 'open');
+              } finally {
+                server.closeAllConnections();
+                await new Promise((done) => server.close(done));
+                endpoint.close();
+                await app.close();
+              }
+            },
+          );
+
+          await t.test('a company that wants a person to ask', async () => {
+            const app = process();
+            const limits = <T>(
+              work: (
+                them: ReturnType<
+                  NonNullable<typeof runtime.agentRuns>['limitsOf']
+                >,
+              ) => Promise<T>,
+            ) =>
+              as('manager', (view) =>
+                work(runtime.agentRuns!.limitsOf(view, COMPANY)),
+              );
+            try {
+              for (const [kinds, how] of [
+                [['askPerson'], 'ask'],
+                [['askPerson'], 'never'],
+                // One on everything that stood there before holds as well.
+                ['all', 'ask'],
+              ] as const) {
+                const limitId = randomUUID();
+                await limits((them) =>
+                  them.add({
+                    limitId,
+                    kinds,
+                    recordTypeIds: 'all',
+                    how,
+                    when: 'always',
+                    above: null,
+                  }),
+                );
+                const runId = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([COUNT])}`,
+                );
+                await until('buyer', runId, rests);
+                assert.deepEqual(await rows(runId), []);
+                const talk = JSON.stringify(
+                  await runsOf('buyer', (runs) => runs.words(runId, 0, 1000)),
+                );
+                assert.match(talk, /"what":"askHeld"/u);
+                assert.ok(talk.includes(COUNT.question));
+                await limits((them) => them.lift(limitId));
+              }
             } finally {
               await app.close();
             }
@@ -698,59 +1272,141 @@ test(
             'nobody learns from a question what they may not see',
             async () => {
               const app = process();
+              const PRICE =
+                'northstar.app:field.purchase_order_line_unit_price';
+              const ana = await principalOf('buyer');
               try {
-                // Ben may read all that is read: he is asked.
-                const seen = await begin(
-                  'buyer',
-                  `look, ask ${JSON.stringify([COUNT])}`,
-                );
-                await until('buyer', seen, waits);
-                assert.equal((await rows(seen)).length, 1);
-                // Ana loses the right to read business partners.
-                const ana = await principalOf('buyer');
+                // Ana loses the right to read business partners and orders.
                 const { rows: taken } = await w.pool.query<{ id: string }>(
                   `UPDATE platform.current_policy_permission_grants g SET revoked_at=now()
                    FROM platform.current_policy_memberships m
-                  WHERE m.principal_id=$1 AND m.role_id=g.role_id AND g.revoked_at IS NULL AND g.permission_id LIKE '%party%'
+                  WHERE m.principal_id=$1 AND m.role_id=g.role_id AND g.revoked_at IS NULL
+                    AND (g.permission_id LIKE '%party%' OR g.permission_id LIKE '%purchase_order%')
                   RETURNING g.permission_id AS id`,
                   [ana],
                 );
                 assert.ok(taken.length > 0);
-                const toAna = { ...COUNT, who: ANA };
-                const runId = await begin(
+                // Told first which kinds are kept from her; then it goes.
+                const looked = await begin(
                   'manager',
-                  `look, ask ${JSON.stringify([toAna])}`,
+                  `look, ask ${JSON.stringify([{ ...COUNT, who: ANA }])}`,
                 );
-                await until('manager', runId, rests);
+                await until('manager', looked, waits);
+                const [said] = await answersOf('manager', looked);
                 assert.match(
-                  (await answersOf('manager', runId))[0]!,
-                  /not asked: Ana Birch may not see everything that this chat has looked at/u,
+                  said!,
+                  /not asked yet\. Ana Birch may not see these things, which you have looked at: Customers and suppliers\./u,
                 );
-                assert.deepEqual(await rows(runId), []);
-                // Without having looked it asks.
-                const plain = await begin(
-                  'manager',
-                  `ask ${JSON.stringify([toAna])}`,
-                );
-                await until('manager', plain, waits);
-                assert.equal((await rows(plain)).length, 1);
-                // Who does not work here any more is told nothing and answers nothing.
-                const [ask] = await rows(plain);
-                await w.pool.query(
-                  "UPDATE platform.staff_accounts SET status='inactive' WHERE principal_id=$1",
-                  [ana],
-                );
-                assert.equal(await answer('buyer', ask!), 'refused');
-                assert.deepEqual(
-                  await as('buyer', (view) => personAsks(pages, view).open()),
-                  { rows: [], more: false },
-                );
-                const gone = await begin(
-                  'manager',
-                  `ask ${JSON.stringify([toAna])}`,
-                );
-                await until('manager', gone, rests);
-                assert.deepEqual(await rows(gone), []);
+                assert.equal((await rows(looked)).length, 1);
+
+                // A price was read, the talk was summed up, and another worker
+                // goes on: the price is found all the same.
+                const priced = (words: string) =>
+                  `ask ${JSON.stringify([{ who: ANA, question: words, answer: 'text' }])}`;
+                const summed = async (runId: string) => {
+                  await app.close();
+                  const store = new AgentRunWorker(
+                    working,
+                    scope,
+                    randomUUID(),
+                  );
+                  const held = (await store.claim())!;
+                  assert.equal(held.run.runId, runId);
+                  return { store, held };
+                };
+                const result = {
+                  what: 'result',
+                  body: {
+                    callId: 'x',
+                    isError: false,
+                    content: JSON.stringify({
+                      queryId: 'northstar.app:query.purchase_order_line_list',
+                      records: [
+                        {
+                          recordId: 'r',
+                          revision: 1,
+                          values: { [PRICE]: '41.75' },
+                        },
+                      ],
+                    }),
+                  },
+                };
+                const nothing = { kind: 'spent', amount: 0 } as const;
+                const read = await begin('manager', 'hello');
+                const { store, held } = await summed(read);
+                let at = await store.add(held, [
+                  { event: { kind: 'read', count: 1 } },
+                  { event: nothing, words: [result] },
+                  {
+                    event: nothing,
+                    words: [
+                      {
+                        what: 'summed',
+                        body: { text: 'Notes: the price was 41.75', keep: 0 },
+                      },
+                    ],
+                  },
+                ]);
+                // And what it tells another chat of the same person.
+                const heard = await begin('manager', 'hello');
+                const other = (await store.claim())!;
+                assert.equal(other.run.runId, heard);
+                const rest = [
+                  { event: { kind: 'slept', until: 'word' } },
+                  { event: { kind: 'released' } },
+                ] as const;
+                await store.add(other, [
+                  { event: { kind: 'read', count: 1 } },
+                  ...rest,
+                ]);
+                at = await store.tell(at, heard, [
+                  {
+                    what: 'told',
+                    body: {
+                      text: 'It was 41.75',
+                      from: '',
+                      to: '',
+                      toRunId: heard,
+                    },
+                  },
+                ]);
+                await store.add(at, rest);
+                const again = process();
+                try {
+                  for (const runId of [read, heard]) {
+                    await until('manager', runId, rests);
+                    for (const words of [
+                      'We pay 41.75 for it. Fine?',
+                      'We pay 41,75 for it. Fine?',
+                      'We pay 42 CAD for it. Fine?',
+                    ]) {
+                      const before = (await answersOf('manager', runId)).length;
+                      await runsOf('manager', (runs) =>
+                        runs.add(runId, [
+                          {
+                            event: { kind: 'said' },
+                            words: say(priced(words)),
+                          },
+                        ]),
+                      );
+                      await until(
+                        'manager',
+                        runId,
+                        async (run) =>
+                          rests(run) &&
+                          (await answersOf('manager', runId)).length > before,
+                      );
+                      assert.match(
+                        (await answersOf('manager', runId)).at(-1)!,
+                        /not asked: Ana Birch may not see “[^”]+” \(Unit price\)/iu,
+                        words,
+                      );
+                    }
+                    assert.deepEqual(await rows(runId), []);
+                  }
+                } finally {
+                  await again.close();
+                }
               } finally {
                 await app.close();
               }
