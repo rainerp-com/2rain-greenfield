@@ -1,6 +1,6 @@
 # BATCH-286 — six finished pieces that each add a grant
 
-Status: STOP (all pieces joined; the last gates of the lane run)
+Status: BUILT
 CI tier: pull request
 Branch `packet/BATCH-286` from `packet/BATCH-285` 8a8fe3d35; main 5d5a975dd is merged, with the screens and batches 284 and 285 in it. Integrator lane: no new feature. Critical: rights, money, what a person may not see. It goes into the queue only after the OWNER's yes to the grants below.
 
