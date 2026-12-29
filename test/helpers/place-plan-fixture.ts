@@ -14,7 +14,8 @@ import { readyList } from './source-lists.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';
-export const at = (kind: string, local: string) => `${N}${kind}.custom_${local}`;
+export const at = (kind: string, local: string) =>
+  `${N}${kind}.custom_${local}`;
 export const local = (label: string) =>
   label.toLowerCase().replaceAll(' ', '_');
 
@@ -24,6 +25,8 @@ export interface PlaceTrade {
   /** What goes along and carries: links of the trip to one type. */
   readonly carriers?: readonly string[];
   readonly thing?: string;
+  /** Lines of the stop whose total has to fit as well. */
+  readonly lines?: string;
   readonly brings: string;
   readonly collects: string;
   readonly reloads: string;
@@ -36,7 +39,7 @@ export const HAULAGE: PlaceTrade = {
   stop: 'Drops',
   trip: 'Runs',
   carriers: ['Lorry', 'Trailer'],
-  thing: 'Machines',
+  thing: 'Diggers',
   brings: 'Deliver',
   collects: 'Pick up',
   reloads: 'Load again',
@@ -61,6 +64,7 @@ export const MADE_UP: PlaceTrade = {
   trip: 'Flims',
   carriers: ['Quax', 'Drell'],
   thing: 'Plonks',
+  lines: 'Smeets',
   brings: 'Wib',
   collects: 'Wob',
   reloads: 'Wub',
@@ -147,6 +151,30 @@ export function placeTypes(trade: PlaceTrade): unknown[] {
     ]),
     link(stop, 'Goes with', trip),
     ...(thing ? [link(stop, 'Thing', thing)] : []),
+    ...(trade.lines
+      ? [
+          {
+            kind: 'addLineTable',
+            entity: at('entity', local(stop)),
+            label: trade.lines,
+            fields: [
+              { label: 'What it is', type: 'text', required: true },
+              { ...number('Heft'), required: true },
+            ],
+          },
+          {
+            kind: 'addDerivedValue',
+            schemaVersion: 'v6',
+            entity: at('entity', local(stop)),
+            value: {
+              kind: 'total',
+              label: 'Heft in all',
+              relationId: at('relation', `${local(stop)}_lines_parent`),
+              aggregandFieldId: at('field', `${local(stop)}_lines_heft`),
+            },
+          },
+        ]
+      : []),
     moment(stop, 'Opens'),
     moment(stop, 'Shuts'),
     place(stop, 'Where'),
@@ -245,6 +273,15 @@ export function whatFits(trade: PlaceTrade): Row[] {
       counts: [n.of(rear, 'Empty')],
       most: [n.of(front, 'Pulls')],
     }),
+    ...(trade.lines
+      ? [
+          limit('By its lines', {
+            amount: [n.stop('Heft in all')],
+            over: [n.carrier(front)],
+            most: [n.of(front, 'Carries')],
+          }),
+        ]
+      : []),
     limit('All together', {
       over: [n.carrier(front), n.carrier(rear)],
       counts: [n.of(front, 'Empty'), n.of(rear, 'Empty')],
@@ -259,7 +296,18 @@ export const placeDesign = (trade: PlaceTrade): unknown[] => [
   placePlan(trade),
   ...whatFits(trade),
   readyList(names(trade).source),
+  leaveRule(trade),
 ];
+/** Nobody leaves with an order that does not hold. */
+export const leaveRule = (trade: PlaceTrade, more: Row = {}) => ({
+  kind: 'guardMove',
+  entity: names(trade).tripType,
+  action: trade.leave,
+  requires: { kind: 'planHolds', plan: names(trade).stopType },
+  // Who carries nothing is only told.
+  ...(trade.carriers ? {} : { otherwise: 'warn' }),
+  ...more,
+});
 
 /** The design after these members, each a member or a function of the design. */
 export function placed(base: Row, members: readonly unknown[]): Row {

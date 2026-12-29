@@ -10,8 +10,8 @@ import type { PoolClient } from 'pg';
 import {
   boundPlacePlans,
   numberKey,
+  type BoundNumber,
   type BoundPlacePlan,
-  type PlanNumber,
 } from '../../canonical-model/src/place-plan.js';
 import {
   planTrip,
@@ -30,7 +30,6 @@ import {
   routeFigureIds,
   routeSourceId,
 } from '../../canonical-model/src/route-source.js';
-import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
 import { addressColumns } from './address-storage.js';
 import type { CompanyDay } from './condition-sql.js';
@@ -41,7 +40,6 @@ import {
   type EngineRow,
 } from './engine-source-reads.js';
 import { dueStorage } from './meter-readings.js';
-import { ownRecordsCondition } from './module-runtime-interpreter.js';
 import { quotedIdentifier } from './record-table.js';
 
 /** More than the limit: nothing of it is told. */
@@ -85,8 +83,19 @@ class Reads {
     this.columns.push(`${sql} AS ${name}`);
     return name;
   }
-  number(one: PlanNumber & { readonly entityIds: readonly string[] }): string {
+  number(one: BoundNumber): string {
     const { alias, at } = this.#behind(one.path, one.entityIds);
+    if (one.total) {
+      const { relationId, lineEntityId, fieldId } = one.total;
+      const line = dueStorage(this.storage, lineEntityId);
+      // No line is not 0, and one that says nothing leaves the sum unknown.
+      const sum = fieldId
+        ? `CASE WHEN count(*) = count(l.${line.column(fieldId)}) THEN sum(l.${line.column(fieldId)}) END`
+        : 'nullif(count(*), 0)';
+      return this.add(
+        `(SELECT (${sum})::text FROM ${line.table} l WHERE ${line.live('l')} AND l.${line.column(relationId)} = ${alias}.${at.id})`,
+      );
+    }
     return this.add(`${alias}.${at.column(one.fieldId)}::text`);
   }
   text = (id: string) => this.add(`r.${this.own.column(id)}::text`);
@@ -158,7 +167,6 @@ export async function readPlannedTrips(
     company: { company, zone, boundary },
     since,
     tripIds,
-    own = [],
     hidden = new Set<string>(),
   }: {
     readonly company: CompanyDay;
@@ -166,7 +174,6 @@ export async function readPlannedTrips(
     readonly since: string | null;
     /** These alone. */
     readonly tripIds?: readonly string[] | undefined;
-    readonly own?: readonly OwnRecordsPlan[];
     readonly hidden?: ReadonlySet<string>;
   },
 ): Promise<readonly PlannedTripRow[]> {
@@ -192,10 +199,7 @@ export async function readPlannedTrips(
   const values: unknown[] = [company];
   const bind = (value: unknown) => `$${String(values.push(value))}`;
   const leaves = `r.${trips.own.column(plan.leavesFieldId)}`;
-  const where = [
-    trips.own.live('r'),
-    ...own.map((one) => ownRecordsCondition(storage, one, values, 'r')),
-  ];
+  const where = [trips.own.live('r')];
   if (tripIds) where.push(`r.${trips.own.id} = ANY(${bind(tripIds)}::uuid[])`);
   if (since !== null)
     where.push(
@@ -240,6 +244,11 @@ export async function readPlannedTrips(
     [...s.numbers].map(([key, one]) => [key, stops.number(one)]),
   );
   const link = `r.${stops.own.column(plan.tripRelationId)}`;
+  const stopValues: unknown[] = [
+    company,
+    tripRows.rows.map(({ id }) => id),
+    ...(plan.leftOut.length && plan.stateFieldId ? [plan.leftOut] : []),
+  ];
   const stopRows = await client.query<Row & { readonly id: string }>(
     `SELECT r.${stops.own.id}::text AS id, ${stops.columns.join(', ')}
        FROM ${stops.own.table} r ${stops.joins.join(' ')}
@@ -249,11 +258,7 @@ export async function readPlannedTrips(
           : ''
       }
       LIMIT ${String(ROUTE_LIMIT + 1)}`,
-    [
-      company,
-      tripRows.rows.map(({ id }) => id),
-      ...(plan.leftOut.length && plan.stateFieldId ? [plan.leftOut] : []),
-    ],
+    stopValues,
   );
   if (stopRows.rows.length > ROUTE_LIMIT) throw new TooManyStops();
   const kept = plan.titleFieldIds.some((id) => hidden.has(id));
@@ -387,7 +392,6 @@ registerEngineSourceReader({
         company,
         since: at.period?.from ?? daysBefore(company.day, ROUTE_DAYS),
         tripIds,
-        own: at.own.get(plan.tripListQueryId) ?? [],
         hidden: at.hidden,
       });
       const rows = found.flatMap((one) => rowsOf(plan, one));
@@ -412,7 +416,6 @@ registerEngineSourceReader({
         company,
         since: daysBefore(company.day, ROUTE_DAYS),
         tripIds: recordIds,
-        own: at.own.get(plan.tripListQueryId) ?? [],
         hidden: at.hidden,
       });
       return {

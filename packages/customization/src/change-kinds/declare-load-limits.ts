@@ -6,6 +6,7 @@ import {
   numberKey,
   PLAN_NUMBER_KINDS,
   placePlansOf,
+  planTotalOf,
   type PlacePlan,
 } from '../../../canonical-model/src/place-plan.js';
 import { companyListOf } from '../../../canonical-model/src/step-deadline.js';
@@ -92,12 +93,23 @@ const kindOf = (field: Row) => String((field.fieldType as Row).kind);
  * of the change. */
 export function planNumbers(def: unknown, entityId: string): Choice[] {
   const of = (at: string, path: readonly string[], words: string): Choice[] => [
+    // A total of lines is no field of its own.
+    ...rows(def, 'rollups')
+      .filter(
+        (one) =>
+          one.entityId === at && planTotalOf(def, String(one.fieldId)) != null,
+      )
+      .map((one) => ({
+        value: numberKey({ path: [...path], fieldId: String(one.fieldId) }),
+        label: `${words}${String(one.label)}`,
+      })),
     ...rows(def, 'fields')
       .filter(
         (one) =>
           live(one) &&
           ref(one.entity) === at &&
-          PLAN_NUMBER_KINDS.includes(kindOf(one)),
+          PLAN_NUMBER_KINDS.includes(kindOf(one)) &&
+          planTotalOf(def, String(one.fieldId)) !== null,
       )
       .map((one) => ({
         value: numberKey({ path: [...path], fieldId: String(one.fieldId) }),

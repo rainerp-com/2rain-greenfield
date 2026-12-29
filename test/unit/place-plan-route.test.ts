@@ -231,6 +231,7 @@ test('two decks are never added up', () => {
   assert.deepEqual(words(none), [
     'The load stands on “deck”, and “Round” has none.',
   ]);
+  assert.equal(tripHolds(none), 'notKnown');
 });
 
 const combined = plan({

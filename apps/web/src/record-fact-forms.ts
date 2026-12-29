@@ -8,6 +8,7 @@ import { agreeKey } from '../../../packages/canonical-model/src/linked-record-fa
 import {
   agreeWords,
   NUMBER_GIVEN_WORDS,
+  PLAN_HOLDS_WORDS,
   TEXT_GIVEN_WORDS,
   type RecordFactRequirement,
 } from '../../../packages/customization/src/record-fact-draft.js';
@@ -69,6 +70,10 @@ export function recordFactSubmission(
   if (form.requires === 'hasLine') {
     const list = target.lists?.find((one) => one.relationId === form.list);
     return list ? { kind: 'hasLine', lines: list.relationId } : null;
+  }
+  if (form.requires === 'planHolds') {
+    const plan = target.plans?.find((one) => one.entityId === form.plan);
+    return plan ? { kind: 'planHolds', plan: plan.entityId } : null;
   }
   const from =
     form.requires === 'linkedHereIn'
@@ -207,6 +212,13 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
       about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,
       requires: 'hasLine',
       given: ['list', list.relationId],
+      boxes: [],
+    })),
+    ...(target.plans ?? []).map((plan): RecordFactForm => ({
+      legend: `an action on ${target.label} waits until “${plan.label}” holds`,
+      about: `Before an action on ${target.label}, it is worked out whether every ${plan.label} can be done in its order, in time and within what fits. ${PLAN_HOLDS_WORDS}`,
+      requires: 'planHolds',
+      given: ['plan', plan.entityId],
       boxes: [],
     })),
   ];

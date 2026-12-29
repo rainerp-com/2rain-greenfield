@@ -101,7 +101,7 @@ export function placePlanSentences(from: unknown, to: unknown): string[] {
     out.push(...added, ...gone.map((one) => `No longer: ${one}`));
     if (!old)
       out.push(
-        `Nothing is booked, moved or stored: it is worked out when somebody looks, for what may leave from ${String(ROUTE_DAYS)} days ago on. What is empty is told as not known, never as zero. A person who may not open every list it rests on is told nothing of it. To see it, make a list of it: Customize, “Save a list view”, “New list: ${plan.label}: order and times”. An action waits for it only with a rule of its own: without one, somebody can go out although it does not hold.`,
+        `Nothing is booked, moved or stored: it is worked out when somebody looks, for what may leave from ${String(ROUTE_DAYS)} days ago on. What is empty is told as not known, never as zero. A person who may not read all it is worked out from is told nothing of it. To see it, make a list of it: Customize, “Save a list view”, “New list: ${plan.label}: order and times”. An action waits for it only with a rule of its own: without one, somebody can go out although it does not hold.`,
       );
   }
   for (const plan of was.values())

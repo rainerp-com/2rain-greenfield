@@ -7,6 +7,7 @@ import {
   type PlacePlan,
   type PlanNumber,
 } from '../../../canonical-model/src/place-plan.js';
+import { canonicalize } from '../../../canonical-model/src/canonicalize.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
 
@@ -45,7 +46,7 @@ export function applyLoadLimits(authored: Json, patch: Patch): Outcome | null {
     );
   const next = said(authored, plan, patch);
   if (typeof next === 'string') return refuse(next);
-  if (JSON.stringify(next) === JSON.stringify(plan))
+  if (canonicalize(next) === canonicalize(plan))
     return refuse('It says exactly that already.');
   authored.placePlans = all.map((one) => (one === plan ? next : one)) as never;
   const problem = placePlanProblem(authored);

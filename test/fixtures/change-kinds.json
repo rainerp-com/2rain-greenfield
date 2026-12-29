@@ -4867,5 +4867,44 @@
       "types": {},
       "versions": []
     }
+  },
+  "declarePlacePlan": {
+    "change": {
+      "kind": "declarePlacePlan",
+      "entity": "northstar.app:entity.custom_drops",
+      "trip": "northstar.app:relation.custom_drops_goes_with",
+      "order": "northstar.app:field.custom_drops_turn",
+      "place": "northstar.app:field.custom_drops_where",
+      "from": "northstar.app:field.custom_drops_opens",
+      "until": "northstar.app:field.custom_drops_shuts",
+      "within": "finish",
+      "minutes": "northstar.app:field.custom_drops_takes",
+      "leftOut": ["northstar.app:state.custom_drops_called_off"],
+      "leaves": "northstar.app:field.custom_runs_leaves",
+      "back": "northstar.app:field.custom_runs_home_by",
+      "start": "northstar.app:field.custom_runs_base",
+      "ends": "start",
+      "speed": "100"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
+  },
+  "declareLoadLimits": {
+    "change": {
+      "kind": "declareLoadLimits",
+      "entity": "northstar.app:entity.custom_drops",
+      "say": "does",
+      "brings": ["northstar.app:option.custom_drops_what_deliver"],
+      "collects": ["northstar.app:option.custom_drops_what_pick_up"],
+      "reloads": ["northstar.app:option.custom_drops_what_load_again"]
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

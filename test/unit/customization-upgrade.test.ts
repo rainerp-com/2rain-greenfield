@@ -3,6 +3,14 @@ import {
   becomesBill,
   ownBillsDesign,
 } from '../helpers/own-company-bills-design.js';
+import {
+  HAULAGE,
+  names,
+  placed,
+  placePlan,
+  placeTypes,
+  whatFits,
+} from '../helpers/place-plan-fixture.js';
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import {
   BUDGET,
@@ -863,6 +871,22 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
+const goneTo = placed(base as never, placeTypes(HAULAGE)) as typeof repairOrders;
+const plannedGoneTo = placed(goneTo as never, [
+  placePlan(HAULAGE),
+]) as typeof repairOrders;
+const retiredStop = (from: typeof repairOrders) => {
+  const retired = structuredClone(from);
+  declaration(
+    retired,
+    'entities',
+    'entityId',
+    names(HAULAGE).stopType,
+  ).lifecycle = 'retired';
+  return retired;
+};
+const retiredGoneTo = retiredStop(goneTo);
+const retiredPlannedGoneTo = retiredStop(plannedGoneTo);
 const retiredJobJournal = structuredClone(repairOrders);
 declaration(
   retiredJobJournal,
@@ -2220,29 +2244,20 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
-  // ROUTES-3: scaffolded; a retired record type identifies it.
+  // ROUTES-3: a retired stop identifies both.
   declarePlacePlan: {
-    source: repairOrders,
-    conflict: retiredRepairOrders,
-    change: {
-      kind: 'declarePlacePlan',
-      entity: id('entity.custom_repair_order'),
-      label: 'Example',
-    },
+    source: goneTo,
+    conflict: retiredGoneTo,
+    change: placePlan(HAULAGE),
     code: 'RETIRED_TARGET',
-    subject: id('entity.custom_repair_order'),
+    subject: names(HAULAGE).stopType,
   },
-  // ROUTES-3: scaffolded; a retired record type identifies it.
   declareLoadLimits: {
-    source: repairOrders,
-    conflict: retiredRepairOrders,
-    change: {
-      kind: 'declareLoadLimits',
-      entity: id('entity.custom_repair_order'),
-      label: 'Example',
-    },
+    source: plannedGoneTo,
+    conflict: retiredPlannedGoneTo,
+    change: whatFits(HAULAGE)[0]!,
     code: 'RETIRED_TARGET',
-    subject: id('entity.custom_repair_order'),
+    subject: names(HAULAGE).stopType,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

@@ -47,6 +47,7 @@ export {
  *   as a reason, or a number of it, such as a price. It belongs to the one
  *   action that asks for it;
  * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line;
+ * - `planHolds` (ROUTES-3): all that a place plan checks of this trip holds;
  * - `billsPaid` (GOING-OUT-1): what its bills still owe is paid, or held for it.
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
@@ -80,6 +81,8 @@ export const BILLS_PAID_OPERATION_READER = 278;
 
 /** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
 export const HAS_LINE_OPERATION_READER = 246;
+/** ROUTES-3: only for a move that waits until a place plan holds. */
+export const PLAN_HOLDS_OPERATION_READER = 284;
 
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
@@ -212,6 +215,12 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     /** Asked again when a booking of it is handed over or its stock leaves. */
     atOut: z.literal(true).optional(),
     /** `warn` only on the action that lets a record through. */
+    otherwise,
+  }),
+  z.strictObject({
+    kind: z.literal('planHolds'),
+    /** The record type whose place plan goes by this one. */
+    planEntityId: id,
     otherwise,
   }),
 ]);
@@ -466,6 +475,14 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
       .optional(),
     otherwise,
   }),
+  z.strictObject({
+    kind: z.literal('planHolds'),
+    planEntityId: id,
+    label: z.string().min(1).max(200),
+    /** Every list it is worked out from: who may read them all is told. */
+    readQueryIds: z.array(id).min(1).max(64),
+    otherwise,
+  }),
 ]);
 export type CompiledMoveCondition = z.infer<typeof CompiledMoveCondition>;
 export const CompiledMoveConditions = z
@@ -550,6 +567,16 @@ export const declaresHasLine = (revision: unknown): boolean =>
       ),
   );
 
+/** ROUTES-3: does any move wait until a place plan holds? */
+export const declaresPlanHolds = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'planHolds'),
+      ),
+  );
+
 /**
  * Why a declared condition cannot be decided, or null. `guardable` is the
  * compiler's census of machines only a person's generic move moves.
@@ -585,7 +612,9 @@ export function moveConditionProblem(
                         ? c.fieldId
                         : c.kind === 'hasLine'
                           ? `any:${c.relationId}`
-                          : c.kind,
+                          : c.kind === 'planHolds'
+                            ? `plan:${c.planEntityId}`
+                            : c.kind,
           ),
         ).size !== conditions.length
       )
@@ -723,6 +752,7 @@ export function compiledMoveConditions(
         'partsBilled',
         'creditLimit',
         'billsPaid',
+        'planHolds',
       ].includes(c.kind)
         ? original
         : revision,
@@ -1005,6 +1035,22 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     may
       ? `${subject} has no line under “${lines}” yet. Add one first.`
       : `${subject} waits for something you cannot see.`,
+  /** ROUTES-3: what a place plan says of this trip; `said` is null for a person
+   * who may not read all it is worked out from, and then nothing is told. */
+  planHolds: (
+    subject: string,
+    plan: string,
+    said:
+      readonly { readonly at: string | null; readonly words: string }[] | null,
+    /** Something fails; else something is not known. */
+    fails: boolean,
+  ) =>
+    said === null
+      ? `${subject} waits for something you cannot see.`
+      : `${fails ? `“${plan}” does not hold on ${subject}` : `Whether “${plan}” holds on ${subject} is not known`}: ${said
+          .slice(0, 5)
+          .map(({ at, words }) => (at === null ? words : `${at}: ${words}`))
+          .join(' ')}${said.length > 5 ? ' And more.' : ''}`,
   /** FACTS-1: somebody holds what the fact is about at this very moment. */
   busy: (subject: string) =>
     `Something that belongs to ${subject} is being changed by somebody else at this moment. Nothing was changed. Try again.`,

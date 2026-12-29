@@ -336,6 +336,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=linksAgree',
       'throughLines',
       'kind=hasLine',
+      // ROUTES-3: an action that waits until a trip holds.
+      'kind=planHolds',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',

@@ -354,6 +354,8 @@
     "add-work-plan.ts": "stood on 27 December 2026",
     "board-view.ts": "stood on 27 December 2026",
     "booking-set.ts": "stood on 27 December 2026",
+    "declare-load-limits.ts": "What fits, on any place plan: a company names the choice that brings, what a load stands on and each limit, all of them fields and links of its own types",
+    "declare-place-plan.ts": "Work plan: the work is at a place, for any record type that links to what goes out: order, address, times and speed are the company's own fields; lists over an engine's rows show it",
     "builder.ts": "stood on 27 December 2026",
     "calendar-view.ts": "stood on 27 December 2026",
     "declare-budget.ts": "stood on 27 December 2026",

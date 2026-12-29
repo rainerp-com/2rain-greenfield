@@ -18,7 +18,7 @@ import {
   target,
   type Json,
 } from './record-fact.js';
-import { companyListOf, titlesOf } from './step-deadline.js';
+import { companyListOf, titlesOf } from './company-lists.js';
 
 export * from './place-plan-schema.js';
 
@@ -27,6 +27,14 @@ export interface BoundNumber extends PlanNumber {
   readonly entityIds: readonly string[];
   /** "Trailer: Empty weight". */
   readonly label: string;
+  /** It is the total of lines, added up anew: without a line, or with one that
+   * says nothing, it is not known, where the total itself says 0. */
+  readonly total?: {
+    readonly relationId: string;
+    readonly lineEntityId: string;
+    /** Absent: how many lines there are. */
+    readonly fieldId?: string;
+  };
 }
 export interface BoundLimit extends Omit<
   PlanLimit,
@@ -115,6 +123,42 @@ export const isPlaceField = (def: unknown, fieldId: string): boolean =>
   rows(def, 'connectorBindings').some((one) => one.fieldId === fieldId);
 export const isMomentField = (def: unknown, fieldId: string): boolean =>
   rows(def, 'dateTimeFields').some((one) => one.fieldId === fieldId);
+
+/** A total that can be added up here, null for one that cannot, and undefined
+ * for a number that a record keeps itself. */
+export function planTotalOf(
+  def: unknown,
+  fieldId: string,
+): NonNullable<BoundNumber['total']> | null | undefined {
+  const worked = (key: string) =>
+    rows(def, key).some((one) => one.fieldId === fieldId);
+  const total = rows(def, 'rollups').find((one) => one.fieldId === fieldId);
+  if (!total)
+    return worked('derivedTotals') || worked('calculatedDisplayFields')
+      ? null
+      : undefined;
+  const link = rows(def, 'relations').find(
+    (one) => one.relationId === total.relationId && active(one),
+  );
+  const of =
+    total.aggregandFieldId === undefined
+      ? undefined
+      : String(total.aggregandFieldId);
+  if (
+    !link ||
+    total.source !== undefined ||
+    total.filter !== undefined ||
+    total.window !== undefined ||
+    !(total.operator === 'count' || (total.operator === 'sum' && of)) ||
+    (of !== undefined && planTotalOf(def, of) !== undefined)
+  )
+    return null;
+  return {
+    relationId: String(link.relationId),
+    lineEntityId: target(link.sourceEntity),
+    ...(total.operator === 'sum' && of !== undefined && { fieldId: of }),
+  };
+}
 
 /** One ID for one number, wherever it is named. */
 export const numberKey = ({ path, fieldId }: PlanNumber): string =>
@@ -279,12 +323,22 @@ function bindOne(def: unknown, plan: PlacePlan): BoundPlacePlan {
       entityIds.push(at);
     }
     const field = fieldOf(def, one.fieldId, at);
-    if (!field || !isNumber(field))
+    const kept = rows(def, 'rollups').find(
+      (total) => total.fieldId === one.fieldId && total.entityId === at,
+    );
+    if (!kept && (!field || !isNumber(field)))
       return no(`Choose a number of ${labelOf(def, at)}.`, one.fieldId);
-    const word = String(field.label);
+    const word = String((field ?? kept)!.label);
+    const total = planTotalOf(def, one.fieldId);
+    if (total === null)
+      return no(
+        `“${word}” is worked out each time it is shown. Choose a number that is typed or kept, or a plain total of lines.`,
+        one.fieldId,
+      );
     return {
       ...one,
       entityIds,
+      ...(total && { total }),
       label: one.path.length
         ? `${linkLabel(def, one.path.at(-1)!)}: ${word}`
         : word,
@@ -334,6 +388,20 @@ function bindOne(def: unknown, plan: PlacePlan): BoundPlacePlan {
 export const bindPlacePlans = (def: unknown): readonly BoundPlacePlan[] =>
   placePlansOf(def).map((plan) => bindOne(def, plan));
 
+/** The plan of one record type, or null where it has none that can stand. */
+export function boundPlanOf(
+  def: unknown,
+  entityId: string,
+): BoundPlacePlan | null {
+  const plan = placePlansOf(def).find((one) => one.entityId === entityId);
+  try {
+    return plan ? bindOne(def, plan) : null;
+  } catch (error) {
+    if (error instanceof PlacePlanRefusal) return null;
+    throw error;
+  }
+}
+
 /** The first refusal of a definition, or null. */
 export function placePlanProblem(def: unknown): PlacePlanRefusal | null {
   try {
@@ -348,74 +416,59 @@ export function placePlanProblem(def: unknown): PlacePlanRefusal | null {
 export const boundPlacePlans = (payload: unknown): readonly BoundPlacePlan[] =>
   rows(payload, 'placePlans') as unknown as readonly BoundPlacePlan[];
 
-/** What the order, the places and the times rest on. */
+/**
+ * All that any answer is worked out from. A time at a stop holds the minutes in
+ * which something was moved aside, and "holds" says that a vehicle is full; so
+ * whoever may not read one part of it is told nothing of the plan, and never
+ * which part that is.
+ */
 export function planRests(plan: BoundPlacePlan): EngineRests {
-  const whole = [plan.listQueryId];
-  const own: EngineRests = {
-    queryIds: [plan.listQueryId, plan.tripListQueryId],
-    // One stop that is not seen moves every one after it.
-    wholeQueryIds: whole,
-    fieldIds: [
-      plan.orderFieldId,
-      plan.placeFieldId,
-      plan.leavesFieldId,
-      plan.startFieldId,
-      ...[
-        plan.fromFieldId,
-        plan.untilFieldId,
-        plan.minutesFieldId,
-        plan.backFieldId,
-        plan.leftOut.length ? plan.stateFieldId : undefined,
-      ].flatMap((one) => one ?? []),
-    ],
-    links: [{ queryId: plan.listQueryId, relationId: plan.tripRelationId }],
-    nameFieldIds: [...plan.titleFieldIds, ...plan.tripTitleFieldIds],
-  };
-  // Minutes to move something aside tell what stands there.
-  return plan.carriers.some((one) => one.asideMinutes !== undefined)
-    ? { ...own, ...both(own, loadRests(plan)) }
-    : own;
-}
-const both = (left: EngineRests, right: EngineRests) => {
-  const join = (key: 'queryIds' | 'wholeQueryIds' | 'fieldIds') => [
-    ...new Set([...(left[key] ?? []), ...(right[key] ?? [])]),
-  ];
-  return {
-    queryIds: join('queryIds'),
-    wholeQueryIds: join('wholeQueryIds'),
-    fieldIds: join('fieldIds'),
-    links: [...(left.links ?? []), ...(right.links ?? [])],
-  };
-};
-/** What stands on it rests on every type and number it is worked out from. */
-export function loadRests(plan: BoundPlacePlan): EngineRests {
   const numbers = plan.limits.flatMap((one) => [
     ...one.amount,
     ...one.counts,
     ...one.most,
   ]);
-  const first = (queryId: string, all: readonly string[]) =>
+  const links = (queryId: string, all: readonly string[]) =>
     [...new Set(all)].map((relationId) => ({ queryId, relationId }));
+  const first = (all: readonly BoundNumber[]) =>
+    all.flatMap(({ path }) => path.slice(0, 1));
+  const lists = [
+    ...new Set([plan.listQueryId, plan.tripListQueryId, ...plan.loadQueryIds]),
+  ];
   return {
-    queryIds: [plan.listQueryId, ...plan.loadQueryIds],
-    wholeQueryIds: [plan.listQueryId, ...plan.loadQueryIds],
+    queryIds: lists,
+    // One record that is not seen changes what is said of all the others.
+    wholeQueryIds: lists,
     fieldIds: [
-      ...new Set([
-        ...(plan.does ? [plan.does.fieldId] : []),
-        ...plan.carriers.flatMap((one) => one.when?.fieldId ?? []),
-        ...numbers.map((one) => one.fieldId),
-      ]),
+      ...new Set(
+        [
+          plan.orderFieldId,
+          plan.placeFieldId,
+          plan.fromFieldId,
+          plan.untilFieldId,
+          plan.minutesFieldId,
+          plan.leavesFieldId,
+          plan.backFieldId,
+          plan.startFieldId,
+          plan.leftOut.length ? plan.stateFieldId : undefined,
+          plan.does?.fieldId,
+          ...plan.carriers.map((one) => one.when?.fieldId),
+          ...numbers.flatMap((one) => [one.fieldId, one.total?.fieldId]),
+        ].filter((one) => one !== undefined),
+      ),
     ],
     links: [
-      ...first(plan.tripListQueryId, [
-        ...plan.carriers.map((one) => one.relationId),
+      ...links(plan.listQueryId, [
+        plan.tripRelationId,
+        ...first(plan.limits.flatMap((one) => one.amount)),
       ]),
-      ...first(
-        plan.listQueryId,
-        plan.limits.flatMap((one) =>
-          one.amount.flatMap((n) => n.path.slice(0, 1)),
-        ),
-      ),
+      ...links(plan.tripListQueryId, [
+        ...plan.carriers.map((one) => one.relationId),
+        ...first(plan.limits.flatMap((one) => [...one.counts, ...one.most])),
+      ]),
+    ],
+    nameFieldIds: [
+      ...new Set([...plan.titleFieldIds, ...plan.tripTitleFieldIds]),
     ],
   };
 }

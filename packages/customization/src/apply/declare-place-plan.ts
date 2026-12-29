@@ -5,6 +5,7 @@ import {
   placePlansOf,
   type PlacePlan,
 } from '../../../canonical-model/src/place-plan.js';
+import { canonicalize } from '../../../canonical-model/src/canonicalize.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -92,7 +93,7 @@ export function applyPlacePlan(
     carriers: before?.carriers ?? [],
     limits: before?.limits ?? [],
   };
-  if (before && JSON.stringify(before) === JSON.stringify(next))
+  if (before && canonicalize(before) === canonicalize(next))
     return refuse(`“${type}” is planned exactly like that already.`);
   authored.placePlans = [...others, next] as never;
   const problem = placePlanProblem(authored);

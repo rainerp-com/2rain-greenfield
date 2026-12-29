@@ -278,7 +278,7 @@ export function planTrip(
   if (withLoads && does)
     stops.forEach((stop, at) => {
       const what = stop.says.get(does.fieldId) ?? null;
-      const { gaps, fails } = of.get(stop.id)!.load;
+      const { gaps } = of.get(stop.id)!.load;
       if (what === null) {
         gaps.push(`${name(does.fieldId)} is empty.`);
         partly = true;
@@ -293,7 +293,7 @@ export function planTrip(
         return;
       }
       if (!trip.carriers.has(carrier.relationId)) {
-        fails.push(
+        gaps.push(
           `The load stands on “${carrier.label}”, and “${plan.tripLabel}” has none.`,
         );
         partly = true;
@@ -442,22 +442,15 @@ export function planTrip(
     on: [],
     off: [],
   });
-  const times =
-    checked.times ??
-    (known
-      ? [free, bare].reduce<typeof checked.times>(
-          (found, as) =>
-            found ??
-            checkRoute({
-              ...route,
-              limits: [],
-              until: NEVER * 2,
-              stops: route.stops.map(as),
-              early: true,
-            }).times,
-          null,
-        )
-      : null);
+  const eased = (as: (stop: RouteStop) => RouteStop) =>
+    checkRoute({
+      ...route,
+      limits: [],
+      until: NEVER * 2,
+      stops: route.stops.map(as),
+      early: true,
+    }).times;
+  const times = checked.times ?? (known ? (eased(free) ?? eased(bare)) : null);
   const at = new Map(times?.stops.map((one) => [one.stopId, one]));
   const lates = new Map<string, number>();
   for (const stop of stops) {

@@ -13,7 +13,6 @@ import {
 import {
   bindPlacePlans,
   declaresPlacePlans,
-  loadRests,
   planHasLoads,
   planRests,
   PlacePlanRefusal,
@@ -86,7 +85,6 @@ export const routeExplains = (plan: BoundPlacePlan): string =>
 
 function columnsOf(plan: BoundPlacePlan): EngineColumnDeclaration[] {
   const loads = planHasLoads(plan);
-  const rests = loads ? { rests: loadRests(plan) } : {};
   const minutes = { kind: 'count', unit: 'min' } as const;
   const moment = (columnId: string, label: string) => ({
     columnId,
@@ -175,20 +173,17 @@ function columnsOf(plan: BoundPlacePlan): EngineColumnDeclaration[] {
             label: 'On board after it',
             value: { kind: 'text' as const },
             empty: true as const,
-            ...rests,
           },
           {
             columnId: ROUTE.loadWhy,
             label: 'What to look at on board',
             value: { kind: 'text' as const },
             empty: true as const,
-            ...rests,
           },
         ]
       : []),
-    // Both say something of all that is checked, what stands on it too.
-    { ...moment(ROUTE.latest, 'Leaves at the latest'), ...rests },
-    { columnId: ROUTE.holds, label: 'All of it', value: holds, ...rests },
+    moment(ROUTE.latest, 'Leaves at the latest'),
+    { columnId: ROUTE.holds, label: 'All of it', value: holds },
   ];
 }
 
@@ -268,7 +263,7 @@ registerEngineSourceProvider({
         together: { columnId: ROUTE.trip },
         order: [
           { columnId: ROUTE.leavesFrom, direction: 'ascending' as const },
-          { columnId: ROUTE.trip, direction: 'ascending' as const },
+          { columnId: ROUTE.tripTitle, direction: 'ascending' as const },
           { columnId: ROUTE.at, direction: 'ascending' as const },
         ],
         limits: { rows: ROUTE_LIMIT },
@@ -277,20 +272,10 @@ registerEngineSourceProvider({
     }),
   figures: (revision) =>
     routePlans(revision).flatMap((plan): EngineFigureDeclaration[] => {
-      const base = planRests(plan);
-      const load = planHasLoads(plan) ? loadRests(plan) : null;
-      const every = (key: 'queryIds' | 'wholeQueryIds' | 'fieldIds') => [
-        ...new Set([...(base[key] ?? []), ...(load?.[key] ?? [])]),
-      ];
       const ids = routeFigureIds(plan.entityId);
       const own = {
         ofTypeId: plan.tripEntityId,
-        rests: {
-          queryIds: every('queryIds'),
-          wholeQueryIds: every('wholeQueryIds'),
-          fieldIds: every('fieldIds'),
-          links: [...(base.links ?? []), ...(load?.links ?? [])],
-        },
+        rests: planRests(plan),
         known: 'every' as const,
         speaksOf: 'now' as const,
         limits: { rows: ROUTE_LIMIT },

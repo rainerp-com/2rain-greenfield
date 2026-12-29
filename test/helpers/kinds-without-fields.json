@@ -31,6 +31,8 @@
   "declareChangeHistory",
   "declareClockAsks",
   "declareFarDates",
+  "declareLoadLimits",
+  "declarePlacePlan",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",

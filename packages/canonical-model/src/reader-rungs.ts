@@ -134,6 +134,7 @@ import { BOOKED_TIME_QUERY_READER } from './booked-time.js';
 import { FIRST_PAGE_SURFACE_READER } from './first-page.js';
 import { COMPANY_LOOK_SURFACE_READER } from './company-look.js';
 import { STEP_DEADLINE_SURFACE_READER } from './step-deadline-schema.js';
+import { PLAN_HOLDS_OPERATION_READER } from './move-condition.js';
 import { PLACE_PLAN_SURFACE_READER } from './place-plan-schema.js';
 import {
   MOVE_NUMBERING_OPERATION_READER,
@@ -750,6 +751,7 @@ export const OPERATION_READER_RUNGS = rungTable({
   OPENING_CONFIRM_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
+  PLAN_HOLDS_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
   BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
