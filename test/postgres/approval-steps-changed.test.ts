@@ -2,10 +2,10 @@
 /**
  * APPROVAL-STEPS-1: a company goes from one form of an approval to the other
  * while records stand on it. What was approved by amount is still billed after
- * the approval goes by steps; and a request asked in one form tells its figure
- * and its values to nobody once the other form is live. With somebody who may
- * approve and may not read the value: they are told neither it nor what follows
- * from it. On record types a company made.
+ * the approval goes by steps, and the other way round; and a request asked in
+ * one form tells its figure and its values to nobody once the other form is
+ * live. With somebody who may approve and may not read the value: they are told
+ * neither it nor what follows from it. On record types a company made.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -55,7 +55,23 @@ const passing = (...steps: readonly object[]) => ({
   action: 'Pass',
   inOrder: { steps },
 });
-/** What is made from an order that was agreed. */
+/** What is made from an order that was agreed, and from a trial that passed. */
+const makeFiring = (source: string, local: string) => ({
+  kind: 'declareDocumentGeneration',
+  schemaVersion: 'v6',
+  label: 'Make firing',
+  source,
+  target: {
+    kind: 'create',
+    entity: `${NS}:entity.${FIRING}`,
+    backLink: relation(`${FIRING}_${local.replace('custom_', '')}`),
+    header: [
+      { from: field(`${local}_name`), to: field(`${FIRING}_name`) },
+      { from: field(`${local}_fee`), to: field(`${FIRING}_price`) },
+    ],
+    repeat: 'once',
+  },
+});
 const NEXT = [
   {
     kind: 'addRecordType',
@@ -77,24 +93,13 @@ const NEXT = [
     target: KILN,
   },
   {
-    kind: 'declareDocumentGeneration',
-    schemaVersion: 'v6',
-    label: 'Make firing',
-    source: KILN,
-    target: {
-      kind: 'create',
-      entity: `${NS}:entity.${FIRING}`,
-      backLink: relation(`${FIRING}_kiln_order`),
-      header: [
-        {
-          from: field('custom_kiln_order_name'),
-          to: field(`${FIRING}_name`),
-        },
-        { from: field('custom_kiln_order_fee'), to: field(`${FIRING}_price`) },
-      ],
-      repeat: 'once',
-    },
+    kind: 'addLink',
+    entity: `${NS}:entity.${FIRING}`,
+    label: 'Glaze trial',
+    target: TRIAL,
   },
+  makeFiring(KILN, 'custom_kiln_order'),
+  makeFiring(TRIAL, 'custom_glaze_trial'),
 ];
 const byAmount = (
   entity: string,
@@ -219,6 +224,27 @@ test(
                 recordId: passed,
                 expectedRevision: (
                   await world.read('custom_kiln_order', passed)
+                ).revision,
+              },
+            );
+            assert.equal(made.outcome, 'succeeded');
+          },
+        );
+
+        await t.test(
+          'what was approved in steps is still billed after the approval goes by amount, and its history opens',
+          async () => {
+            const history = await w.history(agreed, sam);
+            assert.deepEqual(
+              history.map(({ status }) => status),
+              ['CONSUMED'],
+            );
+            const made = await world.invoke(
+              'custom_glaze_trial_firing_generate',
+              {
+                recordId: agreed,
+                expectedRevision: (
+                  await world.read('custom_glaze_trial', agreed)
                 ).revision,
               },
             );
