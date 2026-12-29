@@ -246,6 +246,8 @@ export const isLineNumberField = (fieldId: string, lineEntity: string) =>
 export function lineFillGuarded(definition: object): {
   readonly unwritable: (fieldId: string) => boolean;
   readonly measured: (fieldId: string) => boolean;
+  /** Nobody fills it in: it is worked out, or written by the system. */
+  readonly workedOut: (fieldId: string) => boolean;
   /** An amount in a currency: it has rules of its own (`amountProblem`). */
   readonly amount: (fieldId: string) => boolean;
   readonly amountProblem: (
@@ -256,6 +258,7 @@ export function lineFillGuarded(definition: object): {
   const whole = { ...definition, stateMachines: [] } as never;
   const sets = lineFillGuardedFields(whole);
   return {
+    workedOut: (fieldId) => sets.workedOutIds.has(fieldId),
     amount: (fieldId) => sets.money.has(fieldId),
     amountProblem: (from, to) =>
       filledAmountProblem(whole, from as never, to as never),

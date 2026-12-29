@@ -3,6 +3,7 @@ import { taxReasonFieldIds } from './document-tax-schema.js';
 import { lineFillGuardedFields } from './line-fill.js';
 import { linkLabels } from './link-labels.js';
 import type { CopyStarts } from './record-copy-schema.js';
+import { isStartingValue } from './starting-value-schema.js';
 import { active, rows, target, type Json } from './record-fact.js';
 
 /**
@@ -36,7 +37,8 @@ export const declaresRecordCopy = (def: unknown): boolean =>
 export interface CopyPart {
   readonly id: string;
   readonly label: string;
-  /** A link names the type it leads to. */
+  /** A link names the type it leads to; so does a text the form fills in by
+   * choosing a record. */
   readonly linkTo?: string;
   readonly text?: true;
   readonly required: boolean;
@@ -72,6 +74,8 @@ interface Design {
   readonly workedOut: ReadonlySet<string>;
   readonly started: ReadonlySet<string>;
   readonly lineNumbers: ReadonlySet<string>;
+  /** Text fields a form fills in by choosing a record, with its type. */
+  readonly pickers: ReadonlyMap<string, string>;
 }
 function designOf(def: unknown): Design {
   // An authored design has its stage fields nowhere, a normalized one has.
@@ -93,8 +97,27 @@ function designOf(def: unknown): Design {
   }
   const started = new Set<string>();
   const lineNumbers = new Set<string>();
-  for (const rule of rows(def, 'resolvedValues'))
+  const pickers = new Map<string, string>();
+  const read = new Map(
+    rows(def, 'queries').map((query) => [
+      String(query.queryId),
+      target(query.sourceEntity),
+    ]),
+  );
+  for (const rule of rows(def, 'resolvedValues')) {
     if (rule.suggest !== true) started.add(String(rule.fieldId));
+    // Where a price came from and who typed it is the server's to write.
+    if (!isStartingValue(rule as never))
+      for (const id of [
+        rule.basisFieldId,
+        rule.sourceRowFieldId,
+        rule.referenceValueFieldId,
+        rule.tableFieldId,
+        rule.actorFieldId,
+        (rule.selectionPolicy as Json | undefined)?.sourceRevisionFieldId,
+      ])
+        if (id !== undefined) system.add(String(id));
+  }
   for (const surface of rows(def, 'surfaces')) {
     const editor = surface.documentEditor as Json | undefined;
     if (!editor || !active(surface)) continue;
@@ -104,13 +127,17 @@ function designOf(def: unknown): Design {
     for (const key of ['createValues', 'lineCreateValues'])
       for (const { fieldId } of rows(editor, key)) system.add(String(fieldId));
     for (const key of ['headerFields', 'lineFields'])
-      for (const field of rows(editor, key))
+      for (const field of rows(editor, key)) {
+        const chosen = field.reference as Json | undefined;
+        const of = read.get(String(chosen?.getQueryId ?? chosen?.queryId));
+        if (of) pickers.set(String(field.fieldId), of);
         if (
           field.defaultNow === true ||
           field.defaultDaysFromToday !== undefined ||
           (field.presentation as Json | undefined)?.defaultValue !== undefined
         )
           started.add(String(field.fieldId));
+      }
   }
   return {
     def,
@@ -118,6 +145,7 @@ function designOf(def: unknown): Design {
     workedOut: system,
     started,
     lineNumbers,
+    pickers,
   };
 }
 
@@ -161,7 +189,7 @@ export function recordCopyRefusal(
 }
 
 function partsOf(design: Design, entityId: string, line: boolean): CopyPart[] {
-  const { def, linkName, workedOut, started, lineNumbers } = design;
+  const { def, linkName, workedOut, started, lineNumbers, pickers } = design;
   const ownNumber = `${entityId.replace(':entity.', ':field.')}_line_number`;
   return [
     ...rows(def, 'fields').flatMap((field): CopyPart[] => {
@@ -189,7 +217,9 @@ function partsOf(design: Design, entityId: string, line: boolean): CopyPart[] {
         {
           id,
           label: String(field.label),
-          ...(kind === 'textFieldType' && { text: true as const }),
+          ...(pickers.has(id)
+            ? { linkTo: pickers.get(id)! }
+            : kind === 'textFieldType' && { text: true as const }),
           required,
           starts: starts || never === 'system',
           ...(never && { never }),
@@ -297,14 +327,20 @@ export function recordCopyProblem(
     return `${quoted(never.map(({ label }) => label))} cannot go along: a number the system gives, what is worked out, a day, or what must be different on each record starts anew.`;
   const own = (id: string | undefined) =>
     header!.parts.find((part) => part.id === id);
-  if (copy.backLink && own(copy.backLink)?.linkTo !== copy.entityId)
+  if (
+    copy.backLink &&
+    (own(copy.backLink)?.linkTo !== copy.entityId || own(copy.backLink)?.never)
+  )
     return `Choose a link of “${type}” to another “${type}” to lead back to the first one.`;
   if (
     copy.backLink &&
     (along.has(copy.backLink) || copy.asksLink === copy.backLink)
   )
     return `“${own(copy.backLink)!.label}” leads back to the first one, so it neither goes along nor is asked for.`;
-  if (copy.asksLink && !own(copy.asksLink)?.linkTo)
+  if (
+    copy.asksLink &&
+    (!own(copy.asksLink)?.linkTo || own(copy.asksLink)?.never)
+  )
     return `Choose a link of “${type}” itself to ask for.`;
   const asked = own(copy.asksField);
   if (copy.asksField && (!asked?.text || asked.never === 'system'))
@@ -342,13 +378,17 @@ export function recordCopyStops(
 
 /** One copy as the page and its engine read it. */
 export interface BoundRecordCopy extends Omit<RecordCopy, 'along'> {
+  /** The type that is asked for. */
+  readonly asksType?: string;
   readonly kinds: readonly {
     readonly relationId: string | null;
     readonly entityId: string;
     readonly label: string;
     readonly fields: readonly string[];
     readonly links: readonly {
+      /** The link, or the text field that holds the record. */
       readonly relationId: string;
+      readonly text?: true;
       readonly entityId: string;
       readonly required: boolean;
     }[];
@@ -388,19 +428,30 @@ export function bindRecordCopies(def: unknown): readonly BoundRecordCopy[] {
       ...(own(asksLink, true) && { asksLink }),
       ...(own(asksField, false) && { asksField }),
     };
+    const asksType = header.parts.find(
+      ({ id }) => id === asked.asksLink,
+    )?.linkTo;
     const filled = new Set(Object.values(asked));
     return [
       {
         ...rest,
         ...asked,
+        ...(asksType && { asksType }),
         kinds: goes.map(({ parts, ...kind }) => ({
           ...kind,
           fields: parts.flatMap(({ id, linkTo, never }) =>
             linkTo === undefined && !never && taken.has(id) ? [id] : [],
           ),
-          links: parts.flatMap(({ id, linkTo, required }) =>
-            linkTo !== undefined && taken.has(id)
-              ? [{ relationId: id, entityId: linkTo, required }]
+          links: parts.flatMap(({ id, linkTo, required, never }) =>
+            linkTo !== undefined && !never && taken.has(id)
+              ? [
+                  {
+                    relationId: id,
+                    ...(id.includes(':field.') && { text: true as const }),
+                    entityId: linkTo,
+                    required,
+                  },
+                ]
               : [],
           ),
         })),

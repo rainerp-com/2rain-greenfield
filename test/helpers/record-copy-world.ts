@@ -298,7 +298,7 @@ export interface TeaWorld {
 export async function withTeaHouse(
   name: string,
   run: (w: TeaWorld) => Promise<void>,
-  steps = teaHouse(),
+  steps: ReturnType<typeof composeSteps> = teaHouse(),
 ) {
   await withEphemeralPostgres(name, async ({ connection: c, pool }) => {
     const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;

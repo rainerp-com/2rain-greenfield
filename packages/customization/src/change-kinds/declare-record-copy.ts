@@ -82,8 +82,12 @@ const offerOf = ({
           ...(part.required && !part.starts && { needed: true as const }),
         })),
     ),
-    back: own.filter((part) => part.linkTo === entityId).map(named),
-    links: own.filter((part) => part.linkTo !== undefined).map(named),
+    back: own
+      .filter((part) => part.linkTo === entityId && !part.never)
+      .map(named),
+    links: own
+      .filter((part) => part.linkTo !== undefined && !part.never)
+      .map(named),
     texts: own
       .filter((part) => part.text && part.never !== 'system')
       .map(named),

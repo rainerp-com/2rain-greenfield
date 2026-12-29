@@ -1782,6 +1782,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         unwritableTarget: 'The lines are unavailable for this fill.',
         requiresReadCommitted: 'The lines are unavailable for this fill.',
         follows: 'A record that follows these lines cannot be made.',
+        leavesOut:
+          'A line cannot be saved without something that is not filled in. Nothing was added.',
       },
       again:
         'The same lines are never added twice from one state of their source.',

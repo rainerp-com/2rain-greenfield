@@ -604,7 +604,13 @@ export function recordWithLines(
       let found = looked.get(key);
       if (!found) {
         found = UUID.test(text)
-          ? (await readOne(view, request.company, entityId, text))
+          ? (await readOne(view, request.company, entityId, text).catch(
+              (error: unknown) => {
+                if (uncertainFailure(error)) throw error;
+                // A read that is refused tells no more than that.
+                return undefined;
+              },
+            ))
             ? { id: text.toLowerCase() }
             : { reason: `There is no such ${label} that you may open.` }
           : await recordNamed(
@@ -1228,6 +1234,7 @@ export function recordWithLines(
       const contract = kind.create.inputContract;
       const row = stored.get(record)!;
       const links = targets(record);
+      const marks = priceMarks(contract);
       const shown = new Set<string>([
         ...Object.keys(record.values),
         // Filled in by the company's own program, among others.
@@ -1248,9 +1255,15 @@ export function recordWithLines(
               value === '' ||
               links.some((link) => link.id === id) ||
               contract.relationInputs.some((r) => r.relationId === id) ||
+              marks.has(id) ||
               writtenByForm(kind, id)
               ? []
-              : [{ column: kind.column(id), value: said(words, id, value) }];
+              : [
+                  {
+                    column: kind.column(id),
+                    value: said(words, kind, id, value),
+                  },
+                ];
           }),
         ],
       };
@@ -1262,6 +1275,7 @@ export function recordWithLines(
       const row = stored.get(record)!;
       const system = systemFields(contract);
       const links = targets(record);
+      const marks = priceMarks(contract);
       return [
         ...links
           .filter(({ id }) => !given.has(id))
@@ -1279,6 +1293,7 @@ export function recordWithLines(
             system.has(id) ||
             links.some((link) => link.id === id) ||
             contract.relationInputs.some((r) => r.relationId === id) ||
+            marks.has(id) ||
             writtenByForm(kind, id)
             ? []
             : [
@@ -1286,7 +1301,7 @@ export function recordWithLines(
                   ...place,
                   column: kind.column(id),
                   ...columnOf(kind, id),
-                  value: said(words, id, value),
+                  value: said(words, kind, id, value),
                 },
               ];
         }),
@@ -1404,8 +1419,8 @@ export function recordWithLines(
                 column: kind.column(fieldId),
                 ...columnOf(kind, fieldId),
                 // As it is kept, so that both are written alike.
-                given: said(words, fieldId, row.values[fieldId] ?? given),
-                ours: said(words, fieldId, ours),
+                given: said(words, kind, fieldId, row.values[fieldId] ?? given),
+                ours: said(words, kind, fieldId, ours),
                 kept: 'given',
                 ...figure(kindOf(fieldId)),
               },
@@ -1424,7 +1439,7 @@ export function recordWithLines(
                 column: kind.column(id),
                 ...columnOf(kind, id),
                 given: shortened(String(given)),
-                ours: ours === null ? 'empty' : said(words, id, ours),
+                ours: ours === null ? 'empty' : said(words, kind, id, ours),
                 kept: 'ours',
                 ...figure(kindOf(id)),
               },
@@ -1555,8 +1570,8 @@ export function recordWithLines(
             : [
                 {
                   ...one,
-                  given: said(words, id, values[id]),
-                  ours: said(words, id, value),
+                  given: said(words, kind, id, values[id]),
+                  ours: said(words, kind, id, value),
                   kept: 'given',
                   ...figure(fieldKind),
                 },
@@ -1726,8 +1741,9 @@ export function recordWithLines(
           found.push({
             ...place,
             column: kind.column(id),
-            given: values[id] === null ? 'empty' : said(words, id, values[id]),
-            ours: ours === null ? 'empty' : said(words, id, ours),
+            given:
+              values[id] === null ? 'empty' : said(words, kind, id, values[id]),
+            ours: ours === null ? 'empty' : said(words, kind, id, ours),
             kept: 'ours',
           });
       }
@@ -2006,6 +2022,18 @@ function sizeProblem(request: RecordWithLinesRequest): string | null {
   return null;
 }
 
+/** Where a price of the price lists came from, as the server keeps it: IDs and
+ * codes, which say nothing to whoever reads the record. */
+const priceMarks = (contract: Operation['inputContract']) =>
+  new Set<string>(
+    pricedValues(contract.resolvedValues).flatMap((rule) => [
+      rule.basisFieldId,
+      rule.tableFieldId,
+      rule.sourceRowFieldId,
+      rule.actorFieldId,
+      rule.selectionPolicy?.sourceRevisionFieldId ?? '',
+    ]),
+  );
 /** What only the system writes on a create: numbers, sums and evidence. */
 const systemFields = (contract: Operation['inputContract']) =>
   new Set<string>([
@@ -2067,6 +2095,7 @@ const anchorsOf = (text: string | undefined): readonly unknown[] => {
 
 const said = (
   words: ReturnType<typeof designWords>,
+  { create, form }: Pick<Kind, 'create' | 'form'>,
   fieldId: string,
   value: unknown,
 ): string =>
@@ -2076,7 +2105,23 @@ const said = (
           .replace(/(:\d{2})(?::00(?:\.0+)?|(:\d{2})\.0+)$/u, '$1$2')
           .replace('T', ' ')
       : JSON.stringify(value)
-    : words.value(fieldId, value);
+    : isFigure(
+          create.inputContract.fields.find((one) => one.fieldId === fieldId)
+            ?.fieldKind ?? 'exactDecimalFieldType',
+        )
+      ? // A number the pages have no words for shows no empty decimals.
+        words
+          .value(fieldId, value)
+          .replace(/^(-?\d+)\.(?=\d{3,}$)(\d*?)0+$/u, (_all, whole, rest) =>
+            rest ? `${String(whole)}.${String(rest)}` : String(whole),
+          )
+      : words.value(
+          fieldId,
+          // The form asks a day, and the moment behind it says nothing more.
+          form.get(fieldId)?.dateOnly && typeof value === 'string'
+            ? value.slice(0, 10)
+            : value,
+        );
 
 /** A given value as the form would send it once it was typed. */
 function typedValue(

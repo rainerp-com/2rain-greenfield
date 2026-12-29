@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { SavedDateTimeSchema } from '../../canonical-model/src/date-time-field.js';
 import {
   pinnedRecordCopies,
   type BoundRecordCopy,
@@ -31,6 +32,7 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { canonicalDecimal } from '../../runtime/src/typed-values.js';
 import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
@@ -88,6 +90,19 @@ const said = (sentence: string): StepRefused => ({
   reason: 'said',
   sentence,
 });
+/** A moment as somebody would type it again: the time of its place, and which
+ * of two where the clock was set back. The create works out the rest. */
+const whole = (value: ImmutableJsonValue): ImmutableJsonValue => {
+  const saved = SavedDateTimeSchema.safeParse(value);
+  if (!saved.success) return value;
+  const { schemaVersion, civil, offsetSeconds, zone, zoneSource } = saved.data;
+  return {
+    schemaVersion,
+    civil,
+    offsetSeconds,
+    ...(zoneSource.kind === 'perRecordIana' && { zone }),
+  };
+};
 const keyOf = ({ entityId, columnId, line }: GivenPlace) =>
   JSON.stringify([entityId, columnId, line]);
 
@@ -289,8 +304,14 @@ export function copyRecordEngine({
       const fields = kind.fields.filter((id) =>
         contract.writableFieldIds.includes(id),
       );
-      const links = kind.links.filter(({ relationId }) =>
-        contract.relationInputs.some((one) => one.relationId === relationId),
+      const links = kind.links.filter(
+        ({ relationId, text }) =>
+          !text &&
+          contract.relationInputs.some((one) => one.relationId === relationId),
+      );
+      const chosen = kind.links.filter(
+        ({ relationId, text }) =>
+          text && contract.writableFieldIds.includes(relationId),
       );
       const hidden = new Set<string>();
       const closed = new Map<string, number[]>();
@@ -300,9 +321,19 @@ export function copyRecordEngine({
           const value = line.values[id];
           if (value === undefined || line.withheldFieldIds?.includes(id))
             hidden.add(id);
-          else if (value !== null && value !== '') values[id] = value;
+          else if (value !== null && value !== '') values[id] = whole(value);
         }
         const linked: Record<string, string> = {};
+        const shut = (id: string) =>
+          closed.set(id, [...(closed.get(id) ?? []), index + 1]);
+        for (const { relationId: id, entityId, required } of chosen) {
+          const value = line.values[id];
+          if (value === undefined || line.withheldFieldIds?.includes(id))
+            hidden.add(id);
+          else if (typeof value === 'string' && value)
+            if (required || (await open(entityId, value))) values[id] = value;
+            else shut(id);
+        }
         for (let at = 0; at < links.length; at += MAXIMUM_RELATION_TARGETS) {
           const some = links.slice(at, at + MAXIMUM_RELATION_TARGETS);
           const row = await stepRecord(
@@ -323,11 +354,7 @@ export function copyRecordEngine({
             // says which line cannot stand, and why.
             if (recordId && (required || (await open(entityId, recordId))))
               linked[relationId] = recordId;
-            else
-              closed.set(relationId, [
-                ...(closed.get(relationId) ?? []),
-                index + 1,
-              ]);
+            else shut(relationId);
           }
         }
         own.push({ values, links: linked });
@@ -418,8 +445,14 @@ export function copyRecordEngine({
     const header = rows[0]![0]!;
     if (copy.asksField && answers.name)
       header.values[copy.asksField] = answers.name;
-    if (copy.asksLink && answers.to) header.links[copy.asksLink] = answers.to;
-    if (copy.backLink) header.links[copy.backLink] = thing.recordId!;
+    if (copy.asksLink && answers.to)
+      (copy.asksLink.includes(':field.') ? header.values : header.links)[
+        copy.asksLink
+      ] = answers.to;
+    if (copy.backLink)
+      (copy.backLink.includes(':field.') ? header.values : header.links)[
+        copy.backLink
+      ] = thing.recordId!;
     const request = (): RecordWithLinesRequest => ({
       entityId: copy.entityId,
       company: thing.company!,
@@ -432,6 +465,13 @@ export function copyRecordEngine({
           : [],
       ),
     });
+    const words = designWords(view, copy.entityId);
+    const valueAt = ({ entityId, columnId, line }: GivenPlace) =>
+      String(
+        rows[copy.kinds.findIndex((one) => one.entityId === entityId)]?.[
+          (line ?? 1) - 1
+        ]?.values[columnId ?? ''] ?? '',
+      );
     /** Leaves one value to the design; false where it was left already. */
     const leave = ({ entityId, columnId, line }: GivenPlace): boolean => {
       const at = copy.kinds.findIndex((one) => one.entityId === entityId);
@@ -455,10 +495,21 @@ export function copyRecordEngine({
       const found = await records.look(view, request());
       if (found.status === 'doubts') {
         const own = found.doubts.filter((doubt) => doubt.ownWouldDo);
-        const less = own.filter(leave);
+        const less = own.filter((one) => {
+          const was = valueAt(one);
+          if (!leave(one)) return false;
+          anew.set(keyOf(one), {
+            ...one,
+            given: words.value(one.columnId!, canonicalDecimal(was) ?? was),
+            ours: '',
+            kept: 'ours',
+          });
+          return true;
+        });
         if (turn >= TURNS || !less.length)
           return { found, request, anew, notTheirs };
-        notTheirs.push(...less);
+        // Asked anew it is the setup's own anyway; else it is said why.
+        if (copy.starts === 'asTheyWere') notTheirs.push(...less);
         continue;
       }
       if (found.status !== 'ready' || copy.starts === 'asTheyWere')
@@ -691,22 +742,13 @@ export function copyRecordEngine({
         ],
       };
       if (!filled || !copy) {
-        const link =
-          copy?.asksLink === undefined
-            ? undefined
-            : copy.kinds[0] &&
-              createOf(
-                view,
-                thing.entityId!,
-              )?.inputContract?.relationInputs.find(
-                ({ relationId }) => relationId === copy.asksLink,
-              );
+        const link = copy?.asksLink && copy.asksType;
         const name = (id: string) => copy?.labels[id] ?? id;
-        const offered = link?.targetEntityId
+        const offered = link
           ? await recordChoices(
               queryGateway,
               view,
-              link.targetEntityId,
+              link,
               [search.to ?? ''],
               answers.to ? [answers.to] : [],
               thing.company,

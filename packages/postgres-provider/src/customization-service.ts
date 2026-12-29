@@ -120,6 +120,7 @@ import {
   withEngineButtons,
   withoutEngineButtons,
   fileImportDraftProblem,
+  lineFillDraftProblem,
   readOffers,
   draftPatchFromRequest,
   AUTHORING_RULES,
@@ -4068,6 +4069,17 @@ export class PostgresCustomizationService {
         status: 'refused',
         code: 'CUSTOMIZE_FILE_IMPORT_INVALID',
         message: pageOfRows,
+      };
+    // COPY-RECORD-1: likewise a fill that leaves out what its lines need.
+    const fillLeavesOut = lineFillDraftProblem(
+      normalized as unknown as Record<string, unknown>,
+      provisional.kind === 'changeSet' ? provisional.patches : [provisional],
+    );
+    if (fillLeavesOut !== null)
+      return {
+        status: 'refused',
+        code: 'CUSTOMIZE_LINE_FILL_INVALID',
+        message: fillLeavesOut,
       };
     const queryIssues = companyQueryIssues(
       normalized,

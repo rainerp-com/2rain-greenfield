@@ -141,6 +141,7 @@ import {
   unitNumberField,
   unitNumberNote,
 } from './booked-stock.js';
+import { LINE_FILL_CAPABILITY } from '../../../packages/canonical-model/src/line-fill.js';
 import { PART_RETURNS_SENTENCE } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   STILL_TO_COME,
@@ -2458,6 +2459,9 @@ function recordCommands(
   return (context.operations ?? []).filter(
     (command) =>
       command.intent === 'command' &&
+      // BUTTON-ACTS-2: lines are filled behind the button of the company, which
+      // names it; the bare action would stand beside it a second time.
+      command.capabilityId !== LINE_FILL_CAPABILITY &&
       operationAvailableForRecord(command, record) &&
       (!command.transition ||
         record.values[command.transition.stateFieldId] ===

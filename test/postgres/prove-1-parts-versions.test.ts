@@ -8,9 +8,10 @@
  * the usual one; two usual lists of one item are named in words; a second
  * company's lists and jobs neither see nor change any of it.
  *
- * NOT PROVED, and asserted as it is today: no button makes version 2 from
- * version 1. "Fill lines from a linked record" refuses a link to the record's
- * own type, so version 2's lines are typed again.
+ * COPY-RECORD-1: version 2 is made from version 1 by one button, with its
+ * lines, its name and the link back; "usual one" starts anew, so the company
+ * says itself when new jobs take it. "Fill lines from a linked record" still
+ * refuses a link to the record's own type: it is not the way to do this.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -107,12 +108,27 @@ test(
             : { channel: 'chrome' },
         );
         try {
-          await w.publish(jobFill(relation(`${JOB}_list`), JOB));
+          // COPY-RECORD-1: a line of a job needs its description; a fill that
+          // leaves it out is refused by its name.
+          const whole = jobFill(relation(`${JOB}_list`), JOB);
+          const without = await w.service.draft(
+            {
+              ...whole,
+              map: whole.map.filter(({ to }) => !to.endsWith('_description')),
+            } as never,
+            'visualBuilder',
+          );
+          assert.equal(without.status, 'refused', JSON.stringify(without));
+          assert.match(
+            JSON.stringify(without),
+            /cannot be saved without “Description”, and this leaves it out/u,
+          );
+          await w.publish(whole);
           const p = buyingPages(w, pool, 'plan');
           const m = madeSteps(w);
 
           await t.test(
-            'GAP: no button makes version 2 from version 1',
+            'the company sets up what goes along into a new version',
             async () => {
               const drafted = await w.service.draft(
                 jobFill(MADE_FROM, LIST),
@@ -123,6 +139,22 @@ test(
                 JSON.stringify(drafted),
                 /Choose a link on this record type to another record type you built/u,
               );
+              await w.publish({
+                kind: 'declareRecordCopy',
+                entity: entity(LIST),
+                name: 'New version',
+                along: [
+                  field(`${LIST}_name`),
+                  field(`${LIST}_makes`),
+                  relation(`${LIST}_makes_item`),
+                  field(`${LIST}_lines_description`),
+                  field(`${LIST}_lines_qty`),
+                  relation(`${LIST}_lines_item`),
+                ],
+                starts: 'asTheyWere',
+                backLink: MADE_FROM,
+                asksField: field(`${LIST}_name`),
+              });
             },
           );
 
@@ -228,16 +260,70 @@ test(
           );
           await w.move(JOB, began, 'open');
 
-          // Version 2, typed again by hand: four legs and a brace.
-          const two = await version(
-            'Stool v2',
-            [
-              [leg, '4', 'Leg'],
-              [brace, '1', 'Brace'],
-            ],
-            {},
-            { made_from: one },
-          );
+          // Version 2, from one press on version 1; then its own changes: four
+          // legs and a brace.
+          let two = '';
+          await t.test('by clicks: version 2 is made from v1', async () => {
+            const context = await browser.newContext();
+            await context.addCookies([
+              { name: 'northstar-demo-actor', value: 'manager', url: w.origin },
+            ]);
+            const page = await context.newPage();
+            page.setDefaultTimeout(30_000);
+            const url = new URL('/', w.origin);
+            url.searchParams.set('surface', `${ns}surface.${LIST}_detail`);
+            url.searchParams.set('record', one);
+            url.searchParams.set(
+              `${ns}parameter.${LIST}_get_legal_entity_scope`,
+              COMPANY,
+            );
+            await page.goto(url.href);
+            for (const fold of [
+              page.locator('summary[aria-label="More record actions"]'),
+              page.locator('summary', { hasText: 'Custom actions' }),
+            ])
+              if ((await fold.count()) && (await fold.first().isVisible()))
+                await fold.first().click();
+            await page.getByRole('button', { name: /^Make a copy$/u }).click();
+            await page.getByLabel('What it is called').fill('Stool v2');
+            await page.getByRole('button', { name: /^Review$/u }).click();
+            await page.getByRole('button', { name: /^Make a copy$/u }).click();
+            await page.waitForLoadState('networkidle');
+            const said = await page.locator('main').innerText();
+            assert.match(said, /Stool v2 was made/u, said.slice(0, 1500));
+            await context.close();
+            const lists = await w.world.list(`${ns}query.${LIST}_list`);
+            assert.equal(lists.length, 2);
+            two = lists.find(({ recordId }) => recordId !== one)!.recordId;
+            const made = await w.world.read(LIST, two);
+            assert.equal(made.values[field(`${LIST}_name`)], 'Stool v2');
+            assert.notEqual(made.values[field(`${LIST}_usual_one`)], true);
+            const lines = await w.world.list(`${ns}query.${LIST}_lines_list`, {
+              parentScope: {
+                recordId: two,
+                relationId: relation(`${LIST}_lines_parent`),
+              },
+            });
+            assert.deepEqual(
+              lines.map((line) => [
+                line.values[field(`${LIST}_lines_description`)],
+                Number(line.values[field(`${LIST}_lines_qty`)]),
+              ]),
+              [['Leg', 3]],
+            );
+            w.succeeded(
+              await w.world.invoke(`${LIST}_lines_update`, {
+                recordId: lines[0]!.recordId,
+                expectedRevision: lines[0]!.revision,
+                patch: { [field(`${LIST}_lines_qty`)]: '4' },
+              }),
+            );
+            await w.world.create(
+              `${LIST}_lines`,
+              { line_number: '2', qty: '1', description: 'Brace' },
+              { parent: two, item: brace },
+            );
+          });
 
           await t.test('two usual lists of one item are said', async () => {
             await usual(two, true);

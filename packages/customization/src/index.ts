@@ -277,6 +277,7 @@ export {
   withoutEngineButtons,
 } from './engine-button-draft.js';
 export { fileImportDraftProblem } from './apply/declare-file-import.js';
+export { lineFillDraftProblem } from './apply/line-fill.js';
 export { STRUCTURE_APPLY_SENTENCES } from './apply/structure.js';
 export {
   draftedRoleMissingRead,

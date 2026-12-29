@@ -51,7 +51,7 @@ test(
   async (t) => {
     await withTeaHouse('record-copy', async (w) => {
       const { as, make, rows, world } = w;
-      const page = (record: string, company = COMPANY) =>
+      const page = (record: string, company: string = COMPANY) =>
         `/?${new URLSearchParams({
           surface: `${N}surface.${BLEND}_detail`,
           record,
@@ -63,7 +63,7 @@ test(
       const press = (
         recordId: string,
         actionId: string,
-        company = COMPANY,
+        company: string = COMPANY,
       ) => ({
         surfaceId: `${N}surface.${BLEND}_detail`,
         actionId,
@@ -74,7 +74,7 @@ test(
       const offered = (
         recordId: string,
         actor: 'manager' | 'buyer' = 'manager',
-        company = COMPANY,
+        company: string = COMPANY,
       ) =>
         as(actor, (view) =>
           w.app.runtime.stepButtons.offered(view, {
@@ -89,7 +89,7 @@ test(
         actionId: string,
         answers: Record<string, string>,
         actor: 'manager' | 'buyer' = 'manager',
-        company = COMPANY,
+        company: string = COMPANY,
       ) => {
         const key = randomUUID();
         const seen = await as(actor, (view) =>
@@ -678,6 +678,62 @@ test(
           assert.deepEqual([await rows(BLEND), await rows(LEAVES)], count);
         },
       );
+
+      await t.test('five hundred lines, and one more is refused', async () => {
+        const { recordWithLines } = w.app.runtime;
+        const rows500 = Array.from({ length: 500 }, (_, at) => ({
+          values: {
+            [field(LEAVES, 'description')]: `Leaf ${String(at + 1)}`,
+            [field(LEAVES, 'grams')]: '1',
+            [field(LEAVES, 'price')]: '2',
+          },
+          links: { [link(LEAVES, 'grower')]: growers[0]! },
+        }));
+        const big = await as('manager', async (view) => {
+          const request = {
+            entityId: `${N}entity.${BLEND}`,
+            company: COMPANY,
+            key: randomUUID(),
+            channel: 'UI' as const,
+            values: {
+              [field(BLEND, 'name')]: 'The big one',
+              [field(BLEND, 'served_on')]: '2026-03-04',
+            },
+            lines: [{ entityId: `${N}entity.${LEAVES}`, rows: rows500 }],
+          };
+          const seen = await recordWithLines.look(view, request);
+          assert.ok(seen.status === 'ready', J(seen));
+          const made = await recordWithLines.make(view, request, seen.seen);
+          assert.ok(made.status === 'made', J(made));
+          return made.recordId;
+        });
+        let at = performance.now();
+        const { seen, yes } = await look(big, called('For another guest'), {
+          to: mill,
+        });
+        // The grower’s price is another one by now, on every line.
+        assert.equal(table(seen, 'What is different today')!.length, 500);
+        const looked = performance.now() - at;
+        at = performance.now();
+        const done = await yes();
+        assert.ok(done?.kind === 'done', J(done));
+        t.diagnostic(
+          `500 lines at today’s prices: review ${String(Math.round(looked))} ms, yes ${String(Math.round(performance.now() - at))} ms`,
+        );
+        await make(
+          LEAVES,
+          { line_number: '501', grams: '1', price: '2' },
+          { parent: big, grower: growers[0]! },
+        );
+        const count = await rows(BLEND);
+        const more = await look(big, called('For another guest'), {});
+        assert.ok(more.seen.kind === 'refused', J(more.seen));
+        assert.match(
+          more.seen.sentence,
+          /At most 500 lines can be made at once/u,
+        );
+        assert.equal(await rows(BLEND), count);
+      });
 
       await t.test('the plain button asks which copy', async () => {
         const seen = await as('manager', (view) =>
