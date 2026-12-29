@@ -16,7 +16,7 @@ Branch `packet/PAGES-1` from `packet/BATCH-286` d13877511. Design and the reader
 ## How
 - The list is its own page asked for as a piece; the record is its own page in a frame. Nothing is drawn twice. `apps/web/src/own-page.ts` gives a piece its place: every id, `for`, `form` and `#` inside it, and the address of each form. The list's own page keeps its bytes; the first heading of a piece becomes a second one.
 - **The list block is widened by one choice**: `is=<field>~<value>`, only rows where a shown column has this stage or choice. A company's own lists have no filters, so a bar had nothing to set. It works on the list's own page too, and a column that is kept from somebody narrows nothing.
-- `ownPages` stands beside `firstPages`, surface reader 291 (provisional).
+- `ownPages` stands beside `firstPages`, surface reader 294 (provisional; 291 is taken in BATCH-286).
 - **One list of parts, one form** for OUTSIDE-1: `canonical-model/src/page-parts.ts` (kinds, readers, spelling) and `customization/src/page-form.ts` (its limits are given to it). What OUTSIDE-1 changes stands in the design, section 4.
 
 ## Done when
@@ -34,6 +34,17 @@ Branch `packet/PAGES-1` from `packet/BATCH-286` d13877511. Design and the reader
 | 7 the assistant, a long address, a reload | `own-pages-clicks`: "the assistant and the record take turns" |
 | Along | `newest-reading-wins`, `filters-keep-the-session`, `one-part-failed-the-rest-stands`, `back-leaves-in-one-press`, `new-record-from-the-page`, `chat-change-shows-on-the-page`, `outside-kinds-by-name`, `own-pages-speed`, `own-page-by-talking`; place = spelling and every list that names pages: `own-page`, `merge-points-at` |
 
+## The code read's cures (REVISE at b5ff9de8b)
+| Point | Now | Test |
+|---|---|---|
+| 1 words over a list that is not narrowed | state, words, address and links of a list come from what this person sees of it; a view that is not there leaves the list as the page has it | `own-pages`: "a person who may not see the field", with a control |
+| 2 a search that found the one record | on a page it shows the one row; its own page opens it as before | `own-pages`: "a list that finds the one exact record" |
+| 3 a bar and its list | pressed, the list shows all records, not a view's; no link and one line that says why where the list holds other records, void papers, lines, several currencies, or cannot be kept to it. A report's own questions are never answered on a page, so they cut nothing | `own-pages`: "the list shows what the bar counted"; `own-page-drawn` |
+| Small 1 to 3 | every reading asks for the newest wanted lists; "The answer to the last press did not arrive. Look whether it was done."; a press nobody waits for is read after 3 and 15 seconds | `own-pages-clicks`: "a filter pressed", "an answer that is lost", "on a phone" |
+| Small 6, 7 | `//` at the head becomes `/`; a step that asks once more still counts as typed | `own-page-drawn`; `own-pages-clicks`: "a step that asks once more" |
+
+**Small 5 is left as it is:** ticks stay after a press. The page does not judge whether a press was done, and after a refusal they are needed; the question names each row. A list says "Priority: not shown for your role" on a page as it does on its own; that line is not new.
+
 ## Speed (10,000 records, this sandbox; middle of five)
 | Page | Time | Statements |
 |---|---|---|
@@ -44,24 +55,23 @@ Branch `packet/PAGES-1` from `packet/BATCH-286` d13877511. Design and the reader
 The reading after a press is the same reading. No budget of an existing page was raised.
 **Found, not changed:** the list's own page reads every record of the list to prove that its company may be opened (`resolveWorkspaceEntry`, `workspaceList` over the authorization list): about 2.2 s of its 2.4 s here. A piece does not ask it again, because its page has proved the company. A map asks for one row instead; a list could do the same.
 
-## Controls (`test/evidence/PAGES-1.expected-red.json`, 6)
-All six went red for their declared reason and green again, each in a tree of its own: a page without a role of it; a list that rests on a hidden field; a state of another company; a record of another company; a frame of another site; a second press without a question.
+## Controls (`test/evidence/PAGES-1.expected-red.json`, 7)
+All seven went red for their declared reason and green again, each in a tree of its own: a page without a role of it; a list that rests on a hidden field; the words of a hidden field; a state of another company; a record of another company; a frame of another site; a second press without a question.
 
 ## Gates (cloud sandbox, Node 22.22.2, PostgreSQL 16, the machine's Chromium)
-- PostgreSQL and clicks, on the last code: `own-pages` 16, `own-pages-clicks` 16, `own-pages-talk` 3, `own-pages-speed` 1. Before the last two small changes to the page's script: `first-page` 11, `first-page-clicks` 5, `drawing-beside-screens` 5. None red.
-- Unit: `own-page` 17, `own-page-drawn` 10, and 47 more files that read change kinds, readers, lists or pages: green. `company-rule-pins.json` is derived again: for customer B only the form, schema and words of `declareFirstPage` moved (compared kind by kind with the base).
+- PostgreSQL and clicks, on the last code: `own-pages` 19, `own-pages-clicks` 19, `own-pages-talk` 3, `own-pages-speed` 1 (same statements), `first-page` 11, `first-page-clicks` 5, `find-anything` 23. Before the cures: `drawing-beside-screens` 5. None red.
+- Unit: `own-page` 17, `own-page-drawn` 12, and 47 more files that read change kinds, readers, lists or pages: green. `company-rule-pins.json` is derived again: for customer B only the form, schema and words of `declareFirstPage` moved (compared kind by kind with the base).
 - Clean: typecheck, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red.sh`. Architecture: 18 files, but for the two below; the new general lines stand in `general-blocks.baseline.json` with their tests.
-- **Red on the base too, not ours:** `link-set-later` 7 (the order of a list of files); `company-rule` (prompt and offers were stale there; now pinned from this tree); types in `workflow-record-created-approval.test.ts` 665 and 666.
+- **Red on the base too, not ours:** `link-set-later` 7 (the order of a list of files); `company-rule` (prompt and offers were stale there; now pinned from this tree); types in `workflow-record-created-approval.test.ts` 665 and 666; `page-budget` (home 58 over 52, stock by item 79 over 76, the same figures on the base); `assistant-panel.composed-application.spec.ts:463` (times out the same way there; the other test of that file is green).
 - **For the orchestrator, they need a real Docker:** `repository-hygiene` 10 ("matrix lock and legacy-process waits"); `dependency-boundaries` 17, 18, 19 ("matrix pre-lock guard ...", "matrix refuses to start ...").
-- **Not checked:** the full run, the pairs of parts (`part-pairs-1` to `-10`), the browser specs of `apps/web/test/browser`, `page-budget`, other browsers than Chromium, a screen reader by ear.
+- **Not checked:** the full run, the pairs of parts (`part-pairs-1` to `-10`), the other browser specs of `apps/web/test/browser`, other browsers than Chromium, a screen reader by ear.
 
 ## Limits
 - A drawing on a page: two at most, a further one stands as its table; its links move the whole window, as today. A list's "Edit rows" works on the page; its CSV, its archive of files and links to other lists open the whole window.
 - Without a script the page shows all of it; its links and forms open the list's or record's own page.
 - The menu names pages by the roles held in the company chosen last; the page itself asks again for its own.
 - Charts are read after the page's snapshot, as on first pages, so a bar can be a moment newer than the list beside it.
-- After a file the next press asks "The last press is not finished" once: nobody is told that a file arrived.
-- Left out: dragging parts, widths, pages that refresh by themselves, two records side by side, a remembered filter.
+- After a file the next press asks "The last press is not finished" once: nobody is told that a file arrived. Left out: dragging parts, widths, pages that refresh by themselves, two records side by side, a remembered filter.
 
 ## Test it yourself (ten minutes)
 1. Customize, "A page of your own": New page, a name, tick your role twice (sees it, begins with it), Text 1, a number, a report with bars, a list. Draft, Approve, Activate now.
