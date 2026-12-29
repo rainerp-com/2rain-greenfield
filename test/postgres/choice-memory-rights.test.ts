@@ -20,6 +20,7 @@ import {
   MACHINE,
   ownJobs,
   relation,
+  TASK,
 } from '../helpers/role-reads-fixture.js';
 import { COMPANY, roleReadsWorld } from '../helpers/role-reads-world.js';
 import type { Person } from '../helpers/time-clock-world.js';
@@ -28,26 +29,33 @@ const N = 'northstar.app:';
 const CAUSE = field(`${JOB}_cause`);
 const ZONE = field(`${JOB}_zone`);
 const ON = relation(`${JOB}_machine`);
+const NOTE = field(`${TASK}_note`);
+const PARENT = relation(`${TASK}_parent`);
 let shared: ReturnType<typeof roleReadsWorld> | undefined;
 const world = () =>
   (shared ??= roleReadsWorld(
     'choice-memory-rights',
     {
       kind: 'changeSet',
-      patches: ['Cause', 'Zone'].map((label) => ({
+      patches: [
+        [JOB, 'Cause'],
+        [JOB, 'Zone'],
+        [TASK, 'Note'],
+      ].map(([of, label]) => ({
         kind: 'addField',
-        entity: entity(JOB),
+        entity: entity(of!),
         field: { label, type: 'text' },
       })),
     },
     {
       kind: 'changeSet',
       patches: [
-        [CAUSE, ON],
-        [ESTIMATE, ZONE],
-      ].map(([fieldId, same]) => ({
+        [JOB, CAUSE, ON],
+        [JOB, ESTIMATE, ZONE],
+        [TASK, NOTE, `${PARENT} ${ON}`],
+      ].map(([of, fieldId, same]) => ({
         kind: 'declareStartingValue',
-        entity: entity(JOB),
+        entity: entity(of!),
         fieldId,
         from: 'chosenBefore',
         same: [same],
@@ -161,4 +169,40 @@ test('who is not shown a field it goes by gets no proposal, and no words of it',
   const filled = await w.made(JOB, { name: 'Job', value: '1', zone: 'Dock' });
   const [value, why] = await words(w, filled, ESTIMATE);
   assert.deepEqual([Number(value), why], [75, FILLED_UNCHECKED]);
+});
+
+test('a line on a record that is not theirs tells nothing of that record', async () => {
+  const w = await world();
+  const machine = await w.made(MACHINE, { name: 'Saw' });
+  const [his, hers] = await Promise.all(
+    [w.ben, w.ana].map((who) =>
+      w.made(
+        JOB,
+        { name: 'Job', value: '1' },
+        { machine, technician: who.worker },
+      ),
+    ),
+  );
+  await w.made(
+    TASK,
+    { line_number: '1', what: 'Oil', hours: '1', note: 'Twice' },
+    { parent: his! },
+  );
+  const proposed = (parent: string) =>
+    w.run(w.ben.actor, async (view) =>
+      (
+        await w.world.runtime.operationGateway.suggestStarts(
+          view,
+          `${N}operation.${TASK}_create`,
+          { relations: { [PARENT]: parent } },
+          COMPANY,
+        )
+      ).map(({ value }) => value),
+    );
+  assert.deepEqual(await proposed(his!), ['Twice']);
+  assert.deepEqual(
+    await proposed(hers!),
+    [],
+    'it told which machine a job of somebody else is on',
+  );
 });

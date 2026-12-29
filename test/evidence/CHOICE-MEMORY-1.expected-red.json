@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "CHOICE-MEMORY-1",
+  "entries": [
+    {
+      "name": "choice-memory-other-company",
+      "claim": "A choice of another company is never proposed.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "      ? [`s.${q(entity.legalEntity.column)} = ${bind(company)}::uuid`]",
+      "replacement": "      ? [`${bind(company)}::uuid IS NOT NULL`]",
+      "test": {
+        "files": ["test/postgres/choice-memory.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory.test.ts",
+          "name": "a second company sees and gets nothing",
+          "expected": "Ours"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-records-of-others",
+      "claim": "Only records this person may open count.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "  for (const plan of own.get(asked.entityId) ?? [])",
+      "replacement": "  for (const plan of [] as readonly OwnRecordsPlan[])",
+      "test": {
+        "files": ["test/postgres/choice-memory-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-rights.test.ts",
+          "name": "a person kept to their own records is proposed only what stands on those",
+          "expected": "Hers"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-field-not-shown",
+      "claim": "Who is not shown a field it goes by gets no proposal.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "          one.entityId === of ? [one.fieldId] : [],",
+      "replacement": "          one.entityId === of ? [] : [],",
+      "test": {
+        "files": ["test/postgres/choice-memory-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-rights.test.ts",
+          "name": "who is not shown a field it goes by gets no proposal, and no words of it",
+          "expected": "75"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-record-of-the-line",
+      "claim": "A line tells nothing of a record this person may not open.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (via === undefined || record.given || record.above) continue;",
+      "replacement": "    if (via !== '') continue;",
+      "test": {
+        "files": ["test/postgres/choice-memory-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-rights.test.ts",
+          "name": "a line on a record that is not theirs tells nothing of that record",
+          "expected": "it told which machine a job of somebody else is on"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-hint-in-the-words",
+      "claim": "The words that stay on a record are the same whether it came from older records or not.",
+      "file": "packages/canonical-model/src/starting-value.ts",
+      "original": "export const FILLED_UNCHECKED = 'Filled in by the program, not checked yet';",
+      "replacement": "export const FILLED_UNCHECKED = 'Filled in as chosen before, not checked yet';",
+      "test": {
+        "files": ["test/unit/choice-memory.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/choice-memory.test.ts",
+          "name": "the words that stay on a record tell nothing of the others",
+          "expected": "before"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-assistant-beats-a-person",
+      "claim": "What the assistant or a timed step writes is no choice of a person.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "                    ELSE 'program' END`;",
+      "replacement": "                    ELSE 'person' END`;",
+      "test": {
+        "files": ["test/postgres/choice-memory.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory.test.ts",
+          "name": "what the assistant writes never wins over a correction by a person",
+          "expected": "Guess"
+        }
+      ]
+    },
+    {
+      "name": "choice-memory-yes-undoes-a-correction",
+      "claim": "A yes to an old choice never becomes the newest.",
+      "file": "packages/postgres-provider/src/choice-memory.ts",
+      "original": "        chosen: one.kind === 'chosen' && change?.writer !== 'checked',",
+      "replacement": "        chosen: true,",
+      "test": {
+        "files": ["test/postgres/choice-memory-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/choice-memory-rights.test.ts",
+          "name": "a person kept to their own records is proposed only what stands on those",
+          "expected": "His"
+        }
+      ]
+    }
+  ]
+}
