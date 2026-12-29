@@ -3,7 +3,14 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import { setTimeout as pause } from 'node:timers/promises';
 import console from 'node:console';
-import { readCiJobs, fullRunJobs, runsOnQuick } from './ci-job-names.mjs';
+import {
+  fullRunJobs,
+  onlySuite,
+  readCiJobs,
+  readSteps,
+  repeatsWhole,
+  runsOnQuick,
+} from './ci-job-names.mjs';
 import { browserFile, documentReaders, nodeFile } from './ci-selection.mjs';
 import { repositoryGet } from './main-push-reuse.mjs';
 import {
@@ -17,7 +24,9 @@ import {
 // is a test, a test helper, a control, a record or a document. The product is the same, so
 // this push runs what the cure can change and what was not green yet:
 //   - the changed tests, and the tests that reach a changed helper;
-//   - every file of each database shard that was red or never finished.
+//   - every file of each database shard that was red or never finished;
+//   - each other job that was, when it only runs its files (CI-ONCE-4): the job
+//     itself, so on the same machine, with the same steps, settings and limit.
 // The quick jobs (types, lint, build, unit, compiler, architecture, scans) run
 // as always. Anything else that changed, anything unclear and anything too
 // large runs full, as before. The merge queue does not repeat it when main has
@@ -53,8 +62,12 @@ const SECONDS_WITHOUT_ESTIMATE = 180;
 export const WAIT_FROM_MINUTES = 30;
 const WAIT_LIMIT_MINUTES = 90;
 
-// Browser jobs of a few files that need nothing but those files: a red one is
-// repeated by them. Each takes 17 minutes at most, installing included.
+// Integration, agent and contract tests, beside the selected files in one job.
+const REPEATED_NODE_SUITES_SECONDS = 400;
+const DOWNLOAD_STEP = 'Download the commit under test';
+
+// The long Customize journeys: 13 to 15 minutes each, so a changed one is
+// repeated by its own job and never counted as a file of unknown time.
 const journey = (name) =>
   `apps/web/test/browser/customize-${name}.composed-application.spec.ts`;
 export const BROWSER_JOBS = new Map([
@@ -66,7 +79,6 @@ export const BROWSER_JOBS = new Map([
     ['rules', 'formulas', 'inspection'].map(journey),
   ],
 ]);
-const BROWSER_JOB_SECONDS = 1000;
 
 const isTest = (path) =>
   path !== PERFORMANCE &&
@@ -224,16 +236,55 @@ function jobsToAccountFor(workflow, mergeSha) {
     .map(([name]) => name);
 }
 
+// suite name -> the job that runs it, as ci.yml and package.json say. Nothing
+// is listed here by hand.
+function suiteJobs(git, jobs) {
+  const { scripts = {} } = JSON.parse(git('show', 'HEAD:package.json'));
+  const found = new Map();
+  for (const job of jobs.filter(repeatsWhole)) {
+    const suite =
+      / test\/helpers\/run-postgres-suite\.ts (postgres-[a-z0-9-]+)$/u.exec(
+        scripts[onlySuite(job).script] ?? '',
+      )?.[1];
+    if (suite) found.set(suite, job.id);
+  }
+  return found;
+}
+
+// CI-ONCE-4: a job that was skipped, never began, or stopped at the download of
+// the commit ran nothing: whatever its steps are, there is no answer to lose.
+function ranNothing({ conclusion, steps }, job) {
+  if (conclusion === 'skipped') return true;
+  if (!Array.isArray(steps)) return false;
+  const keeps = new Set(
+    (job ? readSteps(job) : [])
+      .filter(({ uses }) => uses?.startsWith('actions/upload-artifact@'))
+      .map(({ name }) => name),
+  );
+  return (
+    steps.every(
+      (step) =>
+        step.conclusion === 'skipped' ||
+        ['Set up job', 'Complete job', DOWNLOAD_STEP].includes(step.name) ||
+        step.name.startsWith('Post ') ||
+        keeps.has(step.name),
+    ) &&
+    !steps.some(
+      (step) => step.name === DOWNLOAD_STEP && step.conclusion === 'success',
+    )
+  );
+}
+
 // A shard with a step of its own (schema drift, the locale probe) does more
 // than run its files, so a red one cannot be repeated by running them. A build
 // of its own is no reason: the quick job builds too.
 function shardsWithOwnSteps(workflow) {
-  const own = new Set();
+  const own = new Map();
   const lines = workflow.split('\n');
   lines.forEach((line, i) => {
     const shard = /^\s*if: matrix\.shard == (\d+)$/u.exec(line)?.[1];
     if (shard && !/^\s*run: corepack pnpm build$/u.test(lines[i + 1] ?? ''))
-      own.add(shard);
+      own.set(shard, /- name: (.+)$/u.exec(lines[i - 1] ?? '')?.[1]);
   });
   return own;
 }
@@ -339,6 +390,12 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   const fromBase = await dispatched(baseSha);
   const open = new Set(jobsToAccountFor(workflowText, '0'.repeat(40)));
   const red = new Set();
+  // The jobs that were not green in some run and had begun their work there.
+  const worked = new Set();
+  const ciJobs = readCiJobs(workflowText);
+  const byName = new Map(
+    ciJobs.filter(({ matrix }) => !matrix).map((job) => [job.name, job]),
+  );
   let source = null;
   let runs = 0;
   for (const step of steps) {
@@ -398,7 +455,14 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
       // and the quick roll-up does not ask, so then it must have said yes.
       if (!others && rollUp?.conclusion !== 'success')
         return no(`run ${run.id}: only the full roll-up was not green`);
-      for (const { name, conclusion } of jobs) {
+      for (const shown of jobs) {
+        const { name, conclusion } = shown;
+        if (
+          conclusion !== 'success' &&
+          open.has(name) &&
+          !ranNothing(shown, byName.get(name))
+        )
+          worked.add(name);
         // Of several runs of one commit, the worst answer counts. A job stopped
         // in a run that nobody stopped ran into its own time limit: red.
         const verdict =
@@ -434,16 +498,26 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   const again = [...red, ...open];
   const own = shardsWithOwnSteps(workflowText);
   const shards = new Set();
-  const browser = new Set();
+  const repeat = new Set();
+  const refused = (name, step) =>
+    no(
+      `"${name}" was not green and cannot be repeated alone${step ? `: its step "${step}" is more than running its files` : ''}`,
+    );
   for (const name of again) {
-    if (BROWSER_JOBS.has(name)) {
-      for (const path of BROWSER_JOBS.get(name)) browser.add(path);
+    const shard = SHARD.exec(name)?.[1];
+    if (shard) {
+      if (own.has(shard)) return refused(name, own.get(shard));
+      shards.add(`postgres-${shard}`);
       continue;
     }
-    const shard = SHARD.exec(name)?.[1];
-    if (!shard || own.has(shard))
-      return no(`"${name}" was not green and cannot be repeated alone`);
-    shards.add(`postgres-${shard}`);
+    const job = byName.get(name);
+    if (!job || !(repeatsWhole(job) || job.id === 'node-suites'))
+      return refused(name);
+    const { ownStep } = onlySuite(job);
+    if (ownStep && worked.has(name)) return refused(name, ownStep);
+    repeat.add(job.id);
+    // It reads what the integration and agent tests leave behind.
+    if (job.id === 'language-coverage') repeat.add('node-suites');
   }
   const helpers = oldest.changed.filter((path) => HELPER.test(path));
   const reached = testsReaching(git, helpers);
@@ -451,22 +525,28 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
   if (reached.tests.includes(PERFORMANCE))
     return no('a changed helper reaches the performance budget');
   const tags = shardTags(git);
-  const files = new Set([
-    ...oldest.changed.filter(isTest),
-    ...reached.tests,
-    ...browser,
-  ]);
+  const files = new Set([...oldest.changed.filter(isTest), ...reached.tests]);
   for (const [prefix, tests] of documentReaders)
     if (oldest.changed.some((path) => path.startsWith(prefix)))
       for (const path of tests) files.add(path);
   for (const [path, { suite }] of tags) if (shards.has(suite)) files.add(path);
+  // A file whose suite has a job of its own runs there, with that whole job,
+  // when the job is repeated anyway or nobody stated how long the file takes.
+  const suiteOf = suiteJobs(git, ciJobs);
+  for (const path of [...files]) {
+    const tag = tags.get(path);
+    const id = tag
+      ? suiteOf.get(tag.suite)
+      : byName.get([...BROWSER_JOBS].find(([, own]) => own.includes(path))?.[0])
+          ?.id;
+    if (!id || (tag && tag.seconds && !repeat.has(id))) continue;
+    repeat.add(id);
+    files.delete(path);
+  }
   const extra = [...files].filter((path) => !alwaysRuns(path));
   const seconds = extra.reduce(
-    (sum, path) =>
-      browser.has(path)
-        ? sum
-        : sum + (tags.get(path)?.seconds || SECONDS_WITHOUT_ESTIMATE),
-    again.filter((name) => BROWSER_JOBS.has(name)).length * BROWSER_JOB_SECONDS,
+    (sum, path) => sum + (tags.get(path)?.seconds || SECONDS_WITHOUT_ESTIMATE),
+    repeat.has('node-suites') ? REPEATED_NODE_SUITES_SECONDS : 0,
   );
   if (seconds > SECONDS_LIMIT)
     return no(
@@ -478,6 +558,7 @@ export async function lookupNarrow({ git, get, head, baseSha, number }) {
     since: oldest.candidate,
     notGreen: again.sort(),
     files: [...files].sort(),
+    repeat: [...repeat].sort(),
     seconds,
   };
 }
@@ -522,8 +603,8 @@ export async function decideNarrow({
   }
 }
 
-export const narrowOutputs = ({ files, runId }) =>
-  `tier=quick\nfiles=${JSON.stringify(files)}\nbrowser=${files.some((path) => browserFile.test(path))}\npromote=false\nreused_run=${runId}\n`;
+export const narrowOutputs = ({ files, repeat = [], runId }) =>
+  `tier=quick\nfiles=${JSON.stringify(files)}\nbrowser=${files.some((path) => browserFile.test(path))}\npromote=false\nrepeat=${JSON.stringify(repeat)}\nreused_run=${runId}\n`;
 
 // GitHub answers with a server error now and then. One hiccup must not
 // cost a full run, so a server error is asked again twice; others throw at once.
@@ -553,7 +634,7 @@ async function main() {
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
     [
-      `Only tests, controls, records and documents changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files; everything else passed in the full run.`,
+      `Only tests, controls, records and documents changed since \`${decision.since}\` (full run ${decision.runId}). This run repeats the quick jobs and ${decision.files.length} test files${decision.repeat.length ? `, and these jobs whole: ${decision.repeat.join(', ')}` : ''}; everything else passed in the full run.`,
       `Not green before: ${decision.notGreen.join(', ') || 'nothing'}.`,
       ...decision.files.map((path) => `- ${path}`),
       '',
@@ -561,4 +642,9 @@ async function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // The same question before a push: `--ask <pull request number>`.
+  if (process.argv[2] === '--ask')
+    await (await import('./pr-ask.mjs')).askMain(process.argv[3]);
+  else await main();
+}
