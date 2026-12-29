@@ -1,8 +1,8 @@
 # BATCH-288 — the accounting batch: what goods cost, the paper that comes first, faster lists, one count once
 
-Status: BUILDING (all pieces are in; the gates in the lane are running)
+Status: BUILDING (joined, the note is done, the database files of the pieces are green; the other gates of the lane are running)
 CI tier: pull request
-Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged and what came after it (`bde63eebe`), with batch 287 and main with 286. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
+Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged and what came after it (`0e127a17d`, the cures of its full run), with batch 287 and main with 286. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
@@ -40,7 +40,7 @@ Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127
 | `ledger_cash_parts`, 0406 | batch 287, the join | 0404's, with the two lines above |
 
 ### What rested on a built-in record
-`tax-in-cost-rights` and `made-cost-corrections`: who may not see what goods cost is asked by the right to the company's own arrivals. `figure-lists` runs on the application as it ships; what it asks of the retired orders and their own list went to `figure-lists-orders` on the frozen design, because only that design has them (459 to 460 names in the list, this is the one). `bill-first-waiting` takes the starter in the order the shipped application asks for.
+`tax-in-cost-rights` and `made-cost-corrections`: who may not see what goods cost is asked by the right to the company's own arrivals. `figure-lists` runs on the application as it ships; what it asks of the retired orders and their own list went to `figure-lists-orders` on the frozen design, because only that design has them (459 to 460 names in the list, this is the one). `bill-first-waiting` takes the starter in the order the shipped application asks for. After the full run of BUILT-IN-OUT-1 its nine cures are merged; the frozen design is held by one list again (464 names), and the meter of the billing fixture takes a moment that ships, so the two `readings` tests left it. No test of the pieces needs the built-in orders through a helper: all 43 database files they add or change are green on the shipped application, or stand on that list.
 
 ## By hand, all in ONE company of its own types (`batch-288-one-company`)
 A supplier's bill of 10 at 12.00 comes first, 4.20 of its tax cannot be claimed: stock 124.20. Eight go into two frames with two hours at 40.00: 179.36 waits, then stands in stock at 89.68 each. One is sold for 200.00, one of the ten goes back. Left: stock 102.10, the books balance, the stock check is quiet, supplier and customer are at nothing. When paid: 8.22 of profit when goods count once paid for, 110.32 when they count once sold, as in the books; nothing is left unexplained.
