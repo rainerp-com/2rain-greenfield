@@ -120,12 +120,44 @@ export function besideFields(
   return null;
 }
 
+/** The link, or the field that keeps an ID, which a box of a button's form
+ * fills; a box that fills neither (the unit of a booking) goes by itself. */
+export function filledLink(
+  action: {
+    readonly steps?: readonly {
+      readonly bindings?: readonly {
+        readonly path: readonly string[];
+        readonly value: { readonly source: string; readonly inputId?: string };
+      }[];
+    }[];
+  },
+  inputId: string,
+): string {
+  for (const { bindings = [] } of action.steps ?? [])
+    for (const { path, value } of bindings)
+      if (
+        value.source === 'input' &&
+        value.inputId === inputId &&
+        path.length === 2 &&
+        ['values', 'patch', 'relations'].includes(path[0]!)
+      )
+        return path[1]!;
+  return inputId;
+}
+
+export interface BesideLink {
+  readonly id: string;
+  /** The type whose form it stands on. */
+  readonly from: string;
+  /** Where neither a field nor a link has its name. */
+  readonly label?: string;
+}
 /** Every link that leads to a type and that a person fills in on a form: a
  * link of the design, and a field that keeps the ID of a record of it. */
 export function besideLinks(
   def: unknown,
   entityId: string,
-): readonly { readonly id: string; readonly from: string }[] {
+): readonly BesideLink[] {
   const typeOf = new Map(
     rows(def, 'entities')
       .filter((entity) => active(entity))
@@ -163,5 +195,29 @@ export function besideLinks(
       for (const one of rows(surface.documentEditor, key))
         keeps(one.fieldId, (one.reference as Json | undefined)?.queryId);
   }
-  return [...found].map(([id, from]) => ({ id, from }));
+  const boxes: BesideLink[] = [];
+  const typeOfQuery = new Map(
+    rows(def, 'queries').map((query) => [
+      String(query.queryId),
+      target(query.sourceEntity),
+    ]),
+  );
+  for (const surface of rows(def, 'surfaces')) {
+    const from = typeOfQuery.get(target(surface.dataSource)) ?? '';
+    if (!active(surface) || !typeOf.has(from)) continue;
+    for (const action of rows(surface.composition, 'actions'))
+      for (const input of rows(action, 'inputs')) {
+        if (input.type !== 'reference' || !listed.has(target(input.query)))
+          continue;
+        const inputId = String(input.inputId);
+        const id = filledLink(action, inputId);
+        if (found.has(id) || boxes.some((one) => one.id === id)) continue;
+        boxes.push({
+          id,
+          from,
+          label: `${String(input.label)} (${String(action.label)})`,
+        });
+      }
+  }
+  return [...[...found].map(([id, from]) => ({ id, from })), ...boxes];
 }

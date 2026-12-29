@@ -9,8 +9,11 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
+import { customizationTargets } from '../../packages/customization/src/index.js';
+import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import {
   BATCHES,
@@ -34,7 +37,32 @@ const DESIGN = newBesideDesign([
     kind: 'addRecordType',
     label: 'Kilns',
     companyOwnership: 'entityOwned',
-    fields: [{ label: 'Name', type: 'text', required: true }],
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Power', type: 'text' },
+    ],
+  },
+  // A rule that needs a field the company did not tick for the small form.
+  (authored: object) =>
+    literalValidationDraft(
+      customizationTargets(
+        normalizeApplicationPackage(
+          structuredClone(authored) as never,
+        ) as never,
+      ).validationTargets!.find(({ entityId }) => entityId === entity(KILNS))!,
+      {
+        fieldId: `${N}field.${KILNS}_power`,
+        check: 'required',
+        limit: '',
+        message: 'Say how it is heated.',
+      },
+    ),
+  // Left blank, a remark starts as where the glaze is kept.
+  {
+    kind: 'declareStartingValue',
+    entity: entity(BATCHES),
+    fieldId: `${N}field.${BATCHES}_remark`,
+    from: `${link(BATCHES, 'glaze')} ${N}field.${GLAZES}_kept_where`,
   },
   {
     kind: 'declareLifecycle',
@@ -52,7 +80,7 @@ const DESIGN = newBesideDesign([
   })),
   // Glazes at two of their three links; the others wherever they are linked.
   beside({
-    offer: 'chosen',
+    where: 'chosen',
     at: [link(BATCHES, 'glaze'), link(`${SLIPS}_lines`, 'glaze')],
   }),
   beside({ entity: entity(KILNS), asks: [] }),
@@ -268,9 +296,19 @@ test('who may add one, in which company, and at which link', async (t) => {
           'a type with an approval says that the new one waits; one with lines is made without them',
           async () => {
             const at = small(KILNS, link(DRYINGS, 'kiln'));
-            const made = await (
-              await opening(at)
-            ).save({ [NAME(KILNS)]: 'North kiln' });
+            const kiln = await opening(at);
+            assert.doesNotMatch(kiln.html, /Power/u);
+            // Refused by a rule: the field it names is asked now, with the
+            // rule's own words and what was typed.
+            const refused = await kiln.save({ [NAME(KILNS)]: 'North kiln' });
+            assert.equal(refused.status, 422);
+            assert.match(refused.html, /Say how it is heated/u);
+            assert.match(refused.html, /Power/u);
+            assert.equal(sent(refused.html)[NAME(KILNS)], 'North kiln');
+            const made = await kiln.save(
+              { [`value:${N}field.${KILNS}_power`]: 'Gas' },
+              sent(refused.html),
+            );
             assert.match(
               plain(made.html),
               /“North kiln” was added. It is “Noted” and still waits for a yes before “Take into use”./u,
@@ -293,6 +331,7 @@ test('who may add one, in which company, and at which link', async (t) => {
             const typed = {
               ...sent(first.html),
               [NAME(BATCHES)]: 'Monday batch',
+              [`leaveEmpty:${N}field.${BATCHES}_remark`]: 'yes',
               besideNew: plain(opens!),
             };
             const elsewhere = await post(
@@ -326,6 +365,19 @@ test('who may add one, in which company, and at which link', async (t) => {
             });
             assert.equal(back.status, 200);
             assert.equal(sent(back.html)[NAME(BATCHES)], 'Monday batch');
+            // What was left empty on purpose is still so.
+            assert.match(
+              back.html,
+              /name="leaveEmpty:[^"]*_remark" value="yes" checked/u,
+            );
+            // A form that does not know how to come back does nothing.
+            const pressed = await post(address(BATCHES), {
+              ...sent(back.html),
+              besideBack: 'yes',
+              stepButton: 'x',
+              stepStage: 'confirm',
+            });
+            assert.equal(pressed.status, 400);
             assert.deepEqual(await names(BATCHES), [], 'coming back saved it');
           },
         );
@@ -377,6 +429,16 @@ test('who may add one, in which company, and at which link', async (t) => {
             assert.deepEqual(offers((await get(address(SLIPS))).html), []);
             assert.equal((await save(form)).status, 403);
             assert.deepEqual(await names(GLAZES), before);
+
+            // Who may add one and see none could not choose it: not offered,
+            // and nothing tells them what is there.
+            await people({ company: null, without: [`${GLAZES}_read`] });
+            assert.deepEqual(offers((await get(address(BATCHES))).html), []);
+            const blind = await get(small(GLAZES, link(BATCHES, 'glaze')));
+            assert.doesNotMatch(
+              blind.html,
+              /<form id="surface-record-form"|Copper red/u,
+            );
 
             // The right in one company is none in the other.
             await people(

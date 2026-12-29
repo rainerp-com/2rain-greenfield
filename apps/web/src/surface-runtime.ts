@@ -2872,7 +2872,7 @@ async function renderSurfaceRuntimeWithDataInContext(
     await loadBeside(
       view,
       selection.surfaces,
-      gateways.operationGateway,
+      gateways,
       legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
     );
   // Which papers were not sent is told by a list of the company's own now.
@@ -9517,12 +9517,7 @@ async function submitSurfaceRuntimeFragmentInContext(
   )
     return fallback;
   try {
-    await loadBeside(
-      view,
-      selection.surfaces,
-      gateways.operationGateway,
-      scope[0] ?? null,
-    );
+    await loadBeside(view, selection.surfaces, gateways, scope[0] ?? null);
     const editor = await documentEditor(
       view,
       selection.selected,
@@ -9750,12 +9745,7 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     )[0] ?? null;
   if (!beside)
-    await loadBeside(
-      view,
-      selection.surfaces,
-      gateways.operationGateway,
-      besideCompany,
-    );
+    await loadBeside(view, selection.surfaces, gateways, besideCompany);
   /** NEW-BESIDE-1: what the small form ended with. The first form comes back
    * where it was carried along; else the page around the frame reads it. */
   const besideDone = async (

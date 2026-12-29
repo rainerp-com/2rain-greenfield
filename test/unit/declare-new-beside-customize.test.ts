@@ -73,11 +73,11 @@ test('a type can be added from other forms, in one way or the other, and none ag
   assert.deepEqual(
     authored(
       beside(),
-      beside({ offer: 'chosen', asks: [KEPT, COLOUR], at: [link(DRYINGS)] }),
+      beside({ where: 'chosen', asks: [KEPT, COLOUR], at: [link(DRYINGS)] }),
     ).newBeside,
     [{ entityId: entity(GLAZES), asks: [COLOUR, KEPT], at: [link(DRYINGS)] }],
   );
-  assert.deepEqual(authored(beside(), beside({ offer: 'nowhere' })), before);
+  assert.deepEqual(authored(beside(), beside({ where: 'nowhere' })), before);
 });
 
 test('every link that leads to a type counts, on a line too', () => {
@@ -93,7 +93,7 @@ test('every link that leads to a type counts, on a line too', () => {
       id.endsWith('item_preferred_location_id'),
     ),
   );
-  const [some] = authored(beside({ offer: 'chosen', at: [link(DRYINGS)] }))
+  const [some] = authored(beside({ where: 'chosen', at: [link(DRYINGS)] }))
     .newBeside as [Parameters<typeof besideAt>[0]];
   assert.equal(besideAt(some, link(DRYINGS)), true);
   assert.equal(besideAt(some, link(BATCHES)), false);
@@ -104,12 +104,12 @@ test('what cannot be, or would change nothing, is refused in words', () => {
   for (const [more, words] of [
     [[beside(), beside()], /in this way already/u],
     [
-      [beside({ offer: 'nowhere' })],
+      [beside({ where: 'nowhere' })],
       /cannot be added from other forms already/u,
     ],
-    [[beside({ offer: 'chosen' })], /Tick at least one link/u],
+    [[beside({ where: 'chosen' })], /Tick at least one link/u],
     [
-      [beside({ offer: 'chosen', at: [`${N}relation.${SLIPS}_lines_parent`] })],
+      [beside({ where: 'chosen', at: [`${N}relation.${SLIPS}_lines_parent`] })],
       /does not lead to “Glazes”/u,
     ],
     [
@@ -138,7 +138,7 @@ test('the approver reads what people can do, and that nobody gets a right', () =
   assert.match(
     newBesideSentences(
       on,
-      authored(beside({ offer: 'chosen', at: [link(DRYINGS)] })),
+      authored(beside({ where: 'chosen', at: [link(DRYINGS)] })),
     )[0]!,
     /at “Dryings: Glaze”/u,
   );
@@ -173,9 +173,9 @@ test('the form and the drafter give the same change', async () => {
     .find((one) => (one as NewBesideOffer).entityId === entity(GLAZES));
   assert.ok(offer);
   assert.deepEqual((offer as NewBesideOffer).required, ['Name']);
-  const change = beside({ offer: 'chosen', at: [link(BATCHES)] });
+  const change = beside({ where: 'chosen', at: [link(BATCHES)] });
   const input = customization.changeKindFormInput(newBesideKind, offer, {
-    offer: 'chosen',
+    where: 'chosen',
     [`asks:${COLOUR}`]: 'yes',
     [`at:${link(BATCHES)}`]: 'yes',
   });

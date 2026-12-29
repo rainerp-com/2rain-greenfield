@@ -60,7 +60,7 @@ const DESIGN = [
   ...[SHELVES, 'party'].map((of) => ({
     kind: 'declareNewBeside',
     entity: entity(of),
-    offer: 'everywhere',
+    where: 'everywhere',
     asks: [],
   })),
 ] as unknown as CustomizationPatch[];
@@ -210,6 +210,27 @@ test(
                 name: 'Customer',
                 exact: true,
               });
+              // One that is there and is no customer cannot be chosen here.
+              await world.create('party', {
+                number: 'C-1',
+                name: 'Only a supplier',
+              });
+              await customer.click();
+              await customer.fill('Only a supplier');
+              await page.getByRole('option', { name: /^\+ New/u }).click();
+              const first = page.frameLocator('dialog.beside-dialog iframe');
+              await first.getByLabel(/^Number/u).fill('C-2');
+              await first.getByRole('button', { name: 'Save' }).click();
+              await first
+                .getByRole('button', { name: /^Use .*Only a supplier/u })
+                .click();
+              await page
+                .locator('[data-beside-told]')
+                .filter({
+                  hasText:
+                    /cannot be chosen here: this link takes only what is noted as “Customer”/u,
+                })
+                .waitFor();
               await customer.click();
               await customer.fill('Nadelwald');
               await page.getByRole('option', { name: /^\+ New/u }).click();

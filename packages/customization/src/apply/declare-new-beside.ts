@@ -29,7 +29,7 @@ export function applyNewBeside(
     return null;
   };
   // What a form still sends beside "no" says nothing any more.
-  if (patch.offer === 'nowhere')
+  if (patch.where === 'nowhere')
     return now
       ? write(others)
       : refuse(`“${type}” cannot be added from other forms already.`);
@@ -50,7 +50,7 @@ export function applyNewBeside(
     return refuse(
       `The form of “${type}” does not ask for this field (${lost}).`,
     );
-  const at = patch.offer === 'chosen' ? (patch.at ?? []) : null;
+  const at = patch.where === 'chosen' ? (patch.at ?? []) : null;
   if (at && !at.length)
     return refuse(`Tick at least one link where “${type}” can be added.`);
   const astray = at?.find((id) => !links.some((link) => link.id === id));

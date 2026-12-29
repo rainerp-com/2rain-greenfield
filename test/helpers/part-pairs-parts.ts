@@ -2615,7 +2615,7 @@ part(
   {
     kind: 'declareNewBeside',
     entity: 'northstar.app:entity.location',
-    offer: 'everywhere',
+    where: 'everywhere',
     asks: [],
   },
 );

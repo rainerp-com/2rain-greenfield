@@ -2228,7 +2228,7 @@ const cases = {
     change: {
       kind: 'declareNewBeside',
       entity: id('entity.custom_repair_order'),
-      offer: 'everywhere',
+      where: 'everywhere',
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),

@@ -5,6 +5,7 @@ import {
   MAX_NEW_BESIDE_NAMES,
   newBesideOf,
   type BesideChoice,
+  type BesideLink,
   type NewBeside,
 } from '../../../canonical-model/src/new-beside.js';
 import { applyNewBeside } from '../apply/declare-new-beside.js';
@@ -24,7 +25,7 @@ export interface NewBesideOffer {
   /** What it may ask beside that. */
   readonly fields: readonly BesideChoice[];
   readonly links: readonly BesideChoice[];
-  readonly now: { readonly offer: Places } & Pick<NewBeside, 'asks' | 'at'>;
+  readonly now: { readonly where: Places } & Pick<NewBeside, 'asks' | 'at'>;
 }
 
 const names = z.array(draftId).max(MAX_NEW_BESIDE_NAMES);
@@ -33,7 +34,7 @@ const names = z.array(draftId).max(MAX_NEW_BESIDE_NAMES);
 export const NewBesidePatch = z.strictObject({
   kind: z.literal('declareNewBeside'),
   entity: draftId,
-  offer: z.enum(PLACES),
+  where: z.enum(PLACES),
   /** Fields its small form asks beside the required ones. */
   asks: names.optional(),
   /** With `chosen`: the links it is offered at. */
@@ -58,8 +59,8 @@ function besideLinkNames(def: Readonly<Row>) {
       String(one.label ?? one.fieldId),
     ]),
   );
-  return ({ id, from }: { readonly id: string; readonly from: string }) =>
-    `${types.get(from) ?? from}: ${fields.get(id) ?? linkName(id)}`;
+  return ({ id, from, label }: BesideLink) =>
+    `${types.get(from) ?? from}: ${fields.get(id) ?? label ?? linkName(id)}`;
 }
 
 export function newBesideOffers(definition: Readonly<Row>): NewBesideOffer[] {
@@ -88,7 +89,7 @@ export function newBesideOffers(definition: Readonly<Row>): NewBesideOffer[] {
             .map((link) => ({ id: link.id, label: nameOf(link) }))
             .sort((a, b) => a.label.localeCompare(b.label)),
           now: {
-            offer: now ? (now.at ? 'chosen' : 'everywhere') : 'nowhere',
+            where: now ? (now.at ? 'chosen' : 'everywhere') : 'nowhere',
             asks: now?.asks ?? [],
             ...(now?.at && { at: now.at }),
           },
@@ -149,7 +150,7 @@ export const newBesideKind = defineChangeKind({
     code: 'CUSTOMIZE_NEW_BESIDE_INVALID',
     repairable: true,
     rules: [
-      'declareNewBeside names a listed record type. offer is everywhere, chosen (then at names one or more of its listed links) or nowhere (then neither asks nor at). asks names listed fields. It states the whole and is refused when it changes nothing.',
+      'declareNewBeside names a listed record type. where is everywhere, chosen (then at names one or more of its listed links) or nowhere (then neither asks nor at). asks names listed fields. It states the whole and is refused when it changes nothing.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -163,7 +164,7 @@ export const newBesideKind = defineChangeKind({
       {
         kind: 'declareNewBeside',
         entity: 'northstar.app:entity.custom_example',
-        offer: 'everywhere',
+        where: 'everywhere',
         asks: [],
       },
     ],
@@ -174,7 +175,7 @@ export const newBesideKind = defineChangeKind({
       label ? `Add from other forms: “${label}”` : 'Add from other forms',
     fields: [
       {
-        name: 'offer',
+        name: 'where',
         label:
           'Who may add one can do so from a form that links to it, with “+ New”',
         control: 'select',
@@ -185,7 +186,7 @@ export const newBesideKind = defineChangeKind({
           { value: 'nowhere', label: 'No, only on its own page' },
         ],
         now: (offer) => {
-          const { offer: now } = of(offer).now;
+          const { where: now } = of(offer).now;
           return now === 'nowhere' ? 'everywhere' : now;
         },
       },
@@ -201,13 +202,14 @@ export const newBesideKind = defineChangeKind({
         name: 'at',
         label: 'The links, where it is not at every one',
         control: 'checkboxes',
+        when: { field: 'where', value: 'chosen' },
         options: (offer) => choices(of(offer).links),
         chosen: (offer) => of(offer).now.at ?? [],
       },
     ],
     offerInput: (offer) => ({ entity: of(offer).entityId }),
     offerLabel: (offer) =>
-      `${of(offer).label}${{ everywhere: ' (at every link now)', chosen: ' (at some links now)', nowhere: '' }[of(offer).now.offer]}`,
+      `${of(offer).label}${{ everywhere: ' (at every link now)', chosen: ' (at some links now)', nowhere: '' }[of(offer).now.where]}`,
     listed: true,
   },
 });

@@ -3195,28 +3195,35 @@ export async function renderCustomizeScreen(
                                   (await loadTargets()).layouts ?? [],
                                   submission,
                                 )
-                              : patchFromForm(
-                                  submission,
-                                  submission.kind === 'addValidation' ||
-                                    submission.kind === 'addRatio'
-                                    ? (
-                                        await loadTargets()
-                                      ).validationTargets?.find(
-                                        ({ entityId }) =>
-                                          entityId === submission.entity,
-                                      )
-                                    : undefined,
-                                  submission.kind ===
-                                    'addCalculatedDisplayField'
-                                    ? (
-                                        await loadTargets()
-                                      ).calculatedDisplayTargets?.find(
-                                        ({ recordSurfaceId }) =>
-                                          recordSurfaceId ===
-                                          submission.surface,
-                                      )
-                                    : undefined,
-                                ),
+                              : submission.kind === 'addLink' &&
+                                  submission.newBeside === 'on'
+                                ? withNewBeside(
+                                    patchFromForm(submission),
+                                    String(submission.target ?? ''),
+                                    await loadTargets(),
+                                  )
+                                : patchFromForm(
+                                    submission,
+                                    submission.kind === 'addValidation' ||
+                                      submission.kind === 'addRatio'
+                                      ? (
+                                          await loadTargets()
+                                        ).validationTargets?.find(
+                                          ({ entityId }) =>
+                                            entityId === submission.entity,
+                                        )
+                                      : undefined,
+                                    submission.kind ===
+                                      'addCalculatedDisplayField'
+                                      ? (
+                                          await loadTargets()
+                                        ).calculatedDisplayTargets?.find(
+                                          ({ recordSurfaceId }) =>
+                                            recordSurfaceId ===
+                                            submission.surface,
+                                        )
+                                      : undefined,
+                                  ),
             'visualBuilder',
             undefined,
             actor,
@@ -4669,6 +4676,33 @@ function ratioForm(targets: CustomizationTargets, entityId: string): string {
  * line table the owner built. Records and lines saved before it keep it
  * empty; new ones pick it.
  */
+/** NEW-BESIDE-1: a link, and with it "+ New" beside it, where that was ticked.
+ * What the company said of the type before stays as it is. */
+function withNewBeside(
+  link: unknown,
+  target: string,
+  { newBesideOffers = [] }: ServiceTargets,
+): unknown {
+  const now = newBesideOffers.find(({ entityId }) => entityId === target);
+  if (now?.now.where === 'everywhere') return link;
+  if (now?.now.where === 'chosen')
+    throw new Error(
+      `“${now.label}” can be added at some links only. Add this link first, then tick it under “Add from other forms”.`,
+    );
+  return {
+    kind: 'changeSet',
+    patches: [
+      link,
+      {
+        kind: 'declareNewBeside',
+        entity: target,
+        where: 'everywhere',
+        asks: [],
+      },
+    ],
+  };
+}
+
 function laterLinkForm(targets: CustomizationTargets): string {
   // BUILTIN-LINKS-1: built-in company documents (sales and purchase orders)
   // take an optional link to a record type you built, from the same catalog
@@ -4689,7 +4723,7 @@ function laterLinkForm(targets: CustomizationTargets): string {
     )
     .join('');
   if (!sources || !linkTargets) return '';
-  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A built-in record links only to a record type you built; an item or location, which every company shares, only to a shared one.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
+  return `<form method="post" data-customize-form="addLink"><fieldset class="panel"><legend>Add a link</legend><p>Link a record type or its lines to another record. Records and lines saved before the link keep it empty; new ones choose it.${targets.builtInLinkSources?.length ? ' A built-in record links only to a record type you built; an item or location, which every company shares, only to a shared one.' : ''}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLink"><label>On <select name="entity" required>${sources}</select></label><label>Link name <input name="label" required maxlength="80"></label><label>Links to <select name="target" required><option value="">Choose a record type</option>${linkTargets}</select></label><label><input type="checkbox" name="newBeside"> People who may add such a record can do so right beside the link, with “+ New”</label><p><button class="primary-action">Draft link</button></p></fieldset></form>`;
 }
 
 /** FACTS-OF-DATES-1: "When …, then …" as two lists in the owner's own words,
@@ -11362,7 +11396,7 @@ export function renderChangeKindForm(
       const stands = field.now?.(offer) ?? '';
       const ticked = field.chosen?.(offer) ?? [];
       if (field.control === 'checkboxes')
-        return `<fieldset><legend>${h(field.label)}</legend>${options
+        return `<fieldset${waiting(field)}><legend>${h(field.label)}</legend>${options
           .map(
             (o) =>
               `<label><input type="checkbox" name="${h(`${field.name}:${o.value}`)}" value="yes"${ticked.includes(o.value) ? ' checked' : ''}> ${h(o.label)}</label>`,

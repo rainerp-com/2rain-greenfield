@@ -37,12 +37,14 @@ const linkTo = (from: string, target: string, label: string) => ({
 export const beside = (more: object = {}) => ({
   kind: 'declareNewBeside',
   entity: entity(GLAZES),
-  offer: 'everywhere',
+  where: 'everywhere',
   asks: [`${N}field.${GLAZES}_colour`],
   ...more,
 });
 
-export const newBesideSteps = (last: readonly object[]): readonly Step[] => [
+/** A change, or what drafts one from the design before it. */
+type Last = object | Step['draft'];
+export const newBesideSteps = (last: readonly Last[]): readonly Step[] => [
   ...[
     type('Glazes', [
       { label: 'Colour', type: 'text' },
@@ -97,10 +99,11 @@ export const newBesideSteps = (last: readonly object[]): readonly Step[] => [
   },
   ...last.map((change, at): Step => ({
     name: `last ${String(at)}`,
-    draft: () => change,
+    draft:
+      typeof change === 'function' ? (change as Step['draft']) : () => change,
   })),
 ];
 export const newBesideDesign = (
-  last: readonly object[] = [beside()],
+  last: readonly Last[] = [beside()],
 ): readonly CustomizationPatch[] =>
   composeSteps(newBesideSteps(last)).changes.map(({ patch }) => patch);

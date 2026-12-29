@@ -9,7 +9,7 @@ Branch `packet/NEW-BESIDE-1`, cut from `packet/BUILT-IN-OUT-1` ba8a3d215. Names 
 The old order editor has a pop-up of its own (`reference.create`), written by hand into the design of that editor, with steps of its own. No company can write one, and it knows neither the rules, the starting values nor the questions of the type's page. It is not widened: **the small form is the type's own form, with fewer fields.** It posts where that form posts, so rules, numbering, required fields, starting values, questions before a yes and the key against a double press are the same code, not a copy.
 
 ## 1. In Customize (`declareNewBeside`, a new kind)
-"Add from other forms", one entry for a linked type: `entity`; `asks`, the fields asked beside the required ones; `at`, the links where it is offered (left out: at every link that leads to the type, also one that is made later); `off`. By hand and by the assistant's draft, the same change. It is a statement about a type, read by all forms; no form is changed by it.
+"Add from other forms", one entry for a linked type: `entity`; `where` (everywhere, chosen links, nowhere); `asks`, the fields asked beside the required ones; `at`, the links where it is offered (left out: at every link that leads to the type, also one that is made later). By hand and by the assistant's draft, the same change. It is a statement about a type, read by all forms; no form is changed by it.
 
 **Default: off, also for a type a company adds itself. Advice to the owner: keep it so.** Rule Zero says that a company's screens change only when it adds something, and a list that must stay short (units, places) gets doubles when everybody can add from everywhere. It is one press per type.
 

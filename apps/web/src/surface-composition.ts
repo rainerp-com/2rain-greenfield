@@ -161,6 +161,7 @@ import {
 import { compactCardFacts } from './compact-card.js';
 import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
+import { filledLink } from '../../../packages/canonical-model/src/new-beside.js';
 import {
   BESIDE_CHOSEN,
   besideButton,
@@ -4810,21 +4811,6 @@ const bookingZone = (data: CompositionData) =>
  * shared exact-decimal semantics and that field's bounds; nothing is inferred
  * from the input's label or id.
  */
-/** NEW-BESIDE-1: the link, or the field that keeps an ID, which an input of a
- * button's form fills. */
-function boundLinkId(action: Action, inputId: string): string | null {
-  for (const { bindings } of action.steps)
-    for (const { path, value } of bindings)
-      if (
-        value.source === 'input' &&
-        value.inputId === inputId &&
-        path.length === 2 &&
-        ['values', 'patch', 'relations'].includes(path[0]!)
-      )
-        return path[1]!;
-  return null;
-}
-
 function boundInputField(
   view: RequestRuntimeView,
   action: Action,
@@ -9523,7 +9509,7 @@ async function submitTaskStage(
           besideOffer(
             view,
             listed?.sourceEntityId,
-            boundLinkId(current.action, input.inputId),
+            filledLink(current.action, input.inputId),
           ),
           input.inputId,
           {

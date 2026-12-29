@@ -22,7 +22,10 @@ import {
   turnOf,
 } from '../../../packages/canonical-model/src/button-link.js';
 import { openedRecordKey } from '../../../packages/runtime/src/opened-record-run.js';
-import { registeredSemanticQueryFromPinnedView } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  type SemanticQueryGateway,
+} from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { escapeHtml as h } from './html.js';
 import { FAR_DATES_READ } from './far-dates.js';
 import { SAME_NAME_SEEN } from './same-name.js';
@@ -159,7 +162,16 @@ const besideForm = (
 export async function loadBeside(
   view: RequestRuntimeView,
   surfaces: readonly CompiledSurfaceDefinition[],
-  gateway: Pick<SemanticOperationGateway, 'previewTaskEligibility'>,
+  {
+    operationGateway: gateway,
+    queryGateway,
+  }: {
+    readonly operationGateway: Pick<
+      SemanticOperationGateway,
+      'previewTaskEligibility'
+    >;
+    readonly queryGateway: Pick<SemanticQueryGateway, 'previewEligibility'>;
+  },
   company: string | null,
 ): Promise<void> {
   const said = pinnedNewBeside(view.projections.surface.payload);
@@ -180,6 +192,18 @@ export async function loadBeside(
         )
         .catch(() => 'ineligible' as const);
       if (may !== 'eligible') return [];
+      // Whoever may not read the type is not shown its form either, and could
+      // not choose what they made.
+      if (
+        (await queryGateway
+          .previewEligibility(
+            view as never,
+            surface.dataSourceQueryId,
+            scope ? company : null,
+          )
+          .catch(() => 'ineligible' as const)) !== 'eligible'
+      )
+        return [];
       const query = new URLSearchParams({ surface: surface.surfaceId });
       if (scope) query.set(scope.operand.parameterId, company!);
       return [
