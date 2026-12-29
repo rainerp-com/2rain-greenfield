@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { Page } from '@playwright/test';
 import type { CustomerSigning } from './customer-signing-services.js';
-import { assertDebts, DebtLedger } from './from-blank-debts.js';
+import {
+  assertDebts,
+  DebtLedger,
+  type FromBlankDebt,
+} from './from-blank-debts.js';
 import { phaseClock } from './from-blank-journey.js';
 import {
   approveOnDecisions,
@@ -303,6 +307,8 @@ export async function visitCompany(
     readonly signing?: true;
     /** What the company has before its owner signs in (`withInstalled`). */
     readonly initial?: Installed;
+    /** What the journey needs beside the hosting company's two steps. */
+    readonly debts?: Readonly<Partial<Record<FromBlankDebt, number>>>;
     /** The pages refused on purpose, by who read them; none otherwise. */
     readonly refused?: Readonly<Record<string, number>>;
     /** And those that somebody else's press overtook. */
@@ -425,6 +431,7 @@ export async function visitCompany(
   assertDebts(debts, {
     operatorInstallsTenantWithCompany: 1,
     operatorInvitesFirstOwner: 1,
+    ...choice.debts,
   });
 }
 

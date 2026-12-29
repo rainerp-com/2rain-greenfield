@@ -365,11 +365,14 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await o.press('Confirm Issue');
         assert.match(await o.text(), /Number RI-000001/u);
 
-        // MARK-SENT-1: the app sends nothing. The invoice waits on "Issued,
-        // not sent" until the owner says how it went out.
+        // MARK-SENT-1: the app sends nothing. The invoice says that it was not
+        // sent until the owner says how it went out. Which papers still wait is a
+        // list of the company's own (SOURCES-MORE-1), and this owner, who works
+        // with no help, cannot make it yet: owner-clicks-contract-money reads it.
         await o.sidebar('Rental invoice');
-        await o.press('Issued, not sent (1)');
-        await o.openRow('Customer A', 'Not sent yet');
+        await o.openRow('Customer A', 'Open');
+        assert.equal(o.record(), invoice);
+        assert.match(await o.text(), /Not sent yet\./u);
         const sentPage = o.address();
         const sent = async (way: string) => {
           await o.press('Mark as sent');
@@ -408,8 +411,7 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         assert.ok(
           (await o.text()).includes(`Sent on ${today}, by post, to Customer A`),
         );
-        await o.sidebar('Rental invoice');
-        assert.match(await o.text(), /Issued, not sent \(0\)/u);
+        assert.doesNotMatch(await o.text(), /Not sent yet/u);
 
         // Billed and issued: the order still owes nothing new.
         await o.sidebar('Rental orders');

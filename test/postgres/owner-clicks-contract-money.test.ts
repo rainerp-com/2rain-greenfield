@@ -29,6 +29,10 @@ import {
   legs,
   trialBalance,
 } from '../helpers/owner-clicks-deposit.js';
+import {
+  papersNotSent,
+  publishPapersList,
+} from '../helpers/issued-papers-clicks.js';
 import { chargesOf } from '../helpers/owner-clicks-rental-reads.js';
 
 // BOOKED-STAGES-1, billing: a contracted record's time and fee are billed
@@ -38,14 +42,18 @@ import { chargesOf } from '../helpers/owner-clicks-rental-reads.js';
 // (EARLY-OUT-1), are said before they are recorded; Close
 // says what is not billed; and once the contract is taken back for a change,
 // charges are refused until it is approved and contracted again. What is done
-// by a fixture: test/helpers/owner-clicks-contract.ts.
+// by a fixture: test/helpers/owner-clicks-contract.ts, and at the very end the
+// list "Issued papers" (test/helpers/issued-papers-clicks.ts).
 test(
   'an owner alone bills a contracted record once, and never while it is a quote again',
   JOURNEY_LIMIT,
   async (t) => {
     await visitCompany(
       t,
-      { designs: [VISIT_MONEY_DESIGN, VISIT_DAILY_RULE, VISIT_FEE_RULE] },
+      {
+        designs: [VISIT_MONEY_DESIGN, VISIT_DAILY_RULE, VISIT_FEE_RULE],
+        debts: { servicePublishesPapersList: 1 },
+      },
       async ({ f, o, mark }) => {
         await clickBooks(o);
         await clickCustomer(o);
@@ -166,10 +174,11 @@ test(
 
         // ---- BATCH-258 (MARK-SENT-1): the invoice of a closed record, which
         // nobody can edit, is still marked as sent. It bills nothing anew.
-        await o.home();
-        await o.sidebar('Rental invoice');
-        await o.press('Issued, not sent (1)');
-        await o.openRow(CUSTOMER, 'Not sent yet');
+        // SOURCES-MORE-1: it waits on "Issued, not sent" of "Issued papers".
+        await publishPapersList(f);
+        assert.equal((await papersNotSent(o)).length, 1);
+        await o.openRow('Rental invoice', 'Not sent yet');
+        assert.equal(o.record(), invoice, 'another paper waits to be sent');
         const sentOn = companyToday();
         const sentPage = o.address();
         await o.press('Mark as sent');
@@ -183,6 +192,7 @@ test(
           (await o.text()).includes(`Sent on ${sentOn}, by email, to `),
           'the invoice of a closed record cannot be marked as sent',
         );
+        assert.deepEqual(await papersNotSent(o), [], 'it still waits');
 
         // ---- The books on the page (it says "Balanced"), then storage.
         assert.deepEqual(await trialBalance(o), [
