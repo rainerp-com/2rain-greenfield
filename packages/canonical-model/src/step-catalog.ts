@@ -1907,6 +1907,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: false,
           starts: 'empty',
         },
+        // Typed as a number, 0 with them: `quantity` begins above nothing.
+        {
+          id: 'number',
+          label: 'Your number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 40,
+        },
         {
           id: 'answer',
           label: 'Your answer',
@@ -1921,7 +1930,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           type: 'text',
           required: false,
           starts: 'empty',
-          maximumLength: 500,
+          maximumLength: 240,
         },
       ],
       offered: {

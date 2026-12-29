@@ -125,7 +125,7 @@ const NUMBER = /^-?\d{1,18}(?:\.\d{1,9})?$/u;
 const TYPED_IN: Readonly<Record<AskBody['kind'], string | null>> = {
   done: null,
   text: 'answer',
-  number: 'answer',
+  number: 'number',
   day: 'day',
   choice: 'pick',
 };
@@ -179,7 +179,7 @@ export function answerAskEngine(pool: Pool): StepEngine {
     {
       kind: 'follows',
       sentences: [
-        `${one.askedBy} wrote this, not they themself. It never needs a password.`,
+        `${one.askedBy} wrote this itself; nobody read it before you. It never needs a password.`,
         'Question and answer are kept until that chat is erased.',
       ],
     },
@@ -211,7 +211,7 @@ export function answerAskEngine(pool: Pool): StepEngine {
           },
           // Only the field of this kind of answer is there.
           closed: Object.fromEntries(
-            ['pick', 'day', 'answer']
+            ['pick', 'day', 'number', 'answer']
               .filter((id) => id !== TYPED_IN[one.kind])
               .map((id) => [id, '']),
           ),

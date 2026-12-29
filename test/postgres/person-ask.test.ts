@@ -418,9 +418,9 @@ test(
               const form = await ben.open(ask!.id);
               assert.equal(form.status, 200, visibleText(form.html));
               assert.match(visibleText(form.html), /Your answer is a number/u);
-              assert.doesNotMatch(form.html, /name="ask:(?:day|pick)"/u);
+              assert.doesNotMatch(form.html, /name="ask:(?:day|pick|answer)"/u);
               for (const [typed, says] of [
-                [{ how: 'answer', answer: 'many' }, /Give a number/u],
+                [{ how: 'answer', number: 'many' }, /Give a number/u],
                 [{ how: 'notDone' }, /Say why it was not done/u],
               ] as const)
                 assert.match(
@@ -429,7 +429,7 @@ test(
                 );
               const review = await ben.review(ask!.id, {
                 how: 'answer',
-                answer: '0',
+                number: '0',
               });
               assert.match(visibleText(review.html), /no approval/u);
               assert.equal((await rows(runId))[0]!.status, 'open');
