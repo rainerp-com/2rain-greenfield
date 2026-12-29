@@ -1824,6 +1824,13 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   }
 
   // LINK-START-1: read as the write would read it, never from a page snapshot.
+  override async suggestLinks(
+    ...args: Parameters<SemanticOperationGateway['suggestLinks']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.suggestLinks(...args));
+  }
+
   override async suggestStarts(
     ...args: Parameters<SemanticOperationGateway['suggestStarts']>
   ) {

@@ -1075,6 +1075,9 @@ test('G16-S2 fix round 7: no reader of a change document reads its values but th
     'packages/postgres-provider/src/buying-orders.ts',
     // CANCELLED-CHARGES-1: when a record was cancelled; see below.
     'packages/postgres-provider/src/called-off-times.ts',
+    // CHOICE-MEMORY-1: which change wrote a field last, when, and whether a person
+    // did; it asks for the field's key and takes no value out of it.
+    'packages/postgres-provider/src/choice-memory.ts',
     'packages/postgres-provider/src/docgen-time.ts',
     // PAPER-NAMES-1: what a linked record said when a bill was issued; see below.
     'packages/postgres-provider/src/document-linked-names.ts',

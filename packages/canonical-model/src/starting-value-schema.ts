@@ -529,7 +529,7 @@ export function declaresPricedStarts(definition: unknown): boolean {
  * CHOICE-MEMORY-1: a field that starts from what was chosen before. An older
  * runtime would take the field itself for a cost beside it.
  */
-export const CHOICE_MEMORY_OPERATION_READER = 290;
+export const CHOICE_MEMORY_OPERATION_READER = 293;
 export function declaresChoiceMemory(definition: unknown): boolean {
   const rules = (definition as { resolvedValues?: unknown } | null)
     ?.resolvedValues;
