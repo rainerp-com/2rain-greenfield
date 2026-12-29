@@ -24,11 +24,12 @@ import {
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
+import { outbound } from './fulfillment.js';
 import {
-  fulfillmentColumn,
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as q,
-} from './fulfillment.js';
+  columnOf,
+  quotedIdentifier as q,
+  recordTable,
+} from './record-table.js';
 import { queryOf } from './line-stock-position-read.js';
 import { moduleRead } from './stock-numbers-read.js';
 
@@ -40,7 +41,7 @@ export interface EnoughRead {
 }
 /** What was taken or shipped, and what of it was put back. Counts, corrections,
  * moves between places and returns to a supplier are not use. */
-const USED = ['shipment', 'issue', 'return'] as const;
+const USED = [outbound, 'issue', 'return'] as const;
 
 interface NumberRow {
   readonly item: string;
@@ -74,9 +75,7 @@ export async function readEnough(
     if (!found) throw new Error(`what is enough is missing ${fieldId}`);
     return found;
   };
-  const movement = target.entities.find((e) =>
-    e.entityId.endsWith(':entity.inventory_movement'),
-  );
+  const movement = target.entities.find((e) => e.factStorage);
   const { sizes = [], spare, usedDays } = declared;
   const places = [
     ...sizes.map((one) => holder((one.smallest ?? one.pack)!).entityId),
@@ -138,7 +137,7 @@ export async function readEnough(
            SELECT ${from.item ? link(from.item) : `r.${q(entity.recordIdentity.column)}`}::text AS item,
                   ${from.supplier ? link(from.supplier) : 'NULL'}::text AS supplier,
                   ${number(fields.smallest)} AS smallest, ${number(fields.pack)} AS pack
-             FROM ${fulfillmentTable(entity)} r
+             FROM ${recordTable(entity)} r
             WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
               AND r.environment_id = north_star_internal.trusted_environment_id()
               AND ${entity.legalEntity ? `r.${q(entity.legalEntity.column)} = $1::uuid` : '$1::uuid IS NOT NULL'}
@@ -161,14 +160,9 @@ export async function readEnough(
       readonly known: boolean;
     }[] = [];
     if (usedDays && movement) {
-      const m = (name: string) =>
-        `m.${q(fulfillmentColumn(movement, `inventory_movement_${name}`))}`;
+      const m = (name: string) => `m.${q(columnOf(movement, name))}`;
       const roles = movement.columns
-        .find((c) =>
-          c.canonicalFieldId?.endsWith(
-            ':field.inventory_movement_posting_role',
-          ),
-        )!
+        .find((c) => c.physicalName === columnOf(movement, 'posting_role'))!
         .fieldContract.enumOptionIds.filter((id) =>
           USED.some((role) =>
             id.endsWith(`:option.inventory_posting_role_${role}`),
@@ -181,7 +175,7 @@ export async function readEnough(
                     WHERE ${m('posting_role')}::text = ANY($2::text[])
                       AND ${m('effective_at')} >= $3::timestamptz), 0), 0))::text AS quantity,
                   min(${m('effective_at')}) < $4::timestamptz AS known
-             FROM ${fulfillmentTable(movement)} m
+             FROM ${recordTable(movement)} m
             WHERE m.tenant_id = north_star_internal.trusted_tenant_id()
               AND m.environment_id = north_star_internal.trusted_environment_id()
               AND m.${q(movement.legalEntity!.column)} = $1::uuid

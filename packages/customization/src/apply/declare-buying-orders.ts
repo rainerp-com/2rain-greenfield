@@ -1,3 +1,4 @@
+import { STOCK_PART } from '../../../canonical-model/src/stock-part-ids.js';
 import {
   BUYING_ORDER_LIST,
   buyingOrdersOf,
@@ -94,8 +95,8 @@ interface NumberPlace {
   readonly supplier: string | null;
 }
 function numberPlaces(def: Row, namespace: string): readonly NumberPlace[] {
-  const item = `${namespace}:entity.item`;
-  const party = `${namespace}:entity.party`;
+  const item = STOCK_PART.thing.in(namespace);
+  const partner = STOCK_PART.partner.in(namespace);
   const numbers = (entityId: string, of: string, own: boolean) =>
     writable(def, entityId)
       .filter(
@@ -123,7 +124,7 @@ function numberPlaces(def: Row, namespace: string): readonly NumberPlace[] {
         { fields: numbers(item, 'the item', true), item: null, supplier: null },
       ];
     const [link, ...more] = linkTo(def, entityId, item);
-    const suppliers = linkTo(def, entityId, party);
+    const suppliers = linkTo(def, entityId, partner);
     const isLine = rows(def, 'relations').some(
       (r) =>
         target(r.sourceEntity) === entityId &&
@@ -350,7 +351,7 @@ export function applyBuyingOrders(
   );
   const places = links.filter(
     (r) =>
-      target(r.targetEntity) === `${entityId.split(':')[0]!}:entity.location` &&
+      target(r.targetEntity) === STOCK_PART.place.in(entityId.split(':')[0]!) &&
       r.ownership === 'reference' &&
       r.cardinality === 'manyToOne',
   );

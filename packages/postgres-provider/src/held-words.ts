@@ -12,15 +12,9 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
-import {
-  fulfillmentColumn,
-  fulfillmentDecimal,
-  fulfillmentQuantity,
-  fulfillmentTable,
-  holdOrderLineColumn,
-  optionalColumn,
-  quoteFulfillmentIdentifier as q,
-} from './fulfillment.js';
+import { holdOrderLineColumn } from './fulfillment.js';
+import { exactQuantity, exactText } from './exact-quantity.js';
+import { quotedIdentifier as q, recordTable } from './record-table.js';
 import { heldNumberKey, placesAround, standingHolds } from './held-stock.js';
 import { holdColumns } from './line-stock-hold.js';
 import { mayReadWholeList, typeReadQuery } from './record-labels.js';
@@ -130,7 +124,7 @@ export function heldWordsRead(
       const storage = await storageOf(pool, view);
       const cols = holdColumns(storage);
       if (!cols || !recordIds.length) return none;
-      const { reservation, reservationBalance: balance } = cols.binding;
+      const kept = cols.binding.reservation.entityId;
       const link = (
         source: string | undefined,
         keeps: (
@@ -140,14 +134,11 @@ export function heldWordsRead(
         storage.relations.find(
           (one) => one.sourceEntityId === source && keeps(one),
         );
-      const ofBalance = link(balance.entityId, ({ relationId }) =>
-        relationId.endsWith(':relation.reservation_balance_reservation'),
-      );
       // A supplied order through the line its reservation names; any other
       // record is named by the reservation itself.
       const lineColumn = holdOrderLineColumn(cols.binding);
       const toLine = link(
-        reservation.entityId,
+        kept,
         ({ relationColumn }) => relationColumn.physicalName === lineColumn,
       );
       const toHead = link(
@@ -157,12 +148,11 @@ export function heldWordsRead(
       const line = storage.entities.find(
         (one) => one.entityId === toLine?.targetEntityId,
       );
-      const number = optionalColumn(reservation, 'reservation_tracking_number');
-      const remaining = `b.${q(fulfillmentColumn(balance, 'reservation_balance_remaining_quantity'))}`;
+      const number = cols.tracking;
+      const remaining = `b.${cols.left.quantity}`;
       const found = await moduleRead(pool, view, async (client) => {
         const holds = await standingHolds(client, company);
-        if (!ofBalance || (!holds.numbers.size && !holds.places.size))
-          return null;
+        if (!holds.numbers.size && !holds.places.size) return null;
         const { rows } = await client.query<{
           record: string;
           item: string;
@@ -172,14 +162,14 @@ export function heldWordsRead(
         }>(
           `SELECT ${toHead && line ? `coalesce(r.${cols.record}::text,l.${q(toHead.relationColumn.physicalName)}::text)` : `r.${cols.record}::text`} AS record,
                   r.${cols.item}::text AS item,r.${cols.location}::text AS place,
-                  ${number ? `r.${q(number)}::text` : 'NULL::text'} AS number,trim_scale(${remaining})::text AS quantity
-             FROM ${cols.table} r JOIN ${fulfillmentTable(balance)} b
+                  ${number ? `r.${number}::text` : 'NULL::text'} AS number,trim_scale(${remaining})::text AS quantity
+             FROM ${cols.table} r JOIN ${cols.left.table} b
                ON b.tenant_id=r.tenant_id AND b.environment_id=r.environment_id
-              AND b.${q(balance.legalEntity!.column)}=r.${cols.company}
-              AND b.${q(ofBalance.relationColumn.physicalName)}=r.record_id AND b.archived_at IS NULL
+              AND b.${cols.left.company}=r.${cols.company}
+              AND b.${cols.left.of}=r.record_id AND b.archived_at IS NULL
              ${
                toHead && line
-                 ? `LEFT JOIN ${fulfillmentTable(line)} l ON l.tenant_id=r.tenant_id AND l.environment_id=r.environment_id
+                 ? `LEFT JOIN ${recordTable(line)} l ON l.tenant_id=r.tenant_id AND l.environment_id=r.environment_id
               AND l.record_id=r.${q(lineColumn!)}`
                  : ''
              }
@@ -216,7 +206,7 @@ export function heldWordsRead(
         !(await mayReadWholeList(
           queries,
           view,
-          typeReadQuery(view, reservation.entityId),
+          typeReadQuery(view, kept),
           company,
         ))
       )
@@ -227,9 +217,9 @@ export function heldWordsRead(
           .filter((own) => own.some(({ held }) => held !== null))
           .map((own) => {
             const sum = (of: typeof own) =>
-              fulfillmentDecimal(
+              exactText(
                 of.reduce(
-                  (all, { quantity }) => all + fulfillmentQuantity(quantity),
+                  (all, { quantity }) => all + exactQuantity(quantity),
                   0n,
                 ),
               );
@@ -307,7 +297,7 @@ export function heldWordsRead(
           home: string | null;
         }>(
           `SELECT record_id::text AS id,${q(item)}::text AS item,${number ? `${q(number)}::text` : 'NULL::text'} AS number,${q(home)}::text AS home
-             FROM ${fulfillmentTable(unit)}
+             FROM ${recordTable(unit)}
             WHERE tenant_id=north_star_internal.trusted_tenant_id()
               AND environment_id=north_star_internal.trusted_environment_id()
               AND record_id=ANY($1::uuid[])`,

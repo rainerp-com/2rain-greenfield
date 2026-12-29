@@ -4,6 +4,7 @@
  * the figure came about. The row stands for the item, so "Order" and "Make the
  * drafts" are buttons over its ticked rows like any other.
  */
+import { STOCK_PART } from './stock-part-ids.js';
 import { needTypes } from './buying-needs-types.js';
 import { BUYING_ORDER_LIST, SHORT_ITEM_LIST } from './buying-orders.js';
 import {
@@ -248,8 +249,10 @@ registerEngineSourceProvider({
     /** What is made is planned too, and what is enough counts: one sum. */
     const joined = counts && types.plan !== null;
     const movements = [...live.keys()].filter((id) =>
-      id.endsWith(':query.inventory_movement_list'),
+      STOCK_PART.move.listed(id),
     );
+    /** What the two stock lists that say what is missing read. */
+    const everyList = figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST);
     const part = (partId: string, queryIds: readonly string[]) => ({
       partId,
       label: 'What must be ordered',
@@ -332,7 +335,7 @@ registerEngineSourceProvider({
           part(`${P}:part.to_order`, [
             ...own,
             ...(joined ? [...works, ...promised, ...partsLists] : []),
-            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST),
+            ...everyList,
           ]),
         ],
         order: [
@@ -574,7 +577,7 @@ registerEngineSourceProvider({
             ...own,
             ...(joined ? [...works, ...promised, ...partsLists] : []),
             list(expected.planEntityId),
-            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST),
+            ...everyList,
           ]),
         ],
         order: [

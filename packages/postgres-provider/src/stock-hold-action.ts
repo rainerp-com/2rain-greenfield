@@ -3,6 +3,7 @@
  * It says what will be held and reads the answers; the database (`stock_holds`) decides
  * who may, under the lock every posting shares, and a form does its work once.
  */
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import type { Pool, PoolClient } from 'pg';
 
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
@@ -85,9 +86,8 @@ export function stockHoldEngines({
       readonly queries: readonly { readonly sourceEntityId: string }[];
     };
     return (
-      queries.find(({ sourceEntityId }) =>
-        sourceEntityId.endsWith(':entity.inventory_movement'),
-      )?.sourceEntityId ?? 'northstar.app:'
+      queries.find(({ sourceEntityId }) => STOCK_PART.move.is(sourceEntityId))
+        ?.sourceEntityId ?? 'northstar.app:'
     ).split(':')[0]!;
   };
   const typeOf = (

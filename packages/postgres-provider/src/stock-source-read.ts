@@ -93,9 +93,9 @@ function base(at: Pick<EngineReadAt, 'view' | 'storage' | 'companies'>) {
 }
 const NAMED = {
   item: C.item,
-  item_name: C.itemName,
+  item_name: C.title,
   item_code: C.code,
-  item_alone: C.itemNameAlone,
+  item_alone: C.titleAlone,
   place: C.place,
   place_itself: C.placeItself,
   place_name: C.placeName,
@@ -340,23 +340,19 @@ function holds(at: EngineReadAt): EngineRelation {
   const s = base(at);
   const itemType = s.item.entity.entityId;
   const place = s.place.entity;
-  const status = place.columns.find((c) =>
-    c.canonicalFieldId?.endsWith(':field.location_status'),
-  );
-  const why = place.columns.find((c) =>
-    c.canonicalFieldId?.endsWith(':field.location_status_reason'),
-  );
-  const when = place.columns.find((c) =>
-    c.canonicalFieldId?.endsWith(':field.location_status_changed_at'),
-  );
+  const [status, why, when] = [
+    'status',
+    'status_reason',
+    'status_changed_at',
+  ].map((one) => ownColumn(place, one));
   const marked =
     status && why && when
       ? `UNION ALL SELECT 'place~'||l.record_id::text,'marked',NULL,l.record_id::text,NULL,NULL,
-            nullif(btrim(l.${q(why.physicalName)}::text),''),NULL,l.${q(when.physicalName)}::timestamptz,NULL,NULL,NULL,NULL,'false'
-          FROM ${fulfillmentTable(place)} l
+            nullif(btrim(l.${q(why)}::text),''),NULL,l.${q(when)}::timestamptz,NULL,NULL,NULL,NULL,'false'
+          FROM ${recordTable(place)} l
          WHERE l.tenant_id=north_star_internal.trusted_tenant_id()
            AND l.environment_id=north_star_internal.trusted_environment_id() AND l.archived_at IS NULL
-           AND l.${q(status.physicalName)}::text<>${s.bind(`${s.ns}:option.location_status_usable`)}::text
+           AND l.${q(status)}::text<>${s.bind(usableStatus(place.entityId))}::text
            AND NOT EXISTS (SELECT FROM north_star_internal.stock_holds_of($1::uuid,false) x WHERE x.place_id=l.record_id)`
       : '';
   return {

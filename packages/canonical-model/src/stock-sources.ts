@@ -3,6 +3,7 @@
  * what stood at the end of a day, the lots and numbers that are there now, and
  * what is free at each place. It knows no report and no page.
  */
+import { STOCK_PART } from './stock-part-ids.js';
 import {
   registerEngineSourceProvider,
   wholeLists,
@@ -36,14 +37,14 @@ export const STOCK_COLUMNS = {
   day: `${NS}day`,
   slip: `${NS}slip`,
   item: `${NS}item`,
-  itemName: `${NS}item_name`,
+  title: `${NS}item_name`,
   code: `${NS}item_code`,
   place: `${NS}place`,
   /** REPORT-TWO-1: the place itself, its name alone and its code. */
   placeItself: `${NS}place_itself`,
   placeName: `${NS}place_name`,
   placeCode: `${NS}place_code`,
-  itemNameAlone: `${NS}item_name_alone`,
+  titleAlone: `${NS}item_name_alone`,
   number: `${NS}number`,
   unit: `${NS}unit`,
   quantity: `${NS}quantity`,
@@ -93,6 +94,8 @@ export const STOCK_COLUMNS = {
 } as const;
 const C = STOCK_COLUMNS;
 
+/** The posting role of goods that go back to whoever delivered them. */
+export const BACK_TO_SUPPLIER = 'supplier_return';
 /** What a movement was for: by the last word of its posting role, what a person
  * reads, and the role under which a company's own documents do the same. */
 const MOVES = {
@@ -103,7 +106,7 @@ const MOVES = {
   count: ['Counted'],
   correction: ['Corrected'],
   re_baseline: ['Set again'],
-  supplier_return: ['Sent back to the supplier', 'send_back'],
+  [BACK_TO_SUPPLIER]: ['Sent back to the supplier', 'send_back'],
   return: ['Brought back into stock'],
   take_back: ['Taken in again from the supplier'],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
@@ -288,15 +291,15 @@ export function stockSources(
       label: 'Item',
       value: {
         kind: 'record',
-        typeIds: [`${ns}:entity.item`],
-        title: { columnId: C.itemName },
-        name: { columnId: C.itemNameAlone },
+        typeIds: [STOCK_PART.thing.in(ns)],
+        title: { columnId: C.title },
+        name: { columnId: C.titleAlone },
         code: { columnId: C.code },
       },
       rests: wholeLists(items),
     },
     {
-      columnId: C.itemName,
+      columnId: C.title,
       label: 'Item name',
       value: { kind: 'text' },
       rests: wholeLists(items),
@@ -309,7 +312,7 @@ export function stockSources(
       rests: wholeLists(items),
     },
     {
-      columnId: C.itemNameAlone,
+      columnId: C.titleAlone,
       label: 'Item name, without its code',
       value: { kind: 'text' },
       empty: true,
@@ -326,7 +329,7 @@ export function stockSources(
       label: 'Place, the record',
       value: {
         kind: 'record',
-        typeIds: [`${ns}:entity.location`],
+        typeIds: [STOCK_PART.place.in(ns)],
         title: { columnId: C.place },
         name: { columnId: C.placeName },
         code: { columnId: C.placeCode },
@@ -556,7 +559,7 @@ export function stockSources(
           empty: true,
         },
         { columnId: C.takes, label: 'What it is', value: choice(TAKES) },
-        { columnId: C.itemName, label: 'What', value: { kind: 'text' } },
+        { columnId: C.title, label: 'What', value: { kind: 'text' } },
         {
           columnId: C.there,
           label: 'There for them',
@@ -658,7 +661,7 @@ function traceSource(
     C.way,
     C.step,
     C.happened,
-    C.itemName,
+    C.title,
     C.number,
     C.followed,
     C.quantity,
@@ -702,8 +705,8 @@ function traceSource(
         label: 'What happened',
         value: choice(TRACE_HAPPENED),
       },
-      record(C.item, 'Item', C.itemName, [`${ns}:entity.item`]),
-      text(C.itemName, 'Item name'),
+      record(C.item, 'Item', C.title, [STOCK_PART.thing.in(ns)]),
+      text(C.title, 'Item name'),
       text(C.number, 'Lot or number', true),
       {
         columnId: C.followed,
@@ -729,7 +732,7 @@ function traceSource(
       text(C.paperName, 'Paper, by name', true),
       record(C.forRecord, 'For', C.forName, every),
       text(C.forName, 'For, by name', true),
-      record(C.partner, 'Partner', C.partnerName, [`${ns}:entity.party`]),
+      record(C.partner, 'Partner', C.partnerName, [STOCK_PART.partner.in(ns)]),
       text(C.partnerName, 'Partner, by name', true),
       { ...quantity(C.there, 'Still there'), empty: true },
       {
@@ -816,8 +819,8 @@ function holdsSource(
     columns: [
       { columnId: C.hold, label: 'How it stands', value: choice(HOLD_STANDS) },
       record(C.what, 'What', C.whatName, [
-        `${ns}:entity.item`,
-        `${ns}:entity.location`,
+        STOCK_PART.thing.in(ns),
+        STOCK_PART.place.in(ns),
       ]),
       text(C.whatName, 'What, by name'),
       text(C.number, 'Lot or number', true),

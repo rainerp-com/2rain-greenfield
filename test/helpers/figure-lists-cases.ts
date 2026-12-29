@@ -107,6 +107,9 @@ const pools = pg.Pool.prototype as unknown as {
   connect: (...of: unknown[]) => unknown;
 };
 const connect = pools.connect;
+const readsOn = (pool: pg.Pool) => {
+  poolOfReads = pool;
+};
 pools.connect = function (this: pg.Pool, ...of: unknown[]) {
   const { user, connectionString } = this.options;
   if (
@@ -114,7 +117,7 @@ pools.connect = function (this: pg.Pool, ...of: unknown[]) {
       'north_star_runtime',
     )
   )
-    poolOfReads = this;
+    readsOn(this);
   return connect.apply(this, of);
 };
 async function watched(run: () => Promise<unknown>) {

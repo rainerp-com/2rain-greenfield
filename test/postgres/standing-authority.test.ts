@@ -1197,6 +1197,8 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.workflow_date_occurrence',
       'platform.workflow_definition_digest',
       'platform.workflow_record_trigger_scope',
+      // It looks for somebody else who could say yes, and a robot is nobody.
+      'north_star_internal.workflow_only_they_answer',
       // For a workflow's own robot alone: by which roles its approver held a right.
       'platform.workflow_approved_roles',
     ]);
@@ -1238,6 +1240,8 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'bank_reconciliation_events.principal_id',
   'boundary_lock_events.principal_id',
   'connections_history.principal_id',
+  // Who pressed; the yes to the amounts stands in the page's own confirmation.
+  'cost_waits.principal_id',
   'custody_events.principal_id',
   'dated_factors.recorded_by',
   'document_match_evaluations.principal_id',
@@ -1269,6 +1273,10 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'standing_authorities.ai_principal_id',
   'standing_authorities.robot_principal_id',
   'standing_robots.principal_id',
+  // LOT-TRACE-1: who held it and who let it go, whoever has the tick for that;
+  // each press still needs the yes it needs anywhere.
+  'stock_hold_releases.principal_id',
+  'stock_holds.principal_id',
   'task_journal_dismissals.starter_principal_id',
   'task_journals.principal_id',
   'tax_catalog_receipts.principal_id',

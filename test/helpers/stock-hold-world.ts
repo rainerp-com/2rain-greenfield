@@ -251,7 +251,7 @@ export async function holdWorld(
           v[C.step],
           v[C.happened],
           v[C.quantity] ?? '-',
-          v[C.itemName],
+          v[C.title],
           v[C.number] ?? '-',
           v[C.forName] ?? '-',
           v[C.partnerName] ?? '-',

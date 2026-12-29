@@ -1,3 +1,5 @@
+import { columnOf } from './record-table.js';
+import { exactText } from './exact-quantity.js';
 import { randomUUID } from 'node:crypto';
 import { assertRecordStateMove } from './record-state-move.js';
 import type { PoolClient } from 'pg';
@@ -15,7 +17,6 @@ import type { PostgresCapabilityOperationExecutorContext } from './capability-op
 import {
   fulfillmentColumn,
   heldNumberOf,
-  fulfillmentDecimal,
   fulfillmentError,
   fulfillmentOption,
   fulfillmentProjectionIdentity,
@@ -434,7 +435,7 @@ async function reserve(
     {
       itemId,
       locationId,
-      quantityDelta: `-${fulfillmentDecimal(quantity)}`,
+      quantityDelta: `-${exactText(quantity)}`,
       trackingNumber: held,
       sourceLine: '1',
     },
@@ -448,8 +449,8 @@ async function reserve(
       'FULFILLMENT_RESERVATION_SHORTAGE',
       'The requested quantity is not fully available at this location',
       {
-        available: fulfillmentDecimal(freeHere),
-        requested: fulfillmentDecimal(quantity),
+        available: exactText(freeHere),
+        requested: exactText(quantity),
       },
     );
   if (held !== null) {
@@ -477,8 +478,8 @@ async function reserve(
         `Number ${held} does not have that much free at this location`,
         {
           trackingNumber: held,
-          available: fulfillmentDecimal(free),
-          requested: fulfillmentDecimal(quantity),
+          available: exactText(free),
+          requested: exactText(quantity),
         },
       );
   }
@@ -487,8 +488,8 @@ async function reserve(
       'FULFILLMENT_QUANTITY_OUT_OF_BOUNDS',
       'The requested quantity exceeds the order line open-to-ship quantity across locations',
       {
-        openToReserve: fulfillmentDecimal(ordered - shipped - lineReserved),
-        requested: fulfillmentDecimal(quantity),
+        openToReserve: exactText(ordered - shipped - lineReserved),
+        requested: exactText(quantity),
       },
     );
   const after = fulfillmentOption(
@@ -524,7 +525,7 @@ async function reserve(
     request,
     prepared.legalEntityId,
     prepared.recordId,
-    fulfillmentDecimal(quantity),
+    exactText(quantity),
     unitId,
   );
   return transition(prepared, Number(updated.rows[0]!.revision), before, after);
@@ -1126,13 +1127,13 @@ async function writeReservationBalance(
     `INSERT INTO ${fulfillmentTable(entity)} AS balance
       (tenant_id,environment_id,${q(entity.legalEntity!.column)},record_id,revision,archived_at,
        ${q(fulfillmentRelation(binding, entity, 'reservation_balance_reservation'))},
-       ${q(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))},
-       ${q(fulfillmentColumn(entity, 'reservation_balance_unit_id'))})
+       ${q(columnOf(entity, 'remaining_quantity'))},
+       ${q(columnOf(entity, 'unit_id'))})
      VALUES ($1,$2,$3,$4,1,NULL,$5,$6,$7)
      ON CONFLICT (tenant_id,environment_id,${q(entity.legalEntity!.column)},record_id)
      DO UPDATE SET revision=balance.revision+1,archived_at=NULL,
-       ${q(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))}=EXCLUDED.${q(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))},
-       ${q(fulfillmentColumn(entity, 'reservation_balance_unit_id'))}=EXCLUDED.${q(fulfillmentColumn(entity, 'reservation_balance_unit_id'))}`,
+       ${q(columnOf(entity, 'remaining_quantity'))}=EXCLUDED.${q(columnOf(entity, 'remaining_quantity'))},
+       ${q(columnOf(entity, 'unit_id'))}=EXCLUDED.${q(columnOf(entity, 'unit_id'))}`,
     [
       request.context.tenantId,
       request.context.environmentId,
@@ -1144,8 +1145,8 @@ async function writeReservationBalance(
     ],
   );
   const observed = await client.query<{ quantity: string; unit: string }>(
-    `SELECT ${q(fulfillmentColumn(entity, 'reservation_balance_remaining_quantity'))}::text AS quantity,
-            ${q(fulfillmentColumn(entity, 'reservation_balance_unit_id'))}::text AS unit
+    `SELECT ${q(columnOf(entity, 'remaining_quantity'))}::text AS quantity,
+            ${q(columnOf(entity, 'unit_id'))}::text AS unit
        FROM ${fulfillmentTable(entity)}
       WHERE tenant_id=$1 AND environment_id=$2
         AND ${q(entity.legalEntity!.column)}=$3 AND record_id=$4`,
@@ -1331,8 +1332,8 @@ export async function freeAtIdentities(
     return {
       item,
       location,
-      free: fulfillmentDecimal(left),
-      onHold: fulfillmentDecimal(unreserved - left),
+      free: exactText(left),
+      onHold: exactText(unreserved - left),
     };
   });
 }

@@ -11,15 +11,9 @@ import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { bookedNumbersRead } from './booked-stock-read.js';
 import { storageOf } from './charge-so-far.js';
-import {
-  fulfillmentColumn,
-  fulfillmentDecimal,
-  fulfillmentQuantity,
-  fulfillmentTable,
-  holdOrderLineColumn,
-  optionalColumn,
-  quoteFulfillmentIdentifier as q,
-} from './fulfillment.js';
+import { holdOrderLineColumn } from './fulfillment.js';
+import { exactQuantity, exactText } from './exact-quantity.js';
+import { recordTable } from './record-table.js';
 import { heldNumberKey, placesAround } from './held-stock.js';
 import { holdColumns } from './line-stock-hold.js';
 import { readManyRecordLabels } from './many-record-labels.js';
@@ -83,17 +77,17 @@ export async function whoCountsOn(
               host: string | null;
             }>(
               `SELECT r.record_id::text AS id,r.${cols.item}::text AS item,r.${cols.location}::text AS place,
-                    ${numberOf(cols)} AS number,trim_scale(b.${q(fulfillmentColumn(cols.binding.reservationBalance, 'reservation_balance_remaining_quantity'))})::text AS quantity,
+                    ${cols.tracking ? `r.${cols.tracking}::text` : 'NULL::text'} AS number,trim_scale(b.${cols.left.quantity})::text AS quantity,
                     r.${cols.record}::text AS host
-               FROM ${cols.table} r JOIN ${fulfillmentTable(cols.binding.reservationBalance)} b
+               FROM ${cols.table} r JOIN ${cols.left.table} b
                  ON b.tenant_id=r.tenant_id AND b.environment_id=r.environment_id
-                AND b.${q(cols.binding.reservationBalance.legalEntity!.column)}=r.${cols.company}
-                AND b.${q(balanceLink(storage, cols.binding.reservationBalance.entityId))}=r.record_id AND b.archived_at IS NULL
+                AND b.${cols.left.company}=r.${cols.company}
+                AND b.${cols.left.of}=r.record_id AND b.archived_at IS NULL
               WHERE r.tenant_id=north_star_internal.trusted_tenant_id()
                 AND r.environment_id=north_star_internal.trusted_environment_id()
                 AND r.${cols.company}=$1::uuid AND r.archived_at IS NULL
                 AND r.${cols.state}=ANY($2::text[])
-                AND b.${q(fulfillmentColumn(cols.binding.reservationBalance, 'reservation_balance_remaining_quantity'))}>0
+                AND b.${cols.left.quantity}>0
                 AND ($3::boolean OR r.${cols.item}::text=ANY($4::text[]))
               ORDER BY r.record_id LIMIT ${String(MOST)}`,
               [
@@ -118,7 +112,7 @@ export async function whoCountsOn(
         const missing = ids.filter((id) => !hosts.has(id));
         if (!entity || !missing.length) continue;
         const found = await client.query<{ id: string }>(
-          `SELECT record_id::text AS id FROM ${fulfillmentTable(entity)}
+          `SELECT record_id::text AS id FROM ${recordTable(entity)}
           WHERE tenant_id=north_star_internal.trusted_tenant_id()
             AND environment_id=north_star_internal.trusted_environment_id()
             AND record_id=ANY($1::uuid[])`,
@@ -197,11 +191,10 @@ export async function whoCountsOn(
     for (const { record, quantity } of mine) {
       const name = record && names.get(`${record.entityId} ${record.recordId}`);
       if (!name || name === UNOPENABLE_RECORD) hidden += 1;
-      else
-        each.set(name, (each.get(name) ?? 0n) + fulfillmentQuantity(quantity));
+      else each.set(name, (each.get(name) ?? 0n) + exactQuantity(quantity));
     }
     const sentences = [...each].map(
-      ([name, quantity]) => `${name} keeps ${fulfillmentDecimal(quantity)}`,
+      ([name, quantity]) => `${name} keeps ${exactText(quantity)}`,
     );
     if (booked && bookings && !('placeId' in thing))
       for (const { place } of lies.filter(
@@ -221,20 +214,3 @@ export async function whoCountsOn(
   }
   return said;
 }
-
-const numberOf = (cols: NonNullable<ReturnType<typeof holdColumns>>) => {
-  const column = optionalColumn(
-    cols.binding.reservation,
-    'reservation_tracking_number',
-  );
-  return column ? `r.${q(column)}::text` : 'NULL::text';
-};
-const balanceLink = (
-  storage: Awaited<ReturnType<typeof storageOf>>,
-  balance: string,
-) =>
-  storage.relations.find(
-    ({ relationId, sourceEntityId }) =>
-      sourceEntityId === balance &&
-      relationId.endsWith(':relation.reservation_balance_reservation'),
-  )!.relationColumn.physicalName;

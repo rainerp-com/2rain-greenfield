@@ -44,9 +44,9 @@ export type UnheldAt = (
 export const fulfillmentReadModel =
   (unheldAt: UnheldAt): SemanticQueryReadModelExecutor =>
   (request) =>
-    readFulfillment(unheldAt, request);
+    answerOf(unheldAt, request);
 
-const readFulfillment = async (
+const answerOf = async (
   unheldAt: UnheldAt,
   {
     view,
@@ -490,19 +490,10 @@ const readFulfillment = async (
       );
       const location =
         row.values[`${ns}:field.posted_stock_balance_location_id`]!;
-      const reserved = await reservedAt(
-        row.values[`${ns}:field.posted_stock_balance_item_id`]!,
-        location,
-      );
+      const item = row.values[`${ns}:field.posted_stock_balance_item_id`]!;
+      const reserved = await reservedAt(item, location);
       emit('reserved', reserved);
-      emit(
-        'available',
-        await availableAt(
-          row.values[`${ns}:field.posted_stock_balance_item_id`]!,
-          location,
-          onHand - reserved,
-        ),
-      );
+      emit('available', await availableAt(item, location, onHand - reserved));
     } else throw new Error('Unknown fulfillment read-model binding');
     rows.push({ ...row, values });
   }

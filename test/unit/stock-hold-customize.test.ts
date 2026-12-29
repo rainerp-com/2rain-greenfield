@@ -53,7 +53,7 @@ const surface = (authored: Json, id: string) =>
 const next = ({ revisionId }: PopupRevision, end: string) =>
   revisionId.replace(/.{12}$/u, end.repeat(12));
 const SETS = [
-  [STOCK_TRACE_SOURCE, 'custom_follow_a_number_list', 'holdTraced', C.itemName],
+  [STOCK_TRACE_SOURCE, 'custom_follow_a_number_list', 'holdTraced', C.title],
   [STOCK_HOLDS_SOURCE, 'custom_held_stock_list', 'releaseStock', C.whatName],
 ] as const;
 

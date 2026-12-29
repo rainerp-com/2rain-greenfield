@@ -8,10 +8,12 @@
  * off since is still followed. Two questions for each step, however many
  * numbers there are. It writes nothing and names no record type.
  */
+import { outbound } from './fulfillment.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { PoolClient } from 'pg';
 
 import {
+  BACK_TO_SUPPLIER,
   STOCK_COLUMNS as C,
   TRACE_ROWS,
   TRACE_STEPS,
@@ -24,14 +26,15 @@ import type {
   EnginePrepareAsk,
   EngineRelation,
 } from './engine-source-reads.js';
+import { exactQuantity, exactText } from './exact-quantity.js';
 import {
-  fulfillmentColumn,
-  fulfillmentDecimal,
-  fulfillmentQuantity,
-  fulfillmentTable,
-  optionalColumn,
-  quoteFulfillmentIdentifier as q,
-} from './fulfillment.js';
+  columnOf,
+  ownColumn,
+  ownName,
+  quotedIdentifier as q,
+  recordTable,
+} from './record-table.js';
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import {
   heldNumberKey,
   placesAround,
@@ -119,20 +122,25 @@ const goodsKey = ({ itemId, number }: TracedGoods) =>
 
 function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
   const movement = storage.entities.find((e) => e.factStorage);
-  const tracking =
-    movement && optionalColumn(movement, 'inventory_movement_tracking_number');
+  const tracking = movement && ownColumn(movement, 'tracking_number');
   if (!movement?.legalEntity || !tracking) return null;
   const ns = movement.entityId.split(':')[0]!;
-  const column = (name: string) =>
-    q(fulfillmentColumn(movement, `inventory_movement_${name}`));
+  const column = (name: string) => q(columnOf(movement, name));
   const m = (name: string) => `m.${column(name)}`;
   // The day each movement keeps: worked out again for each of them, it would be
   // most of what a long trace costs.
   const day = q(movement.factStorage!.businessPeriod.column);
-  const papers: Readonly<Record<string, string>> = {
-    goodsReceipt: 'goods_receipt',
-    shipment: 'shipment',
-    stockCount: 'stock_count',
+  // A movement says in one word what wrote it: a type of that name, else a slip.
+  const slip = storage.relations.find(
+    ({ relationId, sourceEntityId }) =>
+      sourceEntityId === movement.entityId &&
+      relationId.endsWith(`${ownName(movement.entityId)}_transaction`),
+  )!.targetEntityId;
+  const paperOf = (word: string): string => {
+    const named = `${ns}:entity.${word.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`)}`;
+    return storage.entities.some(({ entityId }) => entityId === named)
+      ? named
+      : slip;
   };
   /** The movements a condition keeps, with what was taken back of each. */
   const read = async (
@@ -159,7 +167,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       // What was put back is added up once for all, not looked up for each row:
       // an item can have moved a hundred thousand times.
       `WITH found AS MATERIALIZED (
-         SELECT m.* FROM ${fulfillmentTable(movement)} m
+         SELECT m.* FROM ${recordTable(movement)} m
           WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
             AND m.environment_id=north_star_internal.trusted_environment_id()
             AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
@@ -168,7 +176,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
           ORDER BY ${m('effective_at')},m.record_id LIMIT ${String(PORTION + 1)}
        ), back AS MATERIALIZED (
          SELECT ${m('reversal_of_movement_id')}::text AS of,sum(${m('quantity_delta')}) AS back,max(m.${day}) AS back_on
-           FROM ${fulfillmentTable(movement)} m
+           FROM ${recordTable(movement)} m
           WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
             AND m.environment_id=north_star_internal.trusted_environment_id()
             AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
@@ -190,8 +198,8 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       id: row.id,
       item: row.item,
       number: row.number,
-      quantity: fulfillmentQuantity(row.quantity),
-      back: fulfillmentQuantity(row.back),
+      quantity: exactQuantity(row.quantity),
+      back: exactQuantity(row.back),
       backOn: row.back_on,
       undoes: row.undoes,
       day: row.day,
@@ -201,7 +209,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
         row.source_type === 'documentStock'
           ? null
           : {
-              entityId: `${ns}:entity.${papers[row.source_type] ?? 'inventory_transaction'}`,
+              entityId: paperOf(row.source_type),
               recordId: row.source_id,
             },
     }));
@@ -240,7 +248,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       // What takes back is no step of its own. The posting itself says how much
       // was taken back, where it kept that. What came in and was taken back
       // whole did not happen; what went out was with somebody.
-      const back = fact ? fulfillmentQuantity(fact.taken_back) : row.back;
+      const back = fact ? exactQuantity(fact.taken_back) : row.back;
       if (fact ? fact.only_undoes : row.undoes) return [];
       const quantity = row.quantity + back;
       const out = row.quantity < 0n;
@@ -309,7 +317,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
     /** Every item that ever had this number here. */
     async asked(company: string, number: string): Promise<Goods> {
       const { rows } = await client.query<{ item: string }>(
-        `SELECT DISTINCT ${m('item_id')}::text AS item FROM ${fulfillmentTable(movement)} m
+        `SELECT DISTINCT ${m('item_id')}::text AS item FROM ${recordTable(movement)} m
           WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
             AND m.environment_id=north_star_internal.trusted_environment_id()
             AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.${q(tracking)}=$2
@@ -366,7 +374,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       }>(
         `SELECT ${m('item_id')}::text AS item,m.${q(tracking)} AS number,${m('location_id')}::text AS place,
                 trim_scale(sum(${m('quantity_delta')}))::text AS quantity
-           FROM ${fulfillmentTable(movement)} m
+           FROM ${recordTable(movement)} m
           WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
             AND m.environment_id=north_star_internal.trusted_environment_id()
             AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
@@ -432,17 +440,17 @@ function happenedTo(
         : 'came_back';
   // Only the place changed.
   if (move.role === 'transfer') return null;
-  const isBack = move.role === 'shipment' || move.role === 'return';
+  const isBack = move.role === outbound || move.role === 'return';
   if (way === 'forward') {
     if (!out) return isBack ? 'came_back' : null;
     // Somebody had it. What was only counted wrong was with nobody.
     if (move.quantity === 0n)
       return party || move.record || move.toOwn ? 'all_back' : null;
     if (move.toOwn) return 'to_own';
-    if (move.role === 'supplier_return' || move.effect === 'receive')
+    if (move.role === BACK_TO_SUPPLIER || move.effect === 'receive')
       return 'returned';
     if (move.record) return party && !finished ? 'for_partner' : 'taken';
-    return party && move.role === 'shipment' ? 'went' : 'left';
+    return party && move.role === outbound ? 'went' : 'left';
   }
   if (out || isBack) return null;
   if (move.made) return 'made_on';
@@ -636,7 +644,7 @@ async function standing(
   const heldThere = new Map<string, bigint>();
   for (const { item, number, place, quantity } of rows) {
     const key = heldNumberKey(item, number);
-    const amount = fulfillmentQuantity(quantity);
+    const amount = exactQuantity(quantity);
     there.set(key, (there.get(key) ?? 0n) + amount);
     if ((around.get(place) ?? []).some((one) => holds.places.has(one)))
       heldThere.set(key, (heldThere.get(key) ?? 0n) + amount);
@@ -740,12 +748,11 @@ export async function goodsOfMovement(
   id: string,
 ): Promise<TracedGoods | null> {
   const movement = storage.entities.find((e) => e.factStorage);
-  const tracking =
-    movement && optionalColumn(movement, 'inventory_movement_tracking_number');
+  const tracking = movement && ownColumn(movement, 'tracking_number');
   if (!movement?.legalEntity || !tracking) return null;
   const { rows } = await client.query<{ item: string; number: string | null }>(
-    `SELECT m.${q(fulfillmentColumn(movement, 'inventory_movement_item_id'))}::text AS item,m.${q(tracking)} AS number
-       FROM ${fulfillmentTable(movement)} m
+    `SELECT m.${q(columnOf(movement, 'item_id'))}::text AS item,m.${q(tracking)} AS number
+       FROM ${recordTable(movement)} m
       WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
         AND m.environment_id=north_star_internal.trusted_environment_id()
         AND m.${q(movement.legalEntity.column)}=$1::uuid AND m.record_id=$2::uuid
@@ -763,22 +770,19 @@ async function firstMovements(
   goods: Goods,
 ): Promise<ReadonlyMap<string, string>> {
   const movement = storage.entities.find((e) => e.factStorage)!;
-  const tracking = optionalColumn(
-    movement,
-    'inventory_movement_tracking_number',
-  )!;
+  const tracking = columnOf(movement, 'tracking_number');
   const { rows } = await client.query<{
     item: string;
     number: string;
     id: string;
   }>(
-    `SELECT DISTINCT ON (1,2) m.${q(fulfillmentColumn(movement, 'inventory_movement_item_id'))}::text AS item,
+    `SELECT DISTINCT ON (1,2) m.${q(columnOf(movement, 'item_id'))}::text AS item,
             m.${q(tracking)} AS number,m.record_id::text AS id
-       FROM ${fulfillmentTable(movement)} m
+       FROM ${recordTable(movement)} m
       WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
         AND m.environment_id=north_star_internal.trusted_environment_id()
         AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
-        AND (m.${q(fulfillmentColumn(movement, 'inventory_movement_item_id'))}::uuid,m.${q(tracking)})
+        AND (m.${q(columnOf(movement, 'item_id'))}::uuid,m.${q(tracking)})
             IN (SELECT * FROM unnest($2::uuid[],$3::text[]))
       ORDER BY 1,2,m.record_id`,
     [
@@ -831,12 +835,11 @@ export async function traceRows(
       return {
         [C.asked]: `${names.label(names.item(start!.itemId))!}, ${start!.number}`,
         [C.item]: names.of(names.item(item)),
-        [C.itemName]: names.label(names.item(item)),
+        [C.title]: names.label(names.item(item)),
         [C.number]: lot,
         [C.followed]: lot === null ? 'no' : 'yes',
         [C.unit]: found.units.get(item) ?? '',
-        [C.there]:
-          key === null ? null : fulfillmentDecimal(trace.there.get(key) ?? 0n),
+        [C.there]: key === null ? null : exactText(trace.there.get(key) ?? 0n),
         [C.isHeld]: (key && trace.held.get(key)) || 'no',
       };
     };
@@ -868,10 +871,10 @@ export async function traceRows(
           [C.step]: String(step),
           [C.happened]: happened,
           // What went out, also where some of it came back since.
-          [C.quantity]: fulfillmentDecimal(
+          [C.quantity]: exactText(
             wentOut(move) ? move.back - move.quantity : move.quantity,
           ),
-          [C.back]: move.back === 0n ? null : fulfillmentDecimal(move.back),
+          [C.back]: move.back === 0n ? null : exactText(move.back),
           [C.backOn]: move.backOn,
           [C.day]: move.day,
           [C.paper]: names.of(move.paper),
@@ -928,7 +931,7 @@ async function unitsOf(
   traces: readonly Trace[],
 ): Promise<ReadonlyMap<string, string>> {
   const item = storage.entities.find(({ entityId }) =>
-    entityId.endsWith(':entity.item'),
+    STOCK_PART.thing.is(entityId),
   );
   const ids = new Set(
     traces.flatMap(({ asked, steps }) => [
@@ -938,8 +941,8 @@ async function unitsOf(
   );
   if (!item || !ids.size) return new Map();
   const { rows } = await client.query<{ id: string; unit: string }>(
-    `SELECT record_id::text AS id,${q(fulfillmentColumn(item, 'item_base_unit'))}::text AS unit
-       FROM ${fulfillmentTable(item)}
+    `SELECT record_id::text AS id,${q(columnOf(item, 'base_unit'))}::text AS unit
+       FROM ${recordTable(item)}
       WHERE tenant_id=north_star_internal.trusted_tenant_id()
         AND environment_id=north_star_internal.trusted_environment_id()
         AND record_id=ANY($1::uuid[])`,
@@ -998,7 +1001,7 @@ async function namesOf(
   traces: readonly Trace[],
 ) {
   const itemType = storage.entities.find(({ entityId }) =>
-    entityId.endsWith(':entity.item'),
+    STOCK_PART.thing.is(entityId),
   )!.entityId;
   const item = (recordId: string): Found => ({ entityId: itemType, recordId });
   const steps = traces.flatMap((trace) => trace.steps);

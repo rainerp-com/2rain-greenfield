@@ -1,14 +1,16 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { PoolClient } from 'pg';
 
+import { type StockHoldBinding } from './fulfillment.js';
+import { exactQuantity } from './exact-quantity.js';
 import {
-  fulfillmentColumn,
-  fulfillmentQuantity,
-  fulfillmentTable,
-  optionalColumn,
-  quoteFulfillmentIdentifier as q,
-  type StockHoldBinding,
-} from './fulfillment.js';
+  columnOf,
+  ownColumn,
+  quotedIdentifier as q,
+  recordTable,
+} from './record-table.js';
+import { holdColumns } from './line-stock-hold.js';
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 
 /**
@@ -18,6 +20,21 @@ import { InventoryPostingError } from './inventory-posting-error.js';
  */
 type Entity = StorageTargetPayloadV1['entities'][number];
 
+/** The places of a release, and which link says what one lies in. */
+const placesIn = (target: StorageTargetPayloadV1) => {
+  const place = target.entities.find(({ entityId }) =>
+    STOCK_PART.place.is(entityId),
+  );
+  const inside = target.relations.find(
+    ({ relationId, sourceEntityId }) =>
+      sourceEntityId === place?.entityId && relationId.endsWith('_parent'),
+  );
+  return { place, inside };
+};
+/** The answer of a place's status that keeps its stock on offer. */
+export const usableStatus = (placeType: string): string =>
+  `${placeType.replace(':entity.', ':option.')}_status_usable`;
+
 /** Every place that is one of these, or that one of these lies in, by place. */
 export async function placesAround(
   client: PoolClient,
@@ -26,19 +43,14 @@ export async function placesAround(
 ): Promise<ReadonlyMap<string, readonly string[]>> {
   const own = [...new Set(places)];
   const around = new Map(own.map((place) => [place, [place]]));
-  const inside = target.relations.find(({ relationId }) =>
-    relationId.endsWith(':relation.location_parent'),
-  );
-  const place = target.entities.find(
-    ({ entityId }) => entityId === inside?.sourceEntityId,
-  );
+  const { place, inside } = placesIn(target);
   if (!inside || !place || !own.length) return around;
   const { rows } = await client.query<{ place: string; inside: string }>(
     // UNION, not UNION ALL: places that lie in each other end it.
     `WITH RECURSIVE up(place,inside) AS (
        SELECT p::uuid,p::uuid FROM unnest($1::text[]) p
        UNION SELECT up.place,l.${q(inside.relationColumn.physicalName)}
-         FROM up JOIN ${fulfillmentTable(place)} l
+         FROM up JOIN ${recordTable(place)} l
            ON l.tenant_id=north_star_internal.trusted_tenant_id()
           AND l.environment_id=north_star_internal.trusted_environment_id()
           AND l.record_id=up.inside
@@ -58,17 +70,15 @@ export async function placesMarked(
   target: StorageTargetPayloadV1,
   places: readonly string[],
 ): Promise<readonly string[]> {
-  const place = target.entities.find(({ entityId }) =>
-    entityId.endsWith(':entity.location'),
-  );
-  const status = place && optionalColumn(place, 'location_status');
+  const { place } = placesIn(target);
+  const status = place && ownColumn(place, 'status');
   if (!place || !status || !places.length) return [];
   const { rows } = await client.query<{ id: string }>(
-    `SELECT record_id::text AS id FROM ${fulfillmentTable(place)}
+    `SELECT record_id::text AS id FROM ${recordTable(place)}
       WHERE tenant_id=north_star_internal.trusted_tenant_id()
         AND environment_id=north_star_internal.trusted_environment_id()
-        AND record_id=ANY($1::uuid[]) AND ${q(status)}::text NOT LIKE '%:option.location\\_status\\_usable'`,
-    [[...new Set(places)]],
+        AND record_id=ANY($1::uuid[]) AND ${q(status)}::text<>$2::text`,
+    [[...new Set(places)], usableStatus(place.entityId)],
   );
   return rows.map(({ id }) => id);
 }
@@ -305,7 +315,7 @@ async function heldOfNumbers(
   return new Map(
     rows.map(({ item, location, quantity }) => [
       shelf(item, location),
-      fulfillmentQuantity(quantity),
+      exactQuantity(quantity),
     ]),
   );
 }
@@ -323,21 +333,15 @@ function heldThereSql(
     readonly unreserved: boolean;
   },
 ): string | null {
-  const named = (local: string) =>
-    target.entities.find(({ entityId }) =>
-      entityId.endsWith(`:entity.${local}`),
-    );
-  const movement = named('inventory_movement');
-  const tracking =
-    movement && optionalColumn(movement, 'inventory_movement_tracking_number');
+  const movement = target.entities.find((one) => one.factStorage);
+  const tracking = movement && ownColumn(movement, 'tracking_number');
   if (!movement?.legalEntity || !tracking) return null;
   // A column that holds the ID as text and one that holds it as an ID are
   // compared alike; the cast of the second costs no index.
-  const m = (name: string) =>
-    `held_m.${q(fulfillmentColumn(movement, `inventory_movement_${name}`))}`;
-  return `(SELECT coalesce(sum(greatest(lies.quantity${at.unreserved ? `-${reservedOfNumbers(target, named('reservation'), named('reservation_balance'), at)}` : ''},0)),0)
+  const m = (name: string) => `held_m.${q(columnOf(movement, name))}`;
+  return `(SELECT coalesce(sum(greatest(lies.quantity${at.unreserved ? `-${reservedOfNumbers(target, at)}` : ''},0)),0)
      FROM (SELECT held_m.${q(tracking)} AS lot,sum(${m('quantity_delta')}) AS quantity
-             FROM ${fulfillmentTable(movement)} held_m
+             FROM ${recordTable(movement)} held_m
             WHERE held_m.tenant_id=north_star_internal.trusted_tenant_id()
               AND held_m.environment_id=north_star_internal.trusted_environment_id()
               AND held_m.${q(movement.legalEntity.column)}=${at.company}
@@ -349,35 +353,24 @@ function heldThereSql(
 /** What live reservations that name the number still keep of it there. */
 function reservedOfNumbers(
   target: StorageTargetPayloadV1,
-  reservation: Entity | undefined,
-  balance: Entity | undefined,
   at: {
     readonly company: string;
     readonly item: string;
     readonly location: string;
   },
 ): string {
-  const number =
-    reservation && optionalColumn(reservation, 'reservation_tracking_number');
-  const of = target.relations.find(
-    ({ relationId, sourceEntityId }) =>
-      sourceEntityId === balance?.entityId &&
-      relationId.endsWith(':relation.reservation_balance_reservation'),
-  );
-  if (!reservation?.legalEntity || !balance?.legalEntity || !number || !of)
-    return '0';
-  const r = (name: string) =>
-    `held_r.${q(fulfillmentColumn(reservation, `reservation_${name}`))}`;
-  return `coalesce((SELECT sum(held_b.${q(fulfillmentColumn(balance, 'reservation_balance_remaining_quantity'))})
-      FROM ${fulfillmentTable(reservation)} held_r JOIN ${fulfillmentTable(balance)} held_b
+  const r = holdColumns(target);
+  if (!r?.tracking) return '0';
+  return `coalesce((SELECT sum(held_b.${r.left.quantity})
+      FROM ${r.table} held_r JOIN ${r.left.table} held_b
         ON held_b.tenant_id=held_r.tenant_id AND held_b.environment_id=held_r.environment_id
-       AND held_b.${q(balance.legalEntity.column)}=held_r.${q(reservation.legalEntity.column)}
-       AND held_b.${q(of.relationColumn.physicalName)}=held_r.record_id AND held_b.archived_at IS NULL
+       AND held_b.${r.left.company}=held_r.${r.company}
+       AND held_b.${r.left.of}=held_r.record_id AND held_b.archived_at IS NULL
      WHERE held_r.tenant_id=north_star_internal.trusted_tenant_id()
        AND held_r.environment_id=north_star_internal.trusted_environment_id()
-       AND held_r.${q(reservation.legalEntity.column)}=${at.company} AND held_r.archived_at IS NULL
-       AND ${r('item_id')}::uuid=${at.item} AND ${r('location_id')}::uuid=${at.location}
-       AND held_r.${q(number)}=lies.lot),0)`;
+       AND held_r.${r.company}=${at.company} AND held_r.archived_at IS NULL
+       AND held_r.${r.item}::uuid=${at.item} AND held_r.${r.location}::uuid=${at.location}
+       AND held_r.${r.tracking}=lies.lot),0)`;
 }
 
 /** Whether anything is held in one of these companies. A list that then works
@@ -400,9 +393,9 @@ export async function stockIsHeld(
 /** Whether these rows are the stock that lies at each place, or what is
  * reserved of it there. */
 export const isStockBalance = ({ entityId }: { readonly entityId: string }) =>
-  entityId.endsWith(':entity.posted_stock_balance');
+  STOCK_PART.lies.is(entityId);
 export const isReservation = ({ entityId }: { readonly entityId: string }) =>
-  entityId.endsWith(':entity.reservation');
+  STOCK_PART.kept.is(entityId);
 
 /** Whether a place of a company is held, with every place inside a held one. */
 function heldPlaceSql(
@@ -412,18 +405,13 @@ function heldPlaceSql(
   /** A bound list of the companies the statement reads. */
   companies: string,
 ): string {
-  const place = target.entities.find(({ entityId }) =>
-    entityId.endsWith(':entity.location'),
-  );
-  const inside = target.relations.find(({ relationId }) =>
-    relationId.endsWith(':relation.location_parent'),
-  );
+  const { place, inside } = placesIn(target);
   const holds = standingSql(companies);
   const places =
     inside && place
       ? `WITH RECURSIVE held_p(company,place) AS (
            SELECT held_c.company,held_h.place_id FROM ${holds} WHERE held_h.place_id IS NOT NULL
-           UNION SELECT held_p.company,held_l.record_id FROM held_p JOIN ${fulfillmentTable(place)} held_l
+           UNION SELECT held_p.company,held_l.record_id FROM held_p JOIN ${recordTable(place)} held_l
              ON held_l.tenant_id=north_star_internal.trusted_tenant_id()
             AND held_l.environment_id=north_star_internal.trusted_environment_id()
             AND held_l.${q(inside.relationColumn.physicalName)}=held_p.place)
@@ -445,15 +433,15 @@ export function reservedElsewhereSql(
   companies: string,
 ): string {
   const company = `${q(alias)}.${q(reservation.legalEntity!.column)}`;
-  const number = optionalColumn(reservation, 'reservation_tracking_number');
+  const number = ownColumn(reservation, 'tracking_number');
   return `(CASE WHEN ${heldPlaceSql(
     target,
     company,
-    `${q(alias)}.${q(fulfillmentColumn(reservation, 'reservation_location_id'))}`,
+    `${q(alias)}.${q(columnOf(reservation, 'location_id'))}`,
     companies,
   )} THEN 0 ${
     number
-      ? `WHEN (${company}||'/'||${q(alias)}.${q(fulfillmentColumn(reservation, 'reservation_item_id'))}||'/'||${q(alias)}.${q(number)}) IN (SELECT held_c.company||'/'||held_h.item_id||'/'||held_h.lot FROM ${standingSql(companies)} WHERE held_h.lot IS NOT NULL) THEN 0`
+      ? `WHEN (${company}||'/'||${q(alias)}.${q(columnOf(reservation, 'item_id'))}||'/'||${q(alias)}.${q(number)}) IN (SELECT held_c.company||'/'||held_h.item_id||'/'||held_h.lot FROM ${standingSql(companies)} WHERE held_h.lot IS NOT NULL) THEN 0`
       : ''
   } ELSE ${quantity} END)`;
 }
@@ -470,8 +458,7 @@ export function unheldBalanceSql(
   /** A bound list of the companies the statement reads. */
   companies: string,
 ): string {
-  const b = (name: string) =>
-    `${q(alias)}.${q(fulfillmentColumn(balance, `posted_stock_balance_${name}`))}`;
+  const b = (name: string) => `${q(alias)}.${q(columnOf(balance, name))}`;
   const company = `${q(alias)}.${q(balance.legalEntity!.column)}`;
   const holds = standingSql(companies);
   const there = heldThereSql(target, {

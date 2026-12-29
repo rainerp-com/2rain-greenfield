@@ -1,3 +1,4 @@
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -84,16 +85,17 @@ export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
     },
     async itemNote(view, record) {
       // LOT-TRACE-1: said beside the status of the place, on its own page.
-      if (record.entityId.endsWith(':entity.location'))
-        return Object.entries(record.values).some(
-          ([field, value]) =>
-            field.endsWith(':field.location_status') &&
-            typeof value === 'string' &&
-            !value.endsWith(':option.location_status_usable'),
-        )
+      if (STOCK_PART.place.is(record.entityId)) {
+        const usable = usableStatus(record.entityId);
+        const status =
+          record.values[
+            usable.replace(':option.', ':field.').replace(/_usable$/u, '')
+          ];
+        return typeof status === 'string' && status !== usable
           ? MARKED_PLACE_NOTE
           : null;
-      if (!record.entityId.endsWith(':entity.item')) return null;
+      }
+      if (!STOCK_PART.thing.is(record.entityId)) return null;
       const context = trustedContextForRequestRuntimeView(view);
       const { enabledAt } = await withTrustedRequestRead(
         pool,

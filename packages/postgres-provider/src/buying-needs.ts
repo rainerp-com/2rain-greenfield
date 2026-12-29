@@ -290,7 +290,7 @@ export function buyingNeeds(
   /** Of a stock list's view, all that it keeps or those of these items. */
   const itemsOf = async (
     view: RequestRuntimeView,
-    local: typeof BUYING_ORDER_LIST | typeof SHORT_ITEM_LIST,
+    local: Parameters<typeof buyingItem>[1],
     viewLocal: string,
     company: string,
     itemIds?: readonly string[],
