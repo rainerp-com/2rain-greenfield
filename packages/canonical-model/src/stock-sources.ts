@@ -12,6 +12,7 @@ import {
 } from './engine-sources.js';
 import { isMovementEntity } from './item-costs.js';
 import { active, rows, target } from './record-fact.js';
+import { structureBindings } from './structure.js';
 
 export const STOCK_PROVIDER = 'northstar.stock';
 const S = `${STOCK_PROVIDER}:source.`;
@@ -20,6 +21,8 @@ export const STOCK_AT_DAY_SOURCE = `${S}stock_at_day`;
 export const STOCK_LOTS_SOURCE = `${S}lots_now`;
 export const STOCK_FREE_SOURCE = `${S}free_now`;
 export const STOCK_TO_TAKE_SOURCE = `${S}to_take`;
+/** SETS-1: how many whole sets the free stock makes, a list and a place a row. */
+export const STOCK_SETS_SOURCE = `${S}whole_sets`;
 /** SCAN-1: what came in with a lot or serial number, one number a row. */
 export const STOCK_CAME_IN_SOURCE = `${S}came_in`;
 /** Asked beside the days: the records without one stand there too. */
@@ -54,6 +57,10 @@ export const STOCK_COLUMNS = {
   which: `${NS}which`,
   movement: `${NS}movement`,
   arrived: `${NS}arrived`,
+  list: `${NS}parts_list`,
+  listName: `${NS}parts_list_name`,
+  sets: `${NS}whole_sets`,
+  stops: `${NS}stops`,
 } as const;
 const C = STOCK_COLUMNS;
 
@@ -128,6 +135,23 @@ export function stockSources(
   };
   const holds = rows(definition, 'queries').find(
     (q) => q.queryId === `${ns}:query.workspace_reservations` && active(q),
+  );
+  // SETS-1: the parts lists whose lines name an item, with their lines.
+  const lists = structureBindings(definition).flatMap(({ binding }) =>
+    binding.item ? [binding] : [],
+  );
+  const listRests = lists.flatMap(({ entity, lineEntity }) =>
+    [entity, lineEntity].flatMap((entityId) =>
+      rows(definition, 'queries').flatMap((q) =>
+        active(q) &&
+        q.queryType === 'list' &&
+        q.readModel === undefined &&
+        target(q.sourceEntity) === entityId &&
+        q.queryId === `${entityId.replace(':entity.', ':query.')}_list`
+          ? [String(q.queryId)]
+          : [],
+      ),
+    ),
   );
   const parts = [
     {
@@ -349,6 +373,58 @@ export function stockSources(
               {
                 ...parts[0]!,
                 rests: wholeLists([...movements, String(holds.queryId)]),
+              },
+            ],
+            speaksOf: 'now' as const,
+          },
+        ]
+      : []),
+    ...(holds && listRests.length === lists.length * 2 && lists.length
+      ? [
+          {
+            ...shared,
+            sourceId: STOCK_SETS_SOURCE,
+            label: 'Whole sets the free stock makes now',
+            row: 'one parts list at one place where a part of it is free',
+            columns: [
+              {
+                columnId: C.list,
+                label: 'Parts list',
+                value: {
+                  kind: 'record' as const,
+                  typeIds: [...new Set(lists.map(({ entity }) => entity))],
+                  title: { columnId: C.listName },
+                },
+              },
+              {
+                columnId: C.listName,
+                label: 'Parts list name',
+                value: { kind: 'text' as const },
+              },
+              // What it makes, where it says so.
+              ...item.map((one) => ({ ...one, empty: true as const })),
+              {
+                columnId: C.sets,
+                label: 'Whole sets',
+                value: { kind: 'count' as const, unit: 'sets' },
+                empty: true as const,
+              },
+              {
+                columnId: C.stops,
+                label: 'What stops more',
+                value: { kind: 'text' as const },
+                empty: true as const,
+                rests: wholeLists(items),
+              },
+            ],
+            parts: [
+              {
+                ...parts[0]!,
+                rests: wholeLists([
+                  ...movements,
+                  String(holds.queryId),
+                  ...listRests,
+                ]),
               },
             ],
             speaksOf: 'now' as const,

@@ -13,6 +13,7 @@ import {
   STOCK_LOTS_SOURCE,
   STOCK_MOVEMENTS_SOURCE,
   STOCK_PROVIDER,
+  STOCK_SETS_SOURCE,
   STOCK_TO_TAKE_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
 import {
@@ -30,6 +31,13 @@ import {
 } from './fulfillment.js';
 import { freeAtIdentities } from './fulfillment-lifecycle.js';
 import { itemWorths, lotValue } from './item-worth.js';
+import {
+  decimalFraction,
+  structureBindings,
+  StructureRefusal,
+} from '../../canonical-model/src/structure.js';
+import { LineStockStorage } from './line-stock-guard.js';
+import { partsOfThing, SetPartsRefusal } from './set-parts.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
 import { toTake } from './to-take-source.js';
@@ -287,6 +295,163 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
   };
 }
 
+/** SETS-1: more parts lists than this are not opened for one list. */
+const MOST_LISTS = 1_000;
+
+/**
+ * SETS-1: how many whole sets of each parts list the free stock of each place
+ * makes. Worked out from the same figure "What is free" gives, at each read;
+ * a list that cannot be opened stands there with its reason and no figure.
+ */
+async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
+  const binding = stockHoldBinding(at.storage);
+  if (!binding) return { kind: 'refused' };
+  const { client, storage } = at;
+  const company = at.companies[0]!.company;
+  const catalog = at.view.projections.operation.payload;
+  const ns = base(at).ns;
+  const itemType = `${ns}:entity.item`;
+  const lists: {
+    readonly entityId: string;
+    readonly recordId: string;
+    readonly name: string;
+    readonly makes: string | null;
+  }[] = [];
+  for (const { binding: structure } of structureBindings(catalog)) {
+    if (!structure.item) continue;
+    const s = new LineStockStorage(storage);
+    const type = s.entity(structure.entity);
+    const { rows } = await client.query<{
+      id: string;
+      name: string | null;
+      makes: string | null;
+    }>(
+      `SELECT l.${s.id(type)}::text AS id, l.${s.column(type, structure.title)}::text AS name,
+              ${structure.makes ? `l.${s.relation(type, structure.makes)}::text` : 'NULL::text'} AS makes
+         FROM ${s.table(type)} l
+        WHERE l.tenant_id=north_star_internal.trusted_tenant_id()
+          AND l.environment_id=north_star_internal.trusted_environment_id()
+          AND l.${s.company(type)}=$1::uuid AND l.${s.archived(type)} IS NULL
+        ORDER BY 1 LIMIT ${String(MOST_LISTS + 1)}`,
+      [company],
+    );
+    lists.push(
+      ...rows.map(({ id, name, makes }) => ({
+        entityId: structure.entity,
+        recordId: id,
+        name: name?.trim() || 'A parts list',
+        makes,
+      })),
+    );
+    if (lists.length > MOST_LISTS) return { kind: 'tooMany' };
+  }
+  const opened = [];
+  for (const list of lists)
+    opened.push({
+      ...list,
+      ...(await partsOfThing(
+        client,
+        storage,
+        catalog,
+        { entity: itemType },
+        list,
+        company,
+      ).then(
+        (parts) => ({ parts, why: null }),
+        (error: unknown) => {
+          if (
+            error instanceof SetPartsRefusal ||
+            error instanceof StructureRefusal
+          )
+            return { parts: [], why: error.message };
+          throw error;
+        },
+      )),
+    });
+  const s = base(at);
+  const wanted = [
+    ...new Set(opened.flatMap(({ parts }) => parts.map((p) => p.itemId))),
+  ];
+  const stands = (
+    await client.query<{ item: string; place_id: string; place: string }>(
+      `SELECT h.item_id::text AS item,h.place_id::text AS place_id,${s.place.sql} AS place FROM (
+          SELECT ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id
+          FROM ${s.from} WHERE ${s.mine} AND ${s.m('item_id')}::text=ANY(${s.bind(wanted)}::text[])
+          GROUP BY 1,2 HAVING sum(${s.m('quantity_delta')})>0) h ${s.names} LIMIT 20001`,
+      s.values,
+    )
+  ).rows;
+  if (stands.length > 20_000) return { kind: 'tooMany' };
+  const free = new Map(
+    (
+      await freeAtIdentities(
+        client,
+        binding,
+        { tenantId: at.view.tenantId, environmentId: at.view.environmentId },
+        company,
+        stands.map((one) => ({ item: one.item, location: one.place_id })),
+      )
+    ).map((one) => [`${one.item}/${one.location}`, decimalFraction(one.free)]),
+  );
+  const places = Map.groupBy(stands, ({ item }) => item);
+  const rows = opened.flatMap(({ parts, why, ...list }) => {
+    const row = (
+      place: { readonly id: string; readonly name: string } | null,
+      sets: string | null,
+      stops: string | null,
+    ) => ({
+      row_id: `${list.recordId}/${place?.id ?? ''}`,
+      list: `${list.entityId} ${list.recordId}`,
+      list_name: list.name,
+      makes: list.makes,
+      place: place?.name ?? null,
+      sets,
+      stops,
+    });
+    const needed = parts.filter(({ each }) => each.n > 0n);
+    if (why !== null) return [row(null, null, why)];
+    if (!needed.length)
+      return [row(null, null, 'Nothing on it is kept in stock.')];
+    const here = new Map(
+      needed.flatMap(({ itemId }) =>
+        (places.get(itemId) ?? []).map((one) => [one.place_id, one.place]),
+      ),
+    );
+    if (!here.size) return [row(null, '0', needed[0]!.sku)];
+    return [...here].map(([id, name]) => {
+      let least: { readonly sets: bigint; readonly sku: string | null } | null =
+        null;
+      for (const { itemId, sku, each } of needed) {
+        const there = free.get(`${itemId}/${id}`) ?? { n: 0n, d: 1n };
+        // Whole ones only: what is free, divided by what one needs.
+        const sets =
+          there.n <= 0n ? 0n : (there.n * each.d) / (there.d * each.n);
+        if (!least || sets < least.sets) least = { sets, sku };
+      }
+      return row({ id, name }, String(least!.sets), least!.sku);
+    });
+  });
+  const named = s.item;
+  return {
+    kind: 'statement',
+    text: `SELECT f.row_id,f.list,f.list_name,CASE WHEN ${named.id} IS NULL THEN NULL ELSE '${itemType} '||${named.id} END AS item,
+        CASE WHEN ${named.id} IS NULL THEN NULL ELSE ${named.sql} END AS item_name,${named.code ?? 'NULL::text'} AS item_code,f.place,f.sets,f.stops
+      FROM jsonb_to_recordset($2::jsonb) AS f(row_id text,list text,list_name text,makes text,place text,sets numeric,stops text)
+      ${named.on('f.makes', '$1')}`,
+    values: [company, JSON.stringify(rows)],
+    columns: {
+      list: C.list,
+      list_name: C.listName,
+      item: C.item,
+      item_name: C.itemName,
+      item_code: C.code,
+      place: C.place,
+      sets: C.sets,
+      stops: C.stops,
+    },
+  };
+}
+
 registerEngineSourceReader({
   provider: STOCK_PROVIDER,
   prepare: (ask) =>
@@ -305,6 +470,8 @@ registerEngineSourceReader({
         return Promise.resolve(atDay(at));
       case STOCK_FREE_SOURCE:
         return freeNow(at);
+      case STOCK_SETS_SOURCE:
+        return wholeSets(at);
       default:
         throw new Error(`The stock engine does not list ${sourceId}`);
     }

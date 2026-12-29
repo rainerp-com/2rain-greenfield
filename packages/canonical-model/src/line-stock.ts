@@ -71,6 +71,11 @@ export const LINE_STOCK_WAITS_OPERATION_READER = 230;
  * would refuse the whole catalog; it knows no hold that follows its line.
  */
 export const LINES_FOLLOW_OPERATION_READER = 266;
+/**
+ * SETS-1: a runtime below this rung would save a line that stands for a set
+ * without its parts, and take none of them. Provisional; renumbered at merge.
+ */
+export const LINE_STOCK_SETS_OPERATION_READER = 284;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
@@ -281,6 +286,16 @@ export const LineStockBinding = z.strictObject({
         host: id.optional(),
         setBy: id.optional(),
       })
+      .optional(),
+    /**
+     * SETS-1: these lines are also made by another lines table of the same
+     * record (`lines`, its parent relation). A line there names a `thing`: a
+     * parts list, or an item; as many as its `quantity` says are taken apart
+     * into lines here, each naming that line (`of`) and how many one of the
+     * thing needs (`each`), as it was when the line was saved.
+     */
+    sets: z
+      .strictObject({ lines: id, thing: id, quantity: id, of: id, each: id })
       .optional(),
   }),
   slip: z.strictObject({
@@ -1102,6 +1117,163 @@ export function hasLinesFollow(value: unknown): boolean {
       (Object.hasOwn(lineStock.host, 'linesFollow') ||
         Object.hasOwn(lineStock.host, 'itemLater')),
   );
+}
+
+/** SETS-1: lines made by the lines of another table of the same record. */
+export function hasLineStockSets(value: unknown): boolean {
+  return rows(value, 'operations').some(
+    ({ lineStock }) =>
+      record(lineStock) &&
+      record(lineStock.host) &&
+      Object.hasOwn(lineStock.host, 'sets'),
+  );
+}
+
+/** What the lines of a release's lists say they hold, by the list's type. */
+const partsLists = (revision: unknown) =>
+  rows(revision, 'operations').flatMap((operation) =>
+    operation.lifecycle !== 'retired' && record(operation.structure)
+      ? [operation.structure]
+      : [],
+  );
+
+/**
+ * SETS-1: what the parts of a set need of the design, by name, or null. Asked
+ * by Customize, at compile and at load. The platform writes these lines, so
+ * nothing on them may be required that it does not know, and the lines that
+ * name the set take no stock themselves: goods would leave twice.
+ */
+export type SetsProblem =
+  | 'lines'
+  | 'thing'
+  | 'quantity'
+  | 'of'
+  | 'each'
+  | 'place'
+  | 'required'
+  | 'measured'
+  | 'twice';
+export function lineStockSetsProblem(
+  revision: unknown,
+  host: Pick<
+    LineStockBinding['host'],
+    | 'entity'
+    | 'lineEntity'
+    | 'lines'
+    | 'item'
+    | 'quantity'
+    | 'location'
+    | 'limitPerSlip'
+    | 'sets'
+  >,
+  /** What Customize offers: the link and the number it adds are not there yet. */
+  offered = false,
+): SetsProblem | null {
+  const { sets } = host;
+  if (!sets) return null;
+  const active = (row: Row | undefined): row is Row =>
+    row !== undefined && row.lifecycle !== 'retired';
+  const relations = rows(revision, 'relations').filter(active);
+  const fields = rows(revision, 'fields').filter(active);
+  const relation = (id_: string) => relations.find((r) => r.relationId === id_);
+  const parent = relation(sets.lines);
+  const from = target(parent?.sourceEntity);
+  if (
+    parent?.ownership !== 'parentScopedChild' ||
+    target(parent.targetEntity) !== host.entity ||
+    from === undefined ||
+    from === host.lineEntity
+  )
+    return 'lines';
+  const names = relation(sets.thing);
+  const thing = target(names?.targetEntity);
+  const lists = partsLists(revision).filter((s) => s.item !== undefined);
+  if (
+    names?.ownership !== 'reference' ||
+    names.cardinality !== 'manyToOne' ||
+    target(names.sourceEntity) !== from ||
+    !(
+      lists.some((s) => s.entity === thing) ||
+      (thing === target(relation(host.item)?.targetEntity) &&
+        lists.some((s) => s.makes !== undefined))
+    )
+  )
+    return 'thing';
+  const typed = (fieldId: string, owner: string, kinds: readonly string[]) => {
+    const found = fields.find(
+      (f) => f.fieldId === fieldId && target(f.entity) === owner,
+    );
+    return found &&
+      record(found.fieldType) &&
+      kinds.includes(String(found.fieldType.kind))
+      ? found
+      : undefined;
+  };
+  const worked = new Set(
+    ['derivedDecimals', 'derivedTotals', 'rollups', 'calculatedDisplayFields']
+      .flatMap((key) => rows(revision, key))
+      .map((one) => one.fieldId),
+  );
+  if (
+    !typed(sets.quantity, from, ['integerFieldType', 'exactDecimalFieldType'])
+  )
+    return 'quantity';
+  const of = relation(sets.of);
+  if (
+    !offered &&
+    (of?.ownership !== 'reference' ||
+      of.cardinality !== 'manyToOne' ||
+      of.required === true ||
+      target(of.sourceEntity) !== host.lineEntity ||
+      target(of.targetEntity) !== from)
+  )
+    return 'of';
+  const each = typed(sets.each, host.lineEntity, ['exactDecimalFieldType']);
+  if (
+    !offered &&
+    (!each || each.presence === 'required' || worked.has(sets.each))
+  )
+    return 'each';
+  // One place for all parts of a record: a set names none for each of them.
+  if (host.location.on !== 'header' || host.limitPerSlip !== undefined)
+    return 'place';
+  const known = new Set([
+    host.quantity,
+    host.lineEntity.replace(':entity.', ':field.') + '_line_number',
+  ]);
+  if (
+    fields.some(
+      (f) =>
+        target(f.entity) === host.lineEntity &&
+        f.presence === 'required' &&
+        !f.numbering &&
+        !known.has(String(f.fieldId)),
+    ) ||
+    relations.some(
+      (r) =>
+        target(r.sourceEntity) === host.lineEntity &&
+        r.required === true &&
+        r.relationId !== host.lines &&
+        r.relationId !== host.item,
+    )
+  )
+    return 'required';
+  if (
+    worked.has(host.quantity) ||
+    rows(revision, 'quantityEntries').some((entry) =>
+      JSON.stringify(entry).includes(`"${host.quantity}"`),
+    )
+  )
+    return 'measured';
+  return rows(revision, 'operations').some(
+    ({ lifecycle, lineStock }) =>
+      lifecycle !== 'retired' &&
+      record(lineStock) &&
+      record(lineStock.host) &&
+      lineStock.host.lineEntity === from,
+  )
+    ? 'twice'
+    : null;
 }
 
 /**
@@ -2009,6 +2181,9 @@ export function lineStockDeclarationProblem(
       )
     )
       return fail('lineStock.linesFollow');
+    // SETS-1: the lines that name a set, and how its parts name them.
+    const sets = lineStockSetsProblem(revision, b.host);
+    if (sets) return fail(`lineStock.sets.${sets}`);
     // MADE-PLAN-1: stages of this record's own lifecycle, never the one it
     // starts in, which no move opens.
     if (b.host.costPlan !== undefined) {

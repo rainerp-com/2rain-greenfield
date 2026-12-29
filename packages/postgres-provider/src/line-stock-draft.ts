@@ -89,6 +89,7 @@ import { writeOwnMove } from './record-holds.js';
 import { assertRecordStateMove } from './record-state-move.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import { lineStockHoldsLive, lineStockRecordHolds } from './line-stock-hold.js';
+import { SetPartsRefusal, setWithoutParts } from './set-parts.js';
 import { requireHeldBackPlace } from './document-stock.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { stageFieldOf } from '../../runtime/src/bill-stages.js';
@@ -631,6 +632,23 @@ async function draftTake(
     refuse(
       `${sentence(noun)} slip ${stillWaiting.rows[0].name} is waiting. Take or discard it first.`,
     );
+
+  // SETS-1: a line that stands for a set leaves with all its parts or is named.
+  // What a supplier delivers names its own lines, one by one.
+  if (!input.delivered) {
+    const without = await setWithoutParts(
+      client,
+      input.target,
+      input.view.projections.operation.payload,
+      binding,
+      hostId,
+      company,
+    ).catch((error: unknown) => {
+      if (error instanceof SetPartsRefusal) return refuse(error.message);
+      throw error;
+    });
+    if (without) refuse(without);
+  }
 
   // 4. The lines and what Taken slips hold (§4.3).
   const { lines, position, tracking } = await readTakePosition(client, input);

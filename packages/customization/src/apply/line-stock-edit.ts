@@ -40,7 +40,10 @@ import {
   lineStockStepsOf,
   lineStockUnheldTakePath,
   linesFollowProblem,
+  lineStockSetsProblem,
   returnsByLine,
+  type LineStockBinding,
+  type SetsProblem,
 } from '../../../canonical-model/src/line-stock.js';
 import type { LineStockMoveRole } from '../patch.js';
 import { orderedOnDerived, withOrderedOn } from './ordered-on.js';
@@ -55,6 +58,8 @@ import {
 import { LINK_DEPENDENT_REGISTRY } from '../../../canonical-model/src/link-set-dependents.js';
 import { relationLabels } from '../relation-labels.js';
 import { lineMover } from './declare-cost-plan.js';
+import { addField } from './field.js';
+import { addLink } from './link.js';
 import {
   MOVE_KIND_SENTENCES,
   derivedHold,
@@ -91,6 +96,8 @@ export interface LineStockEdit {
       }
     | undefined;
   readonly itemLater?: true | undefined;
+  readonly sets?:
+    { readonly thing: string; readonly quantity: string } | null | undefined;
 }
 
 export const HOLD_EDIT_SENTENCES = Object.freeze({
@@ -155,6 +162,33 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
     held: (record: string) =>
       `Something else in this design reads the item of a line of ${record} where it was made, so it cannot be chosen later.`,
   },
+  /** SETS-1: what lines that stand for a set need. */
+  sets: {
+    already: (record: string) =>
+      `The lines of ${record} stand for their parts by that link already.`,
+    none: (record: string) =>
+      `No line of ${record} stands for its parts, so there is nothing to take off.`,
+    lines: (record: string) =>
+      `Choose a link on another lines table of ${record}: the one whose lines are sold, not the one that takes stock.`,
+    thing: () =>
+      'Choose a link to a parts list whose lines name an item, or to an Item that such a list says it makes. Say first that lines can contain another list.',
+    quantity: () => 'Choose a number on the same lines for how many.',
+    of: (record: string) =>
+      `The link from a part of ${record} to its line cannot be used.`,
+    each: (record: string) =>
+      `The number that says how many of a part of ${record} one needs cannot be used.`,
+    place: (record: string) =>
+      `The parts of ${record} come from one place, named on the record, with no most for one slip. These lines say it for each line.`,
+    required: (record: string) =>
+      `The parts of ${record} are written by themselves, so nothing else on those lines may be required. Make the other fields and links optional.`,
+    measured: (record: string) =>
+      `The quantity of the parts of ${record} is worked out or entered in another unit. It must be a plain number.`,
+    twice: (record: string) =>
+      `The lines of ${record} that would name a set take stock themselves, so goods would leave twice.`,
+  } satisfies Record<
+    SetsProblem | 'already' | 'none',
+    (record: string) => string
+  >,
   lost: (record: string, path: string) =>
     `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
   /**
@@ -370,6 +404,74 @@ function chooseItemLater(
   return null;
 }
 
+/** SETS-1: the lines of another table stand for the parts these lines take.
+ * Adds the link and the number each part keeps, or takes the choice off: what
+ * was written stays as plain lines. Returns why it cannot be made. */
+function chooseSets(
+  authored: Json,
+  host: Json,
+  sets: NonNullable<LineStockEdit['sets']> | null,
+  recordLabel: string,
+): string | Outcome | null {
+  const said = HOLD_EDIT_SENTENCES.sets;
+  const now = isObject(host.sets) ? host.sets : undefined;
+  if (sets === null) {
+    if (!now) return said.none(recordLabel);
+    delete host.sets;
+    return null;
+  }
+  if (now?.thing === sets.thing && now.quantity === sets.quantity)
+    return said.already(recordLabel);
+  const relations = list(authored, 'relations');
+  const from = targetOf(
+    relations.find((r) => r.relationId === sets.thing)?.sourceEntity,
+  );
+  const parent = relations.find(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      r.lifecycle !== 'retired' &&
+      from !== undefined &&
+      targetOf(r.sourceEntity) === from,
+  );
+  if (!from || !parent) return said.lines(recordLabel);
+  const chosen = { ...sets, lines: String(parent.relationId) };
+  const asked = host as unknown as LineStockBinding['host'];
+  const wrong = lineStockSetsProblem(
+    authored,
+    { ...asked, sets: { ...chosen, of: sets.thing, each: sets.quantity } },
+    true,
+  );
+  if (wrong) return said[wrong](recordLabel);
+  const own = String(host.lineEntity);
+  const of = `${own.replace(':entity.', ':relation.')}_part_of`;
+  const each = `${own.replace(':entity.', ':field.')}_for_one`;
+  const link = list(authored, 'relations').find((r) => r.relationId === of);
+  if (!link) {
+    const refused = addLink(authored, {
+      kind: 'addLink',
+      entity: own,
+      target: from,
+      label: 'Part of',
+    });
+    if (refused) return refused;
+  }
+  if (!list(authored, 'fields').some((f) => f.fieldId === each)) {
+    const refused = addField(
+      authored,
+      {
+        kind: 'addField',
+        entity: own,
+        field: { label: 'For one', type: 'decimal', scale: 6 },
+      },
+      [],
+    );
+    if (refused) return refused;
+  }
+  host.sets = { ...chosen, of, each };
+  const still = lineStockSetsProblem(authored, asked);
+  return still ? said[still](recordLabel) : null;
+}
+
 /**
  * What this path derives, and so may leave out when a fact no longer
  * applies: the hold and each derived list in it (a hold is dropped only
@@ -396,6 +498,12 @@ const DROPPABLE = new Set([
   'linesFollow.held',
   'linesFollow.putBack',
   'linesFollow.help',
+  'sets',
+  'sets.lines',
+  'sets.thing',
+  'sets.quantity',
+  'sets.of',
+  'sets.each',
   'beforeApproval',
   ...DERIVED_BEFORE.map((k) => `beforeApproval.${k}`),
 ]);
@@ -797,6 +905,11 @@ export function redeclareLineStock(
     if (edit?.itemLater) {
       const refused = chooseItemLater(authored, next, recordLabel);
       if (refused) return invalid(refused);
+    }
+    if (edit?.sets !== undefined) {
+      const refused = chooseSets(authored, next, edit.sets, recordLabel);
+      if (typeof refused === 'string') return invalid(refused);
+      if (refused) return refused;
     }
     const cannot = linesFollowProblem(
       next as Parameters<typeof linesFollowProblem>[0],

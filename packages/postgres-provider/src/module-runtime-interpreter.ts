@@ -202,6 +202,13 @@ import {
   readLinePutBack,
 } from './line-put-back.js';
 import { requireAcyclicStructure } from './structure-guard.js';
+import {
+  makesSetParts,
+  partByHand,
+  partDeeds,
+  SET_PARTS_REFUSED,
+  SetPartsRefusal,
+} from './set-parts.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
   METER_READING_REFUSED,
@@ -323,6 +330,8 @@ import {
   type LineFillPreview,
   type LineFillRequest,
   type SemanticOperationRequestEnvelope,
+  OPERATION_BOUNDARY_PERMISSION_ID,
+  OPERATION_POLICY_INPUT_VERSION,
   type TrustedInvocationChannel,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { z } from 'zod';
@@ -981,6 +990,9 @@ interface MutationInput {
   /** JOB-RIGHT-1: a line that reads its header, written again after the
    * header's own write was judged. Set only by `rederiveLine`. */
   rederived?: true;
+  /** SETS-1: the platform writes this line as a part of a set. Set only by
+   * `#keepSetParts`; never parsed from a caller. */
+  ofSet?: true;
   /**
    * LINK-SET-LATER S1: the one link a set operation changes, its new target
    * (null clears it), and whether the actor may read that target in the
@@ -2815,7 +2827,11 @@ export class PostgresModuleRuntimeInterpreter
   ): Promise<void> {
     const { view, binding, context, recordId } = request;
     const catalog = view.projections.operation.payload;
-    if (!holdsArrivalsFor(catalog, binding.targetLineEntity)) return;
+    if (
+      !holdsArrivalsFor(catalog, binding.targetLineEntity) &&
+      !makesSetParts(catalog, binding.targetLineEntity)
+    )
+      return;
     const storage = await this.#loadPinnedStorageTarget(client, request);
     const target = requiredEntity(storage, binding.targetEntity);
     const lines = requiredEntity(storage, binding.sourceLineEntity);
@@ -3114,6 +3130,16 @@ export class PostgresModuleRuntimeInterpreter
               line,
               writer,
               prepared.input,
+            );
+            // SETS-1: and one that stands for a set has its parts.
+            await this.#keepSetParts(
+              client,
+              writer,
+              scope.storage,
+              this.#preparing(writer, view.entryPolicyVersion),
+              line,
+              id,
+              false,
             );
           }
           const entity = requiredEntity(scope.storage, binding.targetEntity);
@@ -5087,7 +5113,31 @@ export class PostgresModuleRuntimeInterpreter
                   currentEntity,
                   expandAddressInputs(currentEntity, preparation.input),
                 );
+                // SETS-1: what a line that stands for a set does to its parts,
+                // told on the change document of that line.
+                const partChanges: BusinessFieldChangeInput[] = [];
+                const keepParts = async (
+                  line: StorageEntity,
+                  recordId: string,
+                  leaving: boolean,
+                ) => {
+                  partChanges.push(
+                    ...(await this.#keepSetParts(
+                      client,
+                      { ...request, policyVersion },
+                      currentStorage,
+                      prepareMutation,
+                      line,
+                      recordId,
+                      leaving,
+                    )),
+                  );
+                };
+                const leaves =
+                  request.definition.effect.kind === 'archiveRecordEffect';
                 const write = async () => {
+                  if (leaves)
+                    await keepParts(currentEntity, input.recordId, true);
                   const stored = await executeMutationOnClient(
                     client,
                     currentStorage,
@@ -5098,6 +5148,8 @@ export class PostgresModuleRuntimeInterpreter
                     this.#capabilityFactories,
                     this.#documentNumbers,
                   );
+                  if (!leaves)
+                    await keepParts(currentEntity, input.recordId, false);
                   await validateSelectionSources(
                     client,
                     currentStorage,
@@ -5380,6 +5432,7 @@ export class PostgresModuleRuntimeInterpreter
                       dated,
                       seed.recordId,
                     );
+                    await keepParts(line, seed.recordId, false);
                   }
                 };
                 const requireCreatedTotals = () =>
@@ -5487,13 +5540,16 @@ export class PostgresModuleRuntimeInterpreter
                   command: acceptedCommand(
                     { ...request, policyVersion },
                     withChanges(
-                      refilled
+                      refilled || partChanges.length
                         ? {
                             ...preparation,
-                            changes: mergeFieldChanges(
-                              preparation.changes,
-                              refilled.changes,
-                            ),
+                            changes: [
+                              ...mergeFieldChanges(
+                                preparation.changes,
+                                refilled?.changes ?? [],
+                              ),
+                              ...partChanges,
+                            ],
                           }
                         : preparation,
                     ),
@@ -6142,6 +6198,10 @@ export class PostgresModuleRuntimeInterpreter
               parsedInput.linkSet.relationId,
             )) ||
           holdsArrivalsFor(
+            request.view.projections.operation.payload,
+            request.definition.effect.entity.targetId,
+          ) ||
+          makesSetParts(
             request.view.projections.operation.payload,
             request.definition.effect.entity.targetId,
           ) ||
@@ -7308,6 +7368,230 @@ export class PostgresModuleRuntimeInterpreter
     ))
       granted.add(field);
     return granted;
+  }
+
+  /**
+   * SETS-1: the parts of a line that stands for a set, written in that line's
+   * own save, each by the action a person would use and with their right to it.
+   * Each goes through the shared preparation and the one writer, so a waiting
+   * slip, parts that are out, a hold and a total are asked as for any line.
+   */
+  async #keepSetParts(
+    client: PoolClient,
+    request: SemanticOperationExecutionRequest,
+    storage: StorageTargetPayloadV1,
+    prepare: PrepareMutation,
+    line: StorageEntity,
+    recordId: string,
+    leaving: boolean,
+  ): Promise<readonly BusinessFieldChangeInput[]> {
+    const { view } = request;
+    const catalog = view.projections.operation.payload;
+    // Verification arranges records that belong to nothing.
+    if (
+      this.#documentNumbers === 'verificationSentinel' ||
+      !makesSetParts(catalog, line.entityId)
+    )
+      return [];
+    const said = (error: unknown) =>
+      error instanceof SetPartsRefusal
+        ? failure(
+            SET_PARTS_REFUSED,
+            error.message,
+            request.definition.operationId,
+          )
+        : error;
+    const sets = await partDeeds(
+      client,
+      storage,
+      catalog,
+      { entityId: line.entityId, recordId },
+      leaving,
+    ).catch((error: unknown) => {
+      throw said(error);
+    });
+    const changes: BusinessFieldChangeInput[] = [];
+    const operations = parsePinnedOperationCatalog(catalog);
+    const invariants = this.#boundWriteInvariants(storage);
+    const starts = this.#startReads(request);
+    for (const { entityId, company, deeds } of sets) {
+      const part = requiredEntity(storage, entityId);
+      const allowed = new Set<string>();
+      for (const deed of deeds) {
+        const definition = operations.find(
+          (op) =>
+            op.lifecycle === 'active' &&
+            op.effect.kind === deed.kind &&
+            'entity' in op.effect &&
+            op.effect.entity.targetId === entityId &&
+            'inputContract' in op,
+        ) as RegisteredRecordOperationDefinition | undefined;
+        if (!definition)
+          throw failure(
+            'MODULE_SEMANTIC_CONTRACT_UNSUPPORTED',
+            'The parts of a set have no action that writes them.',
+            entityId,
+          );
+        if (!allowed.has(definition.operationId)) {
+          if (!(await this.#mayWritePart(client, request, definition, company)))
+            throw failure(
+              SET_PARTS_REFUSED,
+              'This line stands for a set, and its parts are lines that your role may not write. Ask whoever sets up the roles. Nothing was saved.',
+              request.definition.operationId,
+            );
+          allowed.add(definition.operationId);
+        }
+        const partId = 'recordId' in deed ? deed.recordId : randomUUID();
+        const written: SemanticOperationExecutionRequest = {
+          ...request,
+          definition,
+          input: { recordId: partId },
+        };
+        const seed: MutationInput =
+          deed.kind === 'createRecordEffect'
+            ? {
+                ...parseMutationInput(
+                  definition,
+                  {
+                    recordId: partId,
+                    legalEntityId: company,
+                    values: deed.values,
+                    relations: deed.relations,
+                  },
+                  view.projections.surface.payload,
+                ),
+                ofSet: true,
+              }
+            : {
+                recordId: partId,
+                expectedRevision: deed.revision,
+                patch: 'values' in deed ? deed.values : {},
+                relations: {},
+                systemInput: null,
+                editCompany: company,
+                ofSet: true,
+              };
+        const filled =
+          deed.kind === 'createRecordEffect'
+            ? await resolveStartingValues(
+                client,
+                storage,
+                part,
+                definition,
+                view,
+                await assignDocumentNumbers(
+                  client,
+                  part,
+                  definition,
+                  await withCostFor(client, view, part, definition, seed, true),
+                  this.#documentNumbers,
+                ),
+                { verifying: false, reads: starts },
+              )
+            : seed;
+        const derived = await deriveStoredDecimals(
+          client,
+          storage,
+          part,
+          definition,
+          view,
+          filled,
+        );
+        await lockTotalledParents(
+          client,
+          storage,
+          part,
+          definition,
+          derived.input,
+        );
+        const prepared = await prepare(
+          client,
+          written,
+          storage,
+          part,
+          derived.input,
+          false,
+          ASK_RULE_READS,
+          invariants,
+        );
+        refuseDerivedOverflow(derived.overflow, derived.zoneMismatch);
+        await executeMutationOnClient(
+          client,
+          storage,
+          part,
+          written,
+          expandedInput(part, prepared.input),
+          [],
+          this.#capabilityFactories,
+          this.#documentNumbers,
+        );
+        const totals = await refreshHeaderTotals(
+          client,
+          storage,
+          written,
+          prepare,
+          part,
+          prepared.input,
+          false,
+          invariants,
+        );
+        changes.push(
+          ...prepared.changes.map((change) =>
+            Object.freeze({
+              ...change,
+              fieldId: auditFieldId(`line.${partId}.${change.fieldId}`),
+            }),
+          ),
+        );
+        // A total read again after each part is told once, as it stands last.
+        for (const total of totals) {
+          const at = changes.findIndex((one) => one.fieldId === total.fieldId);
+          if (at < 0) changes.push(total);
+          else
+            changes[at] = Object.freeze({
+              ...changes[at]!,
+              newState: total.newState,
+            });
+        }
+      }
+    }
+    return changes;
+  }
+
+  /** SETS-1: the right of the action that writes a part, in its company, by
+   * the live policy the write itself holds. */
+  async #mayWritePart(
+    client: PoolClient,
+    { view, context, policyVersion }: SemanticOperationExecutionRequest,
+    definition: RegisteredRecordOperationDefinition,
+    company: string,
+  ): Promise<boolean> {
+    if (!this.#validationReadPolicy) return false;
+    return this.#decideOnWrite(client, context, async () => {
+      const policy = await this.#validationReadPolicy!(view.release.releaseId);
+      const input = {
+        input: { legalEntityId: company },
+        operationId: definition.operationId,
+        requestId: view.requestId,
+        schemaVersion: OPERATION_POLICY_INPUT_VERSION,
+      };
+      for (const [permissionId, kind] of [
+        [OPERATION_BOUNDARY_PERMISSION_ID, 'semanticOperationPolicyInput'],
+        [definition.permissionId, 'registeredSemanticOperationPolicyInput'],
+      ] as const) {
+        const { decision, policyVersion: decided } =
+          await authorizeCurrentPolicy(policy, view, permissionId, {
+            ...input,
+            kind,
+          });
+        if (
+          decision !== 'ALLOW' ||
+          (policyVersion !== null && decided !== policyVersion)
+        )
+          return false;
+      }
+      return true;
+    });
   }
 
   /** `prepareMutationOnClient` as one write lends it to the writes it makes: a
@@ -13333,6 +13617,36 @@ async function prepareMutationOnClient(
       input.editCompany ??
         (await readRecordCompany(client, entity, input.recordId)),
     );
+  // SETS-1: a part of a set follows its line, whichever door the write came
+  // through. What the platform works out again changes nothing a set says.
+  if (!verifying && input.ofSet !== true && input.rederived !== true) {
+    const refused = await partByHand(
+      client,
+      storage,
+      request.view.projections.operation.payload,
+      {
+        effectKind: request.definition.effect.kind,
+        entityId: entity.entityId,
+        recordId: input.recordId,
+        patch: input.patch,
+        relations: input.linkSet
+          ? {
+              ...input.relations,
+              [input.linkSet.relationId]: input.linkSet.target,
+            }
+          : input.relations,
+        moves:
+          activeLineMoving({
+            entityId: entity.entityId,
+            recordId: input.recordId,
+            effectKind: request.definition.effect.kind,
+          }) !== undefined,
+        link: input.linkSet?.relationId ?? null,
+      },
+    );
+    if (refused)
+      throw failure(SET_PARTS_REFUSED, refused, request.definition.operationId);
+  }
   let prepared = await prepareMutationBody(
     grant,
     client,

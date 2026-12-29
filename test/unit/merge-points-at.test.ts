@@ -500,6 +500,7 @@ const TAKES: Record<keyof LineStockBinding['host'], string> = {
   costPlan:
     'kept as planned then: it names the part of that day, as its issues do',
   costFor: 'asked: the link of the line to what its parts are for, like any',
+  sets: 'asked: what a line names, and each part of it, are links like any',
 };
 test('every part of a take from stock has an answer', () => {
   assert.equal(new Set(Object.values(TAKES)).size, Object.keys(TAKES).length);

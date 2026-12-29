@@ -39,6 +39,7 @@ import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
+import { partWrites } from './set-parts.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import {
@@ -1186,7 +1187,13 @@ export async function lineStockHoldIdentities(
   take = true,
 ): Promise<readonly ScopedStockIdentityV1[]> {
   const identities: ScopedStockIdentityV1[] = [...units];
-  for (const write of writes) {
+  // SETS-1: a line that stands for a set holds and frees what its parts do.
+  const ofSets: (typeof writes)[number][] = [];
+  for (const write of writes)
+    ofSets.push(
+      ...((await partWrites(client, target, catalog, write)) as typeof writes),
+    );
+  for (const write of [...writes, ...ofSets]) {
     // TAKEN-LINE-1: a line that can hold more after its write.
     identities.push(
       ...(await savedLineIdentities(client, target, catalog, write, scope)),
