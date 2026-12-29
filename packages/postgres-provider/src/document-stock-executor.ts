@@ -1,5 +1,9 @@
 import { goodsMarkColumns } from './result-marks.js';
-import { withManyReads, withTrustedRequestRead } from './request-context.js';
+import {
+  deadlockRetryNotice,
+  withManyReads,
+  withTrustedRequestRead,
+} from './request-context.js';
 import {
   agentDelegationOf,
   standingAuthorityOf,
@@ -1185,6 +1189,8 @@ export class DocumentStockExecutor {
           error.details.sqlstate !== '40P01'
         )
           throw error;
+        // What a yes rests on is asked again in the transaction that writes.
+        deadlockRetryNotice.getStore()?.(error);
         return post(image);
       });
     const posted = await once(p.image).catch(async (error: unknown) => {
@@ -1199,6 +1205,7 @@ export class DocumentStockExecutor {
       // The kernel asks again, under its locks, where the goods land.
       const image = landed(again, p.image.leads ?? new Map());
       if (image.digest !== p.image.digest) return stale();
+      deadlockRetryNotice.getStore()?.(error);
       return once({
         ...image,
         ...(p.image.costDigest ? { costDigest: p.image.costDigest } : {}),

@@ -183,6 +183,24 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "bulk-asked-again-after-a-deadlock",
+      "claim": "A stock slip that is written a second time after a deadlock is asked again whether what the yes was given to still holds, in the transaction that writes.",
+      "file": "packages/postgres-provider/src/document-stock-executor.ts",
+      "original": "        // What a yes rests on is asked again in the transaction that writes.\n        deadlockRetryNotice.getStore()?.(error);\n",
+      "replacement": "        // What a yes rests on is asked again in the transaction that writes.\n",
+      "test": {
+        "files": ["test/postgres/document-stock-valued.test.ts"],
+        "namePattern": "a valued issue and its return persist the reviewed company book basis"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/document-stock-valued.test.ts",
+          "name": "a writer that tries again after a deadlock asks again",
+          "expected": "1 !== 2"
+        }
+      ]
     }
   ]
 }

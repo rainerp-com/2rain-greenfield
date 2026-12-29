@@ -20,6 +20,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ DECLARE was jsonb; bec
           AND (OLD.state='shown' OR becomes->'deed' IS NOT DISTINCT FROM was->'deed'))
         -- A job that was stopped still takes in what was already sent.
         OR (OLD.state='stopped' AND OLD.emptied_at IS NULL AND becomes-ARRAY['done','skipped','failed']=was-ARRAY['done','skipped','failed']) THEN
+        IF NEW.state='paused' AND OLD.state<>'paused' THEN NEW.keep_until:=clock_timestamp()+interval '90 days'; END IF;
         -- What changed a field can be put back; nothing else can, and an undo is not itself undone.
         IF NEW.ended_at IS NOT NULL THEN NEW.keep_until:=NEW.ended_at+CASE WHEN NEW.undo_of IS NULL AND NEW.done>0 AND (NEW.description->'change'<>'{}' OR NEW.description ? 'file')
           THEN interval '90 days' ELSE interval '1 day' END; END IF;
@@ -108,6 +109,9 @@ CREATE OR REPLACE FUNCTION platform.bulk_jobs_due() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); old uuid; BEGIN
   IF session_user<>'north_star_workflow_worker' THEN RAISE EXCEPTION 'bulk.unavailable' USING ERRCODE='42501'; END IF;
+  UPDATE platform.bulk_jobs b SET state='stopped',why='waited',ended_at=clock_timestamp() WHERE (b.tenant_id,b.environment_id,b.job_id)=(t,e,
+    (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'paused') AND x.emptied_at IS NULL
+      AND x.keep_until<=clock_timestamp() ORDER BY x.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED));
   SELECT b.job_id INTO old FROM platform.bulk_jobs b WHERE (b.tenant_id,b.environment_id)=(t,e) AND b.emptied_at IS NULL
     AND b.state NOT IN ('running','paused') AND b.keep_until<=clock_timestamp() ORDER BY b.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED;
   IF old IS NOT NULL THEN
