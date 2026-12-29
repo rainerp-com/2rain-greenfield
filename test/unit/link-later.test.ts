@@ -211,7 +211,7 @@ test('C3: the links of an exchange are never put on another one', () => {
 });
 
 test('BATCH-278: a paper that prints a linked name leaves the link open', () => {
-  for (const at of ['', 'columns[].', 'lines.columns[].']) {
+  for (const at of ['', 'columns[].', 'lines.columns[].', 'order.']) {
     const design = {
       ...usedAt(
         `documentTemplateRevisions[].layout[].${at}via[].relationId`,
