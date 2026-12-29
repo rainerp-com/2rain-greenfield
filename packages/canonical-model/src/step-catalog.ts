@@ -38,6 +38,8 @@ import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
+import { recordGetOf } from './record-fact.js';
+import { isCompanyEntity } from './role-choices.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { writeOffOffers } from './write-off.js';
@@ -49,7 +51,6 @@ import {
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
-import { recordGetOf } from './record-fact.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -102,6 +103,8 @@ export type StepEngineKind =
   | 'turnBack'
   | 'moveMoney'
   | 'writeOff'
+  | 'addAiLimit'
+  | 'liftAiLimit'
   | 'sayYes'
   | 'sayNo'
   | 'stopRun'
@@ -314,7 +317,8 @@ export interface StepAsk {
   readonly takes?: 'code';
   /** SCAN-1: a scanned record may answer it, where a company says so. */
   readonly scanned?: true;
-  /** What it offers depends on the answer to this one, asked before it. */
+  /** What it offers depends on the answer to this one, asked before it: beside
+   * that one stands a button that brings what is offered up to date. */
   readonly after?: string;
   /** BUTTON-FORMS-1: what is typed here never stands in an address. */
   readonly private?: true;
@@ -326,6 +330,8 @@ export interface StepAskLines {
   readonly type: 'lines';
   /** More is a refusal in words, never a cut. */
   readonly most: number;
+  /** It may be left empty; without this one line at least is filled in. */
+  readonly optional?: true;
   readonly asks: readonly StepAsk[];
 }
 
@@ -443,6 +449,12 @@ export interface StepButton {
     readonly address: string;
     readonly there: (surfacePayload: unknown) => boolean;
   };
+  /** No operation carries its right: an owner of the business alone has it, by
+   * their own hand. It rests on a query of the page it stands on; who presses is
+   * asked of the database by its engine, at the offer, the review and the yes.
+   * No list of steps, ticked row, import, company rule, tool of the AI or
+   * company's own code has a way to it. */
+  readonly ownerOnly?: true;
 }
 
 const CHANGED = [
@@ -551,6 +563,28 @@ const ANSWER_REFUSALS = {
 } as const;
 const ANSWERED_BEFORE =
   'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
+/** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
+export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** On the page of a company, for whoever may read that company. */
+const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
+  part('entities')
+    .filter(({ lifecycle }) => lifecycle !== 'retired')
+    .map(({ entityId }) => String(entityId))
+    .filter(isCompanyEntity)
+    .flatMap((entityId) => {
+      const read = recordGetOf(
+        {
+          operations: operationsOf(entityId, 'createRecordEffect'),
+          queries: part('queries'),
+        },
+        entityId,
+      );
+      return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+    });
+const BY_AN_OWNER =
+  'an owner of the business does it by hand, on the page of the company';
+const NOT_BY_YOU =
+  'Only an owner of the business adds and lifts the limits of the AI. Nothing was changed.';
 
 const correctsTime = (operation: Row): StepOffer | null => {
   const clock = operation.timeClock as Row | undefined;
@@ -3165,6 +3199,122 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'All that is left of each ticked invoice is written off, each with a credit note of its own. No customer is told.',
     },
   },
+  // AI-BASE-1: what the AI of a company asks first, or never does.
+  addAiLimit: engine('addAiLimit', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Add an AI limit',
+      does: 'It adds one limit for the AI in this company: what it asks a person about first, or never does. A limit only takes away. It gives nobody a right.',
+      asks: [
+        {
+          id: 'how',
+          label: 'The AI',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'deeds',
+          label: 'What',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'records',
+          label: 'On',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'steps',
+          label: 'Only these steps (empty: every step)',
+          type: 'lines',
+          most: 1000,
+          optional: true,
+          asks: [
+            {
+              id: 'step',
+              label: 'Step',
+              type: 'choice',
+              required: true,
+              starts: 'empty',
+              after: 'records',
+            },
+          ],
+        },
+        {
+          id: 'when',
+          label: 'When',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'above',
+          label: 'Only above this amount in one chat (empty: any amount)',
+          type: 'amount',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'currency',
+          label: 'Currency of that amount',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'goesBy',
+          label:
+            'That amount goes by (empty: only by an amount that the step itself names or books)',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'records',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['the limit in words', 'from when it holds and for whom'],
+      refusals: { ...BUTTON_REFUSALS, notAllowed: NOT_BY_YOU },
+      again: 'The same form sent twice adds one limit.',
+      undo: { entry: 'liftAiLimit' },
+      compared: {
+        before:
+          'The company and the answers are compared. Nothing else that is there changes what this limit means.',
+      },
+      keys: 'form',
+    },
+  }),
+  liftAiLimit: engine('liftAiLimit', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: { row: AI_LIMITS_SOURCE },
+      label: 'Remove limit',
+      does: 'It ends one limit of the AI in this company. The AI may then do again what the person it works for may do. Who set it and who lifted it stays on record.',
+      asks: [],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['the limit in words', 'what the AI may do afterwards'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NOT_BY_YOU,
+        notFound: 'This limit does not hold any more, or it is not there.',
+      },
+      again: 'A second press finds the limit lifted and changes nothing.',
+      undo: { entry: 'addAiLimit' },
+      compared: {
+        before:
+          'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
+      },
+      keys: 'form',
+    },
+  }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
   prepareDue: engine('prepareDue', ['record', 'draft'], {
     notAStep: 'it goes over all records something is due on, a part at a time',

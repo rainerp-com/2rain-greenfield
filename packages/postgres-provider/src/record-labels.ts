@@ -96,6 +96,28 @@ export function recordLabel(
 }
 
 /**
+ * "CODE · Title": what a person checks a record by before a yes. Only what they
+ * may see; `null` where that is neither. A type without a declared title and
+ * code is read by the ends of its field names.
+ */
+export function recordNumberAndName(
+  row: SemanticRecordDto,
+  fields: LabelFields,
+): string | null {
+  const ending = (...ends: string[]) =>
+    ends.flatMap((end) => {
+      const id = Object.keys(row.values).find((key) => key.endsWith(end));
+      return shown(row, id) ?? [];
+    })[0];
+  const parts = [
+    shown(row, fields.code) ?? ending('_number', '_code', '_sku'),
+    shown(row, fields.title) ?? ending('_name'),
+    shown(row, fields.name),
+  ].filter((part) => part !== undefined);
+  return [...new Set(parts)].join(' · ') || null;
+}
+
+/**
  * The plain active get that states the type's title or code: the type's own
  * read (READ-RIGHT-1; a booked type's bookings query shows the title too),
  * else the only one there is.

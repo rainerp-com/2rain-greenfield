@@ -166,6 +166,10 @@ export const reachabilityProducers = [
     'test/unit/zone-data-guard.test.ts',
     'test/unit/design-writes.test.ts',
     'test/unit/source-report-choice.test.ts',
+    'test/unit/agent-run-rights.test.ts',
+    'test/unit/agent-run-state.test.ts',
+    'test/unit/agent-run-talk.test.ts',
+    'test/unit/agent-run-there.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -406,6 +410,7 @@ export const reachabilityProducers = [
     'test/unit/stock-tracking-screen.test.ts',
     'test/unit/tax-report-page.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
+    'test/unit/agent-task-list.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',

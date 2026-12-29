@@ -6,6 +6,11 @@
  * business data itself. Everything it shows comes from the assistant
  * endpoint (`apps/api/src/assistant-endpoint.ts`), which acts as the person.
  *
+ * AI-BASE-1: in the local demo it shows many chats (CHAT-1.md, section 1a).
+ * Each goes on by itself, whether a page looks or not. The panel holds no
+ * truth of its own: it shows what the chat has written down, in that order, and
+ * only the words that are just coming in come to it directly.
+ *
  * Its script is static text pinned by hash in the page's CSP, like the
  * surface client. It writes model text with `textContent` only (a small
  * Markdown subset: paragraphs, bold, bullets and pipe tables), so nothing the
@@ -26,6 +31,8 @@ export interface AssistantMount {
   ): Promise<boolean>;
   /** SIGNIN-KEY-1: what the panel says before anybody types. */
   readonly notice?: string;
+  /** AI-BASE-1: many chats that are kept, with their list and their tasks. */
+  readonly kept?: boolean;
   /** SIGNIN-KEY-1: whether this page's person gets the panel; absent, yes. */
   readonly offered?: (cookie: string | undefined) => Promise<boolean>;
 }
@@ -40,16 +47,21 @@ export const ASSISTANT_AFFIRMATIVE =
 export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   const root = document.querySelector('[data-assistant-panel]');
   if (!root) return;
+  // AI-BASE-1: chats that are kept, many side by side. Without it (the real
+  // sign-in), and for a talk with an AI employee, there is one conversation.
+  const KEPT = root.hasAttribute('data-assistant-kept');
   const toggle = document.querySelector('[data-assistant-toggle]');
-  const log = root.querySelector('[data-assistant-log]');
+  const part = (name) => root.querySelector('[data-assistant-' + name + ']');
+  const log = part('log');
   const form = root.querySelector('form[data-assistant-form]');
   const input = form.querySelector('textarea');
-  const status = root.querySelector('[data-assistant-status]');
-  const label = root.querySelector('[data-assistant-step]');
-  const timer = root.querySelector('[data-assistant-elapsed]');
-  const stop = root.querySelector('[data-assistant-stop]');
-  const fresh = root.querySelector('[data-assistant-new]');
-  const spend = root.querySelector('[data-assistant-spend]');
+  const send = form.querySelector('button[type=submit]');
+  const status = part('status');
+  const label = part('step');
+  const timer = part('elapsed');
+  const stop = part('stop');
+  const fresh = part('new');
+  const spend = part('spend');
   // What the conversation has spent, in the panel's foot, once it is not zero.
   const showSpend = (usd) => {
     const amount = Number(usd) || 0;
@@ -66,11 +78,18 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       else sessionStorage.setItem(key + suffix, value);
     } catch { /* Storage may be unavailable in this tab. */ }
   };
-  let conversation = read('');
+  let employee = read('-employee') || '';
+  /** Whether the talk on the screen is one of the kept chats. */
+  const kept = () => KEPT && !employee;
+  /** Where the number of the talk on the screen is remembered. */
+  const slot = () => (kept() ? '-chat' : '');
+  let conversation = read(slot());
   let running = false;
   let pending = null;
   let started = 0;
   let ticking = null;
+  /** Goes up when another talk is on the screen: what comes late is dropped. */
+  let generation = 0;
 
   const handle = root.querySelector('[role=separator]');
   let preferred = Number(read('-width')) || 420;
@@ -105,50 +124,47 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   window.addEventListener('resize', size);
   size();
 
-  const setOpen = (open, focus = false) => {
-    root.hidden = !open;
-    toggle.setAttribute('aria-expanded', String(open));
-    remember('-open', open ? '1' : '0');
-    if (focus) (open ? input : toggle).focus();
-  };
-  toggle.addEventListener('click', () => setOpen(root.hidden, true));
-  root.querySelector('[data-assistant-close]').addEventListener('click', () => setOpen(false, true));
-  setOpen(read('-open') === '1');
-
   // A signed-in page's own token; the demo's pages have none.
   const csrf = document.querySelector('meta[name="erp-csrf"]')?.content;
-  const post = (action, body) => fetch('/?assistant=' + action, {
+  const post = (action, body, signal) => fetch('/?assistant=' + action, {
     method: 'POST',
     headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', 'x-northstar-assistant': '1' },
     body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(location.search).get('surface') }, ...body, page: location.search }),
-    keepalive: action === 'ask',
+    keepalive: action === 'ask' || action === 'say',
+    signal,
   });
+  const screenNow = () => {
+    const params = new URLSearchParams(location.search);
+    return params.get('surface') ? { surfaceId: params.get('surface'), recordId: params.get('record') } : null;
+  };
+  /** The answer, or an error with the sentence that came with it. */
+  const wants = async (action, body) => {
+    const response = await post(action, body);
+    const answer = response.status === 204 ? {} : await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.text || 'This did not work. Try again.');
+    return answer;
+  };
   const element = (tag, text, cls) => {
     const node = document.createElement(tag);
     if (text !== undefined && text !== null) node.textContent = text;
     if (cls) node.className = cls;
     return node;
   };
-  const scroll = () => { log.scrollTop = log.scrollHeight; };
-
-  // AI-EMPLOYEE-S1: ask an AI employee instead of the assistant acting as you.
-  // The list comes from the endpoint; choosing one starts a new conversation.
-  const employeeSelect = root.querySelector('[data-assistant-employee]');
-  let employee = read('-employee') || '';
-  post('employees', {}).then((r) => (r.ok ? r.json() : { employees: [] })).then((reply) => {
-    for (const option of reply.employees || []) {
-      employeeSelect.append(element('option', option.name + ' (AI employee)'));
-      employeeSelect.lastChild.value = option.id;
-    }
-    employeeSelect.hidden = !(reply.employees && reply.employees.length);
-    employeeSelect.value = [...employeeSelect.options].some((o) => o.value === employee) ? employee : '';
-    employee = employeeSelect.value;
-  }).catch(() => undefined);
-  employeeSelect.addEventListener('change', () => {
-    employee = employeeSelect.value;
-    remember('-employee', employee || null);
-    fresh.click();
+  const button = (text, cls, press) => {
+    const node = element('button', text, cls);
+    node.type = 'button';
+    node.addEventListener('click', press);
+    return node;
+  };
+  /** Stays at the end, unless the person has scrolled up to read. */
+  let follows = true;
+  log.addEventListener('scroll', () => {
+    follows = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   });
+  const scroll = (always) => {
+    if (always) follows = true;
+    if (follows) log.scrollTop = log.scrollHeight;
+  };
 
   // Bold runs inside one line, as text nodes only.
   const inline = (parent, text) => {
@@ -197,17 +213,20 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     }
   };
 
-  const busy = (on) => {
+  /** With a clock it is working, and for how long; else it only waits. */
+  const busy = (on, clock = on) => {
     status.hidden = !on;
     stop.hidden = !on;
-    form.querySelector('button[type=submit]').disabled = on && !pending;
-    if (on && !ticking) {
+    timer.hidden = !clock;
+    // In a kept chat the box always takes a message, also while it works.
+    send.disabled = on && !pending && !kept();
+    if (clock && !ticking) {
       timer.textContent = '0 s';
       started = performance.now();
       ticking = setInterval(() => {
         timer.textContent = ((performance.now() - started) / 1000).toFixed(0) + ' s';
       }, 250);
-    } else if (!on && ticking) {
+    } else if (!clock && ticking) {
       clearInterval(ticking);
       ticking = null;
     }
@@ -217,25 +236,27 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   const settle = (card) => {
     if (pending && pending.card === card) {
       pending = null;
-      form.querySelector('button[type=submit]').disabled = Boolean(running);
+      send.disabled = Boolean(running) && !kept();
     }
     card.setAttribute('data-assistant-settled', '');
-    card.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+    card.querySelectorAll('button').forEach((one) => { one.disabled = true; });
   };
   // Each card answers only for its own conversation, plan and digest.
   const decideCard = async (card, own, approve, typed) => {
     if (card.hasAttribute('data-assistant-settled') || card.hasAttribute('aria-busy')) return;
-    card.setAttribute('aria-busy','true');
-    card.querySelectorAll('button').forEach(button => { button.disabled = true; });
+    card.setAttribute('aria-busy', 'true');
+    card.querySelectorAll('button').forEach((one) => { one.disabled = true; });
     try {
       const response = await post('decide', { conversation: own.conversation, planId: own.planId, digest: own.digest, approve, typed });
       if (!response.ok) throw new Error('The decision was not acknowledged.');
       settle(card);
+      if (kept() && own.conversation === conversation) follow();
     } catch {
       if (!card.hasAttribute('data-assistant-settled')) {
-        card.querySelectorAll('button').forEach(button => { button.disabled = false; });
-        card.appendChild(element('p','Your decision could not be sent. Try again.','assistant-error'));
-        queued=null;
+        card.querySelectorAll('button').forEach((one) => { one.disabled = false; });
+        card.appendChild(element('p', 'Your decision could not be sent. Try again.', 'assistant-error'));
+        // Words that wait for the answer to another card are not lost.
+        if (pending?.card === card) queued = null;
       }
     } finally { card.removeAttribute('aria-busy'); }
   };
@@ -252,7 +273,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     const list = card.appendChild(element('ol'));
     event.steps.forEach((step) => {
       const item = list.appendChild(element('li', step.text));
-      if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'assistant-muted'));
+      if (step.target) {
+        const on = item.appendChild(element('div', 'On: ', 'assistant-muted'));
+        const name = on.appendChild(element(step.href ? 'a' : 'span', step.target));
+        if (step.href) name.href = step.href;
+      }
       if (step.review && step.review.rows.length) {
         // Label and value pairs, as every page that posts shows on a phone: this
         // panel is as narrow on a desktop, and a figure must not be broken.
@@ -285,17 +310,11 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         }
       }
     });
-    const yes = card.appendChild(element('button', 'Yes, do it'));
-    yes.type = 'button';
-    yes.setAttribute('data-assistant-yes', '');
-    const no = card.appendChild(element('button', 'No'));
-    no.type = 'button';
-    no.setAttribute('data-assistant-no', '');
     const own = { conversation, planId: event.planId, digest: event.digest };
-    yes.addEventListener('click', () => decideCard(card, own, true));
-    no.addEventListener('click', () => decideCard(card, own, false));
+    card.appendChild(button('Yes, do it', null, () => decideCard(card, own, true))).setAttribute('data-assistant-yes', '');
+    card.appendChild(button('No', null, () => decideCard(card, own, false))).setAttribute('data-assistant-no', '');
     pending = { own, card };
-    form.querySelector('button[type=submit]').disabled = false;
+    send.disabled = false;
     log.appendChild(card);
     scroll();
   };
@@ -304,7 +323,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
   // an answer, including when the page replays it from history.
   const showDid = (container, change) => {
     if (log.querySelector('[data-assistant-did="' + change.changeId + '"]')) return;
-    log.querySelectorAll('[data-assistant-undo]').forEach((button) => { button.disabled = true; });
+    log.querySelectorAll('[data-assistant-undo]').forEach((one) => { one.disabled = true; });
     const did = container.appendChild(element('p', 'Did: ' + change.summary + '. ', 'assistant-did'));
     did.setAttribute('data-assistant-did', change.changeId);
     if (change.href) {
@@ -313,46 +332,78 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       did.appendChild(document.createTextNode(' '));
     }
     if (!change.undoable) return;
-    const undo = did.appendChild(element('button', 'Undo'));
-    undo.type = 'button';
-    undo.setAttribute('data-assistant-undo', '');
     const owner = conversation;
-    undo.addEventListener('click', async () => {
+    const undo = did.appendChild(button('Undo', null, async () => {
       undo.disabled = true;
       const answer = await post('undo', { conversation: owner, changeId: change.changeId });
       const result = await answer.json().catch(() => ({ text: 'Undo failed.' }));
+      // A kept chat shows what came of it from what it has written down.
+      if (answer.ok && kept()) { if (owner === conversation) follow(); return; }
       did.appendChild(element('span', ' ' + result.text, result.outcome === 'undone' ? 'assistant-muted' : 'assistant-error'));
       if (result.outcome !== 'undone') undo.disabled = false;
-    });
+    }));
+    undo.setAttribute('data-assistant-undo', '');
     scroll();
   };
-  let reply;
+  /** Only the latest change can be taken back, and only while nothing runs. */
+  const undoable = (did, on) => log.querySelectorAll('[data-assistant-did]').forEach((row) => {
+    const undo = row.querySelector('[data-assistant-undo]');
+    if (undo) undo.disabled = !on || row.dataset.assistantDid !== did?.changeId;
+  });
+
+  /** What the AI is saying now; it becomes the answer. */
+  let reply = null;
   let streamed = '';
-  let generation = 0;
-  const beginReply = (text) => {
-    const mine = log.appendChild(element('div', text, 'assistant-me'));
-    mine.setAttribute('data-assistant-said', '');
-    reply = log.appendChild(element('div', null, 'assistant-reply'));
-    reply.setAttribute('data-assistant-reply', '');
-    streamed = '';
-    scroll();
+  const replyNow = () => {
+    if (!reply) {
+      reply = element('div', null, 'assistant-reply');
+      reply.setAttribute('data-assistant-reply', '');
+      streamed = '';
+    }
+    if (reply !== log.lastChild) log.appendChild(reply);
+    return reply;
+  };
+  const mine = (text) => {
+    const said = log.appendChild(element('div', text, 'assistant-me'));
+    said.setAttribute('data-assistant-said', '');
+    if (reply) log.appendChild(reply);
+    return said;
+  };
+  /** A message between two chats, with who wrote it. */
+  const between = (event) => {
+    const box = log.appendChild(element('section', null, 'assistant-between'));
+    box.setAttribute('data-assistant-between', event.type);
+    const head = box.appendChild(element('p', null, 'assistant-muted'));
+    const other = nameNow(event.runId) || event.name || 'a chat without a name';
+    head.append(event.type === 'heard' ? 'From the chat ' : event.as === 'opened' ? 'Opened the chat ' : 'To the chat ');
+    head.append(button(other, 'assistant-link', () => openChat(event.runId)));
+    const words = element('div');
+    render(words, event.text);
+    if (event.text.length > 400) {
+      const more = box.appendChild(element('details'));
+      more.appendChild(element('summary', event.text.slice(0, 120).replace(/\s+/g, ' ') + '…'));
+      more.appendChild(words);
+    } else box.appendChild(words);
+    if (reply) log.appendChild(reply);
   };
   const display = (event) => {
-    if (event.type === 'said') { beginReply(event.text); return; }
+    if (event.type === 'said') { mine(event.text); scroll(true); return; }
     if (event.type === 'confirmation') { log.appendChild(element('div', event.text, 'assistant-me')); return; }
+    if (event.type === 'heard' || event.type === 'told') { between(event); scroll(); return; }
     if (event.type === 'undo') {
       const did = log.querySelector('[data-assistant-did="' + event.changeId + '"]');
-      if (did) did.appendChild(element('span', ' ' + event.text, 'assistant-muted'));
+      if (did) did.appendChild(element('span', ' ' + event.text, event.outcome === 'undone' ? 'assistant-muted' : 'assistant-error'));
       return;
     }
     if (event.type === 'step') {
       label.textContent = event.label;
     } else if (event.type === 'delta') {
+      replyNow();
       streamed += event.text;
       render(reply, streamed);
       scroll();
     } else if (event.type === 'text') {
-      streamed += '\n';
+      if (streamed) streamed += '\n';
     } else if (event.type === 'plan') {
       planCard(event);
     } else if (event.type === 'decided') {
@@ -363,35 +414,62 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         card.appendChild(element('p', event.approved ? 'You said yes.' : 'Not done.', 'assistant-muted'));
       }
     } else if (event.type === 'answer') {
-      render(reply, event.text);
-      reply.setAttribute('data-assistant-stop-reason', event.stop);
+      const answer = replyNow();
+      reply = null;
+      render(answer, event.text);
+      answer.setAttribute('data-assistant-stop-reason', event.stop);
       // Records the answer names; what this turn changed is on the Did row.
       const named = (event.links || []).filter((link) => !link.wrote);
       if (named.length) {
-        const links = reply.appendChild(element('p', null, 'assistant-links'));
+        const links = answer.appendChild(element('p', null, 'assistant-links'));
         named.forEach((link) => {
           const anchor = links.appendChild(element('a', link.label));
           anchor.href = link.href;
         });
       }
       if (event.draft) {
-        const draft = reply.appendChild(element('section', null, 'assistant-plan'));
+        const draft = answer.appendChild(element('section', null, 'assistant-plan'));
         draft.setAttribute('data-assistant-draft', '');
         draft.appendChild(element('pre', event.draft.diff, 'assistant-diff'));
         const open = draft.appendChild(element('a', 'Review it on the Customize screen'));
         open.href = '/?customize';
       }
-      (event.changes || []).forEach((change) => showDid(reply, change));
+      (event.changes || []).forEach((change) => showDid(answer, change));
       showSpend(event.spentUsd);
+      scroll();
     } else if (event.type === 'error') {
-      reply.appendChild(element('p', event.message, 'assistant-error'));
-      (event.changes || []).forEach((change) => showDid(reply, change));
+      const answer = replyNow();
+      reply = null;
+      answer.appendChild(element('p', event.message, 'assistant-error'));
+      (event.changes || []).forEach((change) => showDid(answer, change));
+      scroll();
     }
   };
+  /** An empty screen, for another talk. */
+  const clear = () => {
+    generation += 1;
+    watching?.abort();
+    watching = null;
+    pending = null;
+    queued = null;
+    reply = null;
+    streamed = '';
+    running = false;
+    shown = 0;
+    sending = [];
+    state = null;
+    follows = true;
+    busy(false);
+    log.replaceChildren();
+    showSpend(0);
+  };
+
+  // ------------------------------------------------------ one conversation
 
   const finish = () => {
     pending = null;
     running = false;
+    reply = null;
     log.querySelectorAll('[data-assistant-plan]:not([data-assistant-settled])').forEach(settle);
     busy(false);
     scroll();
@@ -422,21 +500,18 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         return;
       }
       if (!response.ok) throw new Error('Could not reconnect.');
-      const state = await response.json();
+      const now = await response.json();
       if (version !== generation) return;
-      state.transcript.forEach(display);
-      if (pending && (!state.pending || pending.own.digest !== state.pending.digest)) {
+      now.transcript.forEach(display);
+      if (pending && (!now.pending || pending.own.digest !== now.pending.digest)) {
         settle(pending.card);
         pending = null;
       }
-      if (state.did && !state.running) showDid(log, state.did);
-      log.querySelectorAll('[data-assistant-did]').forEach((row) => {
-        const undo = row.querySelector('[data-assistant-undo]');
-        if (undo) undo.disabled = state.running || row.dataset.assistantDid !== state.did?.changeId;
-      });
-      if (!state.running) { finish(); return; }
-      label.textContent = state.step;
-      after += state.transcript.length;
+      if (now.did && !now.running) showDid(log, now.did);
+      undoable(now.did, !now.running);
+      if (!now.running) { finish(); return; }
+      label.textContent = now.step;
+      after += now.transcript.length;
     } catch {
       if (version !== generation) return;
       label.textContent = 'Reconnecting';
@@ -451,97 +526,589 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       conversation = startId;
       remember('', startId);
     }
-    beginReply(text);
+    mine(text);
+    replyNow();
+    scroll(true);
     running = true;
     busy(true);
     label.textContent = 'Starting';
     try {
-      const params = new URLSearchParams(location.search);
-      const response = await post('ask', {
-        conversation, startId, text, employee: employee || undefined,
-        screen: params.get('surface') ? { surfaceId: params.get('surface'), recordId: params.get('record') } : null,
-      });
+      const response = await post('ask', { conversation, startId, text, employee: employee || undefined, screen: screenNow() });
       if (!response.ok || !response.body) throw new Error('The assistant did not answer (' + response.status + ').');
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (version !== generation) { await reader.cancel(); return; }
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let newline;
-        while ((newline = buffer.indexOf('\n')) >= 0) {
-          const event = JSON.parse(buffer.slice(0, newline));
-          buffer = buffer.slice(newline + 1);
-          if (event.type === 'conversation') {
-            if (event.id !== conversation) {
-              log.replaceChildren();
-              beginReply(text);
-            }
-            conversation = event.id;
-            remember('', conversation);
-          } else display(event);
+      await lines(response, () => version === generation, (event) => {
+        if (event.type !== 'conversation') { display(event); return; }
+        if (event.id !== conversation) {
+          log.replaceChildren();
+          reply = null;
+          mine(text);
+          replyNow();
         }
-      }
+        conversation = event.id;
+        remember('', conversation);
+      });
     } catch (error) {
       if (version !== generation) return;
-      reply.appendChild(element('p', String(error && error.message || error), 'assistant-error'));
+      replyNow().appendChild(element('p', String(error && error.message || error), 'assistant-error'));
     }
-    finish();
+    if (version === generation) finish();
   };
-  if (conversation) restore(conversation, generation);
+  /** One event after the other, as long as somebody wants them. */
+  const lines = async (response, wanted, take) => {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (!wanted()) { await reader.cancel().catch(() => undefined); return; }
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      let newline;
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        take(JSON.parse(buffer.slice(0, newline)));
+        buffer = buffer.slice(newline + 1);
+      }
+    }
+  };
+
+  // ------------------------------------------------------------ many chats
+
+  let chats = [];
+  let tasks = [];
+  /** What is on the screen of the open chat: how many entries, and how it is. */
+  let shown = 0;
+  let state = null;
+  let watching = null;
+  /** Said here, and not yet read back from the chat. */
+  let sending = [];
+  const nameNow = (id) => chats.find((one) => one.id === id)?.name;
+  const draftOf = (id) => '-draft-' + (id || 'new');
+  const keepDraft = (id, text) => remember(draftOf(id), text || null);
+
+  /** The open chat, live for as long as something is done in it. */
+  const follow = async (missing = 0) => {
+    const owner = conversation;
+    if (!owner || !kept() || document.hidden) return;
+    const version = generation;
+    watching?.abort();
+    const mineOnly = watching = new AbortController();
+    const wanted = () => version === generation && watching === mineOnly;
+    let there = true;
+    try {
+      const response = await post('watch', { conversation: owner, after: shown }, mineOnly.signal);
+      if (!wanted()) return;
+      there = response.status !== 204;
+      if (!response.ok) throw new Error('no answer');
+      if (there) await lines(response, wanted, take);
+    } catch {
+      if (!wanted()) return;
+      watching = null;
+      label.textContent = 'Reconnecting';
+      setTimeout(() => { if (version === generation && !watching) follow(); }, 1500);
+      return;
+    }
+    if (!wanted()) return;
+    watching = null;
+    // Of another person or company, or not begun yet.
+    // The next page can be faster than the word that begins a chat.
+    if (!there && missing < 4) { setTimeout(() => { if (version === generation && !watching) follow(missing + 1); }, 500); return; }
+    if (!there && !sending.length) { conversation = null; remember('-chat', null); clear(); showTalk(); }
+    poll();
+  };
+  const take = (event) => {
+    if (event.type === 'again') {
+      log.replaceChildren();
+      pending = null; reply = null; streamed = ''; shown = 0;
+    } else if (event.type === 'entry') {
+      shown += 1;
+      const { entry } = event;
+      if (entry.type === 'said') {
+        const at = sending.findIndex((one) => one.text === entry.text);
+        if (at >= 0) sending.splice(at, 1)[0].node.remove();
+      }
+      // The words that were coming in are in this answer now.
+      if (entry.type === 'said' && reply && !streamed) { reply.remove(); reply = null; }
+      display(entry);
+      sending.forEach(({ node }) => log.appendChild(node));
+    } else if (event.type === 'state') {
+      state = event;
+      if (pending && pending.own.planId !== event.pending?.planId) settle(pending.card);
+      log.querySelectorAll('[data-assistant-plan]:not([data-assistant-settled])').forEach((card) => {
+        if (card.dataset.assistantPlan !== event.pending?.planId) settle(card);
+      });
+      if (event.did && event.rests) showDid(log, event.did);
+      undoable(event.did, event.rests);
+      if (event.step === null && reply) { reply.remove(); reply = null; }
+      showTalk();
+    } else display(event);
+  };
+
+  /** Name, how it stands and whether it takes a word: of the open chat. */
+  const showTalk = () => {
+    if (!KEPT) return;
+    root.toggleAttribute('data-assistant-one', !kept());
+    if (!kept()) return;
+    const listed = chats.find((one) => one.id === conversation);
+    const now = state || listed;
+    part('name').textContent = !conversation ? 'New chat' : listed?.name || state?.name || 'New chat';
+    part('rename').hidden = !conversation;
+    const says = now && ['working', 'needsYou'].includes(now.group);
+    running = Boolean(says);
+    if (says) label.textContent = now.step || now.says;
+    busy(Boolean(says), Boolean(now?.step));
+    const over = Boolean(now && now.leadId && now.group === 'done');
+    form.hidden = over;
+    const ended = part('over');
+    ended.hidden = !over;
+    if (over) {
+      ended.replaceChildren('This chat has done its part. Go on in the chat ');
+      ended.append(button(nameNow(now.leadId) || 'that opened it', 'assistant-link', () => openChat(now.leadId)), '.');
+    }
+    part('empty').hidden = Boolean(conversation) || sending.length > 0;
+    part('rows').querySelectorAll('[aria-current]').forEach((one) => one.removeAttribute('aria-current'));
+    part('rows').querySelector('[data-chat="' + (conversation || '') + '"] .assistant-chat')?.setAttribute('aria-current', 'true');
+  };
+
+  /** Another chat on the screen. The draft of the one before stays with it. */
+  const openChat = (id, focus = true) => {
+    if (employee) {
+      employee = '';
+      employeeSelect.value = '';
+      remember('-employee', null);
+    }
+    // Where it is in the place of the talk, the talk comes back.
+    if (root.dataset.show === 'chats' || root.clientWidth < 720) pane(null);
+    if (id !== conversation || !id) {
+      clear();
+      conversation = id;
+      remember('-chat', id);
+      input.value = read(draftOf(id)) || '';
+      naming(false);
+    }
+    showTalk();
+    if (focus) input.focus();
+    follow();
+  };
+
+  const tell = async (text) => {
+    const version = generation;
+    const began = conversation;
+    const id = began || crypto.randomUUID();
+    if (!began) { conversation = id; remember('-chat', id); }
+    const mineNow = { text, node: mine(text) };
+    mineNow.node.classList.add('assistant-sending');
+    sending.push(mineNow);
+    keepDraft(began, null);
+    showTalk();
+    scroll(true);
+    try {
+      const { id: at } = await wants('say', { ...(began ? { conversation: began } : { startId: id }), text, screen: screenNow() });
+      if (version !== generation) return;
+      if (at !== conversation) { clear(); conversation = at; remember('-chat', at); }
+      follow();
+      poll();
+    } catch (error) {
+      const words = String(error && error.message || error);
+      const here = version === generation;
+      // Nothing that was typed is lost: it goes back where it came from.
+      const back = here ? [text, input.value].filter(Boolean).join('\n') : [text, read(draftOf(began))].filter(Boolean).join('\n');
+      keepDraft(began, back);
+      if (!here) return;
+      sending = sending.filter((one) => one !== mineNow);
+      mineNow.node.remove();
+      if (!began) { conversation = null; remember('-chat', null); }
+      input.value = back;
+      const said = log.appendChild(element('p', words, 'assistant-error'));
+      said.setAttribute('role', 'alert');
+      showTalk();
+      scroll(true);
+    }
+  };
+
+  // The list. Rows stay where they are while they are looked at: only what
+  // changed is changed, and the keyboard keeps its place.
+  const GROUPS = [['needsYou', 'Needs you'], ['working', 'Working'], ['resting', 'Resting'], ['done', 'Done']];
+  const SHORT = 8;
+  const opened = new Set();
+  const ago = (at) => {
+    const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+    if (minutes < 1) return 'now';
+    if (minutes < 60) return minutes + ' min';
+    if (minutes < 60 * 24) return Math.round(minutes / 60) + ' h';
+    return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  };
+  // A pressed button is off until its answer is there, and the browser takes the
+  // keyboard from a button that is off. So its place is kept until then.
+  let held = null;
+  const switchOff = (one) => {
+    if (document.activeElement === one) held = one.dataset.key;
+    one.disabled = true;
+  };
+  const switchOn = (one) => {
+    one.disabled = false;
+    if (held === one.dataset.key && document.activeElement === document.body) one.focus();
+    held = null;
+  };
+  const keepFocus = (within, change) => {
+    const at = document.activeElement;
+    const lost = at === document.body && held && within.querySelector('[data-key="' + CSS.escape(held) + '"]');
+    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : lost ? held : null;
+    if (place) held = null;
+    const top = within.scrollTop;
+    change();
+    within.scrollTop = top;
+    if (!place || within.contains(document.activeElement)) return;
+    const back = within.querySelector('[data-key="' + CSS.escape(place) + '"]');
+    // At the top a task cannot go up any more: its row keeps the keyboard.
+    (back?.disabled ? back.closest('li')?.querySelector('[data-key]:not(:disabled)') : back)?.focus();
+  };
+  const keyed = (node, name) => { node.dataset.key = name; return node; };
+  let listed = '';
+  const showList = () => {
+    const find = part('find').value.trim().toLowerCase();
+    part('find').hidden = chats.length <= SHORT;
+    const now = JSON.stringify([chats.map(({ id, name, says, group, lastAt, leadId }) => [id, name, says, group, ago(lastAt), leadId]), find, [...opened]]);
+    if (now === listed) { showTalk(); return; }
+    listed = now;
+    const rows = part('rows');
+    keepFocus(rows, () => {
+      rows.replaceChildren();
+      const wanted = chats.filter(({ name }) => !find || name.toLowerCase().includes(find));
+      for (const [group, title] of GROUPS) {
+        const all = wanted.filter((one) => one.group === group);
+        if (!all.length) continue;
+        const section = rows.appendChild(element('section'));
+        section.setAttribute('data-assistant-group', group);
+        const id = 'assistant-group-' + group;
+        const head = section.appendChild(element('h3', title));
+        head.id = id;
+        head.appendChild(element('span', String(all.length)));
+        const list = section.appendChild(element('ul'));
+        list.setAttribute('aria-labelledby', id);
+        // What needs somebody, or runs, is never folded away.
+        const folded = !find && !opened.has(group) && (group === 'resting' || group === 'done');
+        for (const one of folded ? all.slice(0, SHORT) : all) {
+          const row = list.appendChild(element('li'));
+          row.setAttribute('data-chat', one.id);
+          const open = keyed(row.appendChild(button(null, 'assistant-chat', () => openChat(one.id))), one.id);
+          open.appendChild(element('span', one.name, 'assistant-chat-name'));
+          const by = one.leadId && nameNow(one.leadId);
+          open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'assistant-muted'));
+          if (group === 'needsYou' || group === 'working') {
+            const end = keyed(row.appendChild(button('Stop', null, () => { switchOff(end); halt(one.id); })), 'stop-' + one.id);
+            end.setAttribute('aria-label', 'Stop ' + one.name);
+            end.disabled = one.now === 'stopping';
+          }
+        }
+        if (folded && all.length > SHORT)
+          keyed(section.appendChild(button('Show all ' + all.length, 'assistant-link', () => { opened.add(group); showList(); })), 'all-' + group);
+      }
+      if (!rows.children.length)
+        rows.appendChild(element('p', find ? 'No chat has this in its name.' : 'No chats yet. What you write begins the first one.', 'assistant-muted'));
+      if (chats.length >= 200) rows.appendChild(element('p', 'Only the newest 200 are shown.', 'assistant-muted'));
+    });
+    const needs = chats.filter(({ group }) => group === 'needsYou').length;
+    const works = chats.filter(({ group }) => group === 'working').length;
+    part('stop-all').hidden = needs + works === 0;
+    for (const badge of [toggle.querySelector('[data-assistant-badge]'), part('needs')]) {
+      badge.hidden = needs === 0;
+      badge.textContent = needs === 0 ? '' : String(needs);
+      badge.setAttribute('aria-label', needs === 1 ? '1 chat needs you' : needs + ' chats need you');
+    }
+    showTalk();
+  };
+  const halt = async (id) => {
+    await post('stop', { conversation: id }).catch(() => undefined);
+    poll();
+    if (id === conversation && !watching) follow();
+  };
+
+  // The tasks that the person and all their chats share.
+  let tasked = '';
+  const complain = (words) => {
+    const box = part('task-error');
+    box.hidden = !words;
+    box.textContent = words || '';
+  };
+  const changeTask = async (what) => {
+    complain('');
+    try {
+      ({ tasks } = await wants('task', what));
+      showTasks();
+      return true;
+    } catch (error) {
+      complain(String(error && error.message || error));
+      poll();
+      return false;
+    }
+  };
+  const showTasks = () => {
+    const now = JSON.stringify([tasks, tasks.map(({ runId }) => runId && nameNow(runId))]);
+    const open = tasks.filter(({ state: at }) => at === 'open' || at === 'taken');
+    const count = part('task-count');
+    count.hidden = open.length === 0;
+    count.textContent = open.length || '';
+    if (now === tasked) return;
+    tasked = now;
+    const box = part('task-rows');
+    const titled = (id) => tasks.find((one) => one.taskId === id)?.title || 'another task';
+    const row = (task, at) => {
+      const over = task.state === 'done' || task.state === 'dropped';
+      const item = element('li');
+      item.setAttribute('data-task', task.taskId);
+      item.setAttribute('data-state', task.state);
+      const tick = keyed(element('input'), 'tick-' + task.taskId);
+      tick.type = 'checkbox';
+      tick.checked = task.state === 'done';
+      tick.setAttribute('aria-label', task.title);
+      tick.addEventListener('change', () => { switchOff(tick); changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
+      item.appendChild(tick);
+      const words = item.appendChild(element('div'));
+      words.appendChild(element('span', task.title, 'assistant-task-name'));
+      if (task.note) words.appendChild(element('p', task.note, 'assistant-muted'));
+      if (task.state === 'taken') {
+        const who = words.appendChild(element('p', null, 'assistant-muted'));
+        who.append('With ', button(nameNow(task.runId) || 'a chat', 'assistant-link', () => openChat(task.runId)));
+      }
+      if (task.state === 'dropped') words.appendChild(element('p', 'Dropped', 'assistant-muted'));
+      if (!over && task.waitsFor.length)
+        words.appendChild(element('p', (task.stuck ? 'Stuck, because something before it was dropped: ' : 'Waits for: ') + task.waitsFor.map(titled).join(', '), task.stuck ? 'assistant-error' : 'assistant-muted'));
+      const does = item.appendChild(element('div', null, 'assistant-task-does'));
+      const act = (text, name, what, off) => {
+        const one = keyed(does.appendChild(button(text, null, () => { switchOff(one); changeTask({ ...what, task: task.taskId }).then((done) => { if (done) held = null; else switchOn(one); }); })), name + task.taskId);
+        one.setAttribute('aria-label', (name === 'up-' ? 'Move up: ' : name === 'down-' ? 'Move down: ' : text + ': ') + task.title);
+        one.disabled = Boolean(off);
+      };
+      if (over) act('Reopen', 'reopen-', { do: 'reopen' });
+      else {
+        const next = open[at + 1];
+        const after = next && tasks[tasks.indexOf(next) + 1];
+        act('↑', 'up-', { do: 'move', before: open[at - 1]?.taskId }, at === 0);
+        act('↓', 'down-', { do: 'move', before: after ? after.taskId : null }, !next);
+        act('Drop', 'drop-', { do: 'drop' });
+      }
+      return item;
+    };
+    keepFocus(box, () => {
+      const older = box.querySelector('details')?.open;
+      box.replaceChildren();
+      const list = box.appendChild(element('ol'));
+      open.forEach((task, at) => list.appendChild(row(task, at)));
+      if (!open.length) list.replaceWith(element('p', 'Nothing is open. You and your chats can add tasks here.', 'assistant-muted'));
+      const over = tasks.filter((task) => !open.includes(task)).reverse();
+      if (!over.length) return;
+      const past = box.appendChild(element('details'));
+      past.open = Boolean(older);
+      past.appendChild(element('summary', 'Over (' + over.length + ')'));
+      const done = past.appendChild(element('ul'));
+      over.slice(0, 50).forEach((task) => done.appendChild(row(task, 0)));
+    });
+  };
+
+  let polling = null;
+  let polls = 0;
+  /** What the list shows; then again after a while. */
+  const poll = async () => {
+    if (!KEPT) return;
+    clearTimeout(polling);
+    polling = null;
+    const round = ++polls;
+    if (document.hidden) return;
+    let went = true;
+    try {
+      const answer = await wants('chats', { tasks: !root.hidden, follows: root.hidden ? undefined : conversation });
+      if (round !== polls) return;
+      chats = answer.chats;
+      if (answer.tasks) { tasks = answer.tasks; showTasks(); }
+      showList();
+      const own = chats.find((one) => one.id === conversation);
+      // Something happened in the open chat while nobody was looking.
+      if (own && kept() && !watching && state && !root.hidden && (own.now === 'working' || own.now === 'stopping' || own.lastAt > state.lastAt)) follow();
+    } catch { went = false; }
+    if (round !== polls) return;
+    const alive = chats.some(({ group }) => group === 'needsYou' || group === 'working');
+    if (!root.hidden || alive) polling = setTimeout(poll, !went ? 5000 : root.hidden ? 15000 : 2500);
+  };
+
+  /** Beside the talk where there is room, else in its place. */
+  const pane = (name, focus) => {
+    if (!KEPT) return;
+    const was = root.dataset.show;
+    if (name) root.dataset.show = name; else delete root.dataset.show;
+    remember('-show', name === 'tasks' ? name : null);
+    part('show-chats').setAttribute('aria-expanded', String(name === 'chats'));
+    part('show-tasks').setAttribute('aria-expanded', String(name === 'tasks'));
+    if (!focus) return;
+    if (name === 'chats') (part('rows').querySelector('[aria-current], button') || part('find')).focus();
+    else if (name === 'tasks') part('task-form').elements.title.focus();
+    else (was ? part('show-' + was) : input).focus();
+  };
+  const naming = (on) => {
+    part('name-form').hidden = !on;
+    part('named').hidden = on;
+    if (on) {
+      const field = part('name-form').elements.name;
+      field.value = nameNow(conversation) || state?.name || '';
+      field.select();
+    }
+  };
+
+  // -------------------------------------------------------------- the panel
+
+  const setOpen = (open, focus = false) => {
+    root.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    remember('-open', open ? '1' : '0');
+    if (focus) (open ? input : toggle).focus();
+    if (KEPT) {
+      poll();
+      if (open) { if (!watching) follow(); } else { watching?.abort(); watching = null; }
+    }
+  };
+  const load = () => {
+    conversation = read(slot());
+    if (kept()) { input.value = read(draftOf(conversation)) || ''; showTalk(); }
+    else if (conversation) restore(conversation, generation);
+    setOpen(read('-open') === '1');
+  };
+  toggle.addEventListener('click', () => setOpen(root.hidden, true));
+  part('close').addEventListener('click', () => setOpen(false, true));
+
+  // AI-EMPLOYEE-S1: ask an AI employee instead of the assistant acting as you.
+  // The list comes from the endpoint; choosing one starts a new conversation.
+  const employeeSelect = part('employee');
+  post('employees', {}).then((r) => (r.ok ? r.json() : { employees: [] })).then((answer) => {
+    for (const option of answer.employees || []) {
+      employeeSelect.append(element('option', option.name + ' (AI employee)'));
+      employeeSelect.lastChild.value = option.id;
+    }
+    employeeSelect.hidden = !(answer.employees && answer.employees.length);
+    const there = [...employeeSelect.options].some((o) => o.value === employee);
+    employeeSelect.value = there ? employee : '';
+    if (!there) { employee = ''; clear(); load(); }
+  }).catch(() => undefined);
+  employeeSelect.addEventListener('change', () => {
+    employee = employeeSelect.value;
+    remember('-employee', employee || null);
+    if (employee || !KEPT) fresh.click();
+    else openChat(read('-chat'));
+    showTalk();
+  });
+
+  load();
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
-    generation += 1;
-    queued = null;
-    finish();
-    log.replaceChildren();
-    showSpend(0);
-    setOpen(read('-open') === '1');
+    clear();
     preferred = Number(read('-width')) || 420;
     size();
-    conversation = read('');
-    if (conversation) restore(conversation, generation);
+    load();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!KEPT) return;
+    // A browser allows few open connections: a page nobody sees holds none.
+    if (document.hidden) { watching?.abort(); watching = null; clearTimeout(polling); return; }
+    poll();
+    if (!root.hidden) follow();
   });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const text = input.value.trim();
-    if (!text || (running && !pending)) return;
-    input.value = '';
-    if (pending) {
-      // Only a whole, plain yes approves the plan on screen. Anything else
-      // ("okay, don't ship it", "yes but 5") declines it and is sent to the
-      // assistant as the next request once this run ends.
-      if (affirmative.test(text)) {
-        decide(true, text);
-      } else {
-        queued = text;
-        decide(false);
-      }
+    if (!text || (running && !pending && !kept())) return;
+    if (text.length > 4000) {
+      log.appendChild(element('p', 'This is too long: at most 4,000 letters at once.', 'assistant-error'));
+      scroll(true);
       return;
     }
-    if (running) return;
-    ask(text);
+    input.value = '';
+    // Only a whole, plain yes approves the plan on screen. Anything else
+    // ("okay, don't ship it", "yes but 5") declines it and is what the person
+    // says next.
+    if (pending && affirmative.test(text)) { if (kept()) keepDraft(conversation, null); decide(true, text); return; }
+    if (kept()) { tell(text); return; }
+    if (pending) { queued = text; decide(false); return; }
+    if (!running) ask(text);
   });
+  input.addEventListener('input', () => { if (kept()) keepDraft(conversation, input.value); });
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       form.requestSubmit();
     }
   });
   stop.addEventListener('click', () => {
-    if (running) post('stop', { conversation });
+    if (kept()) { label.textContent = 'Stopping'; halt(conversation); }
+    else if (running) post('stop', { conversation });
   });
   fresh.addEventListener('click', () => {
-    generation += 1;
+    if (kept()) { openChat(null); return; }
+    clear();
     conversation = null;
     remember('', null);
-    queued = null;
-    finish();
-    log.textContent = '';
-    showSpend(0);
+  });
+  if (!KEPT) return;
+
+  part('show-chats').addEventListener('click', () => pane(root.dataset.show === 'chats' ? null : 'chats', true));
+  part('show-tasks').addEventListener('click', () => pane(root.dataset.show === 'tasks' ? null : 'tasks', true));
+  if (read('-show') === 'tasks') pane('tasks');
+  part('stop-all').addEventListener('click', async () => {
+    part('stop-all').disabled = true;
+    await post('stopAll', {}).catch(() => undefined);
+    part('stop-all').disabled = false;
+    poll();
+    if (!watching) follow();
+  });
+  const wide = part('wide');
+  const widen = (on) => {
+    root.classList.toggle('assistant-panel--wide', on);
+    wide.setAttribute('aria-pressed', String(on));
+    remember('-wide', on ? '1' : null);
+  };
+  wide.addEventListener('click', () => widen(!root.classList.contains('assistant-panel--wide')));
+  widen(read('-wide') === '1');
+  part('find').addEventListener('input', showList);
+  // Up and down go from chat to chat.
+  part('chats').addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const all = [...part('rows').querySelectorAll('.assistant-chat')];
+    const at = all.indexOf(document.activeElement?.closest('li')?.querySelector('.assistant-chat'));
+    const next = all[at + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
+  });
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (!part('name-form').hidden) { event.preventDefault(); naming(false); part('rename').focus(); }
+    else if (root.dataset.show) { event.preventDefault(); pane(null, true); }
+  });
+  part('rename').addEventListener('click', () => naming(true));
+  part('name-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const id = conversation;
+    const name = event.target.elements.name.value.trim();
+    if (!name) return;
+    try {
+      await wants('rename', { conversation: id, name });
+      const one = chats.find((chat) => chat.id === id);
+      if (one) one.name = name;
+      if (state && id === conversation) state = { ...state, name };
+      naming(false);
+      showList();
+      part('rename').focus();
+    } catch (error) {
+      event.target.elements.name.setCustomValidity(String(error && error.message || error));
+      event.target.reportValidity();
+    }
+  });
+  part('name-form').elements.name.addEventListener('input', (event) => event.target.setCustomValidity(''));
+  part('name-cancel').addEventListener('click', () => { naming(false); part('rename').focus(); });
+  part('task-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const field = event.target.elements.title;
+    const title = field.value.trim();
+    if (!title) return;
+    field.value = '';
+    if (!(await changeTask({ do: 'add', title }))) field.value = field.value || title;
   });
 })();`;
 
@@ -577,6 +1144,7 @@ const PANEL_STYLES = `
 .assistant-error{color:var(--status-blocked-ink)}
 .assistant-links{display:flex;flex-wrap:wrap;gap:6px 10px}
 .assistant-links a,.assistant-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:12px;text-decoration:none}
+.assistant-plan li a{font-family:inherit}
 .assistant-links a:hover,.assistant-plan a:hover{text-decoration:underline}
 .assistant-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
 .assistant-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-md);background:var(--status-success-ground);color:var(--status-success-ink)}
@@ -597,6 +1165,64 @@ const PANEL_STYLES = `
 .assistant-panel textarea{flex:1;min-height:44px;padding:8px 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit;resize:vertical}
 .assistant-panel form button[type=submit]{height:36px;border-color:var(--accent);background:var(--accent);color:var(--paper)}
 
+.assistant-panel{container:assistant / inline-size}
+.assistant-body{position:relative;flex:1;display:flex;min-height:0}
+.assistant-talk{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.assistant-spend{margin:0;padding:0 16px 10px}
+.assistant-badge,.assistant-count{min-width:18px;padding:3px 5px;border-radius:9px;background:var(--sunk);color:var(--ink-2);font:600 11px/1 var(--f-ui);text-align:center}
+.assistant-badge{background:var(--status-attention-ground);color:var(--status-attention-ink)}
+.assistant-panel :is(.assistant-badge,.assistant-count,.assistant-side,.assistant-side header,form,p,div,input,section)[hidden]{display:none}
+.assistant-bar{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--rule)}
+.assistant-bar button{gap:6px}
+.assistant-bar button[aria-expanded=true]{border-color:var(--accent);color:var(--accent-text)}
+.assistant-bar [data-assistant-new]{margin-left:auto}
+.assistant-named,.assistant-panel .assistant-naming{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 16px;border:0;border-bottom:1px solid var(--rule);background:var(--sheet)}
+.assistant-named h3{flex:1;min-width:0;margin:0;overflow:hidden;color:var(--ink);font-size:13px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.assistant-panel input:not([type=checkbox]){flex:1;min-width:0;height:30px;padding:0 8px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:inherit}
+.assistant-empty{margin:0;padding:14px 16px 0;background:var(--paper)}
+.assistant-over{margin:0;padding:12px 16px;border-top:1px solid var(--rule)}
+.assistant-sending{opacity:.6}
+.assistant-between{padding:8px 12px;border-left:3px solid var(--rule-2);background:var(--sheet);color:var(--ink-2)}
+.assistant-between p{margin:0 0 4px}
+.assistant-panel button.assistant-link{display:inline;height:auto;min-height:0;padding:0;border:0;background:none;color:var(--accent-text);font:inherit;line-height:1.45;text-align:left;overflow-wrap:anywhere}
+.assistant-panel :is(button.assistant-link,button.assistant-chat){box-shadow:none}
+.assistant-panel [data-assistant-wide][aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
+.assistant-panel button.assistant-link:hover{text-decoration:underline}
+.assistant-side{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--sheet)}
+.assistant-panel .assistant-side>header{min-height:44px}
+.assistant-side header h3{flex:1;margin:0;color:var(--ink);font-size:13px;font-weight:600}
+.assistant-panel[data-show=chats] .assistant-chats,.assistant-panel[data-show=tasks] .assistant-tasks{position:absolute;inset:0;z-index:2;display:flex}
+.assistant-rows{flex:1;overflow:auto;padding:4px 8px 16px;overflow-wrap:anywhere}
+.assistant-rows>p{padding:0 8px}
+.assistant-panel .assistant-chats>input{flex:none;margin:8px 16px 4px}
+.assistant-rows :is(ul,ol){margin:0;padding:0;list-style:none}
+.assistant-rows section h3{display:flex;gap:6px;margin:12px 8px 4px;color:var(--muted);font-size:11px;font-weight:600}
+.assistant-rows section h3 span{font-weight:400}
+.assistant-rows section>.assistant-link{margin:4px 8px}
+.assistant-rows section li{display:flex;align-items:center;gap:6px}
+.assistant-panel button.assistant-chat{flex:1;min-width:0;height:auto;min-height:44px;flex-direction:column;align-items:stretch;justify-content:center;gap:3px;padding:6px 8px;border-color:transparent;text-align:left;line-height:1.35}
+.assistant-panel button.assistant-chat[aria-current]{border-color:var(--rule-2);background:var(--accent-soft)}
+.assistant-chat span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assistant-chat .assistant-muted{font-size:11px;font-weight:400}
+[data-assistant-group=needsYou] .assistant-chat .assistant-muted{color:var(--status-attention-ink)}
+[data-assistant-group=working] .assistant-chat .assistant-muted{color:var(--status-inprogress-ink)}
+.assistant-tasks form{padding:8px 16px}
+.assistant-tasks>.assistant-error{margin:0;padding:4px 16px}
+.assistant-tasks li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;padding:8px;border-bottom:1px solid var(--rule)}
+.assistant-tasks li p{margin:2px 0 0}
+.assistant-tasks li input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.assistant-task-does{grid-column:2;display:flex;gap:6px;margin-top:4px}
+.assistant-tasks li[data-state=done] .assistant-task-name,.assistant-tasks li[data-state=dropped] .assistant-task-name{color:var(--muted);text-decoration:line-through}
+.assistant-tasks details{margin-top:12px}
+.assistant-panel summary{padding:4px 8px;color:var(--muted);cursor:pointer}
+.assistant-between summary{padding:0}
+/* A talk with an AI employee is one conversation: no list, no tasks. */
+.assistant-panel[data-assistant-one] :is(.assistant-bar [aria-controls],.assistant-named,.assistant-naming,.assistant-side,.assistant-empty,.assistant-over){display:none}
+@container assistant (min-width:720px){
+  .assistant-panel:not([data-assistant-one]) .assistant-chats{position:static;display:flex;flex:0 0 clamp(220px,24%,300px);border-right:1px solid var(--rule)}
+  .assistant-panel[data-show=tasks]:not([data-assistant-one]) .assistant-tasks{position:static;flex:0 0 clamp(230px,26%,340px);border-left:1px solid var(--rule)}
+  .assistant-bar [data-assistant-show-chats]{display:none}
+}
 .assistant-resize{display:none}
 .assistant-panel textarea{min-width:0}
 .assistant-log{overflow-wrap:anywhere}
@@ -614,7 +1240,8 @@ const PANEL_STYLES = `
   .assistant-resize::after{content:"";position:absolute;inset:0 auto 0 4px;width:1px;background:var(--rule)}
   .assistant-resize:is(:hover,:focus)::after{width:3px;background:var(--accent)}
 }
-@media (max-width:800px){.assistant-panel{width:100%;border-left:0}.assistant-panel button,.assistant-panel form button[type=submit]{height:44px;min-height:44px;padding:0 14px}.assistant-toggle--inline{height:36px}}
+@media (min-width:801px){.assistant-panel .assistant-tasks form button[type=submit]{height:30px}.assistant-panel.assistant-panel--wide{width:100vw;border-left:0}.assistant-panel--wide .assistant-resize{display:none}.assistant-panel--wide .assistant-log>*{width:100%;max-width:820px;margin-inline:auto}.assistant-panel--wide .assistant-log>.assistant-me{width:auto;max-width:640px;margin-right:max(0px,calc(50% - 410px))}}
+@media (max-width:800px){.assistant-panel [data-assistant-wide]{display:none}.assistant-panel button.assistant-link{height:auto;min-height:0;padding:0}.assistant-panel input:not([type=checkbox]){height:44px;font-size:16px}.assistant-panel textarea{font-size:16px}.assistant-panel{width:100%;border-left:0}.assistant-panel button,.assistant-panel form button[type=submit]{height:44px;min-height:44px;padding:0 14px}.assistant-toggle--inline{height:36px}}
 `;
 
 /** The panel's styles, served from a content-hash route (`style-src 'self'`). */
@@ -626,20 +1253,33 @@ export const ASSISTANT_PANEL_STYLESHEET_HREF = registerStaticAsset(
   true,
 );
 
-const TOGGLE = (placement: 'inline' | 'floating') =>
-  `<button type="button" class="assistant-toggle assistant-toggle--${placement}" data-assistant-toggle aria-expanded="false" aria-controls="assistant-panel">Assistant</button>`;
+const TOGGLE = (placement: 'inline' | 'floating', kept: boolean) =>
+  `<button type="button" class="assistant-toggle assistant-toggle--${placement}" data-assistant-toggle aria-expanded="false" aria-controls="assistant-panel">Assistant${kept ? '<span class="assistant-badge" data-assistant-badge hidden></span>' : ''}</button>`;
 
 /** Where the shell's top bar puts its account menu: the toggle sits before it. */
 const SHELL_ACCOUNT = '<details class="shell-account">';
 
-const PANEL_MARKUP = `<aside id="assistant-panel" class="assistant-panel" data-assistant-panel aria-label="Assistant" hidden><div class="assistant-resize" role="separator" tabindex="0" aria-label="Resize assistant" aria-orientation="vertical" aria-controls="assistant-panel" aria-valuemin="320" aria-valuenow="420"></div><header><h2>Assistant</h2><select data-assistant-employee aria-label="Who does the work" hidden><option value="">Assistant (as you)</option></select><button type="button" data-assistant-new>New conversation</button><button type="button" data-assistant-close aria-label="Close the assistant">Close</button></header><div class="assistant-log" data-assistant-log aria-live="polite"></div><div class="assistant-status" data-assistant-status role="status" hidden><span data-assistant-step>Working</span><span data-assistant-elapsed>0 s</span><button type="button" data-assistant-stop hidden>Stop</button></div><form data-assistant-form><label class="visually-hidden" for="assistant-input">Ask the assistant</label><textarea id="assistant-input" name="text" rows="2" placeholder="Ask or tell the assistant…"></textarea><button type="submit">Send</button></form><p class="assistant-muted" data-assistant-spend hidden></p></aside>`;
+const CHATS_MARKUP = {
+  bar: `<div class="assistant-bar"><button type="button" data-assistant-show-chats aria-expanded="false" aria-controls="assistant-chats">Chats<span class="assistant-badge" data-assistant-needs hidden></span></button><button type="button" data-assistant-show-tasks aria-expanded="false" aria-controls="assistant-tasks">Tasks<span class="assistant-count" data-assistant-task-count hidden></span></button><button type="button" data-assistant-new>New chat</button></div>`,
+  list: `<nav id="assistant-chats" class="assistant-side assistant-chats" data-assistant-chats aria-label="Chats"><header><h3>Chats</h3><button type="button" data-assistant-stop-all hidden>Stop all</button></header><input type="search" data-assistant-find aria-label="Find a chat" placeholder="Find a chat" hidden><div class="assistant-rows" data-assistant-rows><p class="assistant-muted">Loading</p></div></nav>`,
+  name: `<div class="assistant-named" data-assistant-named><h3 data-assistant-name>New chat</h3><button type="button" data-assistant-rename hidden>Rename</button></div><form class="assistant-naming" data-assistant-name-form hidden><label class="visually-hidden" for="assistant-name">Name of this chat</label><input id="assistant-name" name="name" maxlength="120" autocomplete="off"><button type="submit">Save</button><button type="button" data-assistant-name-cancel>Cancel</button></form><p class="assistant-empty assistant-muted" data-assistant-empty hidden>Write what you want done. It goes on when you close this, or open another chat beside it.</p>`,
+  over: `<p class="assistant-over assistant-muted" data-assistant-over hidden></p>`,
+  tasks: `<section id="assistant-tasks" class="assistant-side assistant-tasks" data-assistant-tasks aria-label="Tasks"><header><h3>Tasks</h3></header><form data-assistant-task-form><label class="visually-hidden" for="assistant-task">New task</label><input id="assistant-task" name="title" maxlength="200" autocomplete="off" placeholder="Add a task"><button type="submit">Add</button></form><p class="assistant-error" data-assistant-task-error role="alert" hidden></p><div class="assistant-rows" data-assistant-task-rows></div></section>`,
+};
+
+/** `kept`: many chats with their list and tasks; else one conversation. */
+const PANEL_MARKUP = (kept: boolean) =>
+  `<aside id="assistant-panel" class="assistant-panel" data-assistant-panel${kept ? ' data-assistant-kept' : ''} aria-label="Assistant" hidden><div class="assistant-resize" role="separator" tabindex="0" aria-label="Resize assistant" aria-orientation="vertical" aria-controls="assistant-panel" aria-valuemin="320" aria-valuenow="420"></div><header><h2>Assistant</h2><select data-assistant-employee aria-label="Who does the work" hidden><option value="">Assistant (as you)</option></select>${kept ? '<button type="button" data-assistant-wide aria-pressed="false">Full width</button>' : '<button type="button" data-assistant-new>New conversation</button>'}<button type="button" data-assistant-close aria-label="Close the assistant">Close</button></header>${kept ? CHATS_MARKUP.bar : ''}<div class="assistant-body">${kept ? CHATS_MARKUP.list : ''}<div class="assistant-talk">${kept ? CHATS_MARKUP.name : ''}<div class="assistant-log" data-assistant-log aria-live="polite" tabindex="0" aria-label="This chat"></div><div class="assistant-status" data-assistant-status role="status" hidden><span data-assistant-step>Working</span><span data-assistant-elapsed>0 s</span><button type="button" data-assistant-stop hidden>Stop</button></div>${kept ? CHATS_MARKUP.over : ''}<form data-assistant-form><label class="visually-hidden" for="assistant-input">Ask the assistant</label><textarea id="assistant-input" name="text" rows="2" placeholder="Ask or tell the assistant…"></textarea><button type="submit">Send</button></form><p class="assistant-muted assistant-spend" data-assistant-spend hidden></p></div>${kept ? CHATS_MARKUP.tasks : ''}</div></aside>`;
 
 /**
  * Mount on full pages, including the shell returning a form for correction.
  */
 export function withAssistantPanel<
   T extends { statusCode: number; html: string; download?: unknown },
->(result: T, notice?: string): T {
+>(
+  result: T,
+  { notice, kept = false }: Pick<AssistantMount, 'notice' | 'kept'> = {},
+): T {
   if (
     (result.statusCode !== 200 &&
       !(
@@ -664,17 +1304,18 @@ export function withAssistantPanel<
           '<div class="app-shell"',
           '<div class="ledger-viewport"><div class="app-shell"',
         )
-        .replace(SHELL_ACCOUNT, `${TOGGLE('inline')}${SHELL_ACCOUNT}`)
+        .replace(SHELL_ACCOUNT, `${TOGGLE('inline', kept)}${SHELL_ACCOUNT}`)
     : result.html;
   const index = html.lastIndexOf('</body>');
+  const markup = PANEL_MARKUP(kept);
   const panel = notice
-    ? PANEL_MARKUP.replace(
+    ? markup.replace(
         '<form data-assistant-form>',
         `<p class="assistant-muted assistant-notice" data-assistant-notice>${escapeHtml(notice)}</p><form data-assistant-form>`,
       )
-    : PANEL_MARKUP;
+    : markup;
   return {
     ...result,
-    html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating')}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,
+    html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating', kept)}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,
   };
 }

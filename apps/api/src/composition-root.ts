@@ -59,11 +59,14 @@ import {
 import { GOOGLE_MAP_FRAME } from '@north-star/web/google-basemap';
 import { COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION } from '@north-star/web/sales-section';
 
+import { rolePool } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   createAssistantEndpoint,
   loopbackAuthorities,
   type AssistantEndpoint,
+  type AssistantEndpointOptions,
 } from './assistant-endpoint.js';
+import { createAssistantRuns } from './assistant-runs.js';
 import { budgetedDraftingModel, DRAFT_BUDGET } from './draft-budget.js';
 
 import {
@@ -71,6 +74,7 @@ import {
   DISTRIBUTOR_COMPANY_NAME,
   type ComposedApplicationSeedProfile,
 } from '../../../packages/domain/src/app/seed.js';
+import { limitNames } from '../../../packages/postgres-provider/src/ai-limit-names.js';
 import { firstPartyImmediateEdits } from '../../../packages/domain/src/app/immediate-edits.js';
 import {
   narrowAcknowledgementToDeclared,
@@ -215,6 +219,12 @@ export async function startComposedApplication(
     await pollingAddresses;
   }
   let workflows: ReturnType<typeof startWorkflowScheduler> | undefined;
+  let runs: ReturnType<typeof createAssistantRuns> | undefined;
+  let runWorkerPool: ReturnType<typeof rolePool> | undefined;
+  const closeRuns = async () => {
+    await runs?.close();
+    await runWorkerPool?.end();
+  };
   let bills: Awaited<ReturnType<typeof startPreparingBills>> | undefined;
   // The Host values the assistant answers to, known once the server listens;
   // nothing is accepted before then (end review X10).
@@ -262,47 +272,63 @@ export async function startComposedApplication(
         await service.activate(draft.patchId);
       }
     }
-    assistant =
-      runtime.identityMode === 'LOCAL_DEMO'
-        ? createAssistantEndpoint({
-            immediateEdits: firstPartyImmediateEdits(),
-            runtime,
-            aiEmployees: runtime.aiEmployees,
-            // The page's company, proved through the person's workspace
-            // entry as the page proves it (end review X9).
-            company: ({ cookie, surfaceId, search }) =>
-              runtime.entry.run({ headers: { cookie } }, (view) =>
-                assistantCompany(view, runtime.queryGateway, {
-                  surfaceId,
-                  search,
-                }),
-              ),
-            businessCalendar: COMPOSED_APPLICATION_INVENTORY_SCOPE,
-            model: options.assistantModel ?? keyFileAssistantModel(),
-            authorities: () => authorities,
-            // The panel's handoff drafts through the Customize screen's
-            // own lazily opened service: one service per server. A panel
-            // draft runs inside its conversation's budget (X13).
-            customize: async () => {
-              const service = await customize();
-              return {
-                draftFromRequest: (request, budget, cookie) =>
-                  runtime.entry.run({ headers: { cookie } }, (view) => {
-                    const actor = trustedContextForRequestRuntimeView(view);
-                    return budget
-                      ? DRAFT_BUDGET.run(budget, () =>
-                          service.draftFromRequest(
-                            request,
-                            budget.signal,
-                            actor,
-                          ),
-                        )
-                      : service.draftFromRequest(request, undefined, actor);
-                  }),
-              };
-            },
-          })
-        : undefined;
+    if (runtime.identityMode === 'LOCAL_DEMO') {
+      const shared = {
+        immediateEdits: firstPartyImmediateEdits(),
+        runtime,
+        businessCalendar: COMPOSED_APPLICATION_INVENTORY_SCOPE,
+        model: options.assistantModel ?? keyFileAssistantModel(),
+        // The panel's handoff drafts through the Customize screen's
+        // own lazily opened service: one service per server. A panel
+        // draft runs inside its conversation's budget (X13).
+        customize: async () => {
+          const service = await customize();
+          return {
+            draftFromRequest: (request, budget, cookie) =>
+              runtime.entry.run({ headers: { cookie } }, (view) => {
+                const actor = trustedContextForRequestRuntimeView(view);
+                return budget
+                  ? DRAFT_BUDGET.run(budget, () =>
+                      service.draftFromRequest(request, budget.signal, actor),
+                    )
+                  : service.draftFromRequest(request, undefined, actor);
+              }),
+          };
+        },
+      } satisfies Partial<AssistantEndpointOptions>;
+      // AI-BASE-1: chats that go on without a page and after a restart.
+      runWorkerPool = rolePool(
+        options.databaseUrl,
+        'north_star_workflow_worker',
+        4,
+      );
+      runs = createAssistantRuns({
+        ...shared,
+        workerPool: runWorkerPool,
+        cookies: (runtime.localDemoActors ?? []).map(
+          ({ key }) => `northstar-demo-actor=${key}`,
+        ),
+      });
+      assistant = createAssistantEndpoint({
+        ...shared,
+        runs,
+        aiLimits: (cookie, companyId) =>
+          runtime.entry.run({ headers: { cookie } }, (view) =>
+            runtime.agentRuns!.limitsOf(view, companyId).list(),
+          ),
+        authorities: () => authorities,
+        aiEmployees: runtime.aiEmployees,
+        // The page's company, proved through the person's workspace
+        // entry as the page proves it (end review X9).
+        company: ({ cookie, surfaceId, search }) =>
+          runtime.entry.run({ headers: { cookie } }, (view) =>
+            assistantCompany(view, runtime.queryGateway, {
+              surfaceId,
+              search,
+            }),
+          ),
+      });
+    }
     if (options.workflowScheduler && runtime.identityMode === 'LOCAL_DEMO') {
       workflows = startWorkflowScheduler(
         // The local demo holds no customer's login.
@@ -358,6 +384,7 @@ export async function startComposedApplication(
       }, 2000);
       addressTimer.unref();
     }
+    const { agentRuns } = runtime;
     server = createSurfaceRuntimeServer(
       runtime.entry,
       {
@@ -410,6 +437,12 @@ export async function startComposedApplication(
           // CODE-READ-1: a company's code runs beside no login of a customer.
           companyQueries: (view) => runtime.companyQueries(view as never),
           repeatingJournals: runtime.repeatingJournals,
+          // AI-BASE-1: beside the runs it is about, which are kept there alone.
+          ...(agentRuns && {
+            aiLimits: (view, companyId) =>
+              agentRuns.limitsOf(view, companyId).list(),
+            aiLimitNames: (view) => limitNames(view, runtime.ownMoney),
+          }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
         }),
@@ -484,6 +517,7 @@ export async function startComposedApplication(
     server?.close();
     assistant?.close();
     await stopAddresses();
+    await closeRuns();
     await workflows?.close();
     await bills?.close();
     await closeCustomization();
@@ -498,6 +532,7 @@ export async function startComposedApplication(
       });
     });
     await stopAddresses();
+    await closeRuns();
     await workflows?.close();
     await bills?.close();
     await closeCustomization();
@@ -512,9 +547,19 @@ export async function startComposedApplication(
       if (closed) return;
       closed = true;
       assistant?.close();
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
+      // Before the server: an open answer would keep it open.
+      await closeRuns();
+      // An open page with the panel asks every few seconds, so its connection
+      // never rests long enough to go by itself. What is being answered is
+      // finished first.
+      const letGo = setInterval(() => server.closeIdleConnections(), 100);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+      } finally {
+        clearInterval(letGo);
+      }
       await stopAddresses();
       await workflows?.close();
       await bills?.close();
