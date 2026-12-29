@@ -116,6 +116,7 @@ import {
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
+import { PARTNER_CODE_OPERATION_READER } from '../../packages/canonical-model/src/partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
@@ -496,6 +497,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // SCAN-1.
     RECORD_CODE_OPERATION_READER,
+    // PARTNER-CODES-1.
+    PARTNER_CODE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
     PAPER_CODE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
