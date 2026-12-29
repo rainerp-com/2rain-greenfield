@@ -57,3 +57,5 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 
 - **REPORT-TWO-1** ACCEPT 878bb123f9. Two cures of it ride in BATCH-288. At its join: a journal taken back, a credit and a closed period in the books example; a total with a currency on one side only; it holds MADE-COST-1.
 - **BUILT-IN-OUT-1** ACCEPT 508600ce60 (program), d7fd3d9f38 (tests).
+
+- **OUTSIDE-1-CUSTOMER** ACCEPT 26d2df90af. Its 0398 gets a new number after the webstore join; keep `theirs`, `lines ? whose` and the second half of `more` wherever its functions are stated again; the sentence about totals comes before any page for customers opens.
