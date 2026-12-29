@@ -68,9 +68,10 @@ design's parts hang together. So the note is trusted, and the login of the staff
 
 - **Who opens.** A person on the owner's seat (`standing_is_owner`, `0245:148`; never a robot or the assistant). No role can get it now; a tick could come later as a yes of its own. Today's rights to share are for links and papers (`0379:229-238`).
 - **What the passkey stands over** (new kind `openOutside`, one door at a time): company, audience, release, each page with its words, each view with its type, stages and condition, every amount named once more, and since when the site was closed.
-  For **each part a digest of what it is**: kind, label, type, choices with their words, the calculation and all it is made of, the target of a link, the stages. How many records that is now, which would stand beside it unsigned, needs a reader of records and
+  For **each part a digest of what it is**: kind, label, type, choices with their words, the calculation and all it is made of, **what the design fills it with** (a starting value, a copy by a button, fill, step, exchange or bill), the target of a link, the stages;
+  of a button and of a list of records also the words people read there. What a person or the company's own code writes into a field is not followed, and the terms say so, as in section 8. Each page's address stands in the terms in words. **The order** of parts and fields is not signed, and the terms say that it can change. How many records that is now, which would stand beside it unsigned, needs a reader of records and
   comes with piece 3; until then the owner looks at the preview, from where they come. Pictures, lines and linked records are **not** in the signed list before their piece, so each needs a new yes then. The terms are read again when the yes is applied; if they changed, nothing opens.
-- **Any difference in a digest makes that part wait** for a new passkey. A view waits as well when no page that goes out shows it. This is needed: a choice can be added to a field that is shown (`addChoice`, `packages/customization/src/patch.ts:174`).
+- **Any difference in a digest makes that part wait** for a new passkey. A view waits as well when no page that goes out shows it, and a button when the page it leads to does not go out. A button to a page for the *other* people goes out only while their own door, of the same company, is open and shows that page. A kind of part that nobody named here stays in. This is needed: a choice can be added to a field that is shown (`addChoice`, `packages/customization/src/patch.ts:174`).
 - **What a design drops is struck from the signed list for good**: a field, stage, view, page or choice. A field that is made again can get its old identity (`packages/customization/src/label-key.ts:12-13`), and would otherwise be public again
   without a yes. The worker therefore looks at **every** release since its last plan, in order, not only at the newest. Striking a choice leaves the rest of its field open; when it comes back, its
   field waits, as for any choice that was not signed.
@@ -81,6 +82,7 @@ design's parts hang together. So the note is trusted, and the login of the staff
 |---|---|
 | An owner presses "Close" | Closed with that commit, without a passkey and without the worker. Every read that begins later gets nothing |
 | The opener loses the seat, the account, the company or a needed right | Suspended in the same commit, and it stays so when the right comes back. Another owner opens it |
+| The company is archived | Suspended in the same commit, and it stays so when the company comes back; and it is asked again before anything goes out, from the place the plan names, so no design is opened |
 | A new design is approved | **Dark from the switch** until the worker has checked it and made the plan. Then it opens again by itself with what is signed, not struck, and the same today |
 | The new design needs a right the opener does not have | The function that makes the plan suspends the door. It does not open again by itself; an owner who has the right opens it |
 | The design shows less: a field, stage, choice, part of a page or view is gone | Gone at once, and struck: if it comes back, it waits for a passkey |
@@ -182,7 +184,7 @@ Sizes are estimates, code and tests apart. One read by somebody else after each 
 | **1** | **"This field once held what an item costs"**: refused under "Show outside", for a field, a line and a linked record, with the reason; a view that stands already is named in the preview | none | 250 + 300 | A made-up type: rule on, record saved, rule off, view refused; the same through a button, a fill and two rules in turn. A price with a mark-up stays |
 | **2** | **The door**: an owner signs, sees "open", any owner closes. Nothing can be read through it, no login | doors, notes, plans, the kind | 950 + 850 | Real passkey path; right, seat and account lost; two owners at once; a choice added, a field dropped and made again, two designs in a row; a right that is missing; backup |
 | **3** | **The visitor's login** reads records of a view for everyone: plain and stored fields. Only tests use it | login, reader with its policies, lock functions, the job | 800 + 800 | Signed in as that login: every other function, table and lock refused; two companies, two tenants; closed during a read; time on 100,000 records |
-| 4 | Lines and linked records | reader widened | 300 + 350 | Record not shown gives no lines; archived link; another company's |
+| 4 | Lines and linked records. **A price on a line must ask for the right to the price lists too**, as one on the record does: today the items of the lines are made before amounts are looked at | reader widened | 300 + 350 | Record not shown gives no lines; archived link; another company's; a price on a line needs the price lists |
 | 5 | Small pictures | pictures | 300 + 250 | Changed photo; a field not shown; place data gone |
 | 6 | **The customer's login** and its four questions; access and sessions, made by tests until slice 7 | login, access, sessions | 700 + 800 | A and B in one company; a linked record of B, also from a line; contact moved and moved back, merged, archived; passkey replaced |
 | 7 | Totals and formulas of a record; doors in the two catalogues (after batch 283) | reader widened | 500 + 500 | The same figure as staff see, to the cent |
@@ -209,7 +211,7 @@ number is changed. Opening a real company's site stays a yes of its own.
 Answered by piece 2: the plan reads the outside part of a design from the worker's note, not from the release. The owner's own seat cannot be kept from a field: "What a role does not see" is for the company's roles only.
 
 - That today's functions pass row security as the installer (inferred: no migration gives a function another owner); whether the policy holds the reader with its own owner, and whether the installer may give it one.
-- **For piece 3:** a company that is archived does not end its door by itself; the reader must ask for the company as well.
+- **For piece 3:** the reader takes what goes out from `outside_out`, which asks `outside_dark` first (state, word, restore number, holder, plan, company) and drops a button whose other door is shut. It must not read a plan by itself.
 - Every place where a record's ID is made: company code, outside connections and all engines were not read.
 - Whether the limits of section 3 are right for real visitors; every size in section 11; the speed of any read; how long the walk through old releases takes for a company with hundreds (it is kept for each process, as today).
 - Writing JPEG here; which logins need the lock functions (53 lines of the application name one); which login may run the job that ends sessions.
