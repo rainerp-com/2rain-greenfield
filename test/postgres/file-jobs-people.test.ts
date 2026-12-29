@@ -164,78 +164,85 @@ test('a file is one person’s, in one company, with the rights of each moment',
           // Only the test does something with this job.
           const advance = jobs.advance.bind(jobs);
           jobs.advance = (view, company, id) => jobs.look(view, company, id);
-          class Undone extends Error {}
-          /** Makes the record as an import does, and says it is of this job. */
-          const attempt = async ({
-            actor = 'manager' as 'manager' | 'buyer',
-            entity = LANTERN,
-            record = good!.recordId,
-            page: of_ = file.page!,
-          } = {}) => {
-            try {
-              await as(actor, (view) =>
-                commitRecordWrites(
-                  pool,
-                  trustedContextForRequestRuntimeView(view),
-                  randomUUID(),
-                  async (client) => {
-                    await create(view, entity, record);
-                    await client.query(
-                      'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,NULL,NULL)',
-                      [
-                        page.jobId,
-                        entity,
-                        w.f.scope,
-                        file.name,
-                        file.sha256,
-                        JSON.stringify([{ e: entity, r: record, n: 2 }]),
-                        of_,
-                      ],
-                    );
-                    throw new Undone();
-                  },
-                ),
-              );
-              return 'kept';
-            } catch (error) {
-              return error instanceof Undone
-                ? 'taken'
-                : (error as Error).message;
-            }
-          };
-          assert.equal(
-            await attempt(),
-            'import.reviewChanged',
-            'before the yes',
-          );
-          await as('manager', (view) =>
-            jobs.begin(view, w.f.scope, page.jobId, randomUUID()),
-          );
-          assert.equal(await attempt(), 'taken', 'the row of the running job');
-          for (const [name, one] of [
-            ['another person', { actor: 'buyer' }],
-            ['another type', { entity: MAKER }],
-            ['another page', { page: VOYAGE }],
-            ['a row whose check refused it', { record: bad!.recordId }],
-            ['a record of no row', { record: randomUUID() }],
-          ] as const)
+          try {
+            class Undone extends Error {}
+            /** Makes the record as an import does, and says it is of this job. */
+            const attempt = async ({
+              actor = 'manager' as 'manager' | 'buyer',
+              entity = LANTERN,
+              record = good!.recordId,
+              page: of_ = file.page!,
+            } = {}) => {
+              try {
+                await as(actor, (view) =>
+                  commitRecordWrites(
+                    pool,
+                    trustedContextForRequestRuntimeView(view),
+                    randomUUID(),
+                    async (client) => {
+                      await create(view, entity, record);
+                      await client.query(
+                        'SELECT platform.record_file_import($1,$2,$3,$4,$5,$6,$7,NULL,NULL)',
+                        [
+                          page.jobId,
+                          entity,
+                          w.f.scope,
+                          file.name,
+                          file.sha256,
+                          JSON.stringify([{ e: entity, r: record, n: 2 }]),
+                          of_,
+                        ],
+                      );
+                      throw new Undone();
+                    },
+                  ),
+                );
+                return 'kept';
+              } catch (error) {
+                return error instanceof Undone
+                  ? 'taken'
+                  : (error as Error).message;
+              }
+            };
             assert.equal(
-              await attempt(one as Parameters<typeof attempt>[0]),
+              await attempt(),
               'import.reviewChanged',
-              name,
+              'before the yes',
             );
-          await as('manager', (view) =>
-            jobs.turn(view, w.f.scope, page.jobId, 'pause'),
-          );
-          assert.equal(
-            await attempt(),
-            'import.reviewChanged',
-            'a job that waits',
-          );
-          await as('manager', (view) =>
-            jobs.turn(view, w.f.scope, page.jobId, 'stop'),
-          );
-          jobs.advance = advance;
+            await as('manager', (view) =>
+              jobs.begin(view, w.f.scope, page.jobId, randomUUID()),
+            );
+            assert.equal(
+              await attempt(),
+              'taken',
+              'the row of the running job',
+            );
+            for (const [name, one] of [
+              ['another person', { actor: 'buyer' }],
+              ['another type', { entity: MAKER }],
+              ['another page', { page: VOYAGE }],
+              ['a row whose check refused it', { record: bad!.recordId }],
+              ['a record of no row', { record: randomUUID() }],
+            ] as const)
+              assert.equal(
+                await attempt(one as Parameters<typeof attempt>[0]),
+                'import.reviewChanged',
+                name,
+              );
+            await as('manager', (view) =>
+              jobs.turn(view, w.f.scope, page.jobId, 'pause'),
+            );
+            assert.equal(
+              await attempt(),
+              'import.reviewChanged',
+              'a job that waits',
+            );
+            await as('manager', (view) =>
+              jobs.turn(view, w.f.scope, page.jobId, 'stop'),
+            );
+          } finally {
+            jobs.advance = advance;
+          }
         },
       );
 
