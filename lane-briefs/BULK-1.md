@@ -13,3 +13,10 @@ Push CODE FINAL AGAIN BULK-1; the same reader reads that difference alone.
    Where three go beside each other, two of the same part must not overtake one another: say in the record how that is kept (the engine's own lock is not an order), and prove it with twenty slips of one part on twenty days written in the worst order of ids: none refused. Also two hundred slips of forty parts, with the time before and after.
 2. The two small ones of the last read: a slip whose review cannot be read (no lines, or posted meanwhile) says that and not "other goods kept being booked"; a running job of a person who has left the company pauses with that reason, so that its 90 days run. A test for each.
 Nothing else changes. Run `bulk-jobs`, `bulk-rest`, `bulk-agent`, types, eslint, prettier, regen --check. Push CODE FINAL AGAIN BULK-1; the same reader looks at the difference alone.
+
+
+## ONE STEP MORE, 29 December 11:10Z, on 15c6ae57c9 (its read goes on beside you; push nothing that rewrites it)
+1. The operations that a design still ships with after packet BUILT-IN-OUT-1 (packet/BUILT-IN-OUT-1; look which: stock counts, stock movements, adjustments, transfers) declare the date their engine already posts by (`postsBy`), in the same general place where a company's own operations declare it. The built-in receipt and shipment go away with that packet: leave them, one line in the record. The job names no type. If an operation has no date of its own, it posts by the moment of the press: say so in the review of the job, no order needed.
+2. By hand, on the shipped design: twenty counts or movements of one item on different days, chosen in the wrong order: all twenty done, stock and cost right to the cent, books balanced (before: some refused).
+3. Measure what the session asked: 500 invoices of a company's own type on 30 different days, one after another: seconds, beside 500 on one day. If it is more than twice as slow, say why; cure it if small.
+Then CODE FINAL AGAIN BULK-1; the same reader reads that difference alone.
