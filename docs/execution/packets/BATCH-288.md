@@ -1,8 +1,10 @@
 # BATCH-288 — the accounting batch: what goods cost, the paper that comes first, faster lists, one count once
 
-Status: BUILT (gates green in the lane; the join read of 8bba13fd7 is still open, its points come after; the full run is GitHub's)
+Status: READY (gates green in the lane; the join read ACCEPTED 069322b818, `claude/review-BATCH-288-join`; CI-GATE-1 is in, ACCEPTED at 4ceeb09915; the full run is GitHub's)
 CI tier: pull request
 Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged and what came after it (`a41513f10`, all cures of its full run), with batch 287 and main with 286. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
+
+**One landing with batch 287 and BUILT-IN-OUT-1.** Pull request 382 was green whole, but against an old branch below it instead of main, so the queue would have tested the same files a second time. This branch holds both; one full run answers for the three. Not cured here: a count that finds goods before their supplier's paper is booked is not told of the arrival dated after it (read of the join, point 5); it is ordered.
 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
@@ -14,7 +16,7 @@ Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127
 | BILL-FIRST-1 `977c38b4e` | 0407 | A supplier's bill that comes before anything else is entered once, and one press books the order, the goods and the bill; the same paper is never taken twice. |
 | COUNT-ORDER-1 `0789f6b881` (ordered on 29 December) | none | Two counts of one shelf never take the same missing piece off twice. |
 
-**New functions and rights.** The owner's yes of 28 December 2026 covers all that is opened to a login. MADE-COST-1's seven, each asks the person's rights again: `cost_ways_read` tells how a company gathers a cost; `cost_ways_apply` writes a new dated choice of it; `cost_wait_review` tells what an unfinished job would put on its account; `cost_wait_apply` books that, once; `own_equipment_review` tells what a piece costs that becomes equipment, or comes back; `own_equipment_apply` books that; `own_equipment_stands` says yes or no, is it own equipment now. The tax that is not claimed (TAX-IN-COST-1) opens no function to anybody.
+**New functions and rights.** The owner's yes of 28 December 2026 covers all that is opened to a login. MADE-COST-1's seven, six of them ask the person's rights again, the seventh only tells the program yes or no: `cost_ways_read` tells how a company gathers a cost; `cost_ways_apply` writes a new dated choice of it; `cost_wait_review` tells what an unfinished job would put on its account; `cost_wait_apply` books that, once; `own_equipment_review` tells what a piece costs that becomes equipment, or comes back; `own_equipment_apply` books that; `own_equipment_stands` says yes or no, is it own equipment now. The tax that is not claimed (TAX-IN-COST-1) opens no function to anybody.
 **Two older functions allow slightly more, nobody new may press anything:** `unit_place_rests` lets the place of own equipment change without a piece of stock lying there; `require_record_archivable` lets a record be merged once its asset was withdrawn.
 **NOT approved yet:** nothing opens a right without a yes. To know: BILL-FIRST-1 adds one column, `bill_clearing_claims.movements` (which arrivals a bill clears, IDs only), and a bill may be booked in the same press as its goods.
 
