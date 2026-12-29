@@ -87,7 +87,7 @@ export const DESIGN = ((): Json => {
   return authored as Json;
 })();
 let storage: Json | undefined;
-const storageOf = () =>
+export const storageOf = () =>
   (storage ??= storageTarget(
     parseCompiledApplication(roleReadsRelease(...CHANGES)).application.compiled,
   ) as unknown as Json);
@@ -362,7 +362,7 @@ export async function doorWorld(
     );
   const ask = async <T>(
     who: SignedInOwner,
-    does: 'close' | 'prepare' | 'shown',
+    does: 'close' | 'counts' | 'prepare' | 'shown',
     company: string,
     audience = 'everyone',
   ) =>

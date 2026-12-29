@@ -225,7 +225,7 @@ export async function visitorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     );
     assert.equal(rowCount, 1);
   };
-  const machine = (values: Values = {}, company?: string) =>
+  const machine = (values: Values = {}, company = w.west) =>
     add(MACHINE, { [NAME]: 'Digger', [SITE]: true, ...values }, company);
   const records = async (
     door: string | null,

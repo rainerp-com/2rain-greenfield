@@ -10,8 +10,20 @@ import test from 'node:test';
 import type { Page } from '@playwright/test';
 
 import { outsidePagesOf } from '../../packages/canonical-model/src/index.js';
-import { CHANGES } from '../helpers/outside-door-world.js';
-import { roleReadsRelease, shop } from '../helpers/role-reads-fixture.js';
+import pg from 'pg';
+import {
+  CHANGES,
+  NAME,
+  storageOf,
+  type Json,
+} from '../helpers/outside-door-world.js';
+import { SITE, viewIdOf } from '../helpers/outside-fixture.js';
+import {
+  entity,
+  MACHINE,
+  roleReadsRelease,
+  shop,
+} from '../helpers/role-reads-fixture.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import {
   enroll,
@@ -48,6 +60,24 @@ test('one owner opens the pages with a passkey, another closes them with one pre
           door(on).filter({ hasText: words }).waitFor();
         const press = (on: Page, name: string) =>
           on.getByRole('button', { name, exact: true }).click();
+
+        // Two machines in the table the installation made, one to be shown.
+        const machines = (storageOf().entities as Json[]).find(
+          ({ entityId }) => entityId === entity(MACHINE),
+        )! as {
+          physicalTableName: string;
+          columns: { canonicalFieldId: string; physicalName: string }[];
+        };
+        const [name, site] = [NAME, SITE].map(
+          (id) =>
+            machines.columns.find((c) => c.canonicalFieldId === id)!
+              .physicalName,
+        );
+        await pool.query(
+          `INSERT INTO north_star_module."${machines.physicalTableName}" (tenant_id,environment_id,legal_entity_id,record_id,"${name!}","${site!}")
+           VALUES ($1,$2,$3,gen_random_uuid(),'Digger',true),($1,$2,$3,gen_random_uuid(),'Not shown',false)`,
+          [tenantId, environmentId, f.company],
+        );
 
         // Without the installer's word the preview is what it was.
         await look(page);
@@ -86,6 +116,11 @@ test('one owner opens the pages with a passkey, another closes them with one pre
           'Sell price in “What we rent”',
         ])
           assert.ok(terms.includes(words), `${words}: ${terms}`);
+        // Beside what is signed, and no part of it.
+        assert.match(
+          await page.locator('[data-outside-counted]').innerText(),
+          /^Records that go out now with this yes: “What we rent” 1\. .*not part of what you sign\.$/u,
+        );
         await page
           .getByRole('button', { name: 'Confirm with passkey' })
           .click();
@@ -99,6 +134,28 @@ test('one owner opens the pages with a passkey, another closes them with one pre
         await review.activations();
         await look(page);
         await says(page, /These pages are open: opened by Pilot owner on/u);
+        await says(page, 'Records that go out now: “What we rent” 1.');
+        // The visitor's login, on the tables as the installation made them. No
+        // process of the product uses it.
+        const visitor = new pg.Client(review.databaseUrl('north_star_visitor'));
+        await visitor.connect();
+        try {
+          const { rows: doors } = await pool.query<{ id: string }>(
+            "SELECT door_id AS id FROM platform.outside_doors WHERE state='live'",
+          );
+          const { rows } = await visitor.query<{
+            seen: { records: { fields: { value: unknown }[] }[] };
+          }>('SELECT platform.outside_records($1,$2,NULL) AS seen', [
+            doors[0]!.id,
+            viewIdOf(authored, 'What we rent'),
+          ]);
+          assert.deepEqual(
+            rows[0]!.seen.records.map(({ fields }) => fields[0]!.value),
+            ['Digger'],
+          );
+        } finally {
+          await visitor.end();
+        }
         await page.goto(identityOrigin + '/staff');
         assert.match(
           await page.locator('[data-outside-holder]').innerText(),

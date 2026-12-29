@@ -247,16 +247,15 @@ GRANT EXECUTE ON FUNCTION platform.outside_sessions_end() TO north_star_workflow
 
 -- 8. Each login may run only what it needs, PostgreSQL's advisory lock functions
 -- too: taken from everybody, and given one by one to the logins and to the owner
--- of our functions that use them. The two projection writers have them through
--- the module runtime. The list is compared in test/postgres/lock-rights.txt.
+-- of our functions that use them. The staff application takes them as either of
+-- its two roles, and the two projection writers through the second. The list is compared in test/postgres/lock-rights.txt.
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname LIKE '%advisory%' LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO CURRENT_USER', fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint), pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(bigint),
-  pg_try_advisory_xact_lock(bigint), pg_try_advisory_xact_lock_shared(bigint) TO north_star_runtime;
-GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint), pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(bigint),
-  pg_try_advisory_xact_lock(bigint), pg_try_advisory_xact_lock(integer, integer) TO north_star_module_runtime;
+  pg_try_advisory_xact_lock(bigint), pg_try_advisory_xact_lock(integer, integer), pg_try_advisory_xact_lock_shared(bigint)
+  TO north_star_runtime, north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION pg_advisory_lock(integer, integer), pg_advisory_unlock(integer, integer), pg_advisory_xact_lock(bigint),
   pg_try_advisory_xact_lock(bigint) TO north_star_module_materializer;
 GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO north_star_identity;

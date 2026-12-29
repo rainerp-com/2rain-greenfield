@@ -1094,11 +1094,21 @@ test('each login may run its own few functions of the door, and touch no table',
     [
       'north_star_activation_verifier outside_note_due',
       'north_star_activation_verifier outside_note_write',
+      'north_star_identity outside_door_counted',
       'north_star_identity outside_door_holders',
       'north_star_identity outside_door_offered',
+      'north_star_outside_reader outside_read',
       'north_star_runtime outside_door_close',
+      'north_star_runtime outside_door_counts',
       'north_star_runtime outside_door_prepare',
       'north_star_runtime outside_door_shown',
+      'north_star_visitor outside_record',
+      'north_star_visitor outside_records',
+      // Its owner may end that login's sessions, so it has that login's rights.
+      'north_star_visitor_sessions outside_record',
+      'north_star_visitor_sessions outside_records',
+      'north_star_visitor_sessions outside_sessions_end',
+      'north_star_workflow_worker outside_sessions_end',
     ],
   );
   const { rows: functions } = await pool.query<{ n: number }>(
