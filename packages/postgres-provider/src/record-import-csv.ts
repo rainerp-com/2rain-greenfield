@@ -16,8 +16,12 @@ export const CSV_LIMITS: CsvLimits = Object.freeze({
   cellBytes: 16 * 1024,
 });
 
-/** EXCEL-IN-1: what a job of many rows may ask for; a caller says so itself. */
-const MOST: Partial<CsvLimits> = { records: 5_100, bytes: 2 * 1024 * 1024 };
+/** EXCEL-IN-1: what a job of many rows may ask for; its rows have no limit but
+ * the bytes of the file. */
+const MOST: Partial<CsvLimits> = {
+  records: Number.MAX_SAFE_INTEGER,
+  bytes: 16 * 1024 * 1024,
+};
 
 /** Record zero is the header. Both data record numbers and columns begin at one. */
 export class RecordImportInputError extends Error {

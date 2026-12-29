@@ -1,19 +1,62 @@
-// EXCEL-IN-1: one sheet of a workbook as the headings and rows every import
-// reads. Pure: the workbook was parsed by the one reader (`file-table.mjs`).
-// A cell is written in the one way the column of the record reads it; what
-// cannot be read that way is named by row and column, and never guessed.
-import type { FileTable, FileTableCell, FileTables } from '../file-table.mjs';
-import { NUMERIC_KINDS, type ImportField } from './plan.js';
+// EXCEL-IN-1: the cells of a file as the headings and rows every import reads.
+// Pure. The file was parsed by the readers that are there; here each cell is
+// written in the one way the field of its column is read. What a whole column
+// leaves open (a percentage in a number field, "1,234" or "03/04/2026" written
+// as text) is asked once, for the column. What a cell alone cannot give (an
+// error, a formula without a value, merged cells) is named by row and column.
+import type { FileTableCell } from '../file-table.mjs';
+import { parseAmount, toDecimalString } from './exact-decimal.js';
+import { currenciesNamed, NUMERIC_KINDS, type ImportField } from './plan.js';
+import { isoDateOf } from './profile.js';
 
-export interface SheetChoice {
-  /** The place of the sheet in the workbook, from 1. */
-  readonly sheet?: number;
-  /** The row that names the columns, as the spreadsheet counts it. */
-  readonly headerRow?: number;
+/** A cell as a job keeps it: words, or what a spreadsheet says of one. */
+export type KeptCell =
+  | string
+  | {
+      readonly n: string;
+      readonly percent?: true;
+      readonly format?: string;
+      readonly digits?: number;
+    }
+  | { readonly day: string }
+  | { readonly yes: boolean }
+  | { readonly bad: 'formula' | 'merged' | 'error'; readonly text?: string };
+export interface KeptRow {
+  /** As the spreadsheet counts it. */
+  readonly row: number;
+  readonly cells: readonly KeptCell[];
+  /** The places of cells whose value a formula worked out. */
+  readonly formulas?: readonly number[];
 }
-/** What the page shows of a workbook, for the person to choose from. */
-export interface SheetsRead extends Required<SheetChoice> {
-  readonly sheets: readonly { readonly sheet: number; readonly name: string }[];
+/** One sheet; a CSV is one without a name. */
+export interface KeptSheet {
+  readonly sheet: number;
+  readonly name: string;
+  /** The row that most likely names the columns. */
+  readonly headerRow: number;
+  readonly rows: number;
+  readonly hiddenRows: number;
+  readonly hiddenColumns: readonly string[];
+}
+
+/** What the person said of a column that can be read two ways. */
+export interface ColumnReads {
+  /** 5 % is 5, or 0.05. */
+  readonly percent?: 'whole' | 'fraction';
+  readonly numbers?: 'dot' | 'comma';
+  readonly dates?: 'dayFirst' | 'monthFirst';
+}
+/** One question for a whole column, with an example of the file and what each
+ * answer makes of it. */
+export interface ColumnAsk {
+  readonly column: number;
+  readonly about: keyof ColumnReads;
+  readonly example: string;
+  readonly row: number;
+  readonly answers: readonly {
+    readonly value: string;
+    readonly becomes: string;
+  }[];
 }
 export interface CellProblem {
   /** The place of the row in `rows`, from 0. */
@@ -21,284 +64,362 @@ export interface CellProblem {
   readonly column: number;
   readonly reason: string;
 }
-export interface SheetRows {
-  readonly chosen: SheetsRead;
-  readonly headers: string[];
-  readonly rows: string[][];
-  /** The row of the spreadsheet each one stood in. */
-  readonly origins: { readonly row: number; readonly heading: string }[];
-  readonly notes: string[];
-  readonly problems: CellProblem[];
-  /** The columns in which a number is a number: a point before the decimals. */
-  readonly pointColumns: ReadonlySet<number>;
-}
-/** The sheet cannot be read as rows under names; the person chooses again. */
-export class SheetRefusal extends Error {
-  constructor(
-    message: string,
-    readonly chosen: SheetsRead | null,
-  ) {
-    super(message);
+
+export const keptCell = (cell: FileTableCell): KeptCell => {
+  switch (cell.kind) {
+    case 'text':
+      return cell.text;
+    case 'number': {
+      const { text, percent, format, digits } = cell;
+      return {
+        n: text,
+        ...(percent && { percent }),
+        ...(format && { format }),
+        ...(digits && { digits }),
+      };
+    }
+    case 'date':
+      return { day: cell.iso };
+    case 'boolean':
+      return { yes: cell.value };
+    case 'empty':
+      return cell.note === undefined
+        ? ''
+        : {
+            bad: cell.note === 'formulaWithoutValue' ? 'formula' : cell.note,
+            ...(cell.text && { text: cell.text }),
+          };
   }
+};
+const filled = (cell: KeptCell | undefined): boolean =>
+  cell !== undefined &&
+  (typeof cell === 'string' ? cell.trim() !== '' : !('bad' in cell));
+export const isBlank = (cells: readonly KeptCell[]): boolean =>
+  !cells.some(
+    (cell) => filled(cell) || (typeof cell !== 'string' && 'bad' in cell),
+  );
+
+/** The row that most likely names the columns: the first of words alone that
+ * fills most of the table's width. Only proposed; the page says which. */
+export function namesIn(rows: readonly KeptRow[]): number {
+  const some = rows.slice(0, 200);
+  const counts = some.map(({ cells }) => cells.filter(filled).length);
+  const width = counts.reduce((most, one) => Math.max(most, one), 0);
+  const found = some.find(
+    ({ cells }, at) =>
+      counts[at]! * 5 >= width * 3 &&
+      cells.every((cell) => typeof cell === 'string'),
+  );
+  return found?.row ?? some[counts.findIndex((n) => n > 0)]?.row ?? 1;
 }
 
-const filled = (cell: FileTableCell | undefined) =>
-  cell !== undefined && cell.kind !== 'empty';
 const letters = (index: number): string =>
   (index >= 26 ? letters(Math.floor(index / 26) - 1) : '') +
   String.fromCharCode(65 + (index % 26));
-
-/** The row that most likely names the columns: the first of words alone that
- * fills most of the table's width. Only proposed; the person sees which. */
-function namesIn({ rows, headerRow }: FileTable): number {
-  const counts = rows.map(({ cells }) => cells.filter(filled).length);
-  const width = counts.reduce((most, one) => Math.max(most, one), 0);
-  const found = rows.find(
-    ({ cells }, at) =>
-      counts[at]! * 5 >= width * 3 &&
-      cells.every((cell) => cell.kind === 'empty' || cell.kind === 'text'),
-  );
-  return (
-    found?.row ?? headerRow ?? rows[counts.findIndex((n) => n > 0)]?.row ?? 1
-  );
-}
-const chosenOf = (tables: FileTables, choice: SheetChoice) => {
-  const sheets = tables.tables.map(({ sheetIndex, sheet }) => ({
-    sheet: sheetIndex,
-    name: sheet,
-  }));
-  const table =
-    choice.sheet === undefined
-      ? (tables.tables.find(({ rows }) => rows.length > 1) ?? tables.tables[0])
-      : tables.tables.find(({ sheetIndex }) => sheetIndex === choice.sheet);
-  if (!table)
-    throw new SheetRefusal(
-      'This workbook has no sheet that can be read. A hidden sheet is not read: show it in your spreadsheet first.',
-      null,
-    );
-  return {
-    table,
-    chosen: {
-      sheets,
-      sheet: table.sheetIndex,
-      headerRow: choice.headerRow ?? namesIn(table),
-    },
-  };
-};
-
-/** The words of a cell where the record keeps words, or where nobody has said
- * yet where the column goes. */
-function wordsOf(cell: FileTableCell): string {
-  switch (cell.kind) {
-    case 'empty':
-      return '';
-    case 'text':
-      return cell.text;
-    case 'boolean':
-      return cell.value ? 'Yes' : 'No';
-    case 'date':
-      return cell.iso;
-    case 'number': {
-      const { text, digits, format, percent } = cell;
-      if (percent) return percentWords(text);
-      const [, sign, whole, rest] = /^(-?)(\d+)(.*)$/u.exec(text) ?? [];
-      const shown =
-        digits && whole ? `${sign!}${whole.padStart(digits, '0')}${rest!}` : text;
-      return format ? withFormat(format, shown) : shown;
-    }
-  }
-}
 /** A sign stands before the figure, a unit behind it. */
 const withFormat = (format: string, text: string) =>
   /^(?:\p{Sc}|[A-Z]{3}$|[A-Z]{1,3}\$)/u.test(format)
     ? `${format} ${text}`
     : `${text} ${format}`;
-/** The fraction that is kept, two places on, digit by digit. */
-function percentWords(text: string): string {
+/** A fraction as a percentage, or back, digit by digit. */
+function shifted(text: string, places: 2 | -2): string {
   const [, sign = '', whole = '0', part = ''] =
     /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text) ?? [];
-  const all = whole + part.padEnd(2, '0');
-  const at = whole.length + 2;
-  const front = all.slice(0, at).replace(/^0+(?=\d)/u, '');
-  const back = all.slice(at).replace(/0+$/u, '');
-  return `${sign}${front}${back && `.${back}`}%`;
+  const front = places > 0 ? whole : whole.padStart(3, '0');
+  const all = front + part.padEnd(2, '0');
+  const at = front.length + places;
+  const left = all.slice(0, at).replace(/^0+(?=\d)/u, '');
+  const right = all.slice(at).replace(/0+$/u, '');
+  return `${sign}${left}${right && `.${right}`}`;
 }
 
-const NO_VALUE =
-  'It is a formula, and the file holds no value for it. Open the file in your spreadsheet, save it, and bring it again.';
-
-/** The cell for a field of this kind, or why it cannot be read as one. */
-function cellFor(
-  cell: FileTableCell | undefined,
-  kind: string | undefined,
-): string | { readonly reason: string } {
-  if (!cell) return '';
-  if (cell.kind === 'empty')
-    switch (cell.note) {
-      case 'formulaWithoutValue':
-        return { reason: NO_VALUE };
-      case 'error':
-        return {
-          reason: `The spreadsheet shows an error here (${cell.text ?? 'unknown'}).`,
-        };
-      case 'merged':
-        return {
-          reason:
-            'It is part of merged cells, and only the first of them holds a value. Unmerge them and write the value in each row.',
-        };
-      default:
-        return '';
-    }
-  if (kind !== undefined && NUMERIC_KINDS.has(kind))
-    switch (cell.kind) {
-      case 'number':
-        return cell.percent
-          ? {
-              reason: `It is a percentage (${percentWords(cell.text)}). Write the number that this field should hold.`,
-            }
-          : cell.format
-            ? withFormat(cell.format, cell.text)
-            : cell.text;
-      case 'text':
-        // A point or a comma in words may mean the decimals or the thousands.
-        return /\d,\d|\d\.\d{3}(?!\d)|\d\.\d+\.\d/u.test(cell.text)
-          ? {
-              reason: `"${cell.text.slice(0, 40)}" stands there as text, and can be read two ways. Make it a number in your spreadsheet.`,
-            }
-          : cell.text;
-      case 'date':
-        return { reason: `It is a date (${cell.iso}), not a number.` };
-      case 'boolean':
-        return { reason: 'It is yes or no, not a number.' };
-    }
-  if (kind === 'dateFieldType')
-    switch (cell.kind) {
-      case 'date':
-        return cell.iso.includes('T')
-          ? {
-              reason: `It holds a time of day too (${cell.iso.replace('T', ' ')}), and this field keeps a day. Write the day alone.`,
-            }
-          : cell.iso;
-      case 'number':
-        return {
-          reason: `${cell.text} is a number, not a date. Give the cell a date format in your spreadsheet.`,
-        };
-      default:
-    }
-  return wordsOf(cell);
+/** The words of a cell: what a text field takes, and what is shown back. */
+export function cellWords(cell: KeptCell | undefined): string {
+  if (cell === undefined) return '';
+  if (typeof cell === 'string') return cell;
+  if ('day' in cell) return cell.day;
+  if ('yes' in cell) return cell.yes ? 'Yes' : 'No';
+  if ('bad' in cell) return cell.text ?? '';
+  if (cell.percent) return `${shifted(cell.n, 2)}%`;
+  const [, sign, whole, rest] = /^(-?)(\d+)(.*)$/u.exec(cell.n) ?? [];
+  const shown =
+    cell.digits && whole
+      ? `${sign!}${whole.padStart(cell.digits, '0')}${rest!}`
+      : cell.n;
+  return cell.format ? withFormat(cell.format, shown) : shown;
 }
 
-const some = (count: number, one: string, many: string) =>
-  `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
-const few = (all: readonly (string | number)[]) =>
-  all.length > 12
-    ? `${all.slice(0, 12).join(', ')} and ${String(all.length - 12)} more`
-    : all.join(', ');
+const PERCENT = /^\s*[-+]?\d[\d.,\s]*%\s*$/u;
+/** Text that is a number in both ways of writing, and not the same one. */
+function twoNumbers(text: string) {
+  const [dot, comma] = [parseAmount(text, 'dot'), parseAmount(text, 'comma')];
+  const plain = (one: typeof dot) => one && toDecimalString(one.value);
+  return { dot: plain(dot), comma: plain(comma) };
+}
+const twoDates = (text: string) => ({
+  dayFirst: isoDateOf(text.trim(), 'dayFirst'),
+  monthFirst: isoDateOf(text.trim(), 'monthFirst'),
+});
+/** What the texts of a column prove of the way they are written; a cell that
+ * only one way can read proves that way. `example`: one that both can. */
+function proven<A extends string, B extends string>(
+  texts: readonly { readonly text: string; readonly row: number }[],
+  ways: readonly [A, B],
+  read: (text: string) => Readonly<Record<A | B, string | null>>,
+) {
+  let example: { text: string; row: number } | null = null;
+  const sure = new Set<A | B>();
+  for (const one of texts) {
+    const both = read(one.text);
+    const [a, b] = [both[ways[0]], both[ways[1]]];
+    if (a !== null && b === null) sure.add(ways[0]);
+    else if (b !== null && a === null) sure.add(ways[1]);
+    else if (a !== b) example ??= one;
+  }
+  return { way: sure.size === 1 ? [...sure][0]! : null, example };
+}
 
-function notesOf(
-  tables: FileTables,
-  table: FileTable,
-  headerRow: number,
-): string[] {
-  const formulas = (table.formulas ?? []).filter(
-    ([row]) => row > headerRow,
-  ).length;
-  const above = table.rows.filter(({ row }) => row < headerRow).length;
-  return [
-    ...(tables.tables.length + tables.skippedSheets.length > 1
-      ? [
-          `Read from the sheet “${table.sheet}”, one of ${String(tables.tables.length + tables.skippedSheets.length)}.`,
-        ]
-      : []),
-    ...(headerRow > 1
-      ? [
-          `Row ${String(headerRow)} names the columns.${above ? ` ${some(above, 'row above it was', 'rows above it were')} not read.` : ''}`,
-        ]
-      : []),
-    ...(formulas
-      ? [
-          `${some(formulas, 'cell is', 'cells are')} worked out by a formula. The value that the file holds was read; nothing was worked out anew.`,
-        ]
-      : []),
-    ...(table.skippedRows.length
-      ? [`Hidden rows were not read: ${few(table.skippedRows)}.`]
-      : []),
-    ...(table.skippedColumns.length
-      ? [`Hidden columns were not read: ${few(table.skippedColumns)}.`]
-      : []),
-  ];
+const REASONS = {
+  formula:
+    'It is a formula, and the file holds no value for it. Open the file in your spreadsheet, save it, and bring it again.',
+  merged:
+    'It is part of merged cells, and only the first of them holds a value. Unmerge them and write the value in each row.',
+} as const;
+
+/** One column, every cell in the one way its field is read. */
+function columnFor(
+  column: number,
+  cells: readonly (KeptCell | undefined)[],
+  rowOf: (at: number) => number,
+  field: Pick<ImportField, 'kind' | 'month'>,
+  said: ColumnReads,
+  problem: (at: number, reason: string) => void,
+): { readonly values: string[]; readonly asks: ColumnAsk[] } {
+  const asks: ColumnAsk[] = [];
+  const numeric = NUMERIC_KINDS.has(field.kind);
+  const dated = field.kind === 'dateFieldType' && !field.month;
+  const texts = cells.flatMap((cell, at) =>
+    typeof cell === 'string' && cell.trim() && !PERCENT.test(cell)
+      ? [{ text: cell, row: rowOf(at) }]
+      : [],
+  );
+  const ask = (
+    about: ColumnAsk['about'],
+    { text, row }: { text: string; row: number },
+    answers: ColumnAsk['answers'],
+  ) => asks.push({ column, about, example: text.slice(0, 40), row, answers });
+  const numbers = numeric
+    ? proven(texts, ['dot', 'comma'], twoNumbers)
+    : { way: null, example: null };
+  const style = said.numbers ?? numbers.way;
+  if (numeric && !style && numbers.example) {
+    const { dot, comma } = twoNumbers(numbers.example.text);
+    ask('numbers', numbers.example, [
+      { value: 'dot', becomes: dot! },
+      { value: 'comma', becomes: comma! },
+    ]);
+  }
+  const dates = dated
+    ? proven(texts, ['dayFirst', 'monthFirst'], twoDates)
+    : { way: null, example: null };
+  const order = said.dates ?? dates.way;
+  if (dated && !order && dates.example) {
+    const { dayFirst, monthFirst } = twoDates(dates.example.text);
+    ask('dates', dates.example, [
+      { value: 'dayFirst', becomes: dayFirst! },
+      { value: 'monthFirst', becomes: monthFirst! },
+    ]);
+  }
+  const values = cells.map((cell, at): string => {
+    if (cell === undefined || cell === '') return '';
+    const no = (reason: string) => {
+      problem(at, reason);
+      return '';
+    };
+    if (typeof cell !== 'string' && 'bad' in cell)
+      return no(
+        cell.bad === 'error'
+          ? `The spreadsheet shows an error here (${cell.text ?? 'unknown'}).`
+          : REASONS[cell.bad],
+      );
+    if (numeric) {
+      const fraction =
+        typeof cell === 'string'
+          ? PERCENT.test(cell)
+            ? twoNumbers(cell.replace('%', ''))[style ?? 'dot']
+            : null
+          : 'n' in cell && cell.percent
+            ? shifted(cell.n, 2)
+            : null;
+      if (fraction !== null) {
+        const part = shifted(fraction, -2);
+        if (!said.percent && !asks.some(({ about }) => about === 'percent'))
+          ask('percent', { text: cellWords(cell), row: rowOf(at) }, [
+            { value: 'whole', becomes: fraction },
+            { value: 'fraction', becomes: part },
+          ]);
+        return said.percent === 'fraction' ? part : fraction;
+      }
+      if (typeof cell === 'string') {
+        const read = parseAmount(cell, style ?? 'dot');
+        if (!read) return cell;
+        // What it says of the currency goes along, to be compared.
+        const named = [...currenciesNamed(cell)];
+        const sign = named.length ? named : cell.includes('$') ? ['$'] : [];
+        return [...sign, toDecimalString(read.value)].join(' ');
+      }
+      if ('n' in cell)
+        return cell.format ? withFormat(cell.format, cell.n) : cell.n;
+      return no(
+        'day' in cell
+          ? `It is a date (${cell.day}), not a number.`
+          : 'It is yes or no, not a number.',
+      );
+    }
+    if (dated) {
+      if (typeof cell === 'string')
+        return isoDateOf(cell.trim(), order ?? 'dayFirst') ?? cell;
+      if ('day' in cell)
+        return cell.day.includes('T')
+          ? no(
+              `It holds a time of day too (${cell.day.replace('T', ' ')}), and this field keeps a day. Write the day alone.`,
+            )
+          : cell.day;
+      return no(
+        'n' in cell
+          ? `${cell.n} is a number, not a date. Give the cell a date format in your spreadsheet.`
+          : 'It is yes or no, not a date.',
+      );
+    }
+    return cellWords(cell);
+  });
+  return { values, asks };
+}
+
+/** The sheet cannot be read as rows under names; the person chooses again. */
+export class SheetRefusal extends Error {}
+
+export interface SheetRows {
+  readonly headers: string[];
+  /** Each row as it stands in the file, in words. */
+  readonly words: string[][];
+  /** Each row as its fields read it; as `words` where a column goes nowhere. */
+  readonly rows: string[][];
+  /** The row of the spreadsheet each one stood in. */
+  readonly places: number[];
+  readonly problems: CellProblem[];
+  readonly asks: ColumnAsk[];
+  readonly notes: string[];
 }
 
 export function sheetRows(
-  tables: FileTables,
-  choice: SheetChoice,
+  sheet: Pick<
+    KeptSheet,
+    'name' | 'headerRow' | 'hiddenRows' | 'hiddenColumns'
+  > & { readonly sheets: number },
+  all: readonly KeptRow[],
   /** By column, once the person chose: where it goes. */
-  fields?: readonly (Pick<ImportField, 'kind'> | null)[],
+  fields?: readonly (Pick<ImportField, 'kind' | 'month'> | null)[],
+  reads: readonly (ColumnReads | null)[] = [],
 ): SheetRows {
-  const { table, chosen } = chosenOf(tables, choice);
-  const heading = table.rows.find(({ row }) => row === chosen.headerRow);
-  if (!heading || !heading.cells.some(filled))
+  const { headerRow } = sheet;
+  const where = sheet.name ? ` of “${sheet.name}”` : '';
+  const heading = all.find(({ row }) => row === headerRow);
+  if (!heading?.cells.some(filled))
     throw new SheetRefusal(
-      `Row ${String(chosen.headerRow)} of “${table.sheet}” names no column. Choose the row that does.`,
-      chosen,
+      `Row ${String(headerRow)}${where} names no column. Choose the row that does.`,
     );
-  const below = table.rows.filter(
-    ({ row, cells }) =>
-      row > chosen.headerRow &&
-      cells.some((cell) => cell.kind !== 'empty' || cell.note !== undefined),
+  const below = all.filter(
+    ({ row, cells }) => row > headerRow && !isBlank(cells),
   );
   if (!below.length)
     throw new SheetRefusal(
-      `Under row ${String(chosen.headerRow)} of “${table.sheet}” there is no row. Choose another sheet, or the row that names the columns.`,
-      chosen,
+      `Under row ${String(headerRow)}${where} there is no row. Choose another sheet, or the row that names the columns.`,
     );
   // A column nobody named and nobody filled is none.
-  const places = heading.cells.flatMap((cell, at) =>
-    filled(cell) || below.some(({ cells }) => filled(cells[at])) ? [at] : [],
+  const width = below.reduce(
+    (most, { cells }) => Math.max(most, cells.length),
+    heading.cells.length,
+  );
+  const places = Array.from({ length: width }, (_, at) => at).filter(
+    (at) =>
+      filled(heading.cells[at]) || below.some(({ cells }) => filled(cells[at])),
   );
   const seen = new Map<string, number>();
   const headers = places.map((at) => {
-    const name = wordsOf(heading.cells[at]!).replace(/\s+/gu, ' ').trim();
+    const name = cellWords(heading.cells[at]).replace(/\s+/gu, ' ').trim();
     if (!name)
       throw new SheetRefusal(
-        `Column ${letters(at)} has values and no name in row ${String(chosen.headerRow)}. Name it, or choose the row that names the columns.`,
-        chosen,
+        `Column ${letters(at)} has values and no name in row ${String(headerRow)}. Name it, or choose the row that names the columns.`,
       );
     const other = seen.get(name);
     if (other !== undefined)
       throw new SheetRefusal(
         `Columns ${letters(other)} and ${letters(at)} are both called “${name}”. Give one of them another name.`,
-        chosen,
       );
     seen.set(name, at);
     return name;
   });
-  const problems: CellProblem[] = [];
-  const rows = below.map(({ cells }, at) =>
-    places.map((place, column) => {
-      const cell = cells[place];
-      const field = fields?.[column];
-      const read = field === null ? '' : cellFor(cell, field?.kind);
-      if (typeof read === 'string')
-        // What is left out is shown back as it stands.
-        return field === null && cell ? wordsOf(cell) : read;
-      problems.push({ at, column, reason: read.reason });
-      return cell ? wordsOf(cell) : '';
-    }),
+  const words = below.map(({ cells }) =>
+    places.map((place) => cellWords(cells[place])),
   );
+  const problems: CellProblem[] = [];
+  const asks: ColumnAsk[] = [];
+  const rows = words.map((cells) => [...cells]);
+  for (const [column, place] of places.entries()) {
+    const field = fields?.[column];
+    if (!field) continue;
+    const read = columnFor(
+      column,
+      below.map(({ cells }) => cells[place]),
+      (at) => below[at]!.row,
+      field,
+      reads[column] ?? {},
+      (at, reason) => problems.push({ at, column, reason }),
+    );
+    asks.push(...read.asks);
+    for (const [at, value] of read.values.entries()) rows[at]![column] = value;
+  }
+  const formulas = below.reduce(
+    (sum, one) => sum + (one.formulas?.length ?? 0),
+    0,
+  );
+  const above = all.filter(
+    ({ row, cells }) => row < headerRow && !isBlank(cells),
+  ).length;
+  const count = (n: number, one: string, many: string) =>
+    `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
   return {
-    chosen,
     headers,
+    words,
     rows,
-    origins: below.map(({ row }) => ({ row, heading: '' })),
-    notes: notesOf(tables, table, chosen.headerRow),
+    places: below.map(({ row }) => row),
     problems,
-    pointColumns: new Set(
-      places.flatMap((place, column) =>
-        below.some(({ cells }) => cells[place]?.kind === 'number')
-          ? [column]
-          : [],
-      ),
-    ),
+    asks,
+    notes: [
+      ...(sheet.sheets > 1
+        ? [
+            `Read from the sheet “${sheet.name}”, one of ${String(sheet.sheets)}.`,
+          ]
+        : []),
+      ...(headerRow > 1
+        ? [
+            `Row ${String(headerRow)} names the columns.${above ? ` ${count(above, 'row above it was', 'rows above it were')} not read.` : ''}`,
+          ]
+        : []),
+      ...(formulas
+        ? [
+            `${count(formulas, 'cell is', 'cells are')} worked out by a formula. The value that the file holds was read; nothing was worked out anew.`,
+          ]
+        : []),
+      ...(sheet.hiddenRows
+        ? [
+            `${count(sheet.hiddenRows, 'hidden row was', 'hidden rows were')} not read.`,
+          ]
+        : []),
+      ...(sheet.hiddenColumns.length
+        ? [`Hidden columns were not read: ${sheet.hiddenColumns.join(', ')}.`]
+        : []),
+    ],
   };
 }
