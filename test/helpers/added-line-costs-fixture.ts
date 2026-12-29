@@ -1,0 +1,222 @@
+/**
+ * COST-FOLLOW-1: kilns that know what they cost and what their keeper agreed to
+ * pay, and firings that book one. A step of "Close" adds a line to the firing,
+ * with both amounts of the booked kiln. Made up for this test: no
+ * runtime code knows these words, and every amount is invented.
+ */
+import { readFileSync } from 'node:fs';
+
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import { catalogDefinition } from '../../packages/customization/src/catalog-definition.js';
+import { draftDocumentTemplate } from '../../packages/customization/src/document-template-draft.js';
+import {
+  bookableResourceTargets,
+  bookingOwnerTargets,
+  draftBookableResource,
+  draftBookingSlot,
+  draftReport,
+} from '../../packages/customization/src/index.js';
+import { reportTargets } from '../../packages/customization/src/report-revision.js';
+import { documentOffers } from '../../packages/customization/src/targets.js';
+import { shopOf } from './role-reads-fixture.js';
+import { releaseOf } from './time-billing-fixture.js';
+
+type Row = Record<string, unknown>;
+const N = 'northstar.app:';
+export const entity = (local: string) => `${N}entity.${local}`;
+export const field = (local: string) => `${N}field.${local}`;
+export const relation = (local: string) => `${N}relation.${local}`;
+
+export const KILN = 'custom_kilns';
+export const FIRING = 'custom_firings';
+export const CHARGE = `${FIRING}_lines`;
+export const OWN_RATE = field('custom_party_own_rate');
+export const WORTH = field(`${KILN}_worth`);
+export const RATE = field(`${KILN}_rate`);
+/** The two amounts of a line. */
+export const WEAR = field(`${CHARGE}_wear`);
+export const USE = field(`${CHARGE}_use`);
+export const WEAR_TOTAL = field(`${FIRING}_worn`);
+export const USE_TOTAL = field(`${FIRING}_used`);
+const SLOT = `${N}slot.${FIRING}_kiln`;
+
+const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
+const cad = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'fixed', code: 'CAD' },
+});
+const type = (label: string, fields: readonly unknown[]) => ({
+  kind: 'addRecordType',
+  label,
+  companyOwnership: 'entityOwned',
+  fields: [{ label: 'Name', type: 'text', required: true }, ...fields],
+});
+const link = (from: string, label: string, to: string) => ({
+  kind: 'addLink',
+  entity: entity(from),
+  label,
+  target: entity(to),
+  required: false,
+});
+const starts = (fieldId: string, from: string) => ({
+  kind: 'declareStartingValue',
+  entity: entity(KILN),
+  fieldId,
+  from,
+});
+const total = (label: string, aggregandFieldId: string) => ({
+  kind: 'addDerivedValue',
+  schemaVersion: 'v6',
+  entity: entity(FIRING),
+  value: {
+    kind: 'total',
+    label,
+    relationId: relation(`${CHARGE}_parent`),
+    operator: 'sum',
+    aggregandFieldId,
+  },
+});
+
+const TYPES = [
+  set([
+    { kind: 'addField', entity: entity('party'), field: cad('Own rate') },
+    type('Kilns', [cad('Worth'), cad('Rate')]),
+    link(KILN, 'Item', 'item'),
+    link(KILN, 'Keeper', 'party'),
+    type('Firings', [{ label: 'Currency', type: 'currency' }]),
+    {
+      kind: 'addLineTable',
+      entity: entity(FIRING),
+      label: 'Lines',
+      fields: [
+        { label: 'What', type: 'text' },
+        { ...cad('Wear'), required: true },
+        { ...cad('Use'), required: true },
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: entity(FIRING),
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Closed', role: 'success' }],
+      transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
+    },
+  ]),
+  set([total('Worn', WEAR), total('Used', USE)]),
+  starts(
+    WORTH,
+    `${relation(`${KILN}_item`)} ${field('item_standard_cost_cad')}`,
+  ),
+  starts(RATE, `${relation(`${KILN}_keeper`)} ${OWN_RATE}`),
+];
+
+const booksKiln = (authored: Row) => {
+  const resources = bookableResourceTargets(authored as never);
+  const kiln = draftBookableResource(resources, {
+    kind: 'declareBookableResource',
+    bookableResource: { action: 'declare', entityId: entity(KILN) },
+  } as never);
+  return set([
+    kiln,
+    draftBookingSlot(
+      resources,
+      bookingOwnerTargets(authored as never),
+      {
+        kind: 'declareBookingSlot',
+        bookingSlot: {
+          action: 'declare',
+          ownerEntityId: entity(FIRING),
+          resourceEntityId: entity(KILN),
+          role: 'kiln',
+          roleLabel: 'Kiln',
+          writePermission: `${N}permission.${FIRING}_update`,
+          fulfilment: 'scheduled',
+        },
+      } as never,
+      [kiln] as never,
+    ),
+  ]);
+};
+const addsLine = {
+  kind: 'addLinkedStep',
+  entity: entity(FIRING),
+  action: 'Close',
+  operation: `${N}operation.${CHARGE}_create`,
+  addLine: {
+    slotId: SLOT,
+    parentRelationId: relation(`${CHARGE}_parent`),
+    numberFieldId: field(`${CHARGE}_line_number`),
+    values: {
+      [field(`${CHARGE}_what`)]: {
+        kind: 'bookedField',
+        fieldId: field(`${KILN}_name`),
+      },
+      [WEAR]: { kind: 'bookedField', fieldId: WORTH },
+      [USE]: { kind: 'bookedField', fieldId: RATE },
+    },
+    relations: {},
+    currency: {
+      recordFieldId: field(`${FIRING}_currency`),
+      priceIn: { code: 'CAD' },
+    },
+  },
+};
+
+/** What each firing was charged for, and its paper. */
+export const REPORT = `Wear by firing`;
+const report = (authored: Row) => {
+  const target = reportTargets(
+    normalizeApplicationPackage(structuredClone(authored) as never) as never,
+  ).find(({ source }) => source.entityId === entity(CHARGE));
+  if (!target) throw new Error('no report over the lines');
+  return draftReport(target, REPORT, {
+    dimensions: [{ kind: 'direct', fieldId: field(`${CHARGE}_what`) }],
+    filters: [],
+    measures: [WEAR, USE].map((fieldId, at) => ({
+      kind: 'inline',
+      measureId: `${N}measure.custom_amount_${String(at)}`,
+      label: at ? 'Use' : 'Wear',
+      operator: { kind: 'sum', fieldId },
+    })),
+    outputs: [{ kind: 'table' }, { kind: 'csv' }],
+  } as never);
+};
+const paper = (authored: Row) =>
+  draftDocumentTemplate(
+    documentOffers(catalogDefinition(authored as never) as never)
+      .documentTemplateTargets ?? [],
+    {
+      kind: 'addDocumentTemplateRevision',
+      entity: entity(FIRING),
+      templateEdit: {
+        label: 'Firing sheet',
+        documentKind: 'quote',
+        identityField: field(`${FIRING}_name`),
+        fields: [field(`${FIRING}_name`)],
+        table: {
+          relation: relation(`${CHARGE}_parent`),
+          label: 'What was used',
+          columns: [field(`${CHARGE}_what`), WEAR, USE],
+        },
+        format: { currency: 'CAD' },
+      },
+    } as never,
+  );
+
+/** The design, with the step that adds the line. */
+export const kilnDesign = () => {
+  const { authored, said } = shopOf(TYPES, booksKiln, addsLine, report, paper);
+  if (said) throw new Error(said);
+  return authored;
+};
+/** Installed as a next version of the shipped application. */
+export const kilnRelease = (authored = kilnDesign()) =>
+  releaseOf({
+    ...authored,
+    package: (
+      JSON.parse(
+        readFileSync('apps/web/release/app.authored.json', 'utf8'),
+      ) as Row
+    ).package,
+  });
