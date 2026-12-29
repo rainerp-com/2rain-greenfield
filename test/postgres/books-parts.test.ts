@@ -1,0 +1,107 @@
+/**
+ * BOOKS-PARTS-1 on PostgreSQL: the acts of the books as ordinary buttons, on a
+ * record type no line of the program knows. An account is put and a bank
+ * statement started from there, in the company the person says, once for each
+ * form, and what the books refuse is told in words.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { COMPANY } from '../agent/agent-world.js';
+import {
+  bookButton,
+  booksGaps,
+  LOG,
+  logType,
+} from '../helpers/books-gaps-world.js';
+import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
+import { firstOf, withMonthlyBooks } from '../helpers/monthly-books-world.js';
+
+test(
+  'acts of the books stand on the page of a made-up record type',
+  { timeout: 600_000 },
+  async (t) => {
+    const put = bookButton([logType], LOG, 'putAccount', 'New account');
+    const start = bookButton(
+      [logType, put.button],
+      LOG,
+      'startReconciliation',
+      'Read a statement',
+    );
+    await withMonthlyBooks(
+      'books-parts',
+      [logType, put.button, start.button],
+      async (w) => {
+        const g = booksGaps(w);
+        const f = await ledgerFileWorld(w);
+        const record = await g.log('Quiet water');
+        const day = firstOf(-1);
+        const accounts = async (code: string) =>
+          (
+            await w.asOwner(
+              'SELECT count(*)::int AS n FROM platform.ledger_accounts WHERE account_code=$1 AND company_id=$2',
+              [code, COMPANY],
+            )
+          ).rows[0] as { n: number };
+
+        await t.test('an account, once for one form', async () => {
+          const at = (more = {}) => g.at(LOG, record, put.actionId, more);
+          const form = await at().open();
+          assert.equal(form.status, 200, form.text.slice(0, 600));
+          assert.match(form.text, /Company/u);
+          const asked = {
+            company: COMPANY,
+            code: '6190',
+            kind: 'expense',
+            label: 'Moorings',
+            active: 'yes',
+            expectedLabel: '',
+            expectedActive: '',
+          };
+          const review = await at().review(asked);
+          assert.equal(review.status, 200, review.text.slice(0, 800));
+          assert.match(review.text, /Moorings/u);
+          assert.equal((await accounts('6190')).n, 0, 'the review wrote');
+          const key = randomUUID();
+          const done = await at().yes(review, key);
+          assert.match(done.text, /Done/u, done.text.slice(0, 600));
+          const again = await at().yes(review, key);
+          assert.match(again.text, /done already/u);
+          assert.equal((await accounts('6190')).n, 1);
+          const twice = await at().review(asked);
+          const refused = await at().yes(twice);
+          assert.notEqual(refused.status, 200);
+          assert.doesNotMatch(refused.text, /ledger\.[a-zA-Z]/u);
+        });
+
+        await t.test('a bank statement is started from there', async () => {
+          await f.write(COMPANY, day, [
+            ['1010', 'D', 100_000],
+            ['3000', 'C', 100_000],
+          ]);
+          const at = () => g.at(LOG, record, start.actionId, {});
+          const asked = {
+            company: COMPANY,
+            bankAccountId: '1010',
+            currency: 'CAD',
+            periodStart: day,
+            periodEnd: day,
+            openingBalance: '0',
+            closingBalance: '1000.00',
+            statementCsv: `Date,Amount,Description\n${day},1000.00,First money\n`,
+          };
+          const review = await at().review(asked);
+          assert.equal(review.status, 200, review.text.slice(0, 800));
+          const done = await at().yes(review);
+          assert.match(done.text, /Done/u, done.text.slice(0, 600));
+          const open = await w.asOwner(
+            'SELECT count(*)::int AS n FROM platform.bank_reconciliations WHERE company_id=$1',
+            [COMPANY],
+          );
+          assert.equal((open.rows[0] as { n: number }).n, 1);
+        });
+      },
+    );
+  },
+);

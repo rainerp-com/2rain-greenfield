@@ -51,6 +51,7 @@ import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
 import { recordGetOf } from './record-fact.js';
+import { BOOKS_ACTS, type BooksAct, type BooksActKind } from './books-acts.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -119,7 +120,8 @@ export type StepEngineKind =
   | 'costsWait'
   | 'costsBack'
   | 'becomeEquipment'
-  | 'backToStock';
+  | 'backToStock'
+  | BooksActKind;
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -172,6 +174,9 @@ export interface TickedRows {
 
 export interface StepCatalogEntry {
   readonly kind: StepKind;
+  /** BOOKS-PARTS-1: the part of its engine it belongs to, by its ID
+   * (`engine-parts.ts`): a company adds and takes off a part as one. */
+  readonly part?: string;
   /** `engine`: only behind a button of a company's own, never a step. */
   readonly family: StepFamily | 'engine';
   /**
@@ -3505,7 +3510,96 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  ...(Object.fromEntries(
+    BOOKS_ACTS.map((act) => [act.kind, companyAct(act)]),
+  ) as Record<BooksActKind, StepCatalogEntry>),
 };
+
+/** BOOKS-PARTS-1: an act of an engine on a company as a whole. It stands on the
+ * page of any record type: the company is always asked, and starts with that of
+ * the page. */
+function companyAct({
+  kind,
+  part,
+  capabilityId,
+  label,
+  does,
+  asks,
+  posts,
+  undo,
+}: BooksAct): StepCatalogEntry {
+  return {
+    ...engine(kind, ['record', 'figures'], {
+      notAStep: 'a person fills it in and reads what it does to the company',
+      ...(posts && { onlyByYes: 'posts' }),
+      button: {
+        version: 1,
+        on: 'record',
+        label,
+        does,
+        asks: [
+          {
+            id: 'company',
+            label: 'Company',
+            type: 'company',
+            required: true,
+            starts: 'now',
+          },
+          ...asks.map(
+            ({
+              id,
+              label: words,
+              type = 'text' as const,
+              optional,
+              most,
+            }): StepAsk => ({
+              id,
+              label: words,
+              type,
+              required: !optional,
+              starts: 'empty',
+              ...(type === 'text' && { maximumLength: most ?? 200 }),
+              ...(type === 'choice' && { after: 'company' }),
+            }),
+          ),
+        ],
+        anywhere: true,
+        offered: {
+          byDesign: ({ part: rows }) => {
+            const operation = rows('operations').find(
+              ({ lifecycle, effect }) =>
+                lifecycle !== 'retired' &&
+                ((effect as Row | undefined)?.capability as Row | undefined)
+                  ?.targetId === capabilityId,
+            );
+            return operation
+              ? rows('entities')
+                  .filter(({ lifecycle }) => lifecycle !== 'retired')
+                  .map(({ entityId }) => ({
+                    entityId: String(entityId),
+                    operationIds: [String(operation.operationId)],
+                    // A role's tick may open it for one company alone.
+                    needs: 'any' as const,
+                  }))
+              : [];
+          },
+        },
+        company: { ask: 'company' },
+        reads: ['the company, what was filled in and what it comes to'],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed: 'You do not have the right to do this in that company.',
+          refused: 'The books refused it. Nothing was done.',
+        },
+        again: 'A second press of the same form does nothing.',
+        undo,
+        compared: 'underLocks',
+        keys: 'form',
+      },
+    }),
+    part: part.partId,
+  };
+}
 
 function engine(
   kind: StepEngineKind,

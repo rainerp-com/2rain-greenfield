@@ -18,6 +18,7 @@ import type {
   StepValue,
 } from '../../../packages/postgres-provider/src/step-engines.js';
 import { escapeHtml as h } from './html.js';
+import { refusalSentence } from './plain-refusals.js';
 
 export type { StepButtonGateway, StepButtonShown };
 
@@ -255,7 +256,7 @@ export function stepPage(
   switch (answer.kind) {
     case 'refused':
       return whole(
-        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h(answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${parts(answer.parts ?? [])}${
+        `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-refused="${h(answer.reason)}">${h((answer.named && refusalSentence(new Error(answer.named))) || answer.sentence)}${answer.wayOut ? ` ${said(answer.wayOut)}` : ''}</p>${parts(answer.parts ?? [])}${
           answer.reason === 'notAllowed' || answer.reason === 'notFound'
             ? ''
             : form(

@@ -181,6 +181,8 @@ export interface StepRefused {
   readonly reason: string;
   /** The engine's own more exact sentence. */
   readonly sentence?: string;
+  /** The books' own name for why: a page that has words for it says those. */
+  readonly named?: string;
   /** Where to put it right. */
   readonly wayOut?: StepRecord;
   /** Everything that stands in the way, where it is more than a sentence. */
@@ -486,6 +488,7 @@ export type StepAnswer =
       readonly kind: 'refused';
       readonly reason: string;
       readonly sentence: string;
+      readonly named?: string;
       readonly wayOut?: StepRecord;
       readonly parts?: readonly StepPart[];
       /** What was done before it was stopped, and stays. */
@@ -836,7 +839,7 @@ export function createStepButtonGateway(options: {
 
   const refused = (
     button: Button,
-    { reason, sentence, wayOut, parts }: Omit<StepRefused, 'kind'>,
+    { reason, sentence, named, wayOut, parts }: Omit<StepRefused, 'kind'>,
     before?: readonly string[],
   ): StepAnswer => {
     const { refusals } = button.entry.button;
@@ -849,6 +852,7 @@ export function createStepButtonGateway(options: {
           ? 'notFound'
           : reason,
       sentence: sentence ?? refusals[reason] ?? BUTTON_REFUSALS.unavailable,
+      ...(named && { named }),
       ...(wayOut && { wayOut }),
       ...(parts?.length && { parts }),
       ...(before?.length && { before }),
