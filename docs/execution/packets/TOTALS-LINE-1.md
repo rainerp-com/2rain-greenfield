@@ -70,7 +70,7 @@ Customize said "One record that names this one as its “undefined”": a link's
 
 **Speed with many links:** the totals behind five links of 200 records take 158 ms (median of 7, slowest 196). A line table takes at most four links: a page of 200 lines with two totals each and one behind each of its four links, 259 ms before the part and 293 ms with it. Measured beside other running tests, so not to be compared with the figures above.
 
-**Gates again (sandbox, 0 failed):** `totals-line` 8, `role-reads` 12, `role-reads-clicks` 2, `report-opens` 11, `prove-1-partner-score` 7, `prove-1-frame-order` 6, `record-parts-rows` 5, `time-totals` 15, `totals-shown` 3; unit and integration files that read totals 79, `test/unit/totals-line.test.ts` 7, `general-blocks` 6; types (both halves), eslint, prettier, boundaries, `regen-shared --check`, `check-expected-red`; the three controls red again and restored.
+**Gates again (sandbox, 0 failed):** `totals-line` 8, `role-reads` 12, `role-reads-clicks` 2, `report-opens` 11, `prove-1-partner-score` 7, `prove-1-frame-order` 6, `record-parts-rows` 5, `time-totals` 15, `totals-shown` 3; unit and integration files that read totals 79, `test/unit/totals-line.test.ts` 7, `general-blocks` 6; types (both halves), eslint, prettier, boundaries, `regen-shared --check`, `check-expected-red`; the three controls red again and restored. Of the architecture tests `repository-hygiene`, `ci-tiers` and `dependency-boundaries`: red only the four matrix tests named below that need a real Docker.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
 - Types (both halves, exit code 0), eslint and prettier on touched files, boundaries, `regen-shared --check`, `check-expected-red.sh`: clean.
