@@ -1,6 +1,6 @@
 # CI-GATE-1: a stopped run gives its machines back, and a late night run leaves the day alone
 
-Status: BUILDING
+Status: CODE FINAL (checks green in the lane; one independent read, ACCEPT)
 CI tier: pull request
 Brief of 29 December 2026. No page, block, right or grant; no new right for any token.
 
@@ -31,6 +31,10 @@ It stops only the run it started, only under 30 minutes (`WAIT_FROM_MINUTES`, he
 - When the queue said yes on a proof and ran nothing itself (4 of the last 5 green landings), a late night run still runs full. The brief asks for a whole run that was green in the queue.
 - A stop in the two seconds while the full run is being started leaves that run without a number; it goes on as before.
 - A late night run that was quick still has the title "CI full" (GitHub gives it before the choice is made). Whoever watches the nights reads the notice or the roll-up's name.
+
+## Checked
+Thirteen CI test files, types, eslint, prettier, the shared values, the records and `check-expected-red.sh`. Both new tests were red on the old files. One test here cannot run without Docker (`repository-hygiene`, "matrix lock"); it is red on main on this machine too.
+Read: ACCEPT at 149b67b66 with two small points, both closed after it: a red earlier night, and the commit missing from the log line.
 
 ## Not checked
 The stop itself on GitHub: only a real push over a young full run shows it. The step's question was asked of GitHub's real list by hand and gave the right run; the rest ran against recorded answers.

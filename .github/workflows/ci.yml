@@ -3171,11 +3171,11 @@ jobs:
       - name: Summarize test file timings
         run: node --import tsx .github/scripts/report-ci-timings.mjs
 
+  # CI-GATE-1: the gate answers also when the run is stopped. A skipped required check counts as
+  # passed on GitHub, so this must never become `!cancelled()`.
   ci-gate:
     name: CI gate
     needs: [select, promote, reachability, security]
-    # CI-GATE-1: also when the run is stopped. A skipped required check counts as
-    # passed on GitHub, so this must never become `!cancelled()`.
     if: always()
     runs-on: ubuntu-24.04
     steps:
