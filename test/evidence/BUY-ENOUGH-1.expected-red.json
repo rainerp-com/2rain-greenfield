@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "packet": "BUY-ENOUGH-1",
+  "entries": [
+    {
+      "name": "be-late-counts",
+      "claim": "What comes too late does not count as there (silent harm: too little is ordered).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "      drafted -\n      lateTotal -\n",
+      "replacement": "      drafted -\n",
+      "test": { "files": ["test/unit/enough.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "be-late-never-comes",
+      "claim": "What comes late still covers what is promised after it (silent harm: ordered twice).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "        there += exactUnits(coming.shift()!.quantity);\n",
+      "replacement": "        coming.shift();\n",
+      "test": { "files": ["test/unit/enough.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "be-parts-of-the-missing",
+      "claim": "Parts are taken for what is really made, whole packs with them (silent harm: too few parts).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "(index === missing.length - 1 ? proposed : up(settled(sum), 1n)) -",
+      "replacement": "up(settled(sum), 1n) -",
+      "test": { "files": ["test/unit/enough.test.ts"] },
+      "kills": []
+    },
+    {
+      "name": "be-use-of-another-company",
+      "claim": "Only this company's movements are counted as use (silent harm: another company's figures shown and ordered by).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "              AND m.${q(movement.legalEntity!.column)} = $1::uuid\n",
+      "replacement": "              AND $1::uuid IS NOT NULL\n",
+      "test": { "files": ["test/postgres/buy-enough.test.ts"] },
+      "kills": []
+    }
+  ]
+}
