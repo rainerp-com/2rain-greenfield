@@ -123,6 +123,7 @@ import { clockInNamedEngine } from './clock-named-action.js';
 import { lotEngine } from './lot-expiry-action.js';
 import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
+import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
@@ -1211,6 +1212,7 @@ export function composeServingGateways(
       queryGateway,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
+    copyRecordEngine({ operationGateway, queryGateway, records: withLines }),
     changeLinkEngine({
       ...acting,
       pool: runtimePool,

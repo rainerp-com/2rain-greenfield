@@ -86,7 +86,7 @@ import { changeHistorySchemas } from './change-history.js';
 import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { recordCodeSchemas } from './record-codes.js';
-import { recordCopySchemas } from './record-copy.js';
+import { recordCopySchemas } from './record-copy-schema.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import {

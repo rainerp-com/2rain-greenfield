@@ -22,6 +22,7 @@ import {
   type SurfaceDocumentEditor,
 } from '@north-star/canonical-model';
 import {
+  pricedValues,
   startingEvidence,
   startingValues,
   type CompiledStartingValue,
@@ -139,6 +140,10 @@ interface Kind {
   /** The links the design fills in where nobody gave one, with their types. */
   readonly startedLinks: ReadonlyMap<string, string>;
 }
+const columnOf = ({ entityId }: Kind, columnId: string) => ({
+  entityId,
+  columnId,
+});
 const lineNumberOf = ({ editor, entityId }: Kind) =>
   editor?.lineNumberFieldId ??
   `${entityId.replace(':entity.', ':field.')}_line_number`;
@@ -221,6 +226,13 @@ class ThereAlready extends Error {
 /** An ordinary create took this ID, or every key of this source. */
 class KeyTaken extends Error {}
 class CameOutOtherwise extends Error {}
+
+/** The create that a record of this type stands on. */
+const MADE_UNDER = `SELECT record_id, request_id::text, NULL AS key
+   FROM platform.trust_business_change_documents
+  WHERE tenant_id = $1 AND environment_id = $2
+    AND record_type = $3 AND record_id = $4 AND revision = 1
+    AND invocation_outcome = 'SUCCEEDED'`;
 
 /** The part of every ID and key that keeps companies and types apart. */
 const within = (
@@ -899,16 +911,8 @@ export function recordWithLines(
   ): Promise<Identity> => {
     const at = [view.tenantId, view.environmentId];
     const recordId = openedRecordKey(keyPart(view, request), 'id');
-    const [mine] = (
-      await ask(
-        `SELECT record_id, request_id::text, NULL AS key
-           FROM platform.trust_business_change_documents
-          WHERE tenant_id = $1 AND environment_id = $2
-            AND record_type = $3 AND record_id = $4 AND revision = 1
-            AND invocation_outcome = 'SUCCEEDED'`,
-        [...at, request.entityId, recordId],
-      )
-    ).rows;
+    const [mine] = (await ask(MADE_UNDER, [...at, request.entityId, recordId]))
+      .rows;
     if (mine && !madeHere(mine)) throw new KeyTaken();
     if (mine)
       throw new ThereAlready(
@@ -1123,12 +1127,10 @@ export function recordWithLines(
       );
     return found
       .sort((a, b) => a.at - b.at)
-      .map(({ kind, line, column, reason }) => ({
-        kind,
-        line,
-        column,
-        reason,
-      }));
+      .map(({ at: _at, ...doubt }) => {
+        void _at;
+        return doubt;
+      });
   };
 
   /** A refusal in words, beside the column it is about; a fault is thrown. */
@@ -1159,9 +1161,19 @@ export function recordWithLines(
       ...anchorsOf(details?.fieldAnchors),
     ].find((id): id is string => typeof id === 'string' && columns.has(id));
     const field = contract.fields.find(({ fieldId }) => fieldId === at);
+    // A price somebody may not set, or not below what the design allows.
+    const own = pricedValues(contract.resolvedValues).find(
+      ({ selectionPolicy: policy }) =>
+        policy &&
+        (code === 'MODULE_RESOLVED_OVERRIDE_DENIED' ||
+          code === policy.refusals.belowFloor),
+    );
+    const about = at ?? own?.fieldId;
     return {
       ...place,
-      column: at ? kind.column(at) : null,
+      column: about ? kind.column(about) : null,
+      ...(about && columnOf(kind, about)),
+      ...(own && { ownWouldDo: true as const }),
       reason: denied
         ? 'You may not make this with these values.'
         : (refusal?.sentence ??
@@ -1256,6 +1268,7 @@ export function recordWithLines(
           .map((link) => ({
             ...place,
             column: kind.column(link.id),
+            ...columnOf(kind, link.id),
             value: linkWords(link),
           })),
         ...contract.fields.flatMap(({ fieldId: id }) => {
@@ -1272,6 +1285,7 @@ export function recordWithLines(
                 {
                   ...place,
                   column: kind.column(id),
+                  ...columnOf(kind, id),
                   value: said(words, id, value),
                 },
               ];
@@ -1297,6 +1311,9 @@ export function recordWithLines(
       }),
       differs,
       filled: records.flatMap(filledOf),
+      unfound: records.flatMap((record) =>
+        unfoundOf(record, stored.get(record)!),
+      ),
       seen: seenOf(view, request, records, stored, differs, read),
     };
   };
@@ -1337,6 +1354,27 @@ export function recordWithLines(
     return [...given, ...started, ...named];
   };
 
+  /** Figures somebody gave where the design has none of its own today. One it
+   * has, and this person may not see, is not said to be missing. */
+  const unfoundOf = (
+    { kind, place, values }: Planned,
+    row: SemanticRecordDto,
+  ): GivenPlace[] =>
+    (kind.create.inputContract.resolvedValues ?? []).flatMap(
+      ({ fieldId, referenceValueFieldId: kept }) =>
+        values[fieldId] != null &&
+        kept !== undefined &&
+        row.values[kept] === null &&
+        !row.withheldFieldIds?.includes(kept)
+          ? [
+              {
+                ...place,
+                column: kind.column(fieldId),
+                ...columnOf(kind, fieldId),
+              },
+            ]
+          : [],
+    );
   /** Beside a figure somebody gave stands what the design would have written:
    * the record keeps both, whoever typed the first. */
   const differencesOf = (
@@ -1364,6 +1402,7 @@ export function recordWithLines(
               {
                 ...place,
                 column: kind.column(fieldId),
+                ...columnOf(kind, fieldId),
                 // As it is kept, so that both are written alike.
                 given: said(words, fieldId, row.values[fieldId] ?? given),
                 ours: said(words, fieldId, ours),
@@ -1383,6 +1422,7 @@ export function recordWithLines(
               {
                 ...place,
                 column: kind.column(id),
+                ...columnOf(kind, id),
                 given: shortened(String(given)),
                 ours: ours === null ? 'empty' : said(words, id, ours),
                 kept: 'ours',
@@ -1486,7 +1526,11 @@ export function recordWithLines(
         const { kind, place, values, links, recordId } = record;
         const row = ours.get(recordId);
         const told = (id: string): GivenDifference[] => {
-          const one = { ...place, column: kind.column(id) };
+          const one = {
+            ...place,
+            column: kind.column(id),
+            ...columnOf(kind, id),
+          };
           const entityId = kind.startedLinks.get(id);
           if (entityId !== undefined) {
             const target = row?.relationLabels?.[id]?.recordId;
@@ -1834,6 +1878,36 @@ export function recordWithLines(
   };
 
   return {
+    made: async (view, { entityId, company, key: own }) => {
+      assertRequestRuntimeView(view);
+      const asked: RecordWithLinesRequest = {
+        entityId,
+        company,
+        key: own,
+        lines: [],
+        channel: 'UI',
+      };
+      const recordId = openedRecordKey(keyPart(view, asked), 'id');
+      const { rows } = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        (client) =>
+          client.query<MadeRow>(MADE_UNDER, [
+            view.tenantId,
+            view.environmentId,
+            entityId,
+            recordId,
+          ]),
+      );
+      return rows[0] && madeHere(rows[0])
+        ? {
+            status: 'there',
+            type: designWords(view, entityId).own,
+            by: 'key',
+            record: shownAs(view, asked, await opened(view, asked, recordId)),
+          }
+        : null;
+    },
     look: (view, request) =>
       step<RecordWithLinesLook>(view, request, (found) =>
         lookAt(view, request, found),
