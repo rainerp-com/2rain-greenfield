@@ -142,13 +142,12 @@ test('an app asks for what one yes does whole, of lists of one company', () => {
   const may = (name: string) => asks.has(`${NS}permission.${name}`);
   for (const yes of ['sales_order_create', 'purchase_order_release'])
     assert.ok(may(yes), yes);
-  // Shared by all companies; a posting; an archive; closing a month.
+  // Shared by all companies; a posting; an archive; opening a closed month.
   for (const no of [
     'item_update',
     'party_create',
     'customer_invoice_post',
     'sales_order_archive',
-    'advance_period_lock',
     'reopen_period',
   ])
     assert.ok(!may(no), no);

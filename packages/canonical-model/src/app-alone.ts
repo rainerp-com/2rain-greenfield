@@ -145,7 +145,7 @@ export function askableActs(design: unknown): ReadonlySet<string> {
           ? Object.keys(operation).every((key) => PLAIN_ACT.has(key))
           : effect.kind !== 'archiveRecordEffect' &&
             effect.kind !== 'restoreRecordEffect' &&
-            // A change of a value that a person has to confirm (closing a month) is
+            // A change that a person has to confirm (opening a closed month) is
             // theirs from the start.
             (effect.kind !== 'updateRecordEffect' ||
               operation.confirmation === 'none') &&
