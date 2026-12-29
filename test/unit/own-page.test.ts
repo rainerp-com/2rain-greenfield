@@ -281,6 +281,11 @@ test('one list of parts says for whom each is, and keeps its spelling', () => {
     [{ kind: 'list', surface: 'a.b:surface.c' }, 'list a.b:surface.c'],
     [{ kind: 'report', surface: 'a.b:surface.c' }, 'report a.b:surface.c'],
     [{ kind: 'create', surface: 'a.b:surface.c' }, 'create a.b:surface.c'],
+    // CHAT-BLOCK-1: rows by their form, for our own people alone.
+    [
+      { kind: 'known', source: 'a.b:source.c', show: 'talk' },
+      'known a.b:source.c as talk',
+    ],
     // As packet OUTSIDE-1 spells them: its door signs a digest of each.
     [
       { kind: 'records', viewId: 'a.b:outside_view.c', as: 'cards' },

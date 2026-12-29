@@ -127,12 +127,15 @@ import {
 import { DEFAULT_SIDE_PLACE } from '../../../packages/canonical-model/src/side-place-defaults.js';
 import {
   doorNamed,
+  listeningForSide,
   servedBy,
+  toldSide,
   withSidePlace,
   type LiveDoor,
 } from './side-place.js';
 import { LIVE_PARTS_CSP_HASH } from './live-parts-client.js';
 import { withLiveParts } from './live-parts.js';
+import { SIDE_PARTS_CSP_HASH } from './side-parts-client.js';
 import { createLiveDoor, type LiveDoorOptions } from './live-door.js';
 import { DESIGN_CONTROLS, staffDesignChoice } from './staff-design-screen.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
@@ -165,6 +168,7 @@ import {
   renderDailyStock,
   renderTaxSettings,
   loadShellMenu,
+  loadSidePanel,
   renderMyResult,
   renderOpenAccounts,
   renderStockNumberPage,
@@ -504,23 +508,25 @@ export function createSurfaceRuntimeServer(
           sameOriginRequest(request),
         );
       const page = () =>
-        handleRequest(
-          entry,
-          gateways && { ...gateways, offersList },
-          request,
-          response,
-          demoActors,
-          customize,
-          options.readSnapshot,
-          gateways ? options.live : undefined,
-          documents,
-          options.selectedDemoActor,
-          origins,
-          frames,
-          options.roleGuide,
-          tourMemory,
-          options.pageFailed,
-          options.goLivePatienceMs,
+        listeningForSide(() =>
+          handleRequest(
+            entry,
+            gateways && { ...gateways, offersList },
+            request,
+            response,
+            demoActors,
+            customize,
+            options.readSnapshot,
+            gateways ? options.live : undefined,
+            documents,
+            options.selectedDemoActor,
+            origins,
+            frames,
+            options.roleGuide,
+            tourMemory,
+            options.pageFailed,
+            options.goLivePatienceMs,
+          ),
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
@@ -632,10 +638,22 @@ async function handleRequest(
     ask = true,
   ): Promise<T> => {
     if (!live?.length) return page;
+    const doors = ask ? await here() : live;
     const placed = withSidePlace(page, {
       place: DEFAULT_SIDE_PLACE,
-      served: servedBy(ask ? await here() : live),
+      served: servedBy(doors),
+      // Where doors serve the place alone, as behind the real sign-in, it is as
+      // it comes: nobody arranges it there.
+      ...(doors.some(({ sideOnly }) => !sideOnly) && { arranged: toldSide() }),
     });
+    if (placed.html.includes(' data-side-asks='))
+      response.setHeader(
+        'content-security-policy',
+        String(response.getHeader('content-security-policy')).replace(
+          'script-src ',
+          `script-src '${SIDE_PARTS_CSP_HASH}' `,
+        ),
+      );
     return placed.html.includes('data-live-holder=')
       ? { ...placed, html: withLiveParts(placed.html) }
       : placed;
@@ -2133,6 +2151,7 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           const service = await customize(view);
+          if (gateways) await loadSidePanel(view, gateways);
           return service
             ? withPickChoice(
                 // Its first page alone, and never after a press.
@@ -3456,11 +3475,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import {
-  assistantCompany,
-  nameRecordApprovals,
-  typeOfPage,
-} from './surface-runtime.js';
+import { assistantCompany, typeOfPage } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { LiveDoor } from './side-place.js';
 

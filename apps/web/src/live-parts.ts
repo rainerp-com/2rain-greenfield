@@ -29,6 +29,8 @@ export interface LivePart {
   readonly fixed?: true;
   /** What the page says of itself, where its address does not. */
   readonly page?: string;
+  /** It is about the person alone, whatever record is on the screen. */
+  readonly mine?: true;
   /** What one row is called, and several. */
   readonly called?: readonly [string, string];
 }
@@ -104,7 +106,7 @@ export const liveDoorMarks = ({
 /** A part of a page, under the title the company gave it. */
 export function renderLivePart(part: LivePart, id: string): string {
   const inner = livePartInner(part, id, false);
-  const marks = `${part.page ? ` data-live-page="${h(part.page)}"` : ''}${liveDoorMarks(part)}`;
+  const marks = `${part.page ? ` data-live-page="${h(part.page)}"` : ''}${part.mine ? ' data-live-mine' : ''}${liveDoorMarks(part)}`;
   // Two drawings with one sign are the same part, whatever happened in it.
   const sign = createHash('sha256').update(`${marks} ${inner}`).digest('hex');
   return `<div class="live-scope live-on-page" data-live-sign="${sign.slice(0, 16)}" data-live-holder="${part.form.kind}" data-live-with="${h(part.form.kind === 'standing' ? (part.form.opens ?? part.source) : part.source)}"${marks}>${inner}</div>`;
@@ -225,7 +227,7 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 export function withLiveParts(html: string): string {
   const end = html.lastIndexOf('</body>');
   return end < 0 ||
-    !html.includes('data-live-part=') ||
+    !/ data-live-part=|<aside id="side-place"/u.test(html) ||
     html.includes('data-live-script')
     ? html
     : `${html.slice(0, end)}<link rel="stylesheet" href="${LIVE_PARTS_STYLESHEET_HREF}"><script data-live-script>${LIVE_PARTS_SCRIPT}</script>${html.slice(end)}`;

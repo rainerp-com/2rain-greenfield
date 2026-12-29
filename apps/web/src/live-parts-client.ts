@@ -22,7 +22,18 @@ import { createHash } from 'node:crypto';
 export const PLAIN_YES =
   /^(?:y|yes|yeah|yep|ok|okay|sure|go|go ahead|do it|confirm|approve|yes,? please|yes,? do it)[.!\s]*$/iu;
 
+/** Where the person is, as an address. The one place that says it. A page of the
+ * company's own says itself what it is: the record beside it, or the page and
+ * its company; its address can be longer than any a door takes. */
+export const WHERE_THE_PERSON_IS = String.raw`const where = () => {
+    const own = document.querySelector('[data-page-tells]');
+    if (!own) return location.search;
+    const beside = document.querySelector('[data-own-panel]:not([hidden])') && new URLSearchParams(location.search).get('show');
+    return beside ? '?' + beside : own.dataset.pageTells;
+  };`;
+
 export const LIVE_PARTS_SCRIPT = String.raw`(() => {
+  ${WHERE_THE_PERSON_IS}
   /**
    * Parts of one door that stand together: those of the place at the side, or
    * those of the page. A part that is not there is a spare one nobody sees, so
@@ -35,7 +46,9 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const over = new AbortController();
   const on = (node, type, does) => node.addEventListener(type, does, { signal: over.signal });
   const wait = (does, after) => setTimeout(() => { if (!over.signal.aborted) does(); }, after);
-  const door = root.dataset.liveDoor;
+  const door = root.dataset.liveDoor || 'none';
+  /** Nobody sees it: the place it stands in is shut. */
+  const shut = () => root.closest('[hidden]') !== null;
   // Many talks that are kept, side by side. Without it there is one talk, that
   // lives as long as the server remembers it.
   /** One talk, that of the page: of its record, or of the person. */
@@ -156,19 +169,13 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const post = (action, body, signal) => fetch('/?' + door + '=' + action, {
     method: 'POST',
     headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', ['x-northstar-' + door]: '1' },
-    body: JSON.stringify({ source: action === 'list' ? sourceOf('standing', 'ticks', 'talk') : action === 'tick' ? sourceOf('ticks') : action === 'stop' || action === 'stopAll' ? sourceOf('standing', 'talk') : sourceOf('talk'), screen: screenNow() || { surfaceId: null }, ...body, page: root.dataset.livePage || where() }),
+    body: JSON.stringify({ source: action === 'list' ? sourceOf('standing', 'ticks', 'talk') : action === 'tick' ? sourceOf('ticks') : action === 'stop' || action === 'stopAll' ? sourceOf('standing', 'talk') : sourceOf('talk'), screen: screenNow() || { surfaceId: null }, ...body, page: about() }),
     keepalive: action === 'ask' || action === 'say',
     signal,
   });
-  /** Where the person is. The one place that says it. A page of the company's
-   * own says itself what it is: the record beside it, or the page and its
-   * company; its address can be longer than any a door takes. */
-  const where = () => {
-    const own = document.querySelector('[data-page-tells]');
-    if (!own) return location.search;
-    const beside = document.querySelector('[data-own-panel]:not([hidden])') && new URLSearchParams(location.search).get('show');
-    return beside ? '?' + beside : own.dataset.pageTells;
-  };
+  /** What a door is told of the page: that of the screen, and where that is no
+   * list and no record, the company the part itself stands in. */
+  const about = () => new URLSearchParams(where()).has('surface') ? where() : root.dataset.livePage || where();
   const screenNow = () => {
     const params = new URLSearchParams(where());
     const called = document.querySelector('[data-page-called]')?.dataset.pageCalled;
@@ -661,14 +668,14 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   let sending = [];
   const nameNow = (id) => chats.find((one) => one.id === id)?.name;
   /** Of the talk of a page: with the record, or else the company, it is about. */
-  const ABOUT = FIXED ? '-' + (screenNow()?.recordId || root.dataset.livePage || '') : '';
+  const ABOUT = FIXED ? '-' + (root.dataset.livePage ?? (root.hasAttribute('data-live-mine') ? '' : screenNow()?.recordId) ?? '') : '';
   const draftOf = (id) => '-draft-' + (id || 'new') + ABOUT;
   const keepDraft = (id, text) => remember(draftOf(id), text || null);
 
   /** The open chat, live for as long as something is done in it. */
   const follow = async (missing = 0) => {
     const owner = conversation;
-    if (!owner || !kept() || document.hidden || (FIXED && !has('talk'))) return;
+    if (!owner || !kept() || document.hidden || (FIXED && (shut() || !has('talk')))) return;
     const version = generation;
     watching?.abort();
     const mineOnly = watching = new AbortController();
@@ -820,6 +827,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   };
 
   /** Another chat on the screen. The draft of the one before stays with it. */
+  /** Where a talk opens from a row: here, or in the place at the side. */
+  const opens = () => has('talk') || (!DOCK && document.querySelector('[data-side-place][data-live-door="' + door + '"] .side-body [data-live-part=talk]') !== null);
   const openChat = (id, focus = true) => {
     // A page without the talk: the place at the side shows it, where there is one.
     if (!DOCK && !has('talk')) {
@@ -946,7 +955,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
           const row = list.appendChild(element('li'));
           row.setAttribute('data-chat', one.id);
           // Without a talk of its own a row is only read.
-          const open = keyed(row.appendChild(FIXED ? element('div', null, 'live-row') : button(null, 'live-chat', () => openChat(one.id))), one.id);
+          const open = keyed(row.appendChild(FIXED || !opens() ? element('div', null, 'live-row') : button(null, 'live-chat', () => openChat(one.id))), one.id);
           open.appendChild(element('span', one.name, 'live-chat-name'));
           const by = one.leadId && nameNow(one.leadId);
           open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'live-muted'));
@@ -1065,7 +1074,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
 
   /** The talk that somebody looks at here, so that the door knows that they are
    * there: never one that is shut away, or on a page nobody sees. */
-  const seen = () => (!document.hidden && !root.hidden && kept() && has('talk') && conversation) || undefined;
+  const seen = () => (!document.hidden && !shut() && kept() && has('talk') && conversation) || undefined;
   let polling = null;
   let polls = 0;
   /** What the list shows; then again after a while. */
@@ -1077,7 +1086,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (document.hidden) return;
     // Only the asking may fail: a fault in the showing is not a lost connection.
     let answer = null;
-    try { answer = await wants('list', { ticks: !root.hidden && has('ticks'), ticksSource: sourceOf('ticks'), follows: seen() }); } catch { /* It asks again. */ }
+    try { answer = await wants('list', { ticks: !shut() && has('ticks'), ticksSource: sourceOf('ticks'), follows: seen() }); } catch { /* It asks again. */ }
     const went = answer !== null;
     if (went) {
       if (round !== polls) return;
@@ -1087,11 +1096,11 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       showList();
       const own = chats.find((one) => one.id === conversation);
       // Something happened in the open chat while nobody was looking.
-      if (own && kept() && !watching && state && !root.hidden && (own.now === 'working' || own.now === 'stopping' || own.lastAt > state.lastAt)) follow();
+      if (own && kept() && !watching && state && !shut() && (own.now === 'working' || own.now === 'stopping' || own.lastAt > state.lastAt)) follow();
     }
     if (round !== polls) return;
     const alive = chats.some(({ group }) => group === 'needsYou' || group === 'working');
-    if (!root.hidden || alive) polling = wait(poll, !went ? 5000 : root.hidden ? 15000 : 2500);
+    if (!shut() || alive) polling = wait(poll, !went ? 5000 : shut() ? 15000 : 2500);
   };
 
   /** Beside the talk where there is room, else in its place. */
@@ -1124,7 +1133,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     toggle.setAttribute('aria-expanded', String(open));
     remember('-open', open ? '1' : '0');
     if (open) document.dispatchEvent(new Event('northstar-side-open'));
-    if (focus) (open ? input : toggle).focus();
+    if (focus) (!open ? toggle : has('talk') ? input : part('close')).focus();
     if (KEPT) {
       poll();
       if (open) { if (!watching) follow(); } else { watching?.abort(); watching = null; }
@@ -1135,6 +1144,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (DOCK) { setOpen(read('-open') === '1'); return; }
     if (KEPT) { poll(); if (!watching) follow(); }
   };
+  if (!DOCK && root.closest('[data-side-place]')) on(document, 'northstar-side-open', wake);
   const load = () => {
     conversation = FIXED ? 'page' : read(slot());
     if (kept()) { input.value = read(draftOf(conversation)) || ''; showTalk(); }
@@ -1179,7 +1189,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     // A browser allows few open connections: a page nobody sees holds none.
     if (document.hidden) { watching?.abort(); watching = null; clearTimeout(polling); return; }
     poll();
-    if (!root.hidden) follow();
+    if (!shut()) follow();
   });
 
   on(form, 'submit', (event) => {
@@ -1309,7 +1319,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const bind = () => {
     const doors = new Map();
     for (const one of document.querySelectorAll('[data-live-holder]')) {
-      const key = one.dataset.liveDoor + ' ' + one.dataset.liveWith;
+      const key = (one.closest('[data-side-place]') ? 'side ' : '') + one.dataset.liveDoor + ' ' + one.dataset.liveWith;
       doors.set(key, [...(doors.get(key) || []), one]);
     }
     for (const [key, { holders, end }] of bound) {

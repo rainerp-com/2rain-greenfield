@@ -57,6 +57,8 @@ import {
 } from '../../canonical-model/src/first-page.js';
 import {
   OWN_PAGE_SURFACE_READER,
+  SIDE_PAGE_SURFACE_READER,
+  declaresSidePages,
   declaresOwnPages,
   ownPagesOf,
 } from '../../canonical-model/src/own-page.js';
@@ -2873,6 +2875,7 @@ function surfaceManifestPayload(
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresOwnPages(original) ? OWN_PAGE_SURFACE_READER : 0,
+    declaresSidePages(original) ? SIDE_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,

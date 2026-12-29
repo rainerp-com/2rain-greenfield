@@ -373,6 +373,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-happened.test.ts',
     'test/unit/workflow-engine-readers.test.ts',
     'test/unit/agent-run-rights.test.ts',
+    'test/unit/side-page.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',

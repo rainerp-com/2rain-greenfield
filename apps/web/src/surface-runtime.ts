@@ -57,7 +57,7 @@ import {
   type StepButtonGateway,
 } from './step-button.js';
 import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
-import type { LiveSources } from './side-place.js';
+import { tellSide, type LiveSources, type SidePart } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
@@ -209,6 +209,7 @@ import {
 } from '../../../packages/canonical-model/src/first-page.js';
 import {
   declaresOwnPages,
+  declaresSidePages,
   ownPagesOf,
   type OwnPage,
 } from '../../../packages/canonical-model/src/own-page.js';
@@ -2263,6 +2264,8 @@ async function renderSurfaceRuntimeWithDataInContext(
   if (drawnAs() === 'frame' && !standsInFrame(view, requestUrl))
     return awayFromFrame(askedUrl.pathname + askedUrl.search);
   if (drawnAs() === undefined) {
+    if (askedUrl.searchParams.has(SIDE_PARAMETER))
+      return renderSideParts(view, askedUrl, gateways, reads?.finishReads);
     const ownPage = askedUrl.searchParams.has(OWN_PAGE_PARAMETER)
       ? await renderOwnPage(view, askedUrl, gateways, reads?.finishReads)
       : null;
@@ -19718,6 +19721,15 @@ async function companyOfPage(
 const ownPagesFor = (
   view: RuntimeViewContract.RequestRuntimeView,
   held: readonly string[],
+): readonly OwnPage[] => peoplesPages(view, held).filter(({ side }) => !side);
+/** The panels at the right for one of these roles, by their names. */
+const panelsFor = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
+): readonly OwnPage[] => peoplesPages(view, held).filter(({ side }) => side);
+const peoplesPages = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
 ): readonly OwnPage[] =>
   ownPagesOf(view.projections.surface.payload)
     .filter(({ roles }) => roles.some((role) => held.includes(role)))
@@ -19749,6 +19761,143 @@ async function ownPagesInMenu(
     .read(view as never, rememberedCompany(view) ?? null)
     .catch(() => []);
   return ownPagesFor(view, held).filter(({ menu }) => menu !== undefined);
+}
+
+/** CHAT-BLOCK-1: what this person's role arranged for the panel, told to the
+ * place that draws it. Asked only where the design has such a page. Who has
+ * several such roles has the one whose name comes first. */
+export async function loadSidePanel(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { heldRoles }: Pick<SurfaceRuntimeGateways, 'heldRoles'>,
+): Promise<void> {
+  if (!heldRoles || !declaresSidePages(view.projections.surface.payload))
+    return;
+  const held = await heldRoles
+    .read(view as never, rememberedCompany(view) ?? null)
+    .catch(() => []);
+  const page = panelsFor(view, held)[0];
+  if (!page) return;
+  tellSide({
+    asks: `/?${new URLSearchParams({ [SIDE_PARAMETER]: page.pageId }).toString()}`,
+    title: page.title,
+    parts: page.parts.flatMap((part): readonly SidePart[] => {
+      if (part.kind !== 'known') return [{ place: placeOf(sidePartKey(part)) }];
+      const declared = view.engines?.sources.find(
+        ({ sourceId }) => sourceId === part.source,
+      );
+      // An engine that is gone gives nothing.
+      return declared?.form?.kind === part.show
+        ? [{ source: part.source, title: declared.label, declared }]
+        : [];
+    }),
+  });
+}
+const SIDE_PARAMETER = 'side';
+const sidePartKey = (part: OwnPage['parts'][number]): string =>
+  part.kind === 'words' ? `words ${part.text}` : pagePartKey(part);
+
+/** The parts of a panel that the server draws, for the company of the page the
+ * person is on: each asked with their rights, as on any page. */
+async function renderSideParts(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  finishReads: (() => Promise<void>) | undefined,
+): Promise<SurfaceRuntimeResponse> {
+  const answer = (
+    statusCode: number,
+    body: string,
+  ): SurfaceRuntimeResponse => ({
+    statusCode,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Beside the page</title></head><body><div data-side-parts>${body}</div></body></html>`,
+  });
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const search = url.searchParams.get('at') ?? '';
+  const company =
+    (
+      await assistantCompany(view, gateways.queryGateway, {
+        surfaceId: new URLSearchParams(search).get('surface'),
+        search,
+      }).catch(() => null)
+    )?.companyId ?? null;
+  const held = (await gateways.heldRoles?.read(view as never, company)) ?? [];
+  const page = panelsFor(view, held).find(
+    ({ pageId }) => pageId === url.searchParams.get(SIDE_PARAMETER),
+  );
+  if (!page) return answer(404, '');
+  const now = gateways.clock?.() ?? new Date();
+  const pages = ownPagesFor(view, held);
+  const shown: { readonly key: string; readonly html: string }[] = [];
+  const parts: FirstPageShown[] = [];
+  const line = (words: string) => `<p role="status">${words}</p>`;
+  for (const part of page.parts) {
+    if (part.kind === 'known') continue;
+    const key = sidePartKey(part);
+    if (part.kind === 'words') {
+      shown.push({
+        key,
+        html: `<div class="own-words">${pageWords(part.text)}</div>`,
+      });
+      continue;
+    }
+    if (part.kind === 'page') {
+      const to = pages.find(({ pageId }) => pageId === part.pageId);
+      if (to)
+        shown.push({
+          key,
+          html: `<a class="secondary-action" href="${escapeHtml(ownPageHref(to.pageId, company))}">${escapeHtml(to.title)}</a>`,
+        });
+      continue;
+    }
+    try {
+      const one = await shownPart(
+        view,
+        part,
+        selection.surfaces,
+        company,
+        gateways,
+        now,
+        // A drawing has no room here: its list says where it stands.
+        MOST_DRAWINGS_ON_A_PAGE,
+      );
+      if (one === 'noCompany')
+        shown.push({
+          key,
+          html: line('Choose a company to see this.'),
+        });
+      else if (one) parts.push(one);
+    } catch (error) {
+      // Its kind alone: a message could hold something of a record.
+      console.error('SIDE_PART_UNREAD', {
+        surfaceId: part.surface,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      shown.push({
+        key,
+        html: line('A part of this could not be read just now.'),
+      });
+    }
+  }
+  await finishReads?.();
+  for (const part of await withReportCharts(view, parts, company, gateways)) {
+    const [group, html] = firstPagePart(part, view);
+    shown.push({
+      key: part.key,
+      html: group === 'tiles' ? `<ul>${html}</ul>` : html,
+    });
+  }
+  return answer(
+    200,
+    shown
+      .map(({ key, html }) => {
+        const place = placeOf(key);
+        // Whatever names something inside it names it here: the page it stands
+        // beside can hold the same part.
+        return `<div data-side-part="${place}">${atPlace(html, { place: `side-${place}`, address: '/', surfaceId: '', reads: new Set(), opens: () => null })}</div>`;
+      })
+      .join(''),
+  );
 }
 /** The page of the company's own that a request shows. */
 const shownOwnPage = new WeakMap<object, string>();
@@ -21880,6 +22029,7 @@ export async function loadShellMenu(
     listsAreMade: gateways.listsAreMade === true,
     ownPages: await ownPagesInMenu(view, gateways),
   });
+  await loadSidePanel(view, gateways);
 }
 
 /** The list's surface when it has no record, archived ones included. */
