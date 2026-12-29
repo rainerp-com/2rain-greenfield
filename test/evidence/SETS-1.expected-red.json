@@ -119,6 +119,11 @@
         },
         {
           "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "the way back with 3 of 5 out: no parts on top of them, and the page says why",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
           "name": "a part by hand never takes the place of goods of the line itself",
           "expected": "strictly"
         }

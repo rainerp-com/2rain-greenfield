@@ -2,7 +2,7 @@
 
 Status: CODE FINAL
 CI tier: pull request
-Branch `packet/SETS-1` from `packet/BATCH-286`, merged again at 5402467863 (its later cures are not in it), with `packet/PROVE-1` merged. Design read: ACCEPT with six conditions, all six kept; the ruling (orders whose priced lines take stock) is built.
+Branch `packet/SETS-1` from `packet/BATCH-286`, merged again at 5402467863 (its later cures are not in it), with `packet/PROVE-1` merged. Code read: REVISE at 31d6024801 (B1, S1 to S3, three small ones), all cured; not read again yet. Design read: ACCEPT with six conditions, all six kept; the ruling (orders whose priced lines take stock) is built.
 
 **New grants: NONE. Migration: NONE.** New answer: `sets` of `extendLifecycle.stock`. That part of the kind is closed for a member of staff already and stays so, here and in SQL; the assistant may draft it, and the owner says yes.
 
@@ -55,7 +55,8 @@ Take without parts; a hold without parts; goods from the shelf among the parts; 
 - **Doors the read asked a test of, and that cannot bring such a line** (read in the code, no test): an import refuses lines of another record (`file-import.ts`, `refusalIn`); a record template writes values and no links (`record-template-content.ts`, `cells`); a workflow that acts by itself links only to the record that started it (`workflow-gateway.ts`). A template's lines and a Raise share one writer, which is proved by Raise.
 
 ## Gates, on this machine
-Green: the four files above and `prove-1-sold-set`; 28 neighbour files (holds, waiting, returns, sections, fills, Raise, parts lists, totals, rights of sources); 184 unit files that touch stock, Customize or readers; compiler; both type checks; eslint; `regen-shared --check`; `check-expected-red.sh`; the five controls. Part of the neighbours ran before the merge and before two small tidyings of `set-parts.ts`; the files of this packet ran after. The test shards are packed without a gap (853 to 862).
+At the first CODE FINAL (31d6024801): the four files of then and `prove-1-sold-set`, 28 neighbour files, 184 unit files, compiler.
+After the code read, on the cured files: `line-stock-sets`, `-shelf`, `-later` (red before the cure: 3 leave for 3, the way back, needed once), `-doors`, `-books` and `prove-1-sold-set`; neighbours `line-stock-hold`, `bill-taken`, `made-plan`, `item-flow`, `direct-delivery-doors`, `lines-follow-item`, `waiting-stock`; 84 unit and CI tests (sets, holds, Customize of line stock, taken billing, figures, `ci-tiers`); both type checks; eslint; `regen-shared --check`; `check-expected-red.sh`; the seven controls run red and restored. The three small ones: the cost and the margin of a set say "so far", a part is named only to who may read those lines, an empty list is told by Take and by the hold.
 
 ## Not checked
 The whole unit suite, integration, and the browser tests: the pull request runs them. Speed with thousands of priced lines on one record. The Customize form was tested as HTML, not clicked in a browser. One case of `repository-hygiene` and eight of `dependency-boundaries` need Docker, and `performance-budget` a machine that is idle; this one has neither.
