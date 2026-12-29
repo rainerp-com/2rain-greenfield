@@ -59,7 +59,13 @@ import {
 
 export interface AssistantRunsOptions extends Pick<
   AssistantEndpointOptions,
-  'businessCalendar' | 'model' | 'prices' | 'capUsd' | 'customize' | 'mintId'
+  | 'businessCalendar'
+  | 'model'
+  | 'prices'
+  | 'capUsd'
+  | 'customize'
+  | 'mintId'
+  | 'filePages'
 > {
   readonly immediateEdits: Extract<
     AssistantEndpointOptions['immediateEdits'],
@@ -217,6 +223,7 @@ export function createAssistantRuns(
         ...(options.businessCalendar
           ? { businessCalendar: options.businessCalendar }
           : {}),
+        ...(options.filePages ? { filePages: options.filePages } : {}),
         ...(options.mintId ? { mintId: options.mintId } : {}),
         // Never asked: with a keeper a plan is done, or waits in the store.
         approve: () => Promise.resolve(false),

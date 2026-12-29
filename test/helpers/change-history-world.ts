@@ -22,6 +22,7 @@ export async function withHistoryWorld(
     w: Awaited<ReturnType<typeof worldOf>> & { readonly f: Fixture },
   ) => Promise<void>,
   release = historyRelease(),
+  models?: Parameters<typeof withOrderEntryFixture>[7],
 ) {
   await withOrderEntryFixture(
     async (f) => run({ f, ...(await worldOf(f)) }),
@@ -29,6 +30,9 @@ export async function withHistoryWorld(
     0,
     0,
     release,
+    false,
+    undefined,
+    models,
   );
 }
 

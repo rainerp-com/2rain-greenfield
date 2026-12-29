@@ -111,7 +111,8 @@ export type ShopWorld = World & ReturnType<typeof pagesOf>;
 export const withShop = (
   run: (w: ShopWorld) => Promise<void>,
   release = shopRelease(),
-) => withHistoryWorld((w) => run({ ...w, ...pagesOf(w) }), release);
+  models?: Parameters<typeof withHistoryWorld>[2],
+) => withHistoryWorld((w) => run({ ...w, ...pagesOf(w) }), release, models);
 
 function pagesOf(w: World) {
   const base = w.f.app.baseUrl;

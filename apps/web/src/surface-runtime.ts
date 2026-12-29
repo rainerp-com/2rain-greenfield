@@ -356,6 +356,7 @@ import {
 } from '../../../packages/runtime/src/record-import.js';
 import {
   FileImportUnavailable,
+  type FileImportPageOffered,
   type FileImportStart,
   type FileImportState,
   type FileImportTarget,
@@ -8188,6 +8189,47 @@ function fileImportTarget(
   };
 }
 
+/** EXCEL-IN-1: every page of files that a company has set up, for the assistant
+ * of a person who brings one; whether they may use it is asked by each. */
+export function fileImportPages(
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+): readonly FileImportPageOffered[] {
+  const manifest = readCompiledSurfaceManifest(view);
+  const surfaces = manifest.surfaces.filter(
+    (surface) => surface.lifecycle === 'active',
+  );
+  const seen = new Set<string>();
+  return surfaces.flatMap((selected) => {
+    if (selected.surfaceRole !== 'list') return [];
+    const entityId = surfaceSourceEntityId(view, selected);
+    if (!entityId) return [];
+    const selection = { selected, surfaces, navigation: manifest.navigation };
+    return fileImportsFor(view.projections.surface.payload, entityId).flatMap(
+      (page) => {
+        const { query } = readCompiledSurfaceDataBinding(view, selected);
+        const target = fileImportTarget(
+          view,
+          selection,
+          query.queryId,
+          company,
+          page.id,
+        );
+        const key = `${entityId} ${page.id ?? ''}`;
+        if (!target || seen.has(key)) return [];
+        seen.add(key);
+        return [
+          {
+            target,
+            title: page.title ?? null,
+            href: fileImportHref(selected, company, page.id),
+          },
+        ];
+      },
+    );
+  });
+}
+
 /** What a form of a kind of lines shows, each field named with its lines. */
 function lineSurfaces(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -8878,7 +8920,10 @@ async function bulkFor(
     actions: may,
     matching,
     jobs: jobs.filter(
-      ({ description }) => description.queryId === binding.query.queryId,
+      ({ description }) =>
+        description.queryId === binding.query.queryId &&
+        // Files have their own page, and are listed there.
+        !description.file,
     ),
     labelOf: (fieldId: string) =>
       fieldLabel(fieldId, binding.query.sourceEntityId, selection.selected),

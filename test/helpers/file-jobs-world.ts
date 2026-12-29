@@ -94,7 +94,8 @@ export type JobWorld = ShopWorld & ReturnType<typeof jobsOf>;
 export const withFileJobs = (
   run: (w: JobWorld) => Promise<void>,
   release = jobRelease(),
-) => withShop((w) => run({ ...w, ...jobsOf(w) }), release);
+  models?: Parameters<typeof withShop>[2],
+) => withShop((w) => run({ ...w, ...jobsOf(w) }), release, models);
 
 const PRESSES = /name="press" value="([^"]+)"/gu;
 function jobsOf(w: ShopWorld) {

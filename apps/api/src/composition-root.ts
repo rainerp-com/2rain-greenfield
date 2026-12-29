@@ -54,6 +54,7 @@ import {
 import {
   assistantCompany,
   createSurfaceRuntimeServer,
+  fileImportPages,
   mapDisplayOrigins,
 } from '@north-star/web/app-server';
 import { GOOGLE_MAP_FRAME } from '@north-star/web/google-basemap';
@@ -277,6 +278,7 @@ export async function startComposedApplication(
       const shared = {
         immediateEdits: firstPartyImmediateEdits(),
         runtime,
+        filePages: fileImportPages,
         businessCalendar: COMPOSED_APPLICATION_INVENTORY_SCOPE,
         model: options.assistantModel ?? keyFileAssistantModel(),
         // The panel's handoff drafts through the Customize screen's

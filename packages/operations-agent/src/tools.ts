@@ -206,14 +206,46 @@ export const OPERATIONS_AGENT_TOOLS_FOR_MANY: readonly ModelToolDefinition[] =
 const FOR_MANY_WITH_LINES: readonly ModelToolDefinition[] = Object.freeze(
   OPERATIONS_AGENT_TOOLS_FOR_MANY.map(withLines),
 );
-export const operationsAgentTools = (manyAtOnce?: boolean, lines?: boolean) =>
-  manyAtOnce
-    ? lines
-      ? FOR_MANY_WITH_LINES
-      : OPERATIONS_AGENT_TOOLS_FOR_MANY
-    : lines
-      ? OPERATIONS_AGENT_TOOLS_WITH_LINES
-      : OPERATIONS_AGENT_TOOLS;
+/** EXCEL-IN-1: said where a person can give a file, and nowhere else. */
+const FILE_WORDS =
+  ' A FILE the person gave (its line reads File: name) is never typed over: one intent of its own {"file": name} answers with its sheets, its columns and where it can go; {"file": name, "into": one of those, "reading"?} has every row checked and shows the person the review, whose yes brings all of it in. "reading" holds {"sheet"?, "headerRow"?} and what the answer asks for. Of a file that came in, {"job": id, "turn": "undo"} plans to take it back.';
+const withFiles = (tool: ModelToolDefinition): ModelToolDefinition => {
+  if (tool.name !== 'erp_plan') return tool;
+  const inputSchema = structuredClone(tool.inputSchema) as {
+    properties: {
+      intents: { items: { properties: object; oneOf: object[] } };
+    };
+  };
+  const { items } = inputSchema.properties.intents;
+  items.properties = {
+    ...items.properties,
+    file: { type: 'string' },
+    into: { type: 'string' },
+    reading: { type: 'object' },
+  };
+  items.oneOf = [...items.oneOf, { required: ['file'] }];
+  return Object.freeze({
+    ...tool,
+    description: tool.description + FILE_WORDS,
+    inputSchema,
+  });
+};
+const WITH_FILES: readonly ModelToolDefinition[] = Object.freeze(
+  OPERATIONS_AGENT_TOOLS_FOR_MANY.map(withFiles),
+);
+const WITH_FILES_AND_LINES: readonly ModelToolDefinition[] = Object.freeze(
+  FOR_MANY_WITH_LINES.map(withFiles),
+);
+export const operationsAgentTools = (
+  manyAtOnce?: boolean,
+  lines?: boolean,
+  files?: boolean,
+) => {
+  if (!manyAtOnce)
+    return lines ? OPERATIONS_AGENT_TOOLS_WITH_LINES : OPERATIONS_AGENT_TOOLS;
+  if (files) return lines ? WITH_FILES_AND_LINES : WITH_FILES;
+  return lines ? FOR_MANY_WITH_LINES : OPERATIONS_AGENT_TOOLS_FOR_MANY;
+};
 
 /**
  * Data the model reads (a screen's record, a tool's result) inside a named

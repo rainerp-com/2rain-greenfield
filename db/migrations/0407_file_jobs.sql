@@ -101,7 +101,7 @@ DECLARE who uuid:=north_star_internal.agent_caller(c); BEGIN
   RETURN (SELECT coalesce(jsonb_agg(north_star_internal.bulk_job_said(x)#-'{description,recordIds}' ORDER BY coalesce(x.began_at,x.made_at) DESC,x.job_id),'[]') FROM (
     SELECT b.* FROM platform.bulk_jobs b WHERE (b.tenant_id,b.environment_id,b.owner_principal_id,b.company_id)
       =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),who,c)
-      AND (b.began_at IS NOT NULL OR ((b.description->'file') ? 'count' AND b.emptied_at IS NULL AND b.made_at>clock_timestamp()-interval '1 day')) AND (b.ended_at IS NULL OR b.ended_at>clock_timestamp()-interval '1 day')
+      AND (b.began_at IS NOT NULL OR (b.description ? 'file' AND b.emptied_at IS NULL AND b.made_at>clock_timestamp()-interval '1 day')) AND (b.ended_at IS NULL OR b.ended_at>clock_timestamp()-interval '1 day')
       ORDER BY coalesce(b.began_at,b.made_at) DESC,b.job_id LIMIT least(most,100)) x); END $$;
 
 -- As 0406; new: a file whose rows are all there and still being checked.

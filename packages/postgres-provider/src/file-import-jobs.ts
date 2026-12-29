@@ -43,6 +43,8 @@ import {
   type FileJobPress,
   type FileJobReview,
   type FileJobSummary,
+  type FileKept,
+  type RecordFileImportGateway,
 } from '../../runtime/src/record-file-import.js';
 import { RecordImportRefusal } from '../../runtime/src/record-import.js';
 import {
@@ -225,6 +227,8 @@ const PIECE_BACK = 20;
  * hold little; the engine writes two beside each other. */
 const BESIDE = 3;
 const PAGE = 500;
+/** The page of a file that nobody has said yet where it goes. */
+const ANYWHERE = '';
 /** Rows a page looks at to propose where the columns go. */
 const LOOKED_AT = 200;
 /** Wrong rows that a page lists; the file of them has all. */
@@ -301,7 +305,10 @@ export function fileImportJobs(parts: FileJobParts): {
     input: FileImportTarget,
     jobId: string,
   ) => Promise<boolean>;
-} {
+} & Pick<
+  NonNullable<RecordFileImportGateway['jobs']>,
+  'keep' | 'kept' | 'read'
+> {
   const { pool, operations, queries, mediation, jobs, withLines, rows } = parts;
   const context = trustedContextForRequestRuntimeView;
 
@@ -405,7 +412,10 @@ export function fileImportJobs(parts: FileJobParts): {
 
   // ---- The file as it stands -------------------------------------------------
 
-  const descriptionOf = (t: Target, file: FileOfJob) => ({
+  const descriptionOf = (
+    t: Pick<Target, 'operationId' | 'input'>,
+    file: FileOfJob,
+  ) => ({
     operationId: t.operationId,
     queryId: t.input.listQueryId,
     list: {},
@@ -415,7 +425,7 @@ export function fileImportJobs(parts: FileJobParts): {
 
   async function open(
     view: RequestRuntimeView,
-    t: Target,
+    t: Pick<Target, 'operationId' | 'input'>,
     { bytes, name }: { readonly bytes: Uint8Array; readonly name: string },
   ): Promise<string | { readonly problem: string }> {
     if (bytes.length > FILE_ROWS_LIMITS.bytes)
@@ -485,6 +495,63 @@ export function fileImportJobs(parts: FileJobParts): {
     return jobId;
   }
 
+  /** The first of them with words in it, as the file has them. */
+  async function kept(
+    view: RequestRuntimeView,
+    company: string,
+    name: string,
+  ): Promise<FileKept | null> {
+    const job = (await jobs.mine(view, company, 100)).find(
+      ({ state, description: { file } }) =>
+        state === 'gathering' && file?.page === ANYWHERE && file.name === name,
+    );
+    const { sheets } = job ? fileOf(job) : {};
+    if (!job || !sheets) return null;
+    return {
+      job: job.jobId,
+      name,
+      sheets: await Promise.all(
+        sheets.slice(0, 20).map(async (sheet) => {
+          const first = (
+            await jobs.records(
+              view,
+              company,
+              job.jobId,
+              ['open'],
+              sheet.from - 1,
+              20 + Math.min(sheet.headerRow, LOOKED_AT),
+            )
+          )
+            .map(({ after }) => after as unknown as KeptRow & { sheet: number })
+            .filter((row) => row.sheet === sheet.sheet);
+          const said = {
+            sheet: sheet.sheet,
+            name: sheet.name,
+            rows: sheet.rows,
+            headerRow: sheet.headerRow,
+          };
+          try {
+            const { head } = plannedFile(
+              { sheet: { ...sheet, sheets: 1 }, fields: [], filled: [] },
+              first,
+            );
+            return {
+              ...said,
+              columns: head.headers.map((header, at) => ({
+                name: header,
+                sample: head.columns[at]!.profile.secret
+                  ? ''
+                  : (head.columns[at]!.profile.samples[0] ?? ''),
+              })),
+            };
+          } catch (error) {
+            return { ...said, columns: [], problem: fileWords(error) };
+          }
+        }),
+      ),
+    };
+  }
+
   /** The job that holds the file, of this very page. */
   async function heldFile(
     view: RequestRuntimeView,
@@ -497,8 +564,9 @@ export function fileImportJobs(parts: FileJobParts): {
       job.state !== 'gathering' ||
       job.emptied ||
       !file.sheets ||
-      file.entityId !== t.input.entityId ||
-      file.page !== (t.input.page ?? t.input.entityId)
+      (file.page !== ANYWHERE &&
+        (file.entityId !== t.input.entityId ||
+          file.page !== (t.input.page ?? t.input.entityId)))
     )
       throw new FileImportUnavailable();
     const sheet =
@@ -2697,12 +2765,62 @@ export function fileImportJobs(parts: FileJobParts): {
     plan,
     look,
     press,
+    kept,
+    async keep(view, company, file) {
+      const input = {
+        company,
+        entityId: ANYWHERE,
+        entityLabel: '',
+        listQueryId: 'northstar.file-import:query.file',
+        page: ANYWHERE,
+        fields: [],
+      };
+      const made = await open(
+        view,
+        { operationId: 'northstar.file-import:operation.file', input },
+        file,
+      );
+      return typeof made === 'string' ? { job: made, name: file.name } : made;
+    },
+    async read(view, company, jobId, milliseconds) {
+      let job = await jobs.look(view, company, jobId);
+      const file = fileOf(job);
+      if (file.count === undefined || job.emptied)
+        throw new FileImportUnavailable();
+      if (job.state === 'gathering' || job.state === 'running')
+        job = await jobs.advance(view, company, jobId, milliseconds);
+      // Taking back may go on where its page is gone: then its own type is
+      // what is known.
+      const t = await targetOf(view, job).catch((error: unknown) => {
+        if (job.undoOf && error instanceof FileImportUnavailable) return null;
+        throw error;
+      });
+      const made = new Set(t?.part.links?.map(({ column }) => column));
+      const state = await shown(view, job);
+      if (state.stage !== 'job') throw new FileImportUnavailable();
+      return {
+        state,
+        entityId: file.entityId,
+        page: file.page,
+        types: [
+          ...new Set([
+            file.entityId,
+            ...(file.kindType === undefined ? [] : [file.kindType]),
+            ...(t?.lines ? [t.lines.entityId] : []),
+            ...(t?.fields ?? []).flatMap(({ fieldId, linkTo }) =>
+              made.has(fieldId) && linkTo ? [linkTo] : [],
+            ),
+          ]),
+        ],
+      };
+    },
     async mine(view, input) {
       return (await jobs.mine(view, input.company))
         .filter(({ description }) => {
           const file = description.file as unknown as FileOfJob | undefined;
           return (
-            file?.entityId === input.entityId &&
+            file?.count !== undefined &&
+            file.entityId === input.entityId &&
             file.page === (input.page ?? input.entityId)
           );
         })

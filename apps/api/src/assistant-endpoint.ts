@@ -21,6 +21,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   agentPreamble,
   OperationsAgentSession,
+  type OperationsAgentSessionOptions,
   runOperationsAgent,
   SpendMeter,
   SONNET_MODEL,
@@ -34,6 +35,7 @@ import {
   type ModelPrices,
   type PlanForApproval,
 } from '@north-star/operations-agent';
+import { FILE_ROWS_LIMITS } from '../../../packages/postgres-provider/src/file-rows.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   AI_APPROVED_BY_PERSON_ARGUMENT,
@@ -86,7 +88,8 @@ export interface AssistantEndpointOptions {
   readonly runtime: Pick<
     ComposedApplicationRuntime,
     'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
-  >;
+  > &
+    Partial<Pick<ComposedApplicationRuntime, 'fileImport' | 'bulkJobs'>>;
   /**
    * The company the person's page works in, proved through their workspace
    * entry (end review X9); null when the page settles on none.
@@ -96,6 +99,11 @@ export interface AssistantEndpointOptions {
     readonly surfaceId: string | null;
     readonly search: string;
   }) => Promise<{ readonly companyId: string; readonly label: string } | null>;
+  /**
+   * EXCEL-IN-1: the pages of files that a company set up. With them, and only
+   * where jobs over many rows are open, a person can give the chat a file.
+   */
+  readonly filePages?: OperationsAgentSessionOptions['filePages'];
   readonly businessCalendar?: BusinessCalendar;
   /** SIGNIN-KEY-1: the calendar of the conversation's own company, instead. */
   readonly companyCalendar?: (
@@ -284,6 +292,8 @@ export interface AssistantEndpoint {
   ): Promise<boolean>;
   /** AI-BASE-1: its chats are kept, and the panel shows all of them. */
   readonly kept: boolean;
+  /** EXCEL-IN-1: the panel offers to attach a file. */
+  readonly files: boolean;
   /** SIGNIN-KEY-1: ends every conversation whose sign-in is over. */
   dropSignedOut(): Promise<void>;
   /** The person signed out: this sign-in's go now; `everywhere`, all theirs. */
@@ -419,6 +429,7 @@ export function createAssistantEndpoint(
             }
           : {}),
         ...(calendar ? { businessCalendar: calendar } : {}),
+        ...(options.filePages && files ? { filePages: options.filePages } : {}),
         ...(options.mintId ? { mintId: options.mintId } : {}),
         approve: (plan) => askThePerson(conversation, plan),
         // The panel offers Undo, so a reversible change runs at once in the
@@ -440,7 +451,63 @@ export function createAssistantEndpoint(
       }
   };
 
+  /** Files are taken where their rows can be a job, and by nobody signed in. */
+  const files =
+    options.signedIn || !options.filePages || !options.runtime.bulkJobs
+      ? undefined
+      : options.runtime.fileImport?.jobs;
+
+  /** A file for the chat: held, and said in the chat by its name. */
+  const keepFile = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL,
+  ): Promise<void> => {
+    const answer = (status: number, body: object) => {
+      response.statusCode = status;
+      response.setHeader('content-type', 'application/json; charset=utf-8');
+      response.setHeader('cache-control', 'no-store');
+      response.end(JSON.stringify(body));
+    };
+    const name = (url.searchParams.get('name') ?? '').trim();
+    const search = url.searchParams.get('page') ?? '';
+    // It is said in one line of the chat.
+    if (!files || !name || name.length > 200 || /\p{Cc}/u.test(name))
+      return answer(400, { text: 'This file cannot be taken here.' });
+    const bytes = await readFile(request);
+    if (!bytes)
+      return answer(413, { text: 'The file is larger than 16 MB. Split it.' });
+    const cookie = String(request.headers.cookie ?? '');
+    const company = await options
+      .company({
+        cookie,
+        surfaceId: new URLSearchParams(search).get('surface'),
+        search,
+      })
+      .catch(() => null);
+    if (!company)
+      return answer(409, {
+        text: 'I cannot tell which company this page is in. Open a page of the company the file is for.',
+      });
+    const kept = await options.runtime.entry
+      .run({ headers: { cookie } }, async (view) => {
+        const { companyId } = company;
+        for (const { target } of options.filePages!(view, companyId))
+          if (await options.runtime.fileImport!.offers(view, target))
+            return files.keep(view, companyId, { bytes, name });
+        return {
+          problem:
+            'No record type takes a file from you here. Somebody who may change the application can set up “Records from a file” in Customize.',
+        };
+      })
+      .catch(() => ({ problem: 'The file could not be read. Try again.' }));
+    return 'problem' in kept
+      ? answer(422, { text: kept.problem })
+      : answer(200, { name: kept.name });
+  };
+
   return {
+    files: files !== undefined,
     kept: options.runs !== undefined && !options.signedIn,
     async dropSignedOut() {
       const { signedIn } = options;
@@ -478,6 +545,10 @@ export function createAssistantEndpoint(
         return true;
       }
       sweep();
+      if (action === 'file') {
+        await keepFile(request, response, url);
+        return true;
+      }
       const body = await readJson(request);
       let principalId: string;
       try {
@@ -1186,6 +1257,7 @@ export function planCard(
     company,
     reasons: plan.reasons ?? [],
     more: plan.more ?? [],
+    ...(plan.moreTitle ? { moreTitle: plan.moreTitle } : {}),
     // Exactly what the yes covers: the operation, the record it acts on
     // (as the host read it), and every bound input, arguments included.
     steps: plan.steps.map((step) => {
@@ -1196,10 +1268,13 @@ export function planCard(
           : `${step.effect.charAt(0).toUpperCase()}${step.effect.slice(1)}`,
         // By its number and name, with its page to look at; never by its id.
         target:
-          step.targetText === undefined ? step.targetLabel : step.targetText,
+          step.href || step.targetText === undefined
+            ? step.targetLabel
+            : step.targetText,
         ...(page
           ? { href: recordHref(page, step.target, pages.companyId) }
           : {}),
+        ...(step.href ? { href: step.href } : {}),
         ...(step.review ? { review: step.review } : {}),
         inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
       };
@@ -1455,6 +1530,22 @@ function sameOrigin(
   } catch {
     return false;
   }
+}
+
+/** The bytes of a file; null: it is too large. */
+async function readFile(request: IncomingMessage): Promise<Uint8Array | null> {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(chunk as string);
+    bytes += buffer.byteLength;
+    // Read to its end all the same, so that the answer arrives.
+    if (bytes <= FILE_ROWS_LIMITS.bytes) chunks.push(buffer);
+    else if (bytes > 4 * FILE_ROWS_LIMITS.bytes) return null;
+  }
+  return bytes > FILE_ROWS_LIMITS.bytes ? null : Buffer.concat(chunks);
 }
 
 async function readJson(

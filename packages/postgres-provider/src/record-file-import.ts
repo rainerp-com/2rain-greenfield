@@ -1572,7 +1572,14 @@ export function recordFileImport(
         };
       }),
       missing: t.fields
-        .filter((f) => f.required && !matched.has(f.fieldId))
+        .filter(
+          (f) =>
+            f.required &&
+            !matched.has(f.fieldId) &&
+            // Lines without a number get the next one.
+            f.fieldId !==
+              `${f.line?.replace(':entity.', ':field.') ?? ''}_line_number`,
+        )
         .map((f) => f.label),
       ...(choices ? { choices } : {}),
       ...(currencies ? { currencies } : {}),
@@ -2599,6 +2606,9 @@ export function recordFileImport(
         press: files.press,
         mine: files.mine,
         isMine: files.isMine,
+        keep: files.keep,
+        kept: files.kept,
+        read: files.read,
       },
     }),
     ...(options.field ? { field: options.field } : {}),

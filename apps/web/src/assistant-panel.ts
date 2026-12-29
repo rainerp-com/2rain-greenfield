@@ -33,6 +33,8 @@ export interface AssistantMount {
   readonly notice?: string;
   /** AI-BASE-1: many chats that are kept, with their list and their tasks. */
   readonly kept?: boolean;
+  /** EXCEL-IN-1: a person can give the chat a file of rows. */
+  readonly files?: boolean;
   /** SIGNIN-KEY-1: whether this page's person gets the panel; absent, yes. */
   readonly offered?: (cookie: string | undefined) => Promise<boolean>;
 }
@@ -274,7 +276,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (event.more && event.more.length) {
       const more = card.appendChild(element('details'));
       more.setAttribute('data-assistant-more', '');
-      more.appendChild(element('summary', 'And ' + event.more.length + ' more'));
+      more.appendChild(element('summary', event.moreTitle || 'And ' + event.more.length + ' more'));
       event.more.forEach((reason) => more.appendChild(element('p', reason, 'assistant-muted')));
     }
     const list = card.appendChild(element('ol'));
@@ -1035,6 +1037,31 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (pending) { queued = text; decide(false); return; }
     if (!running) ask(text);
   });
+  // A file is kept by the server and said in the chat by its name.
+  const file = part('file');
+  file?.addEventListener('change', async () => {
+    const [one] = file.files;
+    if (!one) return;
+    const send = form.querySelector('button[type="submit"]');
+    file.disabled = send.disabled = true;
+    try {
+      const response = await fetch('/?' + new URLSearchParams({ assistant: 'file', name: one.name, page: location.search }), {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', 'x-northstar-assistant': '1' },
+        body: one,
+      });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(answer.text || 'The file could not be read. Try again.');
+      input.value = (input.value.trim() ? input.value.trim() : 'Bring in this file.') + '\nFile: ' + answer.name;
+      if (kept()) keepDraft(conversation, input.value);
+      input.focus();
+    } catch (error) {
+      log.appendChild(element('p', String(error && error.message || error), 'assistant-error'));
+      scroll(true);
+    }
+    file.value = '';
+    file.disabled = send.disabled = false;
+  });
   input.addEventListener('input', () => { if (kept()) keepDraft(conversation, input.value); });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -1174,6 +1201,7 @@ const PANEL_STYLES = `
 
 .assistant-panel{container:assistant / inline-size}
 .assistant-body{position:relative;flex:1;display:flex;min-height:0}
+.assistant-file{position:relative;flex:none;display:inline-flex;align-items:center;height:36px;padding:0 10px;border:1px solid var(--rule);cursor:pointer;font-size:13px}.assistant-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}.assistant-panel .assistant-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .assistant-talk{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .assistant-spend{margin:0;padding:0 16px 10px}
 .assistant-badge,.assistant-count{min-width:18px;padding:3px 5px;border-radius:9px;background:var(--sunk);color:var(--ink-2);font:600 11px/1 var(--f-ui);text-align:center}
@@ -1275,8 +1303,8 @@ const CHATS_MARKUP = {
 };
 
 /** `kept`: many chats with their list and tasks; else one conversation. */
-const PANEL_MARKUP = (kept: boolean) =>
-  `<aside id="assistant-panel" class="assistant-panel" data-assistant-panel${kept ? ' data-assistant-kept' : ''} aria-label="Assistant" hidden><div class="assistant-resize" role="separator" tabindex="0" aria-label="Resize assistant" aria-orientation="vertical" aria-controls="assistant-panel" aria-valuemin="320" aria-valuenow="420"></div><header><h2>Assistant</h2><select data-assistant-employee aria-label="Who does the work" hidden><option value="">Assistant (as you)</option></select>${kept ? '<button type="button" data-assistant-wide aria-pressed="false">Full width</button>' : '<button type="button" data-assistant-new>New conversation</button>'}<button type="button" data-assistant-close aria-label="Close the assistant">Close</button></header>${kept ? CHATS_MARKUP.bar : ''}<div class="assistant-body">${kept ? CHATS_MARKUP.list : ''}<div class="assistant-talk">${kept ? CHATS_MARKUP.name : ''}<div class="assistant-log" data-assistant-log aria-live="polite" tabindex="0" aria-label="This chat"></div><div class="assistant-status" data-assistant-status role="status" hidden><span data-assistant-step>Working</span><span data-assistant-elapsed>0 s</span><button type="button" data-assistant-stop hidden>Stop</button></div>${kept ? CHATS_MARKUP.over : ''}<form data-assistant-form><label class="visually-hidden" for="assistant-input">Ask the assistant</label><textarea id="assistant-input" name="text" rows="2" placeholder="Ask or tell the assistant…"></textarea><button type="submit">Send</button></form><p class="assistant-muted assistant-spend" data-assistant-spend hidden></p></div>${kept ? CHATS_MARKUP.tasks : ''}</div></aside>`;
+const PANEL_MARKUP = (kept: boolean, files: boolean) =>
+  `<aside id="assistant-panel" class="assistant-panel" data-assistant-panel${kept ? ' data-assistant-kept' : ''} aria-label="Assistant" hidden><div class="assistant-resize" role="separator" tabindex="0" aria-label="Resize assistant" aria-orientation="vertical" aria-controls="assistant-panel" aria-valuemin="320" aria-valuenow="420"></div><header><h2>Assistant</h2><select data-assistant-employee aria-label="Who does the work" hidden><option value="">Assistant (as you)</option></select>${kept ? '<button type="button" data-assistant-wide aria-pressed="false">Full width</button>' : '<button type="button" data-assistant-new>New conversation</button>'}<button type="button" data-assistant-close aria-label="Close the assistant">Close</button></header>${kept ? CHATS_MARKUP.bar : ''}<div class="assistant-body">${kept ? CHATS_MARKUP.list : ''}<div class="assistant-talk">${kept ? CHATS_MARKUP.name : ''}<div class="assistant-log" data-assistant-log aria-live="polite" tabindex="0" aria-label="This chat"></div><div class="assistant-status" data-assistant-status role="status" hidden><span data-assistant-step>Working</span><span data-assistant-elapsed>0 s</span><button type="button" data-assistant-stop hidden>Stop</button></div>${kept ? CHATS_MARKUP.over : ''}<form data-assistant-form><label class="visually-hidden" for="assistant-input">Ask the assistant</label><textarea id="assistant-input" name="text" rows="2" placeholder="Ask or tell the assistant…"></textarea>${files ? '<label class="assistant-file">Attach a file <input type="file" data-assistant-file accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>' : ''}<button type="submit">Send</button></form><p class="assistant-muted assistant-spend" data-assistant-spend hidden></p></div>${kept ? CHATS_MARKUP.tasks : ''}</div></aside>`;
 
 /**
  * Mount on full pages, including the shell returning a form for correction.
@@ -1285,7 +1313,11 @@ export function withAssistantPanel<
   T extends { statusCode: number; html: string; download?: unknown },
 >(
   result: T,
-  { notice, kept = false }: Pick<AssistantMount, 'notice' | 'kept'> = {},
+  {
+    notice,
+    kept = false,
+    files = false,
+  }: Pick<AssistantMount, 'notice' | 'kept' | 'files'> = {},
 ): T {
   if (
     (result.statusCode !== 200 &&
@@ -1314,7 +1346,7 @@ export function withAssistantPanel<
         .replace(SHELL_ACCOUNT, `${TOGGLE('inline', kept)}${SHELL_ACCOUNT}`)
     : result.html;
   const index = html.lastIndexOf('</body>');
-  const markup = PANEL_MARKUP(kept);
+  const markup = PANEL_MARKUP(kept, files);
   const panel = notice
     ? markup.replace(
         '<form data-assistant-form>',

@@ -40,6 +40,13 @@ export interface FileImportTarget {
   readonly fields: readonly ImportField[];
 }
 
+/** A page of files as a company set it up, and its address. */
+export interface FileImportPageOffered {
+  readonly target: FileImportTarget;
+  /** The company's own words for it; null: it gave none. */
+  readonly title: string | null;
+  readonly href: string;
+}
 export interface FileImportColumn {
   readonly header: string;
   readonly sample: string;
@@ -229,6 +236,32 @@ export interface FileJobState {
   readonly givenBack?: FileImportGivenBack;
   /** What was not taken back, by name. */
   readonly stay?: FileImportReturn['stay'];
+}
+/** What a file has in it, before anybody said where it goes. */
+export interface FileKept {
+  readonly job: string;
+  readonly name: string;
+  readonly sheets: readonly {
+    readonly sheet: number;
+    readonly name: string;
+    readonly rows: number;
+    /** The row that most likely names the columns. */
+    readonly headerRow: number;
+    /** A column that looks like a password or a card number shows no sample. */
+    readonly columns: readonly {
+      readonly name: string;
+      readonly sample: string;
+    }[];
+    readonly problem?: string;
+  }[];
+}
+export interface FileJobRead {
+  readonly state: FileJobState;
+  /** The page it belongs to. */
+  readonly entityId: string;
+  readonly page: string;
+  /** Every type of which it makes, changes or archives a record. */
+  readonly types: readonly string[];
 }
 export type FileJobPress =
   | 'begin'
@@ -545,6 +578,28 @@ export interface RecordFileImportGateway {
       view: RequestRuntimeView,
       target: FileImportTarget,
     ): Promise<readonly FileJobSummary[]>;
+    /** A file that is given before anybody said where it goes, as in a chat. */
+    keep(
+      view: RequestRuntimeView,
+      company: string,
+      file: { readonly bytes: Uint8Array; readonly name: string },
+    ): Promise<
+      | { readonly job: string; readonly name: string }
+      | { readonly problem: string }
+    >;
+    /** This person's newest file of that name that was kept so. */
+    kept(
+      view: RequestRuntimeView,
+      company: string,
+      name: string,
+    ): Promise<FileKept | null>;
+    /** A file that was checked, or is to be taken back, wherever it goes. */
+    read(
+      view: RequestRuntimeView,
+      company: string,
+      jobId: string,
+      milliseconds: number,
+    ): Promise<FileJobRead>;
     /** Whether an import is such a job of this person, still whole. */
     isMine(
       view: RequestRuntimeView,

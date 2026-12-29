@@ -3413,7 +3413,11 @@ function writeHtml(
   );
 }
 import { assistantCompany } from './surface-runtime.js';
-export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
+export {
+  assistantCompany,
+  fileImportPages,
+  type AssistantCompany,
+} from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 
 /** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */
