@@ -24,7 +24,7 @@
       "name": "totals-line-total-of-totals-closed",
       "claim": "A total that adds up totals of records a person sees only their own of stays withheld when it is opened.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "          !(\n            total.aggregandTotal &&\n            readsOthersRecords(own, source, total.aggregandTotal.lineEntityId)\n          )\n",
+      "original": "          readsOthersRecords(own, source, total.lineEntityId) &&\n          !(\n            total.aggregandTotal &&\n            readsOthersRecords(own, source, total.aggregandTotal.lineEntityId)\n          )\n",
       "replacement": "          true\n",
       "test": {
         "files": ["test/postgres/totals-line.test.ts"],
