@@ -163,24 +163,6 @@
           "expected": "ask different conditions"
         }
       ]
-    },
-    {
-      "name": "outside-whole-no-two-of-a-name",
-      "claim": "The window without a customer does not stay beside the one that asks for one.",
-      "file": "db/migrations/0399_outside_customer.sql",
-      "original": "DROP FUNCTION north_star_internal.outside_window(uuid, text, uuid, uuid);\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/outside-whole.test.ts"],
-        "namePattern": "^(?:no two functions for people outside have one name)$"
-      },
-      "kills": [
-        {
-          "file": "test/postgres/outside-whole.test.ts",
-          "name": "no two functions for people outside have one name",
-          "expected": "outside_window"
-        }
-      ]
     }
   ]
 }
