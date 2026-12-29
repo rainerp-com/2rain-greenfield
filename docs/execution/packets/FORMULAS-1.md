@@ -6,8 +6,19 @@ Branch `packet/FORMULAS-1` on `packet/BATCH-286` 0d9effdda6. No migration, no ne
 
 **RULE ZERO.** The one block that exists is widened: a formula in Customize, its one language (`formula-text.ts`) and its one evaluator (`evaluateDerivedField`). It works on any record type; a company types, changes and takes it off in Customize, or the assistant drafts it. No code knows a type or a field; every test stands on made-up types.
 
+## The read of the code (REVISE at 7713ed0dd7), and what became of each point
+| | Cure | Test, red on the old code |
+|---|---|---|
+| **M1** TODAY without the day | `compiledApprovalAmount` refuses an amount that asks TODAY, itself or through a value it reads, and Customize does not offer it; `runningOf` has the page's day; `evaluateDerivedField` throws where a formula asks TODAY and no day was given | `approve-by-amount`; `clocks-fabrication` on PostgreSQL (2.75 where 5.50 is right); `formula-functions` |
+| **M2** a text as a new value | up to 400 letters where it gives a text, and only there; and a rounding inside such a value is no longer refused for having "no places" | `formula-rule` (401 letters, 39 digits refused); `formula-clicks`: tried, approved, live and read on the page |
+| **M3** rounded before it is used | an average, a division and a whole power inside a function, a condition typed from now on or a rounding are exact fractions (`exact-fraction.ts`) until the one rounding. INT counts as a rounding. A root, or a power with a broken exponent, right under a rounding is worked out straight to its places; deeper it is refused with the sentence that stands | the five examples of the review with their right answers, and 29 more, in `formula-functions`; what is refused and what is made in `formula-rule` |
+
+**Chosen with M3:** the same goes for ROUND, not only for INT, ROUNDUP and ROUNDDOWN: `ROUND([Revenue] / [Cost] * 100, 2)` was refused before and is now exact. `divide(a, b, 4)` under a rounding stays refused: it was asked to round first. The old test keeps that refusal and one beside it has the exact answer. No formula that stands changes: only what was refused, or is new, holds a fraction.
+
+**Small points:** 1 a paper refuses a figure that asks TODAY. 2 texts, yes/no and choices of a linked record are offered to a rule only. 3 `DAYS(end, start)`, also where it is printed. 4 said beside AVERAGE. 5 a new formula's figure that is too large leaves its place empty, "A number in it is too large."; a plain total keeps its refusal. 6 `-5%` works. 7 the sample has the company's day. 8 a design that keeps the typed text names the reader number too.
+
 ## Grants
-None: no function, login, right or table is new. The kinds that carry a formula are closed behind the real sign-in, as before.
+None: no function, login, right or table is new. The sample's day is read by the function and login that the record page reads it with. The kinds that carry a formula are closed behind the real sign-in, as before.
 
 ## What a company can do now
 - **Type what it knows from Excel**, in any case, with comma or semicolon between: 50 functions, the list stands under "Functions" in the form. What was typed is shown again as typed; after a rename, the names of today.
@@ -17,23 +28,23 @@ None: no function, login, right or table is new. The kinds that carry a formula 
 - The assistant writes the same formulas as text; its first call did not grow.
 
 ## How it answers
-- **Exact.** Whole numbers inside, no floating point. A root, an average or a power with a fraction is rounded to the places of the field.
+- **Exact.** Whole numbers inside, no floating point, one rounding at the end. A root or a broken power that does not end carries twelve places more than its field inside a larger formula.
 - **Empty.** `+` with an empty number stays empty, as it was; the tick "Empty numbers count as 0." changes that for one formula. SUM leaves empty ones out. A condition on an empty value answers "no" in a formula typed from now on; a formula that stands keeps its value.
 - **Wrong** (divided by nothing, a text that is no number): empty, never nought. The record page says "Cannot be worked out. It divides by nothing." to whoever may see all it reads.
 - **Texts** are compared without regard to capitals. FIND, and SUMIF, COUNTIF and their like (the database asks those), do look at capitals; the list of functions says so.
 
 ## Done when
 1. **50 names, three cases each** (`test/helpers/formula-table.ts`): in the evaluator (`test/unit/formula-functions.test.ts`); in calculated fields on eight made-up types on PostgreSQL (`test/postgres/formula-functions.test.ts`), which also shows that a hidden value is not told by a formula and that a second company has nothing; in a rule, the 41 that need no other records (`test/unit/formula-rule.test.ts`).
-2. **In a bulk change: proved, but not in this branch.** BULK-1 was final only at the end (cc67407b22), and its merge has 16 conflicts, 15 of them with batch 286 and not with this packet; it is left to the join. Its `bulk-change.ts` refuses a worked-out text, yes/no or choice. The change it needs, with the same table as its test, stands ready in `docs/design-notes/FORMULAS-1-bulk-change.patch`. Tried on BULK-1's file, the same in f64a552fbc and cc67407b22: 41 names, three cases each, green, and so are the five tests of that file that ask nothing else of BULK-1.
-3. **By hand in Customize, in a browser**: full name from two texts, "Overdue" as yes/no, end of month plus 30 days, TODAY refused in a saved field, and a division by nothing on the page (`test/postgres/formula-clicks.test.ts`).
-4. **Every formula of the repository** (138 in 72 files, 5,520 rows), the old evaluator against the new: the same to the last digit (`test/unit/formula-before-after.test.ts`).
-5. **10,000 records** worked out, the evaluator alone: a product of two fields 22 ms before and 29 ms now, a discount 30 and 37, an if 27 and 36 (the middle of twelve runs on a busy machine). Under a thousandth of a millisecond more for each record, far below its read and its save.
+2. **In a bulk change: on PostgreSQL, but not in this branch.** Tried on BULK-1 at cc67407b22 with this packet's changes laid over it: 41 names, three cases each, through the preview, the yes and the real gateway (`bulk-formulas`, 11 of 11), and BULK-1's own unit file (10 of 10). `docs/design-notes/FORMULAS-1-bulk-change.patch` now holds all of it: `bulk-change.ts`, `bulk-jobs.ts` (one day of the company for the whole job; what went wrong in words) and both tests. It applies to BULK-1 as it is.
+3. **By hand in Customize, in a browser**: full name from two texts, "Overdue" as yes/no, end of month plus 30 days, TODAY refused in a saved field, a text that asks TODAY, and a division by nothing on the page (`test/postgres/formula-clicks.test.ts`).
+4. **Every formula of the repository** (140 in 75 files, 40 rows each), the old evaluator against the new: the same to the last digit (`test/unit/formula-before-after.test.ts`).
+5. **10,000 records** worked out, the evaluator alone: BENCH. Far below a record's read and its save.
 
 ## Controls
-Two new, both for amounts, red and restored (`test/evidence/FORMULAS-1.expected-red.json`). Older ones that quoted a line that moved: pointed at it again and run red: `division-rounds-half-away`, `nested-quotient-keeps-the-multiplier-places`, `line-totals-s1-absent-as-operand`, `stored-half-even`. Taken out, as not about money, stock, rights or companies: `line-totals-s1-depth`, `totals-shown-assistant-same-change`. Their tests stay.
+Six, for amounts and approvals, red and restored (`test/evidence/FORMULAS-1.expected-red.json`). Pointed at a line that moved and run red again: `old-formula-keeps-its-value`, `quotient-inside-a-rounded-calculation-refused`. Taken out earlier, their tests stay: `line-totals-s1-depth`, `totals-shown-assistant-same-change`.
 
 ## At the join
-- **BULK-1**: apply the patch above; give `bulkValueOf` the company's day, fixed once for the whole job, or TODAY is not worked out there. Its sentence "is no number and no date" for `notWorkedOut` must then say that the formula does not fit the field. `parseTerm` keeps BULK-1's `export` and `depth = 0`.
+- **BULK-1**: apply the patch above; `parseTerm` keeps BULK-1's `export` and `depth = 0`. Its test takes shard 857, provisional.
 - TOTALS-RULE-1 and TOTALS-LINE-1 were not final (or had a cure to come) and are not merged; both touch `line-totals.ts` and Customize.
 - The reader number 299 and the shards 855 and 856 are provisional.
 

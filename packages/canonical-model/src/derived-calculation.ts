@@ -462,7 +462,8 @@ export function termUsesFunctions(term: unknown, depth = 0): boolean {
   );
 }
 
-/** The package declares such a value: `stored`, or worked out at the look. */
+/** The package declares such a value: `stored`, or worked out at the look; or
+ * keeps a formula as it was typed, which an older reader does not know. */
 export function declaresFunctions(
   revision: unknown,
   where: 'derivedDecimals' | 'derivedTotals',
@@ -474,6 +475,7 @@ export function declaresFunctions(
       (declaration) =>
         isRecord(declaration) &&
         (declaration.gives !== undefined ||
+          declaration.typed !== undefined ||
           termUsesFunctions(declaration.expression)),
     )
   );

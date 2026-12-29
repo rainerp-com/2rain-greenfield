@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { bindLiteralValidation } from '../../packages/canonical-model/src/formula-validation-bindings.js';
+import { declaresFunctions } from '../../packages/canonical-model/src/derived-calculation.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import {
   bindLineTotals,
@@ -390,6 +391,16 @@ test('what has no exact value to round is refused, the rest is made', () => {
   const fine = 'round(count([Pebbles]) * 2 ^ year(today()), 2)';
   const looked = bind(fine).result;
   assert.equal(looked.status, 'bound', JSON.stringify(looked));
+});
+
+test('a design that says something new names its reader', () => {
+  const asks = (formula: string) =>
+    declaresFunctions(bind(formula, id('Nought')).authored, 'derivedDecimals');
+  assert.equal(asks('[Rest] + 5'), false);
+  assert.equal(asks('round([Rest] / 8, 2)'), false);
+  // Kept as it was typed; and a fraction that an older reader would round.
+  assert.equal(asks('=[Rest]+5'), true);
+  assert.equal(asks('round([Rest] / 8 * 3, 2)'), true);
 });
 
 test('the approver reads what is exact and what is rounded', () => {
