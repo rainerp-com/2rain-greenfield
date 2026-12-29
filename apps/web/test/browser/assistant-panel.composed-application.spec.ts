@@ -141,9 +141,8 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
       return { text: 'Archived.' };
     },
     // Turn 4 (X2): a typed "Okay, don't ship it" declines the plan; the
-    // words go to the assistant as the next request.
+    // words go to the assistant with that, in one go (AI-BASE-1).
     archivePlan(1),
-    () => ({ text: 'Understood, nothing archived.' }),
     () => ({ text: 'Noted: nothing will be shipped.' }),
     // Turn 6 (X3): a card left by Stop goes dead.
     archivePlan(2),
@@ -210,7 +209,7 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         await expect(panel).toBeVisible();
         const say = async (text: string) => {
           await panel.locator('textarea').fill(text);
-          await panel.locator('button[type=submit]').click();
+          await panel.getByRole('button', { name: 'Send' }).click();
         };
         const reply = (index: number) =>
           panel.locator('[data-assistant-reply]').nth(index);
@@ -320,7 +319,7 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         await expect(second.locator('[data-assistant-yes]')).toBeEnabled();
         await say("Okay, don't ship it");
         await expect(second).toContainText('Not done.');
-        await expect(reply(4)).toContainText('Noted: nothing will be shipped.');
+        await expect(reply(3)).toContainText('Noted: nothing will be shipped.');
 
         // X3: Stop while a card waits leaves that card dead, so it can never
         // answer for a later plan.
@@ -337,6 +336,17 @@ test('the assistant panel answers, acts then offers Undo, and asks before a cons
         await expect(panel.locator('[data-assistant-spend]')).toContainText(
           'USD 0.04',
         );
+        // A talk with an AI employee is still one conversation, as it is at
+        // the real sign-in: no list, and it waits for its answer.
+        await page.route('**/?assistant=employees', (route) =>
+          route.fulfill({ json: { employees: [{ id: 'e', name: 'Helper' }] } }),
+        );
+        await page.reload();
+        await panel
+          .getByRole('combobox', { name: 'Who does the work' })
+          .selectOption('e');
+        await expect(panel.locator('[data-assistant-log]')).toBeEmpty();
+        await expect(panel.getByRole('button', { name: 'Tasks' })).toBeHidden();
         // A timed-out card settles while the host is still composing its answer.
         // Feed those stream events separately to observe the client between them.
         const finishEvent = await page.evaluateHandle(() => {
@@ -635,7 +645,7 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       await expect(panel).toBeHidden();
       await toggle.click();
       await expect(panel).toContainText('Slow reply finished.');
-      await panel.getByRole('button', { name: 'New conversation' }).click();
+      await panel.getByRole('button', { name: 'New chat' }).click();
       await page.reload();
       await expect(panel).toBeVisible();
       await expect(panel.locator('[data-assistant-log]')).toBeEmpty();

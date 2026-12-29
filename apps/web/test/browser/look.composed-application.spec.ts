@@ -185,7 +185,7 @@ test('the Ledger pages share their content edges and gutters on desktop and phon
                   .getByRole('button', { name: 'Assistant', exact: true })
                   .click();
                 await panel
-                  .getByRole('button', { name: 'New conversation' })
+                  .getByRole('button', { name: 'New chat' })
                   .click();
                 await panel
                   .locator('textarea')

@@ -1067,7 +1067,12 @@ class Work {
     await hand.fresh();
     const { talk } = hand;
     const words: TalkWordOf[] = [];
-    if (!talk.answered || [...talk.plans.values()].some(({ over }) => !over)) {
+    if (
+      !talk.answered ||
+      // Said, and stopped before the AI read it: that needs an answer too.
+      talk.stopped(hand.run).length > 0 ||
+      [...talk.plans.values()].some(({ over }) => !over)
+    ) {
       const person = await this.#open();
       for (const plan of talk.plans.values()) {
         if (plan.over) continue;

@@ -1339,6 +1339,17 @@ test('the worker of the AI on the real gateway', async (t) => {
             await at('working');
             assert.equal((await page.get('stopAll')).status, 204);
             await at('stopped', 'resting');
+            // Each says so, also where the AI had not begun to read.
+            for (const id of ids) {
+              const { transcript } = (await page.history(id))!;
+              assert.deepEqual(
+                transcript.map(({ type, stop }) => [type, stop]),
+                [
+                  ['said', undefined],
+                  ['answer', 'stopped'],
+                ],
+              );
+            }
             assert.equal(
               (await page.get('say', { conversation: ids[0], text: 'again' }))
                 .status,
