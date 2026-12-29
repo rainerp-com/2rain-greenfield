@@ -311,17 +311,18 @@ test(
             },
           );
 
+          const pages = linkLaterPages({
+            run: (actor, body) =>
+              runtime.entry.run(
+                { headers: { cookie: `northstar-demo-actor=${actor}` } },
+                body,
+              ),
+            gateway: runtime.linkChanges,
+          });
+
           await t.test(
             'a link that is changed on a saved record asks it as well',
             async () => {
-              const pages = linkLaterPages({
-                run: (actor, body) =>
-                  runtime.entry.run(
-                    { headers: { cookie: `northstar-demo-actor=${actor}` } },
-                    body,
-                  ),
-                gateway: runtime.linkChanges,
-              });
               const small = await pooled('10', 'Small');
               const large = await pooled('100', 'Large');
               const { recordId } = await draw(large, '50');
@@ -339,6 +340,25 @@ test(
                 'changed',
               );
               assert.equal((await draw(large, '100')).said, 'done');
+            },
+          );
+
+          await t.test(
+            'the record a link leaves is asked, too: a draw that gave back goes',
+            async () => {
+              const from = await pooled('500', 'From');
+              const to = await pooled('500', 'To');
+              assert.equal((await draw(from, '480')).said, 'done');
+              const back = await draw(from, '-30');
+              assert.equal((await draw(from, '50')).said, 'done');
+              // Without the 30 that came back, 530 are drawn.
+              assert.match(
+                await pages
+                  .change(pages.ask(DRAW, 'pool', back.recordId, to))
+                  .then(JSON.stringify, (error: Error) => error.message),
+                /More than the pool still has/u,
+              );
+              assert.equal(await drawn(from), '500.00');
             },
           );
 
@@ -479,6 +499,21 @@ test(
             assert.notEqual(said, 'done');
             assert.doesNotMatch(said, /left|500|480|pegs/u, said);
             assert.equal(await drawn(of), '480.00');
+            // A record of theirs may have the very same number: each company
+            // counts its own.
+            const twin = await tried(`${POOL}_create`, {
+              recordId: of,
+              legalEntityId: other,
+              values: values(POOL, { name: 'Pegs', quantity: '500' }),
+              relations: {},
+            });
+            assert.equal(twin, 'done');
+            const theirs = { name: 'Theirs', quantity: '500' };
+            assert.equal(
+              (await add(DRAW, theirs, { pool: of }, other)).said,
+              'done',
+            );
+            assert.equal((await draw(of, '20')).said, 'done');
           });
 
           await t.test(

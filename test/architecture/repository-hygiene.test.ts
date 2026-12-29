@@ -834,6 +834,7 @@ const suiteDefinitions = [
       'test/architecture/proven-reuse.test.ts',
       'test/architecture/record-creation-writers.test.ts',
       'test/architecture/record-state-writers.test.ts',
+      'test/architecture/record-table-writes.test.ts',
       'test/architecture/refusal-words.test.ts',
       'test/architecture/release-activation-boundary.test.ts',
       'test/architecture/release-persistence-boundary.test.ts',
