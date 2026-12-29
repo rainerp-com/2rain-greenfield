@@ -19,3 +19,5 @@ FOUND TOO, by PAGES-1 on 10,000 records (29 December): a list's own page takes 2
 3. An "open" view narrowed to a few records reads only what those records need, not all lines of the tenant. `foldedColumns.find` gets its guard. The test gets ties across pages and texts that are nearly an ID (capitals, blanks, no ID).
 4. Measure one small company (200 records) in a database with fifty others of 10,000: say the seconds and the plan; cure if it is slower than before.
 Then CODE FINAL AGAIN LIST-SPEED-1; the same reader reads the change alone. Main is not merged by you.
+
+CORRECTION to point 2 (29 December, 07:00Z): the server's own reader asks in PORTIONS of up to 2,000 rows; that is the size of one portion, never a bound on the whole list. A list of 10,000 comes whole. packet/BUY-ENOUGH-1 has `listRows`, which reads whole lists; at the join it stays the only way and uses your portion. Say in your record how it asks for one, and that it cannot be asked for from outside.
