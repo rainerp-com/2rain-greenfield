@@ -441,7 +441,12 @@ export function countLineEngine(
           what: offered,
           where: fits.map((one) => ({ id: one.field, label: one.label })),
         },
-        hints: ['Not in the list? Scan it, or type a part of its name.'],
+        hints: [
+          {
+            ask: 'what',
+            says: 'Not in the list? Scan it, or type a part of its name.',
+          },
+        ],
         problem:
           filled && it
             ? 'The line has several boxes for it. Choose one.'

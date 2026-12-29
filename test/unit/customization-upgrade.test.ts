@@ -2318,6 +2318,25 @@ const cases = {
   },
   // TOTALS-RULE-1: the destination has no such record type.
   declareTakenLimit: takenLimitCase(),
+  // NEW-BESIDE-1: a retired record type identifies it. Something links to it.
+  declareNewBeside: {
+    source: applied(repairOrders, [
+      changeSet(record, {
+        kind: 'addLink',
+        entity: equipment,
+        target: id('entity.custom_repair_order'),
+        label: 'Repair',
+      }),
+    ]),
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareNewBeside',
+      entity: id('entity.custom_repair_order'),
+      where: 'everywhere',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
+  },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
 test('booking rules replay active and retired over label edits, a new field and a list arrangement', async () => {

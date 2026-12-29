@@ -173,6 +173,13 @@ import {
 import { compactCardFacts } from './compact-card.js';
 import type { TickDraw } from './tick-actions.js';
 import { escapeHtml as h } from './html.js';
+import { filledLink } from '../../../packages/canonical-model/src/new-beside.js';
+import {
+  BESIDE_CHOSEN,
+  besideButton,
+  besideDefault,
+  besideOffer,
+} from './new-beside.js';
 import {
   lineTableLook,
   pageLook,
@@ -7142,6 +7149,26 @@ async function submitTaskStage(
   const rowErrors = new Map<string, string>();
   let rowsError = '';
   let applyPrepared = false;
+  // NEW-BESIDE-1: back from the small form of a linked type: the form as it
+  // was typed, with nothing checked and nothing reviewed yet.
+  if (submission.taskStage === 'draw' && !current.confirmed) {
+    ++current.preparation;
+    current.prepared = null;
+    current.inputs = Object.fromEntries(
+      headerInputs.flatMap((input) =>
+        input.presentation?.kind === 'derived' || input.type === 'interval'
+          ? []
+          : [[input.inputId, submittedInput(submission, input.inputId)]],
+      ),
+    );
+    for (const input of headerInputs)
+      if (input.type === 'interval')
+        intervalEntries[input.inputId] = intervalEntry(
+          input.inputId,
+          submission,
+        );
+    if (taskRowsDeclared) current.rowInputs = enteredRows();
+  }
   if (
     submission.taskStage === 'fill' &&
     taskRowsDeclared?.fillLabel &&
@@ -9592,6 +9619,7 @@ async function submitTaskStage(
       const value = current.inputs[input.inputId] ?? '';
       let control: string;
       let unknownFree = '';
+      let addHere = '';
       const offeredHere = displayOffers?.inputs[input.inputId];
       if (offeredHere?.options.length)
         return `<div class="composition-input">${renderOfferedInput(input, offeredHere, value, invalid, input.required)}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
@@ -9627,6 +9655,26 @@ async function submitTaskStage(
           current.inputs[input.inputId] ??
           referenceDefault(input, renderData, choices);
         control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(view, choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
+        const listed = registeredSemanticQueryFromPinnedView(
+          view,
+          input.query.targetId,
+        );
+        // NEW-BESIDE-1: what a Task may choose from is asked again at its review.
+        addHere = besideButton(
+          besideOffer(
+            view,
+            listed?.sourceEntityId,
+            filledLink(current.action, input.inputId),
+          ),
+          input.inputId,
+          {
+            chosen: {
+              [input.inputId]: BESIDE_CHOSEN,
+              taskStage: 'draw',
+            },
+            cancelled: { taskStage: 'draw' },
+          },
+        );
         // Not known is said, never shown as free.
         if (
           hold?.resourceInputId === input.inputId &&
@@ -9676,7 +9724,7 @@ async function submitTaskStage(
       // The problem describes the input (aria-describedby); it is not part of
       // its accessible name, so it sits after the label.
       const utc = utcInstantInput(view, current.action, input) ? ' (UTC)' : '';
-      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${unknownFree}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
+      return `<div class="composition-input"><label class="field">${h(input.label)}${utc}${control}</label>${addHere}${unknownFree}${problem ? `<small class="field-error" id="${h(input.inputId)}-error">${h(problem)}</small>` : ''}</div>`;
     });
     if (move)
       controls.unshift(
@@ -9793,7 +9841,7 @@ async function submitTaskStage(
       : (current.action.presentation?.task?.confirmation.reviewLabel ??
         `Review ${taskLabel(current.action, current.data)}`);
     const liveReview = !direct;
-    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
+    return `${bookingNotice ? `<div role="alert" data-booking-refusal><p>${h(bookingNotice)}</p></div>` : ''}${error ? `<div data-task-input-error>${compositionMessage('COMPOSITION_INPUT_INVALID', 'alert')}</div>` : ''}<form class="composition-inputs" method="post" action="${h(url)}" novalidate${liveReview ? ' data-task-live-review' : ''}>${hidden}${taskRowsDeclared?.fillLabel || besideDefault(controls.join(''), 'yes') ? `<button type="submit" class="sr-only" name="taskStage" value="${stage}" tabindex="-1" aria-hidden="true" data-task-default></button>` : ''}${displayOffers ? `<p data-task-offers-note>${h(displayOffers.note)}</p>` : ''}${controls.join('')}${rows}<section class="composition-task-after" aria-label="After you post"${current.action.stockImpacts ? ' data-task-entry-impact' : ''}><p class="eyebrow">After you post</p>${current.action.stockImpacts ? impactRows : `<p class="composition-task-consequence">${h(current.action.description)}</p>`}</section><footer class="composition-task-footer"><a class="secondary-action" href="${h(url)}">Cancel</a><button name="taskStage" value="${stage}">${h(label)}</button></footer></form>${liveReview ? '<section data-task-inline-review hidden aria-label="Review and confirm"></section>' : ''}`;
   });
 }
 

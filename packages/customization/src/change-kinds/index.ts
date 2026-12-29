@@ -12,6 +12,7 @@ import { timelineView } from './timeline-view.js';
 import { bookingSet } from './booking-set.js';
 import { recordCopyKind } from './declare-record-copy.js';
 import { takenLimitKind } from './declare-taken-limit.js';
+import { newBesideKind } from './declare-new-beside.js';
 import { farDatesKind } from './declare-far-dates.js';
 import { companyLookKind } from './declare-company-look.js';
 import { ownCompanyBillsKind } from './declare-own-company-bills.js';
@@ -59,6 +60,7 @@ export * from './builder.js';
 export { boardView, calendarView, resourceRowsView, timelineView, bookingSet };
 export { recordCopyKind } from './declare-record-copy.js';
 export { takenLimitKind } from './declare-taken-limit.js';
+export { newBesideKind } from './declare-new-beside.js';
 export { farDatesKind } from './declare-far-dates.js';
 export { companyLookKind } from './declare-company-look.js';
 export { ownCompanyBillsKind } from './declare-own-company-bills.js';
@@ -155,6 +157,7 @@ export const CHANGE_KINDS = Object.freeze([
   farDatesKind,
   recordCopyKind,
   takenLimitKind,
+  newBesideKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

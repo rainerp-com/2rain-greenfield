@@ -277,6 +277,7 @@ import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { farDatesSentences } from './change-kinds/declare-far-dates.js';
 import { takenLimitSentences } from './change-kinds/declare-taken-limit.js';
+import { newBesideSentences } from './change-kinds/declare-new-beside.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { partnerCodesSentences } from './change-kinds/declare-partner-codes.js';
@@ -1246,6 +1247,10 @@ export function renderReleaseDiff(input: {
   // TOTALS-RULE-1: what other records may take from a record.
   lines.push(
     ...takenLimitSentences(from as unknown as Json, to as unknown as Json),
+  );
+  // NEW-BESIDE-1: what can be added from a form that links to it.
+  lines.push(
+    ...newBesideSentences(from as unknown as Json, to as unknown as Json),
   );
   // IMPORT-FILE-1: which lists take a file of records.
   lines.push(

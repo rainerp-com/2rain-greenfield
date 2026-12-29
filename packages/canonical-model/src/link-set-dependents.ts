@@ -57,6 +57,12 @@ export const LINK_DEPENDENT_REGISTRY: Readonly<
     reason:
       'the setRelationEffect of this link (S1); any other effect naming a relation is refused at compile',
   },
+  // NEW-BESIDE-1: at which links a new record can be added from a form.
+  'newBeside[].at[]': {
+    class: 'emit',
+    reason:
+      'where a form offers "+ New"; it reads and writes no link of a saved record (new-beside.ts)',
+  },
   // PARTS-BY-SECTION-1: whose cost the parts of a line are. Where a line stood
   // from which day is kept, so a change counts from its own day on (0334).
   'operations[].lineStock.host.costFor.relation': {

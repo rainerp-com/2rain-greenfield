@@ -11,11 +11,9 @@ import type {
   PopupRevision,
   ScanStart,
 } from '../../../packages/canonical-model/src/popup-actions.js';
+import { startLink } from '../../../packages/canonical-model/src/button-link.js';
 import type { StepButtonGateway } from '../../../packages/postgres-provider/src/step-engines.js';
 
-/** The button an address starts, and what it answers beforehand. */
-export const START = 'start';
-export const ANSWER = 'ask:';
 /** A record to be filled in with one more of something on its lines. */
 export const COUNT = 'count';
 /** What a tag or a QR code says after our own address. */
@@ -60,18 +58,6 @@ export interface ScanStartReads<Page extends PageWithButtons> {
   ) => Promise<boolean>;
 }
 
-const withStart = (
-  href: string,
-  actionId: string,
-  answers: Readonly<Record<string, string>> = {},
-) => {
-  const url = new URL(href, 'http://surface.local');
-  url.searchParams.set(START, actionId);
-  for (const [id, value] of Object.entries(answers))
-    url.searchParams.set(ANSWER + id, value);
-  return url.pathname + url.search;
-};
-
 /** The buttons of the page somebody is on that take this record. */
 export async function startsHere(
   view: RequestRuntimeView,
@@ -104,7 +90,7 @@ export async function startsHere(
     )
   ).map(({ actionId, label, answers }) => ({
     label,
-    href: withStart(page.href, actionId, answers),
+    href: startLink(page.href, actionId, answers),
   }));
 }
 
@@ -148,28 +134,7 @@ export async function startsOfRecord<Page extends PageWithButtons>(
   return (met.length ? met : mine.filter(({ when }) => !when)).map(
     ({ revision }) => ({
       label: revision.label.text,
-      href: withStart(one.href, revision.actionId),
+      href: startLink(one.href, revision.actionId),
     }),
   );
-}
-
-/** The press an address stands for: what a person sends by pressing the button,
- * and never a yes. Null where it names no button. */
-export function startOf(url: URL): {
-  readonly actionId: string;
-  readonly answers: Readonly<Record<string, string>>;
-  /** The page itself, without the button. */
-  readonly page: string;
-} | null {
-  const actionId = url.searchParams.get(START);
-  if (actionId === null) return null;
-  const rest = new URL(url);
-  const answers: Record<string, string> = {};
-  for (const [name, value] of url.searchParams)
-    if (name.startsWith(ANSWER)) {
-      answers[name.slice(ANSWER.length)] = value;
-      rest.searchParams.delete(name);
-    }
-  rest.searchParams.delete(START);
-  return { actionId, answers, page: rest.pathname + rest.search };
 }

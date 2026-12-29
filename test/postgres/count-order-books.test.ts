@@ -1,4 +1,4 @@
-// postgres-suite: postgres-826 (estimate 180 s)
+// postgres-suite: postgres-784 (estimate 180 s)
 /**
  * COUNT-ORDER-1 in a company that keeps its stock in the books: the piece that
  * is gone leaves the shelf and the account once, and the refusal names the

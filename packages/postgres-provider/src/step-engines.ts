@@ -39,6 +39,16 @@ import {
   type StepButtonEntry,
   type StepEngineKind,
 } from '../../canonical-model/src/step-catalog.js';
+import {
+  leftEmpty,
+  LINK_NO_FORM,
+  LINK_NOT_ASKED,
+  LINK_TOO_LONG,
+  mayStandInLink,
+  typeable,
+  type FilledByLink,
+  type ReadButtonLink,
+} from '../../canonical-model/src/button-link.js';
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import type { RecordChange } from '../../canonical-model/src/change-history.js';
 import {
@@ -193,6 +203,12 @@ export interface StepChoice {
   /** What tells two of one name apart. */
   readonly detail?: string;
 }
+export interface StepAskedRecord {
+  readonly entityId: string;
+  readonly linkId: string | null;
+}
+/** An explanation: under the ask it is about, or under the whole form. */
+export type StepHint = string | { readonly ask: string; readonly says: string };
 export interface StepAsking {
   readonly kind: 'ask';
   readonly parts: readonly StepPart[];
@@ -201,7 +217,10 @@ export interface StepAsking {
   /** What a choice, a record or a company offers, by ask (`lines.item` in a
    * group), for the answers given so far. */
   readonly choices?: Readonly<Record<string, readonly StepChoice[]>>;
-  readonly hints?: readonly string[];
+  /** NEW-BESIDE-1: of what type a record it asks for is, and the link of the
+   * design it goes into, where it is one. */
+  readonly of?: Readonly<Record<string, StepAskedRecord>>;
+  readonly hints?: readonly StepHint[];
   /** Another act of the catalogue that has to come first, filled in as far as
    * it is known: offered where the page has a button of it for this person. */
   readonly instead?: {
@@ -214,6 +233,8 @@ export interface StepAsking {
   readonly closed?: StepAnswers;
   /** What is wrong with what was filled in. */
   readonly problem: string | null;
+  /** The ask it is about, where it is about one: it is said beside it. */
+  readonly problemAt?: string;
 }
 export interface StepYes {
   readonly requestKey: string;
@@ -477,6 +498,9 @@ export interface StepAskShown {
   readonly takes?: 'code';
   readonly value: string;
   readonly choices?: readonly StepChoice[];
+  readonly of?: StepAskedRecord;
+  /** What is typed here stands on no other page and in no address. */
+  readonly private?: true;
 }
 export interface StepAskLinesShown {
   readonly id: string;
@@ -517,7 +541,7 @@ export type StepAnswer =
       readonly kind: 'ask';
       readonly parts: readonly StepPart[];
       readonly asks: readonly (StepAskShown | StepAskLinesShown)[];
-      readonly hints: readonly string[];
+      readonly hints: readonly StepHint[];
       readonly instead?: Named & {
         readonly answers: StepAnswers;
         readonly says: string;
@@ -528,6 +552,10 @@ export type StepAnswer =
         readonly says: string;
       }[];
       readonly problem: string | null;
+      /** The ask it is about (`lines.0.item` in a group), where it is one. */
+      readonly problemAt?: string;
+      /** BUTTON-FORMS-1: a link opened it: what came from there. */
+      readonly link?: FilledByLink;
     })
   | (Named & StepOpens)
   | (Named & {
@@ -545,6 +573,8 @@ export type StepAnswer =
         readonly goesOn: string | null;
         readonly act?: StepActShown;
         readonly digest: string;
+        /** This very form did it before, and nothing was done now. */
+        readonly earlier?: true;
       });
 
 export interface StepConfirm {
@@ -593,6 +623,19 @@ export interface StepButtonGateway {
     /** The key this form will give its yes under. */
     requestKey?: string,
   ): Promise<StepAnswer | null>;
+  /**
+   * BUTTON-FORMS-1: the form as a link opens it (`button-link.ts`). Each value
+   * is checked as if it was typed; what is none, or what this person may not
+   * choose, is left empty and said. It never gives a review, whatever is filled
+   * in, and it writes nothing. A right that is missing answers as a press does.
+   * Where the form with this key did its work before, that is the answer.
+   */
+  fill(
+    view: RequestRuntimeView,
+    press: StepPress,
+    link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+    sent?: Pick<StepConfirm, 'requestKey' | 'digest'>,
+  ): Promise<StepAnswer | null>;
   confirm(
     view: RequestRuntimeView,
     press: StepPress,
@@ -640,7 +683,9 @@ export function wrongAnswer(
       return realDay(value) ? null : `“${label}” is a day that exists.`;
     case 'minute':
       // The time as such is the engine's to judge, in the zone it knows.
-      return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/u.test(value)
+      return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/u.test(
+        value,
+      ) && realDay(value.slice(0, 10))
         ? null
         : `“${label}” is a day and a time.`;
     case 'yesNo':
@@ -977,6 +1022,7 @@ export function createStepButtonGateway(options: {
       ],
       goesOn: null,
       digest,
+      earlier: true,
     };
   };
 
@@ -1158,27 +1204,35 @@ export function createStepButtonGateway(options: {
     button: Button,
     answers: StepAnswers,
     closed: StepAnswers = {},
-  ): string | null => {
+  ): { readonly at: string; readonly says: string } | null => {
     const worded = wordedAsks(button);
     for (const { ask, label, open } of worded.top) {
       if (Object.hasOwn(closed, ask.id)) continue;
       if (ask.type === 'lines') {
         const lines = linesIn(ask, answers);
-        if (!lines.length) return `Fill in at least one line of “${label}”.`;
+        if (!lines.length)
+          return {
+            at: ask.id,
+            says: `Fill in at least one line of “${label}”.`,
+          };
         if (lines.length > ask.most)
-          return `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`;
+          return {
+            at: ask.id,
+            says: `“${label}” takes ${String(ask.most)} lines at most; these are ${String(lines.length)}. Do it in parts.`,
+          };
         for (const at of lines)
           for (const one of worded.of(ask)) {
-            const problem = wrongAnswer(
+            const id = `${ask.id}.${String(at)}.${one.ask.id}`;
+            const says = wrongAnswer(
               one.ask as StepAsk,
               `${one.label}, line ${String(at + 1)}`,
-              answers[`${ask.id}.${String(at)}.${one.ask.id}`] ?? '',
+              answers[id] ?? '',
             );
-            if (problem) return problem;
+            if (says) return { at: id, says };
           }
       } else if (open || answers[ask.id]) {
-        const problem = wrongAnswer(ask, label, answers[ask.id] ?? '');
-        if (problem) return problem;
+        const says = wrongAnswer(ask, label, answers[ask.id] ?? '');
+        if (says) return { at: ask.id, says };
       }
     }
     return null;
@@ -1190,8 +1244,9 @@ export function createStepButtonGateway(options: {
     asking: StepAsking,
     answers: StepAnswers,
     typed: boolean,
-    problem = asking.problem,
-  ): StepAnswer => {
+    problem: string | null,
+    problemAt: string | undefined,
+  ): StepAnswer & { readonly kind: 'ask' } => {
     const worded = wordedAsks(button);
     const one = (
       ask: StepAsk,
@@ -1211,6 +1266,8 @@ export function createStepButtonGateway(options: {
       ...(['choice', 'record', 'company'].includes(ask.type) && {
         choices: choices ?? [],
       }),
+      ...(asking.of?.[key] && { of: asking.of[key] }),
+      ...(ask.private && { private: true as const }),
     });
     return {
       kind: 'ask',
@@ -1218,6 +1275,7 @@ export function createStepButtonGateway(options: {
       parts: asking.parts,
       hints: asking.hints ?? [],
       problem,
+      ...(problem !== null && problemAt !== undefined && { problemAt }),
       ...(asking.closed && {
         closed: worded.top.flatMap(({ ask, label }) =>
           Object.hasOwn(asking.closed!, ask.id)
@@ -1293,6 +1351,8 @@ export function createStepButtonGateway(options: {
     editing: boolean,
     proof: string | null = null,
     requestKey?: string,
+    /** From a link: what it does not say starts as it does without one. */
+    linked = false,
   ) => {
     const before = await filledBefore(view, stored, press);
     const button = askingWhatIsMissing(stored, before);
@@ -1310,7 +1370,7 @@ export function createStepButtonGateway(options: {
       Object.entries(before).filter(([id]) => !byWords.has(id)),
     );
     let answers: StepAnswers = typed
-      ? { ...start, ...taken(button, typed.answers) }
+      ? { ...start, ...(linked ? typed.answers : taken(button, typed.answers)) }
       : start;
     // Nothing is left to ask: the button opens on its review, or on its page
     // where only a question is left that may stay without an answer.
@@ -1354,7 +1414,14 @@ export function createStepButtonGateway(options: {
           (!problem && filled && open === undefined)
         )
           return { seen, answers, problem: null, button, act };
-        return { seen: null, answers, problem, button, act };
+        return {
+          seen: null,
+          answers,
+          problem: problem?.says ?? null,
+          problemAt: problem?.at,
+          button,
+          act,
+        };
       }
       // What this person is not asked is no answer that is missing.
       if (problem && turn < 8 && seen.closed) {
@@ -1389,8 +1456,14 @@ export function createStepButtonGateway(options: {
           answers,
           button,
           act,
+          // Beside a box only where the sentence is about it.
+          problemAt: problem
+            ? problem.at
+            : seen.problem === null
+              ? undefined
+              : seen.problemAt,
           problem:
-            problem ??
+            problem?.says ??
             seen.problem ??
             (lost && !lost.open
               ? `“${lost.label}” is “${before[lost.ask.id]!}” on this button, and that is not offered to you here.`
@@ -1483,6 +1556,21 @@ export function createStepButtonGateway(options: {
           : refused(found.button, { reason: 'busy', sentence: BUSY });
       }
     },
+    async fill(
+      view: RequestRuntimeView,
+      press: StepPress,
+      link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+      sent?: Pick<StepConfirm, 'requestKey' | 'digest'>,
+    ) {
+      try {
+        const told = sent && (await already(view, press, sent));
+        return told ?? (await fill(view, press, link));
+      } catch (error) {
+        const found = uncertainFailure(error) ? open(view, press) : null;
+        if (!found) throw error;
+        return refused(found.button, { reason: 'busy', sentence: BUSY });
+      }
+    },
     async confirm(
       view: RequestRuntimeView,
       press: StepPress,
@@ -1560,6 +1648,112 @@ export function createStepButtonGateway(options: {
     };
   }
 
+  /** The form with what a link says, as far as this person could choose it. */
+  async function fill(
+    view: RequestRuntimeView,
+    press: StepPress,
+    link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+  ): Promise<StepAnswer | null> {
+    const plain = await look(view, press, null, true);
+    // A missing right, a record that is not there: the answer of a press.
+    if (!plain || plain.kind === 'refused' || plain.kind === 'nothing')
+      return plain;
+    if (plain.kind !== 'ask')
+      return { kind: 'nothing', button: plain.button, says: LINK_NO_FORM };
+    const found = open(view, press)!;
+    const before = await filledBefore(view, found.button, press);
+    const worded = wordedAsks(askingWhatIsMissing(found.button, before));
+    /** What the form of this very person asks, in its order. */
+    const asks = plain.asks.flatMap((shown) => {
+      const { ask, label } = worded.top.find(({ ask }) => ask.id === shown.id)!;
+      return ask.type === 'lines'
+        ? Array.from({ length: ask.most }, (_, at) =>
+            worded.of(ask).map((one) => ({
+              ask: one.ask as StepAsk,
+              id: `${ask.id}.${String(at)}.${one.ask.id}`,
+              offeredAs: `${ask.id}.${one.ask.id}`,
+              label: `${one.label}, line ${String(at + 1)}`,
+            })),
+          ).flat()
+        : [{ ask, id: ask.id, offeredAs: ask.id, label }];
+    });
+    const given = asks.filter(({ id }) => link.answers[id]?.trim());
+    const names = new Set(asks.map(({ id }) => id));
+    let kept = given.filter(
+      ({ ask, id, label }) =>
+        mayStandInLink(ask) &&
+        typeable(link.answers[id]!) &&
+        wrongAnswer(ask, label, link.answers[id]!.trim()) === null,
+    );
+    const answersOf = (some: typeof kept): StepAnswers =>
+      Object.fromEntries(some.map(({ id }) => [id, link.answers[id]!.trim()]));
+    const named = ['choice', 'record', 'company'];
+    let form = plain;
+    for (let turn = 0; kept.length; turn += 1) {
+      const answer = await look(
+        view,
+        press,
+        { answers: answersOf(kept), search: {} },
+        true,
+        undefined,
+        true,
+      );
+      let wrong: typeof kept;
+      if (answer?.kind === 'ask') {
+        // Only what the form itself offers this person was chosen by them.
+        const offered = new Map(
+          answer.asks
+            .flatMap((one) => (one.type === 'lines' ? one.lines.flat() : [one]))
+            .map((one) => [one.id, one]),
+        );
+        wrong = kept.filter(({ ask, id }) => {
+          const shown = offered.get(id);
+          return (
+            !shown ||
+            (named.includes(ask.type) &&
+              !shown.choices?.some((one) => one.id === shown.value))
+          );
+        });
+        if (!wrong.length) {
+          form = answer;
+          break;
+        }
+        // One that hangs on a wrong one is offered again without it, so the
+        // first goes alone; an address full of them is not read for ever.
+        if (turn < 4) wrong = wrong.slice(0, 1);
+      } else {
+        // The right hangs on an answer: it is one this person may not give.
+        wrong = [];
+        for (const one of kept)
+          if (
+            named.includes(one.ask.type) &&
+            !(await mayPress(view, found.button, found.thing, answersOf([one])))
+          )
+            wrong.push(one);
+        if (!wrong.length) wrong = kept;
+      }
+      kept = kept.filter((one) => !wrong.includes(one));
+    }
+    return {
+      ...form,
+      link: {
+        filled: kept.map(({ id }) => id),
+        leftAt: given.filter((one) => !kept.includes(one)).map(({ id }) => id),
+        left: [
+          ...(link.tooLong ? [LINK_TOO_LONG] : []),
+          ...given
+            .filter((one) => !kept.includes(one))
+            .map(({ label }) => leftEmpty(label)),
+          ...(Object.entries(link.answers).some(
+            ([id, value]) => value.trim() && !names.has(id),
+          )
+            ? [LINK_NOT_ASKED]
+            : []),
+        ],
+      },
+    };
+  }
+
   /** The form, or what follows from it. */
   async function look(
     view: RequestRuntimeView,
@@ -1567,6 +1761,7 @@ export function createStepButtonGateway(options: {
     typed: StepTyped | null,
     editing: boolean,
     requestKey?: string,
+    linked = false,
   ): Promise<StepAnswer | null> {
     const found = open(view, press);
     if (!found) return null;
@@ -1582,7 +1777,7 @@ export function createStepButtonGateway(options: {
       ))
     )
       return refused(found.button, { reason: 'notAllowed' });
-    const { seen, answers, problem, button, act } = await reading(
+    const { seen, answers, problem, problemAt, button, act } = await reading(
       view,
       found,
       press,
@@ -1590,7 +1785,9 @@ export function createStepButtonGateway(options: {
       editing,
       null,
       requestKey,
+      linked,
     );
+    const answered = typed !== null && !linked;
     if (seen?.kind === 'refused') return refused(button, settled(seen));
     if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
     if (seen?.kind === 'opens') {
@@ -1599,7 +1796,7 @@ export function createStepButtonGateway(options: {
       return { ...seen, button: shown(button) };
     }
     if (seen?.kind === 'ask') {
-      const form = asked(button, seen, answers, typed !== null, problem);
+      const form = asked(button, seen, answers, answered, problem, problemAt);
       const { instead } = seen;
       const other =
         instead &&
@@ -1626,8 +1823,9 @@ export function createStepButtonGateway(options: {
         button,
         { kind: 'ask', parts: [], starts: {}, problem },
         answers,
-        typed !== null,
+        answered,
         problem,
+        problemAt,
       );
     if (seen.kind === 'onward')
       return { ...seen, button: shown(button), act: act(answers) };

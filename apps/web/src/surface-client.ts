@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { NEW_BESIDE_CLIENT_SCRIPT } from './new-beside-client.js';
 import { SCAN_CLIENT_SCRIPT } from './scan-client.js';
 
 /**
@@ -437,8 +438,8 @@ export const SURFACE_CLIENT_SCRIPT =
   // highlighted option and which request is newest. Anything the server does
   // not answer in place is repeated as the ordinary submit.
   const form = document.getElementById('draft-editor-form');
-  // A saved record may show no box yet: a scan adds the first line that has one.
-  if (!form || !document.querySelector('[data-reference-field], [data-scan-lines]') || typeof fetch !== 'function' || typeof DOMParser !== 'function') return;
+  // A line that a scan adds later brings the first such field of its page.
+  if (!form || typeof fetch !== 'function' || typeof DOMParser !== 'function') return;
   const endpoint = form.getAttribute('action');
   const valueOf = (name) => form.querySelector('input[name="' + name + '"]')?.value ?? '';
   const states = new Map();
@@ -681,6 +682,18 @@ export const SURFACE_CLIENT_SCRIPT =
   const openCreate = (field, option) => {
     const known = state(field);
     if (known.mutating) return;
+    // NEW-BESIDE-1: the type's own small form, over this page.
+    if (option.hasAttribute('data-beside-new')) {
+      clearTimeout(known.timer);
+      known.timer = 0;
+      known.controller?.abort();
+      ++known.seq;
+      known.pending = false;
+      field.removeAttribute('aria-busy');
+      setOpen(field, false);
+      option.dispatchEvent(new CustomEvent('northstar-beside', { bubbles: true }));
+      return;
+    }
     const input = inputOf(field);
     const term = input && input.value !== input.getAttribute('data-selected-label') ? input.value : '';
     const mine = ++known.seq;
@@ -2350,7 +2363,9 @@ export const SURFACE_CLIENT_SCRIPT =
   // itself, until none is left, a fault stops it or the person leaves.
   const form = document.querySelector('form[data-step-go-on]');
   if (form) setTimeout(() => form.requestSubmit(), 400);
-})();` + SCAN_CLIENT_SCRIPT;
+})();` +
+  NEW_BESIDE_CLIENT_SCRIPT +
+  SCAN_CLIENT_SCRIPT;
 
 /** SCAN-1: a whole page with a form that has no script yet has the one script,
  * so that a scanner sends no form and presses no yes on it either. A printed

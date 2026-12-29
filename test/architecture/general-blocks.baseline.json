@@ -92,6 +92,8 @@
     }
   },
   "general": {
+    "BESIDE": "the form block: a type's own form as the small one, and the link it was opened at (new-beside-clicks, on made-up types)",
+    "BESIDE_NAME": "the form block: what was typed in the search box of a link goes into the name",
     "'copies'": "the document design block: how many labels of each record are printed from a company's own label",
     "'importPage'": "the file import block: which of the pages a company made for the rows of a type",
     "'myTime'": "the address of a list over an engine: it leads to the list a company made of its hours",
@@ -110,7 +112,6 @@
     "'copy'": "Customize: a calculation or query opened again as a new one",
     "CODE": "the block of codes on a record type: what a tag or a QR code says behind our address, which opens the record or the button a company lets a scan start; test/postgres/scan-starts-clicks.test.ts",
     "'code'": "the same address, read back out of a scanned text by the reader of every page",
-    "START": "the button block: which button of the page the address opens, for a scan or a tag; it writes nothing before its press",
     "COUNT": "the button block: what the form of a record is opened with, one more on its lines; test/postgres/scan-starts-clicks.test.ts",
     "CAMERA_PATH": "the block of codes on a record type: the window that reads a code with the camera of a phone; test/postgres/scan-camera-clicks.test.ts",
     "'looks'": "Customize itself: which page or list the form for looks and rules is about",
@@ -388,6 +389,7 @@
     "declare-partner-codes.ts": "the block \"Codes of a partner\", on any record type with two links and a text; it says how its rows are read by every box, search, scan, import and paper (partner-codes, partner-codes-clicks, partner-codes-customize-clicks, on made-up types)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
+    "declare-new-beside.ts": "the link block of every form: a record of any linked type is added from the form that links to it, on that type's own form with fewer fields (new-beside-clicks, on made-up types)",
     "declare-record-codes.ts": "the block \"Codes to scan\", on any record type; its codes are a part of a record page and its acts stand behind buttons (record-codes-clicks, scan-forms-clicks, on made-up types)",
     "declare-record-copy.ts": "the button block: what a copy of any record takes along, for the button \"Make a copy\"; it has no page (COPY-RECORD-1, record-copy and record-copy-prices, on made-up types)",
     "declare-result-mark.ts": "stood on 27 December 2026",

@@ -391,6 +391,7 @@ const DESIGN: Readonly<Record<string, string>> = {
   stockBack: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',
+  newBeside: 'names a record type and its fields; no record of it',
   recordCodes:
     'names a record type; a code stays with its record, whose page says where a merged one leads',
   recordCopies:
@@ -417,6 +418,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'recordCodes',
       'recordCopies',
       'partnerCodes',
+      'newBeside',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',

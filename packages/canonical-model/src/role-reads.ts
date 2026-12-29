@@ -123,6 +123,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'entities',
   // GOING-OUT-1: says how far ahead a date lies; it reads no record.
   'farDates',
+  // NEW-BESIDE-1: says which form opens beside a link; it reads no record.
+  'newBeside',
   'fields',
   'formulaRules',
   'logicalFields',

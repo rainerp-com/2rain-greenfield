@@ -440,6 +440,14 @@ import {
   type RecordEdit,
 } from './surface-contract.js';
 import { SAME_NAME_SEEN, type SameNameAsked } from './same-name.js';
+import {
+  BESIDE_USE,
+  besideCancel,
+  besideDefault,
+  besideFormPart,
+  besideOffer,
+  besideSelect,
+} from './new-beside.js';
 import { absentNamed, ASKED_COMPANY, PRESS_COMPANY } from './tick-press.js';
 import type {
   CompiledFieldOption,
@@ -1031,6 +1039,8 @@ interface SurfaceValidationRefusal {
     readonly sameName?: SameNameAsked;
     /** ROLE-SHARED-2: the company that was chosen for it. */
     readonly pressCompany?: string;
+    /** NEW-BESIDE-1: the first form a small form carries along. */
+    readonly besideKept?: string;
     /** The records that are suggested, where the list does not offer them. */
     readonly suggestedOptions?: Readonly<
       Record<string, SurfaceRelationPickerOption>
@@ -7584,13 +7594,15 @@ function pressCompanyPart({ companies }: TickedForm, chosen = ''): string {
 function sameNamePart(
   { answer, seen }: SameNameAsked,
   hrefOf: (recordId: string) => string | null,
+  /** NEW-BESIDE-1: the one that is there can be taken instead. */
+  takes = false,
 ): string {
   const found =
     answer.status === 'found'
       ? `<ul>${answer.records
           .map(({ recordId, label }) => {
             const href = hrefOf(recordId);
-            return `<li>${href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>` : escapeHtml(label)}</li>`;
+            return `<li>${href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>` : escapeHtml(label)}${takes ? ` <button type="submit" class="secondary-action" name="${BESIDE_USE}" value="${escapeHtml(recordId)}" formnovalidate aria-label="${escapeHtml(`Use ${label}`)}">Use this one</button>` : ''}</li>`;
           })
           .join(
             '',
@@ -7730,7 +7742,7 @@ function renderSections(context: SurfaceComponentContext): string {
     return slotPanel(context, admission.freeze, 'sections-slot');
   }
   const { operation, relationContent } = admission;
-  const { tickPress } = context.surface;
+  const { tickPress, beside } = context.surface;
   if (tickPress?.stop)
     return slotPanel(
       context,
@@ -7750,7 +7762,7 @@ function renderSections(context: SurfaceComponentContext): string {
       ? context.feedback.validation.sameName
       : undefined;
   const home = sameName && relatedSurface(context, 'record');
-  const recordId = record?.recordId ?? randomUUID();
+  const recordId = record?.recordId ?? beside?.recordId ?? randomUUID();
   const posted = record ? postedEdit(context) : undefined;
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
@@ -7766,7 +7778,7 @@ function renderSections(context: SurfaceComponentContext): string {
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null)) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline + (beside?.address ?? ''))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${beside?.key ?? randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${besideDefault(relationContent.controls + fields.html, '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>') || (beside && sameName ? '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>' : '')}${fields.legend}${beside ? '' : renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${sameName ? sameNamePart(sameName, (id) => (home ? surfaceHref(home, id, false, context) : null), !!beside) : ''}${pressCompany}${layoutBound ? '' : relationContent.controls}${fields.html}</div>${beside ? besideFormPart(beside) : renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -7892,13 +7904,22 @@ function renderRelationContent(
     };
   }
   return {
-    controls: pickerState.pickers
+    controls: pickersAsked(context, pickerState.pickers)
       .map((picker) => renderRelationPicker(context, picker))
       .join(''),
     freeze: '',
     refusal: '',
   };
 }
+
+/** NEW-BESIDE-1: a small form asks for some of the links only. */
+const pickersAsked = (
+  { surface: { beside } }: SurfaceComponentContext,
+  pickers: readonly SurfaceRelationPicker[],
+) =>
+  beside
+    ? pickers.filter(({ relationId }) => beside.relationIds.has(relationId))
+    : pickers;
 
 /** SCAN-1: what a scan can fill, and what that box is called. */
 const takesMark = (takes: string | undefined, label: string) =>
@@ -7974,7 +7995,7 @@ function renderRelationPicker(
             })
       }${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${besideSelect(besideOffer(context.view, picker.takes, picker.relationId), `relation:${picker.relationId}`, {})}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */
@@ -8436,6 +8457,8 @@ function feedbackHtml(
   tickPress?: TickedForm,
 ): string {
   if (feedback && 'validation' in feedback) {
+    // NEW-BESIDE-1: drawn again with nothing refused.
+    if (!feedback.validation.message) return '';
     return `<section class="operation-feedback" role="alert" id="${validationMessageId}" data-form-validation-refusal>${escapeHtml(feedback.validation.message + absentNamed(tickPress, feedback.validation.fieldIds))}</section>`;
   }
   if (feedback && 'refusal' in feedback) return moveRefusalHtml(feedback);
@@ -8790,6 +8813,7 @@ function renderFormActions(
 ): string {
   const detail = record ? relatedSurface(context, 'record') : undefined;
   const list = relatedSurface(context, 'list');
+  const { beside } = context.surface;
   const from = record ? postedEdit(context)?.list : undefined;
   const cancel = from
     ? `/?${from}#row-${record!.recordId}`
@@ -8812,7 +8836,7 @@ function renderFormActions(
           'this record',
         )
       : '';
-  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}${menu}<span class="command-bar__status" role="status" data-form-status></span></div>`;
+  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${beside ? besideCancel(beside, list ? surfaceHref(list, undefined, false, context) : '/') : cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}${menu}<span class="command-bar__status" role="status" data-form-status></span></div>`;
 }
 
 interface RenderedFormFields {
@@ -8903,7 +8927,7 @@ function renderFormFields(
   );
   const bound = new Map(
     layout && !record && context.relationPickers?.status === 'ready'
-      ? context.relationPickers.pickers.map(
+      ? pickersAsked(context, context.relationPickers.pickers).map(
           (picker) =>
             [
               picker.relationId,
@@ -8931,7 +8955,9 @@ function renderFormFields(
       const value =
         validation && Object.hasOwn(validation.proposedValues, fieldId)
           ? validation.proposedValues[fieldId]
-          : (moved?.values[fieldId] ?? record?.values[fieldId]);
+          : (moved?.values[fieldId] ??
+            record?.values[fieldId] ??
+            surface.beside?.starts[fieldId]);
       const field = fieldsById.get(fieldId);
       const inputField = inputFieldsById.get(fieldId);
       // A stored decimal is shown in canonical spelling -- `12.5`, not
@@ -9062,7 +9088,7 @@ function renderFormFields(
         off === undefined
           ? ''
           : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${choices?.status === 'ready' && off === undefined ? besideSelect(besideOffer(context.view, choices.takes, fieldId), `value:${fieldId}`, {}) : ''}${offHtml}${hintHtml}${record || surface.tickPress ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';

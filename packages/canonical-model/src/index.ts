@@ -383,6 +383,7 @@ export * from './file-import.js';
 export * from './partner-codes.js';
 export * from './record-codes.js';
 export * from './record-copy.js';
+export * from './new-beside.js';
 export * from './company-budget.js';
 export * from './report-chart.js';
 export * from './report-papers.js';

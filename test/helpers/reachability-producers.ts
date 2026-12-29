@@ -229,6 +229,7 @@ export const reachabilityProducers = [
     'test/unit/company-code.test.ts',
     'test/unit/bill-first-chain.test.ts',
     'test/unit/line-stock-sets.test.ts',
+    'test/unit/declare-new-beside-customize.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -477,6 +478,7 @@ export const reachabilityProducers = [
     'test/unit/brought-buttons-saved.test.ts',
     'test/unit/tax-in-cost.test.ts',
     'test/unit/declare-record-copy-customize.test.ts',
+    'test/unit/button-link.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

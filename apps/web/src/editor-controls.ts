@@ -27,6 +27,7 @@ export {
   sameValue,
 } from './control-semantics.js';
 import { escapeHtml as h } from './html.js';
+import { BESIDE_CHOSEN, besideButton, type BesideOffer } from './new-beside.js';
 
 /**
  * Draft-editor controls, driven entirely by the declared editor field.
@@ -306,6 +307,8 @@ interface ReferenceRenderContext extends RenderContext {
   readonly selectedNames?: ReadonlyMap<string, string>;
   readonly lookup: ReferenceLookup | null;
   readonly createOffered: boolean;
+  /** NEW-BESIDE-1: the type's own small form, where its company offers it. */
+  readonly beside?: BesideOffer | null;
   readonly noun: string;
   /** SCAN-1: the record type this box takes, so that a scan can fill it. */
   readonly takes?: string | undefined;
@@ -419,8 +422,21 @@ export function renderReferenceLookup(
     continues && !limited
       ? `<li role="presentation"><button class="link-action reference-more" role="option" id="${h(id)}-option-more" aria-selected="false" ${action('more')} data-reference-more>More results</button></li>`
       : '';
-  const create =
-    context.createOffered && field.reference?.create
+  // Where the type has a small form of its own, that one stands (NEW-BESIDE-1).
+  const create = context.beside
+    ? `<li role="presentation">${besideButton(
+        context.beside,
+        draftInputName(row.id, field.fieldId),
+        {
+          chosen: {
+            draftAction: `take:${row.id}:${field.fieldId}:${BESIDE_CHOSEN}`,
+          },
+          cancelled: { draftAction: 'refresh' },
+          search: `draftSearch:${row.id}:${field.fieldId}`,
+        },
+        { form: 'draft-editor-form', option: `${id}-option-create` },
+      )}</li>`
+    : context.createOffered && field.reference?.create
       ? `<li role="presentation"><button class="reference-create" role="option" id="${h(id)}-option-create" aria-selected="false" ${action('create')} data-reference-create>+ ${h(field.reference.create.label)}</button></li>`
       : '';
   const popup =

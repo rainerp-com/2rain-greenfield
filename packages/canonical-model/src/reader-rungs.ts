@@ -111,6 +111,7 @@ import {
 import { PARTNER_CODE_OPERATION_READER } from './partner-codes.js';
 import { RECORD_CODE_OPERATION_READER } from './record-codes.js';
 import { RECORD_COPY_OPERATION_READER } from './record-copy.js';
+import { NEW_BESIDE_SURFACE_READER } from './new-beside.js';
 import { COMPANY_BUDGET_OPERATION_READER } from './company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from './monthly-books.js';
 import { OWN_COMPANY_BILLS_OPERATION_READER } from './own-company-bills.js';
@@ -660,6 +661,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   PRESENTATION_PAGE_SURFACE_READER,
   REPORT_CHART_GRID_SURFACE_READER,
   COMPANY_LOOK_SURFACE_READER,
+  NEW_BESIDE_SURFACE_READER,
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   WORK_PLAN_READER,
   WORK_PLAN_PLACES_READER,

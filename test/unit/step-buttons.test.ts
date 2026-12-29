@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { besideLeft, readBesideNew } from '../../apps/web/src/new-beside.js';
 import {
   readStepSubmission,
   stepPage,
@@ -474,6 +475,69 @@ const page = (answer: StepAnswer, answers: Record<string, string> = {}) =>
     { rowId: null, answers, search: {} },
     { url: '/?page', link: () => null, changes: () => [], requestKey: 'k' },
   );
+test('NEW-BESIDE-1: what is typed in the search box of a private question goes nowhere', () => {
+  for (const isPrivate of [false, true]) {
+    const { html } = stepPage(
+      {
+        kind: 'ask',
+        button: {
+          label: 'Give a word',
+          does: 'It gives a word.',
+          title: 'Give a word',
+          effects: [],
+          fixed: [],
+          actionId: 'a',
+        },
+        parts: [],
+        hints: [],
+        problem: null,
+        asks: [
+          {
+            id: 'who',
+            label: 'Who knows it',
+            type: 'record',
+            required: true,
+            value: '',
+            choices: [],
+            of: { entityId: 'e', linkId: null },
+            ...(isPrivate && { private: true as const }),
+          },
+        ],
+      } as unknown as StepAnswer,
+      { rowId: null, answers: {}, search: {} },
+      {
+        url: '/?page',
+        link: () => null,
+        changes: () => [],
+        requestKey: 'k',
+        beside: () => ({
+          entry: { entityId: 'e', asks: [] },
+          label: 'Keepers',
+          href: '/?surface=keepers&beside=',
+          quiet: false,
+        }),
+      },
+    );
+    assert.equal(html.includes('data-beside-search='), !isPrivate);
+    const [, opens] = /name="besideNew" value="([^"]*)"/u.exec(html)!;
+    const { href, kept } = readBesideNew(
+      {
+        besideNew: opens!.replaceAll('&quot;', '"').replaceAll('&amp;', '&'),
+        'ask:who': 'an-id',
+        'find:who': 'Cobalt',
+      },
+      '/?page',
+    )!;
+    assert.equal(href.includes('Cobalt'), !isPrivate);
+    assert.equal(JSON.stringify(kept).includes('Cobalt'), !isPrivate);
+    // Said once, also where the form is too long to be carried.
+    assert.equal(
+      besideLeft(kept),
+      isPrivate ? ' “Who knows it” has to be typed again.' : '',
+    );
+  }
+});
+
 const GOOD: Readonly<Record<string, string>> = {
   text: 'Because',
   quantity: '3.5',
@@ -2476,6 +2540,7 @@ test('a form is read by its own names, and nothing else is one', () => {
       stepStage: 'review',
       'ask:lines.0.item': 'x',
       'find:lines.0.item': 'bow',
+      'linked:lines.0.item': 'x',
     }),
     {
       actionId: 'a',
@@ -2483,6 +2548,7 @@ test('a form is read by its own names, and nothing else is one', () => {
       step: 'review',
       answers: { 'lines.0.item': 'x' },
       search: { 'lines.0.item': 'bow' },
+      linked: { 'lines.0.item': 'x' },
       yes: { digest: '', proof: null, requestKey: '', carry: null },
     },
   );

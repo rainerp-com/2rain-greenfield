@@ -141,6 +141,7 @@ import {
   type ReferenceLookup,
 } from './editor-controls.js';
 import { escapeHtml as h } from './html.js';
+import { besideOffer } from './new-beside.js';
 import {
   lineTableLook,
   loadRowButtons,
@@ -3739,6 +3740,7 @@ async function editorResponse(
         !!field.reference!.create &&
         (await createOffered(field.reference!.create)),
       noun: field.label,
+      beside: besideOffer(view, takesOf(field), field.fieldId),
       takes: takesOf(field),
       generation: buffer.generations.get(key) ?? 0,
       seq: buffer.seqs.get(key) ?? 0,

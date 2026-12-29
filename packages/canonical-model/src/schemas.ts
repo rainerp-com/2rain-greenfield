@@ -92,6 +92,7 @@ import { fileImportSchemas } from './file-import.js';
 import { partnerCodeSchemas } from './partner-codes.js';
 import { recordCodeSchemas } from './record-codes.js';
 import { recordCopySchemas } from './record-copy-schema.js';
+import { newBesideSchemas } from './new-beside.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
 import {
@@ -3904,6 +3905,8 @@ const recordCodes = recordCodeSchemas(CanonicalIdSchema);
 const recordCopies = recordCopySchemas(CanonicalIdSchema);
 // PARTNER-CODES-1: the record types whose rows are the codes of a partner.
 const partnerCodes = partnerCodeSchemas(CanonicalIdSchema);
+// NEW-BESIDE-1: the record types people may add from a form that links to them.
+const newBeside = newBesideSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
@@ -4481,6 +4484,7 @@ const v6NormalizedShape = {
   ...recordCodes,
   ...recordCopies,
   ...partnerCodes,
+  ...newBeside,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,
@@ -4687,6 +4691,7 @@ const v6AuthoredShape = {
   ...recordCodes,
   ...recordCopies,
   ...partnerCodes,
+  ...newBeside,
   ...companyBudget,
   ...monthlyBooks,
   ...ownCompanyBills,

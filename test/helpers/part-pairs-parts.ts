@@ -2669,6 +2669,17 @@ part(
     ],
   },
 );
+part(
+  'record.newBeside',
+  'A place can be added from a form that links to it',
+  'declareNewBeside',
+  {
+    kind: 'declareNewBeside',
+    entity: 'northstar.app:entity.location',
+    where: 'everywhere',
+    asks: [],
+  },
+);
 // BUDGET-CHARTS-1: the budget is a type of its own, named in the same set.
 part(
   'view.budget',

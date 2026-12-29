@@ -835,6 +835,19 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // NEW-BESIDE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.newBeside && {
+        newBeside: authored.newBeside
+          .map((one) => ({
+            ...one,
+            asks: sortedStrings(one.asks),
+            ...(one.at && { at: sortedStrings(one.at) }),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.entityId, right.entityId),
+          ),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {

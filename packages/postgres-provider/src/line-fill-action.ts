@@ -398,6 +398,7 @@ export function fillLinesEngine(options: {
             })),
           },
           problem: filled ? 'Say from which one the lines come.' : null,
+          problemAt: 'from',
         };
       try {
         return await reviewing(view, thing, chosen.fill, about);

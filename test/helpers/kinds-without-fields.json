@@ -85,5 +85,6 @@
   "setTimeClockRules",
   "unNarrowPermission",
   "declareCostLines",
-  "declarePartnerCodes"
+  "declarePartnerCodes",
+  "declareNewBeside"
 ]

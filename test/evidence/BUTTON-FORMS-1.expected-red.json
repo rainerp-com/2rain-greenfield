@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "packet": "BUTTON-FORMS-1",
+  "entries": [
+    {
+      "name": "link-hidden-choice",
+      "claim": "A link puts nothing in a form that this person could not have chosen there, and says it as of a record that does not exist.",
+      "file": "packages/postgres-provider/src/step-engines.ts",
+      "original": "!shown.choices?.some((one) => one.id === shown.value))",
+      "replacement": "shown.choices === undefined)",
+      "test": {
+        "files": ["test/unit/button-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a value that is none, or that this person may not choose, is left empty in one same sentence",
+          "expected": "cannot be used here"
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "somebody of another company is offered nothing of the first one",
+          "expected": "cannot be used here"
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a phone is spared the empty lines but one, never a line that something is about",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "link-secret",
+      "claim": "No link is made with the answer to an ask that is secret or hidden, on a record or over ticked rows.",
+      "file": "packages/canonical-model/src/button-link.ts",
+      "original": "asks.every(mayStandInLink) && !hidden",
+      "replacement": "asks.length >= 0 && !hidden",
+      "test": {
+        "files": ["test/unit/button-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "no link is made with what is secret, hidden, not asked, too long or no page of ours",
+          "expected": "href"
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a link over ticked rows names the rows and only what the button asks of them",
+          "expected": "href"
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a type of ask that may not stand in an address is refused over ticked rows as well",
+          "expected": "ask.crate"
+        }
+      ]
+    },
+    {
+      "name": "link-one-turn",
+      "claim": "One opening of a link does its work once: the browser's Back key finds the form under the same key.",
+      "file": "apps/web/src/ask-fields.ts",
+      "original": "`link ${JSON.stringify([view.tenantId, view.environmentId, view.principalId, address])}`",
+      "replacement": "`link ${String(Math.random())}`",
+      "test": {
+        "files": ["test/unit/button-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "one opening of a link is one form of one person; another opening, link or person is another",
+          "expected": "strictly equal"
+        }
+      ]
+    }
+  ]
+}

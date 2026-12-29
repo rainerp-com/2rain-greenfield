@@ -291,7 +291,10 @@ export function lineCostMoveEngine(options: {
         hints: choices.length
           ? []
           : [
-              'There is no other one that belongs to the same record and that you can open.',
+              {
+                ask: 'to',
+                says: 'There is no other one that belongs to the same record and that you can open.',
+              },
             ],
         problem: null,
       };
