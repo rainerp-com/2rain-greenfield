@@ -116,6 +116,11 @@
           "file": "test/postgres/line-stock-sets-later.test.ts",
           "name": "5 carts, kept in stock while the order stands: 15 wheels and no cart",
           "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "a part by hand never takes the place of goods of the line itself",
+          "expected": "strictly"
         }
       ]
     },
