@@ -458,10 +458,14 @@ test('a program reads one list through the door, and nothing else', async (t) =>
       async () => {
         await world.forgetCalls();
         const denied = (work: Promise<unknown>, how: RegExp, what: string) =>
-          assert.rejects(work, (error: Error) => {
-            assert.match(error.message, how, what);
-            return true;
-          });
+          assert.rejects(
+            work,
+            (error: Error) => {
+              assert.match(error.message, how, what);
+              return true;
+            },
+            what,
+          );
         const row = `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,channel,
             outcome,correlation_id,release_id,release_content_hash,execution_principal_kind,execution_principal_id,initiating_human_id,
             policy_evidence_version,policy_decision,policy_version,policy_evaluator_version,policy_inputs,metadata,failure_code)

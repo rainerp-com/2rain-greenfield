@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "a key"
+          "expected": "Missing expected rejection: a key"
         }
       ]
     },
@@ -117,7 +117,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "as the owner"
+          "expected": "Missing expected rejection: as the owner"
         }
       ]
     },
@@ -134,7 +134,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "without a call"
+          "expected": "Missing expected rejection: without a call"
         }
       ]
     },
@@ -151,7 +151,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "a program as the person who asked"
+          "expected": "Missing expected rejection: a program as the person who asked"
         }
       ]
     },
@@ -168,7 +168,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "for another company"
+          "expected": "Missing expected rejection: for another company"
         }
       ]
     },
