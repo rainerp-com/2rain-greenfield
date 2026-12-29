@@ -1,6 +1,6 @@
 # OUTSIDE-1-JOIN — the outside pages, the door, the visitor, the price of time and the company's own pages, joined
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
 Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
 no password, process, page or address, and the installer's word `outsideDoor` is stored for no company, also not in a seed or the demo.
@@ -45,9 +45,10 @@ The schema picture and that of a fresh installation were made again: the same as
 PAGES-1, the price and COST-FOLLOW-1 bring none. Batch 286 has its own list and asks its own yes.
 - **Login** `north_star_visitor`: no password, no table, no group; at most 6 connections and 64 MB of temporary files. No process uses it. It may run `outside_records` and `outside_record`.
 - **Role** `north_star_outside_reader`: cannot sign in; owns the one function that reads (`outside_read`), with one right to read and one policy on each record table.
-- **Role** `north_star_visitor_sessions`: cannot sign in; may end sessions of the visitor's login only. **Job** `outside_sessions_end`, every 5 seconds, run by `north_star_workflow_worker`.
+- **Role** `north_star_visitor_sessions`: cannot sign in; may end sessions of the visitor's login only, and holds that login's rights, which it needs for that. **Job** `outside_sessions_end`, every 5 seconds, run by `north_star_workflow_worker`.
 - The staff login (`north_star_runtime`) may run `outside_door_prepare`, `outside_door_close`, `outside_door_shown`, `outside_door_counts`: an owner writes down what is to be signed, any owner closes, people see the state, an owner sees how many.
 - The identity login may run `outside_door_offered`, `outside_door_holders`, `outside_door_counted`; the worker's verifier `outside_note_due`, `outside_note_write`.
+- **No login may run** the inner functions these ones use (`north_star_internal.outside_*`: the word, the holder, the company, the plan, the terms of a yes, the reading and the counting), the guards on the tables, or `database_rights`.
 - Run by the database alone: `outside_suspend_lapsed`, `outside_suspend_archived` close a door when its opener loses a right or its company is archived. Three new tables, which no login may read or write.
 - **Passkey kind** `openOutside`, behind the installer's word `outsideDoor`, which is off everywhere.
 - **Taken away from everybody:** PostgreSQL's lock functions (each login has only its own, `lock-rights.txt`), temporary tables, and functions that make large objects. No right of a person or a company's role changes.
@@ -64,11 +65,14 @@ PAGES-1, the price and COST-FOLLOW-1 bring none. Batch 286 has its own list and 
 - **Architecture, 54 files:** 509 green, 8 red: two of a base (below), and for the orchestrator the six that need a real Docker or a user who is not root: three in `dependency-boundaries` ("matrix pre-lock guard" twice, "matrix refuses to start"),
   one in `repository-hygiene` ("matrix lock and legacy-process waits"), two in `test-lock-observability` ("cannot record its lease", "its own lease").
 
-## Reds that are of a base (seen there, not cured)
-- `own-pages`, "a list that finds the one exact record": red in the whole file on `c563d73d57` too, green alone. The test's cut takes in the next list, where an earlier test made two clients.
-- `module-press-law`, two tests: `billing-quote.ts` imports the type `LeastAdded` from the domain; red on `f93ef867be` too.
-- `new-document-names` (part of `lint`): `price_list` on `9ac35638e0` too, `tax_code` on `2728ffd23e` too.
-- `own-pages-talk` ran into its 15 seconds once with the machine overloaded; green alone and on the last head.
+## Cures after the read of 8cb970bc5b (ACCEPT, `claude/review-OUTSIDE-1-JOIN-code`), each in a commit of its own
+- `module-press-law`: the type `LeastAdded` stands in the shared model (`billing-cover.ts`); its text and the law are the same. 77 cases green.
+- `own-pages`, "a list that finds the one exact record": an order, no time. The test read on to the end of the page, into the next list, where an earlier test makes two clients. It reads its own list now; the page was right. 20 green.
+- `new-document-names`, `price_list`: `item-costs.ts` alone says which record types tell an agreed price; the door and `agreed-prices.ts` ask it under a name that is no type's. Nothing went on the check's list.
+- **P1:** what goes into the amount of a bill is left out of the costs only where a customer pays it (`direction` receivable). A supplier's bill and a credit from one are followed. Red first, in `outside-view-customize`.
+- **P2:** the band for staff above the preview holds the one script of our pages where it has a button, so the Enter of a hand scanner presses none; the page for outside holds none. Red first, in `outside-door` (unit) and `outside-door-clicks`.
+- **P3:** two sentences in the list for the owner.
+- `own-pages-talk` ran into its 15 seconds once with the machine overloaded; green alone and on 8cb970bc5b.
 
 ## Not checked
 The pairs of blocks, the full combination run, the tests alone that follow on batch 286, the demo by eye. A cancelled line of a pool still reads "Nothing is booked on it yet": no amount, but not the reason.
