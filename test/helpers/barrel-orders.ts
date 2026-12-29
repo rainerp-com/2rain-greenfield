@@ -7,8 +7,10 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { customPermissionBindings } from '../../packages/customization/src/apply.js';
 import { NS, type AgentWorld } from '../agent/agent-world.js';
+import { nextPlatformRelease } from './application-before-stock-count-workflow.js';
 import { rentalApplication } from './line-totals-fixture.js';
 import { booksAuthored, type Json } from './monthly-books-designs.js';
 
@@ -90,6 +92,17 @@ export function applicationWithBarrelOrders() {
   const authored = booksAuthored(barrelOrders as unknown as readonly Json[]);
   return rentalApplication(
     authored as never,
+    customPermissionBindings(authored),
+  );
+}
+
+/** The same as the next version of the shipped application, for a world that
+ * runs on that one already. */
+export function releaseWithBarrelOrders() {
+  const authored = booksAuthored(barrelOrders as unknown as readonly Json[]);
+  return nextPlatformRelease(
+    readCompiledRelease('apps/web/release/app.compiled'),
+    authored,
     customPermissionBindings(authored),
   );
 }

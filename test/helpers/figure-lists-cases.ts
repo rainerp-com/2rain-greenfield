@@ -600,6 +600,55 @@ export async function figureLists(t: TestContext, name: string, old = false) {
   );
 
   await ships(
+    'a list read behind a record looks at no row twice (AI-JOIN-1)',
+    async () => {
+      // As a change to many records goes through a list (BULK-1).
+      const walked = async (view?: string) => {
+        const ids: string[] = [];
+        const read: ReadonlyMap<string, number>[] = [];
+        let last = '00000000-0000-0000-0000-000000000000';
+        for (let more = true; more;) {
+          let page: Answer;
+          read.push(
+            ...(await watched(async () => {
+              page = await ask(w.ana, {
+                surface: KILNS,
+                ...(view && { view }),
+                pageSize: 20,
+                narrow: { afterRecordId: last },
+              });
+            })),
+          );
+          right(page!, `behind ${last}`);
+          ids.push(...page!.records.map(({ recordId }) => recordId));
+          last = ids.at(-1)!;
+          more = page!.next !== null;
+        }
+        return {
+          ids,
+          pages: read.length,
+          loads: read.reduce((all, one) => all + (one.get(bare(LOAD)) ?? 0), 0),
+        };
+      };
+      for (const [view, wanted] of [
+        [undefined, [...truth.keys()]],
+        ['Too much', short],
+      ] as const) {
+        const { ids, pages, loads } = await walked(view);
+        assert.deepEqual(ids, [...wanted].sort(), String(view));
+        assert.ok(pages > 1, 'one page says nothing');
+        assert.ok(loads > 0, 'nothing of the loads was read');
+        // The whole way costs about as much as the whole list once, however
+        // many pages it has: not as much for each of them.
+        assert.ok(
+          loads <= 12 * LINES,
+          `${String(view)}: ${String(loads)} loads were read in ${String(pages)} pages`,
+        );
+      }
+    },
+  );
+
+  await ships(
     'the server reads a whole stock list at once, and nobody else does',
     async () => {
       const of = (local: string, portion?: number) =>

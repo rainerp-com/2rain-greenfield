@@ -46,7 +46,7 @@ import {
 } from '../agent/agent-world.js';
 import { f, ids, NAMES, op, q, rel } from '../agent/arrange.js';
 import {
-  applicationWithBarrelOrders,
+  releaseWithBarrelOrders,
   LINE_TYPE,
   ORDER,
   ORDER_TYPE,
@@ -424,7 +424,7 @@ class Page {
 
 test('the worker of the AI on the real gateway', async (t) => {
   await withAgentWorlds('agent-run-worker', async (worlds) => {
-    const world = await worlds.fresh('worker', applicationWithBarrelOrders());
+    const world = await worlds.fresh('worker', releaseWithBarrelOrders());
     const pages = rolePool(world.databaseUrl, 'north_star_runtime', 6);
     const working = rolePool(
       world.databaseUrl,
