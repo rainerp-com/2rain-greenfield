@@ -105,7 +105,7 @@
         {
           "file": "test/postgres/cost-home-rights.test.ts",
           "name": "a type taken out later: its cost counts, and is told to who could read it",
-          "expected": "a part is told as all"
+          "expected": "the cost of a type they could not read is told"
         },
         {
           "file": "test/postgres/cost-home-rights.test.ts",
