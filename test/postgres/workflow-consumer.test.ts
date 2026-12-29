@@ -1,5 +1,6 @@
 // postgres-suite: postgres-79 (estimate 599 s)
 import '../helpers/use-orders-design.js';
+import '../helpers/orders-design-assistant.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { LEGACY_WORKFLOW_SDK_VERSION } from '../../packages/postgres-provider/src/workflow-sdk-version.js';
 import assert from 'node:assert/strict';

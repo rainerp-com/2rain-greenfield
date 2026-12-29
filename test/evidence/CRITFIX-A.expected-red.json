@@ -63,12 +63,12 @@
       "original": "plain('party', 'contact_summary', 'name', 'payment_terms')",
       "replacement": "plain('party', 'contact_summary', 'name', 'number', 'payment_terms')",
       "test": {
-        "files": ["test/agent/business-map.test.ts"],
+        "files": ["test/agent/capability-coverage.test.ts"],
         "namePattern": "the compiled catalog auto-run snapshot"
       },
       "kills": [
         {
-          "file": "test/agent/business-map.test.ts",
+          "file": "test/agent/capability-coverage.test.ts",
           "name": "the compiled catalog auto-run snapshot covers every O0 update field",
           "expected": "northstar.app:field.party_number"
         }
