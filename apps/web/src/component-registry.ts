@@ -41,7 +41,9 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
+import { bulkButtons, bulkStandings } from './bulk-pages.js';
 import { tickButtons, type tickBox } from './tick-actions.js';
+import type { BulkJob } from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   journalReversalWords,
@@ -948,6 +950,14 @@ export type SurfaceDataRenderState =
         readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
         /** Several companies are shown: a yes is for one of them. */
         readonly chooseCompany?: true;
+        /** BULK-1: the buttons that may also be pressed for all that match, how
+         * many do, and this person's jobs over this list. */
+        readonly bulk?: {
+          readonly actions: readonly CompiledTickAction[];
+          readonly matching: number;
+          readonly jobs: readonly BulkJob[];
+          readonly labelOf: (fieldId: string) => string;
+        };
       };
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
@@ -2104,7 +2114,7 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (ticks)
     return slotPanel(
       context,
-      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}${ticks.bulk ? bulkButtons(ticks.bulk.actions, ticks.bulk.matching) : ''}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>${ticks.bulk ? bulkStandings(ticks.bulk.jobs, ticks.bulk.labelOf) : ''}`,
       'bulk-actions-slot',
     );
   return slotPanel(

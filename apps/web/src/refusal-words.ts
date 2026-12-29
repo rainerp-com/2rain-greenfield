@@ -88,11 +88,13 @@ const KIND_WORDS: Readonly<
  * stand whole, under the name of who answers them. */
 const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
+    agent: 'sequence',
     analysis: 'imageMismatch',
     bank: 'reconciliationChanged reviewChanged',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
+    bulk: 'ending gone restTaken state undone',
     companyMove: 'changed',
     ownEquipment: 'changed',
     intercompany: 'billDiffers changed',
@@ -126,11 +128,13 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   right: {
     ownEquipment: 'unavailable',
+    agent: 'notYours unavailable',
     address: 'configureDenied',
     analysis: 'denied',
     assistant: 'reviewUnavailable',
     bank: 'depositUnavailable entryUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
     billClaim: 'entitlementUnavailable voidUnavailable',
+    bulk: 'unavailable',
     calendar: 'readUnavailable',
     card: 'recordUnavailable unavailable',
     communication: 'unavailable',
@@ -174,6 +178,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   },
   unknown: { step: 'notKnown' },
   input: {
+    agent: 'invalid',
     booking:
       'incompleteSlotSet invalidAvailabilityWindow invalidGroup invalidGroupOwner invalidInterval invalidResourceBlock invalidResourceWindow invalidUsagePage invalidUsageWindow',
     billClaim: 'lineInvalid',
@@ -215,7 +220,9 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
   },
   check: {
+    agent: 'clock isolation kept',
     ai_employee: 'historyImmutable',
+    bulk: 'kept',
     companyMove: 'half tried',
     ownEquipment: 'half tried',
     intercompany: 'immutable unbound',
@@ -1459,6 +1466,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Too many analyses are waiting. Try again in a few minutes.',
   'analysis.stopped':
     'Analyses are switched off at the moment. Ask whoever looks after the application.',
+  'agent.limitOther':
+    'This form was used for another limit already. Open the page again and add the limit once more.',
+  'agent.limitsByOwner':
+    'Only an owner of the business can add or lift a limit on the AI. An AI never can.',
+  'agent.stopFirst':
+    'This chat is still at work. Stop it first, then erase what was said in it.',
   'assistant.sessionRequired':
     'Sign in again, then ask the assistant once more.',
   'import.alreadyCommitted':

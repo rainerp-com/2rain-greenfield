@@ -34,7 +34,7 @@ import Anthropic from '@anthropic-ai/sdk';
 
 import { loadModelKey } from '../src/keys.js';
 import { toMessages } from '../src/anthropic-model.js';
-import { withoutReasoning } from '../src/loop.js';
+import { withoutReasoning } from '../src/turn.js';
 import type { ConversationEntry } from '../src/model.js';
 
 const OPUS = 'claude-opus-5-5';

@@ -23,7 +23,9 @@ import {
   type OperationReversibility,
 } from '../../canonical-model/src/reversibility.js';
 import type { FormulaValidationRule } from '../../canonical-model/src/formula-validation-schema.js';
+import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import {
+  letsGoOfOthers,
   parsePinnedOperationCatalog,
   type RegisteredOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -298,6 +300,22 @@ export function effectKind(operation: RegisteredOperationDefinition): string {
     .effect;
   return effect?.kind ?? 'unknown';
 }
+
+/** Does the owner want a person warned of something before this move? */
+export const warnsBeforeMove = (
+  catalog: readonly RegisteredOperationDefinition[],
+  operation: RegisteredOperationDefinition,
+): boolean =>
+  letsGoOfOthers(catalog, operation) ||
+  // SELL-HOME-1: which slip its stock still needs.
+  stockBesideMove(catalog, operation.effect) !== null ||
+  (operation.effect.kind === 'transitionStateEffect' &&
+    operation.effect.conditions?.some(
+      (c) =>
+        c.otherwise === 'warn' ||
+        // SELL-HOME-1: who has it is said before the yes, a refusal too.
+        (c.kind === 'notBooked' && c.nobodyHas === true),
+    ) === true);
 
 /** Plain words for what an operation does, from its compiled effect. */
 export function describeEffect(

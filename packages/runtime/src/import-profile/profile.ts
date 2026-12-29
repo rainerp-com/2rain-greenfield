@@ -44,6 +44,8 @@ export interface ProfileOptions {
   readonly companyCurrency: string;
   /** Minor-unit exponents; defaults to the canonical CURRENCY_MINOR_UNITS_V0. */
   readonly currencyExponents?: Readonly<Record<string, number>>;
+  /** EXCEL-IN-1: rows one table may have, where a caller takes more than 500. */
+  readonly rows?: number;
 }
 
 export interface ProfileInput {
@@ -641,10 +643,11 @@ function findHeader(
 
 function analyseTable(input: ProfileInput, options: ProfileOptions): Analysis {
   const { table } = input;
-  if (table.rows.length > FILE_TABLE_LIMITS.rows) {
+  const most = options.rows ?? FILE_TABLE_LIMITS.rows;
+  if (table.rows.length > most) {
     throw new ImportProfileLimitError(
       'aiImport.tooManyRows',
-      `${table.sheet}: more than ${FILE_TABLE_LIMITS.rows} rows`,
+      `${table.sheet}: more than ${most} rows`,
     );
   }
   if (table.rows.some((row) => row.cells.length > FILE_TABLE_LIMITS.columns)) {

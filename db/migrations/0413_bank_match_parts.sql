@@ -17,7 +17,7 @@
 --   * An entry that was undone, for whatever reason, nets with its opposite. An entry that
 --     is matched is not undone from elsewhere while its reconciliation is not finished.
 -- No permission or table grant is given; no function is new to a login: the match, its
--- review and the readers are the ones of 0199, 0204, 0378 and 0408 with other bodies.
+-- review and the readers are the ones of 0199, 0204, 0378 and 0412 with other bodies.
 --
 -- Lock order: company; the account's lines (bank_account_lock); the reconciliation; the
 -- writer's; the receipt keys; the totals.
@@ -277,7 +277,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     WHERE (l.tenant_id, l.environment_id, l.line_id) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), $1)
 $$;
 
--- From 0408: a line is bound too while it is matched.
+-- From 0412: a line is bound too while it is matched.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_line_bound(line uuid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM platform.bank_statement_lines s
@@ -288,7 +288,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         north_star_internal.trusted_environment_id(), $1) AND m.live)
 $$;
 
--- From 0408: a function that only refuses must not be IMMUTABLE. The planner may then work
+-- From 0412: a function that only refuses must not be IMMUTABLE. The planner may then work
 -- it out beforehand, and it refuses where its branch is never taken.
 ALTER FUNCTION north_star_internal.bank_refuse(text) VOLATILE;
 
@@ -723,7 +723,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       'reconciliation', 'old', jsonb_build_object('revision', r.revision), 'new', jsonb_build_object(
         'revision', r.revision + 1, 'entryId', entry, 'statementLine', s.line_number, 'reasonCode', reason))))); END $$;
 
--- From 0408: a match goes with a line that is withdrawn; one of a line that stays, stays.
+-- From 0412: a match goes with a line that is withdrawn; one of a line that stays, stays.
 CREATE FUNCTION north_star_internal.bank_matches_with(r platform.bank_reconciliations) RETURNS SETOF platform.bank_match_sets
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT s.* FROM platform.bank_match_sets s WHERE (s.tenant_id, s.environment_id) = (r.tenant_id, r.environment_id) AND s.undone_at IS NULL
@@ -1003,7 +1003,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       FROM platform.bank_statement_lines s
       WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (t, e, r.reconciliation_id))); END $$;
 
--- From 0408: matched is what has nothing left; what is not matched tells what is left.
+-- From 0412: matched is what has nothing left; what is not matched tells what is left.
 CREATE OR REPLACE FUNCTION north_star_internal.bank_source_lines(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
 RETURNS TABLE (row_id text, account text, day date, words text, amount numeric, currency text, bank_number text, statement text, stands text, matched text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

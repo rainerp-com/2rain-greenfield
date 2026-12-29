@@ -117,6 +117,8 @@ const STEP_EXEMPT: Exempt = {
   'the engine’s own record of a paper sent, a lot or a code, as a person says it':
     'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'the clock says it': 'clockIn clockOut',
+  'a limit a company sets on its AI, or the end of a job, is the engine’s own record':
+    'addAiLimit liftAiLimit stopBulkJob',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',

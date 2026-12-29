@@ -125,6 +125,42 @@ function numericCell(field: ScalarImportField, cell: string) {
   );
 }
 
+/**
+ * A date with a time that is kept as a place's own clock shows it, from the text
+ * somebody gave: whole, or not at all. Civil text uses the working calendar. A
+ * whole typed entry can supply a zone and disambiguating offset. The company
+ * always comes from the caller. (LINES-AT-ONCE-1 takes such a text here too.)
+ */
+export function dateTimeCell(
+  zoneSource: NonNullable<ScalarImportField['dateTime']>,
+  cell: string,
+  workingCompany: string,
+): Readonly<Record<string, ImmutableJsonValue>> | undefined {
+  let value: unknown = {
+    schemaVersion: DATE_TIME_VALUE_VERSION,
+    civil: cell,
+  };
+  if (cell.startsWith('{')) {
+    try {
+      value = JSON.parse(cell);
+    } catch {
+      return;
+    }
+  }
+  const entry = DateTimeWriteSchema.safeParse(value);
+  if (!entry.success || entry.data.companyId !== undefined) return;
+  const typed: Record<string, ImmutableJsonValue> = {
+    schemaVersion: DATE_TIME_VALUE_VERSION,
+    civil: entry.data.civil,
+  };
+  if (entry.data.zone !== undefined) typed.zone = entry.data.zone;
+  if (entry.data.offsetSeconds !== undefined)
+    typed.offsetSeconds = entry.data.offsetSeconds;
+  if (zoneSource === 'companyBusinessCalendar')
+    typed.companyId = workingCompany;
+  return typed;
+}
+
 function scalarCell(
   field: ScalarImportField,
   cell: string,
@@ -138,34 +174,10 @@ function scalarCell(
       return numericCell(field, cell);
     case 'booleanFieldType':
       return cell === 'true' ? true : cell === 'false' ? false : undefined;
-    case 'dateTimeFieldType': {
-      if (!field.dateTime) return cell;
-      // Civil text uses the working calendar. A whole typed entry can supply
-      // a zone and disambiguating offset. The company always comes from the job.
-      let value: unknown = {
-        schemaVersion: DATE_TIME_VALUE_VERSION,
-        civil: cell,
-      };
-      if (cell.startsWith('{')) {
-        try {
-          value = JSON.parse(cell);
-        } catch {
-          return;
-        }
-      }
-      const entry = DateTimeWriteSchema.safeParse(value);
-      if (!entry.success || entry.data.companyId !== undefined) return;
-      const typed: Record<string, ImmutableJsonValue> = {
-        schemaVersion: DATE_TIME_VALUE_VERSION,
-        civil: entry.data.civil,
-      };
-      if (entry.data.zone !== undefined) typed.zone = entry.data.zone;
-      if (entry.data.offsetSeconds !== undefined)
-        typed.offsetSeconds = entry.data.offsetSeconds;
-      if (field.dateTime === 'companyBusinessCalendar')
-        typed.companyId = workingCompany;
-      return typed;
-    }
+    case 'dateTimeFieldType':
+      return field.dateTime
+        ? dateTimeCell(field.dateTime, cell, workingCompany)
+        : cell;
     default:
       // The ordinary writer owns text/enum rules, civil-date validity, time
       // precision, required inputs, and all cross-field validations.

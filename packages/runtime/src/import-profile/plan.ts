@@ -47,6 +47,8 @@ export interface ImportField {
   readonly currencyFieldId?: string;
   /** IMPORT-BOOKS-1: a date that stands for its whole month. */
   readonly month?: true;
+  /** EXCEL-IN-1: it stands on a line of this kind, not on the record. */
+  readonly line?: string;
 }
 
 /** The field types an ordinary signed-in Builder adds from a name and a type. */
@@ -121,6 +123,8 @@ export function profileCsv(
 ): TableProfile {
   return profileTables([{ id: 'file', table: csvTable(headers, rows) }], {
     companyCurrency: currency,
+    // The caller bounded them already.
+    rows: rows.length + 1,
   }).tables[0]!;
 }
 

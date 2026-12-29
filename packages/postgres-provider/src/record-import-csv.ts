@@ -16,7 +16,12 @@ export const CSV_LIMITS: CsvLimits = Object.freeze({
   cellBytes: 16 * 1024,
 });
 
-const MOST_CSV_RECORDS = 300;
+/** EXCEL-IN-1: what a job of many rows may ask for; its rows have no limit but
+ * the bytes of the file. */
+const MOST: Partial<CsvLimits> = {
+  records: Number.MAX_SAFE_INTEGER,
+  bytes: 16 * 1024 * 1024,
+};
 
 /** Record zero is the header. Both data record numbers and columns begin at one. */
 export class RecordImportInputError extends Error {
@@ -46,8 +51,7 @@ export async function readImportCsv(
   const limits = { ...CSV_LIMITS };
   for (const key of Object.keys(limits) as (keyof CsvLimits)[]) {
     const value = smallerLimits[key] ?? limits[key];
-    // IMPORT-BOOKS-1: rows with a key of their own may be more than a job's.
-    const most = key === 'records' ? MOST_CSV_RECORDS : limits[key];
+    const most = MOST[key] ?? limits[key];
     if (!Number.isSafeInteger(value) || value < 1 || value > most)
       throw new RangeError('Invalid import limit for ' + key);
     limits[key] = value;
