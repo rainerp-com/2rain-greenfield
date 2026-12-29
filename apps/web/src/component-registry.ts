@@ -9,6 +9,8 @@ import type {
 } from '../../../packages/runtime/src/line-put-back.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import { renderLivePart } from './live-parts.js';
 import {
   FILES_MEMBER,
   NOTICES_MEMBER,
@@ -6524,6 +6526,19 @@ export function firstPagePart(
           },
         )}</div>`,
       ];
+    case 'known':
+      return [
+        'panel',
+        `<section class="panel" ${mark(part.key)} aria-label="${escapeHtml(part.label)}"><h2>${escapeHtml(part.label)}</h2>${renderLivePart(
+          {
+            ...part.live,
+            source: part.source,
+            title: part.label,
+            page: `?company=${part.company}`,
+          },
+          `live-${part.key}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+        )}</section>`,
+      ];
     case 'report':
       // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
       if (part.chart?.parts.length)
@@ -7491,9 +7506,23 @@ export function renderKnownPart(
   const answers =
     context.data?.status === 'READY' ? (context.data.known ?? []) : [];
   const html = entries
-    .map((entry) => {
-      const answer = answers.find((one) => one.source === entry.source);
+    .map((entry, at) => {
+      const formed = isSourceForm(entry.show);
+      const answer = answers.find(
+        (one) => one.source === entry.source && !one.live === !formed,
+      );
       if (!answer) return '';
+      if (answer.live)
+        return answer.live.form.kind === entry.show
+          ? `${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${renderLivePart(
+              {
+                ...answer.live,
+                source: entry.source,
+                title: entry.heading ?? title,
+              },
+              `live-${partId}-${String(at)}`.replaceAll(/[^a-z0-9-]/giu, '-'),
+            )}`
+          : '';
       // What the company placed says that something is not shown; a default
       // says that it could not be read, for nobody can tell that from none.
       const quiet =

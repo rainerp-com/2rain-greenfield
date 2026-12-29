@@ -83,6 +83,21 @@ const readCompiled = () =>
   readCompiledRelease('apps/web/release/app.compiled') as Row;
 
 let fixture: ReturnType<typeof nextPlatformRelease> | undefined;
+/** The same release with more changes on it. */
+export function workLogReleaseWith(
+  more: (authored: Row) => CustomizationPatch,
+) {
+  const base = readApp();
+  const chain = workLogChain(base);
+  const authored = authoredOf(base, [...chain, more(authoredOf(base, chain))]);
+  authored.package = base.package;
+  return nextPlatformRelease(
+    readCompiled(),
+    authored,
+    customPermissionBindings(authored),
+  );
+}
+
 export function workLogRelease() {
   if (!fixture) {
     const authored = workLogAuthored(readApp());

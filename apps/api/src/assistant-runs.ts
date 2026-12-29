@@ -102,6 +102,10 @@ export interface AssistantRuns {
   close(): Promise<void>;
 }
 
+/** How many live talks one person, and one server, hold open at once. While
+ * one waits it holds no connection of the database, only one of the network. */
+export const MOST_LOOKS = { person: 8, server: 400 } as const;
+
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 /** The chat has spent what it may. */
@@ -178,6 +182,12 @@ export function createAssistantRuns(
   /** What the AI is saying now, for a page that begins to look. */
   const saying = new Map<string, string>();
   const streams = new Set<() => void>();
+  /** Pages that look at a chat now, by person. One more than the limit is told
+   * how the chat stands and asks again by itself; none is held open for it. */
+  const looks = new Map<string, number>();
+  const mayHold = (person: string) =>
+    (looks.get(person) ?? 0) < MOST_LOOKS.person &&
+    [...looks.values()].reduce((all, one) => all + one, 0) < MOST_LOOKS.server;
   let closed = false;
 
   /** Whose cookie is whose does not change; what they may do is asked live. */
@@ -633,6 +643,9 @@ export function createAssistantRuns(
     response.statusCode = 200;
     response.setHeader('content-type', 'application/x-ndjson; charset=utf-8');
     response.setHeader('cache-control', 'no-store');
+    const { principalId } = request;
+    const held = mayHold(principalId);
+    if (held) looks.set(principalId, (looks.get(principalId) ?? 0) + 1);
     await new Promise<void>((resolve) => {
       let over = false;
       const write = (event: PanelEvent) => {
@@ -641,6 +654,11 @@ export function createAssistantRuns(
       const done = () => {
         if (over) return;
         over = true;
+        if (held) {
+          const left = (looks.get(principalId) ?? 1) - 1;
+          if (left > 0) looks.set(principalId, left);
+          else looks.delete(principalId);
+        }
         leave();
         clearInterval(again);
         streams.delete(done);
@@ -668,7 +686,7 @@ export function createAssistantRuns(
           lastAt: now.run.at,
           step: goes(standing.now) ? (steps.get(runId) ?? 'Working') : null,
         });
-        if (!goes(standing.now)) done();
+        if (!goes(standing.now) || !held) done();
       };
       const reread = async () => {
         if (over) return;
@@ -712,17 +730,21 @@ export function createAssistantRuns(
   /** Every chat of the person in this company, and what they share. */
   async function chats(request: RunRequest): Promise<void> {
     const { body, response, company } = request;
-    if (!company) return json(response, 200, { chats: [], text: NO_COMPANY });
+    const empty = { chats: [], rows: [], text: NO_COMPANY };
+    if (!company) return json(response, 200, empty);
     const { cards, tasks } = await inCompany(request, async (runs) => ({
       cards: await runs.list(200),
-      tasks: body.tasks === true ? await tasksOf(request, runs) : undefined,
+      tasks:
+        body.tasks === true || body.ticks === true
+          ? await tasksOf(request, runs)
+          : undefined,
     }));
     // The chat that is open on this page. Only one of their own counts.
     const open = cards.find(({ runId }) => runId === body.follows);
     if (open) there.asked(open.runId);
-    json(response, 200, {
+    const listing = {
       company: company.label,
-      chats: cards.map(({ runId, leadId, lastAt, standing, title }) => ({
+      rows: cards.map(({ runId, leadId, lastAt, standing, title }) => ({
         id: runId,
         leadId,
         lastAt,
@@ -730,6 +752,12 @@ export function createAssistantRuns(
         ...listed(standing),
         spentUsd: standing.spent / 1_000_000,
       })),
+      ...(tasks ? { ticks: tasks.tasks } : {}),
+    };
+    // Also under the names of before.
+    json(response, 200, {
+      ...listing,
+      chats: listing.rows,
       ...(tasks ? { tasks: tasks.tasks } : {}),
     });
   }
@@ -784,7 +812,7 @@ export function createAssistantRuns(
         ]);
         return tasksOf(request, runs);
       });
-      json(response, 200, { tasks: tasks.tasks });
+      json(response, 200, { tasks: tasks.tasks, ticks: tasks.tasks });
     } catch (error) {
       if (!(error instanceof TaskRefusal || error instanceof AgentRunMovedOn))
         throw error;
@@ -955,9 +983,9 @@ export function createAssistantRuns(
             });
       if (action === 'decide')
         return theirs ? decide(request, runId) : json(response, 409);
-      if (action === 'chats') return chats(request);
+      if (action === 'chats' || action === 'list') return chats(request);
       if (action === 'say') return say(request);
-      if (action === 'task') return changeTask(request);
+      if (action === 'task' || action === 'tick') return changeTask(request);
       if (action === 'tasks')
         return company
           ? json(

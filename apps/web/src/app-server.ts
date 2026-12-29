@@ -131,11 +131,19 @@ import {
   safeReturnPath,
   withGuideTourBanner,
 } from './guide-tour.js';
+import { DEFAULT_SIDE_PLACE } from '../../../packages/canonical-model/src/side-place-defaults.js';
 import {
-  ASSISTANT_PANEL_CSP_HASH,
-  withAssistantPanel,
-  type AssistantMount,
-} from './assistant-panel.js';
+  doorNamed,
+  listeningForSide,
+  servedBy,
+  toldSide,
+  withSidePlace,
+  type LiveDoor,
+} from './side-place.js';
+import { LIVE_PARTS_CSP_HASH } from './live-parts-client.js';
+import { withLiveParts } from './live-parts.js';
+import { SIDE_PARTS_CSP_HASH } from './side-parts-client.js';
+import { createLiveDoor, type LiveDoorOptions } from './live-door.js';
 import { DESIGN_CONTROLS, staffDesignChoice } from './staff-design-screen.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
 import type { StaffTransport } from './staff-names-screen.js';
@@ -167,6 +175,7 @@ import {
   renderDailyStock,
   renderTaxSettings,
   loadShellMenu,
+  loadSidePanel,
   renderMyResult,
   renderOpenAccounts,
   renderStockNumberPage,
@@ -235,8 +244,9 @@ export interface SurfaceRuntimeServerOptions {
     request: IncomingMessage,
     response: ServerResponse,
   ) => Promise<StaffTransport | null>;
-  /** The assistant panel (AGENT-3; SIGNIN-KEY-1 in the ERP, off); absent, no panel. */
-  readonly assistant?: AssistantMount;
+  /** CHAT-BLOCK-1: the doors to what is live. A part of a page and the place at
+   * the side show what one of these serves; absent, there is neither. */
+  readonly live?: readonly LiveDoor[];
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
@@ -451,9 +461,8 @@ export function createSurfaceRuntimeServer(
               fills(url) ||
               // SIGNIN-KEY-1: the chat's JSON, on this one route only.
               (gateways &&
-                options.assistant &&
                 url.pathname === '/' &&
-                url.searchParams.has('assistant') &&
+                doorNamed(options.live, url) &&
                 (request.headers['content-type'] ?? '').startsWith(
                   'application/json',
                 )))
@@ -508,23 +517,25 @@ export function createSurfaceRuntimeServer(
           sameOriginRequest(request),
         );
       const page = () =>
-        handleRequest(
-          entry,
-          gateways && { ...gateways, offersList },
-          request,
-          response,
-          demoActors,
-          customize,
-          options.readSnapshot,
-          gateways ? options.assistant : undefined,
-          documents,
-          options.selectedDemoActor,
-          origins,
-          frames,
-          options.roleGuide,
-          tourMemory,
-          options.pageFailed,
-          options.goLivePatienceMs,
+        listeningForSide(() =>
+          handleRequest(
+            entry,
+            gateways && { ...gateways, offersList },
+            request,
+            response,
+            demoActors,
+            customize,
+            options.readSnapshot,
+            gateways ? options.live : undefined,
+            documents,
+            options.selectedDemoActor,
+            origins,
+            frames,
+            options.roleGuide,
+            tourMemory,
+            options.pageFailed,
+            options.goLivePatienceMs,
+          ),
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
@@ -549,7 +560,7 @@ export function createSurfaceRuntimeServer(
 
 async function handleRequest(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
-  gateways: SurfaceRuntimeGateways | undefined,
+  composed: SurfaceRuntimeGateways | undefined,
   request: IncomingMessage,
   response: ServerResponse,
   demoActors?: readonly { key: 'buyer' | 'manager'; label: string }[] | null,
@@ -557,7 +568,7 @@ async function handleRequest(
     view: RequestRuntimeView,
   ) => Promise<CustomizeScreenService | null>,
   readSnapshot?: SurfaceRuntimeServerOptions['readSnapshot'],
-  assistant?: AssistantMount,
+  live?: readonly LiveDoor[],
   documents?: ReturnType<typeof mountDocumentHttp>,
   selectedDemoActor?: (cookie: string | undefined) => 'buyer' | 'manager',
   origins?: ReturnType<typeof mapDisplayOrigins>,
@@ -567,12 +578,31 @@ async function handleRequest(
   pageFailed?: SurfaceRuntimeServerOptions['pageFailed'],
   goLivePatienceMs = 8_000,
 ): Promise<void> {
+  // CHAT-BLOCK-1: what is live for this person, asked once and only by a page
+  // that shows such a part or has the place at the side.
+  let liveHere: Promise<readonly LiveDoor[]> | undefined;
+  const doorsHere = async () => {
+    const doors: LiveDoor[] = [];
+    for (const one of live ?? [])
+      if (!one.offered || (await one.offered(request.headers.cookie)))
+        doors.push(one);
+    return doors;
+  };
+  const here = () => (liveHere ??= doorsHere());
+  /** For the parts of the page itself. */
+  const served = async () => servedOnPages(await here());
+  const gateways =
+    // Not in a frame: the record beside a page has no script of such parts, and
+    // the whole window shows them.
+    composed && live?.length && drawnAs() !== 'frame'
+      ? { ...composed, live: served }
+      : composed;
   response.setHeader('cache-control', 'no-store');
   response.setHeader(
     'content-security-policy',
     // `connect-src 'self'` admits only the owned script's same-origin fragment
     // POSTs (ADR-0036 behaviour 7); script, style and form rules are unchanged.
-    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${assistant ? ` '${ASSISTANT_PANEL_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
+    `default-src 'none'; script-src '${SURFACE_CLIENT_CSP_HASH}'${live?.length ? ` '${LIVE_PARTS_CSP_HASH}'` : ''}${roleGuide ? ` '${GUIDE_TOUR_CSP_HASH}'` : ''}; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src ${gateways ? "'self'" : "'none'"}; base-uri 'none'; form-action ${gateways ? "'self'" : "'none'"}; frame-ancestors 'none'`,
   );
   response.setHeader('x-content-type-options', 'nosniff');
   // PAGES-1: only a page asked for by a frame of our own site may stand in one,
@@ -609,6 +639,34 @@ async function handleRequest(
     );
     return;
   }
+
+  /** With the place at the side, and what the parts of the page need. */
+  const beside = async <T extends { statusCode: number; html: string }>(
+    page: T,
+    /** The pages of the platform itself have it without being asked. */
+    ask = true,
+  ): Promise<T> => {
+    if (!live?.length) return page;
+    const doors = ask ? await here() : live;
+    const placed = withSidePlace(page, {
+      place: DEFAULT_SIDE_PLACE,
+      served: servedBy(doors),
+      // Where doors serve the place alone, as behind the real sign-in, it is as
+      // it comes: nobody arranges it there.
+      ...(doors.some(({ sideOnly }) => !sideOnly) && { arranged: toldSide() }),
+    });
+    if (placed.html.includes(' data-side-asks='))
+      response.setHeader(
+        'content-security-policy',
+        String(response.getHeader('content-security-policy')).replace(
+          'script-src ',
+          `script-src '${SIDE_PARTS_CSP_HASH}' `,
+        ),
+      );
+    return placed.html.includes('data-live-holder=')
+      ? { ...placed, html: withLiveParts(placed.html) }
+      : placed;
+  };
 
   const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
   // GO-LIVE-WAIT-1: the release this request first saw; a page read again
@@ -1538,11 +1596,10 @@ async function handleRequest(
     writeStaticAsset(request, response, asset);
     return;
   }
+  const door = url.pathname === '/' ? doorNamed(live, url) : undefined;
   if (
-    assistant &&
-    url.pathname === '/' &&
-    url.searchParams.has('assistant') &&
-    (await assistant.handle(request, response, url).catch(() => {
+    door &&
+    (await door.handle(request, response, url).catch(() => {
       if (!response.headersSent) response.statusCode = 500;
       response.end();
       return true;
@@ -2120,6 +2177,7 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           const service = await customize(view);
+          if (gateways) await loadSidePanel(view, gateways);
           return service
             ? withPickChoice(
                 // Its first page alone, and never after a press.
@@ -2149,12 +2207,7 @@ async function handleRequest(
       );
       // The assistant links here ("Review it on the Customize screen"); the
       // panel comes along (end review X15).
-      writeHtml(
-        response,
-        assistant
-          ? withAssistantPanel(customizePage, assistant)
-          : customizePage,
-      );
+      writeHtml(response, await beside(customizePage, false));
       return;
     }
     // TIME-CLOCK (A1): the indicator's Clock out of the viewer's own entry.
@@ -2410,15 +2463,7 @@ async function handleRequest(
             pageView,
           )
         : page;
-    writeHtml(
-      response,
-      !framed &&
-        assistant &&
-        (!assistant.offered ||
-          (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(toured, assistant)
-        : toured,
-    );
+    writeHtml(response, framed ? toured : await beside(toured));
   } catch (error) {
     if (error instanceof AuthenticationRequiredError) {
       writeHtml(
@@ -3460,8 +3505,28 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany } from './surface-runtime.js';
+import { assistantCompany, typeOfPage } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
+export type { LiveDoor } from './side-place.js';
+
+/** CHAT-BLOCK-1: the sources the pages themselves show by their form, for whom
+ * Customize offers one: what serves the place at the side alone is not there. */
+export const servedOnPages = (doors: readonly LiveDoor[]) =>
+  servedBy(doors.filter(({ sideOnly }) => !sideOnly));
+
+/** CHAT-BLOCK-1: the general door, with what the pages themselves know. */
+export const liveDoorOver = (
+  options: Pick<
+    LiveDoorOptions,
+    'entry' | 'rowsOfRecord' | 'queryGateway' | 'formActs'
+  >,
+): LiveDoor =>
+  createLiveDoor({
+    ...options,
+    sameOrigin: sameOriginRequest,
+    company: (view, page) => assistantCompany(view, options.queryGateway, page),
+    typeOf: typeOfPage,
+  });
 export type { FormFillEndpoint } from './form-fill.js';
 
 /** FILL-FROM-FILE-2: the fill route over SurfaceRuntime's target resolver. */

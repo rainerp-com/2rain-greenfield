@@ -570,7 +570,7 @@ export async function createPilotApplication(options: {
         : undefined,
       {
         ...(documents ? { documents } : {}),
-        ...(chat && { assistant: chat.mount }),
+        ...(chat && { live: [chat.mount] }),
         ...(options.formFill
           ? {
               formFill: formFillEndpoint(

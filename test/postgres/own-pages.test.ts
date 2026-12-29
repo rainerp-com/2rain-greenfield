@@ -457,7 +457,10 @@ test('a list that finds the one exact record shows it on the page', async () => 
     );
     assert.equal(page.status, 200);
     assert.doesNotMatch(page.main, /could not be read/u, q);
-    const part = page.main.split(`data-first-page-part="${find}"`)[1]!;
+    // Its own rows, not those of the list that stands after it.
+    const part = page.main
+      .split(`data-first-page-part="${find}"`)[1]!
+      .split('data-own-place=')[0]!;
     assert.match(part, /type="search"/u);
     // The record opens beside the page.
     return [
@@ -694,9 +697,7 @@ test('the assistant is told the page and its company, however long the address i
       [`at.${AT}`]: new URLSearchParams({ q: 'n'.repeat(200) }).toString(),
     }),
   );
-  const tells = unescaped(
-    /data-assistant-page="([^"]+)"/u.exec(long.main)![1]!,
-  );
+  const tells = unescaped(/data-page-tells="([^"]+)"/u.exec(long.main)![1]!);
   assert.ok(tells.length < 400, String(tells.length));
   assert.equal(new URLSearchParams(tells).get('own'), YARD);
   assert.ok([...new URLSearchParams(tells).values()].includes(COMPANY));

@@ -730,10 +730,12 @@ function scanForBypass(
     // POSTING-RULES-3's posting rule form, imported only by
     // customize-screen.ts; same local-demo exception (BATCH-249C).
     'apps/web/src/customize-posting-rule.ts',
-    // Owner ruling 2026-11-17 (AGENT-3 charter, "chat panel seam
-    // exception"): the assistant panel, local demo only, one panel on every
-    // app page. It renders no surface and reads no business data itself.
-    'apps/web/src/assistant-panel.ts',
+    // CHAT-BLOCK-1: the parts that show rows of a source by their form, drawn
+    // by the registry for a record page and a role's page, and the place at the
+    // side that holds such parts. No surface authority of their own, and no
+    // business data: the script asks the door of the source as the person.
+    'apps/web/src/live-parts.ts',
+    'apps/web/src/side-place.ts',
     // PAGES-1: any page of the company's own around its parts, and an answer
     // to a frame of ours. The parts are drawn by SurfaceRuntime and its
     // registry; this file reads nothing.

@@ -53,6 +53,7 @@
  */
 import type { Condition } from './condition.js';
 import { compareCodeUnits } from './diagnostics.js';
+import { sourceFormProblem, type SourceForm } from './source-forms.js';
 
 /** The canonical ID shape, kept local as in `engine-facts.ts`: an engine module
  * imports this file without a cycle through `schemas.ts`. */
@@ -353,6 +354,9 @@ export interface EngineSourceDeclaration {
   /** `mine`: only what is the person's own. The reader takes the person from the
    * signed-in session, never from a request. */
   readonly rows?: 'mine';
+  /** CHAT-BLOCK-1: its rows have the form of a talk, of things that run, or of
+   * things to tick off (`source-forms.ts`): a part of a page may show them so. */
+  readonly form?: SourceForm;
   /** Lists it suggests; Customize offers them, nothing appears by itself. */
   readonly ready?: readonly ReadySourceList[];
   /** The engine itself leaves out, in its statement, each row this person may
@@ -473,6 +477,9 @@ export interface EngineSourceProvider {
   ofCompany?(sourceId: string): boolean;
   figures?(revision: unknown): readonly EngineFigureDeclaration[];
   sources?(revision: unknown): readonly EngineSourceDeclaration[];
+  /** CHAT-BLOCK-1: one of its sources has a form. Who only wants those asks no
+   * other provider, so a design is not walked by all of them for it. */
+  readonly formed?: true;
 }
 
 /**
@@ -663,6 +670,9 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     )
   )
     return 'is ordered by a column that is known for one page only';
+  const form =
+    source.form && sourceFormProblem(source.form, columns, source.narrowedBy);
+  if (form) return form;
   return limitProblem(source.limits) ?? columnsProblem(columns);
 }
 
@@ -672,6 +682,37 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
  * each view, column or condition is what once made a change take minutes. It is
  * never kept beyond the change or the request that asked.
  */
+const formedWell = (
+  provider: EngineSourceProvider,
+  source: EngineSourceDeclaration,
+) => source.form === undefined || provider.formed === true;
+
+/** CHAT-BLOCK-1: the sources of a design whose rows have a form, by their IDs:
+ * what a page can show as a talk, by where it stands, or to tick off. */
+export const formedSources = (
+  revision: unknown,
+): ReadonlyMap<string, ProvidedSource & { readonly form: SourceForm }> =>
+  new Map(
+    [...providers.values()]
+      .filter(({ formed }) => formed)
+      .flatMap((provider) =>
+        (provider.sources?.(revision) ?? []).flatMap((source) =>
+          source.form && sourceProblem(source) === null
+            ? [{ ...source, form: source.form, provider: provider.provider }]
+            : [],
+        ),
+      )
+      .sort((a, b) => compareCodeUnits(a.sourceId, b.sourceId))
+      .map((source) => [source.sourceId, source]),
+  );
+/** Whether a source stands on a page that is about no record: it is asked for
+ * nothing but the person who looks and the company of the page. */
+export const standsAnywhere = ({
+  rows: whose,
+  form,
+}: Pick<EngineSourceDeclaration, 'rows' | 'form'>): boolean =>
+  whose === 'mine' && form !== undefined;
+
 export interface EngineCatalogue {
   readonly figures: ReadonlyMap<string, ProvidedFigure>;
   /** By record type, in the order of their IDs. */
@@ -716,7 +757,12 @@ export function engineCatalogue(revision: unknown): EngineCatalogue {
   );
   const sources = collected(
     'source',
-    (provider) => provider.sources?.(revision),
+    (provider) =>
+      provider
+        .sources?.(revision)
+        .map((source) =>
+          formedWell(provider, source) ? source : { ...source, parts: [] },
+        ),
     ({ sourceId }) => sourceId,
     sourceProblem,
   );

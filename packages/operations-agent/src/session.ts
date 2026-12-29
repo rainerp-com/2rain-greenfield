@@ -375,7 +375,11 @@ export interface TouchedRecord {
 /** The page the person is on, as the browser reports it: a claim, not a fact. */
 export interface AgentScreen {
   readonly search?: string;
+  /** Empty on a page that is about no list and no record. */
   readonly surfaceId: string;
+  /** CHAT-BLOCK-1: what a page of the company's own is called, as the person
+   * reads it at its head; also with a record open beside it. */
+  readonly page?: string;
   readonly recordId?: string | null;
 }
 
@@ -861,6 +865,10 @@ export class OperationsAgentSession {
       const facts = this.#facts(view);
       const lines = [`Context (JSON): ${JSON.stringify(facts)}`];
       const named = screen ? screenFacts(view, screen) : null;
+      if (screen?.page)
+        lines.push(
+          `The person is on a page of the company's own. Its name: ${JSON.stringify(screen.page)}.${named ? ' What is named next is open beside it.' : ''}`,
+        );
       if (named) lines.push(named.text);
       if (named?.calendar && screen) {
         const { calendar, owner } = named.calendar;

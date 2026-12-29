@@ -122,7 +122,9 @@ import {
   withEngineButtons,
   withoutEngineButtons,
   fileImportDraftProblem,
+  offeredForms,
   readOffers,
+  type ServesForm,
   draftPatchFromRequest,
   AUTHORING_RULES,
   CHANGE_KINDS,
@@ -540,6 +542,11 @@ export interface CustomizationServiceOptions {
    * changes without storage are.
    */
   readonly storageReviewsOff?: boolean;
+  /**
+   * CHAT-BLOCK-1: which sources a page of this server shows by their form.
+   * Absent: none, and then none is offered.
+   */
+  readonly servesForm?: ServesForm;
   /** The checked-in first-party lineage (`app.compiled/`). */
   readonly compiledApplication: unknown;
   /** The first-party authored package (`app.authored.json`). */
@@ -2978,6 +2985,7 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
+        servesForm: this.options.servesForm,
         ...(scope && { kinds: scope.kinds }),
         ...(refund && {
           refundReadable: refund.readable,
@@ -3448,7 +3456,8 @@ export class PostgresCustomizationService {
     const definition = parseNormalizedApplicationPackageJson(
       await this.#desiredState(context, revisionId),
     ) as unknown as Parameters<typeof customizationTargets>[0];
-    const { targets, whole } = readOffers(definition);
+    const { targets: all, whole } = readOffers(definition);
+    const targets = offeredForms(all, definition, this.options.servesForm);
     const live = Object.freeze({ key, definition, targets });
     if (whole) this.#offers = live;
     return live;

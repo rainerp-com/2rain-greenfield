@@ -170,6 +170,7 @@ export const reachabilityProducers = [
     'test/unit/agent-run-state.test.ts',
     'test/unit/agent-run-talk.test.ts',
     'test/unit/agent-run-there.test.ts',
+    'test/unit/side-page.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -412,6 +413,7 @@ export const reachabilityProducers = [
     'test/unit/tax-report-page.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
     'test/unit/agent-task-list.test.ts',
+    'test/unit/live-parts.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',

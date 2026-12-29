@@ -10,8 +10,10 @@ import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
+  AI_CHATS_PROVIDER,
   COMPANY_QUERY_PROVIDER,
   engineProviderKeys,
+  WORK_LOG_PROVIDER,
 } from '../../packages/canonical-model/src/index.js';
 
 const texts = globSync('test/postgres/*.test.ts').map((path) =>
@@ -33,6 +35,12 @@ const named = (holds: string) =>
 /** A day or a period, or the company's own lists: only a report asks for them.
  * `everyColumnToldTruly` takes each right away from a report on every source. */
 const REPORTS = ['northstar.ledger', 'northstar.records'];
+/** Shown by its form in a part of a page and in no list. The test that takes the
+ * right away, or asks for it as somebody else, stands beside each. */
+const PARTS_ONLY: Readonly<Record<string, string>> = {
+  [AI_CHATS_PROVIDER]: 'everybody sees only their own',
+  [WORK_LOG_PROVIDER]: 'without the right to the log there is no talk',
+};
 
 test('every engine that lets others list something is read without one list, each in turn', () => {
   const ofOneRecord = globSync('packages/canonical-model/src/*-source.ts')
@@ -62,10 +70,16 @@ test('every engine that lets others list something is read without one list, eac
       (key) =>
         !asked.includes(key) &&
         !REPORTS.includes(key) &&
+        !Object.hasOwn(PARTS_ONLY, key) &&
         !ofOneRecord.includes(key),
     ),
     [],
     'an engine whose sources or figures no test reads without one list: make a list of it in a PostgreSQL test and call oneListAway',
   );
   assert.ok(texts.some((text) => text.includes('everyColumnToldTruly({')));
+  for (const [key, title] of Object.entries(PARTS_ONLY))
+    assert.ok(
+      texts.some((text) => text.includes(title)),
+      `${key} is asked for by nobody else`,
+    );
 });

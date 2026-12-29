@@ -18,6 +18,7 @@ import {
   PartShowSchema,
   type RecordPart,
 } from '../../../packages/canonical-model/src/record-parts.js';
+import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
 import {
   shownPage,
   type KnownForPage,
@@ -6586,6 +6587,9 @@ const PART_SHOWS = {
   sentence: 'One sentence for each',
   table: 'A small table',
   figures: 'Names and figures',
+  talk: 'A talk, with a box to write in',
+  standing: 'By where each stands, with Stop',
+  ticks: 'A list to tick off',
 } as const;
 /** RECORD-PARTS-1: what a person says of one part: its title, the columns of
  * each thing it shows, their names and order, how it is shown, and when. */
@@ -6616,6 +6620,9 @@ function partFields(
     }<label>Heading inside the part <input name="${name}:heading" maxlength="240" value="${escapeHtml(one.heading ?? '')}"></label> <label>Shown as <select name="${name}:show">${Object.entries(
       PART_SHOWS,
     )
+      .filter(([value]) =>
+        isSourceForm(value) ? value === source.form : !source.formOnly,
+      )
       .map(
         ([value, label]) =>
           `<option value="${value}"${value === one.show ? ' selected' : ''}>${label}</option>`,
@@ -6687,9 +6694,11 @@ const partOfSource = (
 ): RecordPart['entries'][number] => ({
   source: source.sourceId,
   // One record has one of each: they read as figures, not as a table.
-  show: [PAGE_FACTS, PAGE_FIGURES].includes(source.sourceId)
-    ? 'figures'
-    : 'table',
+  show:
+    source.form ??
+    ([PAGE_FACTS, PAGE_FIGURES].includes(source.sourceId)
+      ? 'figures'
+      : 'table'),
   columns: source.columns.slice(0, 16).map(({ columnId }) => ({ columnId })),
 });
 /** The part a submitted form says, in the member the assistant drafts too. */
@@ -11340,6 +11349,7 @@ export function renderChangeKindForm(
     return '<p>This change is not available here.</p>';
   const name =
     descriptor.builder.offerLabel?.(offer) ?? `Choice ${offerIndex + 1}`;
+  const note = descriptor.builder.offerNote?.(offer);
   const h = escapeHtml;
   const hidden = (key: string, value: string) =>
     `<input type="hidden" name="${h(key)}" value="${h(value)}">`;
@@ -11394,7 +11404,7 @@ export function renderChangeKindForm(
       return `<label>${h(field.label)} <input name="${h(field.name)}"${stands ? ` value="${h(stands)}"` : ''}${field.required ? ' required' : ''}${field.maxLength ? ` maxlength="${field.maxLength}"` : ''}></label>`;
     })
     .join('');
-  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${controls}<button class="primary-action">Draft change</button></form>`;
+  return `<form method="post" class="panel" aria-label="${h(name)}">${hidden('action', 'draft')}${hidden('kind', descriptor.kind)}${hidden('offer', String(offerIndex))}${hidden('source', canonicalizeAndHash(offer).contentHash)}<p>${h(name)}</p>${note ? `<p data-offer-note>${h(note)}</p>` : ''}${controls}<button class="primary-action">Draft change</button></form>`;
 }
 
 /** The drafter input a submitted declarative form stands for. */
