@@ -1024,14 +1024,18 @@ export async function figures(
         ],
         'a wage that waits counts twice, or a piece never',
       );
-      assert.deepEqual(await told('sold'), [
-        { 'cost 6000': -247, 'goods 5000': -653, 'moved 6000': 247 },
-        { 'goods 5000': 653, 'stock 2250': -653 },
-        {},
-        { 'hand 6010': -60 },
-        {},
-        { 'goods 5000': -840 },
-      ]);
+      assert.deepEqual(
+        await told('sold'),
+        [
+          { 'cost 6000': -247, 'goods 5000': -653, 'moved 6000': 247 },
+          { 'goods 5000': 653, 'stock 2250': -653 },
+          {},
+          { 'hand 6010': -60 },
+          {},
+          { 'goods 5000': -840 },
+        ],
+        'a cost that waits is told as owed',
+      );
     },
   );
 

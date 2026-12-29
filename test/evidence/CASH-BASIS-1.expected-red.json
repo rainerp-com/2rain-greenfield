@@ -180,7 +180,7 @@
         {
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "hours that wait, goods made of them, and a piece kept as own equipment count once",
-          "expected": "a wage that waits counts twice"
+          "expected": "a cost that waits is told as owed"
         }
       ]
     },
