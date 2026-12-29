@@ -48,6 +48,7 @@ import {
   MAIL_KEK_FILE_VARIABLE,
   MAILBOX_PASSWORD_SLOT,
 } from './mail-outbox-work.js';
+import { MAIL_READ_KEK_FILE_VARIABLE } from './mail-reading-keys.js';
 import { MAIL_REFUSED } from './mail-refusals.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
@@ -100,6 +101,27 @@ interface Box {
   readonly connected_by: string | null;
   readonly person_here: boolean;
   readonly key_version: number;
+  /** MAIL-2: of one that is read; `people` for whoever connected it alone. */
+  readonly keep_days: number | null;
+  readonly room_gb: number | null;
+  readonly checked_by: string | null;
+  readonly mine: boolean;
+  readonly people:
+    | readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly reads: boolean;
+      }[]
+    | null;
+}
+/** MAIL-2: one email that came, as its reader is given it. */
+interface Received {
+  readonly message_id: string;
+  readonly connection_id: string;
+  readonly came: string;
+  readonly from_address: string | null;
+  readonly subject: string | null;
+  readonly blanked: boolean;
 }
 interface Mail {
   readonly message_id: string;
@@ -158,6 +180,12 @@ const SIGN =
   'Then open Decisions, choose “Connect a provider account” and sign it with your passkey. Nothing goes from it before that.';
 const TEST_FIRST =
   'Send a test after that and say which address it came from: no paper goes before.';
+const SIGN_TO_READ =
+  'Then open Decisions, choose “Connect a provider account” and sign it with your passkey. Nothing is read before that, and nothing that came before it.';
+const READS_ONLY =
+  'What comes to this mailbox is read and stands in the list “Mail received”. Nothing at the mail server is marked, moved or deleted, and nothing is sent from it.';
+const STAYS =
+  'Sender, subject, text and files are taken away here and do not come back. That something came, when, and what it started, stays. What a workflow or a person already made of it, such as a field that was filled from it, stays too. At the mail server nothing is changed.';
 const MICROSOFT =
   'Is your company’s mail at Microsoft? It takes passwords away from sending, step by step from the end of January 2027, so this way will not last there.';
 
@@ -167,6 +195,14 @@ export const mailKeyring = (
 ): Promise<SecretKeyringStatus> =>
   loadSecretKeyring({
     [SECRET_KEK_FILE_VARIABLE]: environment[MAIL_KEK_FILE_VARIABLE],
+  });
+
+/** MAIL-2: the key of mailboxes that are read, in a file of its own. */
+export const mailReadingKeyring = (
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<SecretKeyringStatus> =>
+  loadSecretKeyring({
+    [SECRET_KEK_FILE_VARIABLE]: environment[MAIL_READ_KEK_FILE_VARIABLE],
   });
 
 /** Slice 2: what a page needs of the one app registered at Microsoft; its secret
@@ -341,9 +377,16 @@ export function mailboxEngines(options: {
   readonly pool: Pool;
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
   readonly keyring?: () => Promise<SecretKeyringStatus>;
+  readonly readingKeyring?: () => Promise<SecretKeyringStatus>;
   readonly outlook?: OutlookAppName;
 }): readonly StepEngine[] {
-  const { pool, queryGateway, keyring = mailKeyring, outlook } = options;
+  const {
+    pool,
+    queryGateway,
+    keyring = mailKeyring,
+    readingKeyring = mailReadingKeyring,
+    outlook,
+  } = options;
 
   const reading = <T>(
     view: RequestRuntimeView,
@@ -498,17 +541,20 @@ export function mailboxEngines(options: {
       ['Last news', mail.last_at && `${mail.last_at} (UTC)`],
     ]);
 
+  /** Each kind of mailbox under the key file of the process that opens it. */
+  const keysOf = (reads: boolean) => (reads ? readingKeyring() : keyring());
   const seal = async (
     view: RequestRuntimeView,
     thing: StepThing,
     value: string,
+    reads = false,
   ): Promise<string> => {
-    const keys = await keyring();
+    const box = thing.rowId ? await boxOf(view, thing) : null;
+    if (thing.rowId && !box) return `${SEALED_ANSWER}none`;
+    const keys = await keysOf(box ? box.keep_days !== null : reads);
     // The review says that it cannot be sealed; the value goes nowhere.
     if (keys.status !== 'ready' || !thing.company)
       return `${SEALED_ANSWER}none`;
-    const box = thing.rowId ? await boxOf(view, thing) : null;
-    if (thing.rowId && !box) return `${SEALED_ANSWER}none`;
     const connectionId = box?.connection_id ?? randomUUID();
     const version = (box?.key_version ?? 0) + 1;
     const { kekId, nonce, ciphertext } = sealSecret(
@@ -536,6 +582,85 @@ export function mailboxEngines(options: {
     );
   };
 
+  const keepsOf = (given: StepAnswers) => ({
+    keepDays: given.keepDays ?? '',
+    roomGb: given.roomGb ?? '',
+    checkedBy: given.checkedBy?.trim().toLowerCase() || null,
+  });
+  const keepsProblem = (given: StepAnswers): string | null => {
+    const whole = (value: string | undefined, from: number, to: number) =>
+      /^\d{1,4}$/u.test(value ?? '') &&
+      Number(value) >= from &&
+      Number(value) <= to;
+    return !whole(given.keepDays, 30, 3650)
+      ? 'Mail is kept a whole number of days, from 30 to 3650.'
+      : !whole(given.roomGb, 1, 1000)
+        ? 'The room is a whole number of gigabytes, from 1 to 1000.'
+        : given.checkedBy && !/^[\w.-]+$/u.test(given.checkedBy.trim())
+          ? 'The name your mail service signs with is one word, such as mx.your-service.com.'
+          : null;
+  };
+  const keepsShown = (keeps: ReturnType<typeof keepsOf>) =>
+    [
+      ['Mail is kept', `${keeps.keepDays} days`],
+      ['Room', `${keeps.roomGb} GB`],
+      ['Its service signs checks as', keeps.checkedBy],
+    ] as const;
+  /** An email that came, for whoever reads its mailbox; to anybody else none. */
+  const receivedOf = async (
+    view: RequestRuntimeView,
+    { company, rowId }: StepThing,
+  ): Promise<Received | null> =>
+    company && rowId && UUID.test(rowId)
+      ? reading(
+          view,
+          async (client) =>
+            (
+              await client.query<Received>(
+                `SELECT message_id::text, connection_id::text, to_char(came_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS came,
+                        from_address, subject, blanked
+                   FROM north_star_internal.mail_in_read($1, NULL, ARRAY[$2::uuid], NULL, 0)`,
+                [company, rowId],
+              )
+            ).rows[0] ?? null,
+        )
+      : null;
+  /** Taken away a part at a time, each part whole. */
+  const blank = async (
+    view: RequestRuntimeView,
+    company: string,
+    box: string,
+    message: string | null,
+    all: boolean,
+  ): Promise<StepDone | StepRefused> => {
+    try {
+      let count = 0;
+      for (;;) {
+        const taken = await withTrustedRequestTransaction(
+          pool,
+          trustedContextForRequestRuntimeView(view),
+          async (client) =>
+            (
+              await client.query<{ taken: number }>(
+                'SELECT platform.mail_in_blank($1,$2,$3,$4) AS taken',
+                [company, box, message, all],
+              )
+            ).rows[0]!.taken,
+          'read committed',
+        );
+        count += taken;
+        if (taken < 1_000) break;
+      }
+      return said(
+        `The words of ${count === 1 ? 'one email are' : `${String(count)} emails are`} taken away.`,
+      );
+    } catch (error) {
+      const known = MAIL_REFUSED[(error as Error).message];
+      if (!known) throw error;
+      return refused(...known);
+    }
+  };
+
   const ofOwner = async (view: RequestRuntimeView, thing: StepThing) =>
     (await rights(view, thing.company)).owner &&
     (thing.rowId === null || (await boxOf(view, thing)) !== null);
@@ -546,6 +671,7 @@ export function mailboxEngines(options: {
     // The form's own key is known only where a test was made of it: any other
     // press finds the row as it is by now, and does nothing twice.
     Object.freeze({ kind, did: () => Promise.resolve(null), ...half });
+  const OTHER_KIND = refused(...MAIL_REFUSED['mail.otherKind']!);
   /** An act of the owner on one mailbox that is not ended. */
   const onBox = (
     kind: StepEngineKind,
@@ -557,6 +683,8 @@ export function mailboxEngines(options: {
       filled: boolean,
     ) => ReturnType<StepEngine['read']>,
     more: Partial<StepEngine> = {},
+    /** The kind it is for: one that sends, one that is read, or either. */
+    of: 'sends' | 'reads' | 'both' = 'both',
   ) =>
     engine(kind, {
       may: ofOwner,
@@ -565,6 +693,8 @@ export function mailboxEngines(options: {
         if (!box) return refused('notFound');
         if (box.stands === 'ended')
           return { kind: 'nothing', says: 'This mailbox was ended.' };
+        if (of !== 'both' && (of === 'reads') !== (box.keep_days !== null))
+          return OTHER_KIND;
         return read(view, box, thing.company!, given, filled);
       },
       ...more,
@@ -697,7 +827,7 @@ export function mailboxEngines(options: {
         if (!company) return refused('unavailable');
         if ((await keyring()).status !== 'ready') return refused('closed');
         const stands = (await boxes(view, company)).find(
-          (one) => one.stands !== 'ended',
+          (one) => one.stands !== 'ended' && one.keep_days === null,
         );
         if (stands && stands.stands !== 'needsPasskey')
           return refused(...MAIL_REFUSED['mail.mailboxThere']!);
@@ -757,7 +887,7 @@ export function mailboxEngines(options: {
       read: async (view, { company }, given, { filled }) => {
         if (!company) return refused('unavailable');
         const stands = (await boxes(view, company)).find(
-          (one) => one.stands !== 'ended',
+          (one) => one.stands !== 'ended' && one.keep_days === null,
         );
         if (stands && stands.stands !== 'needsPasskey')
           return refused(...MAIL_REFUSED['mail.mailboxThere']!);
@@ -786,12 +916,13 @@ export function mailboxEngines(options: {
     onBox(
       'renewMailbox',
       async (view, box, company, given, filled) => {
-        if (box.sender !== 'mailServer')
+        if (box.sender === 'outlook')
           return refused(
             'unavailable',
             'This mailbox has no password here. Sign in again at Outlook.',
           );
-        if ((await keyring()).status !== 'ready') return refused('closed');
+        if ((await keysOf(box.keep_days !== null)).status !== 'ready')
+          return refused('closed');
         const key = unsealed(given.password);
         if (!filled || !key || key.connectionId !== box.connection_id)
           return {
@@ -830,47 +961,52 @@ export function mailboxEngines(options: {
       },
       { seal: (view, thing, _ask, value) => seal(view, thing, value) },
     ),
-    onBox('wordMailbox', async (view, box, company, given, filled) => {
-      const now = {
-        name: box.sender_name,
-        signature: box.signature,
-        answersTo: box.answers_to,
-        dayLimit: box.day_limit,
-      };
-      const problem = filled ? wordsProblem(given) : null;
-      if (!filled || problem)
-        return {
-          kind: 'ask',
-          parts: [ofBox(box)],
-          starts: {
-            name: now.name ?? '',
-            signature: now.signature ?? '',
-            answersTo: now.answersTo ?? '',
-            dayLimit: String(now.dayLimit),
-          },
-          problem,
+    onBox(
+      'wordMailbox',
+      async (view, box, company, given, filled) => {
+        const now = {
+          name: box.sender_name,
+          signature: box.signature,
+          answersTo: box.answers_to,
+          dayLimit: box.day_limit,
         };
-      const words = wordsOf(given);
-      const was = wordsShown(now);
-      const changes = wordsShown(words).flatMap(([label, becomes], at) =>
-        becomes === was[at]![1]
-          ? []
-          : [{ label, now: was[at]![1] ?? '', becomes: becomes ?? '' }],
-      );
-      if (!changes.length)
-        return { kind: 'nothing', says: 'This is how it is already.' };
-      return review(
-        [ofBox(box), { kind: 'changes', rows: changes }],
-        { box: box.connection_id, revision: box.revision, words },
-        () =>
-          write(
-            view,
-            'platform.mail_box_words($1,$2,$3,$4)',
-            [company, box.connection_id, box.revision, words],
-            said('The mailbox is changed.'),
-          ),
-      );
-    }),
+        const problem = filled ? wordsProblem(given) : null;
+        if (!filled || problem)
+          return {
+            kind: 'ask',
+            parts: [ofBox(box)],
+            starts: {
+              name: now.name ?? '',
+              signature: now.signature ?? '',
+              answersTo: now.answersTo ?? '',
+              dayLimit: String(now.dayLimit),
+            },
+            problem,
+          };
+        const words = wordsOf(given);
+        const was = wordsShown(now);
+        const changes = wordsShown(words).flatMap(([label, becomes], at) =>
+          becomes === was[at]![1]
+            ? []
+            : [{ label, now: was[at]![1] ?? '', becomes: becomes ?? '' }],
+        );
+        if (!changes.length)
+          return { kind: 'nothing', says: 'This is how it is already.' };
+        return review(
+          [ofBox(box), { kind: 'changes', rows: changes }],
+          { box: box.connection_id, revision: box.revision, words },
+          () =>
+            write(
+              view,
+              'platform.mail_box_words($1,$2,$3,$4)',
+              [company, box.connection_id, box.revision, words],
+              said('The mailbox is changed.'),
+            ),
+        );
+      },
+      {},
+      'sends',
+    ),
     onBox(
       'testMailbox',
       async (view, box, company) => {
@@ -916,45 +1052,56 @@ export function mailboxEngines(options: {
           return mail && said(`${EMAIL_OUTCOMES[mail.state]}.`);
         },
       },
+      'sends',
     ),
-    onBox('seeSender', async (view, box, company, given, filled) => {
-      if (box.stands === 'live')
-        return {
-          kind: 'nothing',
-          says: 'Nothing is asked of this mailbox: papers may go from it.',
-        };
-      if (box.stands !== 'needsTest')
-        return refused('unavailable', `${MAILBOX_STANDS[box.stands]}.`);
-      const sender = (given.sender ?? '').trim();
-      if (!filled || !isEmailAddress(sender))
-        return {
-          kind: 'ask',
-          parts: [
-            follows(
-              'Open the test where it arrived, read which address stands there as the sender, and type that one. Microsoft names an address for the account, but only the email shows from which one it really comes.',
-            ),
+    onBox(
+      'seeSender',
+      async (view, box, company, given, filled) => {
+        if (box.stands === 'live')
+          return {
+            kind: 'nothing',
+            says: 'Nothing is asked of this mailbox: papers may go from it.',
+          };
+        if (box.stands !== 'needsTest')
+          return refused('unavailable', `${MAILBOX_STANDS[box.stands]}.`);
+        const sender = (given.sender ?? '').trim();
+        if (!filled || !isEmailAddress(sender))
+          return {
+            kind: 'ask',
+            parts: [
+              follows(
+                'Open the test where it arrived, read which address stands there as the sender, and type that one. Microsoft names an address for the account, but only the email shows from which one it really comes.',
+              ),
+            ],
+            starts: {},
+            problem: filled ? 'Fill in one email address.' : null,
+          };
+        if (sender.toLowerCase() !== box.address.toLowerCase())
+          return refused(...MAIL_REFUSED['mail.senderOther']!);
+        return review(
+          [
+            ofBox(box),
+            facts([['The test came from', sender]]),
+            follows('Papers may go from this mailbox after that.'),
           ],
-          starts: {},
-          problem: filled ? 'Fill in one email address.' : null,
-        };
-      if (sender.toLowerCase() !== box.address.toLowerCase())
-        return refused(...MAIL_REFUSED['mail.senderOther']!);
-      return review(
-        [
-          ofBox(box),
-          facts([['The test came from', sender]]),
-          follows('Papers may go from this mailbox after that.'),
-        ],
-        { box: box.connection_id, revision: box.revision, sender },
-        () =>
-          write(
-            view,
-            'platform.mail_box_words($1,$2,$3,$4)',
-            [company, box.connection_id, box.revision, { senderSeen: sender }],
-            said('Written down. Papers may go from this mailbox now.'),
-          ),
-      );
-    }),
+          { box: box.connection_id, revision: box.revision, sender },
+          () =>
+            write(
+              view,
+              'platform.mail_box_words($1,$2,$3,$4)',
+              [
+                company,
+                box.connection_id,
+                box.revision,
+                { senderSeen: sender },
+              ],
+              said('Written down. Papers may go from this mailbox now.'),
+            ),
+        );
+      },
+      {},
+      'sends',
+    ),
     onBox('takeOverMailbox', async (view, box, company) =>
       box.person_here
         ? refused(...MAIL_REFUSED['mail.personThere']!)
@@ -975,10 +1122,19 @@ export function mailboxEngines(options: {
         [
           ofBox(box),
           follows(
-            box.sender === 'outlook'
-              ? 'Its key is thrown away here and nothing goes from it any more. Take this app away at Microsoft too: myaccount.microsoft.com, “Apps”.'
-              : 'Its password is thrown away and nothing goes from it any more.',
-            `${box.waiting ? `${String(box.waiting)} ${box.waiting === 1 ? 'email that waits is' : 'emails that wait are'}` : 'What waits by then is'} stopped and told in “Mail that did not arrive”.`,
+            ...(box.keep_days === null
+              ? []
+              : [
+                  'Its password is thrown away and nothing is read any more, from this moment. What came keeps its time here; press “Take away what came” after this to take it away at once. What a workflow made of it stays.',
+                ]),
+            ...(box.keep_days !== null
+              ? []
+              : [
+                  box.sender === 'outlook'
+                    ? 'Its key is thrown away here and nothing goes from it any more. Take this app away at Microsoft too: myaccount.microsoft.com, “Apps”.'
+                    : 'Its password is thrown away and nothing goes from it any more.',
+                  `${box.waiting ? `${String(box.waiting)} ${box.waiting === 1 ? 'email that waits is' : 'emails that wait are'}` : 'What waits by then is'} stopped and told in “Mail that did not arrive”.`,
+                ]),
           ),
         ],
         { box: box.connection_id, revision: box.revision },
@@ -991,6 +1147,252 @@ export function mailboxEngines(options: {
           ),
       ),
     ),
+    engine('readMailbox', {
+      may: ofOwner,
+      seal: (view, thing, _ask, value) => seal(view, thing, value, true),
+      read: async (view, thing, given, { filled }) => {
+        const { company } = thing;
+        if (!company) return refused('unavailable');
+        if ((await readingKeyring()).status !== 'ready')
+          return refused('closed');
+        const ask = (problem: string | null) => ({
+          kind: 'ask' as const,
+          parts: [follows(READS_ONLY)],
+          starts: { keepDays: '365', roomGb: '5' },
+          problem,
+        });
+        if (!filled) return ask(null);
+        const { address = '', host = '', user = '' } = given;
+        const problem = !isEmailAddress(address)
+          ? 'Fill in one email address.'
+          : !isTypedHost(host.toLowerCase())
+            ? 'The mail server is a name such as imap.your-company.com, without a number or a colon.'
+            : keepsProblem(given);
+        if (problem) return ask(problem);
+        const key = unsealed(given.password);
+        if (!key || key.version !== 1) return ask('Type the password again.');
+        const same = (await boxes(view, company)).find(
+          (one) =>
+            one.stands !== 'ended' &&
+            one.keep_days !== null &&
+            one.address.toLowerCase() === address.toLowerCase(),
+        );
+        if (same && same.stands !== 'needsPasskey')
+          return refused(...MAIL_REFUSED['mail.mailboxThere']!);
+        const keeps = keepsOf(given);
+        const box = {
+          address,
+          host: host.toLowerCase(),
+          port: '993',
+          user,
+          ...keeps,
+        };
+        return review(
+          [
+            facts([
+              ['Address', address],
+              ['Mail server', `${box.host}, port 993`],
+              ['User name', user],
+              ['Password', 'Sealed. It is not shown again.'],
+              ...keepsShown(keeps),
+            ]),
+            follows(
+              READS_ONLY,
+              'You see what comes, and whom you name after this. Nobody else does, also not another owner.',
+              SIGN_TO_READ,
+            ),
+          ],
+          { box, waits: same?.connection_id ?? null },
+          () =>
+            write(
+              view,
+              'platform.mail_box_put($1,$2,$3,$4,$5,$6)',
+              [company, key.connectionId, box, ...sealedValues(key)],
+              said('The mailbox is filled in.', SIGN_TO_READ),
+            ),
+        );
+      },
+    }),
+    onBox(
+      'readersOfMailbox',
+      (view, box, company, given, filled) => {
+        const { people } = box;
+        if (!people)
+          return Promise.resolve(
+            refused(
+              'notAllowed',
+              'Only whoever connected this mailbox says who reads it.',
+            ),
+          );
+        const reads = people.filter((one) => one.reads);
+        const now = facts([
+          ['Mailbox', box.address],
+          ['Read by', ['You', ...reads.map(({ name }) => name)].join(', ')],
+        ]);
+        const who = people.find(({ id }) => id === given.person);
+        if (!filled || !who)
+          return Promise.resolve({
+            kind: 'ask' as const,
+            parts: [now],
+            starts: { may: 'yes' },
+            choices: {
+              person: people.map(({ id, name }) => ({ id, label: name })),
+            },
+            problem: filled ? 'Choose “Who” from the list.' : null,
+          });
+        const may = given.may === 'yes';
+        if (who.reads === may)
+          return Promise.resolve({
+            kind: 'nothing' as const,
+            says: 'This is how it is already.',
+          });
+        return Promise.resolve(
+          review(
+            [
+              now,
+              follows(
+                may
+                  ? `${who.name} sees everything that came to this mailbox and still has its words, and everything that comes.`
+                  : `${who.name} sees nothing of this mailbox any more, from this moment. A workflow that begins here in their name stops.`,
+              ),
+            ],
+            { box: box.connection_id, person: who.id, may },
+            () =>
+              write(
+                view,
+                'platform.mail_readers_put($1,$2,$3,$4)',
+                [company, box.connection_id, who.id, may],
+                said(
+                  may
+                    ? `${who.name} reads this mailbox.`
+                    : `${who.name} does not read this mailbox any more.`,
+                ),
+              ),
+          ),
+        );
+      },
+      {},
+      'reads',
+    ),
+    onBox(
+      'keepMailbox',
+      (view, box, company, given, filled) => {
+        const now = {
+          keepDays: String(box.keep_days),
+          roomGb: String(box.room_gb),
+          checkedBy: box.checked_by,
+        };
+        const problem = filled ? keepsProblem(given) : null;
+        if (!filled || problem)
+          return Promise.resolve({
+            kind: 'ask' as const,
+            parts: [ofBox(box)],
+            starts: { ...now, checkedBy: now.checkedBy ?? '' },
+            problem,
+          });
+        const keeps = keepsOf(given);
+        const was = keepsShown(now);
+        const rows = keepsShown(keeps).flatMap(([label, becomes], at) =>
+          becomes === was[at]![1]
+            ? []
+            : [{ label, now: was[at]![1] ?? '', becomes: becomes ?? '' }],
+        );
+        if (!rows.length)
+          return Promise.resolve({
+            kind: 'nothing' as const,
+            says: 'This is how it is already.',
+          });
+        return Promise.resolve(
+          review(
+            [
+              ofBox(box),
+              { kind: 'changes', rows },
+              follows(
+                ...(Number(keeps.keepDays) < Number(now.keepDays)
+                  ? [
+                      `The words of what came more than ${keeps.keepDays} days ago are taken away and do not come back.`,
+                    ]
+                  : []),
+              ),
+            ],
+            { box: box.connection_id, revision: box.revision, keeps },
+            () =>
+              write(
+                view,
+                'platform.mail_box_words($1,$2,$3,$4)',
+                [company, box.connection_id, box.revision, keeps],
+                said('The mailbox is changed.'),
+              ),
+          ),
+        );
+      },
+      {},
+      'reads',
+    ),
+    engine('emptyMailbox', {
+      may: ofOwner,
+      read: async (view, thing) => {
+        const box = await boxOf(view, thing);
+        if (!box) return refused('notFound');
+        if (box.keep_days === null) return OTHER_KIND;
+        if (box.stands !== 'ended')
+          return refused(...MAIL_REFUSED['mail.notEnded']!);
+        return review(
+          [ofBox(box), follows('Of everything that came to it:', STAYS)],
+          { box: box.connection_id },
+          () => blank(view, thing.company!, box.connection_id, null, true),
+        );
+      },
+    }),
+    engine('blankMail', {
+      may: async (view, thing) =>
+        thing.rowId === null
+          ? thing.company !== null
+          : (await receivedOf(view, thing)) !== null,
+      read: async (view, thing, given, { filled }) => {
+        const mail = await receivedOf(view, thing);
+        if (!mail) return refused('notFound');
+        if (mail.blanked)
+          return { kind: 'nothing', says: 'Its words are taken away already.' };
+        const of: StepChoice[] = [
+          { id: 'one', label: 'This email alone' },
+          ...(mail.from_address
+            ? [
+                {
+                  id: 'all',
+                  label: `Everything ${mail.from_address} wrote to this mailbox`,
+                },
+              ]
+            : []),
+        ];
+        const what = facts([
+          ['Came', `${mail.came} (UTC)`],
+          ['It says it is from', mail.from_address ?? 'Nobody'],
+          ['Subject', mail.subject ?? 'No subject'],
+        ]);
+        const chosen = of.find(({ id }) => id === given.what);
+        if (!filled || !chosen)
+          return {
+            kind: 'ask',
+            parts: [what],
+            starts: { what: 'one' },
+            choices: { what: of },
+            problem: filled ? 'Choose “Of what” from the list.' : null,
+          };
+        return review(
+          [what, facts([['Of what', chosen.label]]), follows(STAYS)],
+          { mail: mail.message_id, what: chosen.id },
+          () =>
+            blank(
+              view,
+              thing.company!,
+              mail.connection_id,
+              mail.message_id,
+              chosen.id === 'all',
+            ),
+        );
+      },
+    }),
     settle(true),
     settle(false),
     engine('takeBackMail', {

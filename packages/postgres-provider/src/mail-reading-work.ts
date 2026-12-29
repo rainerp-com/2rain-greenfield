@@ -48,9 +48,6 @@ import {
 } from './mail-server-reading.js';
 import type { ScheduledWorker } from './worker-scheduler.js';
 
-/** The file with the key that seals the passwords of mailboxes that are read. */
-export const MAIL_READ_KEK_FILE_VARIABLE = 'NORTH_STAR_MAIL_READ_KEK_FILE';
-
 export const MAIL_LOOK_MS = 3 * 60_000;
 const COMPANIES_AT_ONCE = 8;
 /** A message is listed with its size before it is fetched, so many at once. */
@@ -104,17 +101,17 @@ const sha256 = (...parts: readonly (string | Buffer)[]) => {
   return hash.digest('hex');
 };
 /** The same email, whichever way and however often it came: its own words, not
- * what the servers on its way wrote on it. */
-const startDigest = (parts: MailParts, headOnlySize: number | null) =>
+ * what the servers on its way wrote on it. Every file counts, also one that is
+ * only named; the subject counts where no Message-ID tells emails apart. */
+const startDigest = (parts: MailParts) =>
   sha256(
     JSON.stringify([
       parts.from?.toLowerCase() ?? null,
-      parts.messageId,
+      parts.messageId ?? ['no ID', parts.subject],
       parts.writtenAt,
-      parts.subject,
-      parts.text,
-      parts.files.map(({ digest }) => digest),
-      headOnlySize,
+      parts.textDigest,
+      parts.files.map(({ name, size, digest }) => [name, size, digest]),
+      parts.moreFiles,
     ]),
   );
 
@@ -190,7 +187,8 @@ export function registerMailReadingWork(options: MailReadingOptions) {
       return {
         said: {
           digest,
-          startDigest: startDigest(parts, headOnly ? size : null),
+          // Of its head alone nobody can say that it is the same.
+          startDigest: headOnly ? null : startDigest(parts),
           cameAt: at.toISOString(),
           writtenAt: parts.writtenAt,
           size,
@@ -244,6 +242,7 @@ export function registerMailReadingWork(options: MailReadingOptions) {
             [id, look.ticket, box.validity, one.uid],
           );
           if (!tried?.tries) return {};
+          if (tried.tries < 0) return { why: 'roomOver' };
           const taken =
             tried.tries >= TRIES
               ? { said: unread(one.size, one.at), files: [] }

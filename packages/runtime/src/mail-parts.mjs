@@ -621,6 +621,7 @@ export function readMailParts(
     fromName: sender?.name ?? null,
     subject: subject || null,
     text: cut(words, limits.textLength),
+    textDigest: createHash('sha256').update(words, 'utf8').digest('hex'),
     notes: [...notes],
     files,
     moreFiles,

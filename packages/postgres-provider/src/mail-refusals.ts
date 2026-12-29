@@ -12,7 +12,19 @@ export const MAIL_REFUSED: Readonly<
   'mail.input': ['input'],
   'mail.mailboxThere': [
     'changed',
-    'Your company has a mailbox it sends from, or this address is used by another of your companies. End that one first. Nothing was changed.',
+    'Your company has a mailbox it sends from, or this address is used already, here or by another of your companies. End that one first. Nothing was changed.',
+  ],
+  'mail.otherKind': [
+    'unavailable',
+    'This mailbox is read and sends nothing, or it sends and is not read. This button is for the other kind. Nothing was changed.',
+  ],
+  'mail.readerUnknown': [
+    'changed',
+    'This person is not in this company any more, or has no account. Nothing was changed.',
+  ],
+  'mail.notEnded': [
+    'unavailable',
+    'This mailbox is still read. End it first, or take the words away email by email.',
   ],
   'mail.mailboxChanged': ['changed'],
   'mail.mailboxGone': ['changed', 'This mailbox was ended.'],

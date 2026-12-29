@@ -131,6 +131,11 @@ export type StepEngineKind =
   | 'seeSender'
   | 'takeOverMailbox'
   | 'endMailbox'
+  | 'readMailbox'
+  | 'readersOfMailbox'
+  | 'keepMailbox'
+  | 'emptyMailbox'
+  | 'blankMail'
   | 'mailWent'
   | 'mailDidNotGo'
   | 'takeBackMail'
@@ -1144,14 +1149,41 @@ const postsJournal = ({ part }: DesignIndex): readonly Row[] =>
 
 const ONLY_A_PERSON =
   'a workflow asks a person, and only that person answers, one row at a time';
-/** MAIL-1: the lists of the mail of a design that sends papers. */
+/** MAIL-1: the lists of the mail of a design that sends papers. MAIL-2: what is
+ * read is there in every design. */
 const ofMail =
-  (sourceId: string) =>
+  (sourceId: string, always = false) =>
   ({ part }: DesignIndex): readonly StepOffer[] =>
+    always ||
     part('documentEmails').some(({ customerRelationId }) => customerRelationId)
       ? [{ sourceId, operationIds: [], needs: 'any' }]
       : [];
 const OWNER_ONLY = 'Only the owner of the company.';
+const KEEPS_MAIL: readonly StepAsk[] = [
+  {
+    id: 'keepDays',
+    label: 'Days its mail is kept, from 30 to 3650',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'roomGb',
+    label: 'Room for it in gigabytes, from 1 to 1000',
+    type: 'quantity',
+    required: true,
+    starts: 'now',
+  },
+  {
+    id: 'checkedBy',
+    label:
+      'The name your mail service signs its check of a sender with, if you know it',
+    type: 'text',
+    required: false,
+    starts: 'now',
+    maximumLength: 253,
+  },
+];
 const MAY_SEND = 'Who may send that paper by email.';
 const MAY_SEND_ANY = 'Who may send papers of this company by email.';
 const mailText = (
@@ -1208,6 +1240,7 @@ const mailAct = (
     label,
     does,
     whoMay,
+    always,
     asks = [],
     reads,
     again,
@@ -1216,6 +1249,8 @@ const mailAct = (
   }: Pick<StepButton, 'label' | 'does' | 'reads' | 'again' | 'undo'> &
     Pick<StepCatalogEntry, 'onlyByYes' | 'also'> & {
       readonly on?: 'list';
+      /** MAIL-2: also where the design sends nothing. */
+      readonly always?: true;
       readonly whoMay: string;
       readonly asks?: readonly StepAsk[];
     },
@@ -1230,7 +1265,7 @@ const mailAct = (
       does,
       asks,
       whoMay,
-      offered: { byDesign: ofMail(sourceId) },
+      offered: { byDesign: ofMail(sourceId, always) },
       keys: 'derived',
       reads,
       refusals: MAIL_REFUSALS,
@@ -2575,6 +2610,89 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     reads: ['how many emails wait and are stopped by it'],
     again: 'A second press finds it ended.',
     undo: 'Connect it again.',
+  }),
+  // MAIL-2: a mailbox that is read, and what came to it.
+  readMailbox: mailAct('readMailbox', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    always: true,
+    label: 'Read a mailbox',
+    does: 'It fills in a mailbox whose mail then stands in a list here. Nothing is read before you signed it with your passkey, and nothing at the mail server is changed. It sends nothing.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM),
+      mailText('host', 'Mail server, for example imap.your-company.com', 253),
+      mailText('user', 'User name', 200),
+      SECRET,
+      ...KEEPS_MAIL,
+    ],
+    reads: [
+      'the address, the mail server, how long mail is kept and who sees it',
+    ],
+    again: 'A second press finds it there and connects nothing twice.',
+    undo: { entry: 'endMailbox' },
+  }),
+  readersOfMailbox: mailAct('readersOfMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'Who reads it',
+    also: ['givesAccess'],
+    does: 'It names somebody who sees everything that came to this mailbox, or takes that back.',
+    whoMay: 'Only whoever connected the mailbox.',
+    asks: [
+      {
+        id: 'person',
+        label: 'Who',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+      {
+        id: 'may',
+        label: 'They read this mailbox',
+        type: 'yesNo',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['who reads it now'],
+    again: 'A second press changes nothing.',
+    undo: 'Press it again and take the name off.',
+  }),
+  keepMailbox: mailAct('keepMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'How long mail is kept',
+    does: 'It changes how long the mail of a mailbox is kept here and how much room it has. What is over its time is taken away.',
+    whoMay: OWNER_ONLY,
+    asks: KEEPS_MAIL,
+    reads: ['what it is now and what it becomes'],
+    again: 'A second press changes nothing.',
+    undo: 'Change it back. What was taken away does not come back.',
+  }),
+  emptyMailbox: mailAct('emptyMailbox', MAIL_SOURCES.mailboxes, {
+    always: true,
+    label: 'Take away what came',
+    does: 'It takes away the words and files of everything that came to a mailbox that has ended.',
+    whoMay: OWNER_ONLY,
+    reads: ['which mailbox it is'],
+    again: 'A second press finds nothing left.',
+    undo: 'What is taken away does not come back here. At the mail server nothing is changed.',
+  }),
+  blankMail: mailAct('blankMail', MAIL_SOURCES.received, {
+    always: true,
+    label: 'Take its words away',
+    does: 'It takes away sender, subject, text and files of an email, or of everything one sender wrote to this mailbox. That something came, and when, stays.',
+    whoMay: 'Who reads this mailbox.',
+    asks: [
+      {
+        id: 'what',
+        label: 'Of what',
+        type: 'choice',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    reads: ['which email it is, and what stays'],
+    again: 'A second press changes nothing.',
+    undo: 'What is taken away does not come back here. At the mail server nothing is changed.',
   }),
   mailWent: mailAct('mailWent', MAIL_SOURCES.open, {
     label: 'It went',

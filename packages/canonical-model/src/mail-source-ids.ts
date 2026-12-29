@@ -6,4 +6,6 @@ export const MAIL_SOURCES = {
   sent: `${MAIL_PROVIDER}:source.sent`,
   open: `${MAIL_PROVIDER}:source.not_arrived`,
   stops: `${MAIL_PROVIDER}:source.stopped`,
+  /** MAIL-2: what came to the mailboxes that are read. */
+  received: `${MAIL_PROVIDER}:source.received`,
 } as const;

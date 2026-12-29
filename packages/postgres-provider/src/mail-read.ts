@@ -18,6 +18,9 @@ import {
   MAILBOX,
   MAILBOX_STANDS,
   MAILBOX_WAYS,
+  RECEIVED,
+  SENDER_CHECKS,
+  senderCheck,
   mailboxState,
   mailboxWay,
   mailState,
@@ -101,9 +104,109 @@ function emails(
   };
 }
 
+/** MAIL-2: how much of a text stands in a list; the whole is at the mailbox. */
+const LISTED_WORDS = 10_000;
+const SAYS_WHY = {
+  tooLarge: 'too large to keep',
+  tooMany: 'too many files',
+  inText: 'a picture inside the text',
+  kind: 'not a kind of file that is kept, or not what it says it is',
+  check: 'it did not pass the safety check',
+  noRoom: 'no room left in this mailbox',
+  blanked: 'taken away',
+} as const;
+/** What a reader has to know of an email, each as a sentence of its own. */
+const MIND: readonly (readonly [string, string])[] = [
+  [
+    'a.blanked',
+    'Its words were taken away, by a person or because its time was over.',
+  ],
+  [
+    "'unreadable' = ANY(a.notes)",
+    'It could not be read. Look at it in the mailbox.',
+  ],
+  ["'headOnly' = ANY(a.notes)", 'Too large to take. Read it in the mailbox.'],
+  [
+    'a.other_sender',
+    'It answers an email of yours, but not from the address you wrote to.',
+  ],
+  ['a.from_own', 'It says it is from an address of your own company.'],
+  ['a.automatic', 'A machine wrote it.'],
+  ["'severalSenders' = ANY(a.notes)", 'It names no sender, or several.'],
+  [
+    "'unclear' = ANY(a.notes)",
+    'Some signs could not be read and stand as \ufffd.',
+  ],
+  ["'deep' = ANY(a.notes)", 'It has too many parts; not all were read.'],
+  [
+    `'textCut' = ANY(a.notes) OR char_length(a.words) > ${String(LISTED_WORDS)}`,
+    'Its text goes on in the mailbox.',
+  ],
+  ['a.copy_of IS NOT NULL', 'The same email came before.'],
+  ['a.before_passkey', 'It is older than the day this mailbox was connected.'],
+];
+
+/** One row for each email of a mailbox this person reads; the function says
+ * which. The record it answers is named only where they may open it. */
+function received(
+  at: EngineReadAt,
+  sourceId: string,
+  partIds: readonly string[],
+  only?: EngineOnly,
+): EngineRelation {
+  const values: unknown[] = [at.companies[0]!.company];
+  const bind = (value: unknown) => `$${String(values.push(value))}`;
+  const records = recordsAsked(only);
+  const types = typedRecords(at, sourceId, partIds, MAIL_PROVIDER, values);
+  const answered = types
+    .map(
+      ({ entityId, at: of, title, from, where }) =>
+        `SELECT ${sqlText(entityId)} AS type, r.${of.id} AS id, ${title} AS title FROM ${from}
+          WHERE ${where} AND r.${of.id} IN (SELECT m.record_id FROM mails m WHERE m.entity_id = ${sqlText(entityId)})`,
+    )
+    .join('\nUNION ALL\n');
+  const steps = `mails AS MATERIALIZED (SELECT * FROM north_star_internal.mail_in_read($1::uuid, ${bind(at.period?.from ?? null)}::date, ${bind(only?.rowIds ?? null)}::uuid[], ${bind(records)}::uuid[], ${String(LISTED_WORDS + 1)})),
+    answered AS MATERIALIZED (${answered || 'SELECT NULL::text AS type, NULL::uuid AS id, NULL::text AS title WHERE false'})`;
+  const files = `(SELECT string_agg(coalesce(nullif(f->>'name', ''), 'A file without a name') || CASE WHEN f->>'why' IS NULL THEN ''
+      ELSE ' (left out: ' || ${sqlOptions("f->>'why'", SAYS_WHY)} || ')' END, '; ' ORDER BY (f->>'no')::integer) FROM jsonb_array_elements(a.files) f)
+    || CASE WHEN a.more_files > 0 THEN '; and ' || a.more_files || ' more, left out' ELSE '' END`;
+  return {
+    kind: 'statement',
+    steps,
+    text: `SELECT a.message_id::text AS row_id, a.blanked::text AS version, r.type || ' ' || r.id::text AS of_record, r.title, r.type,
+             a.mailbox, a.came_at, a.from_address, a.from_name,
+             coalesce(a.subject, CASE WHEN NOT a.blanked AND NOT 'unreadable' = ANY(a.notes) THEN 'No subject' END) AS subject,
+             left(a.words, ${String(LISTED_WORDS)}) AS words, CASE WHEN a.blanked THEN NULL ELSE ${files} END AS files,
+             coalesce(jsonb_array_length(a.files), 0) > 0 AS has_file,
+             ${sqlOptions('a.sender_check', byKey(SENDER_CHECKS, senderCheck))} AS sender_check,
+             nullif(concat_ws(' ', ${MIND.map(([when, says]) => `CASE WHEN ${when} THEN ${sqlText(says)} END`).join(', ')}), '') AS mind
+        FROM mails a LEFT JOIN answered r ON (r.type, r.id) = (a.entity_id, a.record_id)
+       WHERE ${records ? 'r.id IS NOT NULL' : partIds.includes(`${MAIL_PROVIDER}:part.received`) ? 'true' : 'r.id IS NOT NULL'}`,
+    values,
+    versioned: true,
+    columns: {
+      of_record: RECEIVED.record,
+      title: RECEIVED.title,
+      type: RECEIVED.type,
+      mailbox: RECEIVED.mailbox,
+      came_at: RECEIVED.came,
+      from_address: RECEIVED.from,
+      from_name: RECEIVED.name,
+      subject: RECEIVED.subject,
+      words: RECEIVED.text,
+      files: RECEIVED.files,
+      has_file: RECEIVED.hasFile,
+      sender_check: RECEIVED.check,
+      mind: RECEIVED.warning,
+    },
+  };
+}
+
 registerEngineSourceReader({
   provider: MAIL_PROVIDER,
   source: async (at, sourceId, partIds, only): Promise<EngineRelation> => {
+    if (sourceId === MAIL_SOURCES.received)
+      return received(at, sourceId, partIds, only);
     if (sourceId === MAIL_SOURCES.sent || sourceId === MAIL_SOURCES.open)
       return emails(at, sourceId, partIds, only);
     const values = [at.companies[0]!.company, only?.rowIds ?? null];

@@ -26,6 +26,7 @@ export const MAIL_LISTS = {
   sent: `${NS}surface.custom_mail_sent_list`,
   open: `${NS}surface.custom_mail_that_did_not_arrive_list`,
   stops: `${NS}surface.custom_stopped_addresses_list`,
+  received: `${NS}surface.custom_mail_received_list`,
 } as const;
 
 const fixtureOf = () =>

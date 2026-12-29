@@ -183,14 +183,15 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 -- Takes the words and files of these messages away, and gives the room back.
 CREATE FUNCTION north_star_internal.mail_blank(connection uuid,messages uuid[],p uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
-DECLARE done uuid[]; freed bigint; BEGIN
+DECLARE done uuid[]; freed bigint; texts bigint; BEGIN
+  SELECT coalesce(sum(octet_length(m.words)),0) INTO texts FROM platform.mail_received m WHERE m.connection_id = connection AND m.message_id = ANY(messages) AND m.blanked_at IS NULL;
   WITH gone AS (UPDATE platform.mail_received m SET blanked_at = clock_timestamp(), blanked_by = p,
       from_address = NULL, from_name = NULL, subject = NULL, words = NULL, check_by = NULL
       WHERE m.connection_id = connection AND m.message_id = ANY(messages) AND m.blanked_at IS NULL RETURNING m.message_id)
   SELECT coalesce(array_agg(g.message_id),'{}') INTO done FROM gone g;
   SELECT coalesce(sum(octet_length(f.bytes)),0) INTO freed FROM platform.mail_received_files f WHERE f.message_id = ANY(done);
   UPDATE platform.mail_received_files f SET bytes = NULL, file_name = NULL, content_type = NULL, why = 'blanked' WHERE f.message_id = ANY(done);
-  UPDATE platform.mailbox_looks l SET kept_bytes = greatest(0,l.kept_bytes - freed) WHERE l.connection_id = connection;
+  UPDATE platform.mailbox_looks l SET kept_bytes = greatest(0,l.kept_bytes - freed - texts) WHERE l.connection_id = connection;
   RETURN cardinality(done); END $$;
 
 -- ---------------------------------------------------------------------------
@@ -324,6 +325,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       ORDER BY l.tenant_id,l.environment_id,l.company_id,l.due_at,l.connection_id) x
     ORDER BY x.due_at,x.connection_id LIMIT 200 $$;
 
+CREATE FUNCTION north_star_internal.mail_room_over(b platform.mailboxes) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT FROM platform.mailbox_looks l WHERE l.connection_id = b.connection_id AND l.kept_bytes >= 2 * b.room_gb * 1073741824::bigint) $$;
+
 -- Begins one look: null where there is nothing to look at. What is over its time
 -- goes first, also in a mailbox that is paused or ended.
 CREATE FUNCTION platform.mail_in_begin(connection uuid) RETURNS jsonb
@@ -343,6 +348,10 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     PERFORM north_star_internal.mail_box_event(b,'paused','personLeft',NULL); END IF;
   IF NOT north_star_internal.mail_box_reads(b) OR EXISTS (SELECT FROM platform.mailbox_looks x
       WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,b.company_id) AND x.ticket_until > clock_timestamp()) THEN RETURN NULL; END IF;
+  -- At twice its room nothing more is taken, not even a text.
+  IF north_star_internal.mail_room_over(b) THEN
+    UPDATE platform.mailbox_looks x SET reason = 'roomOver', looked_at = clock_timestamp(), due_at = clock_timestamp() + interval '1 hour' WHERE x.connection_id = connection;
+    RETURN NULL; END IF;
   -- One that was never ended by its process counts no more.
   UPDATE platform.mailbox_looks x SET ticket = NULL, ticket_until = NULL WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,b.company_id) AND x.ticket IS NOT NULL;
   today := north_star_internal.mail_today(t,e,b.company_id);
@@ -363,11 +372,13 @@ DECLARE b platform.mailboxes; l platform.mailbox_looks; BEGIN
   IF l.ticket IS DISTINCT FROM holder OR holder IS NULL OR l.ticket_until <= clock_timestamp() OR NOT north_star_internal.mail_box_reads(b) THEN RETURN NULL; END IF;
   RETURN l; END $$;
 
--- Before a message is fetched: which time this is. 0: the look is over.
+-- Before a message is fetched: which time this is. 0: the look is over; -1: the
+-- mailbox holds twice its room.
 CREATE FUNCTION platform.mail_in_try(connection uuid,holder uuid,numbering bigint,number bigint) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE l platform.mailbox_looks := north_star_internal.mail_look_held(connection,holder); BEGIN
   IF l.connection_id IS NULL THEN RETURN 0; END IF;
+  IF (SELECT north_star_internal.mail_room_over(b) FROM platform.mailboxes b WHERE b.connection_id = connection) THEN RETURN -1; END IF;
   UPDATE platform.mailbox_looks x SET trying = number, tries = CASE WHEN (x.trying,x.validity) IS NOT DISTINCT FROM (number,numbering) THEN x.tries+1 ELSE 1 END,
       place = CASE WHEN x.validity IS NOT DISTINCT FROM numbering THEN x.place ELSE 1 END, validity = numbering, first_validity = coalesce(x.first_validity,numbering)
     WHERE x.connection_id = connection RETURNING * INTO l;
@@ -398,6 +409,7 @@ DECLARE l platform.mailbox_looks := north_star_internal.mail_look_held(connectio
       ours.message_id,ours.message_id IS NOT NULL AND lower(ours.to_address) IS DISTINCT FROM lower(said->>'from'),coalesce((said->>'moreFiles')::integer,0))
     ON CONFLICT DO NOTHING RETURNING message_id INTO made;
   IF made IS NOT NULL THEN
+    kept := coalesce(octet_length(said->>'words'),0);
     FOR file IN SELECT f.value AS one,f.ordinality::integer AS n FROM jsonb_array_elements(coalesce(files,'[]'::jsonb)) WITH ORDINALITY f LOOP
       body := decode(file.one->>'bytes','base64');
       -- The room of this mailbox: over it the text still comes, a file is named.
@@ -427,7 +439,7 @@ DECLARE b platform.mailboxes; l platform.mailbox_looks; BEGIN
       -- The part that checks files was away: that is no fault of the message.
       tries = CASE WHEN why = 'scannerAway' THEN 0 ELSE x.tries END,
       reason = coalesce(why,CASE WHEN x.kept_bytes >= b.room_gb * 1073741824::bigint - 10485760 THEN x.reason END),
-      due_at = clock_timestamp() + CASE WHEN why = 'dayFull' THEN interval '1 hour' WHEN why IS NOT NULL THEN interval '5 minutes'
+      due_at = clock_timestamp() + CASE WHEN why IN ('dayFull','roomOver') THEN interval '1 hour' WHEN why IS NOT NULL THEN interval '5 minutes'
         WHEN more THEN interval '0' ELSE interval '1 minute' END
     WHERE x.connection_id = connection;
   -- Unless its person changed it since the look began.
@@ -472,8 +484,8 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 
 -- What came to the mailboxes this person may read, and nothing, not even that
 -- there is one, for anybody else. What is over its time is told without words
--- from that moment on. `whole`: the full text, for one message that is opened.
-CREATE FUNCTION north_star_internal.mail_in_read(company uuid,since date,messages uuid[],records uuid[],whole boolean DEFAULT false)
+-- from that moment on. `letters`: how much of each text.
+CREATE FUNCTION north_star_internal.mail_in_read(company uuid,since date,messages uuid[],records uuid[],letters integer DEFAULT 10001)
 RETURNS TABLE (message_id uuid,connection_id uuid,mailbox text,came_at timestamptz,from_address text,from_name text,subject text,words text,size bigint,notes text[],
   sender_check text,check_by text,automatic boolean,from_own boolean,other_sender boolean,entity_id text,record_id uuid,files jsonb,more_files integer,blanked boolean,
   copy_of timestamptz,before_passkey boolean)
@@ -483,7 +495,7 @@ LANGUAGE sql STABLE ROWS 1000 SECURITY DEFINER SET search_path = pg_catalog, pg_
       ON (b.tenant_id,b.environment_id,b.company_id)=(me.t,me.e,company) AND b.keep_days IS NOT NULL
       WHERE north_star_internal.mail_may_read(me.t,me.e,me.p,b.connection_id))
   SELECT m.message_id,m.connection_id,b.address,m.came_at,CASE WHEN k.kept THEN m.from_address END,CASE WHEN k.kept THEN m.from_name END,CASE WHEN k.kept THEN m.subject END,
-      CASE WHEN k.kept THEN CASE WHEN whole THEN m.words ELSE left(m.words,2000) END END,m.size,m.notes,m.sender_check,CASE WHEN k.kept THEN m.check_by END,m.automatic,m.from_own,m.other_sender,
+      CASE WHEN k.kept THEN left(m.words,letters) END,m.size,m.notes,m.sender_check,CASE WHEN k.kept THEN m.check_by END,m.automatic,m.from_own,m.other_sender,
       o.entity_id,o.record_id,
       (SELECT jsonb_agg(jsonb_build_object('no',f.file_no,'name',CASE WHEN k.kept THEN f.file_name END,'type',CASE WHEN k.kept THEN f.content_type END,'size',f.size,
           'why',CASE WHEN k.kept THEN f.why ELSE 'blanked' END) ORDER BY f.file_no)
@@ -506,7 +518,7 @@ DO $access$ DECLARE routine regprocedure; BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',routine); END LOOP; END $access$;
 GRANT EXECUTE ON FUNCTION platform.mail_box_words(uuid,uuid,bigint,jsonb), platform.mail_readers_put(uuid,uuid,uuid,boolean),
   platform.mail_in_blank(uuid,uuid,uuid,boolean) TO north_star_runtime;
-GRANT EXECUTE ON FUNCTION north_star_internal.mail_boxes_read(uuid), north_star_internal.mail_in_read(uuid,date,uuid[],uuid[],boolean) TO north_star_module_runtime;
+GRANT EXECUTE ON FUNCTION north_star_internal.mail_boxes_read(uuid), north_star_internal.mail_in_read(uuid,date,uuid[],uuid[],integer) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.connection_secret_read(uuid,uuid,text), platform.mail_in_due(), platform.mail_in_begin(uuid),
   platform.mail_in_try(uuid,uuid,bigint,bigint), platform.mail_in_take(uuid,uuid,bigint,bigint,jsonb,jsonb),
   platform.mail_in_end(uuid,uuid,bigint,bigint,bigint,text,boolean,text) TO north_star_mail_reader;

@@ -29,6 +29,8 @@ export interface MailParts {
   readonly fromName: string | null;
   readonly subject: string | null;
   readonly text: string;
+  /** SHA-256 of the whole text, also where it was cut. */
+  readonly textDigest: string;
   /** What the reader has to say about it. */
   readonly notes: readonly (
     'textCut' | 'unclear' | 'deep' | 'severalSenders' | 'headOnly'
