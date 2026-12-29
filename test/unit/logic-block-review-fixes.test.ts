@@ -37,6 +37,7 @@ import {
   runLogicBlockIsolate,
 } from '../../packages/postgres-provider/src/logic-block-runtime.js';
 import { stateWriteInvariantRefusal } from '../../packages/postgres-provider/src/module-write-invariants.js';
+import '../helpers/company-code-here.js';
 
 const ENTITY = 'northstar.app:entity.custom_rental';
 const f = (slug: string) => `northstar.app:field.custom_rental_${slug}`;

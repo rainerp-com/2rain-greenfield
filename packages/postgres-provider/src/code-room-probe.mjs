@@ -133,7 +133,10 @@ await mustFail('memory', () => {
 });
 await mustFail('many processes', () => {
   for (let at = 0; at < 24; at += 1) {
-    const one = spawn('/usr/bin/setpriv', ['-d'], { stdio: 'pipe' });
+    const one = spawn('/usr/bin/setpriv', ['-d'], {
+      // No handle more for each, or the limit of handles would answer first.
+      stdio: [2, 2, 2],
+    });
     one.once('error', () => undefined);
     if (!one.pid) return false;
   }

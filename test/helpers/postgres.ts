@@ -10,6 +10,7 @@ import pg from 'pg';
 
 // No extension: Playwright loads this file as CommonJS and does not map .js to .ts.
 import { printablePostgresLog } from './postgres-failure-log';
+import './company-code-here.js';
 
 const execFileAsync = promisify(execFile);
 const postgresGuardianPath = join(__dirname, 'postgres-container-guardian.mjs');

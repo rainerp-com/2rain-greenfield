@@ -72,6 +72,7 @@ import {
   takeOffCleaningRule,
   type Row,
 } from '../helpers/company-rule-fixture.js';
+import '../helpers/company-code-here.js';
 
 const id = (local: string) => `northstar.app:${local}`;
 const RAISE = id('operation.custom_hire_extra_charge_generate');
