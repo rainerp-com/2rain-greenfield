@@ -1,4 +1,4 @@
-// postgres-suite: postgres-852 (estimate 60 s)
+// postgres-suite: postgres-850 (estimate 60 s)
 /**
  * OUTSIDE-1, "the door" (migration `outside_door`): what one yes opens, what
  * closes it, and what a later design may show. On the real logins, with designs

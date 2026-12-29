@@ -4,6 +4,7 @@ import type {
   OutsideDoorRefusal,
   OutsideDoorShown,
 } from '../../../packages/postgres-provider/src/outside-door.js';
+import { refusalWords } from './refusal-words.js';
 
 /** What the preview says of the door of one company, and what can be pressed. */
 export interface OutsideDoorWords {
@@ -17,19 +18,8 @@ export interface OutsideDoorWords {
 }
 export type OutsideDoorPress = 'close' | 'open';
 
-const REFUSED: Readonly<Record<OutsideDoorRefusal, string>> = {
-  ownerOnly: 'Only an owner can do this.',
-  notOpenedHere:
-    'Showing pages outside is not open here yet. Ask whoever set this system up.',
-  unavailable: 'This company cannot be opened now.',
-  noRestoreNumber:
-    'Whoever set this system up must first give it the number that is changed when a backup is put back.',
-  notChecked:
-    'The design that is live now is still being checked. Try again in a minute.',
-  nothing: 'There is no page for these people with something that can go out.',
-  notHeld:
-    'You may not read all that these pages show, so you cannot open them.',
-};
+const refused = (refusal: OutsideDoorRefusal): string =>
+  refusalWords(new Error(`outside.${refusal}`))!.sentence;
 
 const day = (instant: string | null) => (instant ?? '').slice(0, 10);
 
@@ -119,7 +109,7 @@ export function outsideDoorWords(
   const written = pressed?.press === 'open' && pressed.refusal === null;
   return {
     said: [
-      ...(pressed?.refusal ? [REFUSED[pressed.refusal]] : []),
+      ...(pressed?.refusal ? [refused(pressed.refusal)] : []),
       sentence,
       ...(
         ['waits', 'otherDoor', 'cost', 'workedOut', 'later'] as const

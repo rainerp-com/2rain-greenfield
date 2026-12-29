@@ -1460,6 +1460,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'schedule.retryRefused': 'Only what failed can be tried again.',
   'schedule.stepPastRefused':
     'This day cannot be skipped: it is not the next one, or the work is not running.',
+  'outside.noRestoreNumber':
+    'Whoever set this system up must first give it the number that is changed when a backup is put back.',
+  'outside.notChecked':
+    'The design that is live now is still being checked. Try again in a minute.',
+  'outside.noteNotDue':
+    'The pages for people outside were checked by somebody else meanwhile. Nothing is left to do.',
+  'outside.notHeld':
+    'You may not read all that these pages show, so you cannot open them.',
+  'outside.nothing':
+    'There is no page for these people with something that can go out.',
+  'outside.notOpenedHere':
+    'Showing pages outside is not open here yet. Ask whoever set this system up.',
+  'outside.onlyEnds':
+    'What was signed for these pages can only be ended, not changed. Close them and sign again.',
+  'outside.ownerOnly': 'Only an owner can do this.',
+  'outside.proofRequired':
+    'These pages open only with the passkey of the owner who wrote them down.',
+  'outside.unavailable': 'This company cannot be opened now.',
   'standing.needsAPerson':
     'This needs a person. Do it yourself on its own page.',
   'standing.notAPerson': 'Only a person can sign for this.',
