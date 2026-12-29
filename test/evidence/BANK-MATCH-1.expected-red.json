@@ -33,6 +33,16 @@
           "file": "test/postgres/bank-match.test.ts",
           "name": "a difference is one entry with the match, on the account the company named",
           "expected": "bank\\\\.partsDoNotAddUp"
+        },
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "1,043.00 is matched with 500.00, 300.00 and 243.00, and undone at once",
+          "expected": "bank\\\\.partsDoNotAddUp"
+        },
+        {
+          "file": "test/postgres/bank-match.test.ts",
+          "name": "what a company says in Customize is what counts at the match, and no longer once it is taken off",
+          "expected": "bank\\\\.partsDoNotAddUp"
         }
       ]
     },
