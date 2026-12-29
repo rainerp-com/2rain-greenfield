@@ -269,12 +269,15 @@ const RELEASE_REQUIRED = /bookingReleaseRequired|Cancel or return the booking/u;
 /**
  * HIRE-RIGHT-1 (claim 6): `require_record_archivable` (0088) still refuses, and
  * the refusal says why and the way out. That way out is on the record's page.
+ * `frozen`: the type's own rule refuses it in this state too, booked or not, so
+ * the page has no such button (SMALL-CURES-1).
  */
 async function archiveRefusedForItsBooking(
   w: World,
   owner: string,
   recordId: string,
   archive: Promise<unknown>,
+  frozen = false,
 ) {
   const refused = await archive.then(
     (value) => ({ code: null, message: JSON.stringify(value) }),
@@ -305,6 +308,13 @@ async function archiveRefusedForItsBooking(
   // SMALL-FIXES-269: Archive pressed and confirmed on that page is answered on
   // it, in words, beside the button that cancels the booking.
   const operation = id(`operation.${type}_archive`);
+  if (frozen) {
+    assert.ok(
+      !page.html.includes(operation),
+      `the page of the ${owner} offers an Archive that is always refused`,
+    );
+    return;
+  }
   const press = async (html: string, holding: string) => {
     const form = html
       .split('<form')
@@ -593,10 +603,21 @@ test('document stock and line stock: a parts slip holding a Bay is neither confi
         recordId: slip!.id,
         expectedRevision: (await w.read(`custom_${SLIP}`, slip!.id)).revision,
       }),
+      true,
     );
     assert.equal(await stateOf(w, SLIP, slip!.id), READY);
     assert.equal(await live(admin, slip!.id), 1);
     await bay.cancel();
+    // Without a booking its own rule still refuses it: a Ready slip is frozen.
+    const stillRefused = await attempt(
+      (async () =>
+        w.invoke(`custom_${SLIP}_archive`, {
+          recordId: slip!.id,
+          expectedRevision: (await w.read(`custom_${SLIP}`, slip!.id)).revision,
+        }))(),
+    );
+    assert.match(stillRefused, /PRECONDITION/u);
+    assert.equal(await stateOf(w, SLIP, slip!.id), READY);
     ok(await post(await review(slip!.id, ISSUE), ISSUE));
     assert.equal(await stateOf(w, SLIP, slip!.id), stateId(SLIP, 'taken'));
     assert.equal(await movements(slip!.id), 1);

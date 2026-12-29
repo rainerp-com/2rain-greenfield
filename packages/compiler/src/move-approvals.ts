@@ -389,7 +389,9 @@ export function moveApprovalProblem(
   );
   // BILL-CONTROL-1: the books alone move a document of theirs (`bindOpenItems`
   // refuses every other writer), and each of their moves goes through the one
-  // state writer, which holds an approved Issue to its decision.
+  // state writer, which holds an approved Issue to its decision. So they cover
+  // an approval on Issue itself, and nothing else: they consume no decision on
+  // another move, nor on edits of a document that is already issued.
   const books = new Set(
     (
       (revision as { openItems?: readonly { readonly entityId: string }[] })
@@ -407,7 +409,7 @@ export function moveApprovalProblem(
   ) as readonly Machine[];
   const uncovered =
     'An approval is declared only on a lifecycle that no other writer moves undeclared: every transition is a generic move or declared by the capability that performs it, and no declared block moves the record.';
-  const covers = (entityId: string): boolean =>
+  const covers = (entityId: string, onIssue: boolean): boolean =>
     machines
       .filter((machine) => machine.entity.targetId === entityId)
       .every(
@@ -418,7 +420,7 @@ export function moveApprovalProblem(
             ({ transitionId }) =>
               generic.has(transitionId) ||
               declaredTransitions.has(transitionId) ||
-              books.has(entityId),
+              (onIssue && books.has(entityId)),
           ),
       );
   const approvedTransitions = new Set(
@@ -434,7 +436,10 @@ export function moveApprovalProblem(
   ])) {
     const approval = bound.moves.get(operationId);
     const args = bound.argumentsByOperation.get(operationId);
-    if (approval && !covers(approval.deciderResourceId))
+    if (
+      approval &&
+      !covers(approval.deciderResourceId, issuedBy.has(operationId))
+    )
       return { subject: operationId, rule: uncovered };
     const operation = active.find(
       (candidate) => candidate.operationId === operationId,
@@ -536,7 +541,7 @@ export function moveApprovalProblem(
       };
   }
   for (const [operationId, approval] of bound.changes)
-    if (!covers(approval.header.entityId))
+    if (!covers(approval.header.entityId, false))
       return { subject: operationId, rule: uncovered };
   return null;
 }
