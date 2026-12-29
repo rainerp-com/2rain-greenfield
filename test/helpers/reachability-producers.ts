@@ -116,7 +116,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-money.test.ts',
     'test/unit/company-query.test.ts',
     'test/unit/company-query-who.test.ts',
-    'test/unit/bulk-change.test.ts',
+    'test/unit/agent-run-there.test.ts',
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
@@ -402,6 +402,7 @@ export const reachabilityProducers = [
     'test/unit/layout-show-when.test.ts',
     'test/unit/drawing-block.test.ts',
     'test/unit/company-code.test.ts',
+    'test/unit/bulk-change.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
