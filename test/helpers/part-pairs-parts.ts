@@ -2588,6 +2588,18 @@ part(
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
 part(
+  'rule.taken',
+  'The jobs of an order do no more than its lines say',
+  'declareTakenLimit',
+  {
+    kind: 'declareTakenLimit',
+    entity: entity(ORDER),
+    total: field(`${ORDER}_counted_on_jobs`),
+    atMost: field(`${ORDER}_quantity_in_all`),
+  },
+  { needs: ['calc.totalLinked', 'calc.totalPlain'] },
+);
+part(
   'form.farDates',
   'A date on an order says so when it is far away',
   'declareFarDates',

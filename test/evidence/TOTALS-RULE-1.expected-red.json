@@ -75,6 +75,11 @@
         },
         {
           "file": "test/postgres/totals-rule-press.test.ts",
+          "name": "two moves at once, or two that come back",
+          "expected": "both were held"
+        },
+        {
+          "file": "test/postgres/totals-rule-press.test.ts",
           "name": "a link that fills itself in waits its turn",
           "expected": "Too much of the frame"
         },
