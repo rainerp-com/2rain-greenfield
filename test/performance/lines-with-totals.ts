@@ -1,7 +1,7 @@
 /**
  * TOTALS-LINE-1: what a record's page costs that shows two totals of each of
- * its 200 lines, one a sum over linked records and one worked out from it. In
- * a throwaway database, in no suite; most of it is the set-up:
+ * its 200 lines, one a sum over linked records and one worked out from it, and
+ * the total behind each of five links of the line. In a throwaway database, in no suite; most of it is the set-up:
  *
  *   node --import tsx test/performance/lines-with-totals.ts
  */
@@ -35,6 +35,8 @@ const RUNS = 7;
 const PLAN = 'custom_plan';
 const ROW = `${PLAN}_lines`;
 const USE = 'custom_use';
+const STORE = 'custom_store';
+const LINKS = ['first', 'second', 'third', 'fourth', 'fifth'];
 const record = (label: string, more: readonly unknown[] = []) => ({
   kind: 'addRecordType',
   label,
@@ -66,9 +68,26 @@ const DESIGN = [
     target: entity(ROW),
     label: 'Plan line',
   },
+  record('Store'),
+  ...LINKS.map((label) => ({
+    kind: 'addLink',
+    entity: entity(ROW),
+    target: entity(STORE),
+    label,
+  })),
   {
     kind: 'changeSet',
     patches: [
+      {
+        ...onRow({
+          kind: 'total',
+          label: 'Planned here',
+          operator: 'sum',
+          relationId: relation(`${ROW}_first`),
+          aggregandFieldId: field(`${ROW}_planned`),
+        }),
+        entity: entity(STORE),
+      },
       onRow({
         kind: 'total',
         label: 'Used so far',
@@ -103,12 +122,23 @@ const run = withEphemeralPostgres(
     );
     try {
       const plan = await a.made(PLAN, { name: 'Year' });
+      const stores: string[] = [];
+      for (let k = 0; k < 20; k += 1)
+        stores.push(await a.made(STORE, { name: `Store ${String(k)}` }));
       const rows: string[] = [];
       for (let k = 1; k <= LINES; k += 1) {
         const row = await a.made(
           ROW,
           { line_number: String(k), what: `Part ${String(k)}`, planned: '10' },
-          { parent: plan },
+          {
+            parent: plan,
+            ...Object.fromEntries(
+              LINKS.map((label, at) => [
+                label,
+                stores[(k + at) % stores.length]!,
+              ]),
+            ),
+          },
         );
         rows.push(row);
         for (const used of ['1.5', '2'])
@@ -185,7 +215,12 @@ const run = withEphemeralPostgres(
         await fetch(recordAddress(baseUrl, PLAN, plan))
       ).text();
       assert.equal(shown.match(/data-known-row=/gu)?.length, LINES);
-      console.log(`the page with two totals a line: ${await median(page)}`);
+      // Each store is the first of ten lines of 10.
+      assert.equal(shown.match(/>100\.00</gu)?.length, LINES * LINKS.length);
+      assert.doesNotMatch(shown, /Could not be read just now/u);
+      console.log(
+        `the page with two totals a line and one behind each of five links: ${await median(page)}`,
+      );
     } finally {
       await a.app.close();
     }

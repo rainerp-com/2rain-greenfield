@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { pagePartAnswers } from '../../apps/web/src/page-part-answers.js';
+import { ownWords } from '../../apps/web/src/surface-composition.js';
 import { withDeclaredDecimals } from '../../apps/web/src/field-value-format.js';
 import {
   LAYOUT_TOTALS_SURFACE_READER,
@@ -283,4 +285,89 @@ test('a report counts over a period the reader picks, with no block of its own',
       link.via.map(String).includes(relation(`${REPAIR}_raft`)),
     ),
   );
+});
+
+test('a row or a link that could not be read says so, and never that nothing is linked', async () => {
+  const linked = (name: string) => linkedColumnId([relation(name)], LOST);
+  const [near, far] = [linked('near'), linked('far')];
+  const row = (recordId: string) =>
+    ({ entityId: entity(PLANK), recordId, values: {} }) as never;
+  const none = { label: null, recordId: null };
+  const [answer] = await pagePartAnswers(
+    {
+      view: {} as never,
+      company: null,
+      record: row('raft'),
+      children: [],
+      page: {
+        label: (id) => id,
+        field: () => undefined,
+        cells: (_record, ids) =>
+          Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'shown']))),
+        rowsOf: () =>
+          Promise.resolve({
+            records: ['read', 'part', 'lost'].map(row),
+            more: false,
+          }),
+        totalsOf: () =>
+          Promise.resolve(
+            new Map(
+              Object.entries({
+                read: { [relation('near')]: none, [relation('far')]: none },
+                // The group with its far link was refused.
+                part: { [relation('near')]: none },
+              }).map(([recordId, relationLabels]) => [
+                recordId,
+                { recordId, values: { [LOST]: '1' }, relationLabels } as never,
+              ]),
+            ),
+          ),
+        isTotal: (id) => id === LOST,
+        typeOfTotal: () => entity(PLANK),
+        opens: () => null,
+      },
+    },
+    {},
+    [
+      {
+        entries: [
+          {
+            source: `page:lines/${relation(`${PLANK}_parent`)}/x:query.planks`,
+            show: 'table',
+            columns: [LOST, near, far].map((columnId) => ({ columnId })),
+          },
+        ],
+      },
+    ],
+  );
+  const unread = 'Could not be read just now';
+  assert.deepEqual(
+    answer!.rows.map(({ cells }) =>
+      [LOST, near, far].map((id) => cells[id]!.text),
+    ),
+    [
+      ['shown', '—', '—'],
+      ['shown', '—', unread],
+      [unread, unread, unread],
+    ],
+  );
+});
+
+test('an opened figure says which of its totals are the reader’s own', () => {
+  const behind = [
+    { fieldId: 'a', name: 'Landed' },
+    { fieldId: 'b', name: 'Moored' },
+  ];
+  const several = (...own: string[]) =>
+    ownWords({ kind: 'several', own }, behind);
+  assert.equal(several(), '');
+  assert.match(
+    several('a', 'b'),
+    /This figure is worked out from those alone/u,
+  );
+  assert.equal(
+    several('b'),
+    "Worked out from your own records alone: Moored. Worked out from everybody's: Landed.",
+  );
+  assert.equal(ownWords({ kind: 'unready', ownOnly: false }, behind), '');
 });

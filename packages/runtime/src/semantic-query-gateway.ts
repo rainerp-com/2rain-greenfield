@@ -132,7 +132,6 @@ import {
 } from './role-reads.js';
 import {
   opensRecords,
-  totalsBehind,
   type OpenedTotal,
   type OpenTotalAsk,
 } from './total-records.js';

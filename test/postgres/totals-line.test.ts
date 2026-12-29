@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import { readApp } from '../helpers/labour-cost-fixture.js';
@@ -300,8 +301,6 @@ test(
             ['Light ones', '2', ['Ann', 'Dab']],
             ['Tonnage', '28.75', ['Ann', 'Bee', 'Cod', 'Dab']],
             ['Heavy share', '50.00', ['Ann', 'Bee', 'Cod', 'Dab']],
-            // A total over the record's own lines opens those lines.
-            ['Power', '100.50', ['Lamp 1', 'Lamp 2']],
           ] as const) {
             await page.goto(at(BEACON, beacon));
             await press(label);
@@ -318,6 +317,18 @@ test(
           assert.equal(
             adds.reduce((sum, one) => sum + Number(one), 0),
             28.75,
+          );
+          // A total over the record's own lines opens those lines.
+          await page.goto(at(BEACON, beacon));
+          await press('Power');
+          assert.equal(await figure(), '100.50');
+          assert.deepEqual(
+            (
+              await page
+                .locator('[data-total-records] tbody td:last-child')
+                .allInnerTexts()
+            ).sort(),
+            ['40.00', '60.50'],
           );
           // From the list too.
           await page.goto(
@@ -455,9 +466,11 @@ test(
             .locator('[data-record-part] tr[data-known-row]')
             .filter({ hasText: 'Red light' });
           const cells = async (name: string) =>
-            (await row.locator(`td[data-label="${name}"]`).allInnerTexts()).map(
-              (text) => text.trim(),
-            );
+            (
+              await row
+                .locator(`td[data-column-label="${name}"]`)
+                .allInnerTexts()
+            ).map((text) => text.trim());
           // The row's own total, and one behind the first and the fifth link.
           assert.deepEqual(await cells('Tonnage'), ['28.75']);
           assert.deepEqual(await cells('Port: Port tonnage'), ['127.75']);
@@ -470,33 +483,49 @@ test(
 
       await t.test('the second page, too many, and an index', async () => {
         await as('manager');
-        const { rows } = await w.admin.query<{
-          name: string;
-          columns: string[];
-          index: string;
-        }>(
-          `SELECT t.relname AS name, i.indexrelid::regclass::text AS index,
-                  ARRAY(SELECT quote_ident(a.attname) FROM pg_attribute a
-                         WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
-                           AND a.attgenerated = '' AND a.attidentity = '') AS columns
-             FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace
-             JOIN pg_index i ON i.indrelid = t.oid
-            WHERE n.nspname = 'north_star_module' AND t.relname LIKE '%landings%'
-              AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid
-                           AND a.attnum = ANY(i.indkey) AND a.attname LIKE '%beacon%')`,
+        const releaseId = await w.run(
+          'manager',
+          async (view) => view.release.releaseId,
         );
-        assert.equal(rows.length, 1, JSON.stringify(rows));
-        const [{ name, columns, index }] = rows as [(typeof rows)[number]];
+        const [{ storage }] = (
+          await w.admin.query<{ storage: StorageTargetPayloadV1 }>(
+            `SELECT north_star_internal.booking_projection($1, $2, $3, 'storageTargetPayload') AS storage`,
+            [w.tenant, w.environment, releaseId],
+          )
+        ).rows as [{ storage: StorageTargetPayloadV1 }];
+        const table = storage.entities.find(
+          ({ entityId }) => entityId === entity(LANDING),
+        )!;
+        const name = `north_star_module."${table.physicalTableName}"`;
+        const { physicalName: link } = storage.relations.find(
+          ({ relationId }) => relationId === landings.relationId,
+        )!.relationColumn;
+        const index = table.indexes.find(
+          (one) =>
+            one.indexKind === 'relation' && one.columnNames.includes(link),
+        )!.physicalName;
+        const { rows: columns } = await w.admin.query<{ name: string }>(
+          `SELECT quote_ident(column_name) AS name FROM information_schema.columns
+            WHERE table_schema = 'north_star_module' AND table_name = $1 AND is_generated = 'NEVER'`,
+          [table.physicalTableName],
+        );
         /** So many more landings of the other light, each like its first. */
         const more = async (many: number) => {
-          const copied = await w.admin.query(
-            `INSERT INTO north_star_module."${name}" (${columns.join(', ')})
-             SELECT ${columns.map((one) => (one === 'record_id' ? 'gen_random_uuid()' : `one.${one}`)).join(', ')}
-               FROM (SELECT * FROM north_star_module."${name}" WHERE record_id = $1) one,
+          const client = await w.admin.connect();
+          try {
+            await client.query("SET session_replication_role = 'replica'");
+            const copied = await client.query(
+              `INSERT INTO ${name} (${columns.map((one) => one.name).join(', ')})
+             SELECT ${columns.map((one) => (one.name === 'record_id' ? 'gen_random_uuid()' : `one.${one.name}`)).join(', ')}
+               FROM (SELECT * FROM ${name} WHERE record_id = $1) one,
                     generate_series(1, $2::int)`,
-            [eel, many],
-          );
-          assert.equal(copied.rowCount, many);
+              [eel, many],
+            );
+            assert.equal(copied.rowCount, many);
+          } finally {
+            await client.query("SET session_replication_role = 'origin'");
+            client.release();
+          }
         };
         const landed = at(BEACON, other, { open: field(`${BEACON}_landed`) });
         await more(29);
@@ -518,7 +547,7 @@ test(
         const ready = (is: boolean) =>
           w.admin.query(
             'UPDATE pg_catalog.pg_index SET indisvalid = $2 WHERE indexrelid = $1::regclass',
-            [index, is],
+            [`north_star_module."${index}"`, is],
           );
         await ready(false);
         try {
@@ -529,14 +558,17 @@ test(
           await ready(true);
         }
 
-        // At most 10,000 are listed; the figure still counts them all.
+        // At most 10,000 are listed; the figure still adds them all.
+        const tonnage = at(BEACON, other, {
+          open: field(`${BEACON}_tonnage`),
+        });
         await more(9_970);
-        await page.goto(landed);
-        assert.equal(await figure(), '10000');
+        await page.goto(tonnage);
+        assert.equal(await figure(), '990000.00');
         assert.equal(await page.locator('[data-total-records]').count(), 1);
         await more(1);
-        await page.goto(landed);
-        assert.equal(await figure(), '10001');
+        await page.goto(tonnage);
+        assert.equal(await figure(), '990099.00');
         assert.match(await said(page), /more records behind this figure/u);
         assert.equal(await page.locator('[data-total-records]').count(), 0);
       });
