@@ -115,10 +115,10 @@ test('a limit is set, changed and taken off, and the approver reads each', () =>
     ...plain,
     rollups: [{ ...drawn, maximumLines: 100_000 }],
   });
-  assert.match(
-    customization.takenLimitSentences(set, gone).join(),
-    /may go above “Agreed” again.*“Drawn” still adds up at most 100,000 records of each: that number stays\./u,
-  );
+  // TOTALS-FREE-1: records that link to it have no most, and none is named.
+  const off_ = customization.takenLimitSentences(set, gone).join();
+  assert.match(off_, /may go above “Agreed” again.*is taken off\.$/u);
+  assert.doesNotMatch(`${said!}${off_}`, /at most/u);
   assert.deepEqual(customization.takenLimitSentences(set, set), []);
 });
 

@@ -1,7 +1,7 @@
 import type { LineOver } from '../../../packages/canonical-model/src/approval-lines.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
-  PAGE_ROWS,
+  pageRowsShown,
   type PageRows,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import type { PressToldGateway } from './press-told.js';
@@ -21,6 +21,14 @@ import {
   isCompanyEntity,
   pressTickOf,
 } from '../../../packages/canonical-model/src/role-choices.js';
+import { recordColumnPath } from '../../../packages/canonical-model/src/record-sources.js';
+import {
+  opensRecords,
+  totalOpens,
+  totalsBehind,
+  type OpenedTotal,
+} from '../../../packages/runtime/src/total-records.js';
+import { RECORDS_PER_PAGE, type OpenedRecord } from './report-records.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
@@ -118,6 +126,8 @@ import {
   type SemanticRecordDto,
   type SemanticQueryGateway,
   MAXIMUM_RELATION_TARGETS,
+  totalsRead,
+  type RegisteredQueryDefinition,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import {
   declaresLinkedStep,
@@ -522,6 +532,8 @@ function taskCanApplyDirectly(
 type Row = {
   record: SemanticRecordDto;
   cells: Readonly<Record<string, string>>;
+  /** TOTALS-LINE-1: by column, the way from a total to what it counted. */
+  opens?: Readonly<Record<string, string>>;
 };
 export interface CompositionData {
   /** SCREENS-UPGRADE-1: buttons this person may use on every row of a line table. */
@@ -884,7 +896,7 @@ export async function readRowsOf(
         schemaVersion: SHARED_LIST_QUERY_VERSION,
         cursor: null,
         matchMode: 'substring',
-        pageSize: Math.min(PAGE_ROWS, list.maximumResultCount),
+        pageSize: Math.min(pageRowsShown(kind), list.maximumResultCount),
         search: '',
         sort: [],
         relationLabels: [],
@@ -2117,6 +2129,13 @@ export async function loadSurfaceComposition(
         record.values,
       ),
     };
+    const opens = totalLinks(view, record.entityId, scope);
+    data.fields.opens = Object.fromEntries(
+      composition.fields.flatMap(({ columnId, field }) => {
+        const href = opens(record, field);
+        return href ? [[columnId, href]] : [];
+      }),
+    );
   } catch {
     data.fieldsFailed = true;
   }
@@ -3116,7 +3135,9 @@ function renderCompositionFacts(
       quiet: !column?.showWhenEmpty && isQuietFigure(value),
     };
   });
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), h(facts[index]!.value)) ?? h(facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+  const said = (id: string, value: string) =>
+    totalLink(data.fields.opens?.[id], h(value));
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
 /**
@@ -4096,7 +4117,7 @@ function renderCompositionTotals(
     ? data.fields.cells[print.currency]
     : undefined;
   const last = totals.at(-1);
-  return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl>`;
+  return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${totalLink(data.fields.opens?.[id], h(data.fields.cells[id] ?? '—'))}</dd></div>`).join('')}</dl>`;
 }
 
 /**
@@ -4115,7 +4136,7 @@ function renderTotalsUnderRows(
     .map((id) => {
       const column = surface.composition!.fields.find((c) => c.columnId === id);
       return column
-        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`
+        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${totalLink(data.fields.opens?.[id], h(data.fields.cells[id] ?? '—'))}</dd></div>`
         : '';
     })
     .join('')}</dl>`;
@@ -4257,10 +4278,11 @@ export function renderCompositionFields(
         // replayed fact), so only a declared header's always-show is honoured:
         // an owner-built record type, which has none, folds its empty fields.
         const quiet = !(header && column.showWhenEmpty) && isQuietFigure(value);
+        const text = totalLink(data.fields.opens?.[column.columnId], h(value));
         return {
           orderKey: column.orderKey,
           quiet,
-          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, h(value)) ?? h(value)}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
+          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, text) ?? text}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
         };
       }),
     ...blocks.map((block) => {
@@ -11648,4 +11670,352 @@ export function stepDraftPages(
     html: () => drawnParts.map(({ html }) => html()).join(''),
     made,
   };
+}
+
+/*
+ * TOTALS-LINE-1: totals on the pages. A figure opens exactly the records it
+ * counted, on the page of its own record; and the totals of many rows are read
+ * at once, for a table of them. It names no record type: what a total counts
+ * and which page a record has is read from the design.
+ */
+type TotalsGet = RegisteredQueryDefinition;
+
+/** The page of a record type, and the read its totals come with. */
+export function totalPage(
+  view: RequestRuntimeView,
+  entityId: string,
+): {
+  readonly surface: CompiledSurfaceDefinition;
+  readonly get: TotalsGet;
+} | null {
+  for (const surface of readCompiledSurfaceManifest(view).surfaces) {
+    if (surface.lifecycle !== 'active' || surface.surfaceRole !== 'record')
+      continue;
+    const get = registeredSemanticQueryFromPinnedView(
+      view,
+      surface.dataSourceQueryId,
+    );
+    if (get?.queryType === 'get' && get.sourceEntityId === entityId)
+      return { surface, get };
+  }
+  return null;
+}
+
+/** The record type a total belongs to. */
+export function typeOfTotal(
+  view: RequestRuntimeView,
+  fieldId: string,
+): string | undefined {
+  const { queries = [] } = view.projections.query.payload as unknown as {
+    readonly queries?: readonly TotalsGet[];
+  };
+  return queries.find((query) =>
+    [...(query.rollups ?? []), ...(query.derivedTotals ?? [])].some(
+      (total) => total.fieldId === fieldId,
+    ),
+  )?.sourceEntityId;
+}
+
+const addressOf = (
+  page: NonNullable<ReturnType<typeof totalPage>>,
+  recordId: string,
+  company: string | null,
+  open?: { readonly fieldId: string; readonly offset?: number },
+): string => {
+  const to = new URLSearchParams({
+    surface: page.surface.surfaceId,
+    record: recordId,
+  });
+  const scope = page.get.legalEntityScope;
+  if (scope && company) to.set(scope.operand.parameterId, company);
+  if (open) {
+    to.set('open', open.fieldId);
+    if (open.offset) to.set('openFrom', String(open.offset));
+  }
+  return `/?${to.toString()}`;
+};
+
+/**
+ * The way from a figure to its records, for the records of one type. Null
+ * where the figure counts nothing a person can open, or says no figure.
+ */
+export function totalLinks(
+  view: RequestRuntimeView,
+  entityId: string,
+  company: string | null,
+): (record: SemanticRecordDto, fieldId: string) => string | null {
+  const page = totalPage(view, entityId);
+  if (!page || !(page.get.rollups?.length ?? 0)) return () => null;
+  const formulas = new Set(
+    page.get.derivedTotals?.map((total) => total.fieldId),
+  );
+  return (record, fieldId) => {
+    if (!totalOpens(page.get, fieldId)) return null;
+    const withheld = record.withheldFieldIds?.includes(fieldId) ?? false;
+    // A total over records of which this person sees only their own: the figure
+    // is not told, but their own part of it may be opened, where nothing else
+    // it is worked out from is kept from them.
+    const own = record.ownTotalFieldIds ?? [];
+    const mine =
+      withheld &&
+      own.length > 0 &&
+      [...totalsRead(page.get, [fieldId])].every(
+        (id) =>
+          formulas.has(id) ||
+          own.includes(id) ||
+          Object.hasOwn(record.values, id),
+      );
+    return (withheld ? mine : typeof record.values[fieldId] === 'string')
+      ? addressOf(page, record.recordId, company, { fieldId })
+      : null;
+  };
+}
+
+/** A figure as a link, or as it stands. `html` is safe markup already. */
+export const totalLink = (
+  href: string | null | undefined,
+  html: string,
+): string =>
+  !href
+    ? html
+    : html === h(NOT_SHOWN_FOR_ROLE)
+      ? `${html}. <a data-total-opens href="${h(href)}">See your own</a>`
+      : `<a data-total-opens href="${h(href)}">${html}</a>`;
+
+/**
+ * Totals of many records of one type, in one read under the person's own
+ * rights, with where the named links of each lead. A right that is missing is
+ * missing for all of them: `withheld`. Where one record's figure cannot be
+ * worked out, the others still are. A read states only so many links, so more
+ * of them are asked for in groups; a link whose group could not be read is
+ * absent from `relationLabels`, never named as leading nowhere.
+ */
+export async function totalsOfRecords(
+  view: RequestRuntimeView,
+  gateway: Pick<SemanticQueryGateway, 'invoke'>,
+  entityId: string,
+  recordIds: readonly string[],
+  company: string | null,
+  fieldIds: readonly string[],
+  relationIds: readonly string[] = [],
+): Promise<ReadonlyMap<string, SemanticRecordDto> | 'withheld'> {
+  const page = totalPage(view, entityId);
+  const ids = [...new Set(recordIds)];
+  if (!page || !ids.length) return new Map();
+  const { get } = page;
+  const scope = get.legalEntityScope;
+  const read = async (
+    asked: readonly string[],
+    links: readonly string[],
+    totals: readonly string[],
+  ) => {
+    const [recordId, ...besides] = asked;
+    const result = await gateway.invoke(
+      view as Parameters<SemanticQueryGateway['invoke']>[0],
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: get.queryId,
+        arguments: {
+          recordId: recordId!,
+          includeArchived: false,
+          ...(links.length && { relationTargets: [...links] }),
+          ...(scope &&
+            company && {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne' ? company : [company],
+            }),
+        },
+      },
+      {
+        onlyTotals: totalsRead(get, totals),
+        ...(besides.length && { besides }),
+      },
+    );
+    return result.records;
+  };
+  const found = new Map<string, SemanticRecordDto>();
+  for (
+    let from = 0;
+    from === 0 || from < relationIds.length;
+    from += MAXIMUM_RELATION_TARGETS
+  ) {
+    const links = relationIds.slice(from, from + MAXIMUM_RELATION_TARGETS);
+    // The totals come with the first group; the next ones add their links.
+    const totals = from === 0 ? fieldIds : [];
+    const keep = (records: readonly SemanticRecordDto[]) => {
+      for (const record of records) {
+        const before = found.get(record.recordId);
+        if (from === 0) found.set(record.recordId, record);
+        else if (before)
+          found.set(record.recordId, {
+            ...before,
+            relationLabels: {
+              ...before.relationLabels,
+              ...record.relationLabels,
+            },
+          });
+      }
+    };
+    try {
+      keep(await read(ids, links, totals));
+    } catch (refused) {
+      if (refused instanceof SemanticQueryPolicyDeniedError) return 'withheld';
+      for (const id of ids)
+        await read([id], links, totals).then(keep, () => {
+          // This one says that it could not be read; the others stand.
+        });
+    }
+  }
+  return found;
+}
+
+/** What a total is called on the pages: by its column, or by a part's. */
+export function totalName(view: RequestRuntimeView, fieldId: string): string {
+  const { surfaces } = readCompiledSurfaceManifest(view);
+  for (const surface of surfaces) {
+    const label =
+      surface.composition?.fields.find((one) => one.field === fieldId)?.label ??
+      surface.list?.columns.find((one) => one.field === fieldId)?.label ??
+      surface.layouts
+        ?.flatMap(({ body }) => body.parts ?? [])
+        .flatMap(({ entries }) => entries.flatMap(({ columns }) => columns))
+        .find(
+          ({ columnId, label: said }) =>
+            said !== undefined &&
+            recordColumnPath(columnId).via.length === 0 &&
+            columnId === fieldId,
+        )?.label;
+    if (label) return label;
+  }
+  return 'This figure';
+}
+
+/** Which figure of this record an address opens; null when it names none. */
+export function openedTotalOf(
+  url: URL,
+): { readonly fieldId: string; readonly offset: number } | null {
+  const fieldId = url.searchParams.get('open') ?? '';
+  const offset = Number(url.searchParams.get('openFrom') ?? '0');
+  return /^[a-z][\w.]*:[\w.-]+$/u.test(fieldId) &&
+    fieldId.length <= 180 &&
+    Number.isSafeInteger(offset) &&
+    offset >= 0 &&
+    offset <= 100_000
+    ? { fieldId, offset }
+    : null;
+}
+export { RECORDS_PER_PAGE as TOTAL_RECORDS_PER_PAGE, isTotal };
+
+/** What an opened figure says to who sees only their own of the records behind
+ * it; of a figure over several types, which of its totals are theirs alone. */
+export function ownWords(
+  opened: Exclude<OpenedTotal, { readonly kind: 'withheld' }>,
+  behind: readonly { readonly fieldId: string; readonly name: string }[],
+): string {
+  if (opened.kind === 'records')
+    return opened.ownOnly
+      ? 'You see only your own records here. This figure and this list are worked out from those alone.'
+      : '';
+  const mine =
+    opened.kind === 'several'
+      ? behind.filter(({ fieldId }) => opened.own.includes(fieldId))
+      : opened.ownOnly
+        ? behind
+        : [];
+  if (!mine.length) return '';
+  if (mine.length === behind.length)
+    return 'You see only your own records here. This figure is worked out from those alone.';
+  const names = (all: typeof behind) => all.map(({ name }) => name).join(', ');
+  return `Worked out from your own records alone: ${names(mine)}. Worked out from everybody's: ${names(behind.filter((one) => !mine.includes(one)))}.`;
+}
+
+/** The figure and the records behind it, on a page of their own. */
+export function openedTotalHtml(
+  view: RequestRuntimeView,
+  {
+    record,
+    title,
+    company,
+    asked,
+    opened,
+    names,
+  }: {
+    readonly record: SemanticRecordDto;
+    /** What the record is called. */
+    readonly title: string;
+    readonly company: string | null;
+    readonly asked: { readonly fieldId: string; readonly offset: number };
+    readonly opened: OpenedTotal;
+    readonly names: readonly OpenedRecord[];
+  },
+): string {
+  const page = totalPage(view, record.entityId)!;
+  const { fieldId, offset } = asked;
+  const label = totalName(view, fieldId);
+  const words = (id: string, value: string | null) =>
+    value === null ? 'No value' : displayFieldValue(view, record, id, value);
+  const figure = (id: string) => {
+    const value = record.values[id];
+    // A total that has no value says why.
+    return record.unreadTotals?.[id]
+      ? displayFieldValue(view, record, id, null)
+      : words(id, typeof value === 'string' ? value : null);
+  };
+  const head = `<p><a href="${h(addressOf(page, record.recordId, company))}">Back to ${h(title)}</a></p><h1>${h(label)}: ${h(title)}</h1>`;
+  const section = (body: string) =>
+    `<section class="panel" data-opened-total="${h(opened.kind)}">${head}${body}</section>`;
+  // Neither a figure nor a count: both would tell what is kept.
+  if (opened.kind === 'withheld')
+    return section('<p role="status">Not shown to you.</p>');
+  const behind = totalsBehind(page.get, fieldId);
+  const own = ownWords(
+    opened,
+    behind.map((one) => ({
+      fieldId: one.fieldId,
+      name: totalName(view, one.fieldId),
+    })),
+  );
+  const said = `<p>${h(label)}: <strong data-opened-figure>${h(figure(fieldId))}</strong></p>${own ? `<p data-own-only>${h(own)}</p>` : ''}`;
+  const parts =
+    behind.length === 1 && behind[0]!.fieldId === fieldId
+      ? ''
+      : `<p>Worked out from:</p><ul>${behind
+          .map((one) => {
+            const text = `${totalName(view, one.fieldId)}: ${figure(one.fieldId)}`;
+            return `<li>${opensRecords(one) ? `<a data-total-opens href="${h(addressOf(page, record.recordId, company, { fieldId: one.fieldId }))}">${h(text)}</a>` : h(text)}</li>`;
+          })
+          .join('')}</ul>`;
+  if (opened.kind === 'several')
+    return section(
+      `${said}${parts}<p role="status">These figures have no one list between them. Open each by itself.</p>`,
+    );
+  if (opened.kind === 'narrow')
+    return section(
+      `${said}${parts}<p role="status">There are more records behind this figure than can be listed here, or they are of several companies. Open the record in one company.</p>`,
+    );
+  if (opened.kind === 'unready')
+    return section(
+      `${said}${parts}<p role="status">The records behind this figure cannot be listed yet: the index they are found by is not ready. Try again later.</p>`,
+    );
+  const { records, recordCount, adds, readInstant } = opened;
+  const cell = (name: string, html: string) =>
+    `<td data-label="${h(name)}">${html}</td>`;
+  const next = offset + records.length;
+  const count = `${String(recordCount)} ${recordCount === 1 ? 'record' : 'records'}`;
+  const table = `<table class="grouped-report-table" data-total-records><caption>${h(`${label}: ${count}`)}</caption><thead><tr><th scope="col">Record</th>${adds ? `<th scope="col">${h(label)}</th>` : ''}</tr></thead><tbody>${records
+    .map(({ value }, at) => {
+      const { href = null, title: called = null } = names[at] ?? {};
+      const text = h(called ?? 'Not shown');
+      return `<tr>${cell('Record', href && called !== null ? `<a href="${h(href)}">${text}</a>` : text)}${adds ? cell(label, h(words(fieldId, value))) : ''}</tr>`;
+    })
+    .join(
+      '',
+    )}</tbody><tfoot><tr>${cell('Record', h(count))}${adds ? cell(label, h(figure(fieldId))) : ''}</tr></tfoot></table>`;
+  return section(
+    `${said}${parts}${table}${
+      next < recordCount && records.length
+        ? `<p><a rel="next" href="${h(addressOf(page, record.recordId, company, { fieldId, offset: next }))}">Next page</a></p>`
+        : ''
+    }<p class="muted">Read ${h(readInstant.slice(0, 16).replace('T', ' '))} UTC</p>`,
+  );
 }

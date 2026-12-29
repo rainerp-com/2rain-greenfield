@@ -468,6 +468,37 @@ test('the v2 reader applies grain and link policy, company scope, the required p
         (await run(lines)).totals.map((t) => t.cells.map((c) => c.value)),
         [['2', '1']],
       );
+
+      // TOTALS-ROOM-1: a sum longer than 38 digits is written whole.
+      const most = '99999999999999999999.99';
+      for (let i = 0; i < 2; i += 1)
+        await bill(north, v1, 'USD', most, null, '2026-03-01T12:00:00Z');
+      const sums = await run(
+        registered(
+          't_bill',
+          { dimensions: [], filters: [] },
+          billColumns,
+          [],
+          [
+            {
+              measureId: 'sum',
+              operator: { kind: 'sum', fieldId: F('bill_balance') },
+            },
+            {
+              measureId: 'mean',
+              operator: { kind: 'average', fieldId: F('bill_balance') },
+            },
+          ],
+        ),
+      );
+      const usd = sums.totals.find(
+        (t) => t.partition.kind === 'currency' && t.partition.code === 'USD',
+      )!;
+      assert.equal(
+        usd.cells[0]!.value,
+        '200000000000000000007.080000000000000000',
+      );
+      assert.equal(usd.cells[1]!.exact!.count, 4);
     } finally {
       client.release();
     }

@@ -13,6 +13,7 @@ import {
   target,
   type Json,
 } from '../../canonical-model/src/record-fact.js';
+import { relationLabels } from './relation-labels.js';
 import type { KnownForPage } from './layout-revision.js';
 
 /** What the condition of a part can be asked of: the record's own values. */
@@ -42,7 +43,7 @@ export function knownForPages(
       target(query.sourceEntity),
     ]),
   );
-  const own = pageEntries(definition, catalogue);
+  const own = pageEntries(definition, catalogue, relationLabels(definition));
   return (surface) => {
     const typeId = typeOf.get(target(surface.dataSource)) ?? '';
     return {

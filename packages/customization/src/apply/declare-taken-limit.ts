@@ -46,9 +46,10 @@ export const takenLimitsIn = (definition: Row): readonly TakenLimitRow[] =>
   });
 
 /**
- * How many records a total that a limit reads counts, unless the company said
- * how many itself: as many as the platform allows, so nobody meets that wall in
- * ordinary use. Measured in test/postgres/totals-rule-size.test.ts.
+ * How many lines of its own a record has at most when a limit reads their total,
+ * unless the company said how many itself: as many as the platform allows.
+ * Linked records have no most (TOTALS-FREE-1); for them it only gives the total
+ * its room. Measured in test/postgres/totals-rule-size.test.ts.
  */
 export const TAKEN_MAXIMUM_LINES = 100_000;
 

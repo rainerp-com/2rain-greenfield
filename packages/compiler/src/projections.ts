@@ -424,8 +424,10 @@ import {
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
   LAYOUT_SAME_NAME_SURFACE_READER,
+  LAYOUT_TOTALS_SURFACE_READER,
   asksSameName,
   holdsParts,
+  holdsPartTotals,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
   hasBookingOperations,
@@ -2938,6 +2940,19 @@ function surfaceManifestPayload(
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
+    holdsPartTotals(
+      original.surfaces,
+      new Set(
+        [
+          ...((original as { rollups?: readonly { fieldId: unknown }[] })
+            .rollups ?? []),
+          ...((original as { derivedTotals?: readonly { fieldId: unknown }[] })
+            .derivedTotals ?? []),
+        ].map(({ fieldId }) => String(fieldId)),
+      ),
+    )
+      ? LAYOUT_TOTALS_SURFACE_READER
+      : 0,
     asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER

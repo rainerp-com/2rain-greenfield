@@ -333,18 +333,18 @@ test(
               {
                 'Deliveries made': '4',
                 'Came on time': '2',
-                'On time %': '50',
-                'Right quantity %': '75',
-                'Right price %': '75',
+                'On time %': '50.00',
+                'Right quantity %': '75.00',
+                'Right price %': '75.00',
                 'In the period': '1',
-                'Period on time %': '100',
-                'On time by hand': '50',
+                'Period on time %': '100.00',
+                'On time by hand': '50.00',
               },
               await said(page),
             );
             await open(south);
-            assert.equal(await shown('On time %'), '0');
-            assert.equal(await shown('Right price %'), '100');
+            assert.equal(await shown('On time %'), '0.00');
+            assert.equal(await shown('Right price %'), '100.00');
             // Nothing delivered: no percentage, never 0 %.
             await open(none);
             assert.equal(await shown('Deliveries made'), '0');
@@ -360,14 +360,14 @@ test(
                   .locator(`[data-column-label="${label}"]`)
                   .innerText()
               ).trim();
-            assert.equal(await cells('North Mill', 'On time %'), '50');
-            assert.equal(await cells('North Mill', 'Right price %'), '75');
-            assert.equal(await cells('North Mill', 'On time by hand'), '50');
-            assert.equal(await cells('South Yard', 'On time %'), '0');
+            assert.equal(await cells('North Mill', 'On time %'), '50.00');
+            assert.equal(await cells('North Mill', 'Right price %'), '75.00');
+            assert.equal(await cells('North Mill', 'On time by hand'), '50.00');
+            assert.equal(await cells('South Yard', 'On time %'), '0.00');
           });
 
           await t.test(
-            'the deliveries behind it stand on the page; a figure itself opens nothing',
+            'the deliveries behind it stand on the page, and a figure opens the ones it counted',
             async () => {
               await open(north);
               const text = await said(page);
@@ -377,15 +377,38 @@ test(
               await page.getByRole('link', { name: 'D-2' }).first().click();
               await page.waitForLoadState('load');
               assert.match(await said(page), /On time mark 0/u);
-              await open(north);
-              // THE GAP: no figure is a link to exactly the records it counted.
-              for (const figure of ['50', '75', '2'])
-                assert.equal(
+              // A figure opens exactly the records it counted.
+              const press = async (figure: string, at = 0) => {
+                await open(north);
+                await page
+                  .locator('main a[data-total-opens]')
+                  .filter({ hasText: new RegExp(`^${figure}$`, 'u') })
+                  .nth(at)
+                  .click();
+                await page.waitForLoadState('load');
+              };
+              const behind = async () =>
+                (
                   await page
-                    .locator('main a', { hasText: new RegExp(`^${figure}$`) })
-                    .count(),
-                  0,
-                );
+                    .locator('[data-total-records] tbody td:first-child')
+                    .allInnerTexts()
+                ).sort();
+              // "On time %": the four deliveries, and the two totals of it.
+              await press('50.00');
+              assert.deepEqual(await behind(), ['D-1', 'D-2', 'D-3', 'D-4']);
+              assert.match(
+                await said(page),
+                /On time %: 50\.00 Worked out from: .*Came on time: 2/u,
+              );
+              await page.getByRole('link', { name: 'Came on time: 2' }).click();
+              await page.waitForLoadState('load');
+              assert.deepEqual(await behind(), ['D-1', 'D-3']);
+              // The period of the partner: 1 to 5 April, one delivery.
+              await press('100.00');
+              assert.deepEqual(await behind(), ['D-3']);
+              await page.getByRole('link', { name: 'D-3' }).click();
+              await page.waitForLoadState('load');
+              assert.match(await said(page), /D-3/u);
             },
           );
 

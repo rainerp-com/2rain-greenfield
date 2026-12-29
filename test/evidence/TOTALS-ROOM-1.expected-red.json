@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "TOTALS-ROOM-1",
+  "entries": [
+    {
+      "name": "totals-room-stored-refused",
+      "claim": "A stored figure is never worked out as if a total that is too large were not there: the save is refused.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "    if (why === 'tooLarge')\n      throw failure(\n        'MODULE_ROLLUP_VALUE_OVERFLOW',",
+      "replacement": "    if (why === 'notOut')\n      throw failure(\n        'MODULE_ROLLUP_VALUE_OVERFLOW',",
+      "test": {
+        "files": ["test/postgres/totals-room.test.ts"],
+        "namePattern": "TOTALS-ROOM-1"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/totals-room.test.ts",
+          "name": "what is stored from it is refused, not zero",
+          "expected": "MODULE_ROLLUP_VALUE_OVERFLOW"
+        }
+      ]
+    }
+  ]
+}

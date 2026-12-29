@@ -127,24 +127,36 @@ export function takenLimitSentences(from: Row, to: Row): string[] {
       const total = takenLabel(to, limit.total);
       const most = takenLabel(to, limit.atMost);
       return [
-        `“${total}” of ${label(to, limit.entity)} may not go above “${most}”${was && was.atMost !== limit.atMost ? `; before, not above “${takenLabel(from, was.atMost)}”` : ''}. It is asked whenever a record that counts in “${total}” is saved, moved to another stage, linked or brought back, by a person, a button, an import, an automation or the assistant, and when “${most}” changes. Two people at once cannot both take the last of it. The refusal says “${limit.message}”, and what is left to a person who may read it. A record that is over already stays as it is and can only come down. A record without “${most}” has no limit. “${total}” adds up at most ${countedAtMost(to, limit.total)} records of each.`,
+        `“${total}” of ${label(to, limit.entity)} may not go above “${most}”${was && was.atMost !== limit.atMost ? `; before, not above “${takenLabel(from, was.atMost)}”` : ''}. It is asked whenever a record that counts in “${total}” is saved, moved to another stage, linked or brought back, by a person, a button, an import, an automation or the assistant, and when “${most}” changes. Two people at once cannot both take the last of it. The refusal says “${limit.message}”, and what is left to a person who may read it. A record that is over already stays as it is and can only come down. A record without “${most}” has no limit.${addsAtMost(to, limit.total, 'adds')}`,
       ];
     }),
     ...before.flatMap((limit) =>
       after.some(({ ruleId }) => ruleId === limit.ruleId)
         ? []
         : [
-            `“${takenLabel(from, limit.total)}” of ${label(from, limit.entity)} may go above “${takenLabel(from, limit.atMost)}” again: the limit “${limit.message}” is taken off.${countedAtMost(to, limit.total) === '0' ? '' : ` “${takenLabel(from, limit.total)}” still adds up at most ${countedAtMost(to, limit.total)} records of each: that number stays.`}`,
+            `“${takenLabel(from, limit.total)}” of ${label(from, limit.entity)} may go above “${takenLabel(from, limit.atMost)}” again: the limit “${limit.message}” is taken off.${addsAtMost(to, limit.total, 'still adds')}`,
           ],
     ),
   ];
 }
 
-const countedAtMost = (definition: Row, total: string) =>
-  Number(
-    rows(definition, 'rollups').find(({ fieldId }) => fieldId === total)
-      ?.maximumLines ?? 0,
-  ).toLocaleString('en-US');
+/** TOTALS-FREE-1: only a record's own lines have a most; how many other records
+ * count in a total is no reason to refuse a save. */
+const addsAtMost = (
+  definition: Row,
+  total: string,
+  adds: 'adds' | 'still adds',
+): string => {
+  const rollup = rows(definition, 'rollups').find(
+    ({ fieldId }) => fieldId === total,
+  );
+  const relation = rows(definition, 'relations').find(
+    ({ relationId }) => relationId === rollup?.relationId,
+  );
+  return relation?.ownership === 'parentScopedChild'
+    ? ` “${takenLabel(definition, total)}” ${adds} up at most ${Number(rollup!.maximumLines).toLocaleString('en-US')} lines of each${adds === 'adds' ? '' : ': that number stays'}.`
+    : '';
+};
 
 const offered = (offer: unknown) => offer as TakenLimitOffer;
 

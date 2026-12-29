@@ -1,4 +1,4 @@
-// postgres-suite: postgres-859 (estimate 200 s)
+// postgres-suite: postgres-769 (estimate 200 s)
 /**
  * COPY-RECORD-1: a record copied with its lines into a new one, in one press,
  * behind a company's own button, on types no line of the program names. The

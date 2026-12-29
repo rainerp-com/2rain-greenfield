@@ -139,7 +139,7 @@ test(
             );
             assert.match(
               review,
-              /“Drawn” of Pool may not go above “Quantity”\..*adds up at most 100,000 records/u,
+              /“Drawn” of Pool may not go above “Quantity”\..*A record without “Quantity” has no limit\./u,
             );
             assert.match(
               await typed('501'),

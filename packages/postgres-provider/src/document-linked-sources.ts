@@ -805,7 +805,9 @@ export function linkedPaperReader({
       return [];
     }
     const value = record.values[block.fieldId];
-    if (value === undefined) throw unavailableBinding();
+    // A paper never leaves a dash for a figure that is too large to show.
+    if (value === undefined || record.unreadTotals?.[block.fieldId])
+      throw unavailableBinding();
     printed.push(block);
     const currency = workedCurrency(definition, block.fieldId);
     inPaperCurrency(block.label, currency, [record], value);

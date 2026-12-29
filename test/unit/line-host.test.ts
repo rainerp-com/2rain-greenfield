@@ -88,6 +88,7 @@ import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model
 import {
   LAYOUT_PARTS_SURFACE_READER,
   LAYOUT_SAME_NAME_SURFACE_READER,
+  LAYOUT_TOTALS_SURFACE_READER,
 } from '../../packages/canonical-model/src/layout.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
@@ -520,6 +521,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     PRESS_TICKS_OPERATION_READER,
     // ROLE-SHARED-2, in the family of pages and of operations.
     LAYOUT_SAME_NAME_SURFACE_READER,
+    // TOTALS-LINE-1, in the family of pages.
+    LAYOUT_TOTALS_SURFACE_READER,
     ROLE_PARTIES_OPERATION_READER,
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
     ENGINE_ACTION_SURFACE_READER,

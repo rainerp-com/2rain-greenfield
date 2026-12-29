@@ -12,6 +12,7 @@ import {
 import { BOOKING_USAGE_CAPABILITY } from '../../canonical-model/src/booking.js';
 import { BookingOwnerLiveSchema } from '../../canonical-model/src/booking-binding-schema.js';
 import { returnedUnitBooking } from '../../canonical-model/src/opened-record.js';
+import { UNREAD_TOTALS } from '../../canonical-model/src/made-totals.js';
 import { withRunningClocks } from '../../canonical-model/src/time-totals.js';
 import {
   openedRecordSentence,
@@ -4096,9 +4097,10 @@ export function compactRecord(
   // CLOCKS-1: a figure of clocked hours counts what still runs, as the page
   // does; what is billed, paid or booked is said beside it.
   const values = compactValues(withRunningClocks(record).values);
-  const running = Object.entries(record.runningTime ?? {}).filter(
-    ([key]) => !selection || selection.includes(key),
-  );
+  const asked = ([key]: readonly [string, unknown]) =>
+    !selection || selection.includes(key);
+  const running = Object.entries(record.runningTime ?? {}).filter(asked);
+  const unread = Object.entries(record.unreadTotals ?? {}).filter(asked);
   return {
     recordId: record.recordId,
     ...(record.archived ? { archived: true } : {}),
@@ -4107,6 +4109,13 @@ export function compactRecord(
           Object.entries(values).filter(([key]) => selection.includes(key)),
         )
       : values,
+    ...(unread.length
+      ? {
+          noFigureBecause: Object.fromEntries(
+            unread.map(([key, why]) => [key, UNREAD_TOTALS[why]]),
+          ),
+        }
+      : {}),
     ...(running.length
       ? {
           clockStillRunning: Object.fromEntries(
