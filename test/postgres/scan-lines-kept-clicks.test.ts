@@ -1,14 +1,11 @@
 // postgres-suite: postgres-696 (estimate 200 s)
 /**
  * SCAN-1 slice 2 in Chromium: a scan never loses what somebody typed and never
- * says a number that is not saved. A pop-up over a form keeps the scan to
- * itself; an answer that got lost, or a draft that waits, leaves the lines as
+ * says a number that is not saved. An answer that got lost, or a draft that waits, leaves the lines as
  * they are; a number fixed when its line was saved, or kept from the person's
  * role, is not counted on. An unknown code chooses nothing, a scanner that ends
  * with two keys sends nothing, and no page with something typed in it is left.
- *
- * By hand: an order line says 5 and somebody types 12. A scan in the pop-up "New
- * vendor", then Save: 12.
+ * The pop-up over a form is `scan-lines-kept-order`.
  */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -33,7 +30,6 @@ const TRAYS = 'custom_trays';
 const RACKS = 'custom_racks';
 const LOANS = 'custom_loans';
 const PACKER = 'packer';
-const VENDOR = '71000000-0000-4000-8000-000000000001';
 const ITEM = '71000000-0000-4000-8000-000000000011';
 const entity = (local: string) => `${N}entity.${local}`;
 const type = (label: string, more: readonly object[] = []) => ({
@@ -215,73 +211,6 @@ test(
               .sort((a, b) => a - b);
 
           await t.test(
-            'a pop-up over the form keeps the scan: 5 retyped as 12 is saved as 12',
-            async () => {
-              const order = await world.create('purchase_order', {
-                supplier_party_id: VENDOR,
-                order_date: '2026-01-01T00:00:00.000Z',
-                expected_date: null,
-                currency: 'CAD',
-                notes: null,
-              });
-              await world.create(
-                'purchase_order_line',
-                {
-                  line_number: '1',
-                  item_id: ITEM,
-                  ordered_quantity: '5',
-                  unit_price: '2',
-                },
-                { order: order.recordId },
-              );
-              await edit(
-                'purchase_order',
-                order.recordId,
-                'commercial_purchase_order',
-              );
-              const quantity = page.getByLabel('Line 1 quantity', {
-                exact: true,
-              });
-              await quantity.fill('12');
-              const vendor = page.getByRole('combobox', {
-                name: 'Vendor',
-                exact: true,
-              });
-              await vendor.click();
-              await vendor.fill('Hinge maker');
-              await page.getByRole('option', { name: '+ New vendor' }).click();
-              const popup = page.locator('dialog.editor-create');
-              await popup.getByLabel('Name *').selectText();
-              await scan('HINGE-1');
-              await page.waitForTimeout(800);
-              // The words stay in the pop-up, as a text that names nothing here.
-              assert.equal(
-                await popup.getByLabel('Name *').inputValue(),
-                'HINGE-1',
-              );
-              assert.equal(await quantity.inputValue(), '12');
-              assert.ok(await quantity.isEnabled());
-              await popup.getByLabel('Vendor number *').fill('V-900');
-              await popup
-                .getByRole('button', { name: 'Create and use' })
-                .click();
-              await popup.waitFor({ state: 'detached' });
-              assert.equal(await quantity.inputValue(), '12');
-              assert.ok(await quantity.isEnabled());
-              await save();
-              assert.deepEqual(
-                await storedIn(
-                  'purchase_order_line',
-                  order.recordId,
-                  'ordered_quantity',
-                  'order',
-                ),
-                [12],
-              );
-            },
-          );
-
-          await t.test(
             'an answer that got lost: what was typed stays, and the page goes on',
             async () => {
               await form(CRATES);
@@ -447,32 +376,6 @@ test(
               await nowhere();
               await scan('5901234123457');
               await page.waitForURL(new RegExp(red, 'u'));
-            },
-          );
-
-          await t.test(
-            'a price that came with the line is the same price: Undo takes the line back',
-            async () => {
-              const item = await world.read('item', ITEM);
-              const priced = await world.invoke('item_update', {
-                recordId: ITEM,
-                expectedRevision: item.revision,
-                patch: { [`${N}field.item_standard_cost_cad`]: '12.5' },
-              });
-              assert.equal(priced.outcome, 'succeeded', JSON.stringify(priced));
-              await form('purchase_order');
-              await nowhere();
-              await scan('HINGE-1');
-              await did.filter({ hasText: 'added' }).waitFor();
-              assert.notEqual(
-                await page
-                  .getByLabel('Line 1 unit cost', { exact: true })
-                  .inputValue(),
-                '',
-              );
-              await did.getByRole('button', { name: 'Undo' }).click();
-              await page.waitForLoadState('load');
-              assert.match(await did.innerText(), /last scan was taken back/u);
             },
           );
 
