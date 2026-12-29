@@ -89,7 +89,7 @@
       "name": "due-company-boundary",
       "claim": "What is due, its follow-ups and its readings are read in one company only.",
       "file": "packages/postgres-provider/src/meter-readings.ts",
-      "original": "       AND ${alias}.legal_entity_id = $1::uuid AND",
+      "original": "       AND ${entity.legalEntity ? `${alias}.legal_entity_id = $1::uuid` : '$1::uuid IS NOT NULL'} AND",
       "replacement": "       AND $1::uuid IS NOT NULL AND",
       "test": {
         "files": ["test/postgres/due-again.test.ts"]
