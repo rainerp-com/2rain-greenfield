@@ -263,6 +263,34 @@ test('only the Task journal and confirmation grant erase statements and their sn
   }
 });
 
+test('only the look of the worker and its snapshot may delete a small copy of a picture', () => {
+  const body = [
+    'DELETE FROM platform.outside_pictures p WHERE NOT EXISTS (SELECT FROM w WHERE true);',
+    'DELETE FROM platform.outside_pictures;',
+    'DELETE FROM platform.document_versions;',
+  ].join('\n');
+  const approved = [
+    'db/migrations/0397_outside_pictures.sql',
+    'db/schema.snapshot.json',
+  ];
+  const elsewhere = 'db/migrations/0206_other.sql';
+  const root = createArchitectureFixture({
+    'package.json': packageManifest('fixture'),
+    ...Object.fromEntries([...approved, elsewhere].map((path) => [path, body])),
+  });
+  try {
+    const deletes = checkArchitecture(root).violations.filter(
+      (v) => v.ruleId === 'AUTH006_HARD_DELETE',
+    );
+    const lines = (path: string) =>
+      deletes.filter((v) => v.file === path).map((v) => v.line);
+    for (const path of approved) assert.deepEqual(lines(path), [2, 3]);
+    assert.deepEqual(lines(elsewhere), [1, 2, 3]);
+  } finally {
+    removeArchitectureFixture(root);
+  }
+});
+
 test('inventory append ownership follows the consolidated domain module path', () => {
   const root = createArchitectureFixture({
     'package.json': packageManifest('fixture'),

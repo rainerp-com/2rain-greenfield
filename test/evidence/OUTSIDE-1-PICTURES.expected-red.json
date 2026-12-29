@@ -96,8 +96,8 @@
       "name": "outside-pictures-asked-after-the-read",
       "claim": "A door that is closed while a picture is read gives none.",
       "file": "db/migrations/0397_outside_pictures.sql",
-      "original": "  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept)) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\nCREATE FUNCTION platform.outside_picture(door",
-      "replacement": "  RETURN answer; END $$;\nCREATE FUNCTION platform.outside_picture(door",
+      "original": "ARRAY[one]) c;\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
+      "replacement": "ARRAY[one]) c;\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF false AND NOT EXISTS",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],
         "namePattern": "^(?:a door that is closed while a picture is read gives none)$"

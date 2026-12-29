@@ -447,6 +447,12 @@ function scanPlainAuthorityViolations(
   const journalRetention =
     /^db\/migrations\/\d{4}_task_journal\.sql$/u.test(repoPath) ||
     repoPath === 'db/schema.snapshot.json';
+  // OUTSIDE-1: a small copy of a picture is made anew from the file at any
+  // time; only the look of the worker that takes away what nobody may see any
+  // more, and its generated schema definition, may delete one.
+  const copyRetention =
+    /^db\/migrations\/\d{4}_outside_pictures\.sql$/u.test(repoPath) ||
+    repoPath === 'db/schema.snapshot.json';
   const ordinaryDeletes =
     /\b(?:hardDeleteBusinessRecord|physicalDeleteBusinessRecord|purgeBusinessData)\b|\bDELETE\s+FROM\b/gi;
   for (const match of source.matchAll(ordinaryDeletes)) {
@@ -480,6 +486,14 @@ function scanPlainAuthorityViolations(
           'DELETE FROM platform.task_journals j USING doomed WHERE',
           match.index,
         ))
+    )
+      continue;
+    if (
+      copyRetention &&
+      source.startsWith(
+        'DELETE FROM platform.outside_pictures p WHERE NOT EXISTS (SELECT FROM w WHERE',
+        match.index,
+      )
     )
       continue;
     addViolation(

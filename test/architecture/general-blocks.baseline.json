@@ -108,6 +108,7 @@
     "'importPage'": "the file import block: which of the pages a company made for the rows of a type",
     "apps/web/src/outside-page.ts | ${text} | 1": "test/unit/outside-page.test.ts",
     "OUTSIDE_PARAMETER": "outside-page.ts, the page made of parts for people outside: which page or view of the design is looked at",
+    "'outside'": "document-http.ts, the pictures of the page made of parts for people outside: by which company's pages a small copy is looked at",
     "CUSTOMER_PARAMETER": "outside-page.ts, the page made of parts for people outside: whose page is looked at, a record of any type a view names as its customer",
     "apps/web/src/customize-screen.ts | Draw a view | 1": "test/postgres/drawing-clicks.test.ts",
     "DRAWING": "the list block: how a view that is drawn stands: in its frame, as a table, or over the whole window",
