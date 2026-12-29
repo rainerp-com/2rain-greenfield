@@ -58,6 +58,8 @@ export interface EngineReadAt {
   readonly hidden: ReadonlySet<string>;
   /** BOOKS-REPORT-1: what the person answered to the source's `asks`. */
   readonly answers?: Readonly<Record<string, string>>;
+  /** CASH-BASIS-1: what the report chose of the source's `chooses`, by ID. */
+  readonly chosen?: Readonly<Record<string, string>>;
   /** BOOKS-REPORT-1: the source as the running release holds it, with the
    * columns that are asked for: a figure that is kept is not worked out. */
   readonly declared?: EngineSourceDeclaration;
@@ -112,6 +114,9 @@ export type EngineRelation =
       readonly steps?: string;
       readonly values: readonly unknown[];
       readonly columns: Readonly<Record<string, string>>;
+      /** CASH-BASIS-1: what the database says when the engine's own function
+       * refuses, each in words for whoever reads: nothing is told then. */
+      readonly refusals?: Readonly<Record<string, string>>;
       readonly versioned?: true;
       /** It has the column `company`: always, where several were asked for. */
       readonly byCompany?: true;

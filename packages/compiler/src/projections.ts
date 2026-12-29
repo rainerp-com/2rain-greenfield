@@ -1,4 +1,8 @@
-import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import {
+  makesSourceChoice,
+  SOURCE_CHOICE_SURFACE_READER,
+  SOURCE_REPORT_SURFACE_READER,
+} from '../../canonical-model/src/source-report-body.js';
 import {
   LIST_FILE_SURFACE_READER,
   surfacesWriteFiles,
@@ -1005,6 +1009,9 @@ export function lowerBaseProjectionPayloads(
       readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
       surfaces.some((s) => s.report?.body.version === SOURCE_REPORT_VERSION)
         ? SOURCE_REPORT_SURFACE_READER
+        : 0,
+      surfaces.some((s) => makesSourceChoice(s.report?.body))
+        ? SOURCE_CHOICE_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER

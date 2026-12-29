@@ -37,11 +37,11 @@ and so do `outsidePageProblem` and `outsidePartChoices`. **Proof:** `outside-pag
 - **A holder with roles in two companies** (second note): rows, both counts and the holder's rights go by the door's company alone, and a type without a company by the tenant. New test in `outside-visitor`.
 
 ## Numbers
-Migrations `0404_outside_door`, `0405_outside_visitor`, provisional. **Places that name one:** the two files; `test/evidence/OUTSIDE-1.expected-red.json` and `OUTSIDE-1-VISITOR.expected-red.json`; the records of the door, the visitor and this one.
+Migrations `0405_outside_door`, `0406_outside_visitor`, provisional. **Places that name one:** the two files; `test/evidence/OUTSIDE-1.expected-red.json` and `OUTSIDE-1-VISITOR.expected-red.json`; the records of the door, the visitor and this one.
 `renumber-migrations.mjs --base <main>` changes all of them. Surface reader 300, above every other (294 is the next). Shards: ours 855 to 863; three files over a budget moved by `pack-postgres-shards.mjs` (708, 736, 864). CLASSIFIED 2,692, tables 384.
 The schema picture and that of a fresh installation were made again: the same as what the merge gave. Lock rights: 286, PAGES-1, PRICE and COST-FOLLOW-1 bring no login and no lock that needs a line.
 
-## FOR THE OWNER: every new login, role, function, right and job of the whole, checked against 0404 and 0405
+## FOR THE OWNER: every new login, role, function, right and job of the whole, checked against 0405 and 0406
 PAGES-1, the price and COST-FOLLOW-1 bring none. Batch 286 has its own list and asks its own yes.
 - **Login** `north_star_visitor`: no password, no table, no group; at most 6 connections and 64 MB of temporary files. No process uses it. It may run `outside_records` and `outside_record`.
 - **Role** `north_star_outside_reader`: cannot sign in; owns the one function that reads (`outside_read`), with one right to read and one policy on each record table.

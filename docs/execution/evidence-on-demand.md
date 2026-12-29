@@ -123,11 +123,19 @@ When everything that changed since a full run on the same base is tests, test
 helpers, expected-red controls, packet records or documents (Markdown), the next push of the pull
 request, or marking it ready or reopening it, does not run full again. It runs the quick jobs, the changed tests, the
 tests that reach a changed helper, and every file of each database shard that was
-red or never finished. The `Select CI tier` job prints the decision and the reason.
+red or never finished. Another red job that only runs its files (a named database
+suite, a browser job, the performance budget) is repeated whole, as the job it is
+(CI-ONCE-4). So is any job that ran nothing: its download failed or it was skipped (not shard 1).
+The `Select CI tier` job prints the decision and the reason.
+
+Ask before you push: `node .github/scripts/pr-narrow-reuse.mjs --ask <pr>` says what a
+push of your local HEAD would run, and why. It pushes nothing, starts nothing and moves no branch,
+`origin/main` neither; one loose commit stays, which Git clears by itself. Of a pull request from a
+fork it says that it cannot tell.
 
 It still runs full when any other file changed, main moved, a red or unfinished
-job is not a plain database shard, a helper is named in a script or a workflow,
-the files take more than 25 minutes, or anything is unclear. A red run in the
+job has a step that says more than its files (the reason names it), a helper is named in a script or a workflow,
+the files beside the quick jobs take more than 25 minutes, or anything is unclear. A red run in the
 merge queue counts as a full run: cure its reds the same way.
 
 CI-ONCE-2 adds two things:

@@ -85,6 +85,9 @@ const STEP_WRITES = [
   'billLines',
   'makeBillThere',
   'draftNeeds',
+  // It presses a fill, and names the work a clock starts on.
+  'fillLines',
+  'clockInNamed',
 ];
 const STEP_EXEMPT: Exempt = {
   'it moves a record, a booking or goods, and fills in no field':
@@ -94,23 +97,25 @@ const STEP_EXEMPT: Exempt = {
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
   'it posts what is written already': 'issueBill settle',
-  'it takes back what an earlier press did':
-    'takeBack takeBackSent takeHoursBack putBreakBack turnBack',
-  'it presses what stands in the design in a place of its own, on the list':
-    'fillLines clockInNamed',
-  'it makes a change that somebody typed and asked for': 'approveRequest',
-  'it opens the form, which starts as the form does, and a person saves it':
-    'countLine',
-  'it gives back what is left of an invoice, as whoever reads that reads it':
-    'writeOff',
-  'a code, a day of a lot or a yes stands in the engine’s own tables, in no field':
-    'addCode makeCode takeOffCode moveCode dateLot allowExpiredLot approveHours markSent',
+  'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
-    'carryIn correctTime removeTime orderItems nameOwnCompany changeLink fillInTime moveMoney',
+    'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
+  'what is left to pay of an invoice goes onto its own credit note: what its customer was charged, never what it cost':
+    'writeOff',
+  'a person chooses the link; what follows from it is what a field starts from, read apart by those who ask':
+    'changeLink',
+  'a person asked for the change and typed it; the steps of an action it lets through are on the list':
+    'approveRequest',
+  'it opens the form of the record with one more on a line: what that form fills in is on the list':
+    'countLine',
+  'what is said of a clocked time is kept with the time, never written on a record':
+    'fillInTime putBreakBack approveHours takeHoursBack',
+  'the engine’s own record of a paper sent, a lot or a code, as a person says it':
+    'markSent takeBackSent dateLot allowExpiredLot addCode makeCode takeOffCode moveCode',
   'the clock says it': 'clockIn clockOut',
   'the next number is no value of a field': 'giveNumbers',
   'it reads, or answers, and writes no record':
-    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain sendBackRequest customerAccess emailPaper openLabels goTo openCamera',
+    'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };
 test('every step of the catalogue is on the list, or has a reason', () => {
   ruledOn(Object.keys(STEP_CATALOG), STEP_WRITES, STEP_EXEMPT, 'a step');
@@ -166,8 +171,7 @@ const SECTION_EXEMPT: Exempt = {
     'assertions canonicalizationProfileVersion hashAlgorithm impactAnalyses kind languageVersion normalizationProfileVersion schemaVersion',
   'it shows, finds, prints or sends what is there':
     'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts outsidePages outsideViews ownPages stepDeadlines',
-  'which types have codes: a code stands in a table of its own, in no field':
-    'recordCodes',
+  'which records can have codes; a code is no field of theirs': 'recordCodes',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -1029,13 +1033,13 @@ const CHANGE_EXEMPT: Exempt = {
   'it shows, orders, finds or lays out what is there':
     'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareOutsidePage declareOutsideView declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
-    'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareRecordCodes declareResultMark',
+    'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
-    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
+    'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
   'an engine works it out, on a bill, in the books or in stock':
     'addPostingRule addRatePlanVersion bindRatePlan declareCostPlan declareDocumentMatch declareDocumentTax declareHeldMoney declareItemFlow declareJournalCostObject declareJournalTax declareLabourCost declareOpenItem declareOpenItemApplication declareOpenItemCarryIn declareOpenItemPosting declarePreparedBills declareStockCosts declareStructure endPostingRule',
   'the clock, the diary or the next number says it':
-    'addBookingSlotTasks addTimeEntries addWorkLog declareClockAsks declareBookableResource declareBookingClass declareBookingSet declareClockStages declareDayClock declareNumbering declareTimeCorrections setTimeClockRules',
+    'addBookingSlotTasks addTimeEntries addWorkLog declareBookableResource declareBookingClass declareBookingSet declareClockAsks declareClockStages declareDayClock declareNumbering declareTimeCorrections setTimeClockRules',
   'it prints, sends or shows somebody outside what is there':
     'addDocumentTemplateRevision amendSignatureConsent declareCustomerLink declareDocumentEmail retireDocumentTemplate retireSignatureSlot',
   'a person reads each price on the form, and it starts as the same field did':

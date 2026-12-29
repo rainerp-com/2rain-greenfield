@@ -183,6 +183,26 @@ export interface ConditionNames {
   readonly state: (entityId: string, stateId: string) => string;
   /** Whether the person may read records through this get. */
   readonly mayRead: (queryId: string) => boolean;
+  /** OWN-NAMES-1: of which of these records the person may be told anything:
+   * a title (null: it has none), a number, an ID, a stage. Null for one they
+   * may not open, also where they see only their own of its type. Asked once
+   * for each record type; a list is never named one by one. */
+  readonly told: (
+    records: readonly {
+      readonly entityId: string;
+      readonly recordId: string;
+    }[],
+  ) => Promise<
+    (
+      entityId: string,
+      recordId: string,
+    ) => { readonly title: string | null } | null
+  >;
+  /** The same for one record. */
+  readonly isTheirs: (entityId: string, recordId: string) => Promise<boolean>;
+  /** Whether they see only their own of this type, or it is not known: how
+   * many there are is then not told either. */
+  readonly onlyTheirs: (entityId: string) => boolean;
 }
 
 /** What a fact is asked of, by whom. */
@@ -506,10 +526,14 @@ const bookedFact: Answer<'notBooked'> = async ({
       .map((one) => [one.holder.recordId, one]),
   );
   if (!booked.length && !holders.size) return null;
+  const named = await names.told([
+    ...booked,
+    ...[...holders.values()].map(({ holder }) => holder),
+  ]);
   const waiting: WaitingBooking[] = [];
   const seen: FactValue['records'][number][] = [];
   for (const one of booked) {
-    const title = await names.title(one.entityId, one.recordId);
+    const title = named(one.entityId, one.recordId)?.title ?? null;
     if (title) seen.push({ recordId: one.recordId, title, stateId: null });
     waiting.push({
       by: title ? `${names.type(one.entityId)} ${title}` : null,
@@ -520,7 +544,7 @@ const bookedFact: Answer<'notBooked'> = async ({
   }
   const having: string[] = [];
   for (const { holder, since } of holders.values()) {
-    const title = await names.title(holder.entityId, holder.recordId);
+    const title = named(holder.entityId, holder.recordId)?.title;
     if (!title) continue;
     seen.push({ recordId: holder.recordId, title, stateId: null });
     having.push(
@@ -766,7 +790,13 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
         WHERE s.tenant_id = north_star_internal.trusted_tenant_id()
           AND s.environment_id = north_star_internal.trusted_environment_id()
           AND ${hangs ?? `s.${q(link.relationColumn.physicalName)} = $1`}`;
-  const say = (seen: FactValue['records'] | null, unmet = 0): FactAnswer => {
+  // OWN-NAMES-1: who sees only their own of them is told no others' and no
+  // number that counts them.
+  const onlyTheirs = names.onlyTheirs(condition.sourceEntityId);
+  const say = (
+    seen: FactValue['records'] | null,
+    unmet: number | null = 0,
+  ): FactAnswer => {
     const stage = (id: string) => names.state(condition.sourceEntityId, id);
     const sentence = MOVE_CONDITION_SENTENCES.linkedHere(
       given.subject,
@@ -774,7 +804,7 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
       condition.stateIds.map(stage),
       seen &&
         seen.map(({ title, stateId }) => ({ title, state: stage(stateId!) })),
-      seen ? unmet - seen.length : 0,
+      seen && unmet !== null ? unmet - seen.length : unmet,
     );
     return seen
       ? tells(sentence, condition.sourceEntityId, unmet, seen)
@@ -805,24 +835,33 @@ const linkedHereFact: Answer<'linkedHereIn'> = async (asked) => {
       const { rows: first } = await client.query<{ id: string; state: string }>(
         `SELECT s.${q(source.recordIdentity.column)}::text AS id, ${state} AS state
            ${from} AND ${live} AND ${open}
-          ORDER BY s.${q(source.recordIdentity.column)} LIMIT 3`,
+          ORDER BY s.${q(source.recordIdentity.column)}
+          LIMIT ${String(onlyTheirs ? MAX_LINKED_HERE : 3)}`,
         [given.recordId, condition.stateIds],
       );
-      const seen: FactValue['records'][number][] = [];
-      for (const row of first)
-        seen.push({
-          recordId: row.id,
-          title: await names.title(condition.sourceEntityId, row.id),
-          stateId: row.state,
-        });
-      return say(seen, found.unmet);
+      const of = condition.sourceEntityId;
+      const named = await names.told(
+        first.map(({ id }) => ({ entityId: of, recordId: id })),
+      );
+      const theirs = first.flatMap(({ id, state: stateId }) => {
+        const may = named(of, id);
+        return may ? [{ recordId: id, title: may.title, stateId }] : [];
+      });
+      if (first.length && !theirs.length) return say(null);
+      return say(
+        theirs.slice(0, 3),
+        theirs.length === first.length &&
+          !(onlyTheirs && found.unmet > first.length)
+          ? found.unmet
+          : null,
+      );
     };
     return { ...found, may: may && !found.elsewhere, told: await told() };
   };
   const before = await look();
   if (before.told || condition.otherwise !== 'refuse') return before.told;
   if (before.live > MAX_LINKED_HERE)
-    return before.may
+    return before.may && !onlyTheirs
       ? tells(
           MOVE_CONDITION_SENTENCES.linkedHereMany(
             given.subject,

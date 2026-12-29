@@ -1,3 +1,4 @@
+import { taxedBy, taxFieldOf } from './document-tax-schema.js';
 import { HELD_MONEY_ROLE } from './held-money-role.js';
 import { createHash } from 'node:crypto';
 
@@ -2788,7 +2789,7 @@ export function draftLinesProblem(
   const lineEntityId = document.lines!.entityId;
   const roleFieldId = document.posting?.counterRole.lineRoleFieldId;
   const allowed = new Set(document.posting?.counterRole.allowedRoleIds ?? []);
-  const codeFieldId = tax?.lineTaxCodeFieldId;
+  const codeFieldId = taxFieldOf(tax);
   const lineField = (fieldId: string) =>
     def.fields.find(
       (f) => f.fieldId === fieldId && f.entity.targetId === lineEntityId,
@@ -2825,7 +2826,7 @@ export function draftLinesProblem(
       return {
         message: 'a posting role needs a line role field on the document type',
       };
-    const code = entry?.taxCode;
+    const code = taxedBy(entry);
     if (codeFieldId !== undefined) {
       // SALES-TAX-T3A: a charge may name none. Its lines are drafted without
       // one, and Issue stops at each such line by name.

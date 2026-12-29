@@ -929,13 +929,14 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     seen:
       | readonly { readonly title: string | null; readonly state: string }[]
       | null,
-    more: number,
+    /** How many more; null when there are some this person may not see. */
+    more: number | null,
   ) =>
     seen === null
       ? `${subject} waits for something you cannot see.`
       : seen.length === 0
         ? `No ${linkedType} record links to ${subject} yet, and one that is ${either(wanted)} has to.`
-        : `${seen.map((one) => `${linkedType} ${one.title ?? 'without a name'} is ${one.state}`).join(', ')}${more ? `, and ${String(more)} more` : ''}. Every ${linkedType} record that links to ${subject} must be ${either(wanted)}.`,
+        : `${seen.map((one) => `${linkedType} ${one.title ?? 'without a name'} is ${one.state}`).join(', ')}${more === null ? ', and there is more that you cannot see' : more ? `, and ${String(more)} more` : ''}. Every ${linkedType} record that links to ${subject} must be ${either(wanted)}.`,
   /** More than one action can hold still; only live ones are counted. */
   linkedHereMany: (
     subject: string,

@@ -19,6 +19,14 @@ export interface QuantityGrant {
   (client: PoolClient, queryId: string, company: string): Promise<boolean>;
   /** LINES-FOLLOW-1: false where every role that gives this person the action
    * is held to its own lines and another person made this one. */
+  /** OWN-NAMES-1: whether a record is one the person sees, where their role
+   * sees only its own. The right to read its type is asked beside it. */
+  readonly isTheirs: (
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    record: { readonly entityId: string; readonly recordId: string },
+    company: string,
+  ) => Promise<boolean>;
   readonly mayTouchLine: (
     client: PoolClient,
     operation: {
