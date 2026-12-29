@@ -115,8 +115,6 @@ const dots = (red: number) =>
       [90, 90, 90],
     ]),
   });
-const table = (local: string) =>
-  `north_star_module."${wholeTable(local).physicalTableName}"`;
 const link = (local: string, id: string, to: string | null) =>
   `"${wholeColumn(local, id)}"=${to ? `'${to}'` : 'NULL'}`;
 const MARKS = [{ field: RESULT.name, label: 'Result' }];
