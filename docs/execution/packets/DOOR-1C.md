@@ -1,6 +1,6 @@
 # DOOR-1C: a role for an app, a yes that names what it reads, reports, the page for its programmer
 
-Status: BUILDING. Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Migration `0404_program_door.sql`, one for 1a, 1b and this. Critical: rights.
+Status: CODE FINAL (closed; nothing opens). Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Migration `0404_program_door.sql`, one for 1a, 1b and this. Critical: rights.
 CI tier: pull request
 
 ## For the owner: every new right of 1c (the older ones: DOOR-1B, same place)
@@ -59,3 +59,13 @@ An eleventh connection is refused, so the pages keep theirs.
 ## 6. Known, and left
 - An order of a list goes by all its values, so a list sorted by a field that waits for a yes tells the order, never the value.
 - A field that started from a hidden value under a rule of an older design is told once its own hiding is lifted and signed.
+
+## Gates, with counts (Node 22.22.2, PostgreSQL 16 in the sandbox)
+- On PostgreSQL: `program-app-rights` 9 steps (new, ten real go-lives), `program-apps` 10, `program-door` 24, `role-choices` 12, `role-choices-role` 1, `connection-core` 58, `standing-authority` 15, `source-lists` 12, `migrations` 10, `application-grants` 4, `module-storage-older-tables` 2, `current-policy` 2, `staff-open-kinds` 1: all pass.
+- Units: `program-fields-closed` 2 (new), `role-choices`, `role-shared`, `step-buttons`, `company-rule`, `line-host` and the others that name what changed: pass. The assistant is told of two more lists, two more columns and one more act; the pin of its words moved by exactly that, compared line by line.
+- Controls run red and restored: the 15 of 1c, and `door-1b-owner-turns-on` and `door-1b-refusals-told-to`, whose text moved.
+- Architecture: green but for what needs a real Docker: `dependency-boundaries` 3 and `repository-hygiene` 1. `test-lock-observability` does not end here.
+- Types, eslint, prettier, `regen-shared --check`, schema check, `check-expected-red`: green.
+- **Found by these tests and cured:** the end of the keys could be held up (section 5); the name of another list was not told as missing (section 3); two refusals had no words.
+- **Not tried:** a real go-live with a confidential field (the compiler refuses the class); more than 20 apps or a design of several hundred lists on the page for the programmer.
+- **At the join with MAIL-1:** both widen `connection_staff_terms`, and this also `connection_consume` and `connection_choices`; both stay, and 0404 runs last.
