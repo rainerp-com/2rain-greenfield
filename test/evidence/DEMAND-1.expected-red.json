@@ -348,8 +348,8 @@
       "name": "en-part-loses-its-day",
       "claim": "Where numbers are expected, a part without one of its own goes by its own day (silent harm: ordered too late).",
       "file": "packages/postgres-provider/src/buying-figures.ts",
-      "original": "      more.expects);",
-      "replacement": "      fact.enough.expected !== undefined);",
+      "original": "more.expects);",
+      "replacement": "fact.enough.expected !== undefined);",
       "test": {
         "files": ["test/unit/expected-plan.test.ts"]
       },
