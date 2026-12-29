@@ -195,10 +195,12 @@ import {
 } from '../../canonical-model/src/made-plan.js';
 import {
   ENOUGH_SURFACE_READER,
-  EXPECTED_SURFACE_READER,
-  expectedNumbersOf,
   enoughDeclared,
 } from '../../canonical-model/src/enough.js';
+import {
+  EXPECTED_SURFACE_READER,
+  expectedNumbersOf,
+} from '../../canonical-model/src/expected-design.js';
 import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,

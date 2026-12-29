@@ -17,6 +17,11 @@ import {
   type Sizes,
 } from './enough.js';
 import { compareCodeUnits } from './diagnostics.js';
+import {
+  laidOut,
+  type ExpectedPiece,
+  type ExpectedTime,
+} from './expected-need.js';
 import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
 import { STRUCTURE_MAXIMUM_DEPTH, structureBindings } from './structure.js';
 
@@ -144,9 +149,6 @@ export interface PlanNeed {
   /** A part of a record that makes this item: needed when that starts, its
    * lead time before the day. */
   readonly makes?: string;
-  /** DEMAND-1: a line of the very list the past is read from: what came in a
-   * week or month holds it already. */
-  readonly inPast?: true;
 }
 /** A record that makes an item and has not finished. */
 export interface PlanMake {
@@ -184,6 +186,10 @@ export interface PlanList {
 export interface PlanInput {
   readonly items: readonly PlanItem[];
   readonly needs: readonly PlanNeed[];
+  /** DEMAND-1: whole lines, open or finished, of the orders that expected
+   * numbers stand for, by the same day as `needs`. They eat up what was
+   * expected and are never wanted a second time. */
+  readonly real?: readonly PlanNeed[];
   readonly makes: readonly PlanMake[];
   readonly lists: readonly PlanList[];
 }
@@ -395,17 +401,23 @@ export function planMade(input: PlanInput): PlanRow[] {
   const made = new Map<string, ReturnType<typeof listOf>>();
   const parts = new Map<string, readonly Part[]>();
   /** What something needs of an item beside what is promised of it. */
-  const needed = new Map<string, Wanted[]>();
+  const needed = new Map<string, Map<string, Wanted>>();
   const need = (
     itemId: string,
     quantity: bigint,
     day: string | null,
     ahead = false,
-  ) =>
-    needed.set(itemId, [
-      ...(needed.get(itemId) ?? []),
-      { quantity, day, ...(ahead && { ahead }) },
-    ]);
+  ) => {
+    // One sum for each day: a part can stand in thousands of things.
+    const days = needed.get(itemId) ?? new Map<string, Wanted>();
+    needed.set(itemId, days);
+    const key = `${day ?? ''}${ahead ? ' ahead' : ''}`;
+    days.set(key, {
+      quantity: (days.get(key)?.quantity ?? 0n) + quantity,
+      day,
+      ...(ahead && { ahead }),
+    });
+  };
   const nameOf = (id: string) => items.get(id)?.name ?? 'An item';
 
   // Parents before their parts: only then is all that is needed of a part known.
@@ -434,6 +446,7 @@ export function planMade(input: PlanInput): PlanRow[] {
   const needOf = (item: PlanItem) =>
     item.enough ? enoughNeed(item.enough, item.leadDays) : null;
   const dated = Map.groupBy(input.needs, (n) => n.itemId);
+  const reals = Map.groupBy(input.real ?? [], (n) => n.itemId);
   for (const one of input.items)
     if (
       exactUnits(one.promised) !== 0n ||
@@ -486,6 +499,25 @@ export function planMade(input: PlanInput): PlanRow[] {
     chains.set(itemId, chain);
     return chain;
   };
+  /** What stands below an item without delivery days: how far ahead its parts
+   * must be looked at is then not known. */
+  const noLeadBelow = (itemId: string): readonly string[] => {
+    const found = new Set<string>();
+    const seen = new Set<string>();
+    const walk = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      if (items.get(id)!.leadDays === null) found.add(nameOf(id));
+      for (const part of parts.get(id) ?? []) walk(part.itemId);
+    };
+    walk(itemId);
+    return [...found];
+  };
+  /** The numbers end before the last day that is looked at. */
+  const endOf = (times: readonly LikelyTime[], last: string) => {
+    const end = times.at(-1)?.time.to;
+    return end !== undefined && end <= last ? { ends: end } : {};
+  };
   for (const itemId of sorted(order, parts, extra, nameOf)) {
     const item = items.get(itemId)!;
     const list = made.get(itemId) ?? null;
@@ -504,10 +536,10 @@ export function planMade(input: PlanInput): PlanRow[] {
         for (const part of draft.parts)
           need(part.itemId, exactUnits(part.quantity), day);
     }
-    const every = needed.get(itemId) ?? [];
+    const every = [...(needed.get(itemId)?.values() ?? [])];
     const promised = exactUnits(item.promised);
-    // DEMAND-1: what is likely beyond what is real, by week or month. Of what is
-    // made of it for later, only that much is wanted now as its own time allows.
+    // DEMAND-1: of what is made of it for later, only that much is wanted now as
+    // its own delivery time allows.
     const today = item.enough?.today ?? null;
     const reach = enough?.by ?? today;
     const inside = every.filter(
@@ -520,31 +552,29 @@ export function planMade(input: PlanInput): PlanRow[] {
       inside.reduce((sum, n) => sum + n.quantity, 0n),
     );
     const wanted = inside.map(({ quantity, day }) => ({ quantity, day }));
-    /** What is real beside the rows of the past itself, and eats up what was
-     * expected of its time. */
-    const real: Wanted[] = item.enough?.expected?.everything
-      ? every.map(({ quantity, day }) => ({
-          quantity,
-          day: day !== null && day < today! ? null : day,
-        }))
-      : [];
+    /** What eats up the expected numbers; needs of made parts only where those
+     * stand for everything that goes out. */
+    const real = [
+      ...(reals.get(itemId) ?? []).map((one) => ({
+        quantity: exactUnits(one.quantity),
+        day: dayOf(one),
+      })),
+      ...(item.enough?.expected?.everything
+        ? every.map(({ quantity, day }) => ({
+            quantity,
+            day: day !== null && day < today! ? null : day,
+          }))
+        : []),
+    ];
     for (const one of [...(dated.get(itemId) ?? [])].sort((a, b) =>
       byDay({ day: dayOf(a) }, { day: dayOf(b) }),
     )) {
       const quantity = min(exactUnits(one.quantity), open);
       if (quantity <= 0n) continue;
       wanted.push({ quantity, day: dayOf(one) });
-      if (
-        !one.inPast &&
-        (one.makes === undefined || item.enough?.expected?.everything)
-      )
-        real.push({ quantity, day: dayOf(one) });
       open -= quantity;
     }
-    if (open > 0n) {
-      wanted.push({ quantity: open, day: null });
-      real.push({ quantity: open, day: null });
-    }
+    if (open > 0n) wanted.push({ quantity: open, day: null });
     const onTheWay = exactUnits(item.onOrder) + making;
     const drafted = exactUnits(item.drafted);
     // Goods ordered today are here on this day at the earliest: what comes or
@@ -591,10 +621,13 @@ export function planMade(input: PlanInput): PlanRow[] {
         .filter(({ day }) => from === null || at(day) === from)
         .reduce((sum, one) => sum + one.quantity, 0n);
     const [insideNow, wantedNow] = [now(inside), now(wanted)];
-    const [soon, later] = expectedMore(item, real, reach, () =>
-      dayAfter(today!, chainOf(itemId)),
-    );
+    const times = likelyTimes(item, real);
+    const horizon = today === null ? '' : dayAfter(today, chainOf(itemId));
+    const pieces = times.flatMap((one) => one.pieces);
+    const soon = pieces.filter(({ day }) => day <= reach!);
+    const later = pieces.filter(({ day }) => day > reach! && day <= horizon);
     wanted.push(...soon);
+    let against = wantedNow;
     if (enough) {
       // What was used went out for orders like those that are promised now, so
       // the larger of the two counts, never both: use fills up what is promised
@@ -603,9 +636,7 @@ export function planMade(input: PlanInput): PlanRow[] {
       const { expected } = item.enough!;
       const covered = ({ day }: { readonly day: string | null }) =>
         coveredBy(expected, day === null || day < today! ? today! : day);
-      const against = expected
-        ? now(wanted.filter((one) => !covered(one)))
-        : wantedNow;
+      if (expected) against = now(wanted.filter((one) => !covered(one)));
       let beyond = enough.used > against ? enough.used - against : 0n;
       const fill = beyond;
       for (const one of wanted.sort(byDay)) {
@@ -742,14 +773,35 @@ export function planMade(input: PlanInput): PlanRow[] {
         drafted: exactDecimal(drafted),
         ...(item.enough!.expected && {
           expected: {
-            times: soon.length,
-            likely: exactDecimal(
-              soon.reduce((sum, one) => sum + one.likely, 0n),
-            ),
+            every: item.enough!.expected.every,
+            times: times
+              .filter(({ time }) => time.from <= reach!)
+              .map(({ time, real: ordered, pieces: laid }) => ({
+                from: time.from,
+                likely: time.likely,
+                real: exactDecimal(ordered),
+                wanted: exactDecimal(
+                  up(
+                    laid
+                      .filter(({ day }) => day <= reach!)
+                      .reduce((sum, one) => sum + one.quantity, 0n),
+                    1n,
+                  ),
+                ),
+                ...(time.whose !== undefined && { whose: time.whose }),
+              })),
             more: exactDecimal(
-              soon.reduce((sum, one) => sum + one.quantity, 0n),
+              up(
+                soon.reduce((sum, one) => sum + one.quantity, 0n),
+                1n,
+              ),
             ),
             usedDays: enough.usedDays,
+            against: exactDecimal(up(settled(against), 1n)),
+            ...endOf(times, own.length ? horizon : reach!),
+            ...(own.length && {
+              noLead: noLeadBelow(itemId),
+            }),
           },
         }),
         missing: exactDecimal(missingNow),
@@ -775,44 +827,41 @@ interface Wanted {
   readonly day: string | null;
   readonly ahead?: boolean;
 }
-type Likely = Wanted & { readonly likely: bigint };
+/** What was expected of one week or month, and what of it is wanted. */
+interface LikelyTime {
+  readonly time: ExpectedTime;
+  readonly real: bigint;
+  readonly pieces: readonly ExpectedPiece[];
+}
 /**
  * DEMAND-1: real orders eat up the expected ones. In each week or month the
  * larger of the two counts, so what is likely adds only what is more than what
- * really came or is ordered, on the first day of that time. The first answer is
- * wanted by the day goods ordered today can be here, the second only by the day
- * the last of its parts could.
+ * is really ordered, laid out over the days still to come.
  */
-function expectedMore(
+function likelyTimes(
   { enough }: PlanItem,
-  real: readonly Wanted[],
-  reach: string | null,
-  horizon: () => string,
-): readonly [readonly Likely[], readonly Likely[]] {
-  if (!enough?.expected || reach === null) return [[], []];
+  real: readonly Pick<Wanted, 'quantity' | 'day'>[],
+): readonly LikelyTime[] {
+  if (!enough?.expected) return [];
   const { today, expected } = enough;
-  const all = expected.times.map(({ from, to, likely, came }): Likely => {
+  return expected.times.map((time) => {
     const ordered = real
       .filter(({ day }) => {
         const on = day ?? today;
-        return from <= on && on < to;
+        return time.from <= on && on < time.to;
       })
       .reduce((sum, one) => sum + one.quantity, 0n);
-    const units = exactUnits(likely);
-    const more = units - exactUnits(came) - ordered;
     return {
-      quantity: more > 0n ? more : 0n,
-      likely: units,
-      day: from < today ? today : from,
+      time,
+      real: ordered,
+      pieces: laidOut(
+        time,
+        expected.every,
+        exactUnits(time.likely) - ordered,
+        today,
+      ),
     };
   });
-  const last = horizon();
-  return [
-    all.filter(({ day }) => day! <= reach),
-    all.filter(
-      ({ day, quantity }) => quantity > 0n && day! > reach && day! <= last,
-    ),
-  ];
 }
 
 /** Parents first, over the lists and what drafts name beside them. */

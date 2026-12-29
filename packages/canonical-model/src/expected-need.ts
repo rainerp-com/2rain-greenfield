@@ -16,8 +16,10 @@ export const TIMES_A_YEAR = { week: 52, month: 12 } as const;
 const MOST_HELD = { week: 13, month: 6 } as const;
 export const TIMES_BACK = { week: 156, month: 36 } as const;
 const LEAST_HELD = 3;
-/** Fewer than this many whole weeks or months say nothing. */
+/** Fewer than this many whole weeks or months say nothing; nor do more of them
+ * with something in fewer than four. */
 export const LEAST_PAST = 6;
+export const LEAST_FILLED = 4;
 
 const DAY = 86_400_000;
 const at = (day: string) => Date.parse(`${day}T00:00:00Z`);
@@ -59,12 +61,17 @@ export interface TriedMethod {
   readonly missed: bigint;
 }
 export type ExpectedEstimate =
-  | { readonly short: true; readonly times: number }
+  | {
+      readonly short: true;
+      readonly times: number;
+      readonly filled: number;
+    }
   | {
       readonly method: ExpectedMethod;
       readonly held: number;
       /** Every method that had enough to go on, the least wrong first. */
       readonly tried: readonly TriedMethod[];
+      /** From the running week or month on. */
       readonly ahead: readonly {
         readonly low: string;
         readonly likely: string;
@@ -120,7 +127,9 @@ function goingOn(
 /**
  * The past of one thing, the oldest whole week or month first, as exact units.
  * Each method goes on from the part before the held-back one and is judged by
- * that alone; the one least wrong then goes on from all of it.
+ * that alone; the one least wrong then goes on from all of it. The first number
+ * is that of the running week or month, so a year ahead never needs one of last
+ * year that is not over: a week looks 52 weeks back, never by its number.
  */
 export function expectedFrom(
   past: readonly bigint[],
@@ -128,7 +137,9 @@ export function expectedFrom(
   ahead: number,
   places: number,
 ): ExpectedEstimate {
-  if (past.length < LEAST_PAST) return { short: true, times: past.length };
+  const filled = past.filter((one) => one > 0n).length;
+  if (past.length < LEAST_PAST || filled < LEAST_FILLED)
+    return { short: true, times: past.length, filled };
   const year = TIMES_A_YEAR[every];
   const held = Math.min(
     MOST_HELD[every],
@@ -192,7 +203,7 @@ export function whyExpected(
   every: ExpectedEvery,
 ): string {
   if ('short' in estimate)
-    return `Too little history: ${String(estimate.times)} whole ${every}${estimate.times === 1 ? '' : 's'}, and ${String(LEAST_PAST)} are needed.`;
+    return `Too little history: ${String(estimate.times)} whole ${every}${estimate.times === 1 ? '' : 's'}, ${String(estimate.filled)} of them with anything in them. ${String(LEAST_PAST)} are needed, ${String(LEAST_FILLED)} of them filled.`;
   const wrong = ({ missed }: TriedMethod) =>
     `${roughly(missed, BigInt(estimate.held))} a ${every}`;
   // One of each kind: nobody reads nine lines about last year.
@@ -205,7 +216,7 @@ export function whyExpected(
     );
   return [
     `${methodWords(estimate.method, every)}.`,
-    `Tried on the last ${String(estimate.held)} ${every}s, which it had not seen: wrong by ${wrong(estimate.tried[0]!)}.`,
+    `The least wrong of ${String(estimate.tried.length)} ways on the last ${String(estimate.held)} ${every}s, which none of them had seen: by ${wrong(estimate.tried[0]!)}.`,
     ...others.map(
       (one) => `${methodWords(one.method, every)}: wrong by ${wrong(one)}.`,
     ),
@@ -213,16 +224,20 @@ export function whyExpected(
 }
 
 /** The whole weeks or months of a thing's past, from its first row on: one
- * without a row counts as none. `sums` by the first day of each. */
+ * without a row counts as none. `sums` by the first day of each. A thing that
+ * began in the middle of one (`began`) has no whole one there: it is left out. */
 export function pastOf(
   sums: ReadonlyMap<string, string>,
   every: ExpectedEvery,
   running: string,
+  began: string | null = null,
 ): bigint[] {
-  const first = [...sums.keys()]
+  let first = [...sums.keys()]
     .filter((start) => start < running && exactUnits(sums.get(start)!) !== 0n)
     .sort()[0];
   if (first === undefined) return [];
+  if (began !== null && began > first && began < timeAfter(first, every))
+    first = timeAfter(first, every);
   const past: bigint[] = [];
   for (let start = first; start < running; start = timeAfter(start, every))
     past.push(positive(exactUnits(sums.get(start) ?? '0')));
@@ -237,18 +252,20 @@ export interface KeptNumber {
   readonly low?: string | null;
   readonly high?: string | null;
   readonly reason?: string | null;
-  /** A person's number counts in every week or month up to this day. */
+  /** It counts in every week or month up to this day. */
   readonly until?: string | null;
   /** The method, where the button made it and nobody changed it since; null: it
    * is a person's. */
   readonly method: string | null;
-  /** When it was made; the newest of its kind counts. */
+  /** When its thing, day, number or last day was last written; the newest of its
+   * kind counts. */
   readonly made: string;
 }
 export interface StandingNumber {
   readonly number: KeptNumber;
-  /** Other numbers of persons for the same time that say something else. */
-  readonly others: number;
+  /** Other numbers of persons for the same time that say something else, the
+   * newest first: they are named, never added. */
+  readonly others: readonly KeptNumber[];
 }
 /** Which number counts in each of these weeks or months: a person's above a
  * calculated one, then the newest. None is changed by another. */
@@ -274,8 +291,7 @@ export function standingNumbers(
       .filter(
         ({ number, from }) =>
           from === start ||
-          (number.method === null &&
-            from < start &&
+          (from < start &&
             typeof number.until === 'string' &&
             start <= number.until),
       )
@@ -287,7 +303,7 @@ export function standingNumbers(
         number,
         others: persons.filter(
           (one) => exactUnits(one.likely) !== exactUnits(number.likely),
-        ).length,
+        ),
       });
   }
   return found;
@@ -299,13 +315,51 @@ export interface ExpectedTime {
   readonly from: string;
   readonly to: string;
   readonly likely: string;
-  /** What the past's own list has for it already, open or finished. */
-  readonly came: string;
+  /** Whose number it is, and who said something else, for the sum. */
+  readonly whose?: string | undefined;
 }
 export interface ExpectedOfItem {
   readonly every: ExpectedEvery;
-  /** What the past stands for: also what goes into made parts. */
+  /** The numbers stand for everything that goes out: what goes into made parts
+   * is real too, and not wanted beside them. */
   readonly everything: boolean;
   /** From the running one on, in order. */
   readonly times: readonly ExpectedTime[];
+}
+
+/** So much of a week or month, wanted on a day. */
+export interface ExpectedPiece {
+  readonly day: string;
+  readonly quantity: bigint;
+}
+const daysFrom = (from: string, to: string) =>
+  Math.round((at(to) - at(from)) / DAY);
+/**
+ * What is left of a week or month after what is real, laid out over the days
+ * still to come in pieces of at most seven, each wanted on its first day. So a
+ * week is one piece. A month never asks for more a day than its number divided
+ * by its days: what did not come by now is not made up for at its end.
+ */
+export function laidOut(
+  time: ExpectedTime,
+  every: ExpectedEvery,
+  left: bigint,
+  today: string,
+): readonly ExpectedPiece[] {
+  const first = time.from < today ? today : time.from;
+  if (left <= 0n || first >= time.to) return [];
+  if (every === 'week') return [{ day: first, quantity: left }];
+  const days = daysFrom(first, time.to);
+  const most =
+    (exactUnits(time.likely) * BigInt(days)) /
+    BigInt(daysFrom(time.from, time.to));
+  const all = left < most ? left : most;
+  const until = (day: number) => (all * BigInt(day)) / BigInt(days);
+  const pieces: ExpectedPiece[] = [];
+  for (let day = 0; day < days; day += 7)
+    pieces.push({
+      day: said(at(first) + day * DAY),
+      quantity: until(Math.min(day + 7, days)) - until(day),
+    });
+  return pieces;
 }

@@ -39,6 +39,7 @@ import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
+import { expectedCreateOf, expectedNumbersOf } from './expected-design.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { writeOffOffers } from './write-off.js';
 import {
@@ -95,6 +96,7 @@ export type StepEngineKind =
   | 'sendReminder'
   | 'orderItems'
   | 'draftNeeds'
+  | 'keepExpected'
   | 'settle'
   | 'approveRequest'
   | 'sendBackRequest'
@@ -1385,6 +1387,20 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           ]
         : [];
     },
+  ),
+  // DEMAND-1: what is likely of the ticked things, kept as ordinary records.
+  keepExpected: drafting(
+    'keepExpected',
+    'Keep what is likely of the ticked ones as expected',
+    [],
+    'Each number becomes an ordinary record of the type that holds expected numbers. A number a person typed or changed stands as it is, and no earlier record is changed. Nothing is ordered, made, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        return create
+          ? [{ entityId: one.thingEntityId, operationIds: [create] }]
+          : [];
+      }),
   ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',

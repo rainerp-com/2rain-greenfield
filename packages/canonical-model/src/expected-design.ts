@@ -5,6 +5,9 @@
  * what its orders are made of, the numbers feed the one plan (`made-plan.ts`).
  */
 import { buyingOrdersOf } from './buying-orders.js';
+import { neededOnOf } from './enough.js';
+import { itemFlowsOf } from './item-flow.js';
+import { madePlanDeclared } from './made-plan.js';
 import { TIMES_A_YEAR, type ExpectedEvery } from './expected-need.js';
 import {
   active,
@@ -14,7 +17,7 @@ import {
   type Json,
 } from './record-fact.js';
 
-export const EXPECTED_SURFACE_READER = 292;
+export const EXPECTED_SURFACE_READER = 293;
 
 /** Where the past is read: a list with a thing, a number and a day. */
 export interface ExpectedPast {
@@ -42,8 +45,15 @@ export interface ExpectedDeclaration {
   /** The text the button fills with its method; empty on a person's number. */
   readonly madeBy: string;
   readonly name?: string | undefined;
+  /** For the estimate only: what really came is told by `eats`. */
   readonly past: ExpectedPast;
-  /** The past also holds what goes into made parts. */
+  /** The orders these numbers stand for. Their whole lines, open or finished,
+   * eat up what was expected; `not`: the stages that do not count. */
+  readonly eats: readonly {
+    readonly entity: string;
+    readonly not?: readonly string[] | undefined;
+  }[];
+  /** They stand for everything that goes out, also into made parts. */
   readonly everything?: true | undefined;
 }
 export interface ExpectedNumbers extends ExpectedDeclaration {
@@ -89,7 +99,28 @@ export function plannedNumbersOf(def: unknown): ExpectedNumbers | null {
       ) ?? null)
     : null;
 }
-export const createOperationOf = (def: unknown, entityId: string) =>
+/** Record types whose lines are promised of a kind of thing, but for the one
+ * that makes things: its lines are needs of made parts. */
+export const orderTypesOf = (def: unknown, thingEntityId: string) => {
+  const making = madePlanDeclared(def)?.figure;
+  return itemFlowsOf(def).flatMap((flow) => {
+    const parent = relationOf(def, flow.parentRelationId);
+    return flow.direction === 'demand' &&
+      flow.figureId !== making &&
+      parent &&
+      target(relationOf(def, flow.itemRelationId)?.targetEntity) ===
+        thingEntityId
+      ? [
+          {
+            flow,
+            entityId: target(parent.targetEntity),
+            lineEntityId: target(parent.sourceEntity),
+          },
+        ]
+      : [];
+  });
+};
+export const expectedCreateOf = (def: unknown, entityId: string) =>
   rows(def, 'operations').find(
     (operation) =>
       active(operation) &&
@@ -108,7 +139,7 @@ export const parentOf = (def: unknown, entityId: string) =>
       target(one.sourceEntity) === entityId,
   );
 /** The stages of a type, and the field that holds them. */
-export function stagesOfType(def: unknown, entityId: string) {
+export function stagesOfRecord(def: unknown, entityId: string) {
   const machine = rows(def, 'stateMachines').find(
     (one) => active(one) && target(one.entity) === entityId,
   );
@@ -122,6 +153,8 @@ export function stagesOfType(def: unknown, entityId: string) {
       }
     : null;
 }
+export const PAST_DAY_DIFFERS =
+  'where the past of expected numbers is a kind of order they stand for, it goes by the day the plan itself says an order needs its goods, or one order would count in two weeks';
 /** Why these numbers cannot hold, or null. */
 export function expectedProblem(
   def: unknown,
@@ -148,6 +181,13 @@ export function expectedProblem(
   };
   const isNumber = (kind: string | null) =>
     kind === 'exactDecimalFieldType' || kind === 'integerFieldType';
+  // Two a year are 0.17 a month: a whole number would make them none, or one.
+  const holdsParts = (id: string) =>
+    rows(def, 'fields').some(
+      (one) =>
+        one.fieldId === id &&
+        Number((one.fieldType as { scale?: number }).scale ?? 0) > 0,
+    );
   const own = link(declared.thing);
   const entityId = target(own?.sourceEntity);
   if (!own || surfaceId !== `${entityId.replace(':entity.', ':surface.')}_list`)
@@ -187,7 +227,7 @@ export function expectedProblem(
   )
     return 'the past of expected numbers has a number on each row and a day on it or on its record';
   if (past.stage) {
-    const stages = on.map((id) => stagesOfType(def, id));
+    const stages = on.map((id) => stagesOfRecord(def, id));
     if (
       !stages.some(
         (one) =>
@@ -218,13 +258,30 @@ export function expectedProblem(
       ['dateFieldType', undefined].includes(kind(id) as string | undefined),
     ) ||
     ![declared.likely, declared.low, declared.high].every(
-      (id) => id === undefined || isNumber(kind(id)!),
+      (id) =>
+        id === undefined ||
+        (kind(id) === 'exactDecimalFieldType' && holdsParts(id)),
     ) ||
     ![declared.reason, declared.madeBy, declared.name].every((id) =>
       ['textFieldType', undefined].includes(kind(id) as string | undefined),
     )
   )
     return 'an expected number has a day, numbers and texts of its own record type';
+  const orders = orderTypesOf(def, target(own.targetEntity));
+  for (const eats of declared.eats) {
+    const order = orders.find((one) => one.entityId === eats.entity);
+    const stages = stagesOfRecord(def, eats.entity)?.states ?? [];
+    if (
+      !order ||
+      eats.not?.some((id) => !stages.some(({ stateId }) => stateId === id))
+    )
+      return 'expected numbers stand for orders whose lines are promised of the same kind of thing, each with stages of its own that do not count';
+    if (
+      order.flow.itemRelationId === past.thing &&
+      past.day !== neededOnOf(def)
+    )
+      return PAST_DAY_DIFFERS;
+  }
   if (declared.ahead > TIMES_A_YEAR[declared.every])
     return 'expected numbers go at most a year ahead';
   return expectedNumbersOf(def).filter(

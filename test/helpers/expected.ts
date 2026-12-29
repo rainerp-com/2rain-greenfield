@@ -1,0 +1,94 @@
+import { withEnough } from './enough.js';
+import { NEEDED_ON, SALE } from './made-plan.js';
+import {
+  changed,
+  entity,
+  field,
+  ns,
+  relation,
+  type Json,
+} from './part-for-record-designs.js';
+
+/**
+ * DEMAND-1: a company that says what is likely to come. Its past stands on a
+ * list it made this morning, "Kiln firings", its numbers on "Kiln outlook". No
+ * code names either; the names are test cases only.
+ */
+export const OUTLOOK = 'custom_kiln_outlook';
+export const FIRINGS = 'custom_kiln_firings';
+export const outlook = (local: string) => field(`${OUTLOOK}_${local}`);
+export const firing = (local: string) => field(`${FIRINGS}_${local}`);
+export const OUTLOOK_THING = relation(`${OUTLOOK}_what`);
+export const FIRING_THING = relation(`${FIRINGS}_what`);
+
+/** Both record types, in one set. */
+export const KILN_LISTS = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Kiln outlook',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'From', type: 'date' },
+        { label: 'Up to', type: 'date' },
+        { label: 'Maybe', type: 'decimal', scale: 2 },
+        { label: 'At least', type: 'decimal', scale: 2 },
+        { label: 'At most', type: 'decimal', scale: 2 },
+        { label: 'Pieces', type: 'number' },
+        { label: 'Because', type: 'text' },
+        { label: 'How', type: 'text' },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(OUTLOOK),
+      label: 'What',
+      target: entity('item'),
+    },
+    {
+      kind: 'addRecordType',
+      label: 'Kiln firings',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        { label: 'Fired', type: 'date' },
+        { label: 'So many', type: 'decimal', scale: 2 },
+      ],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(FIRINGS),
+      label: 'What',
+      target: entity('item'),
+    },
+  ],
+};
+export const EXPECTED = Object.freeze({
+  kind: 'declareExpectedNeed' as const,
+  entity: entity(OUTLOOK),
+  expecting: 'fromPast' as const,
+  every: 'week' as const,
+  ahead: '12',
+  thing: OUTLOOK_THING,
+  day: outlook('from'),
+  until: outlook('up_to'),
+  likely: outlook('maybe'),
+  low: outlook('at_least'),
+  high: outlook('at_most'),
+  reason: outlook('because'),
+  madeBy: outlook('how'),
+  past: FIRING_THING,
+  pastAmount: firing('so_many'),
+  pastDay: firing('fired'),
+  eats: [entity(SALE)],
+  eatsNot: ['draft', 'cancelled'].map((one) => `${ns}state.${SALE}_${one}`),
+  standsFor: 'orders' as const,
+});
+export { NEEDED_ON, SALE };
+/** Both lists beside everything the plan stands on, and nothing expected yet. */
+export const beforeExpected = (from: Json = withEnough()): Json =>
+  changed(from, KILN_LISTS);
+export const withExpected = (from?: Json): Json =>
+  changed(beforeExpected(from), EXPECTED);

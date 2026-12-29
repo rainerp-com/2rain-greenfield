@@ -2389,6 +2389,14 @@ const listExpected = z.strictObject({
       })
       .optional(),
   }),
+  eats: z
+    .array(
+      z.strictObject({
+        entity: CanonicalIdSchema,
+        not: z.array(CanonicalIdSchema).min(1).max(50).optional(),
+      }),
+    )
+    .max(4),
   everything: z.literal(true).optional(),
 });
 const conditionScalars = {

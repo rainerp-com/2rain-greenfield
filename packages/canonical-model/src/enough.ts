@@ -3,7 +3,7 @@ import {
   exactDecimal,
   exactUnits,
 } from './buying-orders.js';
-import type { ExpectedOfItem } from './expected-need.js';
+import type { ExpectedEvery, ExpectedOfItem } from './expected-need.js';
 import { madePlanDeclared } from './made-plan.js';
 
 /**
@@ -14,7 +14,7 @@ import { madePlanDeclared } from './made-plan.js';
  * for what is bought and what is made (`made-plan.ts`); what is read is in
  * `postgres-provider/src/enough-read.ts`.
  */
-export const ENOUGH_SURFACE_READER = 291;
+export const ENOUGH_SURFACE_READER = 292;
 export const MOST_USED_DAYS = 730;
 
 /** Numbers of one place: the item itself, or a record type that links to it. */
@@ -195,12 +195,26 @@ export interface EnoughSum {
   /** DEMAND-1: what is likely beyond what really came or is ordered, by that
    * day; where the item has expected numbers. */
   readonly expected?: {
-    /** So many weeks or months, all their numbers and all that is real. */
-    readonly times: number;
-    readonly likely: string;
+    readonly every: ExpectedEvery;
+    /** The weeks or months that begin by that day. */
+    readonly times: readonly {
+      readonly from: string;
+      readonly likely: string;
+      /** Really ordered in it, open or finished. */
+      readonly real: string;
+      /** What of the rest is wanted by that day. */
+      readonly wanted: string;
+      readonly whose?: string;
+    }[];
     readonly more: string;
     /** Days until then that use counts for, for no number covers them. */
     readonly usedDays: number;
+    /** What is really wanted on those days: use is compared with that alone. */
+    readonly against: string;
+    /** The first day no number is there for, where a later one was needed. */
+    readonly ends?: string;
+    /** Of what is made: what it takes that has no delivery days. */
+    readonly noLead?: readonly string[];
   };
   /** Missing on that day; and what is missing only later. */
   readonly missing: string;
@@ -228,7 +242,9 @@ export function sumLines(
   const count = (quantity: string) => withUnit(quantity, unit);
   const { used } = enough;
   const by = sum.by === null ? '' : ` by ${sum.by}`;
-  const wanted = exactUnits(sum.promised) + exactUnits(sum.parts);
+  const wanted = sum.expected
+    ? exactUnits(sum.expected.against)
+    : exactUnits(sum.promised) + exactUnits(sum.parts);
   const byUse = exactUnits(sum.used) > wanted;
   const larger = byUse ? sum.used : exactDecimal(wanted);
   const all = exactDecimal(exactUnits(sum.missing) + exactUnits(sum.later));
@@ -280,18 +296,38 @@ function expectedLines(
   enough: ItemEnough,
   unit: string,
 ): string[] {
-  if (!expected || !enough.expected) return [];
-  const { every } = enough.expected;
-  const { times, likely, more, usedDays } = expected;
-  if (times === 0) return [];
+  if (!expected || !expected.times.length) return [];
+  const { every, times, more, usedDays, ends, noLead = [] } = expected;
+  const count = (quantity: string) => withUnit(quantity, unit);
+  const named = times.slice(0, MOST_NAMED).map((time) => {
+    const rest = exactUnits(time.likely) - exactUnits(time.real);
+    const all = rest <= 0n || exactUnits(time.wanted) >= rest;
+    return `${every === 'week' ? `week from ${time.from}` : time.from.slice(0, 7)}: ${count(time.likely)} expected${time.whose === undefined ? '' : ` (${time.whose})`}, ${count(time.real)} really ordered${
+      rest <= 0n
+        ? ''
+        : all
+          ? `, ${count(time.wanted)} more`
+          : `, the rest laid over its days: ${count(time.wanted)} wanted by ${by ?? enough.today}`
+    }`;
+  });
   return [
-    `Expected ${by === null ? `in this ${every}; nobody said how many days it takes, so no later ${every} counts` : `by ${by}`}: ${withUnit(likely, unit)} in ${String(times)} ${every}${times === 1 ? '' : 's'}. In each the larger of expected and real counts, never both: ${withUnit(more, unit)} more than what is real.`,
+    `Expected${by === null ? ` in this ${every}, for nobody said how many days it takes` : ` by ${by}`}, the larger of expected and really ordered in each ${every}, never both: ${named.join('; ')}${times.length > named.length ? `; and ${String(times.length - named.length)} more ${every}s` : ''}. That is ${count(more)} beside what is promised.`,
+    ...(ends === undefined
+      ? []
+      : [
+          `No expected number stands from ${ends} on, and later days count too.`,
+        ]),
+    ...(noLead.length
+      ? [
+          `How far ahead its parts must be looked at is not known: ${noLead.join(', ')} ${noLead.length === 1 ? 'has' : 'have'} no delivery days.`,
+        ]
+      : []),
     ...(enough.used === null
       ? []
       : [
           usedDays === 0
             ? 'Past use does not count: an expected number covers every one of these days.'
-            : `Past use counts for ${String(usedDays)} of these days only, those no expected number covers.`,
+            : `Past use counts for ${String(usedDays)} of these days only, those no expected number covers, and is compared with what is promised in those alone.`,
         ]),
   ];
 }

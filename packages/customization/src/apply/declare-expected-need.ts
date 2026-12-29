@@ -1,11 +1,14 @@
 import {
   expectedNumbersOf,
+  orderTypesOf,
   parentOf,
-  stagesOfType,
+  plannedNumbersOf,
+  stagesOfRecord,
   type ExpectedDeclaration,
 } from '../../../canonical-model/src/expected-design.js';
 import { TIMES_A_YEAR } from '../../../canonical-model/src/expected-need.js';
-import { plannedNumbersOf } from '../../../canonical-model/src/expected-design.js';
+import { madePlanDeclared } from '../../../canonical-model/src/made-plan.js';
+import { neededOnOf } from '../../../canonical-model/src/enough.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
 import { type BuyingOrderChoice, writable } from './declare-buying-orders.js';
@@ -37,6 +40,9 @@ export interface ExpectedNeedHost {
   readonly pastAmounts: readonly BuyingOrderChoice[];
   readonly pastDays: readonly BuyingOrderChoice[];
   readonly pastStages: readonly BuyingOrderChoice[];
+  /** Orders the numbers can stand for, and their stages. */
+  readonly orders: readonly BuyingOrderChoice[];
+  readonly orderStages: readonly BuyingOrderChoice[];
 }
 
 type Row = Readonly<Json>;
@@ -83,7 +89,14 @@ export function expectedNeedHosts(def: Row): ExpectedNeedHost[] {
         .map((f) => ({ value: String(f.fieldId), label: String(f.label) }));
     const [days, numbers, texts] = [
       of('dateFieldType'),
-      of(...NUMBERS),
+      // Two a year are 0.17 a month: a whole number cannot hold that.
+      of('exactDecimalFieldType').filter(({ value }) =>
+        mine.some(
+          (f) =>
+            f.fieldId === value &&
+            Number((f.fieldType as { scale?: number }).scale ?? 0) > 0,
+        ),
+      ),
       of('textFieldType'),
     ];
     if (!days.length || !numbers.length || texts.length < 2) return [];
@@ -91,8 +104,10 @@ export function expectedNeedHosts(def: Row): ExpectedNeedHost[] {
     const kinds = new Set(own.map((r) => target(r.targetEntity)));
     const pasts = links.flatMap((r) => {
       const from = target(r.sourceEntity);
-      const amounts = (fields.get(from) ?? []).filter((f) =>
-        NUMBERS.includes(kindOf(f)),
+      const amounts = (fields.get(from) ?? []).filter(
+        (f) =>
+          NUMBERS.includes(kindOf(f)) &&
+          !String(f.fieldId).endsWith('_line_number'),
       );
       const parent = parentOf(def, from);
       const on = parent ? [from, target(parent.targetEntity)] : [from];
@@ -108,6 +123,7 @@ export function expectedNeedHosts(def: Row): ExpectedNeedHost[] {
         ? [{ relation: r, from, on, amounts, dates }]
         : [];
     });
+    const orders = [...kinds].flatMap((kind) => orderTypesOf(def, kind));
     const named = (f: Row) => ({
       value: String(f.fieldId),
       label: `${String(f.label)} of ${label(target(f.entity))}`,
@@ -138,10 +154,26 @@ export function expectedNeedHosts(def: Row): ExpectedNeedHost[] {
             pastStages: uniqueChoices(
               pasts.flatMap(({ on }) =>
                 on.flatMap((id) =>
-                  (stagesOfType(def, id)?.states ?? []).map((state) => ({
+                  (stagesOfRecord(def, id)?.states ?? []).map((state) => ({
                     value: state.stateId,
                     label: `${state.label} of ${label(id)}`,
                   })),
+                ),
+              ),
+            ),
+            orders: uniqueChoices(
+              orders.map((one) => ({
+                value: one.entityId,
+                label: label(one.entityId),
+              })),
+            ),
+            orderStages: uniqueChoices(
+              orders.flatMap((one) =>
+                (stagesOfRecord(def, one.entityId)?.states ?? []).map(
+                  (state) => ({
+                    value: state.stateId,
+                    label: `${state.label} of ${label(one.entityId)}`,
+                  }),
                 ),
               ),
             ),
@@ -284,7 +316,7 @@ export function applyExpectedNeed(
     );
   const not = [...new Set(patch.pastNot ?? [])];
   const stages = on
-    .map((id) => stagesOfType(authored, id))
+    .map((id) => stagesOfRecord(authored, id))
     .find((one) => one?.states.some(({ stateId }) => not.includes(stateId)));
   if (
     not.length &&
@@ -295,6 +327,34 @@ export function applyExpectedNeed(
     );
   if (stages && stages.states.every(({ stateId }) => not.includes(stateId)))
     return fail('Leave at least one stage that counts.');
+  const orders = orderTypesOf(authored, thing);
+  const eaten = [...new Set(patch.eats ?? [])];
+  if (!eaten.every((id) => orders.some((one) => one.entityId === id)))
+    return fail(
+      `Choose listed orders whose lines are promised of ${labelOf(thing)}. Records that make something are none: what they take is chosen by what the numbers stand for.`,
+    );
+  if (orders.length && !eaten.length)
+    return fail(
+      `Say which orders the numbers stand for: ${orders.map((one) => labelOf(one.entityId)).join(', ')}. Without it an order would count beside what was expected of it.`,
+    );
+  const eatsNot = [...new Set(patch.eatsNot ?? [])];
+  const statesOf = (id: string) =>
+    (stagesOfRecord(authored, id)?.states ?? []).map(({ stateId }) => stateId);
+  if (!eatsNot.every((id) => eaten.some((one) => statesOf(one).includes(id))))
+    return fail(
+      'The stages of orders that do not count are stages of the orders the numbers stand for.',
+    );
+  if (
+    orders.some(
+      (one) =>
+        eaten.includes(one.entityId) &&
+        one.flow.itemRelationId === from.relationId,
+    ) &&
+    patch.pastDay !== neededOnOf(authored)
+  )
+    return fail(
+      'The past is a kind of order the numbers stand for, so it goes by the day the plan itself uses: the one “Orders from the buying list” or the plan for made parts names as the day an order needs its goods. Choose that day, or name it there first. By another day one order would count in two weeks.',
+    );
   const named = writable(authored, host.entityId).some(
     (f) => f.fieldId === name && kindOf(f) === 'textFieldType',
   );
@@ -317,12 +377,16 @@ export function applyExpectedNeed(
       ...(parent && { parent: String(parent.relationId) }),
       ...(stages && { stage: { field: stages.field, not } }),
     },
-    ...(patch.pastHolds === 'everything' && { everything: true as const }),
+    eats: eaten.map((entity) => {
+      const not = eatsNot.filter((id) => statesOf(entity).includes(id));
+      return { entity, ...(not.length && { not }) };
+    }),
+    ...(patch.standsFor === 'everything' && { everything: true as const }),
   };
   // What must be filled and the button would not fill: said now.
   const filled = new Set<unknown>([
     ...Object.values(expected),
-    stagesOfType(authored, host.entityId)?.field,
+    stagesOfRecord(authored, host.entityId)?.field,
   ]);
   for (const id of [patch.reason, patch.until]) filled.delete(id);
   const empty = [
@@ -354,6 +418,23 @@ export function applyExpectedNeed(
   return write(expected);
 }
 
+/** Orders whose lines are promised and that the numbers do not stand for. */
+const added = (def: Row, one: ReturnType<typeof expectedNumbersOf>[number]) => {
+  const others = orderTypesOf(def, one.thingEntityId).filter(
+    ({ entityId }) => !one.eats.some(({ entity }) => entity === entityId),
+  );
+  return others.length
+    ? ` ${others
+        .map(
+          ({ entityId }) =>
+            `“${String(rows(def, 'entities').find((e) => e.entityId === entityId)?.label)}”`,
+        )
+        .join(
+          ', ',
+        )} are not among what is expected: their lines are added to it.`
+    : '';
+};
+
 /** What the approver reads when it is added, changed or taken off. */
 export function expectedNeedSentences(from: Row, to: Row): string[] {
   const [before, after] = [expectedNumbersOf(from), expectedNumbersOf(to)];
@@ -382,17 +463,19 @@ export function expectedNeedSentences(from: Row, to: Row): string[] {
       const { past } = one;
       const stages = past.stage
         ? [one.pastEntityId, one.pastParentId ?? '']
-            .flatMap((id) => stagesOfType(to, id)?.states ?? [])
+            .flatMap((id) => stagesOfRecord(to, id)?.states ?? [])
             .filter(({ stateId }) => past.stage!.not.includes(stateId))
             .map(({ label }) => `“${label}”`)
         : [];
       return [
         `${holder} holds what is likely to come of each “${labelIn(to, one.thingEntityId)}”, one number for a ${one.every}. Customize then offers the lists “What is likely to come” with low, likely and high for the next ${String(one.ahead)} ${one.every}s and why, and the button “Keep as expected”: a person ticks rows, reads the numbers and confirms, and they become ordinary records of ${holder}.`,
+        `Whoever may see ${holder} sees what the past adds up to, for a number says it: its rights are its own.`,
         `The past is read from ${field(past.amount)} by ${field(past.day)}. ${stages.length ? `Records in the stage ${stages.join(', ')} do not count; all others do.` : 'Records in every stage count, drafts and cancelled ones too where there are any.'} The numbers are taken in the thing’s own unit unless the design knows the unit of those rows.`,
         `A number a person typed or changed stands above a calculated one, and no press changes it. A new calculated number never changes an old record: the newest counts and the old one stays.`,
         ...(one.entityId === plan?.entityId
           ? [
-              `“What to order”${(to.surfaces as Row[]).some((s) => (s.list as Row | undefined)?.madePlan) ? ' and the plan for made parts' : ''} then also count what is expected until goods ordered today can be here. In each ${one.every} the larger of expected and really ordered counts, never both, and past use counts only for days without an expected number. ${one.everything ? 'The past also holds what goes into made parts, so their needs are not added.' : 'The past is what customers order, so what made parts need is added.'} Whoever may not read all of ${holder} and of “${labelIn(to, one.pastEntityId)}” loses these lists, also if they had them before.`,
+              `“What to order”${madePlanDeclared(to) ? ' and the plan for made parts' : ''} then also count what is expected until goods ordered today can be here. In each ${one.every} the larger of expected and really ordered counts, never both: whole lines of ${one.eats.map(({ entity }) => `“${labelIn(to, entity)}”`).join(', ') || 'no orders'} by ${neededOnOf(to) === undefined ? 'the day they were written' : `${field(neededOnOf(to)!)}, or the day they were written where that is empty`}, open or finished. Past use counts only for days without an expected number. ${one.everything ? 'The numbers stand for everything that goes out, so what made parts need is not added.' : 'What made parts need is added.'}${added(to, one)}`,
+              `${madePlanDeclared(to) ? 'Both lists' : 'That list'} then rest on ${holder}${one.eats.length ? ` and on ${one.eats.map(({ entity }) => `“${labelIn(to, entity)}”`).join(', ')}` : ''} as well: whoever may not read all of these loses them, also if they had them before. They say so and show no smaller number. “What is likely to come” rests on “${labelIn(to, one.pastEntityId)}” too.`,
             ]
           : [
               'No plan counts them: orders from the buying list are not made of this kind of thing.',

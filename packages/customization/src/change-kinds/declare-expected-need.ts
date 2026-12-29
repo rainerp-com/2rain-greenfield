@@ -35,7 +35,9 @@ export const ExpectedNeedPatch = z.strictObject({
   pastAmount: draftId.optional(),
   pastDay: draftId.optional(),
   pastNot: z.array(draftId).min(1).max(50).optional(),
-  pastHolds: z.enum(['orders', 'everything']).optional(),
+  eats: z.array(draftId).min(1).max(4).optional(),
+  eatsNot: z.array(draftId).min(1).max(50).optional(),
+  standsFor: z.enum(['orders', 'everything']).optional(),
 });
 
 export const expectedNeedOffers = (
@@ -76,7 +78,7 @@ export const expectedNeedKind = defineChangeKind({
   drafter: {
     input: ExpectedNeedPatch,
     guidance:
-      'Use declareExpectedNeed when an owner wants to see what is likely to come of each thing, by week or month, from any list of the past, and wants the buying plan to count it. expecting fromPast adds it for a listed record type of expected numbers; expecting no takes it off. thing is its link to the thing, day the date a number begins, likely the number; low, high, reason and until (the last day a person’s number holds) where listed; madeBy a text the button fills with the method. past is the link of the record type the past is read from, with pastAmount, pastDay and in pastNot the stages that do not count: name drafts and cancelled ones. pastHolds is orders for what customers order, everything when it also holds what goes into made parts. A missing record type is added first (addRecordType with a link, addField). It orders nothing: a person keeps numbers by a button, and adds no permission.',
+      'Use declareExpectedNeed when an owner wants to see what is likely to come of each thing, by week or month, from any list of the past, and wants the buying plan to count it. expecting fromPast adds it for a listed record type of expected numbers; expecting no takes it off. thing is its link to the thing, day the date a number begins, likely the number; low, high, reason and until (the last day a person’s number holds) where listed; madeBy a text the button fills with the method. past is the link of the record type the past is read from, with pastAmount, pastDay and in pastNot the stages that do not count: name drafts and cancelled ones. eats names the listed orders the numbers stand for, eatsNot their drafts and cancelled stages; standsFor is orders for what customers order, everything when what goes into made parts is in them too. A missing record type is added first (addRecordType with a link, addField). It orders nothing: a person keeps numbers by a button, and adds no permission.',
     examples: [
       {
         kind: 'declareExpectedNeed',
@@ -90,7 +92,7 @@ export const expectedNeedKind = defineChangeKind({
         past: 'northstar.app:relation.custom_past_thing',
         pastAmount: 'northstar.app:field.custom_past_amount',
         pastDay: 'northstar.app:field.custom_past_day',
-        pastHolds: 'orders',
+        standsFor: 'orders',
       },
     ],
   },
@@ -146,8 +148,22 @@ export const expectedNeedKind = defineChangeKind({
         shown: (offer) => (offer as ExpectedNeedOffer).pastStages.length > 0,
       },
       {
-        name: 'pastHolds',
-        label: 'What this past is',
+        name: 'eats',
+        label: 'Orders these numbers stand for: they use up what was expected',
+        control: 'checkboxes',
+        options: pick('orders'),
+        shown: (offer) => (offer as ExpectedNeedOffer).orders.length > 0,
+      },
+      {
+        name: 'eatsNot',
+        label: 'Stages of those orders that do not count',
+        control: 'checkboxes',
+        options: pick('orderStages'),
+        shown: (offer) => (offer as ExpectedNeedOffer).orderStages.length > 0,
+      },
+      {
+        name: 'standsFor',
+        label: 'What the numbers stand for',
         control: 'select',
         options: () => [
           {

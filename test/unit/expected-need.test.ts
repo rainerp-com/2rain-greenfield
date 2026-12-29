@@ -35,7 +35,7 @@ test('last year and 5 % more is least wrong, and says how wrong each was', () =>
   const why = whyExpected(found, 'month');
   assert.match(
     why,
-    /^Same month last year and 5 % more\. Tried on the last 6 months, which it had not seen: wrong by 1\.2 a month\./u,
+    /^Same month last year and 5 % more\. The least wrong of 11 ways on the last 6 months, which none of them had seen: by 1\.2 a month\./u,
   );
   assert.match(why, /Average of the last year: wrong by 34\.8 a month\./u);
 });
@@ -73,10 +73,15 @@ test('at a tie the simpler one: the same every week is an average', () => {
 
 test('too little history is an answer', () => {
   const found = expectedFrom(units([5, 5, 5, 5, 5]), 'month', 3, 0);
-  assert.deepEqual(found, { short: true, times: 5 });
+  assert.deepEqual(found, { short: true, times: 5, filled: 5 });
   assert.equal(
     whyExpected(found, 'month'),
-    'Too little history: 5 whole months, and 6 are needed.',
+    'Too little history: 5 whole months, 5 of them with anything in them. 6 are needed, 4 of them filled.',
+  );
+  // Long enough, but almost nothing in it.
+  assert.ok(
+    'short' in
+      expectedFrom(units([1, 0, 0, 0, 0, 1, 0, 0, 1, 0]), 'week', 1, 2),
   );
 });
 
@@ -100,4 +105,30 @@ test('weeks begin on Monday, a month is a month, and an empty one is none', () =
     ),
     units([3, 0, 4]),
   );
+  // It began on the 12th of October: that month is no whole one.
+  assert.deepEqual(
+    pastOf(
+      new Map([
+        ['2026-10-01', '3'],
+        ['2026-12-01', '4'],
+      ]),
+      'month',
+      '2027-01-01',
+      '2026-10-12',
+    ),
+    units([0, 4]),
+  );
+});
+
+test('two a year keep their decimals', () => {
+  const slow = expectedFrom(
+    units([1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1]),
+    'month',
+    2,
+    2,
+  );
+  assert.ok(!('short' in slow));
+  const average = expectedFrom(units([1, 0, 1, 0, 1, 1, 0]), 'week', 1, 2);
+  assert.ok(!('short' in average));
+  assert.notEqual(average.ahead[0]!.likely, '1');
 });
