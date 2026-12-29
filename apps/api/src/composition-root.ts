@@ -93,6 +93,12 @@ export interface ComposedApplicationServerOptions {
   /** TASKS-SURVIVE-2: `'issue'` writes rendered confirmation grants as rows. */
   readonly confirmationGrantRows?: 'accept' | 'issue';
   readonly documentDemoScanner?: true;
+  /** MAIL-1: a test's own app at Microsoft. `main.ts` never passes one, so the
+   * way to Outlook and back is closed. */
+  readonly outlookApp?: {
+    readonly clientId: string;
+    readonly redirect: string;
+  };
   readonly stagedScanner?: StagedDocumentScanner;
   readonly host?: string;
   readonly port?: number;
@@ -396,6 +402,7 @@ export async function startComposedApplication(
           read: runtime.documentEmails,
           senderOf: runtime.companySender,
         },
+        ...(runtime.mailSignIn && { mailSignIn: runtime.mailSignIn }),
         recordInvoiced: runtime.recordInvoiced,
         recordOrdered: runtime.recordOrdered,
         raisedFrom: runtime.raisedFrom,
@@ -573,6 +580,7 @@ export async function openComposedApplicationRuntime(
     | 'rollbackReleaseRoot'
     | 'tenantSlug'
     | 'documentDemoScanner'
+    | 'outlookApp'
     | 'stagedScanner'
     | 'workflowScheduler'
   >,
@@ -612,6 +620,7 @@ export async function openComposedApplicationRuntime(
       },
     },
     databaseUrl: options.databaseUrl,
+    ...(options.outlookApp && { outlookApp: options.outlookApp }),
     documents: options.stagedScanner
       ? { stagedScanner: options.stagedScanner }
       : options.documentDemoScanner

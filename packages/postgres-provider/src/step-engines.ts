@@ -229,6 +229,12 @@ export interface StepDone {
   readonly carry?: Readonly<Record<string, string>>;
   /** What is left, that a new press may try. */
   readonly more?: string;
+  /** MAIL-1: it goes on at the sign-in of an outside service: where, by HTTPS
+   * only, as the engine's own connector says it. */
+  readonly away?: {
+    readonly label: string;
+    readonly href: `https://${string}`;
+  };
   /** The act answers with a file, which the browser saves: a sheet, row by row.
    * It is whole, or the act was refused. */
   readonly file?: {

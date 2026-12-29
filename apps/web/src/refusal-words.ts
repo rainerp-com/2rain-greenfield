@@ -105,7 +105,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'documentChanged previewChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
     lineFill: 'claimMismatch stalePreview',
     link: 'revisionConflict staleRevision',
-    mail: 'mailboxChanged',
+    mail: 'mailboxChanged signInGone',
     openItem:
       'dueDateChanged lineSourceChanged linesChanged policyChanged recordChanged staleRelease supplyTargetChanged supplyWithdrawRefused totalChanged',
     openItemPost: 'previewChanged recordChanged sourceChanged',

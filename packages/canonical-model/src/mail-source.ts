@@ -72,7 +72,7 @@ export const MAILBOX_STANDS = {
   live: 'It sends',
   needsPasskey: 'It waits for the owner’s passkey',
   signInRefused:
-    'Paused: the mail server does not accept the password. Give the new one',
+    'Paused: its sign-in is not accepted any more. Give the new password, or sign in again at Outlook',
   hostRefused:
     'Paused: its mail server cannot be used. End it and connect the right one',
   personLeft:
@@ -82,7 +82,10 @@ export const MAILBOX_STANDS = {
 export type MailboxStands = keyof typeof MAILBOX_STANDS;
 export const mailboxState = (stands: MailboxStands): string =>
   `${P}:box.${stands.toLowerCase()}`;
-export const MAILBOX_WAYS = { mailServer: 'A mail server' } as const;
+export const MAILBOX_WAYS = {
+  mailServer: 'A mail server',
+  outlook: 'Outlook',
+} as const;
 export const mailboxWay = (way: keyof typeof MAILBOX_WAYS): string =>
   `${P}:way.${way.toLowerCase()}`;
 export const STOP_WHY = {
@@ -308,9 +311,11 @@ registerEngineSourceProvider({
             ],
             buttons: [
               { label: 'Connect a mailbox', does: 'connectMailbox' },
+              { label: 'Connect Outlook', does: 'connectOutlook' },
               { label: 'Send a test', does: 'testMailbox' },
               { label: 'Name and signature', does: 'wordMailbox' },
               { label: 'New password', does: 'renewMailbox' },
+              { label: 'Sign in again', does: 'signInMailbox' },
               { label: 'Take over', does: 'takeOverMailbox' },
               { label: 'End', does: 'endMailbox' },
             ],

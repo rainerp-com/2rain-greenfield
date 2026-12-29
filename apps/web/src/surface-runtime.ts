@@ -1688,6 +1688,12 @@ export interface SurfaceRuntimeGateways {
   readonly itemVoids?: ItemVoidsGateway;
   /** SEND-MAIL-1: the emails of a document, and what hands them over. */
   readonly documentEmails?: DocumentEmailGateway;
+  /** MAIL-1: a person came back from the sign-in of a mail service. Absent, as
+   * in every product server: there is no such address. */
+  readonly mailSignIn?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    query: URLSearchParams,
+  ) => Promise<{ readonly ok: boolean; readonly says: string }>;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */

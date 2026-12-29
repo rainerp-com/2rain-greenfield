@@ -118,6 +118,29 @@ test('MAIL-1: no product code binds a look-up or a dialler to the guarded way ou
   ]);
 });
 
+test('MAIL-1: no product code brings an app at Microsoft, so Outlook stays closed', () => {
+  // The options that take one are named where they are passed on; an app made
+  // here would write its ID, its way back or its secret.
+  const naming = productFiles().filter((path) =>
+    /\b(?:outlookApp|OutlookApp|OutlookAppName)\b/u.test(
+      readFileSync(join(ROOT, path), 'utf8'),
+    ),
+  );
+  assert.deepEqual(naming.sort(), [
+    'apps/api/src/composition-root.ts',
+    'packages/postgres-provider/src/composed-application-runtime.ts',
+    'packages/postgres-provider/src/mail-outbox-work.ts',
+    'packages/postgres-provider/src/mailbox-acts.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+  ]);
+  const made = productFiles().filter((path) =>
+    /\boutlookApp\s*:(?!\s*options\.)/u.test(
+      readFileSync(join(ROOT, path), 'utf8'),
+    ),
+  );
+  assert.deepEqual(made, []);
+});
+
 test('INT-1b: the egress scanner sees every form of call-out it claims to see', () => {
   const cases: readonly [string, number][] = [
     ['await fetch(url)', 1],

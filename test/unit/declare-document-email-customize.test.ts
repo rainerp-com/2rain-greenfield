@@ -413,8 +413,10 @@ test('no product code can choose another sender than the one that sends nothing,
   ]);
   assert.deepEqual(found(/(implements MailSender|as MailSender)/gu), []);
   // MAIL-1: a mail server's own yes, which needs a dialler that no product code
-  // has (`connector-egress-sites.test.ts`).
-  assert.deepEqual(found(/(?<!readonly )outcome: ('sent')/gu), [
+  // has, and Outlook's, which needs an app at Microsoft that none brings
+  // (`connector-egress-sites.test.ts`, both).
+  assert.deepEqual(found(/(?<!readonly )outcome: ('sent')/gu).sort(), [
+    "packages/postgres-provider/src/mail-outlook.ts: 'sent'",
     "packages/postgres-provider/src/mail-server-transport.ts: 'sent'",
   ]);
   assert.deepEqual(found(/registerMailOutboxWork\(\s*([^)\n]*)/gu), [

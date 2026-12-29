@@ -179,6 +179,108 @@
           "expected": "made up"
         }
       ]
+    },
+    {
+      "name": "mail-sign-in-by-another-owner",
+      "claim": "The way back from Microsoft belongs to the one person who began it.",
+      "file": "db/migrations/0404_outlook.sql",
+      "original": "s.sign_in_id,s.state_digest,s.principal_id)=(t,e,company,sign_in,state_key,p)",
+      "replacement": "s.sign_in_id,s.state_digest)=(t,e,company,sign_in,state_key)",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the way back is of one person, once; another person and a second time get nothing",
+          "expected": "another owner ended the sign-in"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-twice",
+      "claim": "A sign-in at Microsoft comes back once.",
+      "file": "db/migrations/0404_outlook.sql",
+      "original": "      AND s.returned_at IS NULL AND s.ended_at IS NULL AND s.begun_at",
+      "replacement": "      AND s.begun_at",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the way back is of one person, once; another person and a second time get nothing",
+          "expected": "a sign-in worked twice"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-of-another-account",
+      "claim": "Signing in again takes only the account that was connected.",
+      "file": "db/migrations/0404_outlook.sql",
+      "original": "IS DISTINCT FROM account THEN became",
+      "replacement": "IS DISTINCT FROM account AND false THEN became",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the sign-in ends: it pauses; only the same account takes it up again",
+          "expected": "otherAccount"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-without-the-seat",
+      "claim": "Who lost the owner’s seat while Microsoft was asked connects nothing.",
+      "file": "db/migrations/0404_outlook.sql",
+      "original": "IF became = 'connected' AND NOT north_star_internal.standing_is_owner(t,e,s.principal_id) THEN",
+      "replacement": "IF false THEN",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "who lost the owner’s seat meanwhile connects nothing, and the key goes with the mailbox",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "mail-outlook-unknown-goes-again",
+      "claim": "An answer that does not say whether Outlook took the email never lets it go again.",
+      "file": "packages/postgres-provider/src/mail-outlook.ts",
+      "original": "      default:\n        throw new MailUnknownError();",
+      "replacement": "      default:\n        return { outcome: 'later', reason: 'serverBusy' };",
+      "test": {
+        "files": ["test/unit/mail-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mail-outlook.test.ts",
+          "name": "MAIL-1: Outlook: what each answer means",
+          "expected": "MAIL_UNKNOWN"
+        }
+      ]
+    },
+    {
+      "name": "mail-token-of-another-app",
+      "claim": "A token that was signed for another app connects no mailbox.",
+      "file": "packages/postgres-provider/src/mail-outlook.ts",
+      "original": "      aud !== asked.clientId ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/mail-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/mail-outlook.test.ts",
+          "name": "MAIL-1: who signed in is what Microsoft signed, for this app and this sign-in",
+          "expected": "another-app"
+        }
+      ]
     }
   ]
 }

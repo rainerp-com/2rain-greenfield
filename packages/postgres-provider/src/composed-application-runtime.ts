@@ -198,6 +198,7 @@ import { whoHasRead } from './who-has-read.js';
 import { storageOf } from './charge-so-far.js';
 import { lineStockPositionRead } from './line-stock-position-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
+import { outlookReturn, type OutlookAppName } from './mailbox-acts.js';
 import {
   companySenderReader,
   documentEmailReader,
@@ -303,6 +304,8 @@ export type ComposedApplicationRuntimeOptions = (
    * shares. A test names a type of its own with it, in the database as well;
    * production never passes it and has the contacts' list, and nothing else. */
   readonly sharedPressList?: SharedPressList;
+  /** MAIL-1: a test's own app at Microsoft; production never has one. */
+  readonly outlookApp?: OutlookAppName;
   readonly migrationsDirectory: string;
   readonly providerErrorMappings: readonly ModuleProviderErrorMapping[];
   /** Capability-declared write invariants every record writer enforces. */
@@ -412,6 +415,8 @@ export interface ComposedApplicationRuntime {
   /** SEND-MAIL-1: the emails of a document and what became of each. */
   readonly documentEmails: ReturnType<typeof documentEmailReader>;
   readonly companySender: CompanySenderReader;
+  /** MAIL-1: only where a test handed an app in. */
+  readonly mailSignIn?: ReturnType<typeof outlookReturn>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
@@ -831,6 +836,9 @@ export async function createComposedApplicationRuntime(
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
       companySender: companySenderReader(runtimePool),
+      ...(options.outlookApp && {
+        mailSignIn: outlookReturn({ pool: runtimePool }),
+      }),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),

@@ -105,6 +105,8 @@ export type StepEngineKind =
   | 'tryAgain'
   | 'connectMailbox'
   | 'renewMailbox'
+  | 'connectOutlook'
+  | 'signInMailbox'
   | 'wordMailbox'
   | 'testMailbox'
   | 'takeOverMailbox'
@@ -2069,6 +2071,25 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     ],
     reads: ['the address, the mail server, and that it needs your passkey'],
     again: 'A second press finds it there and connects nothing twice.',
+    undo: { entry: 'endMailbox' },
+  }),
+  connectOutlook: mailAct('connectOutlook', MAIL_SOURCES.mailboxes, {
+    on: 'list',
+    label: 'Connect Outlook',
+    does: 'It leads to the sign-in of Microsoft, where the mailbox is chosen that your company sends its papers from. Nothing goes from it before you signed it with your passkey.',
+    whoMay: OWNER_ONLY,
+    asks: MAILBOX_WORDS,
+    reads: ['what Microsoft will ask you for, and that it needs your passkey'],
+    again: 'A second press begins the sign-in anew; only the last one counts.',
+    undo: { entry: 'endMailbox' },
+  }),
+  signInMailbox: mailAct('signInMailbox', MAIL_SOURCES.mailboxes, {
+    label: 'Sign in again at Outlook',
+    also: ['sends'],
+    does: 'It leads to the sign-in of Microsoft for the same mailbox, which then goes on with what waits. Another mailbox does not take its place.',
+    whoMay: OWNER_ONLY,
+    reads: ['which mailbox it is and why it is paused'],
+    again: 'A second press begins the sign-in anew.',
     undo: { entry: 'endMailbox' },
   }),
   renewMailbox: mailAct('renewMailbox', MAIL_SOURCES.mailboxes, {

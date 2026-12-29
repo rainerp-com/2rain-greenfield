@@ -6,7 +6,7 @@
  * database's (0403), asked under its locks at the yes; what stands here reads
  * the row for the review and says a refusal in words.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 // Its words and the form of an address: nothing here hands an email over, and
@@ -40,6 +40,7 @@ import {
   type SecretKeyringStatus,
 } from './connector-secrets.js';
 import { isTypedHost } from './guarded-connection.js';
+import { outlookSignInUrl } from './mail-outlook.js';
 import {
   MAIL_KEK_FILE_VARIABLE,
   MAILBOX_PASSWORD_SLOT,
@@ -79,6 +80,7 @@ const follows = (...sentences: readonly string[]): StepPart => ({
 });
 
 interface Box {
+  readonly sender: string;
   readonly connection_id: string;
   readonly revision: string;
   readonly address: string;
@@ -162,12 +164,115 @@ export const mailKeyring = (
     [SECRET_KEK_FILE_VARIABLE]: environment[MAIL_KEK_FILE_VARIABLE],
   });
 
+/** Slice 2: what a page needs of the one app registered at Microsoft; its secret
+ * is the mail process's alone. A test hands one in; production never does, so
+ * Outlook cannot be connected yet. */
+export interface OutlookAppName {
+  readonly clientId: string;
+  readonly redirect: string;
+}
+/** Sealed for ONE sign-in, by its ID: the mail process opens it. */
+const sealFor = (
+  keys: Extract<SecretKeyringStatus, { status: 'ready' }>,
+  view: Pick<RequestRuntimeView, 'tenantId' | 'environmentId'>,
+  company: string,
+  signInId: string,
+  slot: 'verifier' | 'code',
+  value: string,
+) => {
+  const { kekId, nonce, ciphertext } = sealSecret(
+    keys.keyring,
+    {
+      tenantId: view.tenantId,
+      environmentId: view.environmentId,
+      companyId: company,
+      connectionId: signInId,
+      slot,
+    },
+    1,
+    value,
+  );
+  return JSON.stringify({
+    kekId,
+    nonce: Buffer.from(nonce).toString('base64'),
+    ciphertext: Buffer.from(ciphertext).toString('base64'),
+  });
+};
+const stateDigest = (state: string) =>
+  createHash('sha256').update(state).digest();
+/** `<company>.<256 random bits>`; the sign-in's own ID is made of it. */
+const STATE = /^([0-9a-f-]{36})\.[A-Za-z0-9_-]{43}$/u;
+const signInOf = (state: string) => openedRecordKey(state, 'mail sign-in');
+
+/**
+ * The way back from Microsoft. It says one thing to everybody whose sign-in this
+ * is not: another person, a second time, too late. What came back is sealed and
+ * kept; it is no key yet, and this process can make none of it.
+ */
+export function outlookReturn(options: {
+  readonly pool: Pool;
+  readonly keyring?: () => Promise<SecretKeyringStatus>;
+}) {
+  const { pool, keyring = mailKeyring } = options;
+  return async (
+    view: RequestRuntimeView,
+    query: URLSearchParams,
+  ): Promise<{ readonly ok: boolean; readonly says: string }> => {
+    const state = query.get('state') ?? '';
+    const code = query.get('code') ?? '';
+    const company = STATE.exec(state)?.[1];
+    const no = {
+      ok: false,
+      says: 'This sign-in is not yours, was used already, or took longer than ten minutes. Nothing was connected. Begin again from the list of mailboxes.',
+    };
+    if (query.has('error'))
+      return {
+        ok: false,
+        says: 'Microsoft did not let this app send from the mailbox, or you said no there. Nothing was connected. In some companies its administrator has to agree first.',
+      };
+    const keys = await keyring();
+    if (
+      !company ||
+      !UUID.test(company) ||
+      !code ||
+      code.length > 8_000 ||
+      keys.status !== 'ready'
+    )
+      return no;
+    const signIn = signInOf(state);
+    const used = await withTrustedRequestTransaction(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) =>
+        (
+          await client.query<{ used: boolean }>(
+            'SELECT platform.mail_sign_in_use($1,$2,$3,$4) AS used',
+            [
+              company,
+              signIn,
+              stateDigest(state),
+              sealFor(keys, view, company, signIn, 'code', code),
+            ],
+          )
+        ).rows[0]!.used,
+      'read committed',
+    );
+    return used
+      ? {
+          ok: true,
+          says: 'You are signed in at Microsoft. In a minute the mailbox stands in your list. If it is a new one, it then waits for your passkey on Decisions.',
+        }
+      : no;
+  };
+}
+
 export function mailboxEngines(options: {
   readonly pool: Pool;
   readonly queryGateway: Pick<SemanticQueryGateway, 'invoke'>;
   readonly keyring?: () => Promise<SecretKeyringStatus>;
+  readonly outlook?: OutlookAppName;
 }): readonly StepEngine[] {
-  const { pool, queryGateway, keyring = mailKeyring } = options;
+  const { pool, queryGateway, keyring = mailKeyring, outlook } = options;
 
   const reading = <T>(
     view: RequestRuntimeView,
@@ -446,6 +551,69 @@ export function mailboxEngines(options: {
       (thing.rowId === null || (await mailOf(view, thing)) !== null)
     );
   };
+  /** Begins a sign-in at Microsoft for a new mailbox, or for one that stands. */
+  const signingIn = async (
+    view: RequestRuntimeView,
+    company: string,
+    box: Box | null,
+    words: ReturnType<typeof wordsOf> | null,
+    parts: readonly StepPart[],
+  ): ReturnType<StepEngine['read']> => {
+    const keys = await keyring();
+    if (keys.status !== 'ready' || !outlook)
+      return refused(
+        'closed',
+        'Outlook cannot be connected yet: this app is not registered at Microsoft. Nothing was changed.',
+      );
+    return review(
+      [
+        ...parts,
+        follows(
+          'Microsoft asks you to choose the mailbox and shows three or four lines: who you are, your address, staying signed in, and sending mail as you. This app cannot read your mail.',
+          'In some companies its administrator has to agree there first.',
+          ...(box ? ['It has to be the same mailbox.'] : [SIGN]),
+        ),
+      ],
+      {
+        box: box?.connection_id ?? null,
+        revision: box?.revision ?? null,
+        words,
+      },
+      async () => {
+        const state = `${company}.${randomBytes(32).toString('base64url')}`;
+        const verifier = randomBytes(32).toString('base64url');
+        const nonce = randomBytes(32).toString('base64url');
+        const signIn = signInOf(state);
+        return write(
+          view,
+          'platform.mail_sign_in_begin($1,$2,$3,$4,$5,$6,$7,$8)',
+          [
+            company,
+            signIn,
+            box?.connection_id ?? randomUUID(),
+            box !== null,
+            stateDigest(state),
+            nonce,
+            JSON.stringify(words ?? {}),
+            sealFor(keys, view, company, signIn, 'verifier', verifier),
+          ],
+          {
+            kind: 'done',
+            says: ['Go on at Microsoft within ten minutes.'],
+            away: {
+              label: 'Sign in at Microsoft',
+              href: outlookSignInUrl({
+                ...outlook,
+                state,
+                nonce,
+                verifier,
+              }) as `https://${string}`,
+            },
+          },
+        );
+      },
+    );
+  };
   const maySend: StepEngine['may'] = async (view, thing) =>
     (await rights(view, thing.company)).sends;
 
@@ -513,9 +681,45 @@ export function mailboxEngines(options: {
         );
       },
     }),
+    engine('connectOutlook', {
+      may: ofOwner,
+      read: async (view, { company }, given, { filled }) => {
+        if (!company) return refused('unavailable');
+        const stands = (await boxes(view, company)).find(
+          (one) => one.stands !== 'ended',
+        );
+        if (stands && stands.stands !== 'needsPasskey')
+          return refused(...MAIL_REFUSED['mail.mailboxThere']!);
+        const problem = filled ? wordsProblem(given) : null;
+        if (!filled || problem)
+          return {
+            kind: 'ask',
+            parts: [],
+            starts: { dayLimit: '200' },
+            problem,
+          };
+        const words = wordsOf(given);
+        return signingIn(view, company, null, words, [
+          facts(wordsShown(words)),
+        ]);
+      },
+    }),
+    onBox('signInMailbox', async (view, box, company) =>
+      box.sender === 'outlook'
+        ? signingIn(view, company, box, null, [ofBox(box)])
+        : refused(
+            'unavailable',
+            'This mailbox is at a mail server. Give it its new password.',
+          ),
+    ),
     onBox(
       'renewMailbox',
       async (view, box, company, given, filled) => {
+        if (box.sender !== 'mailServer')
+          return refused(
+            'unavailable',
+            'This mailbox has no password here. Sign in again at Outlook.',
+          );
         if ((await keyring()).status !== 'ready') return refused('closed');
         const key = unsealed(given.password);
         if (!filled || !key || key.connectionId !== box.connection_id)
@@ -657,7 +861,9 @@ export function mailboxEngines(options: {
         [
           ofBox(box),
           follows(
-            'Its password is thrown away and nothing goes from it any more.',
+            box.sender === 'outlook'
+              ? 'Its key is thrown away here and nothing goes from it any more. Take this app away at Microsoft too: myaccount.microsoft.com, “Apps”.'
+              : 'Its password is thrown away and nothing goes from it any more.',
             `${box.waiting ? `${String(box.waiting)} ${box.waiting === 1 ? 'email that waits is' : 'emails that wait are'}` : 'What waits by then is'} stopped and told in “Mail that did not arrive”.`,
           ),
         ],

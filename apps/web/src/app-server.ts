@@ -1,4 +1,5 @@
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import { escapeHtml } from './html.js';
 import {
   APPROVAL_SOURCES,
   APPROVALS_UNTOLD,
@@ -1481,6 +1482,31 @@ async function handleRequest(
       response.writeHead(422);
       response.end();
     }
+    return;
+  }
+  if (
+    gateways?.mailSignIn &&
+    request.method === 'GET' &&
+    url.pathname === '/mail/sign-in'
+  ) {
+    // MAIL-1: the state is this person's own, for one use, so a link somebody
+    // else made does nothing here. The address holds a code: it goes nowhere on.
+    const told = await entry
+      .run({ headers: request.headers }, (view) =>
+        gateways.mailSignIn!(view, url.searchParams),
+      )
+      .catch(() => ({
+        ok: false,
+        says: 'This could not be done now. Nothing was connected. Begin again from the list of mailboxes.',
+      }));
+    response.writeHead(told.ok ? 200 : 422, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+    });
+    response.end(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2rain</title></head><body><main><p role="${told.ok ? 'status' : 'alert'}">${escapeHtml(told.says)}</p><p><a href="/">Go on</a></p></main></body></html>`,
+    );
     return;
   }
   if (documents && url.pathname === '/documents') {
