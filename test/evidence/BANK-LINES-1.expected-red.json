@@ -89,18 +89,18 @@
     },
     {
       "name": "bl1-company-of-the-lines",
-      "claim": "Only lines of the company that was asked are told (company separation).",
+      "claim": "Who has the right in another company alone is told no line of this one (company separation).",
       "file": "db/migrations/0412_bank_lines.sql",
-      "original": "      WHERE (l.tenant_id, l.environment_id, l.company_id) = (t, e, company) AND l.live; END $$;",
-      "replacement": "      WHERE (l.tenant_id, l.environment_id) = (t, e) AND l.live; END $$;",
+      "original": "  IF NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date,",
+      "replacement": "  IF false AND NOT north_star_internal.bank_lines_may(company, released, pinned_fence) THEN\n    IF only_asks THEN RETURN; END IF;\n    RAISE EXCEPTION 'ledger.unavailable' USING ERRCODE = '42501'; END IF;\n  IF only_asks THEN RETURN QUERY SELECT 'may', NULL::text, NULL::date,",
       "test": {
         "files": ["test/postgres/bank-lines.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/bank-lines.test.ts",
-          "name": "two equal lines are two; the same file twice brings nothing",
-          "expected": "4"
+          "name": "an account of what is owed takes lines once the company says so; another company sees nothing",
+          "expected": "Missing expected rejection"
         }
       ]
     }

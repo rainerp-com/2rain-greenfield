@@ -7,6 +7,8 @@
  * the code.
  */
 import assert from 'node:assert/strict';
+import { BANK_STATEMENTS_SOURCE } from '../../packages/canonical-model/src/standing-open-sources.js';
+import { readyList } from '../helpers/source-lists.js';
 import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
@@ -310,6 +312,8 @@ const clocked = [
 DESIGNS.push(applied(kilns, ...clocked));
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
+// BANK-LINES-1: the list of the statements that came in.
+DESIGNS.push(applied(kilns, readyList(BANK_STATEMENTS_SOURCE)(kilns)));
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -473,6 +477,8 @@ const GOOD: Readonly<Record<string, string>> = {
   choice: 'gate',
   record: RECORD,
   company: COMPANY,
+  file: `${randomUUID()} may.csv`,
+  several: 'one,two',
 };
 const goodAnswers = ({ button }: StepButtonEntry) => {
   // As many letters as it takes, for a currency or a short name.
