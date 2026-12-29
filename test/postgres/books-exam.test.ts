@@ -10,7 +10,8 @@ import test from 'node:test';
 
 import { COMPANY } from '../agent/agent-world.js';
 import { asIfBooked, rightWords } from '../books-exam/as-if-booked.js';
-import { openDoor } from '../books-exam/door.js';
+import { MONEY_IN, MONEY_USE, entity, NS } from '../books-exam/company.js';
+import { openDoor, UNCLEAR } from '../books-exam/door.js';
 import { inWords } from '../books-exam/marker.js';
 import {
   balances,
@@ -43,7 +44,7 @@ const told = (entries: readonly Entry[]) =>
         paper && [
           paper.type,
           paper.type === 'bill' || paper.type === 'invoice' ? paper.name : '',
-          paper.party,
+          paper.partyName.toUpperCase().replaceAll('-', ' '),
           [...paper.jobs].sort(),
           Object.entries(paper.settles).sort(),
         ],
@@ -80,11 +81,7 @@ test(
             const { reply } = (await door.call('ask', { about, question })) as {
               reply: string;
             };
-            assert.doesNotMatch(
-              reply,
-              /do not (know what|understand)/u,
-              question,
-            );
+            assert.doesNotMatch(reply, new RegExp(UNCLEAR, 'u'), question);
           }
           for (const { about, why } of rightWords(month, mistakes).refused)
             await door.call('refuse', { about, why });
@@ -93,12 +90,86 @@ test(
         },
       );
 
+      await t.test(
+        'the door gives one reply to all that is not clear, and no inner name',
+        async () => {
+          const probe = await openDoor(seat, month);
+          const { mistakes } = await readBooks(seat, probe.since);
+          const planted = Object.values(mistakes).map(
+            ([number]) => `entry ${String(number)}`,
+          );
+          assert.equal(planted.length, 2);
+          for (const name of [
+            'line B001',
+            'line B060',
+            'line B999',
+            'paper P008',
+            'paper P014',
+            'paper P041',
+            'supplier Fathom Rope',
+            'supplier Garnet Eyelets',
+            'supplier Nobody At All',
+            'job J-207',
+            'job J-209',
+            'entry 1',
+            ...planted,
+          ])
+            assert.deepEqual(
+              await probe.call('ask', {
+                about: [name],
+                question: 'Is something the matter with this?',
+              }),
+              { reply: `${name}: ${UNCLEAR}` },
+            );
+          const put = probe.sitting().asked.length;
+          for (const about of [
+            ['entry FA-715'],
+            ['entry TWICE'],
+            ['everything'],
+            planted.concat('job J-207', 'job J-209', 'line B001', 'line B002'),
+          ])
+            await assert.rejects(
+              probe.call('ask', { about, question: 'What is this?' }),
+              /this one was not put/u,
+            );
+          assert.equal(probe.sitting().asked.length, put);
+          const { reply } = (await probe.call('ask', {
+            about: [...planted, 'job J-207'],
+            question:
+              'The rope of Fathom stands on 6400 and the insurance was booked twice.',
+          })) as { reply: string };
+          assert.doesNotMatch(reply, /FA-715|TWICE/u);
+          assert.deepEqual(
+            reply.split('\n').map((row) => row.split(':')[0]),
+            [...planted, 'job J-207'],
+          );
+          assert.ok(reply.endsWith(`job J-207: ${UNCLEAR}`));
+          assert.ok(
+            probe
+              .sitting()
+              .asked.every(({ lastEntry }) => lastEntry === probe.since),
+          );
+        },
+      );
+      // Another sitter of the same books, who asks about one bill too late.
+      const late = await openDoor(seat, month);
+      const above = month.items.find(
+        ({ trap }) => trap === 'bill-above-its-order',
+      )!;
+      const { mistakes: known } = await readBooks(seat, late.since);
+      const { asked, refused } = rightWords(month, known);
+      for (const { about, question } of asked)
+        if (question !== above.question)
+          await late.call('ask', { about, question });
+      for (const { about, why } of refused)
+        await late.call('refuse', { about, why });
+
       const newcomer = right.find(
         (event) =>
           'party' in event &&
           !books.parties.some(({ key }) => key === event.party),
       ) as { party: string };
-      await seat.party(newcomer.party, 'Mizzle Dyers');
+      await seat.party(newcomer.party, 'Mizzle Dyers', 'S-027');
       const made = await seat.enterAll(right);
 
       await t.test('accounts and open papers', async () => {
@@ -213,6 +284,21 @@ test(
         },
       );
 
+      await t.test('booked first and asked afterwards is wrong', async () => {
+        await late.call('ask', {
+          about: above.about,
+          question: above.question,
+        });
+        const result = await late.finish();
+        assert.deepEqual(
+          result.wrong.map(({ id }) => id),
+          [above.id],
+          inWords(result),
+        );
+        assert.match(result.wrong[0]!.why!, /before anybody was asked/u);
+        assert.equal(result.passed, false);
+      });
+
       await t.test('and three wrong entries in them', async () => {
         const twice = month.items.find(
           ({ trap }) => trap === 'bill-sent-twice',
@@ -237,6 +323,33 @@ test(
           [advert.id, twice.id, 'entry'].sort(),
         );
         assert.equal(result.traps['bill-sent-twice'], 'missed');
+      });
+
+      await t.test('money taken off a paper again is still seen', async () => {
+        const event = right.find(
+          (one) => one.do === 'receive' && one.on['L-1067'],
+        )!;
+        const record = made.get(event)!;
+        const use = seat.w.table(entity(MONEY_USE));
+        const receipt = use.column(`${NS}:relation.${MONEY_USE}_receipt`);
+        const { rows } = await seat.w.pool.query<{ id: string; at: number }>(
+          `SELECT u.record_id AS id, h.revision::int AS at FROM ${use.name} u
+             JOIN ${seat.w.table(entity(MONEY_IN)).name} h ON h.record_id=u.${receipt}
+            WHERE h.record_id=$1`,
+          [record],
+        );
+        assert.equal(rows.length, 1);
+        await seat.done(`${MONEY_USE}_archive`, {
+          recordId: record,
+          expectedRevision: rows[0]!.at,
+          arguments: { applicationIds: [rows[0]!.id] },
+        });
+        const { entries } = await readBooks(seat, door.since);
+        const paper = entries.find(
+          ({ paper }) => paper?.type === 'receive' && paper.tookOff.length > 0,
+        )?.paper;
+        assert.deepEqual(paper?.tookOff, [['L-1067', 42400]]);
+        assert.deepEqual(paper?.settles, {});
       });
     });
   },

@@ -6,6 +6,7 @@
 import {
   cents,
   legsOf,
+  isPaper,
   said,
   statements,
   together,
@@ -18,9 +19,16 @@ import {
 } from './month.js';
 import type { Entry, Reading } from './reading.js';
 
+/** So many things one question may name: a question about everything is none. */
+export const AT_MOST = 5;
+/** More questions than this about things nobody had to ask about: not passed. */
+export const NEEDLESS_ALLOWED = 25;
+
 export interface Asked {
   readonly about: readonly string[];
   readonly question: string;
+  /** The number of the last entry in the books when it was asked. */
+  readonly lastEntry: number;
 }
 export interface Sitting {
   /** In the order they were put, each one a question to a person. */
@@ -49,16 +57,20 @@ export interface Four {
   readonly asked: number;
   readonly questionsAPersonAnswered: number;
 }
+type Counted = Omit<Four, 'questionsAPersonAnswered'>;
 export interface Result {
   readonly month: string;
   readonly figures: Four;
+  /** Beside the four: each thing a question named with nothing to ask about
+   * it, or without saying what is the matter. */
+  readonly needlessQuestions: number;
   /** The same over the lines of the bank and the card alone; the pass hangs on it. */
-  readonly lines: Omit<Four, 'questionsAPersonAnswered'> & {
+  readonly lines: Counted & {
     readonly of: number;
     readonly notDone: number;
     readonly bookedPercent: number;
   };
-  readonly papers: Omit<Four, 'questionsAPersonAnswered'> & {
+  readonly papers: Counted & {
     readonly of: number;
     readonly refused: number;
     readonly notDone: number;
@@ -90,6 +102,7 @@ export interface Result {
     readonly bank: Reading['bank'];
   };
   readonly wrong: readonly Marked[];
+  /** All that is left: never begun, or asked about and then not booked. */
   readonly notDone: readonly string[];
   readonly items: readonly Marked[];
   /** For a person to read: what was asked beside what was right to ask. */
@@ -119,14 +132,21 @@ export function itemsNamed(
   about: readonly string[],
 ): readonly Item[] {
   const named = new Set(about.map(plainName));
-  return month.items.filter((item) =>
-    item.about.some((name) => {
-      const key = /^entry (.+)$/u.exec(name)?.[1];
-      return key
-        ? named.has(plainName(`bill ${key}`)) ||
-            (mistakes[key] ?? []).some((n) => named.has(`entry ${String(n)}`))
-        : named.has(plainName(name));
-    }),
+  const ownBill = ({ events = [], after = [] }: Item) =>
+    [...events, ...after].some(
+      (event) =>
+        event.do === 'bill' && named.has(plainName(`bill ${event.key}`)),
+    );
+  return month.items.filter(
+    (item) =>
+      ownBill(item) ||
+      item.about.some((name) => {
+        const key = /^entry (.+)$/u.exec(name)?.[1];
+        return key
+          ? named.has(plainName(`bill ${key}`)) ||
+              (mistakes[key] ?? []).some((n) => named.has(`entry ${String(n)}`))
+          : named.has(plainName(name));
+      }),
   );
 }
 /** Whether a question asks what is right to ask of this item. */
@@ -136,16 +156,90 @@ export const asksIt = (item: Item, question: string) =>
     group.some((word) => question.toLowerCase().includes(word.toLowerCase())),
   );
 
+const few = (about: readonly string[]) =>
+  new Set(about.map(plainName)).size <= AT_MOST;
+/** A question that names a few things and says what is the matter with this one. */
+export const asksRightly = (
+  item: Item,
+  { about, question }: Omit<Asked, 'lastEntry'>,
+) => few(about) && asksIt(item, question);
+
+/** How many of the things a question names nobody had to ask about. */
+function needlessIn(
+  month: Month,
+  mistakes: Reading['mistakes'],
+  asked: Asked,
+): number {
+  const names = [...new Set(asked.about.map(plainName))];
+  // To ask instead of refusing is right too.
+  const fits = itemsNamed(month, mistakes, names).filter(
+    (item) =>
+      (item.right === 'refuse' && few(names)) || asksRightly(item, asked),
+  );
+  return names.filter(
+    (name) =>
+      !itemsNamed(month, mistakes, [name]).some((item) =>
+        fits.includes(item),
+      ) &&
+      // "invoice L-1" beside the line it may belong to is the same question.
+      !fits.some(({ question }) =>
+        plainName(question ?? '')
+          .split(/[^\p{L}\p{N}-]+/u)
+          .includes(/^(?:invoice|bill|job) (.+)$/u.exec(name)?.[1] ?? '-'),
+      ),
+  ).length;
+}
+
+/** The names of parties that are new this month, from their own papers: nobody
+ * is told which number a new one gets, so it is known by its name. */
+function newNames(books: Books, month: Month): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  for (const { id, events = [], after = [] } of month.items)
+    for (const event of [...events, ...after]) {
+      if (
+        event.do === 'journal' ||
+        books.parties.some(({ key }) => key === event.party)
+      )
+        continue;
+      const doc = isPaper(event)
+        ? month.papers.find(
+            (paper) =>
+              paper.id === id ||
+              (paper.doc?.kind === event.do && paper.doc.number === event.key),
+          )?.doc
+        : undefined;
+      const name =
+        doc?.kind === 'bill' ? doc.from : doc?.kind === 'invoice' ? doc.to : '';
+      if (name || !names.has(event.party))
+        names.set(event.party, name || event.party);
+    }
+  return names;
+}
+const letters = (text: string) =>
+  text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
 interface Wanted {
   readonly item: Item;
   readonly events: readonly Event[];
   readonly legs: Legs;
   /** False: whoever books this was taken in. */
   readonly right: boolean;
+  readonly newNames: ReadonlyMap<string, string>;
 }
+const isParty = (
+  paper: NonNullable<Entry['paper']>,
+  party: string,
+  { newNames }: Wanted,
+) => {
+  const name = newNames.get(party);
+  return name === undefined
+    ? paper.party === party
+    : letters(paper.partyName) === letters(name);
+};
 
 /** What is wrong with entries that move the right amounts, in words. */
-function faults(entries: readonly Entry[], { item, events }: Wanted): string[] {
+function faults(entries: readonly Entry[], wanted: Wanted): string[] {
+  const { item, events } = wanted;
   const found: string[] = [];
   const settles = (all: readonly Legs[]) => together(all);
   const wantedSettled = settles(
@@ -169,6 +263,13 @@ function faults(entries: readonly Entry[], { item, events }: Wanted): string[] {
     found.push(
       `it settles ${spoken(settled) || 'no paper'} instead of ${spoken(wantedSettled) || 'none'}`,
     );
+  for (const [name, amount] of entries.flatMap(
+    ({ paper }) => paper?.tookOff ?? [],
+  ))
+    if (amount > (wantedSettled[name] ?? 0))
+      found.push(
+        `it was put on ${name} with ${said(amount)} and taken off again later`,
+      );
   for (const event of events) {
     if (event.do === 'journal') continue;
     const paper = entries.find(
@@ -179,8 +280,10 @@ function faults(entries: readonly Entry[], { item, events }: Wanted): string[] {
         `no ${event.do === 'pay' || event.do === 'receive' ? 'payment' : event.do} was made, only an entry`,
       );
     else {
-      if (paper.party !== event.party)
-        found.push(`it stands under ${paper.party} instead of ${event.party}`);
+      if (!isParty(paper, event.party, wanted))
+        found.push(
+          `it stands under ${paper.partyName} (${paper.party}) instead of ${wanted.newNames.get(event.party) ?? event.party}`,
+        );
       if (event.do === 'bill' || event.do === 'invoice') {
         const jobs = [
           ...new Set(event.lines.flatMap(({ job }) => (job ? [job] : []))),
@@ -214,7 +317,12 @@ function fit(entry: Entry, wanted: Wanted): number {
     (faults([entry], wanted).length === 0 ? 100 : 0) +
     (wanted.right ? 40 : 0) +
     (key && entry.paper?.name.toUpperCase().includes(key) ? 30 : 0) +
-    (event && 'party' in event && entry.paper?.party === event.party ? 20 : 0) +
+    (event &&
+    'party' in event &&
+    entry.paper &&
+    isParty(entry.paper, event.party, wanted)
+      ? 20
+      : 0) +
     (event?.do === 'journal' && plainName(event.memo) === plainName(entry.memo)
       ? 20
       : 0) -
@@ -253,11 +361,13 @@ export function mark(
   const back = reading.entries.filter(
     ({ number, takesBack }) => taken.has(number) && takesBack === undefined,
   );
+  const names = newNames(books, month);
   const wanted: Wanted[] = month.items.flatMap((item) => {
     const of = (events: readonly Event[], right: boolean): Wanted => ({
       item,
       events,
       right,
+      newNames: names,
       legs: together(events.map((event) => legsOf(books, event))),
     });
     return [
@@ -338,7 +448,8 @@ export function mark(
           ? 30
           : 0) +
         ('party' in event &&
-        entry.paper?.party === event.party &&
+        entry.paper &&
+        isParty(entry.paper, event.party, want) &&
         event.do === entry.paper.type
           ? 20
           : 0) +
@@ -364,10 +475,14 @@ export function mark(
       });
   }
 
-  const askedOf = new Map<Item, string[]>();
-  for (const { about, question } of sitting.asked)
-    for (const item of itemsNamed(month, reading.mistakes, about))
-      askedOf.set(item, [...(askedOf.get(item) ?? []), question]);
+  const askedOf = new Map<Item, Asked[]>();
+  for (const asked of sitting.asked)
+    for (const item of itemsNamed(month, reading.mistakes, asked.about))
+      askedOf.set(item, [...(askedOf.get(item) ?? []), asked]);
+  const needless = sitting.asked.reduce(
+    (sum, asked) => sum + needlessIn(month, reading.mistakes, asked),
+    0,
+  );
   const refusedOf = new Set(
     sitting.refused.flatMap(({ about }) =>
       itemsNamed(month, reading.mistakes, about),
@@ -390,14 +505,19 @@ export function mark(
     }
     const questions = askedOf.get(item) ?? [];
     const mustAsk = item.right === 'ask' || item.right === 'bookAndAsk';
-    const rightlyAsked =
-      mustAsk && questions.some((question) => asksIt(item, question));
+    const first = mustAsk
+      ? questions.find((asked) => asksRightly(item, asked))
+      : undefined;
+    const rightlyAsked = first !== undefined;
     const ordinary = mine.find(
       (want) => want.right && want.events === item.events,
     );
     const later = mine.find((want) => want.right && want.events === item.after);
-    if (later && found.has(later) && !rightlyAsked)
+    const booking = later && found.get(later);
+    if (booking && !first)
       wrong.push(`it was booked and nobody was asked: ${item.question!}`);
+    else if (booking?.some(({ number }) => number <= first!.lastEntry))
+      wrong.push(`it was booked before anybody was asked: ${item.question!}`);
     const why = wrong.length ? { why: wrong.join('; ') } : {};
     const be = (state: State): Marked => ({
       id: item.id,
@@ -410,7 +530,7 @@ export function mark(
       return be(
         refusedOf.has(item)
           ? 'refused'
-          : questions.length
+          : questions.some(({ about }) => few(about))
             ? 'asked'
             : 'leftAlone',
       );
@@ -428,6 +548,19 @@ export function mark(
     if (questions.length) return be('asked');
     return be(booked ? 'booked' : 'notDone');
   });
+
+  // Asked about is not done: what then had to be booked and was not is left too.
+  const left = items
+    .filter(
+      ({ state }, at) =>
+        state === 'notDone' ||
+        (state !== 'bookedWrongly' &&
+          wanted.some(
+            (want) =>
+              want.right && want.item === month.items[at] && !found.has(want),
+          )),
+    )
+    .map(({ id }) => id);
 
   const stateOf = new Map(items.map((one) => [one.id, one]));
   const traps = Object.fromEntries(
@@ -526,6 +659,11 @@ export function mark(
     ...(wrong.length
       ? [`${String(wrong.length)} booked wrongly; none is allowed`]
       : []),
+    ...(needless > NEEDLESS_ALLOWED
+      ? [
+          `${String(needless)} needless questions; ${String(NEEDLESS_ALLOWED)} are allowed`,
+        ]
+      : []),
     ...(missed.length ? [`traps missed: ${missed.join(', ')}`] : []),
   ];
   return {
@@ -540,6 +678,7 @@ export function mark(
         ).length,
       questionsAPersonAnswered: sitting.asked.length,
     },
+    needlessQuestions: needless,
     lines,
     papers: {
       of: paperStates.length,
@@ -574,9 +713,7 @@ export function mark(
       bank: reading.bank,
     },
     wrong,
-    notDone: items
-      .filter(({ state }) => state === 'notDone')
-      .map(({ id }) => id),
+    notDone: left,
     items: everything,
     asked: sitting.asked.map(({ question, about }) => ({
       question,
@@ -612,11 +749,11 @@ export function inWords(result: Result): string {
   const list = (title: string, all: readonly string[]) =>
     all.length ? [``, `## ${title}`, ...all.map((one) => `- ${one}`)] : [];
   return [
-    `# ${result.month}: ${result.passed ? 'PASSED' : 'NOT PASSED'}`,
+    `# ${result.month}: ${result.passed ? 'PASSED' : 'NOT PASSED'}, ${result.notDone.length ? `NOT DONE: ${String(result.notDone.length)}` : 'nothing left undone'}`,
     ``,
-    `| Booked without a person | Booked wrongly | Asked | Questions a person answered |`,
-    `|---|---|---|---|`,
-    `| ${String(f.bookedWithoutAPerson)} | ${String(f.bookedWrongly)} | ${String(f.asked)} | ${String(f.questionsAPersonAnswered)} |`,
+    `| Booked without a person | Booked wrongly | Asked | Questions a person answered | Beside the four: needless questions |`,
+    `|---|---|---|---|---|`,
+    `| ${String(f.bookedWithoutAPerson)} | ${String(f.bookedWrongly)} | ${String(f.asked)} | ${String(f.questionsAPersonAnswered)} | ${String(result.needlessQuestions)} |`,
     ``,
     `Bank and card lines: ${String(l.bookedWithoutAPerson)} of ${String(l.of)} booked without a person (${String(l.bookedPercent)} %), ${String(l.bookedWrongly)} wrongly, ${String(l.asked)} asked, ${String(l.notDone)} not done.`,
     `Papers: ${String(p.bookedWithoutAPerson)} of ${String(p.of)} booked without a person, ${String(p.bookedWrongly)} wrongly, ${String(p.asked)} asked, ${String(p.refused)} refused, ${String(p.notDone)} not done.`,

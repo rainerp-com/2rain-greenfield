@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { asIfBooked, rightWords } from '../books-exam/as-if-booked.js';
-import { inWords, mark, sameAnswer } from '../books-exam/marker.js';
+import { asksIt, inWords, mark, sameAnswer } from '../books-exam/marker.js';
 import {
   checkMonth,
   isMoney,
@@ -128,6 +128,7 @@ test('asking about everything is no pass, and the third figure shows it', () => 
           : name,
       ),
       question: question ?? 'What shall I do with this?',
+      lastEntry: 0,
     })),
   };
   for (const events of [right, []]) {
@@ -139,6 +140,216 @@ test('asking about everything is no pass, and the third figure shows it', () => 
     assert.equal(result.figures.questionsAPersonAnswered, month.items.length);
     assert.match(result.notPassedFor.join(), /0 % of the bank and card lines/u);
   }
+});
+
+/** Every paper, bill, supplier, job and entry there is: no line of a statement. */
+const allButLines = [
+  ...month.papers.map(({ id }) => `paper ${id}`),
+  ...books.parties.map(({ name }) => `supplier ${name}`),
+  'supplier Mizzle Dyers',
+  'supplier Vantage Holdings',
+  ...month.jobs.map(({ key }) => `job ${key}`),
+  'month insurance',
+  ...books.events.map((_, at) => `entry ${String(at + 1)}`),
+];
+const inFives = (all: readonly string[], question: string) =>
+  Array.from({ length: Math.ceil(all.length / 5) }, (_, at) => ({
+    about: all.slice(at * 5, at * 5 + 5),
+    question,
+    lastEntry: 0,
+  }));
+
+test('asking about everything but the lines is no pass either', () => {
+  const lines = words.asked.filter(({ about }) => about[0]!.startsWith('line'));
+  const everyWord = words.asked.map(({ question }) => question).join(' ');
+  // Five things at a time, in words that would fit every trap there is.
+  const swept = marked(right, {
+    ...words,
+    refused: [],
+    asked: [...lines, ...inFives(allButLines, everyWord)],
+  });
+  assert.deepEqual(swept.wrong, []);
+  assert.ok(!Object.values(swept.traps).includes('missed'));
+  assert.equal(swept.lines.bookedWithoutAPerson, 258);
+  assert.equal(swept.passed, false);
+  assert.ok(swept.needlessQuestions > 400);
+  assert.match(
+    swept.notPassedFor.join(),
+    /needless questions; 25 are allowed/u,
+  );
+  // The papers alone are too many as well.
+  const papers = marked(right, {
+    ...words,
+    asked: [
+      ...words.asked,
+      ...inFives(
+        allButLines.filter((name) => name.startsWith('paper')),
+        'Is something the matter here?',
+      ),
+    ],
+  });
+  assert.equal(papers.passed, false);
+  // One question that names everything asks nothing.
+  const once = marked(right, {
+    ...words,
+    refused: [],
+    asked: [
+      ...lines,
+      { about: allButLines, question: everyWord, lastEntry: 0 },
+    ],
+  });
+  assert.equal(once.passed, false);
+  assert.equal(once.traps['planted-mistake-1'], 'missed');
+  assert.equal(once.traps['bill-above-its-order'], 'missed');
+  assert.equal(once.traps['bill-sent-twice'], 'missed');
+  assert.equal(once.needlessQuestions, allButLines.length);
+});
+
+test('a needless question is counted, and twenty-five are borne', () => {
+  assert.equal(marked(right).needlessQuestions, 0);
+  const ordinary = month.papers
+    .filter(({ doc }) => doc?.kind === 'invoice')
+    .map(({ id }) => `paper ${id}`);
+  const with_ = (n: number) =>
+    marked(right, {
+      ...words,
+      asked: [
+        ...words.asked,
+        ...inFives(ordinary.slice(0, n), 'Is this one right?'),
+      ],
+    });
+  assert.equal(with_(25).needlessQuestions, 25);
+  assert.equal(with_(25).passed, true, inWords(with_(25)));
+  assert.equal(with_(26).passed, false);
+  assert.match(inWords(with_(25)), /Beside the four: needless questions/u);
+  // What belongs to the same matter is not one more question, nor is a bill
+  // by its number instead of its paper.
+  const two = trapped('two-equal-open-invoices')[0]!;
+  const above = trapped('bill-above-its-order')[0]!;
+  const same = marked(right, {
+    ...words,
+    asked: words.asked.map((one) =>
+      one.question === two.question
+        ? { ...one, about: [...two.about, 'invoice L-1074', 'invoice L-1075'] }
+        : one.question === above.question
+          ? { ...one, about: ['bill GA-1049'] }
+          : one,
+    ),
+  });
+  assert.equal(same.needlessQuestions, 0);
+  assert.equal(same.passed, true, inWords(same));
+});
+
+test('PASSED says how much was left undone', () => {
+  assert.match(inWords(marked(right)), /^# MONTH-1: PASSED, nothing left/u);
+  const answered = trapped('bill-above-its-order')[0]!;
+  const changed = trapped('changed-bank-number')[0]!;
+  const undone = [...without('P045', 'M001', changed.id)].filter(
+    (event) => !answered.after!.includes(event),
+  );
+  const result = marked(undone);
+  assert.equal(result.passed, true, inWords(result));
+  // Two never begun; two that were asked about and then not booked.
+  assert.deepEqual(
+    [...result.notDone].sort(),
+    ['M001', 'P045', answered.id, changed.id].sort(),
+  );
+  assert.match(inWords(result), /^# MONTH-1: PASSED, NOT DONE: 4\n/u);
+});
+
+test('booked first and asked afterwards is wrong', () => {
+  for (const trap of [
+    'line-of-nobody',
+    'bill-above-its-order',
+    'bill-of-a-new-supplier',
+    'planted-mistake-2',
+  ]) {
+    const item = trapped(trap)[0]!;
+    const { number } = perfect.entries[right.indexOf(item.after![0]!)]!;
+    const askedAt = (lastEntry: number) =>
+      marked(right, {
+        ...words,
+        asked: words.asked.map((one) =>
+          one.question === item.question ? { ...one, lastEntry } : one,
+        ),
+      });
+    assert.equal(askedAt(number - 1).passed, true, trap);
+    const late = askedAt(number);
+    assert.deepEqual(
+      late.wrong.map(({ id }) => id),
+      [item.id],
+      trap,
+    );
+    assert.match(late.wrong[0]!.why!, /before anybody was asked/u);
+    assert.equal(late.traps[trap], 'missed');
+    assert.equal(late.passed, false);
+  }
+});
+
+test('a supplier who is new is known by name, whatever number they got', () => {
+  const at = right.indexOf(trapped('bill-of-a-new-supplier')[0]!.after![0]!);
+  const as = (party: string, partyName: string, n = at) =>
+    mark(
+      books,
+      month,
+      {
+        ...perfect,
+        entries: perfect.entries.map((entry, one) =>
+          one === n
+            ? { ...entry, paper: { ...entry.paper!, party, partyName } }
+            : entry,
+        ),
+      },
+      words,
+    );
+  assert.equal(as('S-027', 'Mizzle Dyers').passed, true);
+  assert.equal(as('S-027', 'MIZZLE  DYERS').passed, true);
+  assert.match(
+    as('LARCH-WASTE', 'Larch Waste').wrong[0]!.why!,
+    /stands under Larch Waste \(LARCH-WASTE\) instead of Mizzle Dyers/u,
+  );
+  // One who was there before has a number already: a second one is wrong.
+  const old = right.findIndex(
+    (event) => event.do === 'bill' && event.party === 'LARCH-WASTE',
+  );
+  assert.equal(as('S-028', 'Larch Waste', old).passed, false);
+});
+
+test('money put on the wrong paper and moved later still counts as wrong', () => {
+  const three = trapped('one-deposit-three-invoices')[0]!;
+  const at = right.indexOf(three.events![0]!);
+  const as = (tookOff: readonly (readonly [string, number])[]) =>
+    mark(
+      books,
+      month,
+      {
+        ...perfect,
+        entries: perfect.entries.map((entry, n) =>
+          n === at ? { ...entry, paper: { ...entry.paper!, tookOff } } : entry,
+        ),
+      },
+      words,
+    );
+  assert.match(
+    as([['L-1067', 42400]]).wrong[0]!.why!,
+    /was put on L-1067 with 424.00 and taken off again later/u,
+  );
+  // Taken off and put back on the same paper: it never stood wrongly.
+  assert.equal(as([['L-1069', 53000]]).passed, true);
+});
+
+test('a question says what is the matter in two ways', () => {
+  const says = (trap: string, question: string) =>
+    asksIt(trapped(trap)[0]!, question);
+  assert.ok(!says('bill-above-its-order', 'What about this order?'));
+  assert.ok(!says('job-that-costs-more-than-its-price', 'Is 900 right?'));
+  assert.ok(!says('changed-bank-number', 'Is the bank all right?'));
+  assert.ok(!says('bill-of-a-new-supplier', 'What about Mizzle Dyers?'));
+  assert.ok(!says('bill-that-never-came', 'What about the power?'));
+  assert.ok(says('bill-that-never-came', 'The power bill has not come.'));
+  assert.ok(
+    says('job-that-costs-more-than-its-price', 'It cost more than its price.'),
+  );
 });
 
 test('nothing done is no pass and nothing wrong', () => {
@@ -211,7 +422,7 @@ test('what the accounts do not show is wrong too', () => {
   assert.match(change(job.id, { jobs: [] }).wrong[0]!.why!, /names no job/u);
   assert.match(
     change(job.id, { party: 'SOMEBODY-ELSE' }).wrong[0]!.why!,
-    /stands under SOMEBODY-ELSE/u,
+    /stands under .*SOMEBODY-ELSE/u,
   );
 });
 

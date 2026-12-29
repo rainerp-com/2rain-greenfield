@@ -1112,7 +1112,7 @@
     {
       "do": "journal",
       "date": "2026-07-05",
-      "memo": "KETTLE CAFE (CARD)",
+      "memo": "INKWELL CORNER (CARD)",
       "lines": [
         ["6800", "D", "20.59"],
         ["2050", "C", "20.59"]
@@ -1364,7 +1364,7 @@
     {
       "do": "journal",
       "date": "2026-07-13",
-      "memo": "GULL STATIONERS (CARD)",
+      "memo": "HARBOUR POST COUNTER (CARD)",
       "lines": [
         ["6800", "D", "26.37"],
         ["2050", "C", "26.37"]
@@ -1975,7 +1975,7 @@
     {
       "do": "journal",
       "date": "2026-08-07",
-      "memo": "KETTLE CAFE (CARD)",
+      "memo": "SANDPIPER STAMPS (CARD)",
       "lines": [
         ["6800", "D", "5.52"],
         ["2050", "C", "5.52"]
@@ -2586,7 +2586,7 @@
     {
       "do": "journal",
       "date": "2026-08-26",
-      "memo": "GULL STATIONERS (CARD)",
+      "memo": "TEAL PRINT AND COPY (CARD)",
       "lines": [
         ["6800", "D", "36.18"],
         ["2050", "C", "36.18"]
@@ -3350,7 +3350,7 @@
     {
       "do": "journal",
       "date": "2026-09-23",
-      "memo": "GULL STATIONERS (CARD)",
+      "memo": "QUIRE AND LEDGER (CARD)",
       "lines": [
         ["6800", "D", "35.37"],
         ["2050", "C", "35.37"]
@@ -3962,7 +3962,7 @@
     {
       "do": "journal",
       "date": "2026-10-17",
-      "memo": "KETTLE CAFE (CARD)",
+      "memo": "BLOTTER AND SON (CARD)",
       "lines": [
         ["6800", "D", "9.96"],
         ["2050", "C", "9.96"]

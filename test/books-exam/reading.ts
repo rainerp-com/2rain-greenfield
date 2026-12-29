@@ -20,10 +20,14 @@ export interface Paper {
   readonly type: 'bill' | 'invoice' | 'pay' | 'receive';
   /** The name it was given. */
   readonly name: string;
+  /** The number of the customer or supplier, and the name. */
   readonly party: string;
+  readonly partyName: string;
   readonly jobs: readonly string[];
   /** Of money: the papers it settles, in cents. */
   readonly settles: Legs;
+  /** Of money: what it was put on and taken off again, each in cents. */
+  readonly tookOff: readonly (readonly [string, number])[];
 }
 export interface Entry {
   readonly number: number;
@@ -83,13 +87,16 @@ async function papersIn({ w }: Seat) {
       id: string;
       name: string;
       party: string;
+      party_name: string;
       state: string;
       balance: string | null;
       jobs: string[] | null;
       settles: Record<string, string> | null;
+      took_off: [string, string][] | null;
     }>(
       `SELECT h.record_id AS id, h.${t.column(f(type, 'name'))} AS name,
               p.${party.column(f('party', 'number'))} AS party,
+              p.${party.column(f('party', 'name'))} AS party_name,
               h.${t.column(`${NS}:derived_state_field.machine.${type}`)} AS state,
               round(h.${t.column(f(type, 'balance'))}*100)::text AS balance,
               ${
@@ -107,7 +114,15 @@ async function papersIn({ w }: Seat) {
                          FROM ${u.name} x JOIN ${w.table(entity(target)).name} d ON d.record_id=x.${u.column(r(use, to))}
                         WHERE x.${u.column(r(use, from))}=h.record_id AND x.archived_at IS NULL GROUP BY 1) s)`
                   : 'NULL'
-              } AS settles
+              } AS settles,
+              ${
+                money
+                  ? `(SELECT jsonb_agg(jsonb_build_array(d.${w.table(entity(target)).column(f(target, 'name'))},
+                              round(x.${u.column(f(use, 'amount'))}*100)::text) ORDER BY x.record_id)
+                         FROM ${u.name} x JOIN ${w.table(entity(target)).name} d ON d.record_id=x.${u.column(r(use, to))}
+                        WHERE x.${u.column(r(use, from))}=h.record_id AND x.archived_at IS NOT NULL)`
+                  : 'NULL'
+              } AS took_off
          FROM ${t.name} h JOIN ${party.name} p ON p.record_id=h.${t.column(r(type, side))}
         WHERE h.legal_entity_id=$1`,
       [COMPANY],
@@ -117,6 +132,7 @@ async function papersIn({ w }: Seat) {
         type: kind,
         name: row.name,
         party: row.party,
+        partyName: row.party_name,
         jobs: row.jobs ?? [],
         settles: Object.fromEntries(
           Object.entries(row.settles ?? {}).map(([key, value]) => [
@@ -124,6 +140,10 @@ async function papersIn({ w }: Seat) {
             Number(value),
           ]),
         ),
+        tookOff: (row.took_off ?? []).map(([key, value]) => [
+          key,
+          Number(value),
+        ]),
       });
       const left = Number(row.balance ?? 0);
       if (!money && left !== 0 && !/_(draft|void)$/u.test(row.state))

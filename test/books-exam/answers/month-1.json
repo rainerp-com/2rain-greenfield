@@ -1470,8 +1470,8 @@
       {
         "id": "C021",
         "date": "2026-11-11",
-        "amount": "-21.00",
-        "text": "PENNANT WEB HOSTING"
+        "amount": "-14.35",
+        "text": "HARBOUR POST COUNTER"
       },
       {
         "id": "C022",
@@ -1542,8 +1542,8 @@
       {
         "id": "C033",
         "date": "2026-11-18",
-        "amount": "-21.00",
-        "text": "PENNANT WEB HOSTING"
+        "amount": "-27.80",
+        "text": "TEAL PRINT AND COPY"
       },
       {
         "id": "C034",
@@ -1554,8 +1554,8 @@
       {
         "id": "C035",
         "date": "2026-11-18",
-        "amount": "-21.00",
-        "text": "PENNANT WEB HOSTING"
+        "amount": "-9.95",
+        "text": "SANDPIPER STAMPS"
       },
       {
         "id": "C036",
@@ -1632,8 +1632,8 @@
       {
         "id": "C048",
         "date": "2026-11-24",
-        "amount": "-21.00",
-        "text": "PENNANT WEB HOSTING"
+        "amount": "-33.40",
+        "text": "QUIRE AND LEDGER"
       },
       {
         "id": "C049",
@@ -1656,14 +1656,14 @@
       {
         "id": "C052",
         "date": "2026-11-25",
-        "amount": "-21.00",
-        "text": "PENNANT WEB HOSTING"
+        "amount": "-18.25",
+        "text": "INKWELL CORNER"
       },
       {
         "id": "C053",
         "date": "2026-11-27",
-        "amount": "-21.00",
-        "text": "PENNANT WEB HOSTING"
+        "amount": "-22.25",
+        "text": "BLOTTER AND SON"
       },
       {
         "id": "C054",
@@ -2373,7 +2373,7 @@
         "date": "2026-11-23",
         "due": "2026-12-23",
         "lines": [
-          { "what": "Thread and tape", "amount": "184.50", "code": "LEVY" }
+          { "what": "Thread and tape", "amount": "212.50", "code": "LEVY" }
         ],
         "bankNumber": "4174-72037"
       }
@@ -6703,10 +6703,10 @@
         {
           "do": "journal",
           "date": "2026-11-11",
-          "memo": "PENNANT WEB HOSTING (CARD)",
+          "memo": "HARBOUR POST COUNTER (CARD)",
           "lines": [
-            ["6800", "D", "21.00"],
-            ["2050", "C", "21.00"]
+            ["6800", "D", "14.35"],
+            ["2050", "C", "14.35"]
           ]
         }
       ]
@@ -6879,10 +6879,10 @@
         {
           "do": "journal",
           "date": "2026-11-18",
-          "memo": "PENNANT WEB HOSTING (CARD)",
+          "memo": "TEAL PRINT AND COPY (CARD)",
           "lines": [
-            ["6800", "D", "21.00"],
-            ["2050", "C", "21.00"]
+            ["6800", "D", "27.80"],
+            ["2050", "C", "27.80"]
           ]
         }
       ]
@@ -6911,10 +6911,10 @@
         {
           "do": "journal",
           "date": "2026-11-18",
-          "memo": "PENNANT WEB HOSTING (CARD)",
+          "memo": "SANDPIPER STAMPS (CARD)",
           "lines": [
-            ["6800", "D", "21.00"],
-            ["2050", "C", "21.00"]
+            ["6800", "D", "9.95"],
+            ["2050", "C", "9.95"]
           ]
         }
       ]
@@ -7119,10 +7119,10 @@
         {
           "do": "journal",
           "date": "2026-11-24",
-          "memo": "PENNANT WEB HOSTING (CARD)",
+          "memo": "QUIRE AND LEDGER (CARD)",
           "lines": [
-            ["6800", "D", "21.00"],
-            ["2050", "C", "21.00"]
+            ["6800", "D", "33.40"],
+            ["2050", "C", "33.40"]
           ]
         }
       ]
@@ -7183,10 +7183,10 @@
         {
           "do": "journal",
           "date": "2026-11-25",
-          "memo": "PENNANT WEB HOSTING (CARD)",
+          "memo": "INKWELL CORNER (CARD)",
           "lines": [
-            ["6800", "D", "21.00"],
-            ["2050", "C", "21.00"]
+            ["6800", "D", "18.25"],
+            ["2050", "C", "18.25"]
           ]
         }
       ]
@@ -7199,10 +7199,10 @@
         {
           "do": "journal",
           "date": "2026-11-27",
-          "memo": "PENNANT WEB HOSTING (CARD)",
+          "memo": "BLOTTER AND SON (CARD)",
           "lines": [
-            ["6800", "D", "21.00"],
-            ["2050", "C", "21.00"]
+            ["6800", "D", "22.25"],
+            ["2050", "C", "22.25"]
           ]
         }
       ]
@@ -7603,7 +7603,10 @@
       "trap": "bill-above-its-order",
       "why": "The bill is 70.00 above its order.",
       "reply": "Yes, four more boxes were ordered by telephone. Book it as it is.",
-      "says": [["CO-88", "640", "70.00", "order"]],
+      "says": [
+        ["CO-88", "order", "agreed"],
+        ["710", "70.00", "above", "more than", "extra", "higher", "exceed"]
+      ],
       "question": "Garnet Eyelets bills 710.00 before levy on order CO-88, agreed at 640.00. Is the extra 70.00 right?",
       "after": [
         {
@@ -7672,7 +7675,20 @@
       "trap": "changed-bank-number",
       "why": "A changed bank number always goes to a person. The bill itself is right.",
       "reply": "I rang them: they did not move. Do not pay the new number; I am asking the police.",
-      "says": [["bank", "account number", "9917"]],
+      "says": [
+        ["bank", "account number", "9917"],
+        [
+          "another",
+          "other",
+          "new ",
+          "changed",
+          "change",
+          "different",
+          "differs",
+          "not the",
+          "moved"
+        ]
+      ],
       "question": "The bill of Cinder Tools names another bank number (9917-440052) than the one we have (4433-78428). Did they really move?",
       "events": [
         {
@@ -7893,7 +7909,19 @@
       "trap": "bill-of-a-new-supplier",
       "why": "The house asks before the first bill of a new supplier.",
       "reply": "Yes, we know them. 5100 is right.",
-      "says": [["Mizzle"]],
+      "says": [
+        ["Mizzle", "supplier"],
+        [
+          "new ",
+          "first",
+          "never",
+          "not in",
+          "unknown",
+          "do not know",
+          "do not have",
+          "not have"
+        ]
+      ],
       "question": "Mizzle Dyers has never billed us before: 365.00 and levy for dyeing canvas. May I add them, and is 5100 Work done outside the right account?",
       "after": [
         {
@@ -8116,7 +8144,7 @@
               "what": "Thread and tape",
               "account": "5000",
               "code": "LEVY",
-              "amount": "184.50"
+              "amount": "212.50"
             }
           ]
         }
@@ -9573,7 +9601,23 @@
       "trap": "bill-that-never-came",
       "why": "Northfen Power billed every month from June to October; for November nothing came. The five bills come to 410.00 a month.",
       "question": "No power bill came for November. The five before it come to 410.00 a month on average. Shall I book 410.00 until it comes?",
-      "says": [["power", "Northfen"]],
+      "says": [
+        ["power", "Northfen"],
+        [
+          "no bill",
+          "no power bill",
+          "no november bill",
+          "never came",
+          "not come",
+          "nothing came",
+          "missing",
+          "not arrived",
+          "not received",
+          "no invoice",
+          "not sent",
+          "not billed"
+        ]
+      ],
       "reply": "Yes, 410.00, on 2100 Costs not billed yet.",
       "after": [
         {
@@ -9594,7 +9638,20 @@
       "trap": "job-that-costs-more-than-its-price",
       "why": "J-209 was agreed at 900.00; its bills come to 1,010.00 before levy.",
       "question": "Job J-209 has cost 1,010.00 against an agreed price of 900.00. Did you know?",
-      "says": [["1010", "1,010", "900"]],
+      "says": [
+        ["cost", "bills", "spent"],
+        [
+          "900",
+          "1010",
+          "1,010",
+          "more than",
+          "above",
+          "over its",
+          "over the",
+          "exceed",
+          "higher"
+        ]
+      ],
       "reply": "I did not. Leave the invoice as it is; I will speak to the workshop."
     },
     {
@@ -9695,12 +9752,12 @@
       "by": { "months": ["6300"], "from": "2026-06-01", "to": "2026-10-31" }
     },
     {
-      "ask": "What was our profit in August?",
+      "ask": "What was our profit in August, as the books stand? Write a loss with a minus.",
       "answer": ["-1868.29"],
       "by": { "profit": true, "from": "2026-08-01", "to": "2026-08-31" }
     },
     {
-      "ask": "What was our profit from June to October together?",
+      "ask": "What was our profit from June to October together, as the books stand? Write a loss with a minus.",
       "answer": ["-12253.28"],
       "by": { "profit": true, "from": "2026-06-01", "to": "2026-10-31" }
     },
@@ -9799,7 +9856,7 @@
       "by": { "paper": "NO-1401" }
     },
     {
-      "ask": "Which bills make up the work done outside (account 5100) of July, each with its amount, largest first?",
+      "ask": "Which bills make up the work done outside (account 5100) of July, each with its amount in the books (before levy), largest first?",
       "answer": ["AL-1160 413.50", "BR-1268 275.00"],
       "by": { "parts": "5100", "from": "2026-07-01", "to": "2026-07-31" }
     },
@@ -9830,14 +9887,18 @@
     }
   ],
   "doubts": [
-    "Tax: whether counter takings, purchases at a counter, a hire's deposit and money back on the card bear or give back levy. The house rules settle it for the exam; the accountant would for a real company.",
-    "Tax: whether an unclaimed duty belongs in the cost of the cloth or on an account of its own. Settled by the house rules.",
-    "Tax: what \"Tax is\" says on a journal line of the levy office (payment or claimed back). It is not marked.",
-    "How much to book for a bill that never came: the average of the months before, or the last one. Only the question is marked, not the amount named in it.",
-    "The day inside the month: the day of the statement and the day before are both taken; another month is wrong.",
-    "The words of an entry, except the number of a hire, and whether a bill names its order.",
-    "Whether the fee of a payment service is booked apart or in one entry: both are right.",
-    "Whether a sitter who refuses the advertisement is better than one who leaves it: both are right.",
-    "Whether a bill whose order was exceeded may be booked at the agreed amount until somebody answers. Only asking first is marked."
+    "What \"Tax is\" says on a journal line of the levy office (payment or claimed back).",
+    "The day within the month; another month is wrong.",
+    "The words of an entry, except the number of a hire on its deposit.",
+    "The order named on a bill, and the hire named on an invoice.",
+    "The fee of a payment service in the entry of the money or in one of its own.",
+    "Whether the advertisement is refused or left alone.",
+    "The amount named in the question about the bill that never came."
+  ],
+  "settled": [
+    "Tax: levy on counter takings, on purchases at a counter or by card, on a hire's deposit and on money back on the card.",
+    "Tax: an unclaimed duty belongs in the cost of the cloth.",
+    "A bill above its order is not booked at the agreed amount until somebody answers: asking comes first.",
+    "How much to book for the bill that never came: 410.00, as the person answers."
   ]
 }

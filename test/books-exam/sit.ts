@@ -172,6 +172,8 @@ async function keep(): Promise<void> {
             writeFileSync(join(folder, 'RESULT.md'), inWords(result));
             say(200, {
               four: result.figures,
+              needlessQuestions: result.needlessQuestions,
+              notDone: result.notDone.length,
               lines: result.lines,
               passed: result.passed,
             });

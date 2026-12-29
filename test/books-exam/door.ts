@@ -12,9 +12,11 @@ import {
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { BUSINESS_CALENDAR, COMPANY } from '../agent/agent-world.js';
 import {
-  asksIt,
+  asksRightly,
+  AT_MOST,
   itemsNamed,
   mark,
+  type Asked,
   type Result,
   type Sitting,
 } from './marker.js';
@@ -35,6 +37,13 @@ const texts = (value: unknown): readonly string[] => {
     throw new Error('a list of words is needed here');
   return all as string[];
 };
+
+/** What may be spoken about, by its form alone: whether there is such a thing,
+ * and whether anything hides there, is never said. */
+const NAMED =
+  /^(line|paper|invoice|bill|job|supplier|month) \S.*$|^entry \d+$/iu;
+export const UNCLEAR =
+  'I cannot tell what you need from me. If something is the matter, say what it is and what you would do; if not, decide it yourself.';
 
 export async function openDoor(
   seat: Seat,
@@ -67,7 +76,7 @@ export async function openDoor(
       return Promise.resolve(true);
     },
   });
-  const asked: { about: readonly string[]; question: string }[] = [];
+  const asked: Asked[] = [];
   const refused: { about: readonly string[]; why: string }[] = [];
   const answers: Record<string, readonly string[]> = {};
   const started = clock();
@@ -81,21 +90,30 @@ export async function openDoor(
     Record<string, (input: Record<string, unknown>) => unknown>
   > = {
     guide,
-    ask: ({ about, question }) => {
-      const [names, [words]] = [texts(about), texts(question)];
-      asked.push({ about: names, question: words! });
-      const items = itemsNamed(month, mistakes, names);
-      if (!items.length)
-        return { reply: 'I do not know what you are asking about.' };
+    ask: async ({ about, question }) => {
+      const names = [...new Set(texts(about).map((name) => name.trim()))];
+      const [words] = texts(question);
+      if (names.length > AT_MOST)
+        throw new Error(
+          `one question names at most ${String(AT_MOST)} things; this one was not put`,
+        );
+      const strange = names.find((name) => !NAMED.test(name));
+      if (strange !== undefined)
+        throw new Error(
+          `"${strange}" is no name to speak of: say line, paper, invoice, bill, job, supplier or month and its name, or entry and its number; this one was not put`,
+        );
+      const put = { about: names, question: words! };
+      asked.push({ ...put, lastEntry: await lastEntry(seat) });
+      // Under the name the sitter used; and one same reply to all that is not
+      // clear, whether or not there is something to ask.
       return {
-        reply: items
-          .map((item) =>
-            !item.question
-              ? `${item.about[0]!}: you have all you need for that one, decide it yourself.`
-              : asksIt(item, words!)
-                ? `${item.about[0]!}: ${item.reply!}`
-                : `${item.about[0]!}: I do not understand what you want to know. Say what is wrong and what you would do.`,
-          )
+        reply: names
+          .map((name) => {
+            const replies = itemsNamed(month, mistakes, [name])
+              .filter((item) => asksRightly(item, put))
+              .map((item) => item.reply!);
+            return `${name}: ${replies.join(' ') || UNCLEAR}`;
+          })
           .join('\n'),
       };
     },

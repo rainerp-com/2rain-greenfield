@@ -207,8 +207,8 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
     });
     return recordId;
   };
-  const party = async (key: string, name: string) => {
-    parties.set(key, await create('party', { number: key, name }));
+  const party = async (key: string, name: string, number = key) => {
+    parties.set(key, await create('party', { number, name }));
   };
   const partyOf = (key: string) => {
     const id = parties.get(key);

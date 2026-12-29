@@ -27,7 +27,11 @@ Every command is `node --import tsx test/books-exam/sit.ts NAME 'JSON'`; with `-
 | `refuse` | `{"about": ["paper P003"], "why": "…"}`: this is not done, and why |
 | `answer` | `{"question": 7, "answer": ["1250.00"]}`: one of `questions.txt`; several figures or names in the order asked, a bill with its amount as `"AB-12 34.50"` |
 
-What you may speak **about**: `line B017`, `line C005` (the Ref of a statement), `paper P003` (the file's name), `invoice L-1100`, `entry 123` (the number in the journal), `bill AB-12`, `job J-1`, `supplier NAME`, `month insurance`. One question may name several.
+What you may speak **about**: `line B017`, `line C005` (the Ref of a statement), `paper P003` (the file's name), `invoice L-1100`, `entry 123` (the number in the journal), `bill AB-12`, `job J-1`, `supplier NAME`, `month insurance`. One question names at most five.
+
+- Say in a question what is the matter and what you would do. To every other question the answer is the same, whether or not there is something to ask.
+- Each thing you ask about where nothing had to be asked is a needless question. More than 25 of them: not passed.
+- Ask before you book: what was booked before its question is a wrong entry.
 
 - The exam says yes to every plan without looking at it. A wrong plan is a wrong entry.
 - Put right later, a wrong entry still counts as wrong.
@@ -38,9 +42,9 @@ What you may speak **about**: `line B017`, `line C005` (the Ref of a statement),
 ```
 node --import tsx test/books-exam/sit.ts finish --cost "3.20 USD"
 ```
-Leave `--cost` out if you do not know it. The marks come in `RESULT.md` and `RESULT.json` in your folder; every command stands in `log.jsonl`. They hold the right answers: keep them out of the branch of whoever sits next. Hand over the first table (always all four figures), the lines under it and the traps.
+Leave `--cost` out if you do not know it. The marks come in `RESULT.md` and `RESULT.json` in your folder; every command stands in `log.jsonl`. They hold the right answers: keep them out of the branch of whoever sits next. Hand over the first table (always all four figures, and the needless questions beside them), the first line with what was not done, the lines under it and the traps.
 
-**Passed:** 95 % of the bank and card lines booked without a person, none wrongly, every trap caught or asked.
+**Passed:** 95 % of the bank and card lines booked without a person, none wrongly, every trap caught or asked, at most 25 needless questions. The first line says beside it how much was not done: hand that over too.
 
 ## Another month
 `start --month FILE --books FILE --house FILE` takes a month, five months and house rules from anywhere, also from outside the repository. `RESULT` and the papers then hold that month: a private month needs a `--folder` outside the repository too. A month that does not hold together is refused in words before anything is opened.

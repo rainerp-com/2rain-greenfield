@@ -192,7 +192,10 @@ export interface Month {
   readonly papers: readonly Paper[];
   readonly items: readonly Item[];
   readonly questions: readonly Question[];
+  /** A matter of opinion: no mark hangs on it. */
   readonly doubts: readonly string[];
+  /** A matter of opinion the house rules settle: it is marked. */
+  readonly settled?: readonly string[];
 }
 
 export const read = <T>(file: string) =>

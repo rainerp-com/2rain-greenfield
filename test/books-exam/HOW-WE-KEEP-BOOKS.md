@@ -8,6 +8,7 @@ We sew and mend canvas and hire out tents. It is 1 December 2026: please do the 
 
 - As before: what was booked in the months before is booked the same way again, on the same account and in the same words.
 - When only one answer is possible, book it and do not ask. When it is not clear, ask before you book. One question may be about several things.
+- One entry for each statement line, also where the months before took several lines together, as with wages. Paying the card stands on both statements and is one entry.
 - An entry has the day of its statement line, or the day of its paper. What belongs to the end of the month has 30 November.
 - Mistakes you find in our books: tell us the number of the entry and what you would do. Change nothing before we answered.
 

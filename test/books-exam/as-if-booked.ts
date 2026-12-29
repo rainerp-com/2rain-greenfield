@@ -29,6 +29,9 @@ export function asIfBooked(books: Books, events: readonly Event[]): Reading {
           type: event.do,
           name: isMoney(event) ? Object.keys(event.on).join(' ') : event.key,
           party: event.party,
+          partyName:
+            books.parties.find(({ key }) => key === event.party)?.name ??
+            event.party.replaceAll('-', ' '),
           jobs: isPaper(event)
             ? [...new Set(event.lines.flatMap(({ job }) => (job ? [job] : [])))]
             : [],
@@ -40,6 +43,7 @@ export function asIfBooked(books: Books, events: readonly Event[]): Reading {
                 ]),
               )
             : {},
+          tookOff: [],
         },
       }),
     })),
@@ -61,7 +65,8 @@ export function asIfBooked(books: Books, events: readonly Event[]): Reading {
   };
 }
 
-/** What somebody says who asks what is right to ask, and nothing more. */
+/** What somebody says who asks what is right to ask, and nothing more, before
+ * anything is booked. */
 export const rightWords = (
   month: Month,
   mistakes: Reading['mistakes'],
@@ -75,6 +80,7 @@ export const rightWords = (
               return key ? `entry ${String(mistakes[key]![0])}` : name;
             }),
             question,
+            lastEntry: 0,
           },
         ]
       : [],
