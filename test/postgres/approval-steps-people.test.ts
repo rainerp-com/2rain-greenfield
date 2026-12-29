@@ -1,4 +1,4 @@
-// postgres-suite: postgres-844 (estimate 220 s)
+// postgres-suite: postgres-708 (estimate 220 s)
 /**
  * APPROVAL-STEPS-1: who may give which step, and which yes still counts. Two
  * steps are asked at the same time and their yes stays when something else
@@ -238,7 +238,7 @@ test(
           assert.equal(await told(fay, COMPANY), undefined);
           const [shown] = (await told(ben, COMPANY))!;
           assert.equal(shown?.state, 'waits');
-          // The books are not asked who a grower is, and are not told.
+          // Somebody else's step that waits is told as waiting, not as not asked.
           assert.equal(shown?.values?.[0]?.shown, 'Abroad');
         });
 

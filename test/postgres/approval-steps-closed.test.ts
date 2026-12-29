@@ -1,4 +1,4 @@
-// postgres-suite: postgres-847 (estimate 30 s)
+// postgres-suite: postgres-190 (estimate 30 s)
 /**
  * APPROVAL-STEPS-1, the database alone: steps are admitted in one exact shape
  * and wait for a name of their own; a withdrawal happens once and changes

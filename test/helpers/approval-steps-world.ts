@@ -145,6 +145,8 @@ export async function withKilns(
   name: string,
   work: (world: KilnWorld) => Promise<void>,
   steps: readonly unknown[] = [inOrder(THREE)],
+  /** What the assistant answers when it is asked for a change. */
+  assistant?: Parameters<typeof openCustomizeService>[0]['draftingProvider'],
 ): Promise<void> {
   await withEphemeralPostgres(
     name,
@@ -163,6 +165,7 @@ export async function withKilns(
       const opened = await openCustomizeService({
         ...options,
         compiledApplication,
+        ...(assistant && { draftingProvider: assistant }),
       });
       const runtimePool = new pg.Pool({
         ...connection,

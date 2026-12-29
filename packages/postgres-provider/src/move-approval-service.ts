@@ -808,7 +808,16 @@ export class PostgresMoveApprovalService {
           ],
         );
         const asked = result.rows.filter(
-          ({ approval_id }) => !except.has(approval_id),
+          (row) =>
+            !except.has(row.approval_id) &&
+            // What waits for somebody else is told by the table of the steps.
+            !(
+              row.approval_status === 'PENDING' &&
+              row.viewer_basis === null &&
+              row.requested_by !== context.principalId &&
+              !row.only_to_say &&
+              row.staged_input?.approvalStep?.inOrder
+            ),
         );
         const companyIds = asked.flatMap((row) =>
           row.company_id ? [row.company_id] : [],

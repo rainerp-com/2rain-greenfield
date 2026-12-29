@@ -552,7 +552,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
            AND north_star_internal.move_approval_holds(
              x.asker, x.requester_permission, x.requester_resource, (x.whole).legal_entity_id, x.requester_excluded)
          ) OR (
-           p_record IS NOT NULL AND x.status <> 'PENDING' AND north_star_internal.move_approval_holds(
+           -- Of steps in order a record tells its deciders also which one waits for somebody else.
+           p_record IS NOT NULL AND (x.status <> 'PENDING' OR (x.whole).staged_input#>'{approvalStep,inOrder}' = 'true'::jsonb)
+             AND north_star_internal.move_approval_holds(
              me.id, x.permission, x.resource, (x.whole).legal_entity_id, x.excluded)
          ) OR (x.owner AND stuck.blocked IS NOT NULL)
    ORDER BY (x.whole).requested_at, x.id
@@ -581,23 +583,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
     FROM north_star_internal.move_approval_worklist(
       CASE WHEN p_zone IS NULL THEN p_bindings ELSE '[]'::jsonb END,NULL,NULL,p_release,p_fence) w),
   -- Which ones, before anything is worked out for each: a long history costs a look at its day alone.
-  few AS MATERIALIZED (SELECT w.approval_id FROM waiting w
-    UNION SELECT a.approval_id FROM me CROSS JOIN platform.record_move_approvals a
+  -- Put together by grouping: two lists of thousands are not compared with each other.
+  few AS MATERIALIZED (SELECT u.approval_id,bool_or(u.waits) AS waits,max(u.lapsed) AS lapsed,bool_or(u.mine) AS mine,
+      bool_or(u.can) AS can FROM (SELECT w.approval_id,true AS waits,w.lapsed,w.mine,w.can FROM waiting w
+    UNION ALL SELECT a.approval_id,false,NULL,false,false FROM me CROSS JOIN platform.record_move_approvals a
       WHERE (a.tenant_id,a.environment_id)
           = (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
         AND a.legal_entity_id = p_company
         AND CASE WHEN p_zone IS NULL THEN a.status = 'PENDING' AND a.withdrawn_at IS NULL AND a.requested_by = me.id
-          ELSE a.status <> 'PENDING' AND a.decided_at >= (p_since::timestamp AT TIME ZONE p_zone) END),
-  found AS MATERIALIZED (SELECT a.approval_id,b.approver_role,b.excluded,b.step AS at_step,w.lapsed,
-      coalesce(w.mine,false) AS mine,coalesce(w.can,false) AS can,a.requested_by = me.id AS asked
+          ELSE a.status <> 'PENDING' AND a.decided_at >= (p_since::timestamp AT TIME ZONE p_zone) END) u
+    GROUP BY u.approval_id),
+  found AS MATERIALIZED (SELECT a.approval_id,b.approver_role,b.excluded,b.step AS at_step,few.lapsed,few.mine,few.can,a.requested_by = me.id AS asked
     FROM me CROSS JOIN few JOIN platform.record_move_approvals a ON (a.tenant_id,a.environment_id,a.approval_id)
       = (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),few.approval_id)
     JOIN bound b ON (a.operation_id,a.record_type,a.decider_permission_id,a.decider_resource_id)
         = (b.operation,b.record_type,b.permission,b.resource)
       AND b.step = least(north_star_internal.move_approval_step(a),b.steps)
-    LEFT JOIN waiting w ON w.approval_id = a.approval_id
     WHERE a.legal_entity_id = p_company
-      AND (w.approval_id IS NOT NULL OR (a.requested_by = me.id AND b.asks) OR (a.status <> 'PENDING' AND b.decides)))
+      AND (few.waits OR (a.requested_by = me.id AND b.asks) OR (a.status <> 'PENDING' AND b.decides)))
   SELECT a.approval_id,a.record_type,a.record_id,a.operation_id,
       CASE WHEN a.staged_input ? 'approvalStep' THEN f.at_step END,
       CASE WHEN a.staged_input ? 'approvalStep' THEN (a.staged_input#>>'{approvalStep,of}')::integer END,
