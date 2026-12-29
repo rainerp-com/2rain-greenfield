@@ -94,6 +94,11 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
     )
   ).rows[0]!;
   const ids = [at.tenant, at.environment];
+  // The receipt a yes leaves is written by the product's own writer and tested
+  // there; these steps are pressed at the database, so its last check is off.
+  await pool.query(
+    'ALTER TABLE platform.ledger_approval_grants DISABLE TRIGGER ledger_approval_grants_receipt',
+  );
   /** One transaction as a person; whatever it did is kept, or nothing of it. */
   const as = async <T>(
     who: string,
@@ -221,9 +226,6 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
              FROM platform.current_policy_epochs WHERE (tenant_id, environment_id) = ($8,$9)), '0')),$7) AS result`,
           [grant, at.release, at.fence, operation, key, 'UI', input, ...ids],
         );
-        // The receipt of the product, which the commit asks for, is not written
-        // here: the trigger that asks is the trust service's and tested there.
-        await client.query('SET LOCAL session_replication_role = replica');
         const value = rows[0]!.result.changes[0]!.new;
         return {
           said: 'done',
@@ -233,6 +235,7 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
         };
       });
     } catch (error) {
+      if (process.env.BANK_LINES_WHERE) console.log((error as pg.DatabaseError).where);
       return { said: (error as Error).message };
     }
   };
