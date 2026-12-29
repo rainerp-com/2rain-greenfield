@@ -142,8 +142,13 @@ test('an app reads what the last yes names, and nothing more', async (t) => {
         await world.quillon('Birch');
 
         const ask = async (list = ZIBBETS) => {
-          await world.forgetCalls();
-          return world.call(connection, key, { list });
+          // “No answer now. Try again later.” is what an app reads while a design
+          // goes live; it asks again, as the page for its programmer says.
+          for (let time = 1; ; time += 1) {
+            await world.forgetCalls();
+            const said = await world.call(connection, key, { list });
+            if (said.status !== 503 || time === 5) return said;
+          }
         };
         const reads = async () => [
           (await ask()).status,

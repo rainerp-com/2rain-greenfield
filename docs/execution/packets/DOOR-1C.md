@@ -40,7 +40,15 @@ The role is made by the general role block, with two more ticks. The choice is o
 Two lists. **What apps can ask:** for each app and each list it may ask now: address, an example to send, each field of the answer with its ID, what is not given. **When an app is refused:** each refusal, its status and what to do. Both follow the running design and what is signed, by the same file that the door answers by (`program-lists.ts`). The test sends every example as it stands on the page through the door, for a role with items, contacts, purchase orders and own types: each is answered, with no field that the page does not name.
 
 ## 5. If the part that answers is taken over: what it can do to the pages
-It still reads and writes no more than DOOR-1B says. MEASURED
+It still reads and writes no more than DOOR-1B says. Beside a page of staff (the list of items, 40 times, twice; sandbox with 4 cores, other work stopped):
+
+| | median | slowest tenth |
+|---|---|---|
+| nothing else | 52 to 57 ms | 66 to 69 ms |
+| two apps that call without a pause, 2 at once each | 74 to 90 ms | 83 to 117 ms |
+| the login taken over: all its 10 connections only burn time | 228 to 233 ms | 276 to 302 ms |
+
+An eleventh connection is refused, so the pages keep theirs.
 
 - **The three limits hold an honest part that hangs.** A login can lift its own limits, for itself and for good, so they do not hold a hostile one. PostgreSQL has no way to forbid that.
 - **Turning off could be held up for ever.** A write of an app holds its connection, and the end waited for it. Now ending the keys waits 2 seconds and then goes ahead, and with the keys all reading ends, also inside the call that is held. Turning off gives up after 5 seconds and says: end its keys.
