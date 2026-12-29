@@ -32,6 +32,7 @@ import {
 import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
 import { readyList } from './source-lists.js';
 import {
+  entity,
   field,
   JOB,
   ownJobs,
@@ -185,6 +186,39 @@ const DESK_PARTS = [
   'List: Jobs, Urgent',
   'List: Rounds',
   'List: Find anything',
+  'List: Clients',
+];
+/** Records every company shares, with a choice that is kept from the helper. */
+export const CLIENT = 'custom_clients';
+const clients = [
+  {
+    kind: 'addRecordType',
+    label: 'Clients',
+    companyOwnership: 'tenantShared',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Credit', type: 'choice', options: ['Open', 'On hold'] },
+    ],
+  },
+  {
+    kind: 'saveListView',
+    surface: surface(`${CLIENT}_list`),
+    label: 'Held back',
+    columns: [`${N}list_column.${CLIENT}_list_name`],
+    sort: [],
+    filters: [
+      {
+        field: field(`${CLIENT}_credit`),
+        value: `${N}option.${CLIENT}_credit_on_hold`,
+      },
+    ],
+  },
+  {
+    kind: 'declareRoleReads',
+    roleKey: HELPER,
+    entity: entity(CLIENT),
+    hiddenFields: [field(`${CLIENT}_credit`)],
+  },
 ];
 export const widePage = (authored: Row) =>
   own({
@@ -208,6 +242,7 @@ export const wideRelease = () =>
     (authored: Row) => stagesNamed(authored, 'Jobs by stage', JOB),
     roundsReport,
     readyList(FIND_SOURCE),
+    ...clients,
     (authored: Row) =>
       own({
         title: 'Desk',

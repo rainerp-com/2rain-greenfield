@@ -19189,6 +19189,20 @@ interface FirstPageGateways {
   readonly drawings?: DrawingGateway;
 }
 
+/** The companies in which a list asks what is kept from somebody, as its own
+ * page does: the open one, and none for records all companies share, which
+ * asks in every company of the person. An engine's rows are of one company. */
+function companiesOfList(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+  company: string | null,
+): readonly string[] {
+  const { query } = readCompiledSurfaceDataBinding(view, surface);
+  return company && (surface.list?.source || query.legalEntityScope)
+    ? [company]
+    : [];
+}
+
 /**
  * A list as this person may see it, as the list page does: without the fields
  * kept from them, and without a view that one of them narrows. What rests on
@@ -19214,7 +19228,7 @@ async function listAsSeen(
     queryGateway,
     surface,
     readCompiledSurfaceDataBinding(view, surface).query.queryId,
-    company ? [company] : [],
+    companiesOfList(view, surface, company),
   );
   const own = withheld.size
     ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
@@ -19398,7 +19412,7 @@ async function shownPart(
               queryGateway,
               list,
               binding.query.queryId,
-              company ? [company] : [],
+              companiesOfList(view, surface, company),
             ),
           )
         : `<p><a class="secondary-action" href="${escapeHtml(addresses.page)}">Open the drawing</a></p>`,
@@ -20002,7 +20016,7 @@ async function renderOwnPage(
     change: (at: ListAt) => URLSearchParams | null,
   ): { readonly attributes: string; readonly href: string } | null => {
     const changed = lists.flatMap((at) => {
-      const next = at.seen instanceof Error ? null : change(at);
+      const next = standing.has(pagePartKey(at.part)) ? change(at) : null;
       return next ? [{ at, next }] : [];
     });
     if (!changed.length) return null;
@@ -20024,6 +20038,8 @@ async function renderOwnPage(
     };
   };
   const shown: (FirstPageShown | OwnPart)[] = [];
+  /** The lists that stand on the page: no tile or bar speaks of another. */
+  const standing = new Set<string>();
   let noCompany = false;
   let drawings = 0;
   for (const part of page.parts) {
@@ -20070,7 +20086,10 @@ async function renderOwnPage(
             );
       if (one === 'noCompany') noCompany = true;
       else if (one) {
-        if ('drawn' in one && one.drawn) drawings += 1;
+        if ('drawn' in one) {
+          standing.add(key);
+          if (one.drawn) drawings += 1;
+        }
         shown.push(one);
       }
     } catch (error) {
@@ -20132,7 +20151,11 @@ async function renderOwnPage(
             return at && `href="${escapeHtml(at.href)}"${at.attributes}`;
           },
           note: () =>
-            barsWords(lists.map((one) => barsApart(view, report, one))),
+            barsWords(
+              lists
+                .filter((one) => standing.has(pagePartKey(one.part)))
+                .map((one) => barsApart(view, report, one)),
+            ),
         }),
       },
     );
@@ -20197,14 +20220,13 @@ async function renderOwnPage(
 function barsApart(
   view: RuntimeViewContract.RequestRuntimeView,
   report: RegisteredReport,
-  { seen, surface, list }: ListAt,
+  { surface, list }: ListAt,
 ): string | null | undefined {
   const { source } = report.revision.body;
   const counted = readCompiledSurfaceManifest(view).surfaces.find(
     (one) => one.surfaceId === source.listSurfaceId,
   );
   if (
-    seen instanceof Error ||
     !counted ||
     list.source ||
     surfaceSourceEntityId(view, counted) !==

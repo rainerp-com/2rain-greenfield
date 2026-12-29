@@ -490,6 +490,27 @@ test('a step that asks once more keeps what was typed from being lost unasked', 
   await ask.getByRole('button', { name: 'Discard' }).click();
   await on.panel().waitFor({ state: 'hidden' });
   await page.unroute(sentTo);
+  // The same where the step is answered in place.
+  await on.setTheDay('Round 5', '2026-12-22', async () => {
+    await page.waitForTimeout(900);
+    await page.route(/custom_rounds_detail/u, (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            headers: {
+              'content-type': 'text/html; charset=utf-8',
+              'x-rain-fragment': 'fragment',
+            },
+            body: '<!doctype html><section id="record-task-region"><section data-task-prepared><h2>Look at it once more</h2></section></section>',
+          })
+        : route.continue(),
+    );
+  });
+  await on.beside().getByText('Look at it once more').waitFor();
+  await page.waitForTimeout(300);
+  await page.locator('[data-own-close]').click();
+  assert.match(await ask.innerText(), /Discard what you typed\?/u);
+  await ask.getByRole('button', { name: 'Discard' }).click();
+  await on.panel().waitFor({ state: 'hidden' });
 });
 
 test('one-part-failed-the-rest-stands: it keeps what it showed, with a line of its own', async () => {

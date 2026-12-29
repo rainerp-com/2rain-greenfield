@@ -5,6 +5,7 @@
  * are made up; no code names them.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test, { after, before, beforeEach } from 'node:test';
@@ -20,6 +21,7 @@ import {
   type FirstPageWorld,
 } from '../helpers/first-page-world.js';
 import {
+  CLIENT,
   DESK,
   HELPER,
   OFFICE,
@@ -375,6 +377,73 @@ test('a person who may not see the field is not told by what the sender’s list
   const found = await said({ is: urgent, q: 'Nothing like it' });
   assert.match(found.words ?? '', /^Found by “Nothing like it” $/u);
   assert.equal(found.rows, 0);
+});
+
+test('nor is one who may not see it in another company, where all companies share the records', async () => {
+  const clients = `list ${surface(`${CLIENT}_list`)}`;
+  for (const [name, credit] of [
+    ['Alder', 'open'],
+    ['Birch', 'on_hold'],
+  ] as const)
+    // Of no company, so none is said.
+    assert.equal(
+      (
+        await w.invokeAs(w.ana, `${CLIENT}_create`, {
+          recordId: randomUUID(),
+          values: {
+            [`${N}field.${CLIENT}_name`]: name,
+            [`${N}field.${CLIENT}_credit`]: `${N}option.${CLIENT}_credit_${credit}`,
+          },
+          relations: {},
+        })
+      ).outcome,
+      'succeeded',
+    );
+  const said = async (state: Record<string, string>) => {
+    const { main } = await get(
+      address(
+        {
+          own: DESK,
+          [`at.${clients}`]: new URLSearchParams(state).toString(),
+        },
+        w.companyB,
+      ),
+    );
+    return {
+      main,
+      rows: rowsOf(main, clients).length,
+      words: /class="own-narrowed"[^>]*>([^<]*)/u.exec(
+        main
+          .split(`data-first-page-part="${clients}"`)[1]!
+          .split('data-own-place=')[0]!,
+      )?.[1],
+    };
+  };
+  const held = {
+    is: `${N}field.${CLIENT}_credit~${N}option.${CLIENT}_credit_on_hold`,
+  };
+  const views = await get(
+    `/?${new URLSearchParams({ surface: surface(`${CLIENT}_list`) }).toString()}`,
+  );
+  const view = /view=([^"&]*held_back)/u.exec(unescaped(views.html))![1]!;
+  const inView = { view: decodeURIComponent(view) };
+  const office = await said(held);
+  assert.match(office.words ?? '', /^Credit: On hold/u);
+  assert.equal(office.rows, 1);
+  assert.match((await said(inView)).words ?? '', /^Held back/u);
+  // A helper in the first company, and of the office in the second one.
+  await w.holdsOnly(w.ben, { key: HELPER, may: all });
+  await w.alsoHolds(w.ben, OFFICE, w.companyB);
+  for (const state of [held, inView, { ...held, ...inView }]) {
+    const both = await said(state as Record<string, string>);
+    assert.equal(both.words, undefined, 'words over a list that shows all');
+    assert.equal(both.rows, 2);
+    assert.doesNotMatch(
+      withoutNote(both.main),
+      /Credit|On hold|Held back|_credit|_held_back/u,
+    );
+    assert.doesNotMatch(both.main, /data-own-address="[^"]*at\./u);
+  }
 });
 
 test('a list that finds the one exact record shows it on the page', async () => {

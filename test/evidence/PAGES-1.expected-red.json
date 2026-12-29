@@ -57,6 +57,24 @@
       ]
     },
     {
+      "name": "pages1-hidden-in-another-company",
+      "claim": "A field of records that all companies share, kept from a person in one of their companies, is not named above such a list on a page of another company either.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  return company && (surface.list?.source || query.legalEntityScope)\n",
+      "replacement": "  return company && query !== undefined\n",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "nor is one who may not see it in another company, where all "
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "nor is one who may not see it in another company, where all companies share the records",
+          "expected": "words over a list that shows all"
+        }
+      ]
+    },
+    {
       "name": "pages1-state-of-another-company",
       "claim": "How a list was read in one company says nothing of it on the page of another.",
       "file": "apps/web/src/surface-runtime.ts",
