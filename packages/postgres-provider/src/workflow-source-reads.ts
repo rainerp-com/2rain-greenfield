@@ -5,6 +5,7 @@
  * connection. A row that is not told of leaves no trace, not even in a count.
  */
 import {
+  WORKFLOW_ASKS_PART,
   WORKFLOW_COLUMN,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_SOURCE_PROVIDER,
@@ -17,6 +18,7 @@ import {
   type EngineRelation,
   type EngineRow,
 } from './engine-source-reads.js';
+import { personAsks } from './person-asks.js';
 import { actLabel, stepWords, stopWords } from './workflow-acts.js';
 import {
   workflowAnswersOf,
@@ -30,7 +32,8 @@ import {
 type SourceAsk = Pick<
   EnginePrepareAsk,
   'view' | 'company' | 'sourceId' | 'partIds' | 'only'
->;
+> &
+  Partial<Pick<EnginePrepareAsk, 'pool'>>;
 const TOO_MANY = { kind: 'tooMany' } as const;
 const recordIdOf = (value: string) => value.split(' ').at(-1)!;
 
@@ -60,6 +63,25 @@ async function openRows(
   const records = only?.by?.values.map(recordIdOf);
   const title = titles(answers, view, company);
   const rows: { rowId: string; version: string; values: EngineRow }[] = [];
+  // Questions to this very person; they are about no record.
+  if (ask.pool && partIds.includes(WORKFLOW_ASKS_PART) && !records) {
+    const asked = await personAsks(ask.pool, view).open(company);
+    if (asked.more) return TOO_MANY;
+    for (const one of asked.rows)
+      if (!only?.rowIds || only.rowIds.includes(one.askId))
+        rows.push({
+          rowId: one.askId,
+          version: 'open',
+          values: {
+            [WORKFLOW_COLUMN.record]: null,
+            [WORKFLOW_COLUMN.title]: null,
+            [WORKFLOW_COLUMN.act]: 'Answer a question',
+            [WORKFLOW_COLUMN.says]: one.question,
+            [WORKFLOW_COLUMN.workflow]: one.askedBy,
+            [WORKFLOW_COLUMN.since]: one.askedAt,
+          },
+        });
+  }
   for (const record of records ?? [undefined]) {
     const found = await answers.open(view, {
       company,

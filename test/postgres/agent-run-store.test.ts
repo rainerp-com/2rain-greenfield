@@ -752,7 +752,7 @@ test('the runs of the AI in the database', async (t) => {
               words('Look at twenty'),
             );
             lead = await by.add(lead, [{ event: { kind: 'released' } }]);
-            let help = (await by.claim())!;
+            let help: HeldRun = (await by.claim())!;
             assert.equal(help.run.runId, helper);
             // What it has to do is a message of the one that opened it.
             assert.equal(help.run.unread, 1);

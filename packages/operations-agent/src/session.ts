@@ -254,11 +254,60 @@ export interface KeptPlanState {
   readonly verified: boolean;
 }
 
+/** Questions about rights show nothing of a record. */
+const ASKS_RIGHTS = new Set(['previewTaskEligibility', 'mayTouchRecord']);
+const READS = new Set(['invoke', 'invokeAggregate']);
+/** The same product, and `note` is told of what is asked of its two gateways. */
+function noted<
+  R extends Pick<
+    ComposedApplicationRuntime,
+    'operationGateway' | 'queryGateway'
+  >,
+>(runtime: R, note: (id: string) => void): R {
+  const watched = <T extends object>(
+    gateway: T,
+    shows: (method: string) => boolean,
+    key: 'operationId' | 'queryId',
+  ): T =>
+    new Proxy(gateway, {
+      get(target, name) {
+        const value = Reflect.get(target, name, target) as unknown;
+        if (typeof value !== 'function') return value;
+        const call = value.bind(target) as (...input: unknown[]) => unknown;
+        if (typeof name !== 'string' || !shows(name)) return call;
+        return (...input: unknown[]) => {
+          const asked = input[1];
+          const id =
+            typeof asked === 'string'
+              ? asked
+              : (asked as Record<string, unknown> | undefined)?.[key];
+          note(typeof id === 'string' ? id : '?');
+          return call(...input);
+        };
+      },
+    });
+  return {
+    ...runtime,
+    operationGateway: watched(
+      runtime.operationGateway,
+      (method) => !ASKS_RIGHTS.has(method),
+      'operationId',
+    ),
+    queryGateway: watched(
+      runtime.queryGateway,
+      (method) => READS.has(method),
+      'queryId',
+    ),
+  };
+}
+
 /** What this session learned about records, to give to the one after it. */
 export interface SessionNews {
   readonly identities: readonly (readonly [string, 'candidate' | 'exact'])[];
   readonly currencies: readonly string[];
   readonly touched: readonly TouchedRecord[];
+  /** ASK-PERSON-1: the reads and acts of which something was shown to the AI. */
+  readonly used: readonly string[];
 }
 
 /** The person's answer to a plan. The model never supplies it. */
@@ -533,12 +582,22 @@ export class OperationsAgentSession {
   /** Executions in commit order, and the plans the host has verified. */
   #sequence = 0;
   readonly #verified = new Set<string>();
+  /** By its ID each read and act that was asked; `?` where none was named. */
+  readonly #used = new Set<string>();
+  readonly #newUsed = new Set<string>();
   /** Keys of `#identities` and `#touched` that nobody has fetched yet. */
   readonly #newIdentities = new Set<string>();
   readonly #newTouched = new Set<string>();
   readonly #newCurrencies = new Set<string>();
   constructor(options: OperationsAgentSessionOptions) {
-    this.#options = options;
+    this.#options = {
+      ...options,
+      runtime: noted(options.runtime, (id) => {
+        if (this.#used.has(id)) return;
+        this.#used.add(id);
+        this.#newUsed.add(id);
+      }),
+    };
     this.#usable = options.eligibility ?? new Map();
     this.#mint = options.mintId ?? randomUUID;
   }
@@ -1241,11 +1300,16 @@ export class OperationsAgentSession {
         const record = this.#touched.get(id);
         return record ? [record] : [];
       }),
+      used: [...this.#newUsed],
     };
+    this.#newUsed.clear();
     this.#newIdentities.clear();
     this.#newCurrencies.clear();
     this.#newTouched.clear();
-    return news.identities.length + news.currencies.length + news.touched.length
+    return news.identities.length +
+      news.currencies.length +
+      news.touched.length +
+      news.used.length
       ? news
       : null;
   }
@@ -1255,10 +1319,16 @@ export class OperationsAgentSession {
     for (const [key, evidence] of news.identities)
       this.#identities.set(key, evidence);
     for (const code of news.currencies) this.#recordCurrencies.add(code);
+    for (const id of news.used) this.#used.add(id);
     for (const record of news.touched) {
       this.#touched.delete(record.recordId);
       this.#touched.set(record.recordId, record);
     }
+  }
+
+  /** Every read and act so far, of the sessions before this one too. */
+  used(): readonly string[] {
+    return [...this.#used];
   }
 
   keptPlan(planId: string): (KeptPlan & Pick<KeptPlanState, 'status'>) | null {

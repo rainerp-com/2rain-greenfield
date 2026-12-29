@@ -78,6 +78,7 @@ export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
   run: (w: MonthlyBooksWorld) => Promise<void>,
+  more: { readonly assistantRunsAtOnce?: number } = {},
 ) {
   const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
@@ -93,11 +94,13 @@ export async function withMonthlyBooks(
         databaseUrl,
         port: 0,
         tenantSlug: slug,
+        ...more,
       });
       try {
         await run({
           ...(await worldOf(app, pool, slug, databaseUrl)),
           compiledApplication,
+          databaseUrl,
         });
       } finally {
         await app.close();
@@ -463,4 +466,5 @@ async function worldOf(
 export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
   /** What the application was started with, for a test that changes it. */
   readonly compiledApplication: ReturnType<typeof rentalApplication>;
+  readonly databaseUrl: string;
 };

@@ -11,6 +11,7 @@
  * changes the order inside an object, and a fingerprint would not fit then.
  */
 import type { ConversationEntry, ToolCall } from './model.js';
+import type { AskAnswer, AskBody } from './run-asks.js';
 import type { RunState } from './run-state.js';
 import type {
   AgentScreen,
@@ -49,6 +50,8 @@ export interface TalkWords {
     readonly request: string;
     readonly company: string;
     readonly upTo: number;
+    /** The questions to people whose end the model was told with it. */
+    readonly asks?: readonly string[];
     /** Spent in this run before it, in millionths of a dollar. */
     readonly spent: number;
   };
@@ -102,6 +105,19 @@ export interface TalkWords {
     readonly runId: string;
     readonly name: string;
   };
+  /** By the worker: asked of another person. */
+  readonly ask: AskBody & {
+    readonly askId: string;
+    readonly personId: string;
+    readonly name: string;
+    readonly until: number;
+  };
+  /** What came of it: what that person answered, or that nobody did. */
+  readonly askEnd: {
+    readonly askId: string;
+    readonly answer: AskAnswer | { readonly how: 'noReply' };
+    readonly at: number;
+  };
   /**
    * By the worker, when the talk gets too long for the model: `text` stands
    * for all but the newest `keep` entries from here on.
@@ -139,6 +155,16 @@ export interface TalkPlan {
   readonly results: Map<number, StepResult>;
   over: boolean;
   verified: boolean;
+}
+
+/** A question to another person, and what the model knows of its end. */
+export interface TalkAsk {
+  readonly askId: string;
+  readonly personId: string;
+  readonly name: string;
+  readonly question: string;
+  end: TalkWords['askEnd'] | null;
+  told: boolean;
 }
 
 export interface OpenCall {
@@ -236,6 +262,7 @@ type Kept = Pick<
   | 'openedBy'
   | 'reported'
   | 'answered'
+  | 'heardChats'
 > & {
   readonly entries: readonly (readonly [ConversationEntry, string | null])[];
   readonly system: string | null;
@@ -252,6 +279,7 @@ type Kept = Pick<
   readonly since: readonly string[];
   readonly undone: readonly string[];
   readonly waiting: readonly TalkWords['waiting'][];
+  readonly asks: readonly TalkAsk[];
 };
 
 /** All that was learned, each once, the newest last. */
@@ -272,6 +300,8 @@ function newest(all: readonly SessionNews[]): SessionNews {
     identities: [...identities].slice(-LAST_RECORDS),
     currencies: [...new Set(all.flatMap(({ currencies }) => currencies))],
     touched: [...touched.values()].slice(-LAST_RECORDS),
+    // All of them: what is forgotten here would count as never seen.
+    used: [...new Set(all.flatMap(({ used }) => used))],
   };
 }
 
@@ -306,6 +336,10 @@ export class RunTalk {
   title = '';
   /** Tool calls that wait for another chat, by their id. */
   readonly waiting = new Map<string, TalkWords['waiting']>();
+  /** Asked of other people, by the id of the question. */
+  readonly asks = new Map<string, TalkAsk>();
+  /** Another chat wrote here, of what it had read. */
+  heardChats = false;
   /** What the chat that opened this one was called. */
   openedBy = '';
   /** The chat that opened this one has its answer. */
@@ -328,6 +362,7 @@ export class RunTalk {
           this.company = company ?? '';
           this.#words.push(`(The chat that opened you:) ${text ?? ''}`);
         }
+        this.heardChats = true;
         const card = { runId: word.fromRunId, name: from ?? '' };
         this.shown.push({ type: 'heard', ...card, text: text ?? '' });
         this.#hear(word.seq, 'told', text ?? '', null, card);
@@ -383,6 +418,10 @@ export class RunTalk {
         this.reported = false;
         this.since.clear();
         this.undone.length = 0;
+        for (const askId of word.body.asks ?? []) {
+          const ask = this.asks.get(askId);
+          if (ask) ask.told = true;
+        }
         break;
       case 'reply': {
         this.#closeCalls();
@@ -447,6 +486,28 @@ export class RunTalk {
       case 'waiting':
         this.waiting.set(word.body.callId, word.body);
         break;
+      case 'ask': {
+        const { askId, personId, name, question, until } = word.body;
+        this.asks.set(askId, {
+          ...{ askId, personId, name, question },
+          end: null,
+          told: false,
+        });
+        this.shown.push({ type: 'asked', name, text: question, until });
+        break;
+      }
+      case 'askEnd': {
+        const ask = this.asks.get(word.body.askId);
+        if (!ask) break;
+        ask.end = word.body;
+        this.shown.push({
+          type: 'askEnd',
+          name: ask.name,
+          text: ask.question,
+          answer: word.body.answer,
+        });
+        break;
+      }
       case 'summed':
         this.#entries.splice(0, this.#entries.length - word.body.keep, {
           role: 'user',
@@ -464,6 +525,23 @@ export class RunTalk {
         // For whoever begins here (`RunTalk.of`).
         break;
     }
+  }
+
+  /** Questions to people that are over, and the model does not know it yet. */
+  asksOver(run: Pick<RunState, 'waits'>): readonly TalkAsk[] {
+    return [...this.asks.values()].filter(
+      ({ askId, told }) =>
+        !told &&
+        run.waits.some(
+          ({ waitId, state }) =>
+            waitId === askId && (state === 'answered' || state === 'timeUp'),
+        ),
+    );
+  }
+
+  /** Up to where what was said has been given to the model. */
+  get givenUpTo(): number {
+    return this.#upTo;
   }
 
   /** The conversation as it is kept, for the one who shortens it. */
@@ -505,6 +583,15 @@ export class RunTalk {
       ...part('Plans that are not over', open),
       ...part('Plans that are over, the last ones', over.slice(-LAST_PLANS)),
       ...part('Chats you wait for', waits),
+      ...part(
+        'What you asked other people',
+        [...this.asks.values()]
+          .slice(-LAST_PLANS)
+          .map(
+            ({ askId, name, question, end }) =>
+              `${askId}, ${name}: ${JSON.stringify(question)} [${end ? JSON.stringify(end.answer) : 'no answer yet'}]`,
+          ),
+      ),
     ].join('\n');
   }
 
@@ -553,6 +640,8 @@ export class RunTalk {
       undone: this.undone,
       title: this.title,
       waiting: [...this.waiting.values()],
+      asks: [...this.asks.values()],
+      heardChats: this.heardChats,
       openedBy: this.openedBy,
       reported: this.reported,
       answered: this.answered,
@@ -604,11 +693,12 @@ export class RunTalk {
     for (const planId of kept.since) talk.since.add(planId);
     talk.undone.push(...kept.undone);
     for (const one of kept.waiting) talk.waiting.set(one.callId, one);
+    for (const one of kept.asks) talk.asks.set(one.askId, one);
     const { seq, request, company, spentBefore, calls } = kept;
-    const { title, openedBy, reported, answered } = kept;
+    const { title, openedBy, reported, answered, heardChats } = kept;
     return Object.assign(talk, {
       ...{ seq, request, company, spentBefore, calls },
-      ...{ title, openedBy, reported, answered },
+      ...{ title, openedBy, reported, answered, heardChats },
     });
   }
 

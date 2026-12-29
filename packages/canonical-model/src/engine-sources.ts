@@ -323,7 +323,14 @@ export interface EngineSourceDeclaration {
     readonly partId: string;
     readonly label: string;
     readonly rests: EngineRests;
+    /** ASK-PERSON-1: its rows are put to the person looking, by name, and its
+     * engine tells nobody else of them. So they rest on no list, and nobody is
+     * kept from what is asked of themselves. */
+    readonly toViewer?: true;
   }[];
+  /** ASK-PERSON-1: lists by which a page over it may say in which company it is,
+   * where its parts rest on none. Nobody's right to them is asked for it. */
+  readonly companyBy?: readonly string[];
   /** The time it speaks of: now, as at the end of a day, or over a period (an
    * opening figure is then a column of its own). */
   readonly speaksOf: 'now' | 'day' | 'period';
@@ -591,7 +598,9 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
   if (
     parts.length === 0 ||
     !distinct(parts.map(({ partId }) => partId)) ||
-    parts.some(({ rests }) => rests.queryIds.length === 0)
+    parts.some(
+      ({ rests, toViewer }) => rests.queryIds.length === 0 && !toViewer,
+    )
   )
     return 'rests on no right';
   const kindOf = (columnId: string) =>

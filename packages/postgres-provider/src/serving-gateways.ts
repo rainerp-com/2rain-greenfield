@@ -71,6 +71,7 @@ import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
+import { answerAskEngine, personAsks } from './person-asks.js';
 import { workflowEngines } from './workflow-acts.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
@@ -1009,11 +1010,15 @@ export function composeServingGateways(
     beside: {
       [WORKFLOW_OPEN_SOURCE]: async (view, company, partIds) => ({
         untold: 0,
-        elsewhere: (await workflowAnswers.open(view)).rows.filter(
-          (one) =>
-            one.company !== company ||
-            !partIds.includes(one.record.recordTypeId),
-        ).length,
+        elsewhere:
+          (await workflowAnswers.open(view)).rows.filter(
+            (one) =>
+              one.company !== company ||
+              !partIds.includes(one.record.recordTypeId),
+          ).length +
+          (await personAsks(runtimePool, view).open()).rows.filter(
+            (one) => one.company !== company,
+          ).length,
       }),
       // The same worklist and right as the record's page asks.
       [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
@@ -1173,6 +1178,7 @@ export function composeServingGateways(
         recordMerges.landing(view as never, documents),
     }),
     ...workflowEngines(workflowAnswers),
+    answerAskEngine(runtimePool),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),

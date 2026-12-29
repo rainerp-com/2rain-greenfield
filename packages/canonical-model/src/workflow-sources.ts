@@ -19,6 +19,9 @@ const P = 'northstar.workflow';
 export const WORKFLOW_SOURCE_PROVIDER = P;
 export const WORKFLOW_OPEN_SOURCE = `${P}:source.open`;
 export const WORKFLOW_RUNS_SOURCE = `${P}:source.runs`;
+/** ASK-PERSON-1: the part of `open` with the questions to the person looking.
+ * They are of no record type, and nobody else is told of them. */
+export const WORKFLOW_ASKS_PART = `${P}:part.asks`;
 export const WORKFLOW_COLUMN = {
   record: `${P}:column.record`,
   title: `${P}:column.title`,
@@ -141,6 +144,12 @@ const recordColumns = (
   text(WORKFLOW_COLUMN.title, 'Name'),
 ];
 
+/** What a source of rows about records says of them. */
+const RECORDS = {
+  standsFor: { columnId: WORKFLOW_COLUMN.record },
+  narrowedBy: [WORKFLOW_COLUMN.record],
+};
+
 /** The columns of a source, its records being of these types. */
 export const workflowColumns = (
   sourceId: string,
@@ -148,7 +157,13 @@ export const workflowColumns = (
 ): readonly EngineColumnDeclaration[] =>
   sourceId === WORKFLOW_OPEN_SOURCE
     ? [
-        ...recordColumns(typeIds),
+        // A question is about no record.
+        ...(typeIds.length
+          ? recordColumns(typeIds).map((one) => ({
+              ...one,
+              empty: true as const,
+            }))
+          : []),
         text(WORKFLOW_COLUMN.act, 'What it would do', false),
         text(WORKFLOW_COLUMN.says, 'What the workflow says'),
         text(WORKFLOW_COLUMN.workflow, 'Workflow', false),
@@ -210,7 +225,6 @@ export const workflowColumns = (
 registerEngineSourceProvider({
   provider: P,
   sources(revision): readonly EngineSourceDeclaration[] {
-    if (!rowsOf(revision, 'workflows').length) return [];
     const listOf = new Map(
       rowsOf(revision, 'queries').flatMap((one) =>
         one.queryType === 'list' && one.lifecycle !== 'retired'
@@ -242,67 +256,88 @@ registerEngineSourceProvider({
     const started = parts(types.started);
     const typeIds = (of: readonly { readonly partId: string }[]) =>
       of.map(({ partId }) => partId);
+    // The design's own workflows may propose nothing, and a person still be asked.
+    const label = acted.length ? 'Proposed by a workflow' : 'Asked of you';
     const common = {
-      standsFor: { columnId: WORKFLOW_COLUMN.record },
       speaksOf: 'now' as const,
       companies: 'one' as const,
       judged: true as const,
       ownStep: true as const,
-      narrowedBy: [WORKFLOW_COLUMN.record],
       limits: { rows: WORKFLOW_ROWS_LIMIT },
     };
     return [
-      ...(acted.length
-        ? [
+      ...[
+        {
+          ...common,
+          ...(acted.length > 0 && RECORDS),
+          sourceId: WORKFLOW_OPEN_SOURCE,
+          label,
+          row: acted.length
+            ? 'One act that a workflow of your own has prepared and that waits for a person, or one question that waits for your answer.'
+            : 'One question that waits for your answer.',
+          columns: workflowColumns(WORKFLOW_OPEN_SOURCE, typeIds(acted)),
+          parts: [
+            ...acted,
             {
-              ...common,
-              sourceId: WORKFLOW_OPEN_SOURCE,
-              label: 'Proposed by a workflow',
-              row: 'One act that a workflow of your own has prepared and that waits for a person.',
-              columns: workflowColumns(WORKFLOW_OPEN_SOURCE, typeIds(acted)),
-              parts: acted,
-              elsewhere: WORKFLOW_ELSEWHERE,
-              order: [
+              partId: WORKFLOW_ASKS_PART,
+              label: 'Questions to you',
+              rests: { queryIds: [], fieldIds: [] },
+              toViewer: true as const,
+            },
+          ],
+          companyBy: rowsOf(revision, 'queries')
+            .filter(
+              (one) =>
+                one.queryType === 'list' &&
+                one.lifecycle !== 'retired' &&
+                (one.legalEntityScope as Row | undefined)?.cardinality ===
+                  'exactlyOne',
+            )
+            .map(({ queryId }) => String(queryId))
+            .sort(),
+          elsewhere: WORKFLOW_ELSEWHERE,
+          order: [
+            {
+              columnId: WORKFLOW_COLUMN.since,
+              direction: 'ascending' as const,
+            },
+          ],
+          // BATCH-286: answered beside the row, as on the record's page.
+          ready: [
+            {
+              label,
+              views: [
                 {
-                  columnId: WORKFLOW_COLUMN.since,
-                  direction: 'ascending' as const,
-                },
-              ],
-              // BATCH-286: answered beside the row, as on the record's page.
-              ready: [
-                {
-                  label: 'Proposed by a workflow',
-                  views: [
+                  label: 'Waiting for an answer',
+                  columns: [
+                    ...(acted.length ? [WORKFLOW_COLUMN.title] : []),
+                    WORKFLOW_COLUMN.act,
+                    WORKFLOW_COLUMN.says,
+                    WORKFLOW_COLUMN.workflow,
+                    WORKFLOW_COLUMN.since,
+                  ],
+                  sort: [
                     {
-                      label: 'Waiting for an answer',
-                      columns: [
-                        WORKFLOW_COLUMN.title,
-                        WORKFLOW_COLUMN.act,
-                        WORKFLOW_COLUMN.says,
-                        WORKFLOW_COLUMN.workflow,
-                        WORKFLOW_COLUMN.since,
-                      ],
-                      sort: [
-                        {
-                          column: WORKFLOW_COLUMN.since,
-                          direction: 'ascending' as const,
-                        },
-                      ],
+                      column: WORKFLOW_COLUMN.since,
+                      direction: 'ascending' as const,
                     },
                   ],
-                  buttons: [
-                    { label: 'Say yes', does: 'sayYes' },
-                    { label: 'Say no', does: 'sayNo' },
-                  ],
                 },
               ],
+              buttons: [
+                { label: 'Answer', does: 'answerAsk' },
+                { label: 'Say yes', does: 'sayYes' },
+                { label: 'Say no', does: 'sayNo' },
+              ],
             },
-          ]
-        : []),
+          ],
+        },
+      ],
       ...(started.length
         ? [
             {
               ...common,
+              ...RECORDS,
               sourceId: WORKFLOW_RUNS_SOURCE,
               label: 'What your workflows did',
               row: 'One step of a run of a workflow of your own.',

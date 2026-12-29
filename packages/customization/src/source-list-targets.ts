@@ -164,7 +164,10 @@ export function sourceListTargets(
               surfaceId: surface,
               surfaceRole: 'list',
               label,
-              dataSource: { targetId: source.parts[0]!.rests.queryIds[0] },
+              dataSource: {
+                targetId:
+                  source.parts[0]!.rests.queryIds[0] ?? source.companyBy?.[0],
+              },
               slots: [{ slot: 'title', slotId: slotOf('title') }],
               // Beside its rows, where the act is on a row of the source.
               list: { source: { sourceId: source.sourceId } },

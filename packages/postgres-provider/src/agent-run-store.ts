@@ -38,6 +38,10 @@ import {
   type TaskEvent,
   type TaskList,
 } from '../../operations-agent/src/task-list.js';
+import type {
+  AskedPerson,
+  NewAsk,
+} from '../../operations-agent/src/run-asks.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 import {
   withWorkflowTransaction,
@@ -149,6 +153,8 @@ export class AgentRunUnreadable extends Error {
     super('The history of this run cannot be read.', options);
   }
 }
+
+class NotAskable extends Error {}
 
 /** The moment to write, from the database's own. Only timing tests give one. */
 export type RunClock = (database: number) => number;
@@ -351,6 +357,43 @@ class Journal {
       RUN_STATE_VERSION,
       JSON.stringify(run),
       talkFrom,
+    ]);
+  }
+
+  /** What people answered and the run has not noted; it is noted first of all. */
+  async hear<S extends StoredRun>(run: S, now: number): Promise<S> {
+    const given = await this.#ask<
+      readonly { askId: string; answer: unknown; at: number }[]
+    >('agent_run_asks($1)', [run.run.runId]);
+    return given.length === 0
+      ? run
+      : this.add(
+          run,
+          given.map(({ askId, answer, at }) => ({
+            event: {
+              kind: 'answered',
+              waitId: askId,
+              answer: 'answered',
+              plan: null,
+              givenAt: at,
+              at: now,
+            },
+            words: [{ what: 'askEnd', body: { askId, answer, at } }],
+          })),
+        );
+  }
+
+  people(runId: string) {
+    return this.#ask<readonly AskedPerson[]>('agent_run_people($1)', [runId]);
+  }
+
+  ask(runId: string, { askId, personId, body, until }: NewAsk) {
+    return this.#ask<boolean>('agent_run_ask($1,$2,$3,$4,$5)', [
+      runId,
+      askId,
+      personId,
+      JSON.stringify(body),
+      until,
     ]);
   }
 
@@ -670,7 +713,7 @@ export class AgentRunWorker {
         if (runId === null) return null;
         seen.push(runId);
         const { now, ...opened } = await journal.open(runId, { locked: true });
-        let run: StoredRun = opened;
+        let run: StoredRun = await journal.hear(opened, now);
         let act = nextRunAct(run.run, this.workerId, now);
         if (act.do === 'endWaits') {
           run = await journal.add(
@@ -791,6 +834,35 @@ export class AgentRunWorker {
       await journal.save(mine, talkFrom);
       return { ...mine, talkFrom: talkFrom ?? mine.talkFrom };
     });
+  }
+
+  /** Whom it may ask something, by name. */
+  people(held: HeldRun): Promise<readonly AskedPerson[]> {
+    return this.#in((journal) => journal.people(held.run.runId));
+  }
+
+  /**
+   * Asks a person. `entries` holds the wait for it and is written in the same
+   * moment; `null`, and nothing written, where they cannot be asked now.
+   */
+  async ask(
+    held: HeldRun,
+    ask: NewAsk,
+    entries: readonly RunEntry<WorkerRunEvent>[],
+  ): Promise<HeldRun | null> {
+    try {
+      return await this.#held(held, [], async (journal, mine, now) => {
+        const after = await journal.add(
+          mine,
+          workerEntries(entries, held.fence, now),
+        );
+        if (!(await journal.ask(held.run.runId, ask))) throw new NotAskable();
+        return after;
+      });
+    } catch (error) {
+      if (error instanceof NotAskable) return null;
+      throw error;
+    }
   }
 
   /** The other chats of its person in its company, and itself. */

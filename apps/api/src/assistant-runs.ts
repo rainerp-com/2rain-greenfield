@@ -42,6 +42,7 @@ import {
   type PersonTaskEvent,
   type StoredRun,
 } from '../../../packages/postgres-provider/src/agent-run-store.js';
+import { readWhole } from '../../../packages/postgres-provider/src/workflow-answers.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
   ASSISTANT_DEFAULT_PRICES,
@@ -69,6 +70,8 @@ export interface AssistantRunsOptions extends Pick<
   readonly workerPool: Pool;
   /** How each person of the demo is recognized; a run knows only who it is. */
   readonly cookies: readonly string[];
+  /** Runs this process works on at once; 0: another process does it. */
+  readonly atOnce?: number;
   /** For tests: another store for the worker, and its pace. */
   readonly store?: RunStore;
   readonly pollMilliseconds?: number;
@@ -117,9 +120,18 @@ const firstName = (text: string): string => {
 };
 /** Nothing is done in it, and nothing waits for the person. */
 const rests = (run: RunState) =>
-  ['resting', 'paused', 'done', 'stopped', 'failed'].includes(
-    runStanding(run).now,
-  );
+  [
+    'resting',
+    'waitsForAnother',
+    'paused',
+    'done',
+    'stopped',
+    'failed',
+  ].includes(runStanding(run).now);
+
+/** Its own person can answer it. What somebody else was asked, only they can. */
+const forItsPerson = (it: RunState['waits'][number]['for']) =>
+  it.kind === 'yes' || (it.kind === 'person' && it.who !== 'another');
 
 /** Where a chat stands in the list, and what the list says of it. */
 const LISTED: Record<
@@ -133,6 +145,7 @@ const LISTED: Record<
   stopping: ['working', 'Stopping'],
   waitsForHelpers: ['working', 'Waits for a chat it opened'],
   waitsForChat: ['working', 'Waits for another chat'],
+  waitsForAnother: ['working', 'Waits for an answer of somebody else'],
   waitsForTime: ['working', 'Waits for a time'],
   waitsForHappening: ['working', 'Waits for something to happen'],
   resting: ['resting', 'Resting'],
@@ -186,6 +199,33 @@ export function createAssistantRuns(
   };
 
   const host: RunHost = {
+    // As that person, with their rights of this moment: a list or a record they
+    // may read whole, an act they may do. What cannot be told is a no.
+    async mayKnow({ companyId }, personId, used) {
+      const cookie = await cookieOf(personId).catch(() => null);
+      if (cookie === null) return false;
+      return runtime.entry.run({ headers: { cookie } }, async (view) => {
+        const { nothingKept, ownOnly } = readWhole(runtime.queryGateway);
+        const queries = new Set(
+          (
+            view.projections.query.payload as unknown as {
+              readonly queries: readonly { readonly queryId: string }[];
+            }
+          ).queries.map(({ queryId }) => queryId),
+        );
+        for (const id of used) {
+          const may = queries.has(id)
+            ? (await nothingKept(view, id, companyId)) &&
+              !(await ownOnly(view, id, companyId))
+            : id !== '?' &&
+              (await runtime.operationGateway
+                .previewTaskEligibility(view as never, [id], companyId)
+                .catch(() => null)) === 'eligible';
+          if (!may) return false;
+        }
+        return true;
+      });
+    },
     limits: ({ companyId }) =>
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
     receipt: (_held, operationId, key) => agentRuns.receipt(operationId, key),
@@ -253,6 +293,7 @@ export function createAssistantRuns(
       options.store ??
       new AgentRunWorker(workerPool, agentRuns.scope, randomUUID()),
     host,
+    ...(options.atOnce === undefined ? {} : { most: options.atOnce }),
     ...(options.pollMilliseconds === undefined
       ? {}
       : { pollMilliseconds: options.pollMilliseconds }),
@@ -369,7 +410,7 @@ export function createAssistantRuns(
   /** The card that waits for the person, and what an answer to it means. */
   const waiting = ({ talk, run }: { talk: RunTalk; run: RunState }) => {
     const wait = run.waits.find(
-      (one) => one.state === 'open' && ['yes', 'person'].includes(one.for.kind),
+      (one) => one.state === 'open' && forItsPerson(one.for),
     );
     if (!wait) return null;
     const planId =
@@ -388,7 +429,12 @@ export function createAssistantRuns(
       .filter(({ state }) => state === 'unknown')
       .map(({ no }) => ({ event: { kind: 'settled', no } as const })),
     ...run.waits
-      .filter((one) => one.state === 'open' && one.for.kind === 'person')
+      .filter(
+        (one) =>
+          one.state === 'open' &&
+          one.for.kind === 'person' &&
+          forItsPerson(one.for),
+      )
       .map(({ waitId }) => ({
         event: {
           kind: 'answered',

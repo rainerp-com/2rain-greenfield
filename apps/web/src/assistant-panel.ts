@@ -365,6 +365,20 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (reply) log.appendChild(reply);
     return said;
   };
+  /** What another person was asked, and what came of it. */
+  const asked = (event) => {
+    const box = log.appendChild(element('section', null, 'assistant-between'));
+    box.setAttribute('data-assistant-asked', event.type);
+    box.appendChild(element('p', (event.type === 'asked' ? 'Asked ' : 'Answer of ') + event.name, 'assistant-muted'));
+    box.appendChild(element('div', event.text));
+    const said = event.answer;
+    if (said) box.appendChild(element('div',
+      said.how === 'answer' ? (said.value === null ? 'Done' : said.value)
+        : said.how === 'notDone' ? 'Not done: ' + said.why
+        : said.how === 'somebodyElse' ? 'Somebody else should do this: ' + said.why
+        : 'Nobody answered in time.', 'assistant-asked-answer'));
+    if (reply) log.appendChild(reply);
+  };
   /** A message between two chats, with who wrote it. */
   const between = (event) => {
     const box = log.appendChild(element('section', null, 'assistant-between'));
@@ -386,6 +400,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (event.type === 'said') { mine(event.text); scroll(true); return; }
     if (event.type === 'confirmation') { log.appendChild(element('div', event.text, 'assistant-me')); return; }
     if (event.type === 'heard' || event.type === 'told') { between(event); scroll(); return; }
+    if (event.type === 'asked' || event.type === 'askEnd') { asked(event); scroll(); return; }
     if (event.type === 'undo') {
       const did = log.querySelector('[data-assistant-did="' + event.changeId + '"]');
       if (did) did.appendChild(element('span', ' ' + event.text, event.outcome === 'undone' ? 'assistant-muted' : 'assistant-error'));
