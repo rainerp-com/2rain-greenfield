@@ -90,6 +90,11 @@
           "file": "test/unit/expected-plan.test.ts",
           "name": "made from 3 lengths each, 20 on hand: 7 to buy",
           "expected": "'19' !== '9'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a part without a number of its own keeps its day: 37 rods, not 7",
+          "expected": "'19' !== '9'"
         }
       ]
     },
