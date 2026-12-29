@@ -574,8 +574,8 @@ export interface SemanticQueryExecutionContext {
    */
   readonly listPortions?: true;
   /**
-   * ENTRY-SPEED-1: the asker wants to know which rows a list over an engine's
-   * source tells, and shows no list: how many the list leaves out is not
+   * ENTRY-SPEED-1: the asker wants to know which rows a list tells that an
+   * engine gives, and shows no list: how many the list leaves out is not
    * counted, and the answer does not say it.
    */
   readonly rowsAlone?: true;
