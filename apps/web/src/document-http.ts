@@ -37,6 +37,9 @@ function ownAddress({ headers }: IncomingMessage): string {
   return `${local ? 'http' : 'https'}://${host.toLowerCase()}`;
 }
 
+/** More than two pages of them; whoever comes after is told that it is busy. */
+const PICTURES_WAITING = 64;
+
 export function mountDocumentHttp(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
   gateway: DocumentGateway,
@@ -45,6 +48,37 @@ export function mountDocumentHttp(
 ) {
   let reads = 0;
   let writes = 0;
+  // OUTSIDE-1: a page of pictures asks for all of them at once. They have one
+  // place of their own and wait for it, so none is refused as busy and nobody's
+  // download waits behind them.
+  let drawing = false;
+  const queue: (() => void)[] = [];
+  const turnOf = (response: ServerResponse, patience: number) =>
+    new Promise<boolean>((resolve) => {
+      if (!drawing) {
+        drawing = true;
+        return resolve(true);
+      }
+      if (queue.length >= PICTURES_WAITING) return resolve(false);
+      const leave = (mine: boolean) => {
+        clearTimeout(timer);
+        response.off('close', gone);
+        const at = queue.indexOf(go);
+        if (at >= 0) queue.splice(at, 1);
+        resolve(mine);
+      };
+      const go = () => leave(true);
+      const gone = () => leave(false);
+      const timer = setTimeout(gone, patience);
+      response.once('close', gone);
+      queue.push(go);
+    });
+  /** The next one's turn; with nobody waiting the place is free. */
+  const passOn = () => {
+    const next = queue.shift();
+    if (next) next();
+    else drawing = false;
+  };
 
   return async (
     request: IncomingMessage,
@@ -74,6 +108,8 @@ export function mountDocumentHttp(
       request.method === 'GET' && mode === 'statement-download' && statements;
     const byteRead =
       request.method === 'GET' && (mode === 'download' || mode === 'preview');
+    /** One picture on a page, and nothing that is no picture. */
+    const picture = request.method === 'GET' && mode === 'picture';
     const list = request.method === 'GET' && mode === 'list';
     // FILE-OFF-1: what was taken off, and the two presses.
     const changes =
@@ -103,7 +139,10 @@ export function mountDocumentHttp(
         statementDownload ||
         signatureReceipt,
       );
-    if (!(write || read || list || changes) || (write && !sameOrigin)) {
+    if (
+      !(write || read || picture || list || changes) ||
+      (write && !sameOrigin)
+    ) {
       documentError(
         response,
         write ? 403 : 405,
@@ -111,7 +150,12 @@ export function mountDocumentHttp(
       );
       return;
     }
-    if ((write && writes >= 2) || (read && reads >= 2)) {
+    if (
+      (write && writes >= 2) ||
+      (read && reads >= 2) ||
+      (picture && !(await turnOf(response, responseMilliseconds)))
+    ) {
+      if (response.destroyed) return;
       response.setHeader('retry-after', '1');
       documentError(response, 429, 'File transfers are busy. Try again.');
       return;
@@ -147,6 +191,8 @@ export function mountDocumentHttp(
       );
       if (response.headersSent) response.destroy();
       else documentError(response, 408, 'The file response expired.');
+      // One that never got a connection neither finishes nor closes.
+      settle();
     }, responseMilliseconds);
     const { remainingMilliseconds } = deadline;
 
@@ -421,6 +467,11 @@ export function mountDocumentHttp(
             url.searchParams.get('version') ?? '',
             (metadata, bytes) => {
               remainingMilliseconds();
+              if (picture && !metadata.contentType.startsWith('image/'))
+                throw new DocumentRequestError(
+                  404,
+                  'This attachment or record is unavailable.',
+                );
               const filename = encodeURIComponent(metadata.fileName).replaceAll(
                 "'",
                 '%27',
@@ -429,7 +480,7 @@ export function mountDocumentHttp(
               response.setHeader('content-length', metadata.byteLength);
               response.setHeader(
                 'content-disposition',
-                `${mode === 'preview' ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
+                `${mode === 'preview' || picture ? 'inline' : 'attachment'}; filename*=UTF-8''${filename}`,
               );
               response.end(bytes);
             },
@@ -454,6 +505,7 @@ export function mountDocumentHttp(
       response.off('close', close);
       if (write) writes--;
       if (read) reads--;
+      if (picture) passOn();
     }
   };
 }

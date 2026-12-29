@@ -99,6 +99,7 @@ import {
   inOurFrame,
 } from './own-page.js';
 import { OWN_FRAME_CSP_HASH, OWN_PAGE_CSP_HASH } from './own-page-client.js';
+import { OUTSIDE_PARAMETER } from './outside-page.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
 import type {
@@ -165,6 +166,7 @@ import {
   renderSurfaceRuntime,
   renderTaxReport,
   renderDailyStock,
+  renderOutsidePreview,
   renderTaxSettings,
   loadShellMenu,
   renderMyResult,
@@ -1819,6 +1821,28 @@ async function handleRequest(
       );
       return;
     }
+    // OUTSIDE-1: a page for people outside, as staff see it before anybody.
+    if (
+      gateways?.outsideRecords &&
+      url.searchParams.has(OUTSIDE_PARAMETER) &&
+      !submission?.localDemoActAs
+    ) {
+      // It is drawn as people outside will get it, and holds no script of ours.
+      livePages.delete(response);
+      const said = submission?.outsideDoor;
+      const press = said === 'open' || said === 'close' ? said : undefined;
+      if (submission && (!sameOriginRequest(request) || !press)) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
+      writeHtml(
+        response,
+        await entry.run({ headers: request.headers }, (view) =>
+          renderOutsidePreview(view, url, gateways, press),
+        ),
+      );
+      return;
+    }
     if (
       gateways?.recordApprovals &&
       url.searchParams.has('recordApprovals') &&
@@ -2516,6 +2540,7 @@ const WHOLE_WINDOW_ONLY = [
   'importFile',
   'guide',
   'assistant',
+  OUTSIDE_PARAMETER,
 ];
 
 /** AI-NEW-RECORD-1: the longest request the Builder's assistant reads. */

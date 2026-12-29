@@ -8,6 +8,7 @@ import type {
 import type { declareCorrectedTimeCredit } from '../apply/document-generation.js';
 import type { BoardApplyProblem, BoardCheck } from '../board-revision.js';
 import type { CustomizationTargets } from '../targets.js';
+import type { FormerCosts } from '../../../canonical-model/src/outside-costs.js';
 import type { StepEngineKind } from '../../../canonical-model/src/step-catalog.js';
 
 /**
@@ -117,12 +118,20 @@ export interface ChangeKindBuilderField {
   readonly shown?: (offer: unknown) => boolean;
 }
 
+/** What the releases a company had live before say of its design: the design
+ * alone does not know it. Left out where nobody walked them. */
+export interface DesignPast {
+  /** OUTSIDE-1: the fields that once held what an item costs, and by what. */
+  readonly costs?: FormerCosts;
+}
+
 /** A target key and the offers of exactly that key's type. */
 export type ChangeKindTargets = {
   readonly [P in keyof CustomizationTargets]-?: {
     readonly key: P;
     readonly offers: (
       definition: Readonly<Record<string, unknown>>,
+      past?: DesignPast,
     ) => NonNullable<CustomizationTargets[P]>;
   };
 }[keyof CustomizationTargets];
@@ -198,6 +207,10 @@ export interface ChangeKindDescriptor<
     readonly offerInput?: (offer: unknown) => Record<string, unknown>;
     /** With `fields`: the offer's name in the form's heading and choice. */
     readonly offerLabel?: (offer: unknown) => string;
+    /** With `fields`: where what stands now can be looked at, if it stands. */
+    readonly seeHref?: (offer: unknown) => string | undefined;
+    /** With `fields`: what to read before the choices, in one paragraph. */
+    readonly note?: (offer: unknown) => string | undefined;
     /** With `fields`: the Customize page links to the form of each offer. */
     readonly listed?: true;
   };
@@ -344,10 +357,11 @@ export function repairableRefusalCodes<D extends readonly AnyDescriptor[]>(
 export function changeKindTargets(
   descriptors: readonly AnyDescriptor[],
   definition: Readonly<Record<string, unknown>>,
+  past?: DesignPast,
 ): Partial<CustomizationTargets> {
   return Object.fromEntries(
     descriptors.flatMap((d) =>
-      d.targets ? [[d.targets.key, d.targets.offers(definition)]] : [],
+      d.targets ? [[d.targets.key, d.targets.offers(definition, past)]] : [],
     ),
   ) as Partial<CustomizationTargets>;
 }

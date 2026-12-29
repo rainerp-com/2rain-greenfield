@@ -106,6 +106,8 @@ import { boundConditionSchema, conditionSchema } from './condition.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { ownPageSchemas } from './own-page.js';
+import { outsidePageSchemas } from './outside-page-schema.js';
+import { outsideViewSchemas } from './outside-view-schema.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -3877,6 +3879,11 @@ const firstPages = {
   // PAGES-1: pages of the company's own beside them.
   ...ownPageSchemas(CanonicalIdSchema),
 };
+// OUTSIDE-1: what somebody outside the company may be shown of a record type.
+const outsideViews = {
+  ...outsideViewSchemas(CanonicalIdSchema),
+  ...outsidePageSchemas(CanonicalIdSchema),
+};
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
@@ -4456,6 +4463,7 @@ const v6NormalizedShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  ...outsideViews,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
   companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
@@ -4660,6 +4668,7 @@ const v6AuthoredShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  ...outsideViews,
   /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
   companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,

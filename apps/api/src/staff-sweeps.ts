@@ -2,9 +2,57 @@ import pg from 'pg';
 import { rolePool } from '@north-star/postgres-provider/composed-application-runtime';
 import { registerConfirmationGrantSweep } from '../../../packages/postgres-provider/src/confirmation-grant-store.js';
 import { registerDocumentEmailWork } from '../../../packages/postgres-provider/src/document-email.js';
+import { endOutsideSessions } from '../../../packages/postgres-provider/src/outside-door.js';
 import { registerTaskJournalSweep } from '../../../packages/postgres-provider/src/task-journal.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
 import { assertExactLogin } from './staff-publisher.js';
+
+/** OUTSIDE-1: how often sessions of the login for people outside are looked at.
+ * What stands open too long is so ended at most this much later. */
+export const OUTSIDE_SESSIONS_EVERY_MILLISECONDS = 5_000;
+
+/**
+ * OUTSIDE-1: ends such sessions, on a connection and a clock of its own, for a
+ * pass of the worker can take minutes. A look that fails is reported once until
+ * one succeeds, and never stops the worker.
+ */
+export function watchOutsideSessions(
+  pool: pg.Pool,
+  report: (line: string) => void,
+  every = OUTSIDE_SESSIONS_EVERY_MILLISECONDS,
+) {
+  let looking: Promise<void> | undefined;
+  let failed = false;
+  const look = async () => {
+    try {
+      const ended = await endOutsideSessions(pool);
+      failed = false;
+      if (ended > 0)
+        report('STAFF_OUTSIDE_SESSIONS_ENDED ' + String(ended) + '\n');
+    } catch (error) {
+      if (!failed)
+        report(
+          'STAFF_OUTSIDE_SESSIONS_FAILED ' +
+            JSON.stringify({
+              reason: error instanceof Error ? error.message : String(error),
+            }) +
+            '\n',
+        );
+      failed = true;
+    }
+  };
+  const timer = setInterval(() => {
+    looking ??= look().finally(() => {
+      looking = undefined;
+    });
+  }, every);
+  return {
+    async close() {
+      clearInterval(timer);
+      await looking;
+    },
+  };
+}
 
 /**
  * TASKS-SURVIVE-3 (M4): the retention sweeps of a staff deployment. The staff
@@ -20,10 +68,12 @@ import { assertExactLogin } from './staff-publisher.js';
 export async function openStaffSweeps(
   publishingUrl: string,
   workflowWorkerUrl: string | undefined,
+  report: (line: string) => void = () => undefined,
 ) {
+  // One connection for the sweeps, one for the sessions from outside.
   const pool = workflowWorkerUrl
-    ? new pg.Pool({ connectionString: workflowWorkerUrl, max: 1 })
-    : rolePool(publishingUrl, 'north_star_workflow_worker', 1);
+    ? new pg.Pool({ connectionString: workflowWorkerUrl, max: 2 })
+    : rolePool(publishingUrl, 'north_star_workflow_worker', 2);
   pool.on('error', () => undefined);
   try {
     await assertExactLogin(pool, 'north_star_workflow_worker');
@@ -31,6 +81,7 @@ export async function openStaffSweeps(
     await pool.end();
     throw error;
   }
+  const outside = watchOutsideSessions(pool, report);
   const grants = registerConfirmationGrantSweep(pool);
   const journals = registerTaskJournalSweep(pool);
   // SEND-MAIL-1: hands approved emails over; no mail service is set up.
@@ -58,7 +109,10 @@ export async function openStaffSweeps(
           );
         }
     },
-    close: () => pool.end(),
+    async close() {
+      await outside.close();
+      await pool.end();
+    },
   };
 }
 
@@ -77,13 +131,13 @@ export async function openStaffSweepsOrNone(
   Pick<Awaited<ReturnType<typeof openStaffSweeps>>, 'poll' | 'close'>
 > {
   try {
-    return await open(publishingUrl, workflowWorkerUrl);
+    return await open(publishingUrl, workflowWorkerUrl, report);
   } catch (error) {
     report(
       'STAFF_SWEEPS_UNAVAILABLE ' +
         JSON.stringify({
           reason:
-            'the retention sweeps of confirmation grants and Task journals do not run: the workflow worker login could not be opened (' +
+            'the retention sweeps of confirmation grants and Task journals do not run, and long sessions from outside are not ended: the workflow worker login could not be opened (' +
             (error instanceof Error ? error.message : String(error)) +
             '); the activation worker runs on',
         }) +

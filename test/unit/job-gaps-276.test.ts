@@ -23,6 +23,7 @@ import {
   MOVE_CONDITION_SENTENCES,
 } from '../../packages/canonical-model/src/move-condition.js';
 import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
+import { outsideTypes } from '../../packages/canonical-model/src/outside-view.js';
 import { givenNumbersOf } from '../../packages/canonical-model/src/record-fact.js';
 import { roleReadsProblem } from '../../packages/canonical-model/src/role-reads.js';
 import { applyCustomizationPatches } from '../../packages/customization/src/apply.js';
@@ -370,6 +371,17 @@ test('the form and the approver say that a price made of a cost is then hidden f
       storage: [],
     }).text.includes(said),
     'the approver does not read it',
+  );
+  // OUTSIDE-1: nor is it offered to people outside, for it is the cost.
+  const outside = (...given: Parameters<typeof applyWith>) =>
+    outsideTypes(applied(applyWith(...given))).flatMap(({ lines }) =>
+      lines.flatMap(({ fields }) => fields.map((one) => one.id)),
+    );
+  assert.ok(outside([], starts).includes(field('sheet_lines_sells_at')));
+  assert.ok(
+    !outside([pricedFill({ amounts })], starts).includes(
+      field('sheet_lines_sells_at'),
+    ),
   );
   // What was looked up is written by the server: no action can ask for it.
   assert.deepEqual(

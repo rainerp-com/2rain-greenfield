@@ -780,6 +780,24 @@ function normalizeParsed(
           compareCodeUnits(left.pageId, right.pageId),
         ),
       }),
+    // OUTSIDE-1: emitted only when declared; the fields keep the order they are
+    // shown in, the stages have none.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsideViews && {
+        outsideViews: authored.outsideViews
+          .map((view) => ({
+            ...view,
+            ...(view.stateIds && { stateIds: sortedStrings(view.stateIds) }),
+          }))
+          .sort((left, right) => compareCodeUnits(left.viewId, right.viewId)),
+      }),
+    // The parts of a page keep their order.
+    ...(authored.languageVersion === 'v6' &&
+      authored.outsidePages && {
+        outsidePages: [...authored.outsidePages].sort((left, right) =>
+          compareCodeUnits(left.pageId, right.pageId),
+        ),
+      }),
     // SCREENS-UPGRADE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.companyLook && { companyLook: { ...authored.companyLook } }),

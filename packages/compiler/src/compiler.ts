@@ -161,6 +161,8 @@ import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { pagesProblem } from '../../canonical-model/src/own-page.js';
+import { outsidePageProblem } from '../../canonical-model/src/outside-page.js';
+import { outsideViewProblem } from '../../canonical-model/src/outside-view.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -1016,6 +1018,24 @@ function compileApplicationInternal(
             deadline?.subject ?? page!.subject,
           ),
           rule: deadline?.message ?? page!.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // OUTSIDE-1: the same check Customize apply calls.
+  const outsideView = outsideViewProblem(packageRevision);
+  const outside = outsideView ?? outsidePageProblem(packageRevision);
+  if (outside)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            outsideView ? '$.outsideViews' : '$.outsidePages',
+            outside.subject,
+          ),
+          rule: outside.rule,
         },
       ],
       maximumDiagnostics,
