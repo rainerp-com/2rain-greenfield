@@ -783,6 +783,7 @@ pictureTest(
         )
       ).rows[0]!.digest;
     for (const [what, other] of Object.entries({
+      'the shown picture on another record': { record: hidden },
       'a record that is not shown': {
         record: hidden,
         original: await digest(hidden),
@@ -880,7 +881,7 @@ pictureTest(
               assert.equal(of, west);
               if (record) given.add(record);
             }
-      assert.deepEqual([...given], [shown]);
+      assert.deepEqual([...given], [shown], 'a picture no door shows is given');
       // And of the copies, only those go that nobody may see.
       await w.make();
       const [kept] = await w.kept();

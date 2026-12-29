@@ -250,7 +250,7 @@
         {
           "file": "test/postgres/outside-pictures.test.ts",
           "name": "no login reads or writes the copies itself, and the worker can keep only what is due",
-          "expected": "XX"
+          "expected": "the shown picture on another record"
         }
       ]
     },
@@ -268,7 +268,7 @@
         {
           "file": "test/postgres/outside-pictures.test.ts",
           "name": "whatever place is handed in, only pictures that a door shows are given",
-          "expected": "XX"
+          "expected": "a picture no door shows is given"
         }
       ]
     },

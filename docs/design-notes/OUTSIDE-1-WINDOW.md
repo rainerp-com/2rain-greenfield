@@ -149,6 +149,8 @@ the record, the release, the version of rights and its age. **Two sentences of `
 - **Never the original.** A small copy (longest side 800 points) is made from the pixels, so the place and the device that a phone writes into a photo do not go along. Today a picture is sent as it was put in (`OUTSIDE-1` record, Limits).
 - `jpeg-js` is already here and reads JPEG (`pp/document-content.ts:2`, `:76`); it can write them too (*not tried*). PNG is only checked here, not turned into pixels: until piece 5 has a way without new software, such a picture is left out, and staff
   are told. The staff worker makes the copies, never a visitor's request; until one is there, its place is empty.
+- **The worker looks in small steps:** one door and at most 500 files, one company and at most 500 copies, then a rest of ten times as long. A picture that is hidden is out of reach at once, with the commit; the row of its copy is taken away
+  later, when the round comes to it (`OUTSIDE-1-PICTURES` record, Times).
 - **The address** is made of door, view, record (enciphered, section 3) and field: no file name and no company in it. Each request asks the door, whether the record is shown, and whether this view shows that field. A browser keeps it five minutes at
   most.
 
