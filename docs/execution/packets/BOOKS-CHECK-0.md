@@ -1,9 +1,9 @@
 # BOOKS-CHECK-0: what of the accounting order is there already
 
-Status: BUILDING
+Status: CODE FINAL
 CI tier: pull request
 
-Read at 450f1bc32e (packet/BATCH-288). No program file changed. **Proven** = a named test shows it on a type a test made. **Judged** = read in the code only.
+Read at 450f1bc32e (packet/BATCH-288). No program file changed; one test added. **Proven** = a named test shows it on a type a test made. **Judged** = read in the code only.
 
 ## For the owner
 
@@ -35,6 +35,18 @@ Read at 450f1bc32e (packet/BATCH-288). No program file changed. **Proven** = a n
 | TAX-ENDS-1 | missing | judged | A write-off on another cost account exists, but any paper with tax is refused. |
 | TAX-BOXES-1 | missing; tax tied to the accounts is there | tie proven, rest judged | No boxes, no tax a company owes itself; the wear table is arithmetic nobody can open, and it gives 40.00, not 60.00. |
 | WEAR-1 | missing: only the wiring | arithmetic proven, wiring judged | The falling way without a jump is worked out and tested; the register offers the straight way only. |
+| BANK-LINK-1 | missing; the general connection is there | judged | Sealed keys, inbox and runs of outside connections exist; none brings bank lines. |
+| PAY-ONLINE-1 | missing: make it general | judged | A card link for one whole invoice in Canadian dollars works against a stand-in; no part payment and no fee. |
+| GIVE-BACK-1 | missing | judged | By hand it goes today with two lines, a slip and a credit; nothing ties them. |
+| PROMISES-1 | missing | judged | A line becomes income over time by its days; no price is shared over lines, and nothing by share of work. |
+| YEAR-SLIPS-1 | blocks can do the figures; the form is missing | judged | A report of what was paid, by supplier and year, is a report block today. |
+| L5 split by share | **blocks can do it** | proven | 850.00 at 60 %: 510.00 and 340.00, by an own type. Between two accounts of one kind only by lines. |
+| A3 loans and leases | **blocks can do the payment** | loan payment proven, lease judged | 500.00 paid on 10,000.00 at 7 %: 58.33 interest, 441.67 off the loan. |
+| R3 income as a job goes on | **blocks can do it** | proven | 12,000.00 agreed, from 25 % to 60 %: 4,200.00 of income. |
+| P7 staff claims | **blocks can do it** | parts proven, the whole judged | An own type owed to the person, approved by amount, paid in a payment run. |
+| R4 subscription figures | **blocks can do it** | report proven, the figures judged | A report on the company's own agreements, by month, beside the month before. |
+| Warning by budget | half: the figure is there, a warning by itself is not | figure proven, warning judged | The statement shows what is over; nothing tells anybody by itself. |
+| BOOKS-EXAM-1 | not a piece of the program | - | Its lane has started. The wear figure and the claims above matter to its answers. |
 
 ## The claims of the order
 
@@ -238,6 +250,55 @@ BANK-MATCH-1, CURRENCY-1, DUE-PARTS-1 and TAX-ENDS-1 meet at 1. A row there has 
 - **There:** `spreadDecliningBalance` in `spread.ts`, with the change to equal months where that is larger, so no jump at the end (`schedule-spread.test.ts`).
 - **Missing:** the register knows `straightLine` only (`FIXED_ASSET_METHODS`, 0191, 0206), and SQL works out the amounts itself: the falling way has to be stated there too, equal to the cent. Half a year first is in neither.
 - **Widen:** `fixed-asset-depreciation.ts`, the schedule function of 0191 and 0206, `fixed-assets.ts`, `becomeEquipment`. **Needs:** migration (rate and way on an asset). An asset in use keeps its way.
+
+## Wave 4 and what blocks should do
+
+### BANK-LINK-1
+- **There:** `connections`, `connection_inbox`, `connection_runs`, sealed keys in `connection_secret_slots` (0150, `connector-secrets.ts`); MAIL-1 adds "which login opens which kind of key", MAIL-2 shows one more in one line. Live calls are refused outside the demo.
+- **Missing block:** a kind of connection that brings rows for a source: lines, balances, pending ones, changed ones.
+- **Widen:** the connection definitions and BANK-LINES-1's import, which must accept a line that changes and one that goes.
+- **Needs:** a login or the connector's own, a migration; the owner's yes before anything reaches outside.
+
+### PAY-ONLINE-1
+- **There:** `platform.card_*` (0117), a link for a whole invoice in CAD, a stand-in, reviews of what does not fit.
+- **Missing:** parts, other currencies, the fee apart, a payout that covers several payments. The fee and the payout are BANK-MATCH-1's parts; leave them there.
+- **Widen:** 0117 and `hosted-card.ts`. `card_apply_capture` writes the payment on its paper in its own SQL: bring it to the one place first.
+
+### GIVE-BACK-1
+- `docs/design-notes/EXCHANGE-PART-MONEY.md` names the four widenings: a price line brings a second one, another article answers for a line, the credit reads what came back, a list of what never came. Custody (`custody_*`) counts such things already and holds no money.
+- **Widen:** price list, the return of a slip, the credit button; the account of the second line (`said-account.ts`). The owner's order answers its question 1 (a debt, not income); tax and stock value still wait for the accountant.
+
+### PROMISES-1
+- **There:** a line becomes income by days or periods, with reversal, void and credits (0198). **Missing:** the price shared by what each line is worth alone; "at hand-over"; "by share of work"; a change from its day on.
+- **Widen:** `recognition.ts`, 0198's schedule, `billing` for the share. `spreadReleases` in `spread.ts` has the arithmetic of a share of work.
+- **For one simple job today** the own type below does it. **Needs:** migration, ADR-0093 section 4.
+
+### YEAR-SLIPS-1
+- **How a company does it:** Customize, new report over "Income and costs when paid", rows by customer or supplier, days of the year, only the marks it names. Each payment stands on its day (`when-paid-real.test.ts`, `when-paid-cases.test.ts`). Judged: nobody made this very report.
+- **Missing block:** a paper made for each row of a report (one form per supplier). It would also serve statements and pay slips. The sum "equals the bank" is told by the tie of that source.
+
+### Blocks can do it
+- **Split by share, loan payment, income by progress.** Steps: Customize, "New record type" with name, currency, day and amounts; "Computed value" for the part (such as left × rate ÷ 1200); "Stages" Open, Booked, Undone with "Book" and "Undo"; "When it posts to the books": the accounts by kind, the last line takes what is left. **Proof:** `books-own-entries.test.ts` (new): three made-up types, each booked and undone to the cent; a second company without accounts is refused and nothing is posted.
+- **Their limits:** a rule names a kind of account, not one account. Two rents of one kind go by lines of a journal or bill that say the account. What is left of the loan is typed, not carried on. A lease that must stand on the balance sheet needs the accountant; an asset and a loan of the own type make it.
+- **Staff claims:** an own type with lines, a link to the person's contact as supplier, "What it owes", approval above an amount, "Settle ticked rows". Proven on made-up bills: `payment-run`, `bill-approval`. Judged: the claim as a whole; a person who sees only their own.
+- **Subscription figures:** an own type "Agreement" with start, end and a computed amount for a month; a report with the month before. Proven on another own type: `source-report-clicks`. New and lost ones are two more views; judged.
+- **Warning by budget:** the statement beside the budget (`company-budget.test.ts`). A budget of one record (a job) can be compared with the total of its lines in a view. **Missing:** the budget beside the books as a source, so that a view, a card or a workflow can go by it. Widen `ledger-budget.ts` with a provider.
+
+## What this order should know before it starts
+1. **Two pieces share a missing fact:** "changed in the last … days" (PAY-FILE-1, BILL-IN-1). Build it once.
+2. **One place, four pieces:** using a payment. It writes no entry today.
+3. **CARD-1 belongs into the design of BANK-LINES-1**, or the tables change twice.
+4. **The one writer** `ledger_write_entry` is changed by CURRENCY-1 and LOCK-PARTS-1: not side by side, though both stand in wave 2.
+5. **Branches that lean on each other:** AI-JOIN-1 and BATCH-291 change what BOOKS-ASK-1, EXPLAIN-1 and BOOKS-RUN-1 widen. Migration numbers of nearly all waiting branches collide with 0403 to 0407.
+6. **State of those branches by their own records:** BATCH-290 "BUILDING", BATCH-291 "IN PROGRESS"; AI-SEND-1 holds its first slice only.
+
+## Questions for the accountant (nothing waits here)
+Class 8 bought in 2025: 40.00 or 60.00? The tax day of a paper against the day of its entry. Tax on what is never paid, on money in advance, between own companies, and on papers in another currency.
+
+## What ran and what did not
+- Added: one test file, `test/postgres/books-own-entries.test.ts`: 3 of 3 cases green on PostgreSQL 16 (Node 22.24.0). `regen-shared --check`, eslint and prettier on it: clean. One calculation run by hand: the 40.00 above.
+- Every other "proven" names an older test that was **read, not run again**. "On its way" was read on the branch.
+- `check-records.sh` fails here because the clone lacks an old commit (7444d0c4); not looked into further. No full run, no GitHub run, no pull request.
 
 ## The four old branches (quarries only)
 
