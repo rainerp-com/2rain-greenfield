@@ -57,6 +57,7 @@ export const STOCK_COLUMNS = {
   gets: `${NS}gets`,
   short: `${NS}short`,
   which: `${NS}which`,
+  asked: `${NS}asked`,
   way: `${NS}way`,
   step: `${NS}step`,
   happened: `${NS}happened`,
@@ -66,6 +67,8 @@ export const STOCK_COLUMNS = {
   partner: `${NS}partner`,
   partnerName: `${NS}partner_name`,
   isHeld: `${NS}is_held`,
+  onHold: `${NS}on_hold`,
+  neededBy: `${NS}needed_by`,
   what: `${NS}what`,
   whatName: `${NS}what_name`,
   hold: `${NS}hold`,
@@ -104,6 +107,9 @@ export const TRACE_HAPPENED = {
   asked: 'Asked for',
   taken: 'Taken for a record',
   made: 'Made on that record',
+  made_before: 'Made on that record before it was taken',
+  also_came:
+    'Also came in for this record; whether it was made there is not recorded',
   for_partner: 'Taken for a record of a partner',
   went: 'Went to a partner',
   handed: 'Handed over to a partner',
@@ -111,6 +117,8 @@ export const TRACE_HAPPENED = {
   came_back: 'Came back',
   left: 'Left in another way',
   part: 'Went into it',
+  part_after: 'Taken for that record after it was made',
+  part_maybe: 'Taken for the same record; whether it is in it is not recorded',
   made_on: 'Was made on a record',
   came: 'Came from a partner',
   entered: 'Came in another way',
@@ -120,9 +128,9 @@ export const TRACE_FOLLOWED = {
   no: 'Not followed by number',
 } as const;
 export const IS_HELD = {
-  yes: 'Held',
-  part: 'Held in part',
-  no: 'Not held',
+  yes: 'On hold',
+  part: 'On hold in part',
+  no: 'Not on hold',
 } as const;
 export const HOLD_STANDS = {
   held: 'Held',
@@ -312,7 +320,7 @@ export function stockSources(
         ...until,
         {
           columnId: C.isHeld,
-          label: 'Is it held',
+          label: 'Is it on hold',
           value: choice(IS_HELD),
         },
         unit,
@@ -355,7 +363,9 @@ export function stockSources(
               ...item,
               unit,
               quantity(C.quantity, 'There'),
+              // “Held” means reserved here since before there were holds.
               quantity(C.held, 'Held'),
+              quantity(C.onHold, 'On hold'),
               quantity(C.free, 'Free'),
             ],
             parts: [
@@ -509,9 +519,10 @@ function traceSource(
     label: 'Follow a number',
     row: 'one thing that happened with the number, or with something it went into or was made of',
     explains:
-      'It starts at the lot or serial number you type and goes both ways, step by step: what it was taken for, what was finished on that record and who got it; and what went into it and who delivered it. Nobody records which lot went into which piece, so every number taken for a record counts as in everything that was finished on it. What was put back whole is left out. Goods without a number end a way. Goods that went to another company of yours are followed there, on that company’s own list.',
+      'It starts at the lot or serial number you type and goes both ways, step by step: what it was taken for, what was finished on that record and who got it; and what went into it and who delivered it. Nobody records which lot went into which piece, so every number taken for a record counts as in everything that was finished on it. Goods that only came in for the same record are listed too, and it is not recorded whether they were made there: the way ends with them. What was put back whole is left out. Goods without a number end a way as well. A number that is on two items is followed for each by itself. Goods that went to another company of yours are followed there, on that company’s own list.',
     parts,
     columns: [
+      text(C.asked, 'Followed from'),
       { columnId: C.way, label: 'Way', value: choice(TRACE_WAY) },
       {
         columnId: C.step,
@@ -548,7 +559,7 @@ function traceSource(
       { ...quantity(C.there, 'Still there'), empty: true },
       {
         columnId: C.isHeld,
-        label: 'Is it held',
+        label: 'Is it on hold',
         value: choice(IS_HELD),
       },
     ],
@@ -560,6 +571,7 @@ function traceSource(
     speaksOf: 'now',
     companies: 'one',
     order: [
+      { columnId: C.asked, direction: 'ascending' },
       { columnId: C.way, direction: 'ascending' },
       { columnId: C.step, direction: 'ascending' },
     ],
@@ -603,6 +615,7 @@ function holdsSource(
     C.reason,
     C.heldBy,
     C.since,
+    C.neededBy,
     C.endReason,
     C.endedBy,
     C.ended,
@@ -629,6 +642,13 @@ function holdsSource(
       { ...quantity(C.there, 'There'), empty: true },
       text(C.reason, 'Why', true),
       text(C.heldBy, 'Held by', true),
+      {
+        columnId: C.neededBy,
+        label: 'Who still counts on it',
+        value: { kind: 'text' },
+        empty: true,
+        known: 'shown',
+      },
       {
         columnId: C.since,
         label: 'Held since',
@@ -664,7 +684,7 @@ function holdsSource(
         views: [
           {
             label: 'Held now',
-            columns: seen.slice(0, 8),
+            columns: seen.slice(0, 9),
             sort: [{ column: C.since, direction: 'descending' }],
             conditions: is(C.hold, 'held'),
           },

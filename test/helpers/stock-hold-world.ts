@@ -345,3 +345,78 @@ export async function holdWorld(
   };
 }
 export type HoldWorld = Awaited<ReturnType<typeof holdWorld>>;
+
+/** Holds and lets go as this person, through the functions the app calls: for a
+ * world that has no list and no button. The part is open and both ticks are on. */
+export async function holdsBy(
+  pool: Pool,
+  who: {
+    readonly tenant: string;
+    readonly environment: string;
+    readonly principal: string;
+    readonly company?: string;
+  },
+) {
+  const { tenant, environment, principal, company = COMPANY } = who;
+  await tickHolds(
+    pool,
+    [tenant, environment],
+    principal,
+    company,
+    'hold',
+    'release',
+  );
+  await openDailyStock(pool, { tenantId: tenant, environmentId: environment }, [
+    'stockHold',
+  ]);
+  const call = async (sql: string, values: unknown[]) => {
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      await db.query('SET LOCAL ROLE north_star_runtime');
+      await db.query(
+        "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+        [tenant, environment, principal],
+      );
+      await db.query(sql, values);
+      await db.query('COMMIT');
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
+  };
+  return {
+    hold: (
+      what:
+        | { readonly item: string; readonly lot: string }
+        | { readonly place: string },
+      supplier = false,
+    ) =>
+      call('SELECT platform.stock_hold_set($1,$2,$3,$4,$5,$6)', [
+        company,
+        'lot' in what ? JSON.stringify([what]) : '[]',
+        'place' in what ? what.place : null,
+        supplier,
+        'Cracked seals',
+        randomUUID(),
+      ]),
+    release: async () => {
+      const { rows } = await pool.query<{ id: string }>(
+        'SELECT hold_id::text AS id FROM platform.stock_holds h WHERE company_id=$1 AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id)',
+        [company],
+      );
+      if (rows.length)
+        await call('SELECT platform.stock_hold_release($1,$2,$3,$4)', [
+          company,
+          rows.map(({ id }) => id),
+          'Tested, it is good',
+          randomUUID(),
+        ]);
+    },
+  };
+}
+/** What anything that takes held stock answers. */
+export const HELD =
+  /is held since \d{4}-\d{2}-\d{2}: “Cracked seals”\. Nothing was taken\./u;

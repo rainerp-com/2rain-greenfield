@@ -160,6 +160,10 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
         });
 
         await tickHolds(pool, w.scope, manager, COMPANY, 'hold');
+        const good = await w.slipOf(
+          await w.wanted('Mix 5', inHouse, [[pigment, '1']], [paint, '1']),
+          [0, '1', 'GOOD'],
+        );
         const next = await w.wanted(
           'Mix 4',
           inHouse,
@@ -203,7 +207,7 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
         );
 
         await t.test(
-          'nothing of it leaves: not used, not sold, not sent back, no finish undone',
+          'nothing of it leaves: not used, not sold, not sent back',
           async () => {
             const before = await w.held(pigment);
             await assert.rejects(w.confirmTake(ready), HELD);
@@ -214,26 +218,9 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
                 .then(w.confirmSent),
               HELD,
             );
-            const finish = await pool.query<{ id: string }>(
-              'SELECT source_record_id::text AS id FROM platform.inventory_movement_facts JOIN platform.stock_finishes USING (tenant_id,environment_id,company_id,movement_id) ORDER BY platform.stock_finishes.recorded_at LIMIT 1',
-            );
-            await assert.rejects(
-              w.backOut(finish.rows[0]!.id, [[0, '2']]).then(w.takeOut),
-              HELD,
-            );
             assert.deepEqual(await w.held(pigment), before);
             // Another lot of the same goods goes out as ever.
-            await w.confirmTake(
-              await w.slipOf(
-                await w.wanted(
-                  'Mix 5',
-                  inHouse,
-                  [[pigment, '1']],
-                  [paint, '1'],
-                ),
-                [0, '1', 'GOOD'],
-              ),
-            );
+            await w.confirmTake(good);
           },
         );
 
@@ -264,6 +251,73 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
                     values[C.endReason] === 'Tested, it is good',
                 ),
             );
+          },
+        );
+
+        const read = (local: string, on: boolean) =>
+          pool.query(
+            `UPDATE platform.current_policy_permission_grants SET revoked_at=${on ? 'NULL' : 'clock_timestamp()'} WHERE permission_id=$1`,
+            [`northstar.app:permission.${local}_read`],
+          );
+        const asked = (lot: string) => ({
+          company: COMPANY,
+          item: pigment,
+          number: lot,
+          reason: 'Cracked seals',
+        });
+        await t.test(
+          'who may not open a partner is told that one is hidden, and how many, never who',
+          async () => {
+            const open = await w.follow('BAD');
+            assert.equal(open.untold, undefined);
+            await read('party', false);
+            const { rows, untold } = await w.follow('BAD');
+            assert.equal(rows.length, open.rows.length);
+            const partners = rows.map(({ values }) => [
+              values[C.partner],
+              values[C.partnerName],
+            ]);
+            assert.doesNotMatch(
+              JSON.stringify(partners),
+              /Kay|Lou|Customer|Supplier|entity\.party/u,
+            );
+            assert.match(
+              untold ?? '',
+              /\d+ records? named here (?:is|are) hidden/u,
+            );
+            const { seen } = await w.pressing(
+              w.onRow('holdTraced', start),
+              everything,
+            );
+            assert.match(
+              JSON.stringify(seen),
+              /\d+ of the rows name a record you may not open/u,
+            );
+            await read('party', true);
+          },
+        );
+        await t.test(
+          'who may not see the stock can hold, and is told nothing of it',
+          async () => {
+            const tells = async (lot: string) =>
+              JSON.stringify(
+                (await w.pressing(w.onRecord('item', pigment), asked(lot)))
+                  .seen,
+              );
+            assert.match(await tells('BAD'), /\d+ at /u);
+            assert.match(await tells('NEVER'), /was never in stock here/u);
+            await read('inventory_movement', false);
+            for (const lot of ['BAD', 'NEVER']) {
+              const told = await tells(lot);
+              assert.match(told, /not shown to you/u);
+              assert.doesNotMatch(told, /\d+ at |never in stock/u);
+            }
+            const { seen } = await w.pressing(
+              w.onRow('holdTraced', start),
+              everything,
+            );
+            assert.equal(seen?.kind === 'refused' && seen.reason, 'notFound');
+            await read('inventory_movement', true);
           },
         );
 

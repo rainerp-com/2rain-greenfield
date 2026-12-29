@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { SHIP_TO } from '../agent/arrange.js';
 import { openDailyStock } from '../helpers/daily-stock-world.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
 import { tickHolds } from '../helpers/stock-hold-world.js';
@@ -99,6 +100,7 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
       ).rows.map(({ id }) => id);
     const release = async () => {
       const ids = await standing();
+      if (ids.length === 0) return;
       await as((query) =>
         query('SELECT platform.stock_hold_release($1,$2,$3,$4)', [
           f.scope,
@@ -175,38 +177,65 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
     assert.deepEqual(await w.stock(paint), { X: '10', Y: '10' });
     await hold({ lot: 'X' });
 
+    const tick = (mark: string, on: boolean) =>
+      f.pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=${on ? 'NULL' : 'clock_timestamp()'}
+          WHERE permission_id='northstar.roles:permission.'||$1::text`,
+        [mark],
+      );
     await t.test(
-      'an adjustment down and a transfer refuse it, and pass another lot',
+      'an adjustment down refuses it, and passes another lot',
       async () => {
-        for (const [type, to] of [
-          ['adjustment', null],
-          ['transfer', OTHER_PLACE],
-        ] as const) {
-          const quantity = type === 'adjustment' ? '-1' : '1';
-          assert.match(
-            await refused(post(type, [[paint, 'X', quantity, home, to]])),
-            HELD,
-          );
-          // Both or neither: a held line takes the other one with it.
-          assert.match(
-            await refused(
-              post(type, [
-                [paint, 'Y', quantity, home, to],
-                [paint, 'X', quantity, home, to],
-              ]),
-            ),
-            HELD,
-          );
-          await post(type, [[paint, 'Y', quantity, home, to]]);
-        }
-        assert.deepEqual(await w.stock(paint), {
-          X: '10',
-          Y: '8',
-          'Y@other': '1',
-        });
+        assert.match(
+          await refused(post('adjustment', [[paint, 'X', '-1', home, null]])),
+          HELD,
+        );
+        // Both or neither: a held line takes the other one with it.
+        assert.match(
+          await refused(
+            post('adjustment', [
+              [paint, 'Y', '-1', home, null],
+              [paint, 'X', '-1', home, null],
+            ]),
+          ),
+          HELD,
+        );
+        await post('adjustment', [[paint, 'Y', '-1', home, null]]);
+        assert.deepEqual(await w.stock(paint), { X: '10', Y: '9' });
         // More of it may come in; that takes nothing away.
         await post('adjustment', [[paint, 'X', '1', null, home]]);
         assert.equal((await w.stock(paint)).X, '11');
+      },
+    );
+
+    await t.test(
+      'who may hold collects it: it stays held where it arrives; nobody else moves it',
+      async () => {
+        await tick('holds_stock', false);
+        assert.match(
+          await refused(
+            post('transfer', [[paint, 'X', '1', home, OTHER_PLACE]]),
+          ),
+          /Only somebody who may hold stock moves it/u,
+        );
+        await tick('holds_stock', true);
+        await post('transfer', [
+          [paint, 'X', '1', home, OTHER_PLACE],
+          [paint, 'Y', '1', home, OTHER_PLACE],
+        ]);
+        assert.deepEqual(await w.stock(paint), {
+          X: '10',
+          'X@other': '1',
+          Y: '8',
+          'Y@other': '1',
+        });
+        assert.match(
+          await refused(
+            post('adjustment', [[paint, 'X', '-1', OTHER_PLACE, null]]),
+          ),
+          HELD,
+        );
+        await post('transfer', [[paint, 'X', '1', OTHER_PLACE, home]]);
       },
     );
 
@@ -371,6 +400,139 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
     );
 
     await t.test(
+      'a hold waits two seconds at most, and lets the others go on',
+      async () => {
+        await release();
+        const db = await f.pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+            [scope.tenantId, scope.environmentId],
+          );
+          // A long posting is under way in this company.
+          await db.query(
+            'SELECT north_star_internal.stock_hold_lock($1,false)',
+            [f.scope],
+          );
+          const began = performance.now();
+          const waiting = hold({ lot: 'X' }).catch((error: unknown) => error);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          // A third person's posting stands behind the hold, and gets through.
+          await post('adjustment', [[paint, 'Y', '-1', home, null]]);
+          assert.match(String(await waiting), /stockHold\.busy/u);
+          const took = performance.now() - began;
+          assert.ok(took > 1_500 && took < 6_000, `${String(took)} ms`);
+          assert.deepEqual(await standing(), []);
+        } finally {
+          await db.query('ROLLBACK');
+          db.release();
+        }
+      },
+    );
+
+    await t.test(
+      'held stock covers no reservation: the rest is not taken from under it',
+      async () => {
+        const now = await w.stock(paint);
+        for (const [lot, wanted] of [
+          ['X', 6],
+          ['Y', 4],
+        ] as const) {
+          const more = wanted - Number(now[lot] ?? 0);
+          if (more !== 0)
+            await post('adjustment', [
+              [
+                paint,
+                lot,
+                String(more),
+                more < 0 ? home : null,
+                more < 0 ? null : home,
+              ],
+            ]);
+        }
+        const sale = await w.sell([[paint, '4']]);
+        const line = sale.lines[0]!;
+        const id = `${ns}:dataset.fulfillment_lines`;
+        const kept = w.target.entities.find(
+          ({ entityId }) => entityId === `${ns}:entity.reservation`,
+        )!;
+        const before = await f.pool.query<{ id: string }>(
+          `SELECT record_id::text AS id FROM north_star_module."${kept.physicalTableName}"`,
+        );
+        const at = new URL(w.salesPage(sale.orderId));
+        at.searchParams.set('dataset', id);
+        at.searchParams.set('selected', line);
+        at.searchParams.set(`select:${id}`, line);
+        await (
+          await w.task(at.href, 'reserve_stock', {
+            quantity: '4',
+            location: home,
+            reserve_number: 'Y',
+          })
+        ).confirm();
+        // As it was kept before this item had lots: for no number.
+        const lot = kept.columns.find(({ canonicalFieldId }) =>
+          canonicalFieldId.endsWith(':field.reservation_tracking_number'),
+        )!;
+        const { rows: reserved } = await f.pool.query<{ id: string }>(
+          `UPDATE north_star_module."${kept.physicalTableName}" SET "${lot.physicalName}"=NULL
+            WHERE record_id<>ALL($1::uuid[]) RETURNING record_id::text AS id`,
+          [before.rows.map((row) => row.id)],
+        );
+        assert.equal(reserved.length, 1);
+        await hold({ lot: 'X' });
+        // Ten are here and four are reserved, yet only the four of Y can go.
+        assert.match(
+          await refused(post('adjustment', [[paint, 'Y', '-1', home, null]])),
+          /would be missing for a reservation/u,
+        );
+        // More of the held lot helps nobody; more of the other one does.
+        await post('adjustment', [[paint, 'X', '1', null, home]]);
+        await post('adjustment', [[paint, 'Y', '1', null, home]]);
+        await post('adjustment', [[paint, 'Y', '-1', home, null]]);
+        // The order itself takes what is reserved for it.
+        const slip = await f.create(
+          'shipment',
+          {
+            state: `${ns}:option.shipment_state_draft`,
+            kind: `${ns}:option.shipment_kind_initial`,
+            effective_at: new Date().toISOString(),
+            location_id: home,
+            ...SHIP_TO,
+            reason_code: 'SHIP',
+            reason_narrative: 'Arranged',
+            shipping_reference_kind: `${ns}:option.shipment_shipping_reference_kind_tracking`,
+            shipping_reference: 'TRK-2',
+          },
+          { order: sale.orderId },
+        );
+        await f.create(
+          'shipment_line',
+          {
+            line_number: '1',
+            item_id: paint,
+            quantity: '4',
+            unit_id: 'EA',
+            reversal_of_movement_id: null,
+            tracking_number: 'Y',
+          },
+          {
+            shipment: slip.recordId,
+            order_line: line,
+            reservation: reserved[0]!.id,
+          },
+        );
+        await w.operate('shipment_post', slip);
+        const left = await w.stock(paint);
+        assert.equal(left.X, '7');
+        assert.ok(!left.Y || left.Y === '0', JSON.stringify(left));
+        await release();
+        await post('adjustment', [[paint, 'Y', '3', null, home]]);
+      },
+    );
+
+    await t.test(
       'a place holds goods without a number, and the places inside it',
       async () => {
         await release();
@@ -395,6 +557,18 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
           );
         await post('adjustment', [[rag, null, '1', null, home]]);
         await release();
+        // Out of a held place goods go only to a place that is held as well.
+        await hold({ place: OTHER_PLACE });
+        await post('transfer', [[rag, null, '2', home, OTHER_PLACE]]);
+        assert.match(
+          await refused(
+            post('transfer', [[rag, null, '1', OTHER_PLACE, home]]),
+          ),
+          /It may be moved only to a place that is held as well/u,
+        );
+        await hold({ place: home });
+        await post('transfer', [[rag, null, '2', OTHER_PLACE, home]]);
+        await release();
         await post('adjustment', [[rag, null, '-1', home, null]]);
       },
     );
@@ -407,13 +581,9 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
           hold({ lot: 'X' }, false, other),
           /stockHold\.denied/u,
         );
-        await f.pool.query(
-          "UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id='northstar.roles:permission.holds_stock'",
-        );
+        await tick('holds_stock', false);
         await assert.rejects(hold({ lot: 'X' }), /stockHold\.denied/u);
-        await f.pool.query(
-          "UPDATE platform.current_policy_permission_grants SET revoked_at=NULL WHERE permission_id='northstar.roles:permission.holds_stock'",
-        );
+        await tick('holds_stock', true);
         await hold({ lot: 'X' });
         await openDailyStock(f.pool, scope, ['stockHold'], false);
         await assert.rejects(hold({ lot: 'Y' }), /stockHold\.notOpen/u);

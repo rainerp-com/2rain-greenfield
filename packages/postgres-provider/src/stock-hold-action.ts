@@ -3,7 +3,7 @@
  * It says what will be held and reads the answers; the database (0403) decides
  * who may, under the lock every posting shares, and a form does its work once.
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import {
@@ -12,10 +12,11 @@ import {
 } from '../../runtime/src/request-runtime-view.js';
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
-import { stockHoldBinding } from './fulfillment.js';
-import { anyReserved, heldNumberKey } from './held-stock.js';
+import { heldThingKey, whoCountsOn } from './held-needed.js';
+import { heldNumberKey } from './held-stock.js';
 import { recordChoices } from './record-choices.js';
-import { readRecordLabels } from './record-labels.js';
+import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import {
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -35,7 +36,10 @@ import {
   goodsOfMovement,
   goodsWereHere,
   traceGoods,
+  goodsIn,
+  namesOfSteps,
   TRACE_ROW,
+  type Trace,
   type TracedGoods,
 } from './stock-trace.js';
 
@@ -48,6 +52,7 @@ const REFUSED: Readonly<Record<string, string>> = {
   'stockHold.denied': 'notAllowed',
   'stockHold.changed': 'changed',
   'stockHold.reasonRequired': 'changed',
+  'stockHold.busy': 'busy',
 };
 interface Standing {
   readonly hold_id: string;
@@ -60,6 +65,9 @@ interface Standing {
   readonly held_by: string | null;
   readonly since: string;
 }
+
+const keyOf = ({ itemId, number }: TracedGoods) =>
+  heldNumberKey(itemId, number);
 
 export function stockHoldEngines({
   pool,
@@ -83,7 +91,7 @@ export function stockHoldEngines({
     local: 'item' | 'location' | 'legal_entity',
   ) => `${nsOf(view)}:entity.${local}`;
 
-  /** The companies in which this person has the tick, and may see the stock. */
+  /** The companies in which this person has the tick. */
   const companiesOf = async (
     view: RequestRuntimeView,
     act: 'hold' | 'release',
@@ -107,17 +115,13 @@ export function stockHoldEngines({
           [asked ? [asked] : listed.map(({ id }) => id)],
         ),
     );
-    const storage = rows.length ? await storageOf(pool, view) : null;
-    const found: string[] = [];
-    for (const row of rows)
-      if (
-        row[act] &&
-        (!asked || row.company === asked) &&
-        (await mayReadMovements(queryGateway, view, storage!, row.company))
-      )
-        found.push(row.company);
-    return found;
+    return rows.flatMap((row) =>
+      row[act] && (!asked || row.company === asked) ? [row.company] : [],
+    );
   };
+  /** Whether what lies where is told to this person: the tick tells nothing. */
+  const maySee = async (view: RequestRuntimeView, company: string) =>
+    mayReadMovements(queryGateway, view, await storageOf(pool, view), company);
   const called = (
     view: RequestRuntimeView,
     entityId: string,
@@ -149,12 +153,23 @@ export function stockHoldEngines({
     view: RequestRuntimeView,
     sql: string,
     values: readonly unknown[],
+    /** Asked behind the lock, in the same transaction: whether what is held is
+     * still what was read. No posting is under way then. */
+    still?: (client: PoolClient) => Promise<boolean>,
   ): Promise<number | StepRefused> => {
     try {
       const { rows } = await withTrustedRequestTransaction(
         pool,
         trustedContextForRequestRuntimeView(view),
-        (client) => client.query<{ n: number }>(sql, [...values]),
+        async (client) => {
+          const written = await client.query<{ n: number }>(sql, [...values]);
+          if (
+            still &&
+            !(await withModuleRuntimeRole(client, () => still(client)))
+          )
+            throw new Error('stockHold.changed');
+          return written;
+        },
         // What stands is read behind the lock, not as it was before it.
         'read committed',
       );
@@ -199,9 +214,16 @@ export function stockHoldEngines({
     view: RequestRuntimeView,
     company: string,
     what:
-      { readonly goods: readonly TracedGoods[] } | { readonly place: string },
+      | {
+          readonly goods: readonly TracedGoods[];
+          /** What the review says of them, and what is asked again. */
+          readonly says?: readonly string[];
+          readonly still?: (client: PoolClient) => Promise<boolean>;
+        }
+      | { readonly place: string },
     answers: StepAnswers,
   ): Promise<StepRefused | StepReading> => {
+    const seen = await maySee(view, company);
     const supplier = answers.supplier === 'yes';
     const reason = (answers.reason ?? '').trim();
     const stands = await standing(view, company);
@@ -242,7 +264,9 @@ export function stockHoldEngines({
         itemType,
         goods.map(({ itemId }) => itemId),
       );
-      const where = await lies(view, company, goods.slice(0, NAMED));
+      const where = seen
+        ? await lies(view, company, goods.slice(0, NAMED))
+        : () => 'not shown to you';
       parts.push({
         kind: 'table',
         columns: [
@@ -265,22 +289,41 @@ export function stockHoldEngines({
         ]),
       });
     }
-    const reserved = await reservedOf(view, company, what);
+    const counts = seen
+      ? await whoCountsOn(
+          { pool, queryGateway },
+          view,
+          company,
+          'place' in what ? [{ placeId: what.place }] : fresh.slice(0, NAMED),
+        )
+      : new Map<string, string>();
     parts.push({
       kind: 'follows',
       sentences: [
         'place' in what
-          ? 'Nothing in this place, or in a place inside it, can leave by any way until it is released. What comes in may come in.'
+          ? 'Nothing in this place, or in a place inside it, can leave by any way until it is released. What comes in may come in, and is held too.'
           : `${fresh.length === 1 ? 'It is' : `${String(fresh.length)} numbers are`} held wherever ${fresh.length === 1 ? 'it lies' : 'they lie'}. Nothing of ${fresh.length === 1 ? 'it' : 'them'} can be shipped, used, moved, counted off or handed over until it is released.`,
+        ...('place' in what
+          ? [
+              'A booked unit that is not kept as stock has no place in stock, so it can still be handed over.',
+            ]
+          : (what.says ?? [])),
+        'Somebody who may hold stock can still move it to another place where it stays held.',
         ...(goods.length > NAMED
           ? [`${String(goods.length - NAMED)} more numbers are not named here.`]
           : []),
         supplier
           ? 'It may go back to the supplier.'
           : 'It may not go back to the supplier either.',
-        ...(reserved
+        ...('place' in what
+          ? [...counts.values()].map((who) => `Still counted on here: ${who}.`)
+          : fresh.flatMap((one) => {
+              const who = counts.get(heldThingKey(one));
+              return who ? [`Still counted on, ${one.number}: ${who}.`] : [];
+            })),
+        ...(counts.size
           ? [
-              'Some of these goods are reserved. A reservation stays, but what is held cannot be shipped or taken for it until it is released.',
+              'Reservations and bookings stay. What is held cannot be shipped, taken or handed over for them until it is released.',
             ]
           : []),
         'Your name and the reason stay to be read.',
@@ -319,6 +362,7 @@ export function stockHoldEngines({
             reason,
             requestKey,
           ],
+          'goods' in what ? what.still : undefined,
         );
         if (typeof held !== 'number') return held;
         return {
@@ -334,26 +378,18 @@ export function stockHoldEngines({
       },
     };
   };
-  /** Whether any of these items is reserved here. */
-  const reservedOf = async (
+  /** Rows of a trace that name a record this person may not open. */
+  const hiddenIn = async (
     view: RequestRuntimeView,
     company: string,
-    what:
-      { readonly goods: readonly TracedGoods[] } | { readonly place: string },
-  ): Promise<boolean> => {
-    const binding = stockHoldBinding(await storageOf(pool, view));
-    return (
-      'goods' in what &&
-      binding !== null &&
-      moduleRead(pool, view, (client) =>
-        anyReserved(
-          client,
-          binding,
-          company,
-          what.goods.map(({ itemId }) => itemId),
-        ),
-      )
-    );
+    { steps }: Trace,
+  ): Promise<number> => {
+    const labels = await namesOfSteps(queryGateway, view, company, steps);
+    return steps.filter(({ move, party }) =>
+      [move.paper, move.record, party].some(
+        (one) => one !== null && labels(one) === UNOPENABLE_RECORD,
+      ),
+    ).length;
   };
 
   const did =
@@ -473,12 +509,26 @@ export function stockHoldEngines({
         if (place) return holding(view, company, { place }, answers);
         const goods = [{ itemId: item!, number }];
         const storage = await storageOf(pool, view);
-        const here = await moduleRead(pool, view, (client) =>
-          goodsWereHere(client, storage, company, goods[0]!),
+        // A recall can come before the goods do. Whether they ever were here is
+        // told only to who may see the stock.
+        const here =
+          !(await maySee(view, company)) ||
+          (await moduleRead(pool, view, (client) =>
+            goodsWereHere(client, storage, company, goods[0]!),
+          ));
+        return holding(
+          view,
+          company,
+          {
+            goods,
+            ...(!here && {
+              says: [
+                `Look at the number again: ${number} of this item was never in stock here. Held all the same, whatever comes in under it is held at once.`,
+              ],
+            }),
+          },
+          answers,
         );
-        return here
-          ? holding(view, company, { goods }, answers)
-          : { kind: 'refused', reason: 'unknown' };
       },
       did: did('hold'),
     } satisfies StepEngine),
@@ -496,31 +546,29 @@ export function stockHoldEngines({
         if (!way || !root || !own || !company)
           return { kind: 'refused', reason: 'notFound' };
         const storage = await storageOf(pool, view);
+        if (!(await maySee(view, company)))
+          return { kind: 'refused', reason: 'notFound' };
         const which = answers.which ?? 'this';
+        const ways = way === 'asked' ? undefined : [way as 'forward' | 'back'];
+        // Worked out again from the one item and number the row belongs to,
+        // never from the rows of a list, which a view or a filter leaves out.
+        const all = (client: PoolClient, start: TracedGoods) =>
+          traceGoods(client, storage, company, [start], ways);
         const seen = await moduleRead(pool, view, async (client) => {
-          const [start, one] = [
-            await goodsOfMovement(client, storage, company, root),
-            await goodsOfMovement(client, storage, company, own),
-          ];
-          const trace =
-            start && which !== 'this'
-              ? await traceGoods(
-                  client,
-                  storage,
-                  company,
-                  [start],
-                  way === 'asked' ? undefined : [way as 'forward' | 'back'],
-                )
-              : null;
-          return { start, one, trace };
+          const start = await goodsOfMovement(client, storage, company, root);
+          return {
+            start,
+            one: await goodsOfMovement(client, storage, company, own),
+            trace: start && which !== 'this' ? await all(client, start) : null,
+          };
         });
         if (!seen.start) return { kind: 'refused', reason: 'notFound' };
         const side =
           way === 'asked'
             ? 'Everything found, both ways'
             : way === 'forward'
-              ? 'The number asked for, and everything it went into'
-              : 'The number asked for, and everything that went into it';
+              ? `${seen.start.number}, and everything it went into`
+              : `${seen.start.number}, and everything that went into it`;
         const reason = (answers.reason ?? '').trim();
         const problem = !filled
           ? null
@@ -540,6 +588,9 @@ export function stockHoldEngines({
                 { id: 'all', label: side },
               ],
             },
+            hints: [
+              'Everything found is worked out anew for this one item and number, whatever the list shows.',
+            ],
             problem,
           };
         if (which === 'this')
@@ -549,17 +600,48 @@ export function stockHoldEngines({
         if (which !== 'all') return { kind: 'refused', reason: 'changed' };
         // A part is never held as the whole.
         if (seen.trace!.cut) return { kind: 'refused', reason: 'cut' };
-        const goods = new Map(
-          [
-            seen.start,
-            ...seen.trace!.steps.flatMap(({ move }) =>
-              move.number === null
-                ? []
-                : [{ itemId: move.item, number: move.number }],
-            ),
-          ].map((one) => [heldNumberKey(one.itemId, one.number), one]),
+        const goods = goodsIn(seen.trace!);
+        const keys = goods.map(keyOf);
+        const items = new Set(goods.map(({ itemId }) => itemId)).size;
+        const unsure = seen.trace!.steps.filter(
+          ({ happened, move }) =>
+            move.number !== null &&
+            (happened === 'also_came' || happened === 'part_maybe'),
+        ).length;
+        const ends = seen.trace!.steps.filter(
+          ({ move }) => move.number === null,
+        ).length;
+        const hidden = await hiddenIn(view, company, seen.trace!);
+        return holding(
+          view,
+          company,
+          {
+            goods,
+            says: [
+              `${side}: ${String(goods.length)} ${goods.length === 1 ? 'number' : 'numbers'} of ${String(items)} ${items === 1 ? 'item' : 'items'}.`,
+              ...(unsure
+                ? [
+                    `${String(unsure)} of the rows are of goods that only came in, or were only taken, for the same record. It is not recorded whether they have to do with it; they are held too.`,
+                  ]
+                : []),
+              ...(ends
+                ? [
+                    `${String(ends)} of the rows are of goods without a number. They are not held by this. Hold the place where they lie.`,
+                  ]
+                : []),
+              ...(hidden
+                ? [
+                    `${String(hidden)} of the rows name a record you may not open.`,
+                  ]
+                : []),
+            ],
+            still: async (client) =>
+              goodsIn(await all(client, seen.start!))
+                .map(keyOf)
+                .join('\n') === keys.join('\n'),
+          },
+          answers,
         );
-        return holding(view, company, { goods: [...goods.values()] }, answers);
       },
       did: did('hold'),
     } satisfies StepEngine),
@@ -574,6 +656,8 @@ export function stockHoldEngines({
       ) => {
         const { company, rowId } = thing;
         if (!company || !rowId || !UUID.test(rowId))
+          return { kind: 'refused', reason: 'notFound' };
+        if (!(await maySee(view, company)))
           return { kind: 'refused', reason: 'notFound' };
         const stands = await standing(view, company);
         const one = stands.find(({ hold_id }) => hold_id === rowId);

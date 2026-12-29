@@ -57,6 +57,10 @@ interface Moved {
   readonly number: string | null;
   readonly quantity: bigint;
   readonly day: string;
+  /** The instant it counts from. */
+  readonly at: string;
+  /** What its posting was, where the posting kept that. */
+  readonly effect: string | null;
   readonly role: string;
   readonly paper: Found | null;
   /** The record it was taken for, finished on or bought for. */
@@ -102,25 +106,29 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
     shipment: 'shipment',
     stockCount: 'stock_count',
   };
-  /** The movements a condition keeps, each less what was put back of it: one
-   * that was taken back whole did not happen. */
+  /** The movements a condition keeps, with what was taken back of each. */
   const read = async (
     company: string,
     where: string,
     values: readonly unknown[],
-  ): Promise<readonly Omit<Moved, 'record' | 'made'>[]> => {
+  ) => {
     const { rows } = await client.query<{
       id: string;
       item: string;
       number: string | null;
       quantity: string;
+      back: string;
+      undoes: boolean;
       day: string;
+      at: string;
       role: string;
       source_type: string;
       source_id: string;
     }>(
       `SELECT m.record_id::text AS id,${m('item_id')}::text AS item,m.${q(tracking)} AS number,
-              trim_scale(${m('quantity_delta')}+coalesce(b.back,0))::text AS quantity,
+              trim_scale(${m('quantity_delta')})::text AS quantity,trim_scale(coalesce(b.back,0))::text AS back,
+              ${m('reversal_of_movement_id')} IS NOT NULL AS undoes,
+              to_char(${m('effective_at')} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS at,
               north_star_internal.inventory_business_period(m.tenant_id,${m('effective_at')})::text AS day,
               ${m('posting_role')}::text AS role,${m('source_type')}::text AS source_type,${m('source_id')}::text AS source_id
          FROM ${fulfillmentTable(movement)} m
@@ -134,32 +142,28 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
         WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
           AND m.environment_id=north_star_internal.trusted_environment_id()
           AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
-          AND ${m('reversal_of_movement_id')} IS NULL AND ${where}
+          AND ${where}
         ORDER BY ${m('effective_at')},m.record_id LIMIT ${String(TRACE_ROWS * 2 + 1)}`,
       [company, ...values],
     );
-    return rows.flatMap((row) => {
-      const quantity = fulfillmentQuantity(row.quantity);
-      return quantity === 0n
-        ? []
-        : [
-            {
-              id: row.id,
-              item: row.item,
-              number: row.number,
-              quantity,
-              day: row.day,
-              role: row.role.split('_role_').at(-1)!,
-              paper:
-                row.source_type === 'documentStock'
-                  ? null
-                  : {
-                      entityId: `${ns}:entity.${papers[row.source_type] ?? 'inventory_transaction'}`,
-                      recordId: row.source_id,
-                    },
+    return rows.map((row) => ({
+      id: row.id,
+      item: row.item,
+      number: row.number,
+      quantity: fulfillmentQuantity(row.quantity),
+      back: fulfillmentQuantity(row.back),
+      undoes: row.undoes,
+      day: row.day,
+      at: row.at,
+      role: row.role.split('_role_').at(-1)!,
+      paper:
+        row.source_type === 'documentStock'
+          ? null
+          : {
+              entityId: `${ns}:entity.${papers[row.source_type] ?? 'inventory_transaction'}`,
+              recordId: row.source_id,
             },
-          ];
-    });
+    }));
   };
   const factsOf = async (
     company: string,
@@ -176,8 +180,10 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
           paper_id: string;
           for_type: string | null;
           for_id: string | null;
+          taken_back: string;
+          only_undoes: boolean;
         }>(
-          `SELECT movement_id::text AS id,effect,made,paper_type,paper_id::text AS paper_id,for_type,for_id::text AS for_id
+          `SELECT movement_id::text AS id,effect,made,paper_type,paper_id::text AS paper_id,for_type,for_id::text AS for_id,trim_scale(taken_back)::text AS taken_back,only_undoes
              FROM north_star_internal.stock_trace_facts($1::uuid,$2::uuid[],$3::uuid[])`,
           [company, moves, records],
         )
@@ -187,10 +193,21 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
     rows: Awaited<ReturnType<typeof read>>,
     facts: Awaited<ReturnType<typeof factsOf>>,
   ): readonly Moved[] =>
-    rows.map((row) => {
+    rows.flatMap((row): readonly Moved[] => {
       const fact = facts.get(row.id);
-      return {
-        ...row,
+      // What was taken back whole did not happen, and what takes back is no
+      // step of its own. The posting itself says it, where it kept that.
+      const quantity =
+        row.quantity + (fact ? fulfillmentQuantity(fact.taken_back) : row.back);
+      if (fact ? fact.only_undoes : row.undoes) return [];
+      if (quantity === 0n) return [];
+      const { back: _back, undoes: _undoes, ...move } = row;
+      void _back;
+      void _undoes;
+      const one: Moved = {
+        ...move,
+        quantity,
+        effect: fact?.effect ?? null,
         paper: fact
           ? { entityId: fact.paper_type, recordId: fact.paper_id }
           : row.paper,
@@ -200,6 +217,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
             : null,
         made: fact?.made === true,
       };
+      return [one];
     });
   return {
     /** Every item that ever had this number here. */
@@ -245,7 +263,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       const ids = [...facts.values()].flatMap((fact) =>
         fact.for_id &&
         wanted.has(`${fact.for_type!} ${fact.for_id}`) &&
-        (fact.made || fact.effect === 'issue')
+        ['issue', 'receive'].includes(fact.effect)
           ? [fact.id]
           : [],
       );
@@ -289,20 +307,30 @@ function happenedTo(
   finished: boolean,
 ): Happened | null {
   const out = move.quantity < 0n;
-  // Only the place changed, unless somebody else has it now.
-  if (move.role === 'transfer')
-    return way === 'forward' && out && party ? 'handed' : null;
+  // A booked unit went out with somebody, or came back from there.
+  if (move.effect === 'out' || move.effect === 'back')
+    return way !== 'forward' || out !== (move.effect === 'out')
+      ? null
+      : out
+        ? 'handed'
+        : 'came_back';
+  // Only the place changed.
+  if (move.role === 'transfer') return null;
   const isBack = move.role === 'shipment' || move.role === 'return';
   if (way === 'forward') {
     if (!out) return isBack ? 'came_back' : null;
+    if (move.role === 'supplier_return' || move.effect === 'receive')
+      return 'returned';
     if (move.record) return party && !finished ? 'for_partner' : 'taken';
-    if (move.role === 'supplier_return') return 'returned';
     return party && move.role === 'shipment' ? 'went' : 'left';
   }
   if (out || isBack) return null;
   if (move.made) return 'made_on';
   return party ? 'came' : 'entered';
 }
+const takenFor = (move: Moved) => move.effect === 'issue' && move.quantity < 0n;
+const cameFor = (move: Moved) =>
+  move.effect === 'receive' && move.quantity > 0n;
 
 /** Follows some goods of one company both ways; `ways` says which. */
 export async function traceGoods(
@@ -318,6 +346,7 @@ export async function traceGoods(
   const everything = new Map(asked.map((one) => [goodsKey(one), one]));
   if (reader)
     for (const way of ways) {
+      const forward = way === 'forward';
       // A number is opened once: what was made of itself ends there.
       const opened = new Set(asked.map(goodsKey));
       const records = new Set<string>();
@@ -329,24 +358,27 @@ export async function traceGoods(
         }
         const moves = await reader.ofGoods(company, front);
         if (moves.length > TRACE_ROWS * 2) cut = true;
-        // The records these goods went into, or came out of.
-        const through = new Map(
-          moves.flatMap((move) =>
-            move.record &&
-            (way === 'forward'
-              ? move.quantity < 0n && !move.made
-              : move.quantity > 0n && move.made)
-              ? [[keyOf(move.record), move.record] as const]
-              : [],
-          ),
-        );
+        // The records these goods went into, or came in for.
+        const through = new Map<string, Found>();
+        /** From when on, or until when, a record had to do with them. */
+        const since = new Map<string, { at: string; made: boolean }>();
+        for (const move of moves) {
+          if (!move.record || !(forward ? takenFor(move) : cameFor(move)))
+            continue;
+          const key = keyOf(move.record);
+          through.set(key, move.record);
+          const known = since.get(key);
+          since.set(key, {
+            at:
+              known && (forward ? known.at < move.at : known.at > move.at)
+                ? known.at
+                : move.at,
+            made: move.made || known?.made === true,
+          });
+        }
         const all = (
           await reader.ofRecords(company, [...through.values()])
-        ).filter((move) =>
-          way === 'forward'
-            ? move.made && move.quantity > 0n
-            : !move.made && move.quantity < 0n,
-        );
+        ).filter(forward ? cameFor : takenFor);
         const finished = new Set(
           all.flatMap(({ made, record }) =>
             made && record ? [keyOf(record)] : [],
@@ -363,27 +395,39 @@ export async function traceGoods(
           );
           if (happened) steps.push({ way, step, happened, move, party });
         }
-        // What a record has to tell is told once.
-        const beside = all.filter(
-          ({ record }) => record && !records.has(keyOf(record)),
-        );
-        for (const key of through.keys()) records.add(key);
         const next = new Map<string, TracedGoods>();
-        for (const move of beside) {
+        for (const move of all) {
+          const key = keyOf(move.record!);
+          // What a record has to tell is told once.
+          if (records.has(key)) continue;
+          const { at, made } = since.get(key)!;
+          const sure = forward ? move.made : made;
           steps.push({
             way,
             step: step + 1,
-            happened: way === 'forward' ? 'made' : 'part',
+            happened: forward
+              ? !sure
+                ? 'also_came'
+                : move.at < at
+                  ? 'made_before'
+                  : 'made'
+              : !sure
+                ? 'part_maybe'
+                : move.at > at
+                  ? 'part_after'
+                  : 'part',
             move,
             party: null,
           });
           if (move.number === null) continue;
           const goods = { itemId: move.item, number: move.number };
-          const key = goodsKey(goods);
-          everything.set(key, goods);
-          if (!opened.has(key)) next.set(key, goods);
-          opened.add(key);
+          everything.set(goodsKey(goods), goods);
+          // It is not recorded whether they have to do with each other.
+          if (!sure) continue;
+          if (!opened.has(goodsKey(goods))) next.set(goodsKey(goods), goods);
+          opened.add(goodsKey(goods));
         }
+        for (const key of through.keys()) records.add(key);
         front = [...next.values()];
       }
     }
@@ -396,6 +440,9 @@ export async function traceGoods(
     : { there: new Map<string, bigint>(), held: new Map() };
   return { steps, asked, there, held, cut };
 }
+/** Whether a way ends with it: it has no number, or nobody recorded more. */
+export const endsThere = ({ happened, move }: TracedStep): boolean =>
+  move.number === null || happened === 'also_came' || happened === 'part_maybe';
 
 async function standing(
   client: PoolClient,
@@ -483,6 +530,22 @@ export const goodsWereHere = async (
   ((await movementReader(client, storage)?.asked(company, number)) ?? []).some(
     (one) => one.itemId === itemId.toLowerCase(),
   );
+
+/** Every number in a trace, each once and in one order: the one asked for, and
+ * all that was found of it. */
+export const goodsIn = ({ asked, steps }: Trace): readonly TracedGoods[] =>
+  [
+    ...new Map(
+      [
+        ...asked,
+        ...steps.flatMap(({ move }) =>
+          move.number === null
+            ? []
+            : [{ itemId: move.item, number: move.number }],
+        ),
+      ].map((one) => [goodsKey(one), one]),
+    ).values(),
+  ].toSorted((a, b) => (goodsKey(a) < goodsKey(b) ? -1 : 1));
 
 /** The row of a list, and back: which way, from which movement of the goods
  * that were asked for, and which movement it tells of. */
@@ -582,6 +645,7 @@ export async function traceRows(
     const goodsValues = (item: string, lot: string | null) => {
       const key = lot === null ? null : heldNumberKey(item, lot);
       return {
+        [C.asked]: `${names.label(names.item(start!.itemId))!}, ${start!.number}`,
         [C.item]: names.of(names.item(item)),
         [C.itemName]: names.label(names.item(item)),
         [C.number]: lot,
@@ -633,8 +697,7 @@ export async function traceRows(
   });
   const cut = rows.length > TRACE_ROWS || found.each.some((trace) => trace.cut);
   const ends = found.each.reduce(
-    (sum, trace) =>
-      sum + trace.steps.filter(({ move }) => move.number === null).length,
+    (sum, trace) => sum + trace.steps.filter(endsThere).length,
     0,
   );
   const many = (count: number, one: string, more: string) =>
@@ -645,6 +708,11 @@ export async function traceRows(
     ...(cut && { more: true as const }),
     ...(names.hidden() > 0 && { partly: true as const }),
     said: [
+      ...(found.each.length > 1
+        ? [
+            `This number is on ${String(found.each.length)} items. Each is followed by itself, and “Followed from” says which one a row belongs to.`,
+          ]
+        : []),
       ...(cut
         ? [
             `This is not all: at most ${String(TRACE_STEPS)} steps and ${String(TRACE_ROWS)} rows are followed. Follow one of the numbers in it from there.`,
@@ -652,8 +720,8 @@ export async function traceRows(
         : []),
       ...many(
         ends,
-        'row is of goods without a number, so it is not followed further.',
-        'rows are of goods without a number, so they are not followed further.',
+        'way ends without being followed further: the goods have no number, or it is not recorded whether they were made there.',
+        'ways end without being followed further: the goods have no number, or it is not recorded whether they were made there.',
       ),
       ...many(
         names.hidden(),
@@ -690,7 +758,44 @@ async function unitsOf(
   return new Map(rows.map(({ id, unit }) => [id, unit]));
 }
 
-/** What every record in it is called, each read as the person who asks. */
+/** What the papers, records and partners of some steps are called, each read as
+ * the person who asks. */
+export async function namesOfSteps(
+  queryGateway: EnginePrepareAsk['queryGateway'],
+  view: EnginePrepareAsk['view'],
+  company: string,
+  steps: readonly TracedStep[],
+  besides: readonly Found[] = [],
+): Promise<(one: Found) => string> {
+  const wanted = Map.groupBy(
+    [
+      ...besides,
+      ...steps.flatMap(({ move, party }) =>
+        [move.paper, move.record, party].flatMap((one) => one ?? []),
+      ),
+    ],
+    ({ entityId }) => entityId,
+  );
+  const labels = new Map<string, string>();
+  await Promise.all(
+    [...wanted].map(async ([entityId, records]) => {
+      const ids = [...new Set(records.map(({ recordId }) => recordId))];
+      const read = await readRecordLabels(
+        queryGateway,
+        view,
+        entityId,
+        ids,
+        company,
+        true,
+      );
+      for (const id of ids)
+        labels.set(`${entityId} ${id}`, read.get(id) ?? UNOPENABLE_RECORD);
+    }),
+  );
+  return (one) => labels.get(keyOf(one)) ?? UNOPENABLE_RECORD;
+}
+
+/** The same for the rows of a list, with the items. */
 async function namesOf(
   queryGateway: EnginePrepareAsk['queryGateway'],
   view: EnginePrepareAsk['view'],
@@ -702,37 +807,21 @@ async function namesOf(
     entityId.endsWith(':entity.item'),
   )!.entityId;
   const item = (recordId: string): Found => ({ entityId: itemType, recordId });
-  const wanted = new Map<string, Set<string>>();
-  const want = (one: Found | null) => {
-    if (!one) return;
-    wanted.set(
-      one.entityId,
-      (wanted.get(one.entityId) ?? new Set()).add(one.recordId),
-    );
-  };
-  for (const { asked, steps } of traces) {
-    for (const { itemId } of asked) want(item(itemId));
-    for (const { move, party } of steps)
-      for (const one of [item(move.item), move.paper, move.record, party])
-        want(one);
-  }
-  const labels = new Map<string, string>();
-  await Promise.all(
-    [...wanted].map(async ([entityId, ids]) => {
-      const read = await readRecordLabels(
-        queryGateway,
-        view,
-        entityId,
-        [...ids],
-        company,
-        true,
-      );
-      for (const id of ids)
-        labels.set(`${entityId} ${id}`, read.get(id) ?? UNOPENABLE_RECORD);
-    }),
+  const steps = traces.flatMap((trace) => trace.steps);
+  const items = [
+    ...traces.flatMap(({ asked }) => asked.map(({ itemId }) => item(itemId))),
+    ...steps.map(({ move }) => item(move.item)),
+  ];
+  const labels = await namesOfSteps(queryGateway, view, company, steps, items);
+  const label = (one: Found | null) => one && labels(one);
+  const named = new Map(
+    [
+      ...items,
+      ...steps.flatMap(({ move, party }) =>
+        [move.paper, move.record, party].flatMap((one) => one ?? []),
+      ),
+    ].map((one) => [keyOf(one), one]),
   );
-  const label = (one: Found | null) =>
-    one && (labels.get(keyOf(one)) ?? UNOPENABLE_RECORD);
   return {
     item,
     label,
@@ -740,6 +829,7 @@ async function namesOf(
     of: (one: Found | null) =>
       one && label(one) !== UNOPENABLE_RECORD ? keyOf(one) : null,
     hidden: () =>
-      [...labels.values()].filter((one) => one === UNOPENABLE_RECORD).length,
+      [...named.values()].filter((one) => labels(one) === UNOPENABLE_RECORD)
+        .length,
   };
 }

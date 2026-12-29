@@ -21,6 +21,8 @@ import {
   type EnginePrepareAsk,
   type EngineReadAt,
   type EngineRelation,
+  type EngineRow,
+  type EngineShownAt,
 } from './engine-source-reads.js';
 import {
   fulfillmentColumn,
@@ -34,6 +36,7 @@ import { itemWorths, lotValue } from './item-worth.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
 import { traceRows } from './stock-trace.js';
+import { heldThingKey, whoCountsOn, type HeldThing } from './held-needed.js';
 import { heldNumberKey, placesAround, standingHolds } from './held-stock.js';
 import { toTake } from './to-take-source.js';
 import { companyDays } from './condition-sql.js';
@@ -285,22 +288,29 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
         at.companies[0]!.company,
         rows.map((row) => ({ item: row.item_id, location: row.place_id })),
       )
-    ).map((one) => [`${one.item}/${one.location}`, one.free]),
+    ).map((one) => [`${one.item}/${one.location}`, one]),
   );
   return {
     kind: 'statement',
-    text: `SELECT row_id,item,item_name,item_code,place,unit,quantity,quantity-free AS held,free
-      FROM jsonb_to_recordset($1::jsonb) AS f(row_id text,item text,item_name text,item_code text,place text,unit text,quantity numeric,free numeric)`,
+    text: `SELECT row_id,item,item_name,item_code,place,unit,quantity,quantity-free-on_hold AS held,on_hold,free
+      FROM jsonb_to_recordset($1::jsonb) AS f(row_id text,item text,item_name text,item_code text,place text,unit text,quantity numeric,free numeric,on_hold numeric)`,
     values: [
       JSON.stringify(
         rows.map(({ item_id, place_id, ...row }) => ({
           ...row,
           row_id: `${item_id}/${place_id}`,
-          free: free.get(`${item_id}/${place_id}`) ?? row.quantity,
+          free: free.get(`${item_id}/${place_id}`)?.free ?? row.quantity,
+          on_hold: free.get(`${item_id}/${place_id}`)?.onHold ?? '0',
         })),
       ),
     ],
-    columns: { ...NAMED, quantity: C.quantity, held: C.held, free: C.free },
+    columns: {
+      ...NAMED,
+      quantity: C.quantity,
+      held: C.held,
+      on_hold: C.onHold,
+      free: C.free,
+    },
   };
 }
 
@@ -362,8 +372,38 @@ function holds(at: EngineReadAt): EngineRelation {
   };
 }
 
+/** Who still counts on what is held, for the holds of one page that stand. */
+async function countedOn(
+  at: EngineShownAt,
+  rows: readonly { readonly rowId: string; readonly values: EngineRow }[],
+): Promise<ReadonlyMap<string, EngineRow>> {
+  const things = rows.flatMap(({ rowId, values }) => {
+    const id = values[C.what]?.split(' ')[1];
+    if (values[C.hold] === 'released' || !id) return [];
+    const number = values[C.number];
+    const thing: HeldThing = number ? { itemId: id, number } : { placeId: id };
+    return [{ rowId, thing }];
+  });
+  const said = await whoCountsOn(
+    at,
+    at.view,
+    at.company,
+    things.map(({ thing }) => thing),
+  );
+  return new Map(
+    things.map(({ rowId, thing }) => [
+      rowId,
+      { [C.neededBy]: said.get(heldThingKey(thing)) ?? null },
+    ]),
+  );
+}
+
 registerEngineSourceReader({
   provider: STOCK_PROVIDER,
+  shown: (at, sourceId, rows) =>
+    sourceId === STOCK_HOLDS_SOURCE
+      ? countedOn(at, rows)
+      : Promise.resolve(new Map()),
   prepare: (ask) =>
     ask.sourceId === STOCK_LOTS_SOURCE
       ? lotsNow(ask)

@@ -4,7 +4,8 @@
 -- the transaction of the posting (`stock_hold_check`), behind a lock that a posting shares and a hold or a release takes
 -- alone: a posting is done before the hold, or it sees it. Closed until the installer opens `stockHold` (0277). Closed
 -- again, what is held stays held and can be let go; nothing new is held.
--- Two rights, `holdStock` and `releaseStock`, each a tick on a role of the company's own; nobody has one until then.
+-- Two rights, `holdStock` and `releaseStock`, each a tick on a role of the company's own; nobody has one until then. Who
+-- may act on such a tick, a person or an assistant for one, is the platform's general answer (`ledger_may`), not ours.
 -- Both tables are append-only and granted to no role.
 CREATE TABLE platform.stock_holds (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
@@ -37,14 +38,12 @@ DO $$ DECLARE one text; BEGIN
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',one);
     EXECUTE format('REVOKE ALL ON platform.%I FROM PUBLIC,north_star_runtime,north_star_module_runtime',one);
     EXECUTE format('CREATE TRIGGER row_kept BEFORE UPDATE OR DELETE OR TRUNCATE ON platform.%I
-      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.stock_part_row_kept()',one);
-    EXECUTE format('CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF principal_id ON platform.%I
-      FOR EACH ROW EXECUTE FUNCTION north_star_internal.standing_never_a_person(''principal_id'')',one); END LOOP; END $$;
+      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.stock_part_row_kept()',one); END LOOP; END $$;
 
--- Whether this person, and no robot, holds the tick in this company.
+-- Whether whoever asks holds the tick in this very company.
 CREATE FUNCTION north_star_internal.stock_hold_right(c uuid,mark text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT north_star_internal.stock_part_person(c) IS NOT NULL AND mark IN ('holds_stock','releases_stock')
+  SELECT mark IN ('holds_stock','releases_stock')
     AND north_star_internal.ledger_may(c,'northstar.roles:permission.'||mark,'northstar.roles:scope.'||mark)
 $$;
 -- Of these companies and those a role of this person is held in, where they may do either.
@@ -57,22 +56,28 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
         nullif(current_setting('north_star.principal_id',true),'')::uuid) AND p.revoked_at IS NULL) x
     WHERE x.c IS NOT NULL AND north_star_internal.tax_company_live(x.c,false)) m WHERE m.h OR m.r ORDER BY m.c
 $$;
--- The holds of a company: a posting shares it, a hold and a release take it alone. Whoever takes it alone takes nothing
--- after it, so nobody waits in a circle.
+-- The holds of a company: a posting shares them to its end, a hold and a release take them alone, after the policy epoch
+-- (a tick that is just being taken away counts) and nothing after them: no row of an item or a place. So nobody waits
+-- in a circle. While somebody waits to take them alone every later posting stands behind him, so he waits two seconds.
 CREATE FUNCTION north_star_internal.stock_hold_lock(c uuid,alone boolean) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
-DECLARE k bigint:=hashtextextended('northstar.stock-hold:'||north_star_internal.trusted_tenant_id()||':'
-    ||north_star_internal.trusted_environment_id()||':'||c,0); BEGIN
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  k bigint:=hashtextextended('northstar.stock-hold:'||t||':'||e||':'||c,0); before text:=current_setting('lock_timeout'); BEGIN
   -- What is read after the lock has to be what stands then.
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'stockHold.requiresReadCommitted'; END IF;
-  IF alone THEN PERFORM pg_advisory_xact_lock(k); ELSE PERFORM pg_advisory_xact_lock_shared(k); END IF; END $$;
+  IF NOT alone THEN PERFORM pg_advisory_xact_lock_shared(k); RETURN; END IF;
+  PERFORM set_config('lock_timeout','2000ms',true); BEGIN
+    PERFORM FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
+    PERFORM pg_advisory_xact_lock(k);
+  EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'stockHold.busy'; END;
+  PERFORM set_config('lock_timeout',before,true); END $$;
 
 -- Holds these numbers ([{item,lot}]), or this place, and says how many are new. What a hold at least as strict stands on
 -- already is left as it is.
 CREATE FUNCTION platform.stock_hold_set(c uuid,goods jsonb,place uuid,supplier boolean,why text,form uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  who uuid:=north_star_internal.stock_part_person(c); n integer; BEGIN
+  who uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; n integer; BEGIN
   IF NOT north_star_internal.stock_part_open('stockHold') THEN RAISE EXCEPTION 'stockHold.notOpen'; END IF;
   IF NOT north_star_internal.stock_hold_right(c,'holds_stock') THEN RAISE EXCEPTION 'stockHold.denied'; END IF;
   IF NOT north_star_internal.tax_company_live(c,false) THEN RAISE EXCEPTION 'stockHold.denied'; END IF;
@@ -98,7 +103,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 CREATE FUNCTION platform.stock_hold_release(c uuid,holds uuid[],why text,form uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
-  who uuid:=north_star_internal.stock_part_person(c); n integer; BEGIN
+  who uuid:=nullif(current_setting('north_star.principal_id',true),'')::uuid; n integer; BEGIN
   IF NOT north_star_internal.stock_hold_right(c,'releases_stock') THEN RAISE EXCEPTION 'stockHold.denied'; END IF;
   IF why IS NULL OR char_length(btrim(why)) NOT BETWEEN 3 AND 300 THEN RAISE EXCEPTION 'stockHold.reasonRequired'; END IF;
   IF form IS NULL OR coalesce(cardinality(holds),0)=0 THEN RAISE EXCEPTION 'stockHold.changed'; END IF;
@@ -141,32 +146,59 @@ $$;
 
 -- Asked by every posting before it writes a movement, for what it takes away. `lines`: [{item,lot,place,places,quantity}],
 -- `places` being the place itself and every place it lies in. `supplier`: the goods go back to who delivered them.
-CREATE FUNCTION north_star_internal.stock_hold_check(c uuid,lines jsonb,supplier boolean) RETURNS void
+-- `arrives`: where the same goods arrive in this very posting, with every place that one lies in. They pass when they are
+-- held there too: a held number is held wherever it lies, and a held place holds what comes in. `stays` says why they
+-- move: 'same', they get another name in the same place, so only a held place still holds them; 'moved', somebody carries them, who has to be allowed to
+-- hold stock. It says what stands in the company, so that whoever asks looks further only where something does.
+CREATE FUNCTION north_star_internal.stock_hold_check(c uuid,lines jsonb,supplier boolean) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); held record; BEGIN
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); held record; stands text; mover boolean; BEGIN
   PERFORM north_star_internal.stock_hold_lock(c,false);
-  SELECT l.item,l.lot,l.place,l.quantity,h.place_id,h.reason,north_star_internal.inventory_business_period(t,h.held_at) AS day INTO held
-    FROM jsonb_to_recordset(lines) l(item uuid,lot text,place uuid,places uuid[],quantity text)
+  SELECT CASE WHEN count(*)=0 THEN 'none' WHEN count(h.place_id)=0 THEN 'numbers' ELSE 'places' END INTO stands FROM platform.stock_holds h
+    WHERE (h.tenant_id,h.environment_id,h.company_id)=(t,e,c) AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id);
+  IF stands='none' THEN RETURN stands; END IF;
+  mover:=north_star_internal.stock_hold_right(c,'holds_stock');
+  SELECT l.item,l.lot,l.place,l.quantity,l.stays,h.place_id,h.reason,north_star_internal.inventory_business_period(t,h.held_at) AS day INTO held
+    FROM jsonb_to_recordset(lines) l(item uuid,lot text,place uuid,places uuid[],quantity text,stays text,arrives uuid[])
     JOIN platform.stock_holds h ON (h.tenant_id,h.environment_id,h.company_id)=(t,e,c)
       AND ((h.item_id,h.lot)=(l.item,l.lot) OR h.place_id=ANY(l.places))
     WHERE NOT (supplier AND h.to_supplier) AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id)
+      AND NOT ((l.stays='same' OR (l.stays='moved' AND mover)) AND l.arrives IS NOT NULL AND (
+        l.stays='moved' AND EXISTS (SELECT FROM platform.stock_holds n WHERE (n.tenant_id,n.environment_id,n.company_id,n.item_id,n.lot)=(t,e,c,l.item,l.lot)
+          AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=n.hold_id))
+        OR EXISTS (SELECT FROM platform.stock_holds n WHERE (n.tenant_id,n.environment_id,n.company_id)=(t,e,c) AND n.place_id=ANY(l.arrives)
+          AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=n.hold_id))))
     ORDER BY h.held_at,h.hold_id LIMIT 1;
   IF FOUND THEN RAISE EXCEPTION USING MESSAGE='stockHold.held',DETAIL=jsonb_build_object('itemId',held.item,'lot',held.lot,
-    'locationId',held.place,'heldPlaceId',held.place_id,'quantity',held.quantity,'reason',held.reason,'day',held.day::text)::text; END IF; END $$;
+    'locationId',held.place,'heldPlaceId',held.place_id,'quantity',held.quantity,'reason',held.reason,'day',held.day::text,
+    'moved',CASE WHEN held.stays='moved' THEN CASE WHEN mover THEN 'free' ELSE 'right' END END)::text; END IF;
+  RETURN stands; END $$;
 
--- For which record a movement took goods, and what was finished on a record: of these movements, and of all movements of
--- these records. `made`: goods the record finished (0288), not goods that were bought for it. No name leaves here.
+-- For which record a movement took goods or brought them in: of these movements, and of all movements of these records.
+-- `made`: goods the record finished (0288). `out`, `back`: a booked unit left on a booking, or came from it; its record
+-- is the one it was booked for. `taken_back`: how much of it was put back, or was not finished after all. `only_undoes`:
+-- it is such a taking back itself. Goods sent back to who delivered them are neither: they went to somebody.
 CREATE INDEX inventory_movement_facts_for_record ON platform.inventory_movement_facts
   (tenant_id,environment_id,company_id,cost_object_record_id) WHERE cost_object_record_id IS NOT NULL;
 CREATE FUNCTION north_star_internal.stock_trace_facts(c uuid,moves uuid[],records uuid[])
-RETURNS TABLE(movement_id uuid,effect text,made boolean,paper_type text,paper_id uuid,for_type text,for_id uuid)
+RETURNS TABLE(movement_id uuid,effect text,made boolean,paper_type text,paper_id uuid,for_type text,for_id uuid,taken_back numeric,only_undoes boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT f.movement_id,f.effect,s.movement_id IS NOT NULL,f.source_entity_id,f.source_record_id,f.cost_object_entity_id,f.cost_object_record_id
+  SELECT f.movement_id,coalesce(b.phase,f.effect),s.movement_id IS NOT NULL,f.source_entity_id,f.source_record_id,
+      coalesce(b.entity_id,f.cost_object_entity_id),coalesce(b.record_id,f.cost_object_record_id),
+      coalesce((SELECT sum(u.quantity_delta) FROM platform.inventory_movement_facts u WHERE (u.tenant_id,u.environment_id,u.company_id,u.reversal_of_movement_id)=
+        (f.tenant_id,f.environment_id,f.company_id,f.movement_id) AND (u.effect<>'receive' OR s.movement_id IS NOT NULL)),0),
+      f.reversal_of_movement_id IS NOT NULL AND (f.effect<>'receive' OR EXISTS (SELECT FROM platform.stock_finishes o WHERE
+        (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(f.tenant_id,f.environment_id,f.company_id,f.reversal_of_movement_id)))
     FROM (SELECT x.* FROM platform.inventory_movement_facts x WHERE (x.tenant_id,x.environment_id,x.company_id)=
           (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AND x.movement_id=ANY(moves)
       UNION SELECT x.* FROM platform.inventory_movement_facts x WHERE (x.tenant_id,x.environment_id,x.company_id)=
           (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AND x.cost_object_record_id=ANY(records)) f
     LEFT JOIN platform.stock_finishes s ON (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(f.tenant_id,f.environment_id,f.company_id,f.movement_id)
+    LEFT JOIN LATERAL (SELECT g.reviewed#>>'{custody,phase}' AS phase,o.entity_id,o.record_id FROM platform.inventory_document_grants g
+        JOIN platform.booking_commitments k ON (k.tenant_id,k.environment_id,k.booking_id)=(g.tenant_id,g.environment_id,(g.reviewed#>>'{custody,bookingId}')::uuid)
+        JOIN platform.booking_owner_cursors o ON (o.tenant_id,o.environment_id,o.owner_key)=(k.tenant_id,k.environment_id,k.owner_key)
+        WHERE (g.tenant_id,g.environment_id,g.company_id,g.transaction_id)=(f.tenant_id,f.environment_id,f.company_id,f.transaction_id)
+          AND f.effect IN ('transferOut','transferIn') AND g.reviewed ? 'custody' LIMIT 1) b ON true
 $$;
 
 REVOKE ALL ON FUNCTION north_star_internal.stock_hold_right(uuid,text),north_star_internal.stock_hold_lock(uuid,boolean),platform.stock_hold_may(uuid[]),
@@ -177,6 +209,19 @@ GRANT EXECUTE ON FUNCTION platform.stock_hold_may(uuid[]),platform.stock_hold_se
   platform.stock_hold_release(uuid,uuid[],text,uuid),platform.stock_hold_form_did(uuid) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_holds_of(uuid,boolean),north_star_internal.stock_hold_check(uuid,jsonb,boolean),
   north_star_internal.stock_trace_facts(uuid,uuid[],uuid[]) TO north_star_module_runtime;
+
+-- 0277, and the tick to release: open with the part, and also while anything is held in this business, or what is held
+-- could become stock that nobody can let go once the part is closed and the last person with the tick has left.
+CREATE OR REPLACE FUNCTION north_star_internal.staff_open_change_kinds(t uuid,e uuid) RETURNS text[]
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH opened AS (SELECT latest.change_kind FROM (SELECT DISTINCT ON (a.change_kind) a.change_kind,a.opened
+      FROM north_star_internal.staff_change_admissions a WHERE (a.tenant_id,a.environment_id)=(t,e)
+      ORDER BY a.change_kind,a.admission_no DESC) latest WHERE latest.opened),
+  every AS (SELECT o.change_kind FROM opened o WHERE o.change_kind<>'stockRelease' UNION ALL SELECT 'stockRelease'
+      WHERE EXISTS (SELECT FROM opened o WHERE o.change_kind='stockHold') OR EXISTS (SELECT FROM platform.stock_holds h
+        WHERE (h.tenant_id,h.environment_id)=(t,e) AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id)))
+  SELECT coalesce(array_agg(k.change_kind ORDER BY k.change_kind COLLATE "C"),'{}') FROM every k
+$$;
 
 -- The grants of the ticks as they stood, with these two (`roleChoiceGrants` is the twin).
 CREATE OR REPLACE FUNCTION north_star_internal.staff_choice_grants(definition jsonb, role jsonb)
@@ -275,7 +320,8 @@ AS $function$
       -- ROLE-SEND-1: and so does sending them, also where papers are open.
       ('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "sendPapers")')),
       -- LOT-TRACE-1: who may hold stock, and who may let it go.
-      ('stockHold',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "holdStock" || @ == "releaseStock")'))) part(name,stands)
+      ('stockHold',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "holdStock")')),
+      ('stockRelease',jsonb_path_exists(change,'$.role.choices[*] ? (@ == "releaseStock")'))) part(name,stands)
     WHERE part.stands AND part.name<>ALL(north_star_internal.staff_open_change_kinds(t,e)))
     -- Parts of kinds the forms use that no form writes (0277, 0283): one press
     -- for each linked record, shares, a credit for unused time, time that is not

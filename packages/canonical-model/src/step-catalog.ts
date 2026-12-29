@@ -803,9 +803,9 @@ const HOLD_SUPPLIER: StepAsk = {
 const HOLD_REFUSALS = {
   ...BUTTON_REFUSALS,
   notAllowed:
-    'You may not hold stock in this company, or not see its stock. Nothing was held. The owner can tick it on a role: “May hold stock”.',
+    'You may not hold stock in this company. Nothing was held. The owner can tick it on a role: “May hold stock”.',
   notOpen: 'Holding stock is not open here yet. Nothing was held.',
-  unknown: 'This number was never in stock in this company. Nothing was held.',
+  busy: 'Stock is being booked right now. Nothing was held. Press again.',
   already: 'It is held already. Nothing was changed.',
   changed: 'Something changed since you looked. Nothing was held.',
   said: 'Nothing was held.',
@@ -1889,19 +1889,17 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       reads: [
         'every lot and number that is held, how much of it lies where',
         'which of them are held already',
+        'how many numbers of how many items it is, and how many rows name a record the person may not open',
       ],
       refusals: {
         ...HOLD_REFUSALS,
         notFollowed:
           'These goods have no lot or serial number, so they cannot be held by it. Hold the place where they lie.',
-        cut: 'Not all of it was found, because there is too much of it, so it cannot be held in one press. Nothing was held. Hold the numbers one by one, or follow one of them from there.',
+        cut: 'This is not all, so not everything can be held at once. Hold what is shown one by one, or start from a later number.',
       },
       again: 'What is held already stays held as it is.',
       undo: HOLD_UNDO,
-      compared: {
-        before:
-          'It is followed again when the yes is given and compared with what was read. What is held is decided under the lock of the holds.',
-      },
+      compared: 'underLocks',
       keys: 'form',
     },
   }),
@@ -1932,10 +1930,11 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       refusals: {
         ...BUTTON_REFUSALS,
         notAllowed:
-          'You may not release stock in this company, or not see its stock. Nothing was released. The owner can tick it on a role: “May release held stock”.',
+          'You may not release stock in this company. Nothing was released. The owner can tick it on a role: “May release held stock”.',
         changed:
           'It is not held any more, or not as you read it. Nothing was released.',
         already: 'It is not held any more. Nothing was released.',
+        busy: 'Stock is being booked right now. Nothing was released. Press again.',
         said: 'Nothing was released.',
       },
       again: 'A second press finds it released and changes nothing.',

@@ -52,7 +52,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
-import { heldStockRefusal, refuseHeldStock } from './held-stock.js';
+import { refuseHeldStock, type HeldHere } from './held-stock.js';
 import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
@@ -3075,6 +3075,33 @@ export class PostgresInventoryPostingService {
           recordedAt,
         })),
       ];
+      // LOT-TRACE-1: nothing that is held leaves, by whatever posting. Every
+      // family is asked, also one that comes later: there is no list of them.
+      // A booked unit that comes back is no way out: the customer has it.
+      const holds =
+        isUnitTransfer(posting) && posting.unit.subject.phase === 'back'
+          ? null
+          : await refuseHeldStock(
+              client,
+              this.registration.storageTarget,
+              parsed.legalEntityId,
+              ordered,
+              {
+                // The undo of a finish is written as a return to the supplier
+                // is; its goods come from nobody and go back to nobody.
+                toSupplier:
+                  sendsBack ||
+                  (isDocumentPosting(posting) &&
+                    posting.postingRole === 'sendBack' &&
+                    posting.binding.gathered === undefined),
+                stays: isMerge(posting)
+                  ? 'same'
+                  : posting.postingRole === 'transfer' &&
+                      !isUnitTransfer(posting)
+                    ? 'moved'
+                    : null,
+              },
+            );
       const negativeStockFlag = await enforceNegativeStock(
         client,
         this.#binding,
@@ -3089,6 +3116,7 @@ export class PostgresInventoryPostingService {
             }
           : null,
         lineStockHoldReliefAt(holdReliefs),
+        holds,
       );
       // LOT-SERIAL-1: a unit-tracked number is on hand at most once in the
       // company, under the item row locks `assertPostingMasters` now holds.
@@ -3099,15 +3127,6 @@ export class PostgresInventoryPostingService {
         parsed.legalEntityId,
         judged,
         trackingModes,
-      );
-      // LOT-TRACE-1: nothing that is held leaves, by whatever posting. Every
-      // family is asked, also one that comes later: there is no list of them.
-      await refuseHeldStock(
-        client,
-        this.registration.storageTarget,
-        parsed.legalEntityId,
-        ordered,
-        sendsBack || posting.postingRole === 'sendBack',
       );
       // SHOP-STOCK-1: a lot past its date leaves only on this person's yes.
       if (
@@ -6897,6 +6916,8 @@ async function enforceNegativeStock(
     readonly command: DerivedShipmentCommand;
   } | null = null,
   holdRelief: ReadonlyMap<string, bigint> = new Map(),
+  /** LOT-TRACE-1: what is held in the company, where anything is. */
+  holds: HeldHere | null = null,
 ): Promise<boolean> {
   let flagged = false;
   const grouped = Map.groupBy(
@@ -7136,6 +7157,45 @@ async function enforceNegativeStock(
             reservedAfter: scaledToDecimal(reservedAfter),
           },
         );
+      // LOT-TRACE-1: held stock covers no reservation, or what is left for one
+      // could never be delivered and nobody would be told. A posting is refused
+      // only where it makes that worse: the reserved goods themselves leave.
+      if (holds && reservedAfter > 0n) {
+        const uncovered = (
+          onHand: ReadonlyMap<string | null, bigint>,
+          total: bigint,
+          byNumber: ReadonlyMap<string, bigint>,
+        ) => {
+          let cover = 0n;
+          let needed = total;
+          for (const [number, quantity] of onHand)
+            if (!holds.held(identity.itemId, identity.locationId, number))
+              cover += quantity;
+          for (const [number, kept] of byNumber)
+            if (holds.held(identity.itemId, identity.locationId, number))
+              needed -= kept;
+          return needed > cover ? needed - cover : 0n;
+        };
+        const before = new Map(projected);
+        for (const { trackingNumber, quantityScaled } of identityMovements)
+          before.set(
+            trackingNumber ?? null,
+            (before.get(trackingNumber ?? null) ?? 0n) - quantityScaled,
+          );
+        const missing = uncovered(projected, reservedAfter, heldByNumber);
+        if (missing > uncovered(before, reservedBefore, reserved.byNumber))
+          throw postingError(
+            'FULFILLMENT_RESERVATION_SHORTAGE',
+            `Some of the stock at this place is held and cannot be delivered, and what is not held is reserved: ${scaledToDecimal(missing)} would be missing for a reservation`,
+            {
+              itemId: identity.itemId,
+              locationId: identity.locationId,
+              onHandAfter: scaledToDecimal(finalOnHand),
+              reservedAfter: scaledToDecimal(reservedAfter),
+              held: 'true',
+            },
+          );
+      }
     }
   }
   return flagged;
@@ -14003,8 +14063,6 @@ export function translateInventoryPostingError(error: unknown): unknown {
   if (booked) return booked;
   const expired = expiredLotRefusal(error);
   if (expired) return expired;
-  const kept = heldStockRefusal(error);
-  if (kept) return kept;
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'

@@ -50,59 +50,156 @@ export async function placesAround(
   return around;
 }
 
-/** Asked by every posting under its locks, before a movement is written: what
- * it takes away must not be held. It shares the company's holds until the end
- * of the transaction, so nobody holds or releases in between. */
+/** Which of these places are marked as not usable, for example as quarantine.
+ * That refuses nothing (ADR-0069, decision 4), so whoever takes from one is
+ * told. */
+export async function placesMarked(
+  client: PoolClient,
+  target: StorageTargetPayloadV1,
+  places: readonly string[],
+): Promise<readonly string[]> {
+  const place = target.entities.find(({ entityId }) =>
+    entityId.endsWith(':entity.location'),
+  );
+  const status = place && optionalColumn(place, 'location_status');
+  if (!place || !status || !places.length) return [];
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT record_id::text AS id FROM ${fulfillmentTable(place)}
+      WHERE tenant_id=north_star_internal.trusted_tenant_id()
+        AND environment_id=north_star_internal.trusted_environment_id()
+        AND record_id=ANY($1::uuid[]) AND ${q(status)}::text NOT LIKE '%:option.location\\_status\\_usable'`,
+    [[...new Set(places)]],
+  );
+  return rows.map(({ id }) => id);
+}
+export const MARKED_PLACE_NOTE =
+  'This status alone does not stop anything from leaving: it only keeps the stock here from being offered. To stop it, hold the place.';
+export const markedPlaceSentence = (place: string): string =>
+  `${place} is not marked as usable. That alone does not stop anything from leaving; only holding the place does.`;
+
+/** What stands in a company, asked of one shelf and number of it. */
+export interface HeldHere {
+  readonly held: (
+    item: string,
+    location: string,
+    number: string | null,
+  ) => boolean;
+}
+interface Leaving {
+  readonly itemId: string;
+  readonly locationId: string;
+  readonly quantityDelta: string;
+  readonly trackingNumber: string | null;
+  readonly sourceLine: string;
+}
+/**
+ * Asked by every posting under its locks, before a movement is written: what it
+ * takes away must not be held. It shares the company's holds until the end of
+ * the transaction, so nobody holds or releases in between. It answers with what
+ * stands at the places of this posting, or null where nothing does.
+ */
 export async function refuseHeldStock(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   company: string,
-  movements: readonly {
-    readonly itemId: string;
-    readonly locationId: string;
-    readonly quantityDelta: string;
-    readonly trackingNumber: string | null;
-  }[],
-  /** The goods go back to who delivered them: a hold may let that be. */
-  toSupplier: boolean,
-): Promise<void> {
+  movements: readonly Leaving[],
+  {
+    toSupplier = false,
+    stays = null,
+  }: {
+    /** The goods go back to who delivered them: a hold may let that be. */
+    readonly toSupplier?: boolean;
+    /** The goods stay in the company: `moved` to another place by a person,
+     * or in the `same` place under another item (a merged part). */
+    readonly stays?: 'moved' | 'same' | null;
+  } = {},
+): Promise<HeldHere | null> {
   const taken = movements.filter(({ quantityDelta }) =>
     quantityDelta.startsWith('-'),
   );
-  if (!taken.length) return;
-  const around = await placesAround(
-    client,
-    target,
-    taken.map(({ locationId }) => locationId),
-  );
-  await client.query(
-    'SELECT north_star_internal.stock_hold_check($1::uuid,$2::jsonb,$3)',
-    [
-      company,
-      JSON.stringify(
-        taken.map((one) => ({
-          item: one.itemId,
-          lot: one.trackingNumber,
-          place: one.locationId,
-          places: around.get(one.locationId),
-          quantity: one.quantityDelta.slice(1),
-        })),
-      ),
-      toSupplier,
-    ],
-  );
+  if (!taken.length) return null;
+  const stem = ({ sourceLine }: Leaving) =>
+    sourceLine.replace(/:(?:in|out)$/u, '');
+  /** Where the very goods of a line arrive in this posting. */
+  const arrivesAt = (line: Leaving) =>
+    stays === null
+      ? undefined
+      : movements.find(
+          (other) =>
+            !other.quantityDelta.startsWith('-') &&
+            (stays === 'same'
+              ? other.locationId === line.locationId
+              : stem(other) === stem(line) &&
+                other.itemId === line.itemId &&
+                other.trackingNumber === line.trackingNumber),
+        )?.locationId;
+  const ask = async (around: ReadonlyMap<string, readonly string[]>) =>
+    (
+      await client
+        .query<{ stands: 'none' | 'numbers' | 'places' }>(
+          'SELECT north_star_internal.stock_hold_check($1::uuid,$2::jsonb,$3) AS stands',
+          [
+            company,
+            JSON.stringify(
+              taken.map((line) => {
+                const to = arrivesAt(line);
+                const placesOf = (place: string) =>
+                  around.get(place) ?? [place];
+                return {
+                  item: line.itemId,
+                  lot: line.trackingNumber,
+                  place: line.locationId,
+                  places: placesOf(line.locationId),
+                  quantity: line.quantityDelta.slice(1),
+                  ...(to && { stays, arrives: placesOf(to) }),
+                };
+              }),
+            ),
+            toSupplier,
+          ],
+        )
+        .catch((error: unknown) => {
+          throw heldStockRefusal(error) ?? error;
+        })
+    ).rows[0]!.stands;
+  // Which places lie in which is asked only in a company that holds a place;
+  // goods that move are judged with it, or a held one would seem free.
+  const none = new Map<string, readonly string[]>();
+  const looked = stays === null ? await ask(none) : null;
+  if (looked === 'none') return null;
+  const around =
+    looked === 'numbers'
+      ? none
+      : await placesAround(
+          client,
+          target,
+          movements.map(({ locationId }) => locationId),
+        );
+  if (looked !== 'numbers' && (await ask(around)) === 'none') return null;
+  const holds = await standingHolds(client, company);
+  return {
+    held: (item, location, number) =>
+      (number !== null && holds.numbers.has(heldNumberKey(item, number))) ||
+      (around.get(location) ?? [location]).some((one) => holds.places.has(one)),
+  };
 }
 
-export function heldStockRefusal(error: unknown): InventoryPostingError | null {
+function heldStockRefusal(error: unknown): InventoryPostingError | null {
   const { code, message, detail } = (error ?? {}) as Record<string, unknown>;
   if (code !== 'P0001' || message !== 'stockHold.held') return null;
   const details = JSON.parse(String(detail)) as Record<string, string | null>;
   const what = details.heldPlaceId
     ? 'Everything at this place'
     : `Number ${details.lot!}`;
+  const wayOut =
+    details.moved === 'free'
+      ? 'It may be moved only to a place that is held as well, so that it stays held.'
+      : details.moved === 'right'
+        ? 'Only somebody who may hold stock moves it, to where it stays held.'
+        : 'Take other stock, or ask whoever may release it.';
   return new InventoryPostingError(
     'INVENTORY_STOCK_HELD',
-    `${what} is held since ${details.day!}: “${details.reason!}”. Nothing was taken. Take other stock, or ask whoever may release it.`,
+    `${what} is held since ${details.day!}: “${details.reason!}”. Nothing was taken. ${wayOut}`,
     Object.fromEntries(
       Object.entries(details).flatMap(([name, value]) =>
         value === null ? [] : [[name, value]],
@@ -278,37 +375,59 @@ function reservedOfNumbers(
        AND held_r.${q(number)}=lies.lot),0)`;
 }
 
-/** Whether a live reservation keeps any of these items in the company. */
-export async function anyReserved(
-  client: PoolClient,
-  { reservation, reservationBalance, target }: StockHoldBinding,
-  company: string,
-  items: readonly string[],
-): Promise<boolean> {
-  const of = target.relations.find(
-    ({ relationId, sourceEntityId }) =>
-      sourceEntityId === reservationBalance.entityId &&
-      relationId.endsWith(':relation.reservation_balance_reservation'),
-  );
-  if (!of) return false;
-  const { rowCount } = await client.query(
-    `SELECT FROM ${fulfillmentTable(reservation)} r JOIN ${fulfillmentTable(reservationBalance)} b
-        ON b.tenant_id=r.tenant_id AND b.environment_id=r.environment_id
-       AND b.${q(reservationBalance.legalEntity!.column)}=r.${q(reservation.legalEntity!.column)}
-       AND b.${q(of.relationColumn.physicalName)}=r.record_id AND b.archived_at IS NULL
-      WHERE r.tenant_id=north_star_internal.trusted_tenant_id()
-        AND r.environment_id=north_star_internal.trusted_environment_id()
-        AND r.${q(reservation.legalEntity!.column)}=$1::uuid AND r.archived_at IS NULL
-        AND r.${q(fulfillmentColumn(reservation, 'reservation_item_id'))}::text=ANY($2::text[])
-        AND b.${q(fulfillmentColumn(reservationBalance, 'reservation_balance_remaining_quantity'))}>0 LIMIT 1`,
-    [company, items],
-  );
-  return (rowCount ?? 0) > 0;
-}
-
-/** Whether these rows are the stock that lies at each place. */
+/** Whether these rows are the stock that lies at each place, or what is
+ * reserved of it there. */
 export const isStockBalance = ({ entityId }: { readonly entityId: string }) =>
   entityId.endsWith(':entity.posted_stock_balance');
+export const isReservation = ({ entityId }: { readonly entityId: string }) =>
+  entityId.endsWith(':entity.reservation');
+
+/** Whether a place of a company is held, with every place inside a held one. */
+function heldPlaceSql(
+  target: StorageTargetPayloadV1,
+  company: string,
+  location: string,
+  /** A bound list of the companies the statement reads. */
+  companies: string,
+): string {
+  const place = target.entities.find(({ entityId }) =>
+    entityId.endsWith(':entity.location'),
+  );
+  const inside = target.relations.find(({ relationId }) =>
+    relationId.endsWith(':relation.location_parent'),
+  );
+  const holds = standingSql(companies);
+  const places =
+    inside && place
+      ? `WITH RECURSIVE held_p(company,place) AS (
+           SELECT held_c.company,held_h.place_id FROM ${holds} WHERE held_h.place_id IS NOT NULL
+           UNION SELECT held_p.company,held_l.record_id FROM held_p JOIN ${fulfillmentTable(place)} held_l
+             ON held_l.tenant_id=north_star_internal.trusted_tenant_id()
+            AND held_l.environment_id=north_star_internal.trusted_environment_id()
+            AND held_l.${q(inside.relationColumn.physicalName)}=held_p.place)
+         SELECT company||'/'||place FROM held_p`
+      : `SELECT held_c.company||'/'||held_h.place_id FROM ${holds} WHERE held_h.place_id IS NOT NULL`;
+  return `(${company}||'/'||${location})=ANY(ARRAY(${places}))`;
+}
+const standingSql = (companies: string) =>
+  `unnest(${companies}::uuid[]) held_c(company) CROSS JOIN LATERAL north_star_internal.stock_holds_of(held_c.company,false) held_h`;
+
+/** For a figure that adds up what is reserved at usable places: nothing of a
+ * held one, whose stock is left out too, or the figure went below zero. */
+export function reservedElsewhereSql(
+  target: StorageTargetPayloadV1,
+  reservation: Entity,
+  alias: string,
+  quantity: string,
+  companies: string,
+): string {
+  return `(CASE WHEN ${heldPlaceSql(
+    target,
+    `${q(alias)}.${q(reservation.legalEntity!.column)}`,
+    `${q(alias)}.${q(fulfillmentColumn(reservation, 'reservation_location_id'))}`,
+    companies,
+  )} THEN 0 ELSE ${quantity} END)`;
+}
 /**
  * For a figure that adds up the stock at usable places: the quantity of one row
  * of it without what is held there. The holds are read once for the statement,
@@ -322,26 +441,10 @@ export function unheldBalanceSql(
   /** A bound list of the companies the statement reads. */
   companies: string,
 ): string {
-  const place = target.entities.find(({ entityId }) =>
-    entityId.endsWith(':entity.location'),
-  );
-  const inside = target.relations.find(({ relationId }) =>
-    relationId.endsWith(':relation.location_parent'),
-  );
   const b = (name: string) =>
     `${q(alias)}.${q(fulfillmentColumn(balance, `posted_stock_balance_${name}`))}`;
   const company = `${q(alias)}.${q(balance.legalEntity!.column)}`;
-  const holds = `unnest(${companies}::uuid[]) held_c(company) CROSS JOIN LATERAL north_star_internal.stock_holds_of(held_c.company,false) held_h`;
-  const places =
-    inside && place
-      ? `WITH RECURSIVE held_p(company,place) AS (
-           SELECT held_c.company,held_h.place_id FROM ${holds} WHERE held_h.place_id IS NOT NULL
-           UNION SELECT held_p.company,held_l.record_id FROM held_p JOIN ${fulfillmentTable(place)} held_l
-             ON held_l.tenant_id=north_star_internal.trusted_tenant_id()
-            AND held_l.environment_id=north_star_internal.trusted_environment_id()
-            AND held_l.${q(inside.relationColumn.physicalName)}=held_p.place)
-         SELECT company||'/'||place FROM held_p`
-      : `SELECT held_c.company||'/'||held_h.place_id FROM ${holds} WHERE held_h.place_id IS NOT NULL`;
+  const holds = standingSql(companies);
   const there = heldThereSql(target, {
     company,
     item: `${b('item_id')}::uuid`,
@@ -349,7 +452,7 @@ export function unheldBalanceSql(
     number: (number) =>
       `(${company}||'/'||${b('item_id')}||'/'||${number})=ANY(ARRAY(SELECT held_c.company||'/'||held_h.item_id||'/'||held_h.lot FROM ${holds} WHERE held_h.lot IS NOT NULL))`,
   });
-  return `(CASE WHEN (${company}||'/'||${b('location_id')})=ANY(ARRAY(${places})) THEN 0
+  return `(CASE WHEN ${heldPlaceSql(target, company, b('location_id'), companies)} THEN 0
     ${
       there
         ? `WHEN (${company}||'/'||${b('item_id')})=ANY(ARRAY(SELECT held_c.company||'/'||held_h.item_id FROM ${holds} WHERE held_h.item_id IS NOT NULL)) THEN ${quantity}-${there}`

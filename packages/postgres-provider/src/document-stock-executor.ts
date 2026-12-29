@@ -75,6 +75,7 @@ import {
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
 import { goingOut, readableHere, slipHost, slipHostType } from './going-out.js';
+import { markedPlaceSentence, placesMarked } from './held-stock.js';
 import { ExchangeMoveRefused } from './record-holds.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
@@ -719,6 +720,19 @@ export class DocumentStockExecutor {
           )
       )?.amount ?? '0';
     const giving = await this.#givingWay(request, binding, image);
+    // LOT-TRACE-1: a marked place refuses nothing, so whoever takes is told.
+    const markedPlaces =
+      binding.block.effect === 'issue' || binding.block.effect === 'sendBack'
+        ? await withRecordWrite(this.service.pool, request.context, (client) =>
+            withModuleRuntimeRole(client, () =>
+              placesMarked(
+                client,
+                this.storage,
+                image.lines.map(({ locationId }) => locationId),
+              ),
+            ),
+          )
+        : [];
     // LINES-FOLLOW-1: a slip has no part and no answers; its lines may help.
     const helped =
       binding.block.effect === 'issue' ? (giving?.words ?? '') : '';
@@ -809,7 +823,12 @@ export class DocumentStockExecutor {
                   answers() +
                   (giving?.words ?? '')
               : withSentence(journalSummary(), helped),
-            await carriedSummary(),
+            (await carriedSummary()) +
+              markedPlaces
+                .map(
+                  (place) => ` ${markedPlaceSentence(locations.get(place)!)}`,
+                )
+                .join(''),
           ),
       columns: [
         'Item',

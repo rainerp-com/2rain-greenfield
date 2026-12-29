@@ -307,7 +307,11 @@ const readFulfillment = async (
     let known = freeStock.get(item);
     if (!known) {
       known = (async () => {
-        let onHand = 0n;
+        // By place: what is held is no free stock of its own place, and what is
+        // reserved there is reserved of nothing that could be free.
+        const places = new Map<string, bigint>();
+        const add = (place: ImmutableJsonValue | undefined, more: bigint) =>
+          places.set(String(place), (places.get(String(place)) ?? 0n) + more);
         for (const balance of await list('stock', {
           fieldFilters: [
             {
@@ -316,44 +320,30 @@ const readFulfillment = async (
             },
           ],
         }))
-          if (
-            await usableAt(
-              balance.values[`${ns}:field.posted_stock_balance_location_id`],
-            )
-          )
-            onHand += (
-              await unheldAt(
-                view,
-                scopeId,
-                item,
-                String(
-                  balance.values[
-                    `${ns}:field.posted_stock_balance_location_id`
-                  ],
-                ),
-              )
-            )(
-              fulfillmentQuantity(
-                String(
-                  balance.values[
-                    `${ns}:field.posted_stock_balance_posted_quantity`
-                  ],
-                ),
+          add(
+            balance.values[`${ns}:field.posted_stock_balance_location_id`],
+            fulfillmentQuantity(
+              String(
+                balance.values[
+                  `${ns}:field.posted_stock_balance_posted_quantity`
+                ],
               ),
-            );
-        let reserved = 0n;
+            ),
+          );
         for (const reservation of await list('stockReservations', {
           fieldFilters: [
             { fieldId: `${ns}:field.reservation_item_id`, value: item },
           ],
         }))
-          if (
-            await usableAt(
-              reservation.values[`${ns}:field.reservation_location_id`],
-            )
-          )
-            reserved += await remaining(reservation);
-        return onHand - reserved;
+          add(
+            reservation.values[`${ns}:field.reservation_location_id`],
+            -(await remaining(reservation)),
+          );
+        let free = 0n;
+        for (const [place, quantity] of places)
+          if (await usableAt(place))
+            free += (await unheldAt(view, scopeId, item, place))(quantity);
+        return free;
       })();
       freeStock.set(item, known);
     }

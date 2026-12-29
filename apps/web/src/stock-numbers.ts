@@ -63,6 +63,23 @@ export interface StockNumbersGateway {
       readonly numbers: readonly string[];
     },
   ) => Promise<readonly string[]>;
+  /** LOT-TRACE-1: of each of these goods why it is held, or null. */
+  readonly heldGoods?: (
+    view: never,
+    company: string,
+    goods: readonly {
+      readonly itemId: string;
+      readonly locationId: string;
+      readonly number: string | null;
+    }[],
+  ) => Promise<readonly (string | null)[]>;
+  /** LOT-TRACE-1: which of these bookable units are held, and why. */
+  readonly heldUnits?: (
+    view: never,
+    company: string,
+    entityId: string,
+    unitIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, string>>;
   /** Every movement of one number (`stock-number-page.ts`). */
   readonly trace?: StockNumberTraceGateway;
   /** The same for the lines of a record that takes its lines from stock. */

@@ -430,20 +430,15 @@ async function reserve(
     ),
   );
   // LOT-TRACE-1: what is held is not there to be reserved.
-  await refuseHeldStock(
-    client,
-    binding.target,
-    prepared.legalEntityId,
-    [
-      {
-        itemId,
-        locationId,
-        quantityDelta: `-${fulfillmentDecimal(quantity)}`,
-        trackingNumber: held,
-      },
-    ],
-    false,
-  );
+  await refuseHeldStock(client, binding.target, prepared.legalEntityId, [
+    {
+      itemId,
+      locationId,
+      quantityDelta: `-${fulfillmentDecimal(quantity)}`,
+      trackingNumber: held,
+      sourceLine: '1',
+    },
+  ]);
   const unheld = await heldOffFree(client, binding, prepared.legalEntityId, [
     { item: itemId, location: locationId },
   ]);
@@ -1248,6 +1243,8 @@ export async function freeAtIdentities(
     readonly item: string;
     readonly location: string;
     readonly free: string;
+    /** LOT-TRACE-1: what no reservation keeps and is not free: it is held. */
+    readonly onHold: string;
   }[]
 > {
   if (!identities.length) return [];
@@ -1328,11 +1325,16 @@ export async function freeAtIdentities(
     );
   // LOT-TRACE-1: held stock is there, and not free.
   const unheld = await heldOffFree(client, binding, legalEntityId, identities);
-  return rows.map(({ item, location, free }) => ({
-    item,
-    location,
-    free: fulfillmentDecimal(unheld(item, location, fulfillmentQuantity(free))),
-  }));
+  return rows.map(({ item, location, free }) => {
+    const unreserved = fulfillmentQuantity(free);
+    const left = unheld(item, location, unreserved);
+    return {
+      item,
+      location,
+      free: fulfillmentDecimal(left),
+      onHold: fulfillmentDecimal(unreserved - left),
+    };
+  });
 }
 
 /** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */

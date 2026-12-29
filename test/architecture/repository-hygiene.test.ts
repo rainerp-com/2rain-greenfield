@@ -593,6 +593,7 @@ const suiteDefinitions = [
       'test/unit/stock-difference.test.ts',
       'test/unit/stock-dimensions.test.ts',
       'test/unit/stock-hold-binding.test.ts',
+      'test/unit/stock-hold-customize.test.ts',
       'test/unit/stock-issue-cost-object.test.ts',
       'test/unit/stock-lists-without-orders.test.ts',
       'test/unit/stock-tracking-binding.test.ts',

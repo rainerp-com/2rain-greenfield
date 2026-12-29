@@ -212,6 +212,7 @@ import {
 } from './record-invoiced-read.js';
 import { recordLinkedFiguresRead } from './record-linked-figures-read.js';
 import { stockNumberTraceRead } from './stock-number-trace.js';
+import { heldWordsRead } from './held-words.js';
 import { stockNumbersRead } from './stock-numbers-read.js';
 import { dailyStockScreens } from './daily-stock-screens.js';
 import { STOCK_PARTS_SHOWN } from './lot-expiry-screens.js';
@@ -446,7 +447,7 @@ export interface ComposedApplicationRuntime {
   readonly draftProofs: ReturnType<typeof draftProofsRead>;
   readonly stockNumbers: ReturnType<typeof stockNumbersRead> & {
     readonly trace: ReturnType<typeof stockNumberTraceRead>;
-  };
+  } & ReturnType<typeof heldWordsRead>;
   /** SUPPLIER-CREDIT-1: billed goods that went back and are not credited. */
   readonly creditsWaiting: ReturnType<typeof supplierCreditsWaiting>;
   /** TASKS-SURVIVE-1: a confirmed Task's journal, finished after a restart. */
@@ -881,6 +882,7 @@ export async function createComposedApplicationRuntime(
       stockNumbers: {
         ...stockNumbersRead(runtimePool, queryGateway),
         trace: stockNumberTraceRead(runtimePool, queryGateway),
+        ...heldWordsRead(runtimePool, queryGateway),
       },
       creditsWaiting: supplierCreditsWaiting(runtimePool, queryGateway),
       taskJournal: createTaskJournal(runtimePool),
