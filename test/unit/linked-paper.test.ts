@@ -259,6 +259,57 @@ test('BATCH-273: a total of what a button made is refused in words, also inside 
     assert.ok(!offered.includes(fieldId), `${fieldId} is offered for a paper`);
 });
 
+test('a figure that asks TODAY is refused on a paper, itself or through a figure it reads', () => {
+  const shown = (label: string, expression: unknown) => ({
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: JOB.entity,
+    value: { kind: 'derivedTotal', label, scale: 2, expression },
+  });
+  const total = { kind: 'value', label: 'Agreed total' };
+  const design = [
+    shown('Late total', {
+      kind: 'conditional',
+      when: {
+        kind: 'compare',
+        operator: 'lessThan',
+        left: { kind: 'dateLiteral', value: '2026-01-01' },
+        right: { kind: 'call', name: 'today', args: [] },
+      },
+      then: total,
+      else: { kind: 'decimalLiteral', value: '0' },
+      emptyIs: 'no',
+    }),
+    shown('Later total', {
+      kind: 'greatest',
+      left: { kind: 'value', label: 'Late total' },
+      right: total,
+    }),
+  ].reduce(apply, authored);
+  const v6 = catalogDefinition(design as never) as never as Parameters<
+    typeof workedRefusal
+  >[0];
+  const get = v6.queries.find(
+    ({ queryType, sourceEntity }) =>
+      queryType === 'get' && sourceEntity.targetId === JOB.entity,
+  )!;
+  const figures = workedFiguresOf(v6, get);
+  assert.ok(typeof figures !== 'string', String(figures));
+  const fieldId = (label: string) =>
+    (
+      v6 as unknown as { derivedTotals: { label: string; fieldId: string }[] }
+    ).derivedTotals.find((one) => one.label === label)!.fieldId;
+  const why = (label: string) =>
+    workedRefusal(v6, get, figures, fieldId(label), null);
+  assert.equal(why('Agreed total'), null);
+  for (const label of ['Late total', 'Later total'])
+    assert.match(
+      String(why(label)),
+      /^a figure that asks TODAY cannot be printed/u,
+      `a paper may print ${label}, which is another figure tomorrow`,
+    );
+});
+
 test('an amount in another currency than the paper is refused in words, wherever it stands', () => {
   const usd = linkedPaperDesign({
     local: 'custom_job',

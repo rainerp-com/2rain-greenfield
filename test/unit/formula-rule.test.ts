@@ -33,6 +33,7 @@ import {
   formulaFields,
   NEW_VALUE,
 } from '../../apps/web/src/customize-formula.js';
+import { displayFieldValue } from '../../apps/web/src/field-value-format.js';
 import { RECORD, TABLE_DAY } from '../helpers/formula-table.js';
 import {
   CASES,
@@ -405,6 +406,40 @@ test('the approver reads what is exact and what is rounded', () => {
   assert.doesNotMatch(
     said('rounddown(sqrt([Count]), 2)'),
     /where it does not end/u,
+  );
+});
+
+test('a figure that is too large leaves its place empty and says so', () => {
+  const [fieldId, amount] = ['demo.stones:field.big', 'demo.stones:field.n'];
+  const figure = {
+    fieldId,
+    precision: 38,
+    scale: 2,
+    rounding: 'halfAwayFromZero',
+    expression: {
+      kind: 'call',
+      name: 'power',
+      args: [
+        { kind: 'decimalLiteral', value: '10' },
+        { kind: 'field', fieldId: amount },
+      ],
+      scale: 2,
+    },
+  };
+  const view = {
+    projections: {
+      operation: { payload: {} },
+      query: { payload: { queries: [{ derivedTotals: [figure] }] } },
+    },
+  };
+  assert.equal(
+    displayFieldValue(
+      view as never,
+      { values: { [amount]: '37', [fieldId]: null } } as never,
+      fieldId,
+      null,
+    ),
+    'Cannot be worked out. A number in it is too large.',
   );
 });
 

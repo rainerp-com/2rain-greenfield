@@ -1,3 +1,5 @@
+diff --git a/packages/canonical-model/src/bulk-change.ts b/packages/canonical-model/src/bulk-change.ts
+index 9ef16a3b4..320608324 100644
 --- a/packages/canonical-model/src/bulk-change.ts
 +++ b/packages/canonical-model/src/bulk-change.ts
 @@ -14,7 +14,13 @@
@@ -15,7 +17,7 @@
  import type { DerivedTerm } from './line-totals-schema.js';
  
  const id = z.string().min(5).max(180);
-@@ -57,7 +63,10 @@
+@@ -57,7 +63,10 @@ export interface BulkField {
    readonly bounds: {
      readonly precision: number | null;
      readonly scale: number | null;
@@ -26,7 +28,7 @@
  }
  
  const NUMBERS: readonly string[] = [
-@@ -68,6 +77,69 @@
+@@ -68,6 +77,69 @@ const NUMBERS: readonly string[] = [
  ];
  const MOMENTS: readonly string[] = ['dateFieldType', 'dateTimeFieldType'];
  
@@ -96,7 +98,7 @@
  /** The fields a value is worked out from. */
  export function bulkReads(value: BulkValue): readonly string[] {
    const found = new Set<string>();
-@@ -97,8 +169,14 @@
+@@ -97,8 +169,14 @@ export function bulkValueRefusal(
  ): 'notWorkedOut' | 'readsALink' | null {
    if ('set' in value || value.work.kind === 'field') return null;
    if (readsALink(value.work)) return 'readsALink';
@@ -113,7 +115,7 @@
      ? null
      : 'notWorkedOut';
  }
-@@ -106,7 +184,11 @@
+@@ -106,7 +184,11 @@ export function bulkValueRefusal(
  export type BulkWorkedOut =
    | { readonly value: unknown }
    /** This record cannot get it: a field is empty, or the result does not fit. */
@@ -126,7 +128,7 @@
  
  /** A day kept as a bare instant: its day, and what stands behind it. */
  const INSTANT = /^(\d{4}-\d\d-\d\d)(T[\d:.]+Z)$/u;
-@@ -119,11 +201,18 @@
+@@ -119,11 +201,18 @@ export function bulkValueOf(
    target: BulkField,
    value: BulkValue,
    record: Readonly<Record<string, unknown>>,
@@ -145,7 +147,7 @@
    const number = NUMBERS.includes(target.fieldKind);
    // Another field as it is. A number may have more places there.
    if (value.work.kind === 'field' && !number) {
-@@ -132,22 +221,36 @@
+@@ -132,22 +221,36 @@ export function bulkValueOf(
        ? { cannot: 'empty' }
        : { value: writableBulkValue(target, from) };
    }
@@ -190,7 +192,7 @@
        },
        first ? { ...record, [reads[0]!]: first[1] } : record,
      );
-@@ -164,7 +267,7 @@
+@@ -164,7 +267,7 @@ export function bulkValueOf(
      // Copied from an empty field, a field that may be empty becomes so.
      return value.work.kind === 'field' && !target.required
        ? { value: null }
@@ -199,6 +201,272 @@
    } catch (error) {
      // Hours on a day without a time, or text where a number is meant.
      if (error instanceof TypeError || error instanceof RangeError)
+diff --git a/packages/postgres-provider/src/bulk-jobs.ts b/packages/postgres-provider/src/bulk-jobs.ts
+index 32c34acf9..a829c70d1 100644
+--- a/packages/postgres-provider/src/bulk-jobs.ts
++++ b/packages/postgres-provider/src/bulk-jobs.ts
+@@ -37,6 +37,8 @@ import {
+   writableBulkValue,
+   type BulkDescription,
+ } from '../../canonical-model/src/bulk-change.js';
++import { FORMULA_FAULT_SENTENCES } from '../../canonical-model/src/formula-functions.js';
++import { termReadsToday } from '../../canonical-model/src/line-totals.js';
+ import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
+ import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
+ import {
+@@ -255,6 +257,15 @@ export const BULK_SAYS = {
+     'Its old value was not shown to you, so it cannot be put back from here.',
+ } as const;
+ 
++/** FORMULAS-1: the day it is for the company, as its record pages have it. */
++const companyDay = async (client: PoolClient, tenantId: string) =>
++  (
++    await client.query<{ day: string }>(
++      `SELECT to_char(north_star_internal.inventory_business_period($1, transaction_timestamp()), 'YYYY-MM-DD') AS day`,
++      [tenantId],
++    )
++  ).rows[0]?.day;
++
+ const keysOf = ({ inputContract }: RegisteredOperationDefinition) =>
+   new Set<string>(inputContract?.closedArgumentKeys ?? []);
+ 
+@@ -543,7 +554,7 @@ export class BulkJobs {
+         throw new BulkRefusal(
+           refused === 'readsALink'
+             ? 'A new value is worked out from the record’s own fields only.'
+-            : `${localName(fieldId)} is no number and no date, so it cannot be worked out.`,
++            : `What is worked out does not fit ${localName(fieldId)}.`,
+         );
+       if ('set' in value) {
+         if (value.set === null && target.required)
+@@ -613,6 +624,20 @@ export class BulkJobs {
+       ? { ...description, recordIds: [...rest.keys()] }
+       : description;
+     const found = new Map<string, Found>();
++    // FORMULAS-1: one day for the whole job, however long it is prepared.
++    const today = change.some(
++      ([, value]) => 'work' in value && termReadsToday(value.work),
++    )
++      ? await withTrustedRequestRead(
++          this.pool,
++          trustedContextForRequestRuntimeView(view),
++          (client) =>
++            companyDay(
++              client,
++              trustedContextForRequestRuntimeView(view).tenantId,
++            ),
++        )
++      : undefined;
+     await this.snapshot(async () => {
+       for await (const page of this.#pages(view, wanted)) {
+         const read = <T>(work: (client: PoolClient) => Promise<T>) =>
+@@ -664,11 +689,17 @@ export class BulkJobs {
+             ([fieldId, value]) =>
+               [
+                 fieldId,
+-                bulkValueOf(fields.get(fieldId)!, value, values),
++                bulkValueOf(fields.get(fieldId)!, value, values, today),
+               ] as const,
+           );
+           const cannot = worked.flatMap(([, one]) =>
+-            'cannot' in one ? [one.cannot] : [],
++            'cannot' in one
++              ? [
++                  one.why
++                    ? `The new value cannot be worked out. ${FORMULA_FAULT_SENTENCES[one.why]}`
++                    : BULK_SAYS[one.cannot],
++                ]
++              : [],
+           )[0];
+           const after = Object.fromEntries(
+             worked.flatMap(([fieldId, one]) =>
+@@ -682,7 +713,7 @@ export class BulkJobs {
+             ),
+           );
+           const why = cannot
+-            ? BULK_SAYS[cannot]
++            ? cannot
+             : change.length > 0 && Object.keys(after).length === 0
+               ? BULK_SAYS.already
+               : evaluateRegisteredOperationPrecondition(
+diff --git a/test/postgres/bulk-formulas.test.ts b/test/postgres/bulk-formulas.test.ts
+new file mode 100644
+index 000000000..fa7e294be
+--- /dev/null
++++ b/test/postgres/bulk-formulas.test.ts
+@@ -0,0 +1,169 @@
++// postgres-suite: postgres-857 (estimate 120 s)
++/**
++ * FORMULAS-1 with BULK-1 on PostgreSQL: the formula table as what each record
++ * of a job gets, through the preview, the yes and the real operation gateway,
++ * on types a company made up. The names belong to this test alone.
++ */
++import assert from 'node:assert/strict';
++import { randomUUID } from 'node:crypto';
++import test from 'node:test';
++
++import { placeDerivedTerm } from '../../packages/customization/src/apply/derived-value.js';
++import { parseFormula } from '../../packages/customization/src/index.js';
++import { COMPANY, NS } from '../agent/agent-world.js';
++import { RECORD } from '../helpers/formula-table.js';
++import {
++  CASES,
++  FIRST,
++  heapField,
++  HEAPS,
++  heapTypes,
++  pickerOf,
++} from '../helpers/formula-world.js';
++import { roleReadsRelease, shop } from '../helpers/role-reads-fixture.js';
++import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
++
++const types = [
++  { kind: 'changeSet', patches: heapTypes.slice(0, 80) },
++  { kind: 'changeSet', patches: heapTypes.slice(80) },
++];
++const canonical = (value: unknown) =>
++  typeof value === 'string' && /^-?\d+\.\d+$/u.test(value)
++    ? value.replace(/\.?0+$/u, '')
++    : value;
++
++test('the functions of Excel in one change to many records', async (t) => {
++  const { authored, said } = shop(...types);
++  assert.equal(said, null);
++  const w = await roleReadsWorldOf('bulk-formulas', roleReadsRelease(...types));
++  const jobs = w.world.runtime.bulkJobs!;
++  const grade = (heap: string) =>
++    pickerOf(authored, heap)
++      .flatMap(({ options }) => options ?? [])
++      .find(({ label }) => label === RECORD.Grade)!.id;
++  const made = (heap: string, name: string, more: object = {}) =>
++    w.made(heap, {
++      name,
++      ...Object.fromEntries(
++        Object.entries({ ...RECORD, ...more }).flatMap(([label, value]) =>
++          value === null
++            ? []
++            : [[label.toLowerCase(), label === 'Grade' ? grade(heap) : value]],
++        ),
++      ),
++    });
++  const work = (heap: string, formula: string) => {
++    const parsed = parseFormula(
++      formula,
++      pickerOf(authored, heap),
++      undefined,
++      true,
++    );
++    assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
++    return { work: placeDerivedTerm(parsed.term, 2).expression };
++  };
++  const prepare = (heap: string, change: object) =>
++    w.run(w.ana.actor, (view) =>
++      jobs.prepare(view, COMPANY, {
++        operationId: `${NS}:operation.${heap}_update`,
++        queryId: `${NS}:query.${heap}_list`,
++        list: {
++          [`${NS}:parameter.${heap}_list_legal_entity_scope`]: COMPANY,
++          list: { search: 'Heap' },
++        },
++        change,
++      }),
++    );
++  const done = async (heap: string, change: object) => {
++    const { job } = await prepare(heap, change);
++    await w.run(w.ana.actor, (view) =>
++      jobs.begin(view, COMPANY, job.jobId, randomUUID(), null),
++    );
++    for (;;) {
++      const now = await w.run(w.ana.actor, (view) =>
++        jobs.advance(view, COMPANY, job.jobId, 60_000),
++      );
++      if (now.done + now.skipped + now.failed === now.total) return now;
++    }
++  };
++  const why = async (heap: string, change: object) => {
++    const { job } = await prepare(heap, change);
++    const records = await w.run(w.ana.actor, (view) =>
++      jobs.records(view, COMPANY, job.jobId, ['skipped'] as never, 0, 10),
++    );
++    return records.map((one) => one.why);
++  };
++  const first = await made(FIRST, 'Heap 1');
++  const second = await made(FIRST, 'Heap 2', { Count: '5' });
++
++  for (const heap of HEAPS) {
++    const cases = CASES.filter((one) => one.heap === heap && !one.looked);
++    if (!cases.length) continue;
++    await t.test(`the cases of ${heap}`, async () => {
++      const id = heap === FIRST ? first : await made(heap, 'Heap 1');
++      const filled = cases.filter(({ answer }) => answer !== null);
++      const now = await done(
++        heap,
++        Object.fromEntries(
++          filled.map(({ out, formula }) => [
++            heapField(heap, out),
++            work(heap, formula),
++          ]),
++        ),
++      );
++      assert.equal(now.done, heap === FIRST ? 2 : 1, JSON.stringify(now));
++      const { values } = (await w.get(w.ana, heap, id))!;
++      for (const { out, formula, answer } of filled)
++        assert.equal(canonical(values[heapField(heap, out)]), answer, formula);
++      // What stays empty is written to no record.
++      for (const { out, formula } of cases.filter((one) => one.answer === null))
++        assert.equal(
++          (await why(heap, { [heapField(heap, out)]: work(heap, formula) }))
++            .length,
++          heap === FIRST ? 2 : 1,
++          formula,
++        );
++    });
++  }
++
++  await t.test(
++    'each record by its own values, exactly, on one day',
++    async () => {
++      const [rest, ready] = [
++        heapField(FIRST, 'Rest'),
++        heapField(FIRST, 'Ready'),
++      ];
++      await done(FIRST, {
++        [rest]: work(FIRST, 'ROUNDDOWN([Count] / 3 * 3; 2)'),
++        [ready]: work(FIRST, 'AND([Start] < TODAY(); [Count] > 6)'),
++      });
++      for (const [id, count, yes] of [
++        [first, '7.5', true],
++        [second, '5', false],
++      ] as const) {
++        const { values } = (await w.get(w.ana, FIRST, id))!;
++        assert.deepEqual(
++          [canonical(values[rest]), values[ready]],
++          [count, yes],
++        );
++      }
++    },
++  );
++
++  await t.test('what goes wrong is said, and nothing is written', async () => {
++    assert.deepEqual(
++      await why(FIRST, {
++        [heapField(FIRST, 'Rest')]: work(FIRST, '[Count] / [Nought]'),
++      }),
++      Array(2).fill(
++        'The new value cannot be worked out. It divides by nothing.',
++      ),
++    );
++    await assert.rejects(
++      prepare(FIRST, {
++        [heapField(FIRST, 'Rest')]: work(FIRST, 'UPPER([Code])'),
++      }),
++      /What is worked out does not fit/u,
++    );
++  });
++});
+diff --git a/test/unit/bulk-formulas.test.ts b/test/unit/bulk-formulas.test.ts
+new file mode 100644
+index 000000000..fba235923
 --- /dev/null
 +++ b/test/unit/bulk-formulas.test.ts
 @@ -0,0 +1,108 @@
