@@ -1,7 +1,9 @@
-import type { DocumentGenerationLineWords } from './document-generation-schema.js';
+import {
+  copiesFromFields,
+  designWrites,
+  type FieldCopy,
+} from './design-writes.js';
 import { standardCostFieldIds } from './item-costs.js';
-import { mergedSteps, stepsOfMove } from './merged-steps.js';
-import { opensOf } from './opened-record.js';
 import {
   fieldLabels,
   hiddenWith,
@@ -30,21 +32,10 @@ const rows = (def: unknown, key: string): readonly Row[] => {
   const found = (def as Row | null | undefined)?.[key];
   return Array.isArray(found) ? (found as Row[]) : [];
 };
-const active = (row: Row) => row.lifecycle !== 'retired';
 
 /** By field: what put the cost there, in the words of the design then. */
 export type FormerCosts = ReadonlyMap<string, string>;
 export const NO_FORMER_COSTS: FormerCosts = new Map();
-
-/** One field written into another, and what does it. */
-interface Copy {
-  readonly from: string;
-  readonly to: string;
-  readonly by: string;
-}
-/** The same, or a value that stands in the design itself. */
-type Write =
-  Copy | { readonly value: unknown; readonly to: string; readonly by: string };
 
 /** What the question reads of a design, and nothing else of it. */
 export interface CostParts {
@@ -55,96 +46,24 @@ export interface CostParts {
   readonly derivedTotals: readonly Row[];
   readonly rollups: readonly Row[];
   readonly resolvedValues: readonly Row[];
-  readonly copies: readonly Copy[];
+  readonly copies: readonly FieldCopy[];
 }
 
 /**
- * What a button that makes a record, a step that opens one, an exchange that is
- * written down, a fill of lines or a bill to an own company writes from one
- * field into another: every pair of `from` and `to` in them, of the record, its
- * lines and its own line; the words of a bill's lines; the inputs a button on a
- * page starts with; and what a step of an action sets, or puts on a line it adds.
- * A value the design holds itself is no copy and stands beside them: the one walk
- * serves the costs and what an owner signs. The runtime leaves out copies on
- * invoices and on built-in records, for whoever reads those reads their
- * prices. That holds for staff and not for people outside, so none is left out
- * here. What a bill button charges is no copy: it is what the customer pays.
+ * What the design copies from one field into another, by the one list of
+ * `design-writes.ts`. The runtime leaves out copies on invoices and on built-in
+ * records, for whoever reads those reads their prices. That holds for staff and
+ * not for people outside, so here only what goes into the amount an invoice
+ * bills is left out: it is what the customer pays. Whatever else a bill button
+ * copies stays, for a mark-up beside that price tells the cost.
  */
-function writesOf(def: unknown): readonly Write[] {
-  const found: Write[] = [];
-  const walk = (value: unknown, by: string): void => {
-    if (Array.isArray(value)) return value.forEach((one) => walk(one, by));
-    if (typeof value !== 'object' || value === null) return;
-    const { from, to } = value as Row;
-    if (typeof from === 'string' && typeof to === 'string')
-      found.push({ from, to, by });
-    Object.values(value).forEach((one) => walk(one, by));
-  };
-  const named = (what: string, label: unknown) =>
-    typeof label === 'string' ? `${what} “${label}”` : what;
-  for (const one of rows(def, 'documentGenerations').filter(active)) {
-    const by = named('the button', one.label);
-    const target = (one.target ?? {}) as Row;
-    walk(target, by);
-    const mark = target.mark as Row | undefined;
-    if (mark)
-      found.push({ to: String(mark.fieldId), value: mark.optionId, by });
-    // The words of a line: its own, or the name and code of what it links to.
-    for (const { words } of [
-      (target.lines ?? {}) as Row,
-      ...rows(target, 'sources'),
-    ] as readonly { words?: DocumentGenerationLineWords }[])
-      for (const from of [
-        words?.ownFieldId,
-        words?.link?.relationId,
-        words?.link?.nameFieldId,
-        words?.link?.codeFieldId,
-      ])
-        if (from) found.push({ from, to: words!.toFieldId, by });
-  }
-  for (const one of rows(def, 'operations').filter(active)) {
-    walk(opensOf(one), named('the step', one.label));
-    walk(
-      ((one.booking as Row | undefined)?.asks as Row | undefined)?.record,
-      named('the exchange', one.label),
-    );
-  }
-  for (const one of rows(def, 'lineFills').filter(active))
-    walk([one.map, one.amounts], named('the fill', one.label));
-  for (const one of rows(def, 'ownCompanyBills'))
-    walk(one.copies, 'the bill to an own company');
-  // The steps of an action, those a company rule proposes included.
-  const merged = mergedSteps(def);
-  for (const machine of rows(merged, 'stateMachines').filter(active))
-    for (const action of rows(machine, 'transitions'))
-      for (const { setField, addLine } of stepsOfMove(merged, action)) {
-        const by = named('the step', action.label);
-        if (setField)
-          found.push({ to: setField.fieldId, value: setField.value, by });
-        for (const [to, value] of Object.entries(addLine?.values ?? {}))
-          found.push(
-            value.kind === 'bookedField'
-              ? { from: value.fieldId, to, by }
-              : { value, to, by },
-          );
-      }
-  // A button on a page, a list or its ticked rows fills an input from a field,
-  // or starts it with words of its own.
-  for (const surface of rows(def, 'surfaces').filter(active))
-    for (const button of rows(surface, 'popupActions'))
-      if (button.status === 'active')
-        for (const { binding, source } of rows(button, 'inputs')) {
-          const { kind, fieldId, value } = (source ?? {}) as Row;
-          const to = String(binding);
-          const by = named(
-            'the button',
-            (button.label as Row | undefined)?.text,
-          );
-          if (kind === 'recordField')
-            found.push({ from: String(fieldId), to, by });
-          if (kind === 'constant') found.push({ value, to, by });
-        }
-  return found;
+function copiesOf(def: unknown): readonly FieldCopy[] {
+  const billed = new Set(
+    rows(def, 'openItems').map(
+      ({ lines }) => (lines as Row | undefined)?.amountFieldId,
+    ),
+  );
+  return copiesFromFields(def).filter(({ to }) => !billed.has(to));
 }
 
 /**
@@ -163,7 +82,7 @@ export function fillsOf(
       );
       return startingValueFields(rule).map((to) => ({ to, by }));
     }),
-    ...writesOf(def).map((one) => ({
+    ...designWrites(def).map((one) => ({
       to: one.to,
       by: 'from' in one ? { copiedFrom: one.from } : { setTo: one.value },
     })),
@@ -184,7 +103,7 @@ export function costPartsOf(def: unknown): CostParts {
     derivedTotals: rows(def, 'derivedTotals'),
     rollups: rows(def, 'rollups'),
     resolvedValues: startsOf(def) as unknown as readonly Row[],
-    copies: writesOf(def).filter((one): one is Copy => 'from' in one),
+    copies: copiesOf(def),
   };
 }
 

@@ -833,7 +833,7 @@
     {
       "name": "outside-door-steps-fill-a-field",
       "claim": "What a step of an action writes is known: a field waits for a new yes, and a cost is offered neither on the line nor in its total.",
-      "file": "packages/canonical-model/src/outside-costs.ts",
+      "file": "packages/canonical-model/src/design-writes.ts",
       "original": "of stepsOfMove(merged, action))",
       "replacement": "of stepsOfMove(merged, {}))",
       "test": {

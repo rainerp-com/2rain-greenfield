@@ -189,7 +189,7 @@ test('a field is another when what the design fills it with is another', () => {
     (of: Json) => {
       of.documentGenerations = [
         ...((of.documentGenerations as Json[] | undefined) ?? []),
-        { label, target: { copies: [{ from, to: NAME }] } },
+        { label, target: { kind: 'create', header: [{ from, to: NAME }] } },
       ];
     };
   const name = (change?: (of: Json) => void) =>
@@ -247,6 +247,26 @@ test('a field is another when what the design fills it with is another', () => {
     name(made({ mark: { fieldId: NAME, optionId: 'test.shop:option.out' } })),
   ];
   assert.equal(new Set(forms).size, forms.length);
+  // The ways only the one list knows: the words on a line of a bill, which can
+  // name a person, a stamp, and a text that a form starts from another field.
+  for (const way of [
+    made({
+      kind: 'credit',
+      documentEntityId: 'test.shop:entity.bill',
+      lines: { describeFieldId: NAME },
+    }),
+    made({ kind: 'create', stampFieldIds: [NAME] }),
+    (of: Json) => {
+      (of.surfaces as Json[]).push({
+        documentEditor: {
+          lineFields: [
+            { fieldId: NAME, defaultFrom: { sourceFieldId: basis } },
+          ],
+        },
+      });
+    },
+  ])
+    assert.notEqual(name(way), forms[0]);
   // The words beside the rule or on the button fill nothing.
   assert.equal(name(start({ names: { source: 'A note' } })), forms[1]);
   assert.equal(name(copy('Take it over')), forms[3]);
