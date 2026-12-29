@@ -118,7 +118,14 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
-import { deedAmount, type AiDeed, type AiMay } from './run-rights.js';
+import {
+  deedAmount,
+  planMay,
+  whyNot,
+  type AiDeed,
+  type AiLimit,
+  type AiMay,
+} from './run-rights.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
 import {
   bothConditions,
@@ -331,6 +338,15 @@ export interface OperationsAgentSessionOptions {
   readonly mintId?: () => string;
   /** AI-BASE-1: a host that keeps plans and deeds; `approve` is not used then. */
   readonly keeper?: DeedKeeper;
+  /**
+   * AI-BASE-1: the limits of the company, for a session without a keeper; one
+   * that has a keeper asks it. Read live, for each plan and before each deed. A
+   * limit only takes away: what it asks, no setting of an AI employee answers.
+   */
+  readonly limits?: {
+    read(): Promise<readonly AiLimit[]>;
+    somebodyThere(): boolean;
+  };
   /**
    * AI-BASE-1: the answers of the eligibility previews, shared by the sessions
    * of one process. Each is for one person, company, policy and release.
@@ -1452,6 +1468,22 @@ export class OperationsAgentSession {
         ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
       ],
     };
+  }
+
+  /** The same right before the deed: with the amount that it has now. */
+  async #factsNow(
+    view: RequestRuntimeView,
+    { amount: _planned, ...step }: PlanStep,
+    recordId: string,
+  ): Promise<DeedFacts> {
+    void _planned;
+    const now = await this.#declaredAmount(
+      view,
+      pinnedCatalog(view),
+      step,
+      recordId,
+    );
+    return this.#factsOf({ ...step, ...now }, await this.#partOf(view));
   }
 
   /** Which types a type of lines is part of, as the release has it. */
@@ -2594,13 +2626,15 @@ export class OperationsAgentSession {
         steps[index] = { ...step, issue };
       }
       const keeper = this.#options.keeper;
+      const { limits } = this.#options;
       const partOf = await this.#partOf(view);
       // AI-BASE-1: a key that lets something be booked is never kept.
-      if (keeper)
+      if (keeper || limits)
         for (const [index, step] of steps.entries())
-          if (step.issue)
-            steps[index] = { ...step, issue: { review: step.issue.review } };
-          else if (
+          if (step.issue) {
+            if (keeper)
+              steps[index] = { ...step, issue: { review: step.issue.review } };
+          } else if (
             // BULK-1: the engine added up what a job moves.
             !step.bulk &&
             // What an earlier step makes of it is not known yet.
@@ -2647,10 +2681,14 @@ export class OperationsAgentSession {
           : 'needsYes';
       // Asked of the company's limits, not of the model. The person's own Undo
       // is theirs to press.
-      const may =
-        keeper && !personsUndo
-          ? await keeper.may(steps.map((step) => this.#factsOf(step, partOf)))
-          : null;
+      const facts = steps.map((step) => this.#factsOf(step, partOf));
+      const may = personsUndo
+        ? null
+        : keeper
+          ? await keeper.may(facts)
+          : limits
+            ? planMay(await limits.read(), limits.somebodyThere(), facts)
+            : null;
       if (may?.may === 'never')
         return {
           outcome: 'refused',
@@ -2766,6 +2804,7 @@ export class OperationsAgentSession {
         riskClass === 'reversible' &&
         !personsUndo &&
         this.#options.autoApproveReversible === true &&
+        may?.may !== 'ask' &&
         !ai;
       // AI-EMPLOYEE-S1: for an AI employee the owner's setting for the plan's
       // class decides, read live now; the model never sees or sets it.
@@ -2775,6 +2814,8 @@ export class OperationsAgentSession {
       const bySetting =
         ai !== undefined &&
         !personsUndo &&
+        // Nor past a limit of the company that asks.
+        may?.may !== 'ask' &&
         // A warning is for a person: no setting confirms past it.
         !warned.length &&
         // Nor past a record the step opens beside itself.
@@ -3698,26 +3739,30 @@ export class OperationsAgentSession {
             step.templateRequest?.key ?? derivedKey(planId, key, step.step);
           let input = operationInput;
           let grant = step.issue?.grant;
+          const { limits } = this.#options;
+          const facts =
+            keeper || limits
+              ? await this.#factsNow(view, step, recordId)
+              : null;
+          if (limits && !keeper && !this.#undoPlans.has(planId)) {
+            // A limit that came since the plan was made counts too. A yes of
+            // the person answers one that asks, never one that forbids.
+            const may = planMay(
+              await limits.read(),
+              limits.somebodyThere(),
+              [facts!],
+              plan.steps.length,
+            );
+            if (may.may === 'never' || !plan.approvedByPerson)
+              notBegun = whyNot(may);
+            if (notBegun !== null) return null;
+          }
           if (keeper) {
             // AI-BASE-1: written down first, under the key of the run.
             if (step.issue) grant = await this.#freshGrant(view, step);
-            const { amount: _planned, ...rest } = step;
-            void _planned;
-            const facts = this.#factsOf(
-              {
-                ...rest,
-                ...(await this.#declaredAmount(
-                  view,
-                  pinnedCatalog(view),
-                  step,
-                  recordId,
-                )),
-              },
-              await this.#partOf(view),
-            );
             const written = await kept(() =>
               keeper.begin({
-                ...facts,
+                ...facts!,
                 planId,
                 step: step.step,
                 operationId: step.operation.operationId,

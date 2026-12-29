@@ -10,7 +10,7 @@
  * sets a limit. It names no record type or trade: ids come from the caller.
  */
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
-import type { ConfirmationClass } from './risk.js';
+import { planConfirmationClasses, type ConfirmationClass } from './risk.js';
 
 export interface AiLimit {
   readonly limitId: string;
@@ -80,6 +80,50 @@ export function aiMay(limits: readonly AiLimit[], deed: AiDeed): AiMay {
         may: never.length > 0 ? 'never' : 'ask',
         limitIds: strongest.map((limit) => limit.limitId),
       };
+}
+
+/** A deed as whoever plans it knows it. */
+export type PlannedFacts = Pick<AiDeed, 'recordTypeIds' | 'amount'> & {
+  readonly kind: ConfirmationClass;
+  /** BULK-1: one deed that changes many records. */
+  readonly bulk?: true;
+};
+
+/**
+ * What the limits say to a plan, or to one deed of a plan with `size` steps.
+ * Every chat asks this one, whoever works in it. The strongest answer counts.
+ */
+export function planMay(
+  limits: readonly AiLimit[],
+  somebodyThere: boolean,
+  steps: readonly PlannedFacts[],
+  size = steps.length,
+): AiMay {
+  const bulk = planConfirmationClasses(
+    Array.from({ length: size }, () => 'read' as const),
+  ).filter((kind) => kind === 'bulk');
+  const answers = steps.map(({ kind, recordTypeIds, amount, bulk: many }) =>
+    aiMay(limits, {
+      kinds: [kind, ...bulk, ...(many ? (['bulk'] as const) : [])],
+      recordTypeIds,
+      somebodyThere,
+      // Not known: a limit above an amount then counts for it.
+      amount,
+    }),
+  );
+  return (
+    answers.find(({ may }) => may === 'never') ??
+    answers.find(({ may }) => may === 'ask') ?? { may: 'do' }
+  );
+}
+
+/** Why a deed is not done now, for the AI and the person; `null`: it is. */
+export function whyNot(may: AiMay): string | null {
+  return may.may === 'never'
+    ? 'Your company does not let the AI do this.'
+    : may.may === 'ask'
+      ? 'Your company now wants a person to say yes to this. Plan it again.'
+      : null;
 }
 
 /** Whether a limit is about this deed. In doubt it is: somebody set it. */

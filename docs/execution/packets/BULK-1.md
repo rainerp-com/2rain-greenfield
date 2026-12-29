@@ -111,7 +111,7 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - Mine, mended: the list of who signs an ordinary confirmation did not know the job.
 - **Cannot run here.** No Docker: `dependency-boundaries` (the three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"). The sandbox is root: `test-lock-observability` ("cannot record its lease", two tests).
 
-**What ran.** On the last tree: types, lint, the database picture, all controls by name, and on PostgreSQL `bulk-jobs` 16, `bulk-agent` 9, `bulk-list` 4 and `agent-limits-amount` 5, all green. Two merges of AI-BASE-1 earlier (B1 and B3 came after): `test/agent` (111 tests), `test/unit/agent-*`, all 54 files of architecture and the 103 unit and integration files that touch what I changed, green but for the above; what the later merges and changes touch ran again. Before that, on PostgreSQL, green: `agent-run-worker`, `agent-run-store`, `ai-limits-button`, `current-policy`, `record-import`, `file-import-rights`, `shared-list-names`, `role-reads`, `ticked-rows-clicks`. The other unit files were not run to their end: that is CI's.
+**What ran.** On the last tree: types, lint, the database picture, all controls by name, and on PostgreSQL `bulk-jobs` 16, `bulk-agent` 9, `bulk-list` 4 and `agent-limits-amount` 5, all green. Three merges of AI-BASE-1 earlier (B1, B3 and B2 came after): `test/agent` (111 tests), `test/unit/agent-*`, all 54 files of architecture and the 103 unit and integration files that touch what I changed, green but for the above; what the later merges and changes touch ran again. Before that, on PostgreSQL, green: `agent-run-worker`, `agent-run-store`, `ai-limits-button`, `current-policy`, `record-import`, `file-import-rights`, `shared-list-names`, `role-reads`, `ticked-rows-clicks`. The other unit files were not run to their end: that is CI's.
 
 ## Test it yourself (local demo, `pnpm dev`)
 
@@ -132,5 +132,5 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - A server that dies while it does one record by itself: another one looks that record up after two minutes.
 - `fresh-tenant-full-replay-schema.snapshot.json` is made when it lands, after the number is final.
 - **Reading an amount that is worked out from lines** takes one read for each record, because no list has it: a preview of thousands of such documents takes longer than the figures above. Not measured.
-- **It holds AI-BASE-1 up to `5788d41fda`** (B1 and B3). B2 (`ae497d6132`, a chat with an AI employee) came later; it joins.
+- **It holds AI-BASE-1 up to `ae497d6132`**: B1, B2 and B3. The sum is not in it. **For the join:** `planMay` in `run-rights.ts` has to keep `bulk`; without it a limit on "many at once" holds for no job, and `bulk-agent` turns red.
 - **Shards and the migration number** are provisional.
