@@ -141,7 +141,17 @@ export function stockSources(
     ...wholeLists(worth),
     fieldIds: cost ? [String(cost.fieldId)] : [],
   };
-  const holds = listOf('reservation');
+  // Any list of what is held gives the right to it, whichever module has it.
+  const holds = rows(definition, 'queries')
+    .filter(
+      (q) =>
+        active(q) &&
+        q.queryType === 'list' &&
+        target(q.sourceEntity) === `${ns}:entity.reservation`,
+    )
+    .map((q) => String(q.queryId))
+    .sort()
+    .slice(0, 1);
   const parts = [
     {
       partId: `${STOCK_PROVIDER}:part.stock`,

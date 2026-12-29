@@ -686,6 +686,7 @@ export const reachabilityProducers = [
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/list-file.test.ts',
     'test/unit/drawing-upgrade.test.ts',
+    'test/unit/ready-made-set-sources.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',
