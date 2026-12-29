@@ -107,7 +107,7 @@ export function outsideDoorWords(
     readonly press: OutsideDoorPress;
     readonly refusal: OutsideDoorRefusal | null;
   },
-  counts?: OutsideDoorCounts | null,
+  counts?: OutsideDoorCounts | 'unknown' | null,
 ): OutsideDoorWords {
   const [sentence, open] = standing(shown);
   const left = shown.door?.leftOut ?? [];
@@ -117,11 +117,13 @@ export function outsideDoorWords(
     said: [
       ...(pressed?.refusal ? [refused(pressed.refusal)] : []),
       sentence,
-      ...(counts?.views.length
-        ? [
-            `${counts.open ? 'Records that go out now' : 'Records that would go out now'}: ${outsideCountsSaid(counts.views)}.`,
-          ]
-        : []),
+      ...(counts === 'unknown'
+        ? ['How many records go out is not known now. Look again in a moment.']
+        : counts?.views.length
+          ? [
+              `${counts.open ? 'Records that go out now' : 'Records that would go out now'}: ${outsideCountsSaid(counts.views)}.`,
+            ]
+          : []),
       ...(
         ['waits', 'otherDoor', 'cost', 'workedOut', 'later'] as const
       ).flatMap((why) => {

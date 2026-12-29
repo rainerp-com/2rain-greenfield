@@ -17,9 +17,11 @@ import {
   storageOf,
   type Json,
 } from '../helpers/outside-door-world.js';
-import { SITE, viewIdOf } from '../helpers/outside-fixture.js';
+import { jobStage, SITE, viewIdOf } from '../helpers/outside-fixture.js';
 import {
   entity,
+  field,
+  JOB,
   MACHINE,
   roleReadsRelease,
   shop,
@@ -34,10 +36,29 @@ import {
 } from '../helpers/staff-browser-sign-in.js';
 import { setStaffPart } from '../helpers/staff-parts.js';
 
+/** And a page that shows jobs, so that not all a door shows is on one page. */
+const SHOWN: Parameters<typeof shop> = [
+  ...CHANGES,
+  (now: Json) => ({
+    kind: 'declareOutsideView',
+    entity: entity(JOB),
+    audience: 'everyone',
+    title: 'Work we did',
+    fields: [field(`${JOB}_name`)],
+    stages: [jobStage(now, 'Done')],
+  }),
+  (now: Json) => ({
+    kind: 'declareOutsidePage',
+    audience: 'everyone',
+    title: 'About us',
+    parts: [`cards ${viewIdOf(now, 'Work we did')}`],
+  }),
+];
+
 test('one owner opens the pages with a passkey, another closes them with one press', async () => {
-  const { authored } = shop(...CHANGES);
+  const { authored } = shop(...SHOWN);
   const { pageId } = outsidePagesOf(authored).find(
-    ({ audience }) => audience === 'everyone',
+    ({ title }) => title === 'Our machines',
   )!;
   await withStaffBrowser(
     async (f) => {
@@ -79,6 +100,24 @@ test('one owner opens the pages with a passkey, another closes them with one pre
           [tenantId, environmentId, f.company],
         );
 
+        const jobs = (storageOf().entities as Json[]).find(
+          ({ entityId }) => entityId === entity(JOB),
+        )!;
+        /** As a change of their storage holds them. */
+        const whileJobsAreHeld = async (work: () => Promise<void>) => {
+          const client = await pool.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              `LOCK TABLE north_star_module."${String(jobs.physicalTableName)}" IN ACCESS EXCLUSIVE MODE`,
+            );
+            await work();
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
+        };
+
         // Without the installer's word the preview is what it was.
         await look(page);
         assert.equal(await door(page).count(), 0);
@@ -119,8 +158,23 @@ test('one owner opens the pages with a passkey, another closes them with one pre
         // Beside what is signed, and no part of it.
         assert.match(
           await page.locator('[data-outside-counted]').innerText(),
-          /^Records that go out now with this yes: “What we rent” 1\. .*not part of what you sign\.$/u,
+          /^Records that go out now with this yes: (?:“What we rent” 1, “Work we did” 0|“Work we did” 0, “What we rent” 1)\. .*not part of what you sign\.$/u,
         );
+        // Somebody holds the jobs: the terms come all the same.
+        await whileJobsAreHeld(async () => {
+          await page.getByRole('button', { name: 'Review terms' }).click();
+          await page
+            .locator('[data-outside-counted]')
+            .filter({ hasText: 'is not known now' })
+            .waitFor();
+          const same = await page.locator('body').innerText();
+          assert.ok(same.includes('Sell price in “What we rent”'), same);
+        });
+        await page.getByRole('button', { name: 'Review terms' }).click();
+        await page
+          .locator('[data-outside-counted]')
+          .filter({ hasText: /“What we rent” 1/u })
+          .waitFor();
         await page
           .getByRole('button', { name: 'Confirm with passkey' })
           .click();
@@ -134,7 +188,21 @@ test('one owner opens the pages with a passkey, another closes them with one pre
         await review.activations();
         await look(page);
         await says(page, /These pages are open: opened by Pilot owner on/u);
-        await says(page, 'Records that go out now: “What we rent” 1.');
+        await says(page, /Records that go out now: [^.]*“What we rent” 1/u);
+        await whileJobsAreHeld(async () => {
+          await look(page);
+          await says(page, /These pages are open: opened by Pilot owner on/u);
+          await says(page, 'How many records go out is not known now.');
+          await door(page)
+            .getByRole('button', { name: 'Close now', exact: true })
+            .waitFor();
+          assert.equal(
+            await door(page)
+              .filter({ hasText: /“Work we did”|“What we rent”/u })
+              .count(),
+            0,
+          );
+        });
         // The visitor's login, on the tables as the installation made them. No
         // process of the product uses it.
         const visitor = new pg.Client(review.databaseUrl('north_star_visitor'));
@@ -201,7 +269,7 @@ test('one owner opens the pages with a passkey, another closes them with one pre
       drafts: true,
       initial: {
         authored,
-        compiled: roleReadsRelease(...CHANGES),
+        compiled: roleReadsRelease(...SHOWN),
       } as never,
     },
   );

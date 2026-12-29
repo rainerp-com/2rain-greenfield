@@ -271,6 +271,78 @@
           "expected": "0 !== 1"
         }
       ]
+    },
+    {
+      "name": "outside-visitor-no-temporary-tables",
+      "claim": "No login of the program may make a temporary table.",
+      "file": "db/migrations/0396_outside_visitor.sql",
+      "original": "    EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:no login makes temporary tables or large objects, and a copy that was put back ends the same)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "no login makes temporary tables or large objects, and a copy that was put back ends the same",
+          "expected": "north_star_visitor TEMPORARY"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-count-left-out",
+      "claim": "A count that cannot be had takes neither the terms nor “Close now” away.",
+      "file": "packages/postgres-provider/src/outside-door.ts",
+      "original": "  }).catch(() => 'unknown' as const);",
+      "replacement": "  });",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a count that cannot be had is left out: the button and the terms are there)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a count that cannot be had is left out: the button and the terms are there",
+          "expected": "lock timeout"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-name-of-the-unit",
+      "claim": "A quantity shows a visitor the name of its unit, not our ID.",
+      "file": "packages/canonical-model/src/outside-door.ts",
+      "original": "(type?.baseUnit && unitNames.get(fieldId));",
+      "replacement": "(type?.baseUnit && ref(type.baseUnit));",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:a quantity goes out with the name of its unit, and no ID where a name is meant)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "a quantity goes out with the name of its unit, and no ID where a name is meant",
+          "expected": "capability\\.unit_"
+        }
+      ]
+    },
+    {
+      "name": "outside-visitor-count-asks-whose-door",
+      "claim": "How many records go out by a door is told only to the person whose door it is.",
+      "file": "db/migrations/0396_outside_visitor.sql",
+      "original": "      AND (x.company_id, x.holder_principal_id) = (company, s.principal_id)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-visitor.test.ts"],
+        "namePattern": "^(?:an owner sees how many records go out, by the same condition as the reader)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-visitor.test.ts",
+          "name": "an owner sees how many records go out, by the same condition as the reader",
+          "expected": "another owner"
+        }
+      ]
     }
   ]
 }

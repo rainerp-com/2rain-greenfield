@@ -243,8 +243,12 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       .flatMap((one) => rows(one.reportSource, 'amounts'))
       .map((one) => [String(one.fieldId), one.currency as Row]),
   );
-  /** In what an amount or a quantity is counted: a number without it could be
-   * read as another. */
+  const unitNames = new Map(
+    rows(def, 'logicalFields').map((one) => [one.fieldId, one.unitLabel]),
+  );
+  /** In what an amount or a quantity is counted, as people write it and never
+   * by our ID: a number without it could be read as another, so the reader
+   * leaves out a quantity whose unit has no name. */
   const unitOf = (fieldId: string): Pick<OutsideItem, 'unit' | 'unitField'> => {
     const currency = amountsOf.get(fieldId);
     if (currency?.kind === 'stored')
@@ -253,7 +257,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
     const unit =
       currency?.currencyCode ??
       type?.currencyCode ??
-      (type?.baseUnit && ref(type.baseUnit));
+      (type?.baseUnit && unitNames.get(fieldId));
     return unit === undefined ? {} : { unit: String(unit) };
   };
   const rights = new Map(

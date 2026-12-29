@@ -56,14 +56,30 @@ export const ALL: Parameters<typeof shop> = [
     ],
   },
   {
+    kind: 'addField',
+    entity: entity(PLACE),
+    field: { label: 'Floor space', type: 'quantity', unit: 'm2', scale: 1 },
+  },
+  {
+    kind: 'addField',
+    entity: entity(PLACE),
+    field: { label: 'Kept for', type: 'text' },
+  },
+  {
     kind: 'declareOutsideView',
     entity: entity(PLACE),
     audience: 'everyone',
     title: 'Where we are',
     onlyWhen: field(`${PLACE}_open_to_visitors`),
-    fields: ['since', 'name', 'rent', 'open_to_visitors', 'deposit'].map(
-      (one) => field(`${PLACE}_${one}`),
-    ),
+    fields: [
+      'since',
+      'name',
+      'rent',
+      'open_to_visitors',
+      'deposit',
+      'floor_space',
+      'kept_for',
+    ].map((one) => field(`${PLACE}_${one}`)),
   },
   (now: Json) => ({
     kind: 'declareOutsideView',
