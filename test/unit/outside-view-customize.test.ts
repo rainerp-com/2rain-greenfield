@@ -1428,11 +1428,30 @@ test('a field that holds the number of another record is offered nowhere', () =>
     columns: [WHAT, REMARK].map((one) => ({ field: one, reference: {} })),
   });
   for (const id of [WHAT, REMARK]) assert.ok(!says(id), id);
-  // Those of the shipped types, and what a price rule writes beside a price.
-  const all = outsideTypes(made()).flatMap((t) => [
+  // Those of the shipped types, and what a price rule writes beside a price:
+  // here of lines that a company prices from its price lists itself.
+  const priced = made({
+    kind: 'addRecordType',
+    label: 'Priced sheets',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+    pricedLines: { label: 'Entries', quantityLabel: 'Count' },
+  });
+  const all = outsideTypes(priced).flatMap((t) => [
     ...t.fields,
     ...t.lines.flatMap((l) => l.fields),
   ]);
+  const [rule] = priced.resolvedValues as [Json];
+  for (const evidence of [
+    rule.basisFieldId,
+    rule.actorFieldId,
+    rule.sourceRowFieldId,
+    rule.tableFieldId,
+    (rule.selectionPolicy as Json).sourceRevisionFieldId,
+  ]) {
+    assert.ok((priced.fields as Json[]).some((f) => f.fieldId === evidence));
+    assert.ok(!all.some(({ id }) => id === evidence), String(evidence));
+  }
   assert.deepEqual(
     all.filter(
       ({ id }) =>
@@ -1441,8 +1460,8 @@ test('a field that holds the number of another record is offered nowhere', () =>
     [],
   );
   // The unit of a line is a word, and the list price is an amount as others.
-  assert.ok(all.some(({ id }) => id.endsWith('sales_order_line_unit_id')));
-  assert.ok(all.some(({ label }) => label === 'List price'));
+  assert.ok(all.some(({ id }) => id.endsWith('_line_unit_id')));
+  assert.ok(all.some(({ id }) => id === rule.referenceValueFieldId));
 });
 
 test('a field of a linked record is a part of its own, beside the fields and on a line', () => {
