@@ -57,6 +57,7 @@ const today = companyDay();
 /** Every account a figure stands on, in the order of the table below. */
 const STAND = {
   bank: '1010',
+  notDeposited: '1050',
   customers: '1100',
   taxA: '1190',
   taxH: '1191',
@@ -86,6 +87,7 @@ test(
         );
         try {
           await w.account('1010', 'cash', 'Bank');
+          await w.account('1050', 'undeposited_funds', 'Not deposited yet');
           await w.account('5100', 'purchase_price_variance', 'Difference');
           const receive = operation(`${D.arrival}_action_receive_stock`);
           const sendBack = operation(`${D.sent}_action_move_goods`);
@@ -373,7 +375,8 @@ test(
               '120.96',
             );
             await quiet({
-              bank: '-0.96',
+              bank: '-200.96',
+              notDeposited: '200.00',
               taxA: '5.40',
               taxH: '3.78',
               stock: '102.10',

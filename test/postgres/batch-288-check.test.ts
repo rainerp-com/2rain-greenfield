@@ -1,4 +1,4 @@
-// postgres-suite: postgres-860 (estimate 150 s)
+// postgres-suite: postgres-858 (estimate 150 s)
 /**
  * BATCH-288: TAX-IN-COST-1 and MADE-COST-1 each state the check of stock against
  * the books in full. The one that stands holds both clauses, and here both are
@@ -27,6 +27,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { instantOf } from '../helpers/supplier-credit-world.js';
 
 test(
   'BATCH-288: the check of the books knows the last cent of a return and a piece kept as equipment',
@@ -101,7 +102,13 @@ test(
               await w.posted(`${ns}operation.${BILL}_action_issue`, bill);
               await w.take((await w.job('Uses one', [[filter, '1']])).recordId);
               assert.deepEqual(await w.held(filter), ['3', '30.02']);
-              const back = await w.sendBack(truck, order.lines, [null, '3']);
+              const back = await w.sendBack(
+                truck,
+                order.lines,
+                [null, '3'],
+                // After the piece that was taken a moment ago.
+                instantOf(new Date()) as ReturnType<typeof w.now>,
+              );
               await w.posted(sendBack, back);
               assert.deepEqual(await w.held(filter), ['0', '0.00']);
               await quiet();
