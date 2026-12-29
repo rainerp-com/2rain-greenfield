@@ -254,7 +254,9 @@ function operated(def: unknown, one: Row, found: DesignWrite[]) {
   writer(found, named('the step', one.label)).pairs(
     direct.address === undefined ? [] : [part(direct, 'address')],
   );
-  // As a running release has them: its fill, and the steps of its action.
+  // As a running release has them: its typed units, its fill, and the steps of
+  // its action.
+  typed(rows(part(one, 'inputContract'), 'quantityEntries'), found);
   if (one.lineFill) filled(part(one, 'lineFill'), one.label, found);
   const effect = one.effect as
     { readonly linkedSteps?: readonly CompiledLinkedStep[] } | undefined;
@@ -276,6 +278,16 @@ function filled(fill: Row, label: unknown, found: DesignWrite[]) {
         : []),
     );
   to.pairs(rows(fill, 'amounts'));
+}
+
+/** What somebody typed in another unit, and its price for one of the own. */
+function typed(entries: readonly Row[], found: DesignWrite[]) {
+  for (const one of entries) {
+    const to = writer(found, 'the unit it is typed in', { on: one.entityId });
+    const price = part(one, 'price');
+    to.copy(one.fieldId, one.enteredFieldId);
+    to.copy(price.fieldId, price.enteredFieldId);
+  }
 }
 
 /** What each input of a button on a page starts with; the person may change
@@ -318,15 +330,7 @@ export function designWrites(def: unknown): readonly DesignWrite[] {
     writer(found, 'the record that follows').pairs(
       date === undefined ? [] : [date as Row],
     );
-  // What somebody typed in another unit, and its price for one of the own.
-  for (const one of rows(def, 'quantityEntries')) {
-    const to = writer(found, 'the unit it is typed in', {
-      on: one.entityId,
-    });
-    const price = part(one, 'price');
-    to.copy(one.fieldId, one.enteredFieldId);
-    to.copy(price.fieldId, price.enteredFieldId);
-  }
+  typed(rows(def, 'quantityEntries'), found);
   // When a bill is due, by what its customer or its order says.
   for (const one of rows(def, 'openItems')) {
     const terms = part(one, 'dueTerms');

@@ -85,6 +85,13 @@ test('an amount a step adds to a line stays with who may read what it came from'
     })
       .format(new Date(Date.now() + minutes * 60_000))
       .replace(' ', 'T');
+  /** FIXTURE: a kiln is taken in use only inside its time, which begins ahead. */
+  let ahead = 0;
+  const later = (minutes: number) =>
+    w.admin.query(
+      `CREATE OR REPLACE FUNCTION north_star_internal.booking_now() RETURNS timestamptz LANGUAGE sql VOLATILE
+         SET search_path=pg_catalog,pg_temp AS $$ SELECT clock_timestamp() + interval '${String((ahead += minutes))} minutes' $$`,
+    );
   const booked = async (name: string) => {
     const firing = await w.made(FIRING, { name, currency: 'CAD' });
     const kiln = await w.made(KILN, { name: 'North kiln' }, { item, keeper });
@@ -94,13 +101,14 @@ test('an amount a step adds to a line stays with who may read what it came from'
     const held = await press('hold', {
       resourceId: kiln,
       quantity: '1',
-      interval: { kind: 'time', start: wall(5), end: wall(1445) },
+      interval: { kind: 'time', start: wall(ahead + 5), end: wall(1500) },
     });
     const confirmed = await press('confirm', {
       bookingId: held.bookingId,
       bookingRevision: held.revision,
     });
-    // It is in use from now on: only then a step asks which one it is.
+    // In use from now on: only then a step asks which one it is.
+    await later(10);
     await press('start', {
       bookingId: confirmed.bookingId,
       bookingRevision: confirmed.revision,
