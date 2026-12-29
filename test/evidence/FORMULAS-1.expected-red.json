@@ -111,7 +111,7 @@
         {
           "file": "test/unit/formula-rule.test.ts",
           "name": "what has no exact value to round is refused, the rest is made",
-          "expected": "Expected values to be"
+          "expected": "A rounding is applied once"
         }
       ]
     }

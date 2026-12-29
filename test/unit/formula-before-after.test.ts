@@ -11,6 +11,7 @@ import {
   termOperandKeys,
   type DerivedTerm,
 } from '../../packages/canonical-model/src/line-totals.js';
+import { termUsesFunctions } from '../../packages/canonical-model/src/derived-calculation.js';
 import { placeDerivedTerm } from '../../packages/customization/src/apply/derived-value.js';
 import {
   DerivedValueTermSchema,
@@ -149,7 +150,8 @@ function written(): readonly { where: string; term: DerivedValueTerm }[] {
       const parsed = DerivedValueTermSchema.safeParse(
         named(read(node, names, 'term')),
       );
-      if (parsed.success)
+      // What says something new never stood before.
+      if (parsed.success && !termUsesFunctions(parsed.data))
         found.push({
           where: `${path}:${String(file.getLineAndCharacterOfPosition(node.getStart()).line + 1)}`,
           term: parsed.data,
