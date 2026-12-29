@@ -562,6 +562,13 @@ export interface SemanticQueryExecutionContext {
   readonly onlyTotals?: ReadonlySet<string>;
   /** SHOP-PLAN-1: the diary of a whole plan, asked by `readDiary` alone. */
   readonly wholePlanDiary?: true;
+  /**
+   * LIST-SPEED-1: the server's own reader takes a list whole, up to this many
+   * rows, in one read instead of page by page; whatever a page asks of rights,
+   * filters and figures is asked here too. Server code only: it is no part of
+   * a request, whose pages stay as long as the query declares.
+   */
+  readonly wholeSet?: number;
 }
 
 export interface DiaryAsk {
@@ -2530,7 +2537,10 @@ export class SemanticQueryGateway {
       definition.exportMaximumResultCount !== undefined
         ? { exportMaximumResultCount: definition.exportMaximumResultCount }
         : {}),
-      maximumResultCount: definition.maximumResultCount,
+      maximumResultCount: Math.max(
+        definition.maximumResultCount,
+        executionContext.wholeSet ?? 0,
+      ),
       queryId: definition.queryId,
     });
     if (listQuery && definition.queryType !== 'list') {

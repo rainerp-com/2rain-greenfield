@@ -44,6 +44,7 @@ export const FIRING = 'custom_firings';
 export const LOAD = `${FIRING}_lines`;
 export const KILNS = `${N}surface.${KILN}_list`;
 export const STOCK = `${N}surface.item_stock_list`;
+export const SALES = `${N}surface.sales_order_list`;
 export const BUYING = `${N}surface.item_buying_list`;
 
 const number = (label: string) => ({ label, type: 'decimal', scale: 2 });
@@ -60,6 +61,14 @@ const link = (from: string, label: string, to: string) => ({
   target: entity(to),
   required: false,
 });
+/** A type with more texts than a search key takes: its last one stands outside
+ * the key, and has no folded copy. */
+export const GLAZE = 'custom_glazes';
+export const NICKNAME = 'Nickname';
+const texts = Array.from({ length: 12 }, (_, at) => ({
+  label: `Remark ${String(at + 1)}`,
+  type: 'text',
+}));
 const state = (local: string) => `${N}state.${local}`;
 
 const DESIGN: readonly unknown[] = [
@@ -90,6 +99,7 @@ const DESIGN: readonly unknown[] = [
         ],
       },
       link(LOAD, 'Kiln', KILN),
+      type('Glazes', [...texts, { label: NICKNAME, type: 'text' }]),
       {
         kind: 'declareLifecycle',
         entity: entity(FIRING),
@@ -262,6 +272,9 @@ export interface ListAsk {
   readonly search?: string;
   readonly sort?: { readonly field: string; readonly descending?: true };
   readonly pageSize?: number;
+  /** Narrowed to these records, or to those that hold one by a link. */
+  readonly narrow?: Readonly<Record<string, unknown>>;
+  readonly matchMode?: 'begins' | 'exactly' | 'nearly';
 }
 
 /** The cursor of another page of the same list, `offset` rows from its start. */
@@ -315,6 +328,8 @@ export function listAsker(
           ...args,
           list: {
             ...args.list,
+            ...ask.narrow,
+            ...(ask.matchMode && { matchMode: ask.matchMode }),
             ...(ask.search !== undefined && { search: ask.search }),
             ...(ask.sort && {
               sort: [

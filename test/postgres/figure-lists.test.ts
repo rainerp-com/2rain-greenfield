@@ -13,6 +13,7 @@ import test from 'node:test';
 import pg from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
+import { stockListRows } from '../../packages/postgres-provider/src/buying-needs.js';
 import {
   BUYING,
   cursorAt,
@@ -21,16 +22,21 @@ import {
   figureListsRelease,
   fillFigureLists,
   FIRING,
+  GLAZE,
   KILN,
   KILNS,
   listAsker,
   LOAD,
+  NICKNAME,
+  SALES,
   STOCK,
   tableOf,
   type ListAsk,
 } from '../helpers/figure-lists-world.js';
 import { field, relation } from '../helpers/role-reads-fixture.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
+import { writableColumns } from '../helpers/unit-stock-world.js';
 
 const RECORDS = 1_000;
 const LINES = RECORDS * 10;
@@ -98,6 +104,62 @@ async function watched(run: () => Promise<unknown>) {
     heard = null;
   }
 }
+
+const SEARCHES = [
+  ['begins', 'Кр'],
+  ['begins', '12'],
+  ['begins', 'Ωμ'],
+  ['begins', '北'],
+  ['begins', 'stras'],
+  ['begins', 'i'],
+  ['begins', 'İst'],
+  ['begins', 'cr'],
+  ['exactly', 'КРАН'],
+  ['exactly', 'кран 12'],
+  ['exactly', '12'],
+  ['exactly', 'ωμεγα'],
+  ['exactly', '北京'],
+  ['exactly', 'STRASSE'],
+  ['exactly', 'straße'],
+  ['exactly', 'İstanbul'],
+  ['exactly', 'istanbul'],
+  ['nearly', 'Крон'],
+  ['nearly', 'ωμηγα'],
+  ['nearly', 'strase'],
+  ['nearly', 'istambul'],
+  ['nearly', 'crame'],
+  [undefined, 'ран'],
+  [undefined, '京'],
+  [undefined, 'RASS'],
+] as const;
+/** What the same words found before lists were made faster (main 5d5a975ddf). */
+const FOUND: Readonly<Record<string, readonly string[]>> = {
+  'begins 12': ['12'],
+  'begins cr': ['Crane'],
+  'begins i': ['İstanbul'],
+  'begins stras': ['Straße'],
+  'begins İst': [],
+  'begins Ωμ': ['Ωμεγα'],
+  'begins Кр': ['Кран', 'Кран 12'],
+  'begins 北': ['北京', '北京 12'],
+  'exactly 12': ['12'],
+  'exactly STRASSE': ['Straße'],
+  'exactly istanbul': ['İstanbul'],
+  'exactly straße': ['Straße'],
+  'exactly İstanbul': [],
+  'exactly ωμεγα': ['Ωμεγα'],
+  'exactly КРАН': ['Кран'],
+  'exactly кран 12': ['Кран 12'],
+  'exactly 北京': ['北京'],
+  'holds RASS': ['Straße'],
+  'holds ран': ['Кран', 'Кран 12'],
+  'holds 京': ['北京', '北京 12'],
+  'nearly crame': ['Crane'],
+  'nearly istambul': ['İstanbul'],
+  'nearly strase': ['Straße'],
+  'nearly ωμηγα': ['Ωμεγα'],
+  'nearly Крон': ['Кран', 'Кран 12'],
+};
 
 test(
   'LIST-SPEED-1: a list works its figures out by an index, on a type no code names',
@@ -193,6 +255,7 @@ test(
             done: sum(own.filter((one) => one.stage === 'done')),
             open,
             left: Number(level) - open,
+            level: Number(level),
           },
         ] as const;
       }),
@@ -376,6 +439,270 @@ test(
               `${what}: ${String(read[0]!.get(bare(table)))} rows of ${table} were read`,
             );
         }
+      },
+    );
+
+    await t.test(
+      'rows with the same figure stand once each, in one order, over all pages',
+      async () => {
+        const rank = new Map(
+          [...truth]
+            .sort(([a, x], [b, y]) => x.level - y.level || (a < b ? -1 : 1))
+            .map(([id], at) => [id, at]),
+        );
+        for (const sort of [
+          { field: field(`${KILN}_level`) },
+          { field: DAYS_LATE, descending: true },
+        ] as const) {
+          const seen: { id: string; late: number }[] = [];
+          for (let offset = 0; offset < RECORDS; offset += 100)
+            for (const { recordId, values } of (
+              await ask(w.ana, { surface: KILNS, sort }, offset)
+            ).records)
+              seen.push({
+                id: recordId,
+                late: Number(values[DAYS_LATE] ?? -1),
+              });
+          assert.equal(seen.length, RECORDS);
+          assert.equal(new Set(seen.map(({ id }) => id)).size, RECORDS);
+          if (!('descending' in sort))
+            assert.deepEqual(
+              seen.map(({ id }) => rank.get(id)),
+              [...rank.values()],
+            );
+          else
+            assert.deepEqual(
+              seen,
+              [...seen].sort(
+                (a, b) => b.late - a.late || (a.id < b.id ? -1 : 1),
+              ),
+            );
+        }
+      },
+    );
+
+    await t.test(
+      'a text that is nearly the ID of an item counts for no item',
+      async () => {
+        const figures = async (what: ListAsk) => {
+          const { records, total } = await ask(w.ana, what);
+          return { total, rows: records.map(({ values }) => values) };
+        };
+        const asks = [
+          { surface: STOCK, view: 'All' },
+          { surface: STOCK, view: 'Shortage' },
+          { surface: BUYING },
+        ];
+        const before = await Promise.all(asks.map(figures));
+        const editor = await w.admin.connect();
+        try {
+          await editor.query('SET session_replication_role = replica');
+          for (const [local, column] of [
+            ['posted_stock_balance', 'posted_stock_balance_item_id'],
+            ['sales_order_line', 'sales_order_line_item_id'],
+            ['purchase_order_line', 'purchase_order_line_item_id'],
+          ] as const) {
+            const table = tableOf(storage, local);
+            const item = table.column(field(column));
+            const columns = (await writableColumns(editor, table.name)).split(
+              ',',
+            );
+            const { rowCount } = await editor.query(
+              `INSERT INTO ${table.name} (${columns.join(', ')})
+               SELECT ${columns
+                 .map((one) =>
+                   one.replaceAll('"', '') === 'record_id'
+                     ? 'gen_random_uuid()'
+                     : one.replaceAll('"', '') === item
+                       ? 'near.text'
+                       : `r.${one}`,
+                 )
+                 .join(', ')}
+                 FROM (SELECT * FROM ${table.name} WHERE archived_at IS NULL AND legal_entity_id <> $1 ORDER BY record_id LIMIT 200) r
+                CROSS JOIN LATERAL (VALUES (upper(r.${item})), (' ' || r.${item}), (r.${item} || ' '), ('no item'), ('')) AS near(text)`,
+              [w.companyB],
+            );
+            assert.equal(rowCount, 1_000, local);
+          }
+        } finally {
+          await editor.query('RESET session_replication_role');
+          editor.release();
+        }
+        assert.deepEqual(await Promise.all(asks.map(figures)), before);
+      },
+    );
+
+    await t.test(
+      'a view of a few records reads the lines of those and no others',
+      async () => {
+        const few = short.slice(0, 3);
+        const kept = {
+          surface: KILNS,
+          view: 'Too much',
+          narrow: { recordIds: few },
+        };
+        const found = await ask(w.ana, kept);
+        assert.deepEqual(
+          found.records.map(({ recordId }) => recordId).sort(),
+          [...few].sort(),
+        );
+        right(found, 'a few kilns');
+        const orders = await ask(w.ana, { surface: SALES, view: 'To ship' });
+        const some = orders.records.slice(0, 3);
+        assert.equal(some.length, 3);
+        const open = {
+          surface: SALES,
+          view: 'To ship',
+          narrow: { recordIds: some.map(({ recordId }) => recordId) },
+        };
+        const shown = await ask(w.ana, open);
+        assert.equal(shown.total, 3);
+        for (const one of shown.records)
+          assert.deepEqual(
+            one,
+            some.find(({ recordId }) => recordId === one.recordId),
+          );
+        for (const [what, table] of [
+          [kept, LOAD],
+          [open, 'sales_order_line'],
+          [open, 'sales_order_shipped'],
+        ] as const) {
+          const [read] = await watched(() => ask(w.ana, what));
+          const rows = read!.get(bare(table)) ?? 0;
+          // PostgreSQL rounds the rows of a step to a whole number for each time
+          // it ran, so a few shipped lines may be told as none.
+          assert.ok(
+            rows > 0 || table === 'sales_order_shipped',
+            `nothing of ${table} was read`,
+          );
+          assert.ok(
+            rows <= 3 * 10 * 12,
+            `${String(rows)} rows of ${table} were read for three records`,
+          );
+        }
+        // One keeper's own kilns, by the link: the same rows, all of them.
+        const own = [...truth].filter(
+          ([, { keeper, left }]) => keeper === w.ben.worker && left < 0,
+        );
+        const by = await ask(w.ana, {
+          surface: KILNS,
+          view: 'Too much',
+          narrow: {
+            referenceScope: {
+              relationId: relation(`${KILN}_keeper`),
+              recordId: w.ben.worker,
+            },
+          },
+        });
+        assert.deepEqual(
+          by.records.map(({ recordId }) => recordId).sort(),
+          own.map(([id]) => id).sort(),
+        );
+        right(by, 'one keeper');
+      },
+    );
+
+    await t.test(
+      'the server reads a whole stock list at once, and nobody else does',
+      async () => {
+        const of = (local: string, most?: number) =>
+          w.run(w.ana.actor, (view) =>
+            stockListRows(
+              w.world.runtime.queryGateway,
+              view,
+              local,
+              '_all',
+              COMPANY,
+              most,
+            ),
+          );
+        let all: Awaited<ReturnType<typeof of>>;
+        const read = await watched(async () => {
+          all = await of('item_stock_list');
+        });
+        const listed: unknown[] = [];
+        for (let offset = 0; offset < all!.total; offset += 100)
+          listed.push(
+            ...(await ask(w.ana, { surface: STOCK, view: 'All' }, offset))
+              .records,
+          );
+        assert.equal(all!.total, listed.length);
+        // One by one: a difference names its row.
+        const page = new Map(
+          (listed as NonNullable<typeof all>['rows']).map((one) => [
+            one.recordId,
+            one,
+          ]),
+        );
+        assert.equal(
+          new Set(all!.rows.map((one) => one.recordId)).size,
+          page.size,
+        );
+        for (const one of all!.rows)
+          assert.deepEqual(one.values, page.get(one.recordId)?.values);
+        assert.equal(read.length, 1, 'the list was read page by page');
+        // More than it takes: said by the count, never by a cut list alone.
+        const cut = await of('item_stock_list', 250);
+        assert.deepEqual([cut!.rows.length, cut!.total], [250, all!.total]);
+
+        // From outside a page stays a hundred, however it is asked for.
+        const wide = await ask(w.ana, { surface: STOCK, pageSize: 2_000 });
+        assert.equal(wide.records.length, 100);
+        assert.ok(wide.next);
+        for (const narrow of [{ wholeSet: 2_000 }, { outputMode: 'wholeSet' }])
+          await assert.rejects(
+            ask(w.ana, { surface: STOCK, pageSize: 2_000, narrow }),
+            /list/iu,
+          );
+      },
+    );
+
+    await t.test(
+      'a word of any alphabet is found in a text outside the search key',
+      async () => {
+        const glaze = tableOf(storage, GLAZE).found;
+        const nickname = glaze.columns.find(
+          ({ canonicalFieldId }) =>
+            canonicalFieldId === field(`${GLAZE}_nickname`),
+        )!;
+        assert.ok(
+          !glaze.searchKey?.segments.some(
+            ({ sourceColumn }) => sourceColumn === nickname.physicalName,
+          ) &&
+            !glaze.foldedColumns.some(
+              ({ sourceColumn }) => sourceColumn === nickname.physicalName,
+            ),
+          `${NICKNAME} stands in the key: this asks nothing`,
+        );
+        for (const [at, text] of [
+          'Кран',
+          'Кран 12',
+          'Ωμεγα',
+          '北京',
+          '北京 12',
+          'Straße',
+          'İstanbul',
+          'Crane',
+          '12',
+        ].entries())
+          await w.made(GLAZE, { name: `G${String(at)}`, nickname: text });
+        const found = async (
+          matchMode: 'begins' | 'exactly' | 'nearly' | undefined,
+          search: string,
+        ) =>
+          (
+            await ask(w.ana, {
+              surface: `${N}surface.${GLAZE}_list`,
+              search,
+              ...(matchMode && { matchMode }),
+            })
+          ).records
+            .map(({ values }) => String(values[field(`${GLAZE}_nickname`)]))
+            .sort();
+        const answers: Record<string, readonly string[]> = {};
+        for (const [how, search] of SEARCHES)
+          answers[`${how ?? 'holds'} ${search}`] = await found(how, search);
+        assert.deepEqual(answers, FOUND);
       },
     );
     await w.close();

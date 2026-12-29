@@ -24031,7 +24031,8 @@ function holdsTextSql(
   text: string,
   folded: string,
 ): string {
-  const copy = entity.foldedColumns.find(
+  // A design stored before folded copies names none.
+  const copy = (entity.foldedColumns ?? []).find(
     ({ sourceColumn }) => sourceColumn === column,
   );
   return [
@@ -25141,7 +25142,14 @@ async function listSharedRecords(
   const values: unknown[] = [];
   // LIST-SPEED-1: which records are kept, and in what order, needs only the
   // figures a view goes by, worked out for all of them together. What is shown
-  // is worked out for the rows of the page.
+  // is worked out for the rows of the page. A list of named records, or of
+  // those that hold one record, asks for each of its own by the index instead:
+  // it reads their lines, never those of the whole company.
+  const forAll = !(
+    list.query.recordIds ||
+    list.query.parentScope ||
+    list.query.referenceScope
+  );
   const kept = figures?.keep ? figuresToKeep(figures) : null;
   const byRow = progress !== null || figures !== null || engine !== null;
   const fromSql = [
@@ -25154,7 +25162,7 @@ async function listSharedRecords(
             progress,
             readScope,
             values,
-            true,
+            forAll,
           ),
         ]
       : []),
@@ -25171,7 +25179,16 @@ async function listSharedRecords(
         ]
       : []),
     ...(kept
-      ? [listFiguresFromSql(entity, sourceAlias, kept, readScope, values, true)]
+      ? [
+          listFiguresFromSql(
+            entity,
+            sourceAlias,
+            kept,
+            readScope,
+            values,
+            forAll,
+          ),
+        ]
       : []),
     ...(engine
       ? [
@@ -26337,9 +26354,11 @@ function foldedVisibleFieldExpression(
   }
   // LIST-SPEED-1: in a text of plain letters, one byte each, folding is lower
   // case and nothing else. The fold for every alphabet is a hundred times the
-  // work, and this is asked of every record a search goes through.
+  // work, and this is asked of every record a search goes through. The answer
+  // is in the language of the database again: under "C" a letter outside a to z
+  // is no letter, and a search by its beginning would throw it away.
   const text = visibleFieldExpression(column, tableAlias);
-  return `(CASE WHEN octet_length(${text}) = char_length(${text}) THEN lower(${text} COLLATE "C") ELSE north_star_module.${unicodeCaseFoldFunctionName}(${text}) END)`;
+  return `(CASE WHEN octet_length(${text}) = char_length(${text}) THEN lower(${text} COLLATE "C") COLLATE "default" ELSE north_star_module.${unicodeCaseFoldFunctionName}(${text}) END)`;
 }
 
 function nullableDisplayValue(value: unknown): string | null {
