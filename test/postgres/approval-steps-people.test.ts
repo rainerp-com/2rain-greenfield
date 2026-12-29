@@ -103,13 +103,13 @@ test(
               await w.relink(order, await w.grower('abroad')),
               'succeeded',
             );
-            assert.equal(
-              await w.press(order),
-              REQUIRED,
+            assert.equal(await w.press(order), REQUIRED);
+            await w.ask(order);
+            assert.deepEqual(
+              await steps(order),
+              [1],
               'APPROVAL-STEPS-1 record: a yes for one record covered another one',
             );
-            await w.ask(order);
-            assert.deepEqual(await steps(order), [1]);
           },
         );
 
