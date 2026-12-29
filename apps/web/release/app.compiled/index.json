@@ -7,8 +7,8 @@
   },
   "applications": [
     {
-      "releaseRoot": "628c48c536b500153e389952bbe0b623fef93f3f846379741fa73ec2cfea5d23",
-      "sha256": "bc0416f5ef38ce6d413004d035dff9324fa688239171dd4bbfb238ea62d92da0"
+      "releaseRoot": "834d0a82e4f065e85aad343c53e4e6e4e9acd64472ded67920ccd1786e14cbc9",
+      "sha256": "2d0d19be45aa5eab98e05bd09db965023de287bcb43fd6050cbd0bd9a59b8ca3"
     }
   ]
 }

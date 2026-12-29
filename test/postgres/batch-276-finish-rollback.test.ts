@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { stockFinishSentence } from '../../packages/canonical-model/src/stock-finish.js';
 import {
   deliveriesChange,
   DELIVERY,
@@ -24,6 +25,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
+const STOCK_FINISH_GONE = `INVENTORY_STOCK_ACCOUNTING_REFUSED: ${stockFinishSentence('stockFinish.sourceGone')!}`;
 const EVEN = [{ difference: '0', first: null }];
 
 test(
@@ -73,6 +75,11 @@ test(
             parts: ['78', '4680.00'],
           });
 
+          // What a rollback stops is said before it is pressed.
+          assert.match(
+            String((await w.service.status()).rollbackHides),
+            /Until then finished goods cannot be put into stock, and a finish cannot be undone\./u,
+          );
           const rolled = await w.service.rollback();
           assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
 
@@ -86,7 +93,9 @@ test(
             async () => {
               waiting = await w.undone(first, '1');
               await assert.rejects(w.takeOut(waiting), {
-                code: 'INVENTORY_DOCUMENT_UNAVAILABLE',
+                code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+                // The true reason, never a right that is missing.
+                message: STOCK_FINISH_GONE,
               });
               assert.deepEqual(await stands(), {
                 units: ['SN-1', 'SN-2'],

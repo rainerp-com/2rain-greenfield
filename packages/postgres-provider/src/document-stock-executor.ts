@@ -98,6 +98,7 @@ const costNotReady = () =>
  * names no figure keeps its own words. */
 const withoutFigures = (error: unknown): unknown =>
   error instanceof InventoryPostingError &&
+  error.details.missing !== 'costSource' &&
   ![
     'INVENTORY_DOCUMENT_UNAVAILABLE',
     'INVENTORY_DOCUMENT_COST_ORDER',

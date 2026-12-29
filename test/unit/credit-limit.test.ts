@@ -213,7 +213,9 @@ test('the form, the assistant and the approver say the same', async () => {
   assert.match(stops!, /^Open on Dispatch orders is refused when /u);
   assert.match(stops!, /0\.00 is nothing on credit\./u);
   assert.match(stops!, /It is asked again while the record counts as agreed/u);
-  assert.match(stops!, /The built-in sales orders keep to the same rule/u);
+  assert.match(stops!, /A customer on credit hold is stopped too/u);
+  // The shipped application has no built-in orders to speak of.
+  assert.doesNotMatch(stops!, /built-in sales orders/u);
   assert.match(
     through!,
     /Who may do it is a right of its own: the role “Admin” has it now/u,

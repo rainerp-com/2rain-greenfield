@@ -71,6 +71,7 @@ import { requireApproval } from './apply/approval.js';
 import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
 import { addPricedRecord } from './apply/priced-record.js';
+import { settleCreditWords } from './credit-limit-draft.js';
 import { unnamedTakenTotal } from './priced-bill-copies.js';
 import {
   addLink,
@@ -958,6 +959,7 @@ export function settleApplied(authored: Json): void {
   // LABOUR-COST-1 (owner ruling 4): a permission minted for a record type
   // given by name only is born given by name only.
   keepByNameFamilies(authored);
+  settleCreditWords(authored);
 }
 
 export function applyOne(

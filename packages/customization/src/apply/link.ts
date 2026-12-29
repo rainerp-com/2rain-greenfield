@@ -44,7 +44,7 @@ export const REQUIRED_LINK_LATER_CAPABILITY =
 export function addLinkLaterRefusal(): UnsupportedCustomization {
   return unsupported(
     ADD_LINK_LATER_CAPABILITY,
-    'A link can be added when a record type is first created, or later to a record type or line table you built, or to a built-in document such as a sales or purchase order, or a shared built-in record such as an item or location (optional only, to a record type you built)',
+    'A link can be added when a record type is first created, or later to a record type or line table you built, or to a shared built-in record such as an item or location (optional only, to a record type you built)',
   );
 }
 
@@ -53,7 +53,7 @@ export function addLinkLaterRefusal(): UnsupportedCustomization {
  * shape, never by name: a first-party type Customize already extends
  * (`tierBoundary` passes), not a line, read in exactly one company (its get
  * carries a company scope), with its own create form, record page and list.
- * Today that is the sales order and the purchase order. The built-in
+ * The shipped application has none any more. The built-in
  * definition stays untouched; the link is a tenant relation whose column
  * lives on the tenant's own table, nullable, and the compiler carries the
  * company on both sides of its foreign key, as for any owner link.

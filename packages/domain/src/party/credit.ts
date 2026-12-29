@@ -6,8 +6,8 @@ export const CUSTOMER_CREDIT_BINDING =
   'northstar.sales:read_model.party_credit';
 /**
  * A customer's credit (SALES-EXTRAS): its limit, what its open invoices owe,
- * what its confirmed orders will still invoice, what the limit leaves, and
- * how that stands -- on the customer's page and on each of its orders.
+ * what its agreed work will still invoice, what the limit leaves, and how that
+ * stands, on the customer's page.
  */
 export const CREDIT_READ_MODEL_OUTPUTS = Object.freeze([
   'customer_credit_limit',

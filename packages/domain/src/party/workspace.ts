@@ -1,3 +1,4 @@
+import { creditPageWords } from '../../../canonical-model/src/credit-limit.js';
 import { ACCOUNT_LINK_READ_OUTPUT } from '../../../canonical-model/src/constants.js';
 import { PAYMENT_TERMS } from './definition.js';
 
@@ -99,6 +100,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
     operator,
     compare: true,
   });
+  const credit = creditPageWords([]);
   const roles = id('dataset', 'party_roles');
   const addresses = id('dataset', 'party_addresses');
   const address = (name: string) => field(`party_address_${name}`);
@@ -331,7 +333,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_defaults'),
         label: 'Set order defaults',
         description:
-          'New orders for this customer start with this currency and these payment terms; each order can still change them.',
+          'What a record of yours can start from for this customer, where your company set such a starting value; the record can still change it.',
         orderKey: 20,
         conditions: [],
         inputs: [
@@ -381,7 +383,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_salesperson'),
         label: 'Set default salesperson',
         description:
-          'New orders for this customer start with this salesperson; each order can still change it.',
+          'What a record of yours can start from for this customer, where your company set such a starting value; the record can still change it.',
         orderKey: 30,
         conditions: [],
         inputs: [
@@ -420,7 +422,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         actionId: id('action', 'party_set_tax_code'),
         label: 'Set default tax code',
         description:
-          'New orders for this customer are taxed by this code; each order and line can still change it.',
+          'What a record of yours can start from for this customer, where your company set such a starting value; the record can still change it.',
         orderKey: 35,
         conditions: [],
         inputs: [
@@ -445,8 +447,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         // currency, which its new orders also start in.
         actionId: id('action', 'party_set_credit_limit'),
         label: 'Set credit limit',
-        description:
-          'An order is not confirmed when this customer’s open invoices, confirmed orders not yet invoiced and that order would exceed the limit. 0 sets none. The currency is also its new orders’ default.',
+        description: credit.set_credit_limit,
         orderKey: 36,
         conditions: [],
         inputs: [
@@ -484,8 +485,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
       {
         actionId: id('action', 'party_hold_credit'),
         label: 'Put on credit hold',
-        description:
-          'None of this customer’s orders can be confirmed until the hold is released. Orders already confirmed are not changed.',
+        description: credit.hold_credit,
         orderKey: 37,
         conditions: [onHold('notEquals')],
         inputs: [],
@@ -494,8 +494,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
       {
         actionId: id('action', 'party_release_credit'),
         label: 'Release credit hold',
-        description:
-          'This customer’s orders can be confirmed again, within its credit limit.',
+        description: credit.release_credit,
         orderKey: 38,
         conditions: [onHold('equals')],
         inputs: [],
@@ -547,7 +546,7 @@ export function partyWorkspace(namespace: string): Record<string, unknown> {
         presentation: { placement: 'selection' },
         label: 'Use as default ship-to',
         description:
-          'New orders for this customer start with this ship-to address.',
+          'What a record of yours can start from for this customer, where your company set such a starting value.',
         orderKey: 50,
         datasetId: addresses,
         conditions: [],

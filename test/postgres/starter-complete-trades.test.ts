@@ -180,6 +180,35 @@ test('a repair shop works on every step under its own names', async (t) => {
         },
       );
 
+      await t.test('a customer on credit hold opens nothing', async () => {
+        const hold = async (action: string) => {
+          await o.sidebar('Customers and suppliers');
+          await o.open('Customer B');
+          const read = await o.inDialog(action);
+          await o.inDialog(action);
+          return read;
+        };
+        assert.match(
+          await hold('Put on credit hold'),
+          /Stops Repairs for this customer, with a limit or without one/u,
+        );
+        await draftOrder(o, w, 'Sale 4', 'Customer B', '1', '1');
+        const held = /The customer of Sale 4 is on credit hold/u;
+        await o.press('Open');
+        assert.match(await o.text(), held);
+        await o.press('Back to record');
+        await o.press('Edit');
+        await o.fill('Reason over the limit', 'Pays on Monday');
+        await o.press('Save draft');
+        await o.press('Open over the limit');
+        assert.match(await o.text(), held);
+        await o.press('Back to record');
+        await hold('Release credit hold');
+        assert.match(await openRecord(o, w.orders, 'Sale 4'), /Sale 4 Draft/u);
+        assert.match(await act(o, 'Open'), /Sale 4 Open/u);
+        await act(o, 'Cancel');
+      });
+
       await t.test('two go back to the supplier, with the credit', async () => {
         await sendBackForCredit(o, 'Delivery 1', w, '2', '5');
         const books = await shownBooks(o);

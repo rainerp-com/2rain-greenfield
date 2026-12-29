@@ -700,7 +700,7 @@ export const DRAFTER_KINDS = {
   saveWorkflow: {
     input: WorkflowDrafterInputSchema,
     guidance:
-      'An automation that runs when its trigger fires (a posted goods receipt, a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
+      'An automation that runs when its trigger fires (a record of a listed type being created, moving into a listed state, reaching a date, or a condition on its own fields turning true), written as a TypeScript function body with fixtures. Only when workflow declarations are given below.',
   },
   // SANDBOXED-LOGIC-1: the same member the Customize form saves.
   saveLogicBlock: {
