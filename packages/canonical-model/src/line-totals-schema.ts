@@ -24,6 +24,8 @@ export const DERIVED_ARITHMETIC = [
   'multiply',
   'divide',
 ] as const satisfies readonly DerivedArithmetic[];
+/** FORMULAS-1: the letters a text worked out at the look may have. */
+export const MAXIMUM_SHOWN_TEXT = 400;
 /** The finest scale a quotient may declare. */
 export const MAXIMUM_QUOTIENT_SCALE = 18;
 export const QUOTIENT_ROUNDINGS = ['halfAwayFromZero'] as const;
@@ -440,8 +442,8 @@ export interface DerivedTotalDeclaration {
   readonly label: string;
   readonly expression: DerivedTerm;
   readonly rounding: 'halfAwayFromZero';
-  /** FORMULAS-1: what it gives, where that is no number; its precision and
-   * scale are then the fixed 1 and 0. */
+  /** FORMULAS-1: what it gives, where that is no number. Its scale is then 0
+   * and its precision 1, or of a text the most letters it shows. */
   readonly gives?: 'text' | 'yesNo' | 'date' | undefined;
   /** FORMULAS-1: the formula as the person typed it. */
   readonly typed?: string | undefined;
@@ -965,14 +967,18 @@ export function lineTotalsSchemas(
     gives: z.enum(['text', 'yesNo', 'date']).optional(),
     typed,
     rounding: z.literal('halfAwayFromZero'),
-    precision: z.int().min(1).max(38),
+    precision: z.int().min(1).max(MAXIMUM_SHOWN_TEXT),
     scale: z.int().min(0).max(36),
     absentAs: z
       .array(z.strictObject({ fieldId: canonicalId, value: decimal }))
       .min(1)
       .max(16)
       .optional(),
-  });
+  }).refine(
+    // FORMULAS-1: only a text counts letters; a number has 38 digits at most.
+    ({ gives, precision }) => gives === 'text' || precision <= 38,
+    { path: ['precision'], error: 'A value has at most 38 digits.' },
+  );
   const createOnly: z.ZodType<CreateOnlyFieldDeclaration> = z.strictObject({
     schemaVersion: z.literal('v6'),
     fieldId: canonicalId,

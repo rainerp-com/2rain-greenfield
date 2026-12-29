@@ -393,6 +393,8 @@ function whyEmpty(
     return null;
   try {
     const outcome = evaluateDerivedField(worked, record.values);
+    if (outcome.kind === 'overflow')
+      return FORMULA_FAULT_SENTENCES[worked.valueType ? 'badDate' : 'tooLarge'];
     return outcome.kind === 'absent' && outcome.why
       ? FORMULA_FAULT_SENTENCES[outcome.why]
       : null;

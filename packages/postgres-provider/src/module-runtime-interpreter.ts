@@ -347,6 +347,7 @@ import {
   type CompiledDerivedTotal,
   type CompiledPricedValue,
 } from '../../canonical-model/src/line-totals.js';
+import { termUsesFunctions } from '../../canonical-model/src/derived-calculation.js';
 import type {
   CompiledAggregateFilter,
   CompiledAggregateWindow,
@@ -28072,6 +28073,8 @@ function runningOf(
   derivedTotals: readonly CompiledDerivedTotal[],
   withheld: readonly string[],
   values: Readonly<Record<string, ImmutableJsonValue>>,
+  /** FORMULAS-1: the company's day, as the figures without it had it. */
+  today: string | undefined,
 ): Pick<SemanticRecordDto, 'runningTime'> {
   const running: Record<string, RunningTime> = {};
   for (const [fieldId, time] of Object.entries(record.rollupRunning ?? {}))
@@ -28088,7 +28091,10 @@ function runningOf(
     // Never a figure made of one that is not known.
     let worked: string | null = null;
     if (of.every((time) => time.with !== null)) {
-      const outcome = evaluateDerivedField(total, now);
+      const outcome = evaluateDerivedField(
+        total,
+        today === undefined ? now : { ...now, [TODAY_KEY]: today },
+      );
       if (outcome.kind === 'value' && typeof outcome.value === 'string')
         worked = outcome.value;
     }
@@ -28171,7 +28177,9 @@ function withRollups(
         total.fieldId,
       );
     }
-    if (outcome.kind === 'overflow')
+    // FORMULAS-1: one figure that is too large never keeps the page shut; the
+    // page says why it is empty. A plain total keeps the refusal it had.
+    if (outcome.kind === 'overflow' && !termUsesFunctions(total.expression))
       throw failure(
         'MODULE_DERIVED_VALUE_OVERFLOW',
         'the derived total does not fit its declared precision',
@@ -28188,7 +28196,14 @@ function withRollups(
     ...dto,
     values: Object.freeze(values),
     ...(withheld.length ? { withheldFieldIds: Object.freeze(withheld) } : {}),
-    ...runningOf(record, rollups.authorized, derivedTotals, withheld, values),
+    ...runningOf(
+      record,
+      rollups.authorized,
+      derivedTotals,
+      withheld,
+      values,
+      today,
+    ),
     ...(Object.keys(unread).length
       ? { unreadTotals: Object.freeze(unread) }
       : {}),

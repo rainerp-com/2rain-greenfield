@@ -44,6 +44,15 @@ import {
   type TemporalRead,
   type TemporalValue,
 } from './date-maths.js';
+import {
+  denominatorOf,
+  dividedBy,
+  negated,
+  plus,
+  roundedTo as roundedOnce,
+  times,
+  type ExactNumber,
+} from './exact-fraction.js';
 import { withoutTrailing } from './linear-text.js';
 import { comparesDateTimes } from './formula-validation-bindings.js';
 import { documentGenerationsOf } from './document-generation.js';
@@ -87,6 +96,7 @@ import {
   workOut,
   writtenDay,
   type FormulaFault,
+  type FormulaFunction,
   type FormulaType,
   type FormulaValue,
 } from './formula-functions.js';
@@ -1498,10 +1508,7 @@ function parseAggregateWindow(value: unknown): CompiledAggregateWindow | null {
 // The evaluator: the one rounding site
 // ---------------------------------------------------------------------------
 
-export interface Exact {
-  readonly coefficient: bigint;
-  readonly scale: number;
-}
+export type Exact = ExactNumber;
 
 export function exactOf(text: string): Exact | null {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(text);
@@ -1522,6 +1529,7 @@ function align(value: Exact, scale: number): bigint {
  * The result is a coefficient AT the target scale.
  */
 export function roundHalfAwayFromZero(value: Exact, scale: number): bigint {
+  if (value.over !== undefined) return roundedOnce(value, scale);
   if (value.scale <= scale) return align(value, scale);
   const divisor = 10n ** BigInt(value.scale - scale);
   const negative = value.coefficient < 0n;
@@ -1547,8 +1555,10 @@ export function exactQuotient(
   if (right.coefficient === 0n) return null;
   // left/right = (lc / 10^ls) / (rc / 10^rs) = lc * 10^rs / (rc * 10^ls);
   // at `scale` digits the coefficient is that times 10^scale.
-  const numerator = left.coefficient * 10n ** BigInt(right.scale + scale);
-  const denominator = right.coefficient * 10n ** BigInt(left.scale);
+  const numerator =
+    left.coefficient * 10n ** BigInt(right.scale + scale) * (right.over ?? 1n);
+  const denominator =
+    right.coefficient * 10n ** BigInt(left.scale) * (left.over ?? 1n);
   const negative = numerator < 0n !== denominator < 0n;
   const n = numerator < 0n ? -numerator : numerator;
   const d = denominator < 0n ? -denominator : denominator;
@@ -1624,6 +1634,10 @@ export type DerivedOutcome =
  * company, where a value is worked out when somebody looks. */
 export const TODAY_KEY = 'northstar.runtime:field.business_date';
 
+/** The division keeps every place a division can have: nobody asked for fewer. */
+const isWhole = (term: Extract<DerivedTerm, { kind: 'arithmetic' }>): boolean =>
+  term.scale === MAXIMUM_QUOTIENT_SCALE;
+
 /** Two worked-out values of one kind, in order; 1 where they only differ. */
 function orderOf(left: FormulaValue, right: FormulaValue): number {
   if (left.kind === 'date' && right.kind === 'date')
@@ -1697,6 +1711,13 @@ export function evaluateDerivedField(
     Partial<Pick<CompiledDerivedField, 'pricing' | 'options'>>,
   values: Readonly<Record<string, unknown>>,
 ): DerivedOutcome {
+  // FORMULAS-1: without the company's day TODAY would read as empty and a
+  // comparison answer "no": whoever asks for the value gives the day.
+  if (
+    typeof values[TODAY_KEY] !== 'string' &&
+    asksForToday(field.expression)
+  )
+    throw new TypeError('a formula asks TODAY and no day was given');
   // FORMULAS-1: what went wrong in the value that is worked out now. A value
   // that is only empty leaves it `null`.
   let fault: FormulaFault | null = null;
@@ -1723,7 +1744,7 @@ export function evaluateDerivedField(
       term.kind === 'conditional' ||
       term.kind === 'dateLiteral'
     ) {
-      const value = valueOf(term);
+      const value = valueOf(term, true);
       if (value.kind === 'date') return { kind: 'date', day: value.day };
       if (value.kind === 'dateTime')
         return { kind: 'dateTime', value: value.value as SavedDateTime };
@@ -1740,7 +1761,7 @@ export function evaluateDerivedField(
     if (term.kind !== 'shift')
       throw new TypeError('a date operand is not a date or date-time');
     const from = temporal(term.from);
-    const amount = evaluate(term.amount);
+    const amount = evaluate(term.amount, false);
     let whole: bigint | null = null;
     if (amount) {
       const unit = 10n ** BigInt(amount.scale);
@@ -1758,8 +1779,14 @@ export function evaluateDerivedField(
    * FORMULAS-1: any value a term gives. A number and a date go through the
    * evaluators below, so a figure is worked out in one place; what went wrong
    * inside is part of the value (IFERROR and ISBLANK ask for it).
+   *
+   * `whole`: a division that keeps every place a division can have
+   * (`MAXIMUM_QUOTIENT_SCALE`) is not rounded at all but stays the exact
+   * fraction. So it is inside a function, a condition of a formula typed from
+   * now on, and a rounding; every other division is rounded where it stands,
+   * as it always was.
    */
-  const valueOf = (term: DerivedTerm): FormulaValue => {
+  const valueOf = (term: DerivedTerm, whole: boolean): FormulaValue => {
     switch (term.kind) {
       case 'textLiteral':
         return term.value === ''
@@ -1770,33 +1797,33 @@ export function evaluateDerivedField(
       case 'dateLiteral':
         return { kind: 'date', day: writtenDay(term.value)! };
       case 'test': {
-        const holds = asked(term.when, true);
+        const holds = asked(term.when, true, true);
         return typeof holds === 'boolean'
           ? { kind: 'yesNo', yes: holds }
           : holds;
       }
       case 'conditional': {
-        const holds = asked(term.when, term.emptyIs === 'no');
+        const holds = asked(term.when, term.emptyIs === 'no', whole);
         return typeof holds === 'boolean'
-          ? valueOf(holds ? term.then : term.else)
+          ? valueOf(holds ? term.then : term.else, whole)
           : holds;
       }
       case 'choose': {
-        for (const { when, then } of term.cases) {
-          const holds = asked(when, term.emptyIs === 'no');
-          if (typeof holds !== 'boolean') return holds;
-          if (holds) return valueOf(then);
-        }
-        return term.else
-          ? valueOf(term.else)
-          : { kind: 'fault', why: 'noCase' };
+        const found = caseOf(term, whole);
+        return found.kind === 'empty' || found.kind === 'fault'
+          ? found
+          : valueOf(found, whole);
       }
       case 'call':
         // INT of a division: from the exact fraction, never of a rounded one.
         if (term.name === 'int') break;
         return term.name === 'today'
-          ? valueOf({ kind: 'field', fieldId: TODAY_KEY, as: 'date' })
-          : workOut(term.name, term.args.map(valueOf), term.scale);
+          ? valueOf({ kind: 'field', fieldId: TODAY_KEY, as: 'date' }, whole)
+          : workOut(
+              term.name,
+              term.args.map((arg) => valueOf(arg, true)),
+              term.scale,
+            );
       case 'field':
       case 'path': {
         if (!term.as) break;
@@ -1836,7 +1863,7 @@ export function evaluateDerivedField(
     }
     const before = fault;
     fault = null;
-    const exact = evaluate(term);
+    const exact = evaluate(term, whole);
     const why = fault as FormulaFault | null;
     fault = before;
     return exact
@@ -1849,12 +1876,15 @@ export function evaluateDerivedField(
    * FORMULAS-1: whether a condition holds, or the empty or wrong value that
    * leaves it open. A text, choice or yes/no that is empty answers "no"; an
    * empty number or date does so only where `emptyIsNo`, so that a missing
-   * amount never becomes a figure in silence.
+   * amount never becomes a figure in silence. Such a condition compares exact
+   * fractions, too: a third three times is 1.
    */
   const asked = (
     condition: DerivedCondition<DerivedTerm>,
     emptyIsNo: boolean,
+    whole: boolean,
   ): boolean | Extract<FormulaValue, { kind: 'empty' | 'fault' }> => {
+    const exactly = whole || emptyIsNo;
     let why: FormulaFault | null = null;
     const holds = evaluateCondition(condition, (leaf) => {
       const open = (value: FormulaValue): boolean | null => {
@@ -1862,12 +1892,12 @@ export function evaluateDerivedField(
         return value.kind !== 'fault' && emptyIsNo ? false : null;
       };
       if (leaf.kind === 'yes') {
-        const value = valueOf(leaf.of);
+        const value = valueOf(leaf.of, exactly);
         if (value.kind === 'yesNo') return value.yes;
         return value.kind === 'empty' ? false : open(value);
       }
-      const left = valueOf(leaf.left);
-      const right = valueOf(leaf.right);
+      const left = valueOf(leaf.left, exactly);
+      const right = valueOf(leaf.right, exactly);
       if (left.kind === 'number' && right.kind === 'number')
         return comparisonHolds(
           leaf.operator,
@@ -1891,11 +1921,31 @@ export function evaluateDerivedField(
     if (holds !== null) return holds;
     return why ? { kind: 'fault', why } : { kind: 'empty' };
   };
-  const evaluate = (term: DerivedTerm): Exact | null => {
+  /** The case of a choice that holds, or why there is none. */
+  const caseOf = (
+    term: Extract<DerivedTerm, { kind: 'choose' }>,
+    whole: boolean,
+  ): DerivedTerm | Extract<FormulaValue, { kind: 'empty' | 'fault' }> => {
+    for (const { when, then } of term.cases) {
+      const holds = asked(when, term.emptyIs === 'no', whole);
+      if (typeof holds !== 'boolean') return holds;
+      if (holds) return then;
+    }
+    return term.else ?? { kind: 'fault', why: 'noCase' };
+  };
+  /** The number a value is; none, and why, where it is empty or wrong. */
+  const numberIn = (value: FormulaValue): Exact | null => {
+    if (value.kind === 'number') return value.exact;
+    if (value.kind === 'fault') fault = value.why;
+    else if (value.kind !== 'empty')
+      throw new TypeError('a derived operand is not a number');
+    return null;
+  };
+  const evaluate = (term: DerivedTerm, whole: boolean): Exact | null => {
     switch (term.kind) {
       case 'call':
         if (term.name === 'int') {
-          const coefficient = roundedTo(term.args[0]!, 0, 'floor');
+          const coefficient = roundedTo(term.args[0]!, 0, 'floor', true);
           return coefficient === null ? null : { coefficient, scale: 0 };
         }
       // falls through
@@ -1903,14 +1953,8 @@ export function evaluateDerivedField(
       case 'textLiteral':
       case 'yesNoLiteral':
       case 'dateLiteral':
-      case 'test': {
-        const value = valueOf(term);
-        if (value.kind === 'number') return value.exact;
-        if (value.kind === 'fault') fault = value.why;
-        else if (value.kind !== 'empty')
-          throw new TypeError('a derived operand is not a number');
-        return null;
-      }
+      case 'test':
+        return numberIn(valueOf(term, whole));
       case 'field': {
         const value = read(term.fieldId);
         if (value === undefined)
@@ -1942,9 +1986,13 @@ export function evaluateDerivedField(
       // UNIVERSAL-CALCULATIONS-1: exact, absent when an operand is absent.
       case 'least':
       case 'greatest': {
-        const left = evaluate(term.left);
-        const right = evaluate(term.right);
+        const left = evaluate(term.left, whole);
+        const right = evaluate(term.right, whole);
         if (!left || !right) return null;
+        if (left.over !== undefined || right.over !== undefined)
+          return compareExact(left, right) <= 0 === (term.kind === 'least')
+            ? left
+            : right;
         const scale = Math.max(left.scale, right.scale);
         const a = align(left, scale);
         const b = align(right, scale);
@@ -1954,12 +2002,19 @@ export function evaluateDerivedField(
         };
       }
       case 'round': {
-        const coefficient = roundedTo(term.operand, term.scale, term.rounding);
+        const coefficient = roundedTo(
+          term.operand,
+          term.scale,
+          term.rounding,
+          whole,
+        );
         return coefficient === null ? null : { coefficient, scale: term.scale };
       }
       case 'conditional': {
-        const holds = answered(term);
-        return holds === null ? null : evaluate(holds ? term.then : term.else);
+        const holds = answered(term, whole);
+        return holds === null
+          ? null
+          : evaluate(holds ? term.then : term.else, whole);
       }
       case 'dayCount': {
         const from = temporal(term.from);
@@ -1997,18 +2052,21 @@ export function evaluateDerivedField(
           : null;
       }
       case 'arithmetic': {
-        const left = evaluate(term.left);
-        const right = evaluate(term.right);
+        const left = evaluate(term.left, whole);
+        const right = evaluate(term.right, whole);
         if (!left || !right) return null;
         if (term.operator === 'divide') {
+          if (whole && isWhole(term) && right.coefficient !== 0n)
+            return dividedBy(left, right);
           if (right.coefficient === 0n) fault = 'dividedByNothing';
           return exactQuotient(left, right, term.scale ?? 0);
         }
-        if (term.operator === 'multiply')
-          return {
-            coefficient: left.coefficient * right.coefficient,
-            scale: left.scale + right.scale,
-          };
+        if (term.operator === 'multiply') return times(left, right);
+        if (left.over !== undefined || right.over !== undefined)
+          return plus(
+            left,
+            term.operator === 'add' ? right : negated(right),
+          );
         const scale = Math.max(left.scale, right.scale);
         const a = align(left, scale);
         const b = align(right, scale);
@@ -2022,8 +2080,9 @@ export function evaluateDerivedField(
   /** An if/else's condition, for a number: `null` leaves it empty. */
   const answered = (
     term: Extract<DerivedTerm, { kind: 'conditional' }>,
+    whole: boolean,
   ): boolean | null => {
-    const holds = asked(term.when, term.emptyIs === 'no');
+    const holds = asked(term.when, term.emptyIs === 'no', whole);
     if (typeof holds === 'boolean') return holds;
     if (holds.kind === 'fault') fault = holds.why;
     return null;
@@ -2038,41 +2097,69 @@ export function evaluateDerivedField(
    * never first rounded half away from zero (`round([A] / 8, 2, half_even)`
    * of 1.00 is 0.12, not 0.13). Every mode is monotone, so rounding the
    * smaller or larger value equals the smaller or larger rounded value. A
-   * quotient declared coarser than the round keeps its own places. The
-   * binder refuses a quotient anywhere else under a round
-   * (`roundsAQuotientTwice`).
+   * quotient declared coarser than the round keeps its own places. FORMULAS-1:
+   * a quotient deeper under the round stays an exact fraction, and a root or
+   * a power right under it is worked out straight to its places. What would
+   * still be rounded twice the binder refuses (`roundsAQuotientTwice`).
+   * `whole` is how a condition on the way is asked (`valueOf`).
    */
   const roundedTo = (
     term: DerivedTerm,
     scale: number,
     mode: CalculationRounding,
+    whole: boolean,
   ): bigint | null => {
     if (
       term.kind === 'arithmetic' &&
       term.operator === 'divide' &&
       (term.scale ?? 0) >= scale
     ) {
-      const left = evaluate(term.left);
-      const right = evaluate(term.right);
+      const left = evaluate(term.left, true);
+      const right = evaluate(term.right, true);
       if (!left || !right) return null;
       if (right.coefficient === 0n) fault = 'dividedByNothing';
       return exactQuotient(left, right, scale, mode)?.coefficient ?? null;
     }
     if (term.kind === 'conditional') {
-      const holds = answered(term);
+      const holds = answered(term, whole);
       return holds === null
         ? null
-        : roundedTo(holds ? term.then : term.else, scale, mode);
+        : roundedTo(holds ? term.then : term.else, scale, mode, whole);
+    }
+    if (term.kind === 'choose') {
+      const found = caseOf(term, whole);
+      if (found.kind !== 'empty' && found.kind !== 'fault')
+        return roundedTo(found, scale, mode, whole);
+      if (found.kind === 'fault') fault = found.why;
+      return null;
+    }
+    if (term.kind === 'call' && term.name === 'iferror') {
+      const before = fault;
+      fault = null;
+      const first = roundedTo(term.args[0]!, scale, mode, true);
+      const wrong = (fault as FormulaFault | null) !== null;
+      fault = before;
+      return wrong ? roundedTo(term.args[1]!, scale, mode, true) : first;
     }
     if (term.kind === 'least' || term.kind === 'greatest') {
-      const left = roundedTo(term.left, scale, mode);
-      const right = roundedTo(term.right, scale, mode);
+      const left = roundedTo(term.left, scale, mode, whole);
+      const right = roundedTo(term.right, scale, mode, whole);
       if (left === null || right === null) return null;
       return (term.kind === 'least' ? left <= right : left >= right)
         ? left
         : right;
     }
-    const value = evaluate(term);
+    const value =
+      term.kind === 'call' && (term.name === 'sqrt' || term.name === 'power')
+        ? numberIn(
+            workOut(
+              term.name,
+              term.args.map((arg) => valueOf(arg, true)),
+              scale,
+              mode,
+            ),
+          )
+        : evaluate(term, true);
     return value ? roundExact(value, scale, mode) : null;
   };
   if (
@@ -2080,7 +2167,7 @@ export function evaluateDerivedField(
     field.valueType === 'yesNo' ||
     field.valueType === 'choice'
   ) {
-    const result = valueOf(field.expression);
+    const result = valueOf(field.expression, false);
     if (zoneMismatch) return { kind: 'zoneMismatch' };
     if (overflow) return { kind: 'overflow' };
     if (result.kind === 'fault') return { kind: 'absent', why: result.why };
@@ -2117,11 +2204,11 @@ export function evaluateDerivedField(
   // ratio, so a quotient in it is never rounded before the line is.
   const ratio = (term: DerivedTerm): Ratio | null => {
     if (term.kind !== 'arithmetic') {
-      const value = evaluate(term);
+      const value = evaluate(term, false);
       return value
         ? {
             numerator: value.coefficient,
-            denominator: 10n ** BigInt(value.scale),
+            denominator: denominatorOf(value),
           }
         : null;
     }
@@ -2154,7 +2241,7 @@ export function evaluateDerivedField(
       ? { numerator: numerator / a, denominator: denominator / a }
       : { numerator, denominator };
   };
-  const exact = field.pricing ? null : evaluate(field.expression);
+  const exact = field.pricing ? null : evaluate(field.expression, false);
   const gross = field.pricing ? ratio(field.expression) : null;
   if (zoneMismatch) return { kind: 'zoneMismatch' };
   if (overflow) return { kind: 'overflow' };
@@ -2256,6 +2343,17 @@ export function derivedOperandsChanged(
 /** FORMULAS-1: the term asks what day it is. */
 export function termReadsToday(term: DerivedTerm): boolean {
   return someTerm(term, (one) => one.kind === 'call' && one.name === 'today');
+}
+
+/** The same, looked up once for each formula: asked at every evaluation. */
+const askingToday = new WeakMap<DerivedTerm, boolean>();
+function asksForToday(term: DerivedTerm): boolean {
+  let asks = askingToday.get(term);
+  if (asks === undefined) {
+    asks = termReadsToday(term);
+    askingToday.set(term, asks);
+  }
+  return asks;
 }
 
 /** X7: the term reads or moves a date or date-time. */
@@ -2837,7 +2935,22 @@ export const NOT_A_NUMBER = {
 } as const;
 
 export const ROUNDED_QUOTIENT_SENTENCE =
-  'A rounding is applied once: round the division itself (round([Amount] / 8, 2, half_even)), or put the division in a field of its own and round that field.';
+  'A rounding is applied once: round the division itself (round([Amount] / 8, 2, half_even)), or put the division in a field of its own and round that field. The same goes for a root or a power.';
+
+/** The functions whose answer is made of the numbers they take; what another
+ * one takes (a text, a count of letters) is no figure that is rounded. */
+const GIVES_ITS_NUMBERS: ReadonlySet<string> = new Set<FormulaFunction>([
+  'abs',
+  'average',
+  'largest',
+  'mean',
+  'mod',
+  'only',
+  'power',
+  'smallest',
+  'sqrt',
+  'total',
+]);
 
 /** The term or any term inside it satisfies `test`. */
 function someTerm(
@@ -2855,9 +2968,19 @@ function someTerm(
  * would round that quotient twice: first half away from zero at its own
  * places, then by the owner's mode (which then does nothing). The evaluator
  * rounds a quotient in the rounded position once (`roundedTo`); any other
- * quotient under a round is refused at compile.
+ * quotient under a round is refused at compile, unless it keeps every place a
+ * division can have: the evaluator then holds the exact fraction.
+ *
+ * FORMULAS-1: INT rounds too. A root, and a power that is not a whole one, has
+ * no exact value to hold: it stands right under the rounding or not at all.
+ * `whole` says whether the exponent is a whole number, for whoever knows what
+ * a field holds.
  */
-export function roundsAQuotientTwice(term: DerivedTerm): boolean {
+export function roundsAQuotientTwice(
+  term: DerivedTerm,
+  whole: (exponent: DerivedTerm) => boolean = (exponent) =>
+    exponent.kind === 'decimalLiteral' && !exponent.value.includes('.'),
+): boolean {
   // `rounded`: the term is in the rounded position of the nearest round.
   const walk = (
     term: DerivedTerm,
@@ -2866,7 +2989,13 @@ export function roundsAQuotientTwice(term: DerivedTerm): boolean {
   ): boolean => {
     if (term.kind === 'round') return walk(term.operand, true, true);
     if (term.kind === 'arithmetic') {
-      if (term.operator === 'divide' && inRound && !rounded) return true;
+      if (
+        term.operator === 'divide' &&
+        inRound &&
+        !rounded &&
+        !isWhole(term)
+      )
+        return true;
       return (
         walk(term.left, false, inRound) || walk(term.right, false, inRound)
       );
@@ -2883,10 +3012,42 @@ export function roundsAQuotientTwice(term: DerivedTerm): boolean {
       return (
         walk(term.left, rounded, inRound) || walk(term.right, rounded, inRound)
       );
+    if (term.kind === 'choose')
+      return (
+        term.cases.some(
+          ({ when, then }) =>
+            conditionOperands(when).some((one) => walk(one, false, false)) ||
+            walk(then, rounded, inRound),
+        ) ||
+        (term.else !== undefined && walk(term.else, rounded, inRound))
+      );
+    if (term.kind === 'test')
+      return termChildren(term).some((child) => walk(child, false, false));
+    if (term.kind === 'call') {
+      if (term.name === 'int') return walk(term.args[0]!, true, true);
+      if (term.name === 'iferror')
+        return term.args.some((arg) => walk(arg, rounded, inRound));
+      const root =
+        term.name === 'sqrt' ||
+        (term.name === 'power' && !whole(term.args[1]!));
+      if (root && inRound && !rounded) return true;
+      const passes = inRound && GIVES_ITS_NUMBERS.has(term.name);
+      return term.args.some((arg) => walk(arg, false, passes));
+    }
     return termChildren(term).some((child) => walk(child, false, inRound));
   };
   return walk(term, false, false);
 }
+
+/** Whether a term is always a whole number, by what its fields hold. */
+const wholeNumber =
+  (typer: { readonly kindOf: (term: DerivedTerm) => FormulaType | string }) =>
+  (term: DerivedTerm): boolean => {
+    const type = typer.kindOf(term);
+    return (
+      typeof type !== 'string' && type.kind === 'number' && !type.type.scale
+    );
+  };
 
 function literalType(value: string): DisplayDecimalType {
   const digits = value.replace(/^-/u, '').replace('.', '');
@@ -2955,6 +3116,8 @@ export function nestedQuotientTooFine(
   term: DerivedTerm,
   places: number,
   top = true,
+  // FORMULAS-1: under a rounding, where a deeper division stays exact.
+  underRound = false,
 ): number | null {
   if (term.kind === 'arithmetic') {
     if (term.operator === 'divide' && !top && (term.scale ?? 0) > places)
@@ -2967,18 +3130,23 @@ export function nestedQuotientTooFine(
       term.operator === 'multiply'
         ? Math.max(power(term.left), power(term.right))
         : 0;
-    const into = term.operator === 'divide' ? places : places + extra;
+    const into = underRound
+      ? MAXIMUM_QUOTIENT_SCALE
+      : term.operator === 'divide'
+        ? places
+        : places + extra;
     return (
-      nestedQuotientTooFine(term.left, into, false) ??
-      nestedQuotientTooFine(term.right, into, false)
+      nestedQuotientTooFine(term.left, into, false, underRound) ??
+      nestedQuotientTooFine(term.right, into, false, underRound)
     );
   }
   // FORMULAS-1: a function works on a value that is not rounded yet, so a
   // division inside one keeps every place a division can have.
   if (term.kind === 'call' || term.kind === 'test')
     places = MAXIMUM_QUOTIENT_SCALE;
+  const under = underRound || term.kind === 'round';
   for (const child of termChildren(term)) {
-    const found = nestedQuotientTooFine(child, places, false);
+    const found = nestedQuotientTooFine(child, places, false, under);
     if (found !== null) return found;
   }
   return null;
@@ -5527,7 +5695,7 @@ export function bindLineTotals(
         id,
         `A rounding is applied once: round to no more than the ${String(targetType.scale)} decimal places of the field it fills.`,
       );
-    if (roundsAQuotientTwice(declaration.expression))
+    if (roundsAQuotientTwice(declaration.expression, wholeNumber(typer)))
       return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     // X7: a duration is rounded once, to its own scale; a finer duration
     // feeding a coarser field would be rounded twice.
@@ -6593,12 +6761,12 @@ export function bindLineTotals(
       }
       return result;
     };
+    shownNumber = (term) =>
+      expressionType(
+        { ...declaration, expression: term, fieldId: '' },
+        new Set([id]),
+      );
     if (declaration.gives !== undefined) {
-      shownNumber = (term) =>
-        expressionType(
-          { ...declaration, expression: term, fieldId: '' },
-          new Set([id]),
-        );
       const type = shownTyper.kindOf(declaration.expression);
       if (typeof type === 'string' && type !== 'cycle')
         return refuse(path, id, type);
@@ -6622,7 +6790,9 @@ export function bindLineTotals(
       return refuse(path, id, resultType);
     // UNIVERSAL-CALCULATIONS-1 fix round (L1): a derived total is stored at
     // its own places; a finer explicit rounding would be rounded twice.
+    // FORMULAS-1: a text, a yes/no or a date has no places to round to.
     if (
+      declaration.gives === undefined &&
       someTerm(
         declaration.expression,
         (term) => term.kind === 'round' && term.scale > declaration.scale,
@@ -6633,7 +6803,7 @@ export function bindLineTotals(
         id,
         `A rounding is applied once: round to no more than the ${String(declaration.scale)} decimal places of the value it fills.`,
       );
-    if (roundsAQuotientTwice(declaration.expression))
+    if (roundsAQuotientTwice(declaration.expression, wholeNumber(shownTyper)))
       return refuse(path, id, ROUNDED_QUOTIENT_SENTENCE);
     const nestedFine = nestedQuotientTooFine(
       declaration.expression,

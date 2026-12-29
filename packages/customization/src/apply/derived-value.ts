@@ -9,6 +9,7 @@ import {
   MAXIMUM_QUOTIENT_SCALE,
   MAXIMUM_ROLLUP_PRECISION,
 } from '../../../canonical-model/src/line-totals.js';
+import { MAXIMUM_SHOWN_TEXT } from '../../../canonical-model/src/line-totals-schema.js';
 import { BOOKED_TIME_SENTENCES } from '../../../canonical-model/src/booked-time.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../../canonical-model/src/time-totals.js';
 import { formulaFieldType } from '../../../canonical-model/src/formula-validation-bindings.js';
@@ -414,9 +415,6 @@ export function addDerivedValue(
   }
 }
 
-/** FORMULAS-1: the letters a text worked out at the look may have. */
-const MAXIMUM_SHOWN_TEXT = 400;
-
 /** FORMULAS-1: what a field or a value of the design holds; a number: nothing. */
 function heldBy(authored: Json, fieldId: string | null) {
   const shown = (
@@ -735,7 +733,8 @@ export function placeDerivedTerm(
     term: DerivedValueTerm,
     top = false,
     rounded: number | null = null,
-    // FORMULAS-1: inside a function a division keeps all its places.
+    // FORMULAS-1: inside a function, and deeper under a rounding, a division
+    // keeps all its places: the evaluator holds it as an exact fraction.
     whole = false,
   ): Json => {
     switch (term.kind) {
@@ -752,8 +751,8 @@ export function placeDerivedTerm(
         return {
           kind: 'arithmetic',
           operator: term.operator,
-          left: resolve(term.left, false, null, whole),
-          right: resolve(term.right, false, null, whole),
+          left: resolve(term.left, false, null, whole || rounded !== null),
+          right: resolve(term.right, false, null, whole || rounded !== null),
           ...(term.operator === 'divide'
             ? {
                 scale:
@@ -790,9 +789,13 @@ export function placeDerivedTerm(
           right: resolve(term.right, false, rounded, whole),
         };
       case 'round':
-        return { ...term, operand: resolve(term.operand, false, term.scale) };
-      // FORMULAS-1: a root, an average or a power is rounded to the places of
-      // the value it fills; inside a larger formula it carries twelve more.
+        return {
+          ...term,
+          operand: resolve(term.operand, false, term.scale, whole),
+        };
+      // FORMULAS-1: a root or a power that no fraction holds is rounded to the
+      // places of the value it fills; inside a larger formula it carries
+      // twelve more. (An average is exact; the places are those of its type.)
       case 'call':
         return {
           kind: 'call',

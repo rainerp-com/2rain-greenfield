@@ -181,6 +181,7 @@ export async function openStaffDraftingService(
       customize: Object.freeze<StaffCustomizeSource>({
         status: (...args) => service.status(...args),
         targets: (...args) => service.targets(...args),
+        today: (...args) => service.today(...args),
         staffOpenedKinds: (...args) => service.staffOpenedKinds(...args),
         reviewChange: (...args) =>
           compile<Awaited<ReturnType<StaffCustomizeSource['reviewChange']>>>(

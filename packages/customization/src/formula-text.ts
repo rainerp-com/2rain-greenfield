@@ -14,7 +14,8 @@
  *   min(a, b)  max(a, b)                   the smaller / larger of two values
  *   round(x, 2)  round(x, 2, half_even)    half_even | half_up | up | down
  *   if([Hours] > 8, a, b)                  =, <>, <, <=, >, >=; and(..), or(..)
- *   days([Start], [End])                   whole calendar days between two
+ *   days([End], [Start])                   whole calendar days between two,
+ *                                          the end first, as in Excel; between
  *                                          DATE fields (a date-time span is
  *                                          rounded half up to whole days)
  *   duration([From], [To], hours, 2, up)   days | hours | minutes, places,
@@ -569,12 +570,19 @@ export function parseFormula(
     if (base === 'count') return aggregate('count', ranges(typed));
     if (base === 'sum') return aggregate('sum', ranges(typed));
     return {
-      kind: 'arithmetic',
-      operator: 'divide',
-      left: aggregate('sum', ranges(typed.replace(/^\w+/u, 'sumif'))),
-      right: aggregate('count', {
-        ...ranges(`countifs(${conditions.map((one) => one.typed).join(', ')})`),
-      }),
+      kind: 'call',
+      name: 'mean',
+      args: [
+        aggregate(
+          'sum',
+          ranges(typed.replace(/^\w+/u, name.replace('average', 'sum'))),
+        ),
+        aggregate('count', {
+          ...ranges(
+            `countifs(${conditions.map((one) => one.typed).join(', ')})`,
+          ),
+        }),
+      ],
     };
   };
   /** INDEX with MATCH, XLOOKUP, VLOOKUP: the number of the record that fits. */
@@ -672,7 +680,7 @@ export function parseFormula(
     const hit = hits[0];
     if (!hit)
       return fail(
-        `The record [${linkText}] points to has no number named “${label}”. You can use ${through.map((f) => `[${f.link!}].[${f.label}]`).join(', ')}.`,
+        `The record [${linkText}] points to has no number or date named “${label}” that can be read here. You can use ${through.map((f) => `[${f.link!}].[${f.label}]`).join(', ')}.`,
       );
     return {
       kind: 'path',
@@ -1186,15 +1194,9 @@ export function parseFormula(
         });
       }
       case 'days': {
+        // As in Excel: the end stands first.
         const { terms } = argumentsOf('days', 2);
-        return {
-          kind: 'duration',
-          unit: 'days',
-          from: terms[0]!,
-          to: terms[1]!,
-          scale: 0,
-          rounding: 'halfAwayFromZero',
-        };
+        return daysBetween(terms[1]!, terms[0]!);
       }
       // Fix round (L3): every term the language holds has a spelling, so a
       // printed formula re-reads to the same term (hours stay hours).
@@ -1325,15 +1327,17 @@ export function parseFormula(
         const { named } = (expect('('), range('average'));
         position = end;
         return {
-          kind: 'arithmetic',
-          operator: 'divide',
-          left: sum,
-          right: aggregate('count', {
-            named,
-            where: [],
-            said: '',
-            text: `count([${named.text}])`,
-          }),
+          kind: 'call',
+          name: 'mean',
+          args: [
+            sum,
+            aggregate('count', {
+              named,
+              where: [],
+              said: '',
+              text: `count([${named.text}])`,
+            }),
+          ],
         };
       }
       case 'header': {
@@ -1359,19 +1363,22 @@ export function parseFormula(
       }
     }
   };
+  /** A number as it was typed, with or without a % behind it. */
+  const written = (text: string, negative: boolean): DerivedValueTerm => {
+    const percent = peek()?.kind === 'symbol' && peek()!.text === '%';
+    if (percent) position += 1;
+    return {
+      kind: 'decimalLiteral',
+      value: literal(percent ? hundredth(text) : text, negative),
+    };
+  };
   const primary = (): DerivedValueTerm => {
     const token = peek();
     if (!token) return fail('The formula ends too early.');
     position += 1;
     if (token.kind === 'text')
       return { kind: 'textLiteral', value: token.text };
-    if (token.kind === 'number') {
-      if (peek()?.kind === 'symbol' && peek()!.text === '%') {
-        position += 1;
-        return { kind: 'decimalLiteral', value: hundredth(token.text) };
-      }
-      return { kind: 'decimalLiteral', value: literal(token.text, false) };
-    }
+    if (token.kind === 'number') return written(token.text, false);
     if (token.kind === 'field') {
       const dot = peek();
       if (dot?.kind === 'symbol' && dot.text === '.') {
@@ -1399,7 +1406,7 @@ export function parseFormula(
     if (token.text === '-' && peek()?.kind === 'number') {
       const number = peek()!;
       position += 1;
-      return { kind: 'decimalLiteral', value: literal(number.text, true) };
+      return written(number.text, true);
     }
     // Fix round: a leading minus on any other value negates it, as -1 x
     // that value (the same currency and unit as the value, unlike 0 - x).
@@ -1664,6 +1671,7 @@ const HIDDEN: ReadonlySet<string> = new Set([
   'total',
   'smallest',
   'largest',
+  'mean',
   'only',
 ]);
 /** Every name a person may type, in the order they are offered. */
@@ -1750,6 +1758,15 @@ export function formulaText(
           ...(term.else ? ['true', print(term.else)] : []),
         ].join(', ')})`;
       case 'call':
+        if (term.name === 'mean') {
+          const [sum, count] = term.args.map((arg) => print(arg, 2));
+          // Over totals that stand already it is their quotient.
+          return sum!.startsWith('sum')
+            ? `average${sum!.slice(3)}`
+            : parent > 2
+              ? `(${sum!} / ${count!})`
+              : `${sum!} / ${count!}`;
+        }
         return term.name === 'only'
           ? print(term.args[0]!)
           : `${EXCEL_WORDS[term.name] ?? term.name}(${term.args.map((arg) => print(arg)).join(', ')})`;
@@ -1767,12 +1784,12 @@ export function formulaText(
       case 'calendarCount':
         return `${term.count === 'months' ? 'months' : `then_${term.count}`}(${print(term.from)}, ${print(term.to)})`;
       // Fix round (L3): a duration prints its unit, places and rounding
-      // unless it is the plain days(a, b); a shift prints its unit.
+      // unless it is the plain days(end, start); a shift prints its unit.
       case 'duration':
         return term.unit === 'days' &&
           term.scale === 0 &&
           term.rounding === 'halfAwayFromZero'
-          ? `days(${print(term.from)}, ${print(term.to)})`
+          ? `days(${print(term.to)}, ${print(term.from)})`
           : `duration(${print(term.from)}, ${print(term.to)}, ${term.unit}, ${String(term.scale)}, ${ROUNDING_TEXT[term.rounding]})`;
       case 'shift':
         return `shift(${print(term.from)}, ${print(term.amount)}, ${term.unit})`;

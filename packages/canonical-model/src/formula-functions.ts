@@ -5,22 +5,33 @@
  * what it gives and how it works it out; the evaluator holds the terms.
  *
  * Every number is an exact decimal (a whole number and its places); nothing
- * here is a floating point number. A root, an average and a power that is not
- * a plain repeated multiplication are rounded once, half away from zero, to
- * the places their term declares.
+ * here is a floating point number. An average, a division and a whole power
+ * stay exact fractions (`exact-fraction.ts`). A root or a power that no
+ * fraction holds is rounded once: by the rounding right around it, else half
+ * away from zero to the places its term declares.
  */
 import type { DisplayDecimalType } from './calculated-display.js';
+import {
+  compared,
+  denominatorOf,
+  dividedBy,
+  fractionOf,
+  magnitude,
+  negated,
+  plus,
+  roundedTo,
+  ten,
+  times,
+  wholeOf,
+  type ExactNumber,
+} from './exact-fraction.js';
 import { withoutTrailing } from './linear-text.js';
+import type { CalculationRounding } from './line-totals-schema.js';
 
 /** A design that uses a function, a text, a yes/no or a choice in a formula,
  * or works one out at the look. Provisional: renumbered at merge. */
 export const FORMULA_FUNCTION_OPERATION_READER = 299;
 export const FORMULA_FUNCTION_QUERY_READER = 299;
-
-export interface ExactNumber {
-  readonly coefficient: bigint;
-  readonly scale: number;
-}
 
 export type FormulaFault =
   | 'dividedByNothing'
@@ -91,7 +102,7 @@ export const MAXIMUM_FORMULA_TEXT = 10_000;
 /** The most values one function takes, and the most cases of one choice. */
 export const MAXIMUM_FUNCTION_VALUES = 16;
 export const MAXIMUM_CASES = 24;
-/** The finest places a root, an average or a power is rounded to. */
+/** The finest places a root or a power is rounded to. */
 export const MAXIMUM_FUNCTION_SCALE = 30;
 /** The digits before the point a power may have. */
 const WHOLE_DIGITS = 38;
@@ -100,28 +111,15 @@ const WHOLE_DIGITS = 38;
 // Exact numbers
 // ---------------------------------------------------------------------------
 
-const ten = (power: number): bigint => 10n ** BigInt(power);
-const magnitude = (value: bigint): bigint => (value < 0n ? -value : value);
+/** Of a fraction no decimal holds, and of a long decimal, the places a text
+ * shows. */
+const FRACTION_PLACES = 18;
+const DECIMAL_PLACES = 36;
 
-/** Half away from zero, as a coefficient at `scale`. */
-function rounded(value: ExactNumber, scale: number): bigint {
-  if (value.scale <= scale) return value.coefficient * ten(scale - value.scale);
-  const divisor = ten(value.scale - scale);
-  const size = magnitude(value.coefficient);
-  const quotient =
-    size / divisor + ((size % divisor) * 2n >= divisor ? 1n : 0n);
-  return value.coefficient < 0n ? -quotient : quotient;
-}
-
-function floorOf(value: ExactNumber): bigint {
-  const unit = ten(value.scale);
-  const quotient = value.coefficient / unit;
-  return value.coefficient % unit < 0n ? quotient - 1n : quotient;
-}
-
-/** The whole number of a position or a count, cut off as Excel does. */
-const wholeOf = (value: ExactNumber): bigint =>
-  value.coefficient / ten(value.scale);
+const exactly = (exact: ExactNumber): FormulaValue => ({
+  kind: 'number',
+  exact,
+});
 
 /** The largest whole number whose square is not above `value`. */
 function wholeRoot(value: bigint): bigint {
@@ -134,12 +132,31 @@ function wholeRoot(value: bigint): bigint {
   }
 }
 
-function squareRoot(value: ExactNumber, scale: number): bigint {
-  // One place more, cut off, then half up: the root of a decimal lies on a
-  // half only when it ends there, so this is the root rounded once.
-  const places = Math.max(scale + 1, Math.ceil(value.scale / 2));
-  const root = wholeRoot(value.coefficient * ten(2 * places - value.scale));
-  return rounded({ coefficient: root, scale: places }, scale);
+function squareRoot(
+  value: ExactNumber,
+  scale: number,
+  mode: CalculationRounding,
+): ExactNumber {
+  const above = value.coefficient;
+  const below = denominatorOf(value);
+  const { coefficient, over = 1n, ...lowest } = fractionOf(above, below);
+  // Of a square the root is exact: 0.25, 1/9.
+  const under = ten(lowest.scale % 2 ? lowest.scale + 1 : lowest.scale) * over;
+  const top = lowest.scale % 2 ? coefficient * 10n : coefficient;
+  const [a, b] = [wholeRoot(top), wholeRoot(under)];
+  if (a * a === top && b * b === under) return fractionOf(a, b);
+  // Else one place more, cut off, and one that says that more follows: so
+  // every way of rounding sees on which side of a half or a whole it lies.
+  const places = scale + 1;
+  const root = wholeRoot((above * ten(2 * places)) / below);
+  return {
+    coefficient: roundedTo(
+      { coefficient: root * 10n + 1n, scale: places + 1 },
+      scale,
+      mode,
+    ),
+    scale,
+  };
 }
 
 /** ln(value / 10^p) at p places, for 1 <= value / 10^p < 10. */
@@ -175,12 +192,11 @@ function toThePower(
   base: ExactNumber,
   exponent: ExactNumber,
   scale: number,
+  mode: CalculationRounding,
 ): FormulaValue {
-  const digits = withoutTrailing(String(magnitude(exponent.coefficient)), '0');
   const whole =
-    exponent.coefficient === 0n ||
-    String(magnitude(exponent.coefficient)).length - digits.length >=
-      exponent.scale;
+    exponent.over === undefined &&
+    exponent.coefficient % ten(exponent.scale) === 0n;
   if (base.coefficient === 0n)
     return exponent.coefficient === 0n
       ? fault('noAnswer')
@@ -188,61 +204,78 @@ function toThePower(
         ? fault('dividedByNothing')
         : number(0n);
   if (base.coefficient < 0n && !whole) return fault('rootOfMinus');
+  const size = magnitude(base.coefficient);
+  const under = denominatorOf(base);
+  const [longest, below] = [String(size).length, String(under).length];
   if (whole) {
-    const times = exponent.coefficient / ten(exponent.scale);
-    const length = String(magnitude(base.coefficient)).length;
-    if (magnitude(times) * BigInt(Math.max(length, base.scale, 1)) <= 4_000n) {
-      const n = magnitude(times);
-      const coefficient = base.coefficient ** n;
-      const places = base.scale * Number(n);
-      // Plain multiplication: exact, but for more than 36 places.
-      if (times >= 0n) {
-        const kept = Math.min(places, 36);
-        const result = rounded({ coefficient, scale: places }, kept);
-        return magnitude(result) >= ten(WHOLE_DIGITS + kept)
+    const n = magnitude(wholeOf(exponent));
+    if (n * BigInt(Math.max(longest, below - 1, 1)) <= 4_000n) {
+      // Plain multiplication: exact, whatever its places.
+      const [a, b] = [base.coefficient ** n, under ** n];
+      const up = exponent.coefficient >= 0n;
+      return up
+        ? magnitude(a) >= b * ten(WHOLE_DIGITS)
           ? fault('tooLarge')
-          : number(result, kept);
-      }
-      const size = magnitude(coefficient);
-      const above = ten(places + scale);
-      const quotient = above / size + ((above % size) * 2n >= size ? 1n : 0n);
-      return quotient >= ten(WHOLE_DIGITS + scale)
-        ? fault('tooLarge')
-        : number(coefficient < 0n ? -quotient : quotient, scale);
+          : exactly(
+              base.over === undefined
+                ? { coefficient: a, scale: base.scale * Number(n) }
+                : fractionOf(a, b),
+            )
+        : b >= magnitude(a) * ten(WHOLE_DIGITS)
+          ? fault('tooLarge')
+          : exactly(fractionOf(b, a));
     }
   }
   // e^(exponent x ln base), with far more places than are kept.
-  const size = magnitude(base.coefficient);
-  const length = String(size).length;
   const p =
     WHOLE_DIGITS +
     scale +
     30 +
     String(magnitude(exponent.coefficient)).length +
-    String(length + base.scale).length;
+    String(longest + below).length;
   const one = ten(p);
-  const lead = (size * one) / ten(length - 1);
-  const shift = BigInt(length - 1 - base.scale);
+  // The base as 1 to 10 times a power of ten.
+  let shift = longest - below;
+  const led = () =>
+    shift < 0
+      ? (size * ten(-shift) * one) / under
+      : (size * one) / (under * ten(shift));
+  let lead = led();
+  if (lead < one) {
+    shift -= 1;
+    lead = led();
+  }
   const tenth = logarithm((10n * one) / 8n, p) + 3n * logarithm(2n * one, p);
   const y =
-    ((logarithm(lead, p) + shift * tenth) * exponent.coefficient) /
-    ten(exponent.scale);
+    ((logarithm(lead, p) + BigInt(shift) * tenth) * exponent.coefficient) /
+    denominatorOf(exponent);
   if (y > BigInt(WHOLE_DIGITS + 1) * tenth) return fault('tooLarge');
-  if (y < -BigInt(scale + 2) * tenth) return number(0n, scale);
   // An answer that ends (4^0.5) comes out a hair beside itself: first to
-  // twenty places more, then once to its own.
-  const near = rounded(
-    { coefficient: exponential(y, p), scale: p },
-    scale + 20,
+  // twenty places more, then once to its own. One that is next to nothing is
+  // still more than nothing.
+  const finer = scale + 20;
+  const near =
+    y < -BigInt(finer) * tenth
+      ? 1n
+      : roundedTo({ coefficient: exponential(y, p), scale: p }, finer) || 1n;
+  const odd = whole && wholeOf(exponent) % 2n !== 0n;
+  const result = roundedTo(
+    { coefficient: base.coefficient < 0n && odd ? -near : near, scale: finer },
+    scale,
+    mode,
   );
-  const result = rounded({ coefficient: near, scale: scale + 20 }, scale);
-  if (result >= ten(WHOLE_DIGITS + scale)) return fault('tooLarge');
-  const odd = whole && (exponent.coefficient / ten(exponent.scale)) % 2n !== 0n;
-  return number(base.coefficient < 0n && odd ? -result : result, scale);
+  return magnitude(result) >= ten(WHOLE_DIGITS + scale)
+    ? fault('tooLarge')
+    : number(result, scale);
 }
 
 /** A number as a person writes it, without places it does not need. */
-export function plainNumber({ coefficient, scale }: ExactNumber): string {
+export function plainNumber(value: ExactNumber): string {
+  const scale =
+    value.over === undefined
+      ? Math.min(value.scale, DECIMAL_PLACES)
+      : FRACTION_PLACES;
+  const coefficient = roundedTo(value, scale);
   const digits = String(magnitude(coefficient)).padStart(scale + 1, '0');
   const fraction = scale ? withoutTrailing(digits.slice(-scale), '0') : '';
   const whole = scale ? digits.slice(0, -scale) : digits;
@@ -341,10 +374,8 @@ function writtenNumber(value: ExactNumber, format: string): string | null {
   if (!parts) return null;
   const [, grouped, least = '0', places = '', percent] = parts;
   const scale = places.length;
-  const coefficient = rounded(
-    percent
-      ? { coefficient: value.coefficient * 100n, scale: value.scale }
-      : value,
+  const coefficient = roundedTo(
+    percent ? { ...value, coefficient: value.coefficient * 100n } : value,
     scale,
   );
   const digits = String(magnitude(coefficient)).padStart(scale + 1, '0');
@@ -470,6 +501,13 @@ export const FORMULA_FUNCTIONS = Object.freeze({
   },
   text: { least: 2, most: 2, takes: 'a number or a date, and how to write it' },
   value: { least: 1, most: 1, takes: 'a text' },
+  /** The average over records: their sum and how many they are. */
+  mean: {
+    least: 2,
+    most: 2,
+    scaled: true,
+    takes: 'a sum and how many it adds up',
+  },
   /** One value found twice (the lowest and the highest that fit), or none. */
   only: { least: 2, most: 2, takes: 'one number found twice' },
 } as const satisfies Readonly<Record<string, FunctionShape>>);
@@ -621,6 +659,14 @@ export function functionType(
             type: { ...shared.type, precision, scale: places },
           };
     }
+    case 'mean': {
+      const type = numberAt(0);
+      if (!type || !unmeasured(1)) return refusal;
+      const precision = whole(type) + scale;
+      return precision > 76
+        ? TOO_LARGE
+        : { kind: 'number', type: { ...type, precision, scale } };
+    }
     case 'smallest':
     case 'largest': {
       const shared = sharedType(args);
@@ -707,12 +753,14 @@ const textAt = (values: readonly FormulaValue[], at: number): string => {
 /**
  * Work out one function. `values` are its worked-out values; a fault among
  * them is the answer, but for IFERROR and ISBLANK. Where an empty value has no
- * meaning, the answer is empty.
+ * meaning, the answer is empty. `mode` is the rounding right around a root or a
+ * power that is not exact, to `scale` places.
  */
 export function workOut(
   name: FormulaFunction,
   values: readonly FormulaValue[],
   scale = 0,
+  mode: CalculationRounding = 'halfAwayFromZero',
 ): FormulaValue {
   if (name === 'iferror')
     return values[0]!.kind === 'fault' ? values[1]! : values[0]!;
@@ -727,17 +775,13 @@ export function workOut(
       value.kind === 'number' ? [value.exact] : [],
     );
     if (!given.length) return EMPTY;
-    const places = Math.max(...given.map((one) => one.scale));
-    const sum = given.reduce(
-      (all, one) => all + one.coefficient * ten(places - one.scale),
-      0n,
+    const sum = given.reduce(plus);
+    // The average is the exact fraction; whoever uses it rounds it, once.
+    return exactly(
+      name === 'total'
+        ? sum
+        : dividedBy(sum, { coefficient: BigInt(given.length), scale: 0 }),
     );
-    if (name === 'total') return number(sum, places);
-    // sum / count, rounded once from the exact fraction.
-    const above = magnitude(sum) * ten(scale);
-    const below = BigInt(given.length) * ten(places);
-    const quotient = above / below + ((above % below) * 2n >= below ? 1n : 0n);
-    return number(sum < 0n ? -quotient : quotient, scale);
   }
   if (name === 'substitute' && values[2]!.kind === 'empty')
     values = [
@@ -748,33 +792,35 @@ export function workOut(
   if (values.some(({ kind }) => kind === 'empty')) return EMPTY;
   switch (name) {
     case 'abs': {
-      const { coefficient, scale: places } = exactAt(values, 0);
-      return number(magnitude(coefficient), places);
+      const value = exactAt(values, 0);
+      return exactly({ ...value, coefficient: magnitude(value.coefficient) });
     }
     case 'int':
-      return number(floorOf(exactAt(values, 0)));
+      return number(roundedTo(exactAt(values, 0), 0, 'floor'));
+    case 'mean': {
+      const count = exactAt(values, 1);
+      return count.coefficient === 0n
+        ? fault('dividedByNothing')
+        : exactly(dividedBy(exactAt(values, 0), count));
+    }
     case 'mod': {
       const left = exactAt(values, 0);
       const right = exactAt(values, 1);
       if (right.coefficient === 0n) return fault('dividedByNothing');
-      const places = Math.max(left.scale, right.scale);
-      const a = left.coefficient * ten(places - left.scale);
-      const b = right.coefficient * ten(places - right.scale);
-      const rest = a % b;
       // As in Excel the rest has the sign of what it is divided by.
-      return number(
-        rest !== 0n && rest < 0n !== b < 0n ? rest + b : rest,
-        places,
+      const fits = roundedTo(dividedBy(left, right), 0, 'floor');
+      return exactly(
+        plus(left, negated(times(right, { coefficient: fits, scale: 0 }))),
       );
     }
     case 'sqrt': {
       const value = exactAt(values, 0);
       return value.coefficient < 0n
         ? fault('rootOfMinus')
-        : number(squareRoot(value, scale), scale);
+        : exactly(squareRoot(value, scale, mode));
     }
     case 'power':
-      return toThePower(exactAt(values, 0), exactAt(values, 1), scale);
+      return toThePower(exactAt(values, 0), exactAt(values, 1), scale, mode);
     case 'smallest':
     case 'largest': {
       const least = name === 'smallest';
@@ -784,16 +830,9 @@ export function workOut(
         );
         return dated(least ? Math.min(...days) : Math.max(...days));
       }
-      return values.reduce((best, _, at) => {
-        const a = exactAt([best], 0);
-        const b = exactAt(values, at);
-        const places = Math.max(a.scale, b.scale);
-        const left = a.coefficient * ten(places - a.scale);
-        const right = b.coefficient * ten(places - b.scale);
-        return number(
-          (least ? left <= right : left >= right) ? left : right,
-          places,
-        );
+      return values.reduce((best, one, at) => {
+        const order = compared(exactAt([best], 0), exactAt(values, at));
+        return (least ? order <= 0 : order >= 0) ? best : one;
       });
     }
     case 'year':
@@ -909,10 +948,7 @@ export function workOut(
       return number(sign === '-' ? -coefficient : coefficient, fraction.length);
     }
     case 'only': {
-      const left = exactAt(values, 0);
-      const right = exactAt(values, 1);
-      const places = Math.max(left.scale, right.scale);
-      return rounded(left, places) === rounded(right, places)
+      return compared(exactAt(values, 0), exactAt(values, 1)) === 0
         ? values[0]!
         : fault('severalFit');
     }

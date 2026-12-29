@@ -6,8 +6,15 @@ import type { ReadAs } from '../../canonical-model/src/line-totals-schema.js';
 import type { FormulaField } from './formula-text.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 
-/** The fields a formula on `target` may read, and the ones it may fill. */
-export function formulaFields(target: LiteralValidationTarget): {
+/**
+ * The fields a formula on `target` may read, and the ones it may fill. A value
+ * reads numbers and dates through a link, a rule reads texts, yes/no and
+ * choices there too.
+ */
+export function formulaFields(
+  target: LiteralValidationTarget,
+  asks: 'value' | 'rule' = 'value',
+): {
   readonly picker: readonly (FormulaField & { readonly date: boolean })[];
   readonly fillable: readonly {
     fieldId: string;
@@ -73,10 +80,13 @@ export function formulaFields(target: LiteralValidationTarget): {
       }),
     ),
     // FORMULAS-1: texts, yes/no and choices, and what a total counts by.
-    ...(target.otherKinds ?? []).map((field) => ({
-      ...field,
-      date: field.holds === 'date',
-    })),
+    ...(target.otherKinds ?? []).flatMap((field) =>
+      asks === 'value' &&
+      field.relationId !== undefined &&
+      field.collection === undefined
+        ? []
+        : [{ ...field, date: field.holds === 'date' }],
+    ),
   ];
   const fillable = own.flatMap(({ fieldId, label, valueType }) =>
     valueType.kind === 'decimal'

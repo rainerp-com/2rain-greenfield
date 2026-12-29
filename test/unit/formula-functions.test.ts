@@ -6,6 +6,8 @@ import {
   workOut,
   type FormulaValue,
 } from '../../packages/canonical-model/src/formula-functions.js';
+import { roundedTo } from '../../packages/canonical-model/src/exact-fraction.js';
+import { evaluateDerivedField } from '../../packages/canonical-model/src/line-totals.js';
 import {
   formulaSampleId,
   formulaText,
@@ -272,38 +274,192 @@ test('roots and powers are exact to the last place they keep', () => {
     kind: 'number',
     exact: { coefficient, scale },
   });
-  const digits = (value: FormulaValue) => {
+  const digits = (value: FormulaValue, places: number) => {
     assert.ok(value.kind === 'number', value.kind);
-    return value.exact.coefficient;
+    return roundedTo(value.exact, places);
   };
   assert.equal(
-    digits(workOut('sqrt', [number(2n)], 30)),
+    digits(workOut('sqrt', [number(2n)], 30), 30),
     1_414213562373095048801688724210n,
   );
   assert.equal(
-    digits(workOut('power', [number(2n), number(5n, 1)], 30)),
+    digits(workOut('power', [number(2n), number(5n, 1)], 30), 30),
     1_414213562373095048801688724210n,
   );
-  assert.equal(digits(workOut('power', [number(4n), number(5n, 1)], 0)), 2n);
+  assert.equal(digits(workOut('power', [number(4n), number(5n, 1)], 0), 0), 2n);
   assert.equal(
-    digits(workOut('power', [number(25n, 2), number(5n, 1)], 1)),
+    digits(workOut('power', [number(25n, 2), number(5n, 1)], 1), 1),
     5n,
   );
   assert.equal(
-    digits(workOut('power', [number(27n), number(3333n, 4)], 6)),
+    digits(workOut('power', [number(27n), number(3333n, 4)], 6), 6),
     2999670n,
   );
   // e to many places: (1 + 1/10^6)^(10^6)
   assert.equal(
-    digits(workOut('power', [number(1_000_001n, 6), number(1_000_000n)], 12)),
+    digits(workOut('power', [number(1_000_001n, 6), number(1_000_000n)], 12), 12),
     2_718280469319n,
   );
   assert.equal(
-    digits(workOut('power', [number(105n, 2), number(-2n)], 10)),
+    digits(workOut('power', [number(105n, 2), number(-2n)], 10), 10),
     9070294785n,
   );
   assert.equal(
-    digits(workOut('average', [number(1n), number(1n), number(2n)], 20)),
+    digits(workOut('average', [number(1n), number(1n), number(2n)], 20), 20),
     133333333333333333333n,
+  );
+});
+
+/** The formula over these numbers, by the name of a field or a total. */
+function over(
+  formula: string,
+  numbers: Readonly<Record<string, string>>,
+  scale = 2,
+) {
+  const labels = Object.keys(numbers).filter((label) => !label.includes(' of '));
+  const parsed = parseFormula(
+    formula,
+    [
+      ...labels.map((label) => ({ fieldId: id(label), label })),
+      ...FIELDS.filter(({ collection }) => collection !== undefined),
+    ],
+    undefined,
+    true,
+  );
+  assert.ok(parsed.status === 'parsed', `${formula}: ${JSON.stringify(parsed)}`);
+  const samples = Object.fromEntries(
+    Object.entries(numbers).map(([label, value]) => [
+      label.includes(' of ') ? formulaSampleId(label) : id(label),
+      value,
+    ]),
+  );
+  const holds = parsed.gives;
+  const got = previewFormula(
+    parsed.term,
+    {
+      precision: holds ? (holds === 'text' ? 200 : 1) : 38,
+      scale: holds ? 0 : scale,
+      ...(holds ? { holds } : {}),
+    },
+    samples,
+    TABLE_DAY,
+  );
+  return got.status === 'value' ? got.value : got;
+}
+
+test('the five examples of the review: an amount is rounded once, at the end', () => {
+  // Lines priced 1.00, 1.00 and 1.01.
+  assert.equal(
+    over('AVERAGE([Pebbles].[Weight]) * [Quantity]', {
+      'Sum of Weight (Pebbles)': '3.01',
+      'Count of Pebbles': '3',
+      Quantity: '5000',
+    }),
+    '5016.67',
+  );
+  const three = (a: string, b: string, c: string) => ({ A: a, B: b, C: c });
+  assert.equal(
+    over('AVERAGE([A]; [B]; [C]) * [Quantity]', {
+      ...three('1.00', '1.00', '1.01'),
+      Quantity: '5000',
+    }),
+    '5016.67',
+  );
+  assert.equal(over('INT([Cases] / 12 * 3)', { Cases: '4' }, 0), '1');
+  assert.equal(
+    over(
+      'ROUNDDOWN(AVERAGE([A]; [B]; [C]) * 3; 2)',
+      three('10.00', '10.00', '10.01'),
+    ),
+    '30.01',
+  );
+  assert.equal(
+    over(
+      'ROUNDUP(AVERAGE([A]; [B]; [C]) * 3; 2)',
+      three('0.01', '0.01', '0.03'),
+    ),
+    '0.05',
+  );
+});
+
+test('whatever cuts, counts, compares or writes a number reads the exact fraction', () => {
+  const four = { Cases: '4', Eight: '8', Code: '0' };
+  for (const [formula, expected, scale] of [
+    ['ROUND([Cases] / 12 * 3, 2, half_even)', '1'],
+    ['ROUNDDOWN([Cases] / 12 * 3, 0)', '1'],
+    ['ROUNDUP([Cases] / 12 * 3, 0)', '1'],
+    ['ROUNDUP([Cases] / 12 * 3.0001, 0)', '2'],
+    ['MOD([Cases] / 12 * 3, 1)', '0'],
+    ['ABS([Cases] / -12) * 3', '1'],
+    ['if([Cases] / 12 * 3 = 1, 10, 20)', '10'],
+    ['if([Cases] / 12 * 3 >= 1, 10, 20)', '10'],
+    ['ROUNDDOWN(IFERROR([Cases] / 12 * 3, 0), 0)', '1'],
+    ['ROUNDDOWN(IFS([Cases] > 9, 0, true, [Cases] / 12 * 3), 0)', '1'],
+    ['ROUNDDOWN(MAX([Cases] / 12 * 3, 0.5, 0), 0)', '1'],
+    ['CONCAT([Cases] / 12 * 3)', '1'],
+    ['CONCAT([Cases] / 12)', '0.333333333333333333'],
+    ['LEFT("abc", [Cases] / 12 * 3)', 'a'],
+    ['TEXT([Cases] / 12 * 0.015, "0.00")', '0.01'],
+    // A root of a square and a whole power are exact, and so is what is made
+    // of them; a third as the exponent is a third.
+    ['ROUNDDOWN(POWER([Cases], -1) * 12, 0)', '3'],
+    ['ROUNDDOWN(POWER([Cases] / 12, 2) * 9, 0)', '1'],
+    ['ROUNDDOWN(POWER([Eight], 1 / 3), 0)', '2'],
+    ['INT(SQRT([Cases] / 9 * 9))', '2'],
+    ['MOD(SQRT([Cases] / 36) * 3, 1)', '0'],
+    // Rounded straight to its places by the rounding right around it.
+    ['ROUNDDOWN(SQRT([Eight]), 2)', '2.82'],
+    ['ROUNDUP(SQRT([Eight]), 2)', '2.83'],
+    ['ROUNDUP(IFERROR(SQRT([Eight]), 0), 2)', '2.83'],
+    ['ROUNDDOWN([Eight] ^ 0.5, 2)', '2.82'],
+    ['ROUNDUP(10 ^ -50.5, 2)', '0.01'],
+    // A division that is asked to keep four places keeps four.
+    ['ABS(divide([Cases], 12, 4)) * 3', '0.9999', 4],
+  ] as const)
+    assert.equal(over(formula, four, scale ?? 2), expected, formula);
+});
+
+test('a root is rounded on the right side of a half, however near it lies', () => {
+  // 1.5 squared and a hair on either side of it.
+  const of = (value: string, how: string) =>
+    over(`ROUND(SQRT([A]), 0, ${how})`, { A: value }, 0);
+  assert.equal(of('2.25', 'half_up'), '2');
+  assert.equal(of('2.25', 'half_even'), '2');
+  assert.equal(of('6.25', 'half_even'), '2');
+  assert.equal(of('6.250000000000000001', 'half_even'), '3');
+  assert.equal(of('2.249999999999999999', 'half_up'), '1');
+  assert.equal(of('4.000000000000000001', 'up'), '3');
+  assert.equal(of('3.999999999999999999', 'down'), '1');
+});
+
+test('who asks a formula with TODAY for its value gives the day', () => {
+  const parsed = parseFormula('if([Start] < today(), 2, 1)', FIELDS);
+  assert.ok(parsed.status === 'parsed');
+  const field = { expression: parsed.term as never, precision: 9, scale: 0 };
+  assert.throws(
+    () => evaluateDerivedField(field, { [id('Start')]: '2026-01-31' }),
+    /asks TODAY and no day was given/u,
+  );
+  // Also where this record's values never lead to it.
+  assert.throws(() => evaluateDerivedField(field, {}), /no day was given/u);
+});
+
+test('small things people type as in Excel', () => {
+  assert.equal(over('[A] * -5%', { A: '200' }), '-10');
+  assert.equal(over('-5%', { A: '200' }), '-0.05');
+  assert.deepEqual(answer('days([Until], [Start])'), {
+    status: 'value',
+    value: '43',
+  });
+  // Printed as it is read, over totals that stand already too.
+  const parsed = parseFormula('average([Pebbles].[Weight]) * 2', FIELDS);
+  assert.ok(parsed.status === 'parsed');
+  assert.equal(
+    formulaText(parsed.term, FIELDS, parsed.aggregates),
+    'average([Pebbles].[Weight]) * 2',
+  );
+  assert.equal(
+    formulaText(parsed.term, FIELDS),
+    '[Sum of Weight (Pebbles)] / [Count of Pebbles] * 2',
   );
 });

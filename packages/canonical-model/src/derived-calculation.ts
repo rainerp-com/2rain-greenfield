@@ -16,6 +16,7 @@
  * that declares one anywhere takes this rung.
  */
 import type { DisplayDecimalType } from './calculated-display.js';
+import { compared, roundedTo, type ExactNumber } from './exact-fraction.js';
 import {
   functionShape,
   isFormulaFunction,
@@ -418,6 +419,35 @@ const FORMULA_KINDS = new Set<unknown>([
   'not',
   'yes',
 ]);
+/**
+ * A division inside a larger calculation under a rounding: refused before, now
+ * kept as an exact fraction until that rounding. What a condition compares is
+ * no part of it.
+ */
+function roundsAFraction(term: unknown, inside = false): boolean {
+  if (!isRecord(term)) return false;
+  switch (term.kind) {
+    case 'arithmetic':
+      return (
+        (inside && term.operator === 'divide') ||
+        roundsAFraction(term.left, true) ||
+        roundsAFraction(term.right, true)
+      );
+    case 'least':
+    case 'greatest':
+      return (
+        roundsAFraction(term.left, inside) ||
+        roundsAFraction(term.right, inside)
+      );
+    case 'conditional':
+      return (
+        roundsAFraction(term.then, inside) || roundsAFraction(term.else, inside)
+      );
+    default:
+      return false;
+  }
+}
+
 /** The term says something the language could not say before FORMULAS-1. */
 export function termUsesFunctions(term: unknown, depth = 0): boolean {
   if (!isRecord(term) || depth > 24) return false;
@@ -427,6 +457,7 @@ export function termUsesFunctions(term: unknown, depth = 0): boolean {
     term.emptyIs !== undefined ||
     term.rounding === 'awayFromZero' ||
     term.rounding === 'towardZero' ||
+    (term.kind === 'round' && roundsAFraction(term.operand)) ||
     pinnedSubterms(term).some((sub) => termUsesFunctions(sub, depth + 1))
   );
 }
@@ -544,12 +575,7 @@ export function conditionOperands<T>(
 // Exact evaluation helpers
 // ---------------------------------------------------------------------------
 
-export interface ExactValue {
-  readonly coefficient: bigint;
-  readonly scale: number;
-}
-
-const alignTo = (value: ExactValue, scale: number): bigint =>
+const alignTo = (value: ExactNumber, scale: number): bigint =>
   value.coefficient * 10n ** BigInt(scale - value.scale);
 
 /**
@@ -559,10 +585,11 @@ const alignTo = (value: ExactValue, scale: number): bigint =>
  * `floor` round toward positive and negative infinity.
  */
 export function roundExact(
-  value: ExactValue,
+  value: ExactNumber,
   scale: number,
   mode: CalculationRounding,
 ): bigint {
+  if (value.over !== undefined) return roundedTo(value, scale, mode);
   if (value.scale <= scale) return alignTo(value, scale);
   const divisor = 10n ** BigInt(value.scale - scale);
   const negative = value.coefficient < 0n;
@@ -590,7 +617,9 @@ export function roundExact(
 }
 
 /** -1, 0 or 1 as `left` is below, equal to or above `right`. */
-export function compareExact(left: ExactValue, right: ExactValue): number {
+export function compareExact(left: ExactNumber, right: ExactNumber): number {
+  if (left.over !== undefined || right.over !== undefined)
+    return compared(left, right);
   const scale = Math.max(left.scale, right.scale);
   const a = alignTo(left, scale);
   const b = alignTo(right, scale);

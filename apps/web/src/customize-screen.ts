@@ -977,6 +977,8 @@ export interface CustomizeScreenService {
   ): Promise<ActivationOutcome>;
   status(actor?: TrustedRequestContext): Promise<CustomizationStatus>;
   targets(actor?: TrustedRequestContext): Promise<CustomizationTargets>;
+  /** FORMULAS-1: the company's day, for a sample that asks TODAY. */
+  today?(actor?: TrustedRequestContext): Promise<string | undefined>;
   workflows?(actor?: TrustedRequestContext): Promise<readonly LiveWorkflow[]>;
   /** STARTER-2: the ready-made companies, for a person who may customize. */
   starters?(actor?: TrustedRequestContext): Promise<CustomizeStarters | null>;
@@ -2735,6 +2737,7 @@ export async function renderCustomizeScreen(
               (target) => target.entityId === submission.entity,
             ),
             submission,
+            await service.today?.(actor),
           );
           if (result.status === 'form')
             return page('Calculate a field', result.html);
@@ -4781,7 +4784,7 @@ function validationForm(
       ? `<form method="post" data-customize-form="oneOfSeveral">${subject}<input type="hidden" name="check" value="atLeastOne"><fieldset class="panel"><legend>At least one of several fields</legend><p class="hint">Tick two or more. A record that has none of them is not saved. Leave out a field that must always be filled in: with it the rule would never refuse anything.</p>${several.map((f) => `<label><input type="checkbox" name="one_of:${escapeHtml(f.fieldId)}" value="on"> ${escapeHtml(f.label)}</label>`).join(' ')}<label>Message when none is filled in <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft this rule</button></p></fieldset></form>`
       : '';
   // FORMULAS-1: whatever a formula can say.
-  const { picker } = formulaFields(target);
+  const { picker } = formulaFields(target, 'rule');
   const readable = picker.filter(({ collection }) => collection === undefined);
   const examples = (side: string, words: string) =>
     `<fieldset><legend>${words}</legend>${readable
@@ -11176,7 +11179,7 @@ const HELP =
 const FUNCTION_HELP: readonly (readonly [string, string])[] = [
   [
     'Numbers',
-    'sum(a, b) and average(a, b) leave empty values out; min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), roundup(x, 2), rounddown(x, 2), abs(x), int(x), mod(x, 7), power(x, 2) or x ^ 2, sqrt(x), divide(a, b, 4). A root, an average, and a power that is not a whole one are rounded to the places of the field.',
+    'sum(a, b) and average(a, b) leave empty values out; min(a, b), max(a, b), round(x, 2) or round(x, 2, half_even | half_up | up | down), roundup(x, 2), rounddown(x, 2), abs(x), int(x), mod(x, 7), power(x, 2) or x ^ 2, sqrt(x), divide(a, b, 4). Divisions and averages inside a function or a rounding are exact until the one rounding at the end.',
   ],
   [
     'Conditions',
@@ -11184,7 +11187,7 @@ const FUNCTION_HELP: readonly (readonly [string, string])[] = [
   ],
   [
     'Dates',
-    'date + 30, date − date, today(), year(d), month(d), day(d), edate(d, 1), eomonth(d, 0), date(2026, 12, 31), days(start, end), weekdays(start, end), weekend_days(start, end), networkdays(start, end) with the last day, datedif(start, end, "m"), months(start, end), then_weeks(start, end), then_days(start, end), duration(start, end, hours, 2, up), shift(d, 365, days). today() works only in a new value that is worked out when somebody looks, not in a saved field.',
+    'date + 30, date − date, today(), year(d), month(d), day(d), edate(d, 1), eomonth(d, 0), date(2026, 12, 31), days(end, start) with the end first as in Excel, weekdays(start, end), weekend_days(start, end), networkdays(start, end) with the last day, datedif(start, end, "m"), months(start, end), then_weeks(start, end), then_days(start, end), duration(start, end, hours, 2, up), shift(d, 365, days). today() works only in a new value that is worked out when somebody looks, not in a saved field.',
   ],
   [
     'Texts',
@@ -11192,7 +11195,7 @@ const FUNCTION_HELP: readonly (readonly [string, string])[] = [
   ],
   [
     'Records of a collection',
-    'sum([Lines].[Amount]), average([Lines].[Amount]), count([Lines]), lowest(...), highest(...), sumif([Lines].[Kind], "x", [Lines].[Amount]), sumifs, countif([Lines].[Kind], "x"), countifs, averageif, xlookup("x", [Lines].[Kind], [Lines].[Price]), vlookup and index([Lines].[Price], match("x", [Lines].[Kind], 0)) for the number of the record that fits: empty when none does, or when several do with different numbers. A formula over totals is a new value of the record, worked out when it is read.',
+    'sum([Lines].[Amount]), average([Lines].[Amount]) (empty while one of the lines has no amount, where Excel would leave that line out), count([Lines]), lowest(...), highest(...), sumif([Lines].[Kind], "x", [Lines].[Amount]), sumifs, countif([Lines].[Kind], "x"), countifs, averageif, xlookup("x", [Lines].[Kind], [Lines].[Price]), vlookup and index([Lines].[Price], match("x", [Lines].[Kind], 0)) for the number of the record that fits: empty when none does, or when several do with different numbers. A formula over totals is a new value of the record, worked out when it is read.',
   ],
 ];
 
@@ -11282,6 +11285,8 @@ export type FormulaSubmission =
 export function formulaSubmission(
   target: LiteralValidationTarget | undefined,
   submission: FormulaInput,
+  /** The company's day. */
+  today: string = new Date().toISOString().slice(0, 10),
 ): FormulaSubmission {
   if (!target) return { status: 'form', html: formulaForm(undefined) };
   const { picker, fillable } = formulaFields(target);
@@ -11349,7 +11354,7 @@ export function formulaSubmission(
     parsed.term,
     fill,
     { ...Object.fromEntries(zeros.map((id) => [id, '0'])), ...samples },
-    new Date().toISOString().slice(0, 10),
+    today,
   );
   const more = {
     // Kept only where it is not what the names of today would print.

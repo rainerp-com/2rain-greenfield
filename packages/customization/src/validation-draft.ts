@@ -286,7 +286,7 @@ export function formulaValidationDraft(
     readonly refused?: ExampleValues;
   },
 ): ValidationPatch {
-  const { picker } = formulaFields(target);
+  const { picker } = formulaFields(target, 'rule');
   const parsed = parseFormula(input.formula, picker, undefined, true);
   if (parsed.status === 'refused') throw new Error(parsed.message);
   if (parsed.aggregates?.length)

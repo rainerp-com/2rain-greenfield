@@ -198,14 +198,14 @@ export const FORMULA_TABLE: readonly FormulaRow[] = [
     records,
   ),
   row('DAYS', 'number', [
-    ['DAYS([Start], [Until])', '43'],
-    ['days([Until]; [Start])', '-43'],
-    ['days([Start], [Someday])', null],
+    ['DAYS([Until], [Start])', '43'],
+    ['days([Start]; [Until])', '-43'],
+    ['days([Someday], [Start])', null],
   ]),
   row('NETWORKDAYS', 'number', [
     ['NETWORKDAYS([Start], [Until])', '30'],
     ['networkdays(date(2026, 2, 2), date(2026, 2, 6))', '5'],
-    ['networkdays([Start], [Someday])', null],
+    ['networkdays([Someday], [Start])', null],
   ]),
   row('DATEDIF', 'number', [
     ['DATEDIF([Start], [Until], "d")', '43'],
