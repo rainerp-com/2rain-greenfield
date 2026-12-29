@@ -48,3 +48,12 @@ FOR SLICE 2, FROM ASK-PERSON-1 (packet/ASK-PERSON-1; it lands first): it widens 
    RULING for 1b, its FIRST part, before anything can be opened: the login is tied to the customer AND the company of its live call by the database itself, not by a setting of the transaction. Say what it costs on a list of 10,000 and on a report; if a check for each row is too dear, find the place where it is asked once for each transaction and cannot be passed. A database for each customer is no answer.
 3. The small ones of the read: the two log settings for both logins; `connection_key_put` refuses mail kinds; 0403 stops with an error when a text it exchanges is not found; a control for "closing a page only looks"; the sentence of the yes in 1b (a shared type shows every field, also those the company added; what an app read leaves no trace).
 Push CODE FINAL AGAIN DOOR-1A; the same reader reads that difference alone. Then go on with 1b.
+
+
+## 1a IS ACCEPTED at 45ea837ca, 29 December (claude/review-DOOR-1A-code-2). Go on with 1b, first part first
+1. The login is tied to the customer AND the company of its live call by the database (the ruling above).
+2. RULING, together with it: a change to ANY record by this login (tables of the modules too, not only of the platform) stands only where the same transaction holds the app's own trail row with a live call; so nothing can be changed quietly. Without a call it can change nothing at all. Say what it costs on a write and on a read of 10,000.
+3. Later acts (slice 2): a table of the platform is opened to it only under that same condition, never by taking it off the list. Books, stock and approvals stay closed to it; after a person's yes the act runs on another login.
+4. A table in a new schema is on the list by itself too, or the test is red.
+5. The owner's table and the sentences on what remains: word for word as in the read.
+Write the design of 1b in your record before you build it, at most 60 lines, with what it costs, then push DESIGN READY DOOR-1B: the same reader reads it. Go on with the parts of 1b that do not hang on it.
