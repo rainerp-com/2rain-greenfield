@@ -5,7 +5,7 @@ CI tier: pull request
 Branch `packet/FINISH-COST-1` from `packet/BUILT-IN-OUT-1` ba8a3d215, its BUILT head 2db8f127c (batch 287 in it) joined. Critical: who sees costs. One migration, **0405** (provisional). **Grants: none.** No role, login, table grant or EXECUTE grant; seven new inner functions, taken from PUBLIC. No new kind of change; nothing opens in the real sign-in. Not pushed to main, no pull request.
 
 ## For the owner's yes, in one sentence
-**While no record type of the company brings goods in at a cost, the owner (who sits in the owner's seat of that company, or holds every right to read there) may type and read the amounts of a stock count and of opening stock; today nobody may, and nobody else may after it.**
+**Once stock is in a company's books, and while no record type brings goods in at a cost, the owner (seat of that company, or every right to read there) may type and read what goods cost in counts, opening stock, corrections and moves between own companies; after a rollback only if they could read the type taken out.** Putting stock in the books before the first such type is FIRST-STOCK-1, whose record holds the whole sentence.
 
 ## RULE ZERO
 No page, block, button or record type. The rule about who sees a cost, one engine rule for every page, is widened. A company sets up its types in Customize as before. The tests run on made-up types (Purchases, Deliveries, carts, frames) that no code names.
@@ -21,7 +21,7 @@ No page, block, button or record type. The rule about who sees a cost, one engin
 
 ## Found on the way
 - **Cured here, because claim 4 could not work without it.** In a design where no document posts stock any more, a company with stock in its books could count, bring in and move nothing ("incomplete stock accounting evidence"): the release then does not name the column of the quantity. Three functions find it by its field now (`stock_quantity_column`). It refused aloud; no figure was wrong.
-- **NOT cured, a question for the orchestrator.** Stock can be put in a company's books only while a type that brings goods in at a cost is live (`stock_enrol_company`, 0170). So a truly new company still cannot give opening stock a cost before its first type: its count posts pieces without one, and stock that has moved can no longer be put in the books. The brief's first case by hand is therefore proved with the type live for a moment, stock put in the books, and the type rolled back before anything came in. The record of BUILT-IN-OUT-1 tells the owner that this packet cures it: it cures the right, not this. To open it on the first day, the setup of stock accounts must work without a stock action. That choice is permanent for a company, so it is not decided here.
+- **NOT cured here; FIRST-STOCK-1 cures it.** Stock can be put in a company's books only while a type that brings goods in at a cost is live (`stock_enrol_company`, 0170). So a truly new company still cannot give opening stock a cost before its first type: its count posts pieces without one, and stock that has moved can no longer be put in the books. The brief's first case by hand is therefore proved with the type live for a moment, stock put in the books, and the type rolled back before anything came in. The record of BUILT-IN-OUT-1 tells the owner that this packet cures it: it cures the right, not this. To open it on the first day, the setup of stock accounts must work without a stock action. That choice is permanent for a company, so it is not decided here.
 
 ## By hand, to the cent
 - `finish-cost-opening`: opening 10 at 4.00 = 40.00; a role is refused, told why and shown nothing; the type goes live; 10 at 8.00 = 120.00; no cost without the read of the type or of its lines, nor for an owner without them; rolled back: the owner enters 2 at 3.00 = 126.00 and moves one; live again, 120.00 for the first item.
@@ -41,8 +41,8 @@ Sandbox: Node 22.24.0 (not the pinned 22.22.2), PostgreSQL 16 through `fake-dock
 - **Not verified:** a full run; `scripts/check-records.sh` (it reads old commits that this shallow clone lacks); the new sentences seen in a browser; the time these questions take in a company with 10,000 arrivals after a rollback (one more look at the older design for each type that is gone).
 
 ## Limits
-- **The standard cost typed on an item** is decided outside the database. After a rollback, somebody who holds every right to read of today but could not read the type that is gone reads it. Closing that needs an EXECUTE grant for the page; say if it is wanted.
-- With another type still live, a rolled back type by which nothing came in to that company is not asked for (the rule of today, COST-HOME-1).
+- **The standard cost typed on an item** is decided outside the database, by the types that are live. With none left, somebody who holds every right to read of today reads it. With another type live, any role that reads that one does, though the type taken out had hidden it. Example: Kim reads Arrivals, not Deliveries; both live, Kim sees no standard cost; Deliveries rolled back, Kim sees it. Closing that needs an EXECUTE grant.
+- With another type still live, a rolled back type by which nothing came in was not asked for; FIRST-STOCK-1 closes it.
 - A person given a role after the rollback, or whose role is given again, does not get the read of the type that is gone, so they see no cost its goods are part of until it is activated again. The owner's seat keeps it.
 - Freight can still not be added to goods of a type that is gone, and no new freight figure of them is told.
 - The company page of goods between companies and the check of holds still need the column named by the release.

@@ -7,7 +7,7 @@
       "claim": "A company whose stock has moved never comes into the books by the accounts alone: its pieces have no cost.",
       "file": "db/migrations/0406_first_stock.sql",
       "original": "    IF used THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF; END LOOP;",
-      "replacement": "    END LOOP;",
+      "replacement": "    IF false THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF; END LOOP;",
       "test": {
         "files": ["test/postgres/first-stock-moved.test.ts"]
       },
@@ -20,7 +20,7 @@
         {
           "file": "test/postgres/first-stock-moved.test.ts",
           "name": "counting goes on",
-          "expected": "false"
+          "expected": "a cost is asked for"
         }
       ]
     },
