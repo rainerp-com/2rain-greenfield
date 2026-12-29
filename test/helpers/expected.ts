@@ -130,7 +130,7 @@ export const DREAM_LISTS = {
     },
   ],
 };
-export const TRYING = Object.freeze({ ...EXPECTED, plan: DREAM });
+export const TRYING = Object.freeze({ ...EXPECTED, triedIn: DREAM });
 /** The plan for made parts, the numbers and the plans they are tried in. */
 export function withDreams(): Json {
   const ids = expectedSourceIds(entity(OUTLOOK));

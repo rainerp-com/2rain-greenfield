@@ -262,7 +262,7 @@ test('numbers that are only tried stay apart, whatever is done to the design', (
     ) as unknown as { status: string };
   assert.equal(later(trying).status, 'refused');
   assert.match(
-    refused(plain, { ...EXPECTED, plan: OUTLOOK_THING }),
+    refused(plain, { ...EXPECTED, triedIn: OUTLOOK_THING }),
     /for the plan a number is only tried in/u,
   );
 });

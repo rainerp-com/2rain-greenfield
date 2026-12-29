@@ -301,11 +301,11 @@ export function applyExpectedNeed(
       'Each of these stands in a field of its own, and none of them in the name.',
     );
   const apart = planLinkOn(authored, host.entityId);
-  if (apart !== null && patch.plan !== apart)
+  if (apart !== null && patch.triedIn !== apart)
     return fail(
       `“${relationLabels(authored)(apart)}” keeps the numbers of ${host.label} that are only tried in a plan apart from the real ones. Name it again: without it they would be ordered in earnest.`,
     );
-  if (!among(host.plans, patch.plan) || patch.plan === patch.thing)
+  if (!among(host.plans, patch.triedIn) || patch.triedIn === patch.thing)
     return fail(
       `Choose a link of ${host.label} to a record type you built for the plan a number is only tried in, or none. It is not the thing itself, may stay empty, and does not change on a saved record.`,
     );
@@ -428,7 +428,7 @@ export function applyExpectedNeed(
       return { entity, ...(not.length && { not }) };
     }),
     ...(patch.standsFor === 'everything' && { everything: true as const }),
-    ...(patch.plan && { plan: patch.plan }),
+    ...(patch.triedIn && { plan: patch.triedIn }),
   };
   // What must be filled and the button would not fill: said now.
   const filled = new Set<unknown>([
@@ -463,15 +463,15 @@ export function applyExpectedNeed(
   if (JSON.stringify(now) === JSON.stringify(expected))
     return fail(`${host.label} holds expected numbers in this way already.`);
   // Thrown away, a plan is archived with its numbers still naming it.
-  if (patch.plan) {
-    const planId = target(relation(patch.plan)?.targetEntity);
+  if (patch.triedIn) {
+    const planId = target(relation(patch.triedIn)?.targetEntity);
     const archive = archiveOperationOf(authored as never, planId);
-    if (archive && !keepsAfterArchive(authored, planId, patch.plan))
+    if (archive && !keepsAfterArchive(authored, planId, patch.triedIn))
       setKeeps(archive as Json, {
         afterArchive: [
           ...(((archive.effect as Json).keeps as { afterArchive?: string[] })
             ?.afterArchive ?? []),
-          patch.plan,
+          patch.triedIn,
         ],
       });
   }

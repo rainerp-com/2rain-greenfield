@@ -356,7 +356,7 @@
       "name": "en-link-forgotten",
       "claim": "Set up again, the numbers of plans are kept apart again (silent harm: they are ordered in earnest).",
       "file": "packages/customization/src/apply/declare-expected-need.ts",
-      "original": "if (apart !== null && patch.plan !== apart)",
+      "original": "if (apart !== null && patch.triedIn !== apart)",
       "replacement": "if (apart !== null && false)",
       "test": {
         "files": ["test/unit/declare-expected-need-customize.test.ts"]
