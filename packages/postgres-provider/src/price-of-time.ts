@@ -32,7 +32,12 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { correctedUse, liveBookings } from './billing-corrected.js';
+import {
+  CannotTell,
+  correctedUse,
+  liveBookings,
+  takenBack,
+} from './billing-corrected.js';
 import {
   bindingRefusal,
   refuseStoppedCharge,
@@ -132,6 +137,7 @@ function madeOf(
   { plan, bindings }: Rule,
   { cents, parts, least }: Awaited<ReturnType<typeof billingPlannedPrice>>,
 ): Made {
+  if (!least) throw new Error('What a least amount added was not worked out');
   let time = 0n;
   const added = new Map<string, bigint>();
   const fees = new Map<string, bigint>();
@@ -326,33 +332,6 @@ const isSnapshotLost = (error: unknown) =>
   error instanceof ReadSnapshotIntegrityError ||
   error instanceof ReadSnapshotScopeError;
 
-/** Why no amount can be told, in words of its own. */
-class CannotTell extends Error {}
-/** Which bills count no more once it goes out: Generate tells them by the
- * change that begins the use, and that one is still to come. All that was
- * billed was for hand-overs that were taken back: of other bookings (`since`)
- * or of the one that stands (`again`). */
-function takenBack(
-  earlier: readonly string[],
-  {
-    bookingId,
-    neverOut,
-  }: {
-    readonly bookingId?: string;
-    readonly neverOut: Awaited<ReturnType<typeof readServiceUse>>;
-  },
-) {
-  if (!earlier.length) return null;
-  const next = String(BigInt(neverOut.snapshot.cursor) + 1n);
-  if (bookingId === undefined || !earlier.includes(bookingId))
-    return { since: next, again: undefined };
-  if (earlier.length > 1)
-    throw new CannotTell(
-      'It was billed for more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
-    );
-  return { since: undefined, again: next };
-}
-
 function whyNot(error: unknown): string {
   if (error instanceof CannotTell) return error.message;
   const stopped = stoppedSentence(error);
@@ -526,6 +505,7 @@ export function priceOfTime(
         booked: booked ? (booked.dates ?? 'asAgreed') : null,
         ...(booked && { neverOut: booked.neverOut }),
         beforeWork,
+        asksLeast: true,
         asCharged: async () => {
           if (!booked) return null;
           const { earlier = [] } =

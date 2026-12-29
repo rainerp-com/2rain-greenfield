@@ -417,6 +417,10 @@ export function unusedTimeWords(over: {
 /** The same for a person who may not see the amounts. */
 export const OVER_BILLED_UNSEEN =
   'More is billed than the time costs so far. Ask somebody who may see the amounts to look at it.';
+/** DATES-CREDIT-2: what a person still does by hand, for one who may not read
+ * the invoices it is about. */
+export const BY_HAND_UNSEEN =
+  'Something is still to be done by hand about what was invoiced. Ask somebody who may see the invoices to look at it.';
 /** BILL-AT-CAP-1: why the period now running is not due, and from when. */
 export function nextDueWords(
   plan: Pick<AuthoredBillingPlan, 'bindings'>,
