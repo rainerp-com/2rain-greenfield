@@ -147,6 +147,63 @@ test('LOT-TRACE-1 figures', { timeout: 600_000 }, async (t) => {
       },
     );
 
+    await t.test(
+      'a held number that was reserved is not counted twice: what can be used, and what is bought',
+      async () => {
+        // X 6 and Y 4. An order for 4 has X reserved; the 2 of Y are let go
+        // with their order.
+        const reserve = await w.sell([[paint, '4']]);
+        const id = `${ns}:dataset.fulfillment_lines`;
+        const line = reserve.lines[0]!;
+        const at = new URL(w.salesPage(reserve.orderId));
+        at.searchParams.set('dataset', id);
+        at.searchParams.set('selected', line);
+        at.searchParams.set(`select:${id}`, line);
+        const list = async () => {
+          const { html } = await w.page(
+            w.pageOf('sales_order_list', 'sales_order_list', {}),
+          );
+          return new RegExp(
+            `<tr[^>]*data-record-id="${reserve.orderId}"[^>]*>([\\s\\S]*?)</tr>`,
+            'u',
+          ).exec(html)![1]!;
+        };
+        await (
+          await w.task(at.href, 'reserve_stock', {
+            quantity: '4',
+            location: home,
+            reserve_number: 'X',
+          })
+        ).confirm();
+        assert.doesNotMatch(await list(), /on hold/u);
+        const before = await free();
+        await hold({ item: paint, lot: 'X' });
+        const held = await free();
+        // Y is 4, of which the first order keeps 2.
+        assert.deepEqual(
+          [before.usable, before.available, held.usable, held.available],
+          ['10', '4', '4', '2'],
+        );
+        // 20 less the 4 of Y, and the 2 and the 4 that are ordered.
+        assert.equal(held.buy, '22');
+        // The order reads as covered: it says that it is not.
+        assert.match(
+          visibleText(await list()),
+          /4 of 4 kept for it are on hold/u,
+        );
+        assert.match(
+          words((await w.page(w.salesPage(reserve.orderId))).html),
+          /4 of 4 kept for this are on hold \(X\)\..*so this is not covered/u,
+        );
+        assert.doesNotMatch(
+          words((await w.page(w.salesPage(sale.orderId))).html),
+          /kept for this/u,
+        );
+        await release();
+        assert.doesNotMatch(await list(), /on hold/u);
+      },
+    );
+
     const paper = async (type: 'adjustment' | 'transfer', lot: string) => {
       const recordId = randomUUID();
       const at = new Date().toISOString();

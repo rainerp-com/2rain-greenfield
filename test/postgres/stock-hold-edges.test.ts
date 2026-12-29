@@ -7,6 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type pg from 'pg';
 
 import {
   STOCK_COLUMNS as C,
@@ -20,6 +21,8 @@ import {
 import { recordStaffKinds } from '../../apps/api/src/staff-open-kinds.js';
 import {
   HELD,
+  carried,
+  clonedJobs,
   HOLDS_LIST,
   holdsBy,
   holdWorld,
@@ -46,6 +49,22 @@ test('LOT-TRACE-1 edges', { timeout: 900_000 }, async (t) => {
           environment: w.scope[1]!,
           principal: manager,
         });
+        const planted = async (
+          work: (db: pg.PoolClient) => Promise<unknown>,
+        ) => {
+          const db = await pool.connect();
+          try {
+            await db.query('BEGIN');
+            await db.query("SET LOCAL session_replication_role='replica'");
+            await work(db);
+            await db.query('COMMIT');
+          } catch (error) {
+            await db.query('ROLLBACK');
+            throw error;
+          } finally {
+            db.release();
+          }
+        };
         const steps = async (number: string, item?: string) =>
           (await w.follow(number)).rows
             .filter(
@@ -178,6 +197,42 @@ test('LOT-TRACE-1 edges', { timeout: 900_000 }, async (t) => {
         );
 
         await t.test(
+          'in a company without stock books a finish is not recorded as one: both ways the trace says that it does not know, and ends',
+          async () => {
+            const job = await w.wanted(
+              'Unsure',
+              w.customer,
+              [[pigment, '1']],
+              [paint, '1'],
+            );
+            await w.confirmTake(await w.slipOf(job, [0, '1', 'TWO']));
+            await w.putIn(await w.several(job.recordId, paint, [['U-1', '1']]));
+            // FIXTURE: such a company writes the same movement and its fact,
+            // and no row of what was finished.
+            await planted(async (db) => {
+              const { rowCount } = await db.query(
+                'DELETE FROM platform.stock_finishes WHERE order_record_id=$1',
+                [job.recordId],
+              );
+              assert.equal(rowCount, 1);
+            });
+            const { rows, untold } = await w.follow('TWO');
+            assert.ok(
+              rows.some(
+                ({ values }) =>
+                  values[C.happened] === 'also_came' &&
+                  values[C.number] === 'U-1',
+              ),
+            );
+            assert.match(untold ?? '', /1 way ends without being followed/u);
+            assert.deepEqual(await steps('U-1'), [
+              'back entered 1 U-1',
+              'back part_maybe 1 TWO',
+            ]);
+          },
+        );
+
+        await t.test(
           'the part is closed and its last person gone: the tick to release can still be given, and lets go',
           async () => {
             const waits = async (choice: string) =>
@@ -245,6 +300,69 @@ test('LOT-TRACE-1 edges', { timeout: 900_000 }, async (t) => {
             );
             assert.equal(
               all.seen?.kind === 'refused' && all.seen.reason,
+              'cut',
+              'a part was offered to be held as the whole',
+            );
+          },
+        );
+
+        await t.test(
+          'one lot in 300 jobs of 14 parts is found whole; more than can be followed says so, and is never held as the whole',
+          async () => {
+            const coil = await w.followed('COIL', 'batch');
+            const frame = await w.followed('FRAME', 'batch');
+            const rod = await w.item('ROD');
+            await w.bought([
+              { item: coil, quantity: '10', cost: '1', number: 'COIL-7' },
+              { item: rod, quantity: '20', cost: '1' },
+            ]);
+            // The lot, and 13 other parts without a number.
+            const parts = Array.from({ length: 14 }, (_, at) => at);
+            const job = await w.wanted(
+              'Weld',
+              w.customer,
+              parts.map((at) => [at ? rod : coil, '1'] as const),
+              [frame, '1'],
+            );
+            await w.confirmTake(
+              await w.slipOf(
+                job,
+                ...parts.map((at) =>
+                  at ? ([at, '1'] as const) : ([at, '1', 'COIL-7'] as const),
+                ),
+              ),
+            );
+            await w.putIn(await w.several(job.recordId, frame, [['F-0', '1']]));
+            await planted((db) => clonedJobs(w, db, job.recordId, 299));
+            const everything = { which: 'all', reason: 'Cracked seals' };
+            const look = async () => {
+              const { rows, untold } = await w.follow('COIL-7');
+              const all = await w.pressing(
+                w.onRow('holdTraced', rows[0]!.rowId),
+                everything,
+              );
+              return { untold: untold ?? '', held: all.seen };
+            };
+            const whole = await look();
+            assert.doesNotMatch(whole.untold, /This is not all/u);
+            assert.match(
+              JSON.stringify(whole.held),
+              /301 numbers of 2 items\./u,
+              'not every frame of the 300 jobs was found',
+            );
+
+            // Carried 4,500 times from place to place before it was used: no
+            // row tells that, and what came after it is found all the same.
+            await planted((db) => carried(w, db, coil, 4_500));
+            const far = await look();
+            assert.doesNotMatch(far.untold, /This is not all/u);
+            assert.match(JSON.stringify(far.held), /301 numbers of 2 items\./u);
+            // More than it looks at: it says so and is not held as the whole.
+            await planted((db) => carried(w, db, coil, 38_000));
+            const cut = await look();
+            assert.match(cut.untold, /^This is not all: at most 12 steps/u);
+            assert.equal(
+              cut.held?.kind === 'refused' && cut.held.reason,
               'cut',
               'a part was offered to be held as the whole',
             );

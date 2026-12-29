@@ -215,6 +215,7 @@ export async function whoCountsOn(
       ...sentences.slice(0, NAMED),
       ...(more > 0 ? [`${String(more)} more`] : []),
       ...(hidden > 0 ? [`${String(hidden)} you may not open`] : []),
+      ...(kept.length >= MOST ? ['and maybe others: not all were read'] : []),
     ];
     if (all.length) said.set(heldThingKey(thing), all.join(', '));
   }

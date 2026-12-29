@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { traceGoods } from '../../packages/postgres-provider/src/stock-trace.js';
 import { SHIP_TO } from '../agent/arrange.js';
 import { openDailyStock } from '../helpers/daily-stock-world.js';
 import { withOrderEntryFixture } from '../helpers/order-entry-fixture.js';
@@ -573,7 +574,112 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
         await hold({ place: home });
         await post('transfer', [[rag, null, '2', OTHER_PLACE, home]]);
         await release();
+        // A number that may go back to the supplier does not leave a place
+        // that lets nothing go back: it would be held less than it was.
+        const glaze = await w.item('batch', 'Glaze');
+        await post('adjustment', [[glaze, 'G', '2', null, home]]);
+        await hold({ place: home });
+        await hold({ item: glaze, lot: 'G' }, true);
+        const out = [[glaze, 'G', '1', home, OTHER_PLACE]] as const;
+        // The other place lies inside the held one: it is held there as well.
+        await post('transfer', out);
+        await f.pool.query(
+          `UPDATE north_star_module."${entity.physicalTableName}" SET "${inside.relationColumn.physicalName}"=NULL WHERE record_id=$1`,
+          [OTHER_PLACE],
+        );
+        assert.match(
+          await refused(post('transfer', out)),
+          /It may be moved only to a place that is held as well/u,
+        );
+        await hold({ item: glaze, lot: 'G' });
+        await post('transfer', out);
+        await release();
         await post('adjustment', [[rag, null, '-1', home, null]]);
+      },
+    );
+
+    await t.test(
+      'a customer who sent some of it back, or all of it, stays in the trace with how much',
+      async () => {
+        const primer = await w.item('batch', 'Primer');
+        await post('adjustment', [[primer, 'P', '20', null, home]]);
+        const sold = async (quantity: string, back: string) => {
+          const sale = await w.sell([[primer, quantity]]);
+          const line = sale.lines[0]!;
+          await (
+            await w.task(w.salesPage(sale.orderId), 'ship_lines', {
+              ship_lines_location: home,
+              ship_lines_reference_kind: `${ns}:option.shipment_shipping_reference_kind_tracking`,
+              ship_lines_reference: 'TRK-3',
+              [`ship_lines_quantity@${line}`]: quantity,
+              [`ship_lines_numbers@${line}~P`]: quantity,
+            })
+          ).confirm();
+          const shipped = await w.lastShipment(sale.orderId);
+          const [from] = await w.movementsOf(shipped.shipmentId);
+          const slip = await f.create(
+            'shipment',
+            {
+              state: `${ns}:option.shipment_state_draft`,
+              kind: `${ns}:option.shipment_kind_correction`,
+              effective_at: new Date().toISOString(),
+              location_id: home,
+              reason_code: 'CORRECT',
+              reason_narrative: 'Came back',
+            },
+            { order: sale.orderId, supersedes: shipped.shipmentId },
+          );
+          await f.create(
+            'shipment_line',
+            {
+              line_number: '1',
+              item_id: primer,
+              quantity: back,
+              unit_id: 'EA',
+              reversal_of_movement_id: from!.id,
+              tracking_number: 'P',
+            },
+            {
+              shipment: slip.recordId,
+              order_line: line,
+              reservation: shipped.reservations.get(from!.line)!,
+            },
+          );
+          await w.operate('shipment_post', slip);
+        };
+        await sold('5', '2');
+        await sold('4', '4');
+        const db = await f.pool.connect();
+        try {
+          await db.query('BEGIN');
+          await db.query('SET LOCAL ROLE north_star_module_runtime');
+          await db.query(
+            "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+            [scope.tenantId, scope.environmentId, manager],
+          );
+          const { steps } = await traceGoods(db, w.target, f.scope, [
+            { itemId: primer, number: 'P' },
+          ]);
+          const unit = 10n ** 18n;
+          assert.deepEqual(
+            steps
+              .filter(({ way }) => way === 'forward')
+              .map(({ happened, move, party }) => [
+                happened,
+                Number((move.back - move.quantity) / unit),
+                Number(move.back / unit),
+                move.backOn !== null,
+                party?.recordId === f.customer,
+              ]),
+            [
+              ['went', 5, 2, true, true],
+              ['all_back', 4, 4, true, true],
+            ],
+          );
+        } finally {
+          await db.query('ROLLBACK');
+          db.release();
+        }
       },
     );
 

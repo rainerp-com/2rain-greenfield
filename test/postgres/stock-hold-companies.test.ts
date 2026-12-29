@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { COMPANY as SHOP } from '../agent/agent-world.js';
+import { traceGoods } from '../../packages/postgres-provider/src/stock-trace.js';
 import { companyMoves, RENTAL } from '../helpers/company-move-world.js';
 import { openStockDifferences } from '../helpers/count-books-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
@@ -120,6 +121,37 @@ test(
               'north_star_runtime',
             );
             await m.move(goods(SHOP, RENTAL));
+          },
+        );
+        await t.test(
+          'what went to the other company is told so, and ends there',
+          async () => {
+            await m.move(goods(SHOP, RENTAL));
+            const told = async (company: string) => {
+              const db = await pool.connect();
+              try {
+                await db.query('BEGIN');
+                await db.query('SET LOCAL ROLE north_star_module_runtime');
+                await db.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                  [scope.t, scope.e, who],
+                );
+                const { steps } = await traceGoods(db, w.f.storage, company, [
+                  { itemId: paint, number: 'L-1' },
+                ]);
+                return steps
+                  .filter(({ way }) => way === 'forward')
+                  .map(({ happened, move }) => [happened, move.toOwn]);
+              } finally {
+                await db.query('ROLLBACK');
+                db.release();
+              }
+            };
+            for (const company of [SHOP, RENTAL]) {
+              const rows = await told(company);
+              assert.ok(rows.length > 0);
+              for (const row of rows) assert.deepEqual(row, ['to_own', true]);
+            }
           },
         );
       },

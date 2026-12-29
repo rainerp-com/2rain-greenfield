@@ -46,6 +46,7 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
         const kay = await w.partner('C-11', 'Kay');
         const lou = await w.partner('C-12', 'Lou');
         const inHouse = w.customer;
+        let traced = '';
         for (const [k, parts] of [
           [1, [[0, '2', 'BAD']]],
           [2, [[0, '2', 'BAD']]],
@@ -161,6 +162,91 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
           assert.deepEqual((await w.follow('NEVER')).rows, []);
           assert.deepEqual((await w.follow('')).rows, []);
         });
+
+        await t.test(
+          'a customer who gave all of it back is named, after those who still have some',
+          async () => {
+            const own = await w.followed('VARNISH', 'batch');
+            await w.bought([
+              { item: own, quantity: '20', cost: '10', number: 'V-1' },
+            ]);
+            const mia = await w.partner('C-13', 'Mia');
+            const give = async (name: string, to: string, quantity: string) => {
+              const slip = await w.slipOf(
+                await w.wanted(name, to, [[own, quantity]]),
+                [0, quantity, 'V-1'],
+              );
+              await w.confirmTake(slip);
+              return slip;
+            };
+            await w.putBack(await give('For Kay', kay, '4'));
+            await give('For Mia', mia, '5');
+            await give('For Lou', lou, '1');
+            const { said, rows, untold } = await w.follow('V-1');
+            assert.deepEqual(
+              said.filter((one) => one.startsWith('forward')).toSorted(),
+              [
+                'forward | 1 | all_back | 4 | Sample VARNISH (VARNISH) | V-1 | For Kay | Kay (C-11)',
+                'forward | 1 | for_partner | 1 | Sample VARNISH (VARNISH) | V-1 | For Lou | Lou (C-12)',
+                'forward | 1 | for_partner | 5 | Sample VARNISH (VARNISH) | V-1 | For Mia | Mia (C-13)',
+              ],
+            );
+            const forward = rows.filter(
+              ({ values }) => values[C.way] === 'forward',
+            );
+            assert.equal(forward.at(-1)!.values[C.happened], 'all_back');
+            assert.deepEqual(
+              forward
+                .map(({ values }) => [
+                  values[C.quantity],
+                  values[C.back],
+                  /^\d{4}-\d\d-\d\d$/u.test(String(values[C.backOn] ?? '')),
+                ])
+                .toSorted(),
+              [
+                ['1', null, false],
+                ['4', '4', true],
+                ['5', null, false],
+              ],
+            );
+            assert.match(
+              untold ?? '',
+              /Of 1 row all goods came back\. Whoever had them is named/u,
+            );
+          },
+        );
+        await t.test(
+          'a part that was put back whole is told, not followed and not held with what was made',
+          async () => {
+            const own = await w.followed('RESIN', 'batch');
+            await w.bought([
+              { item: own, quantity: '5', cost: '10', number: 'R-1' },
+              { item: own, quantity: '5', cost: '10', number: 'R-2' },
+            ]);
+            const job = await w.wanted(
+              'Cast',
+              inHouse,
+              [[own, '2']],
+              [paint, '1'],
+            );
+            const wrong = await w.slipOf(job, [0, '1', 'R-1']);
+            await w.confirmTake(wrong);
+            await w.putBack(wrong);
+            await w.confirmTake(await w.slipOf(job, [0, '1', 'R-2']));
+            await w.putIn(await w.several(job.recordId, paint, [['C-9', '1']]));
+            const { said, rows } = await w.follow('C-9');
+            assert.deepEqual(
+              said.filter((one) => one.startsWith('back')).toSorted(),
+              [
+                'back | 1 | made_on | 1 | Sample PAINT (PAINT) | C-9 | Cast | Customer A (C-10)',
+                'back | 2 | came | 5 | Sample RESIN (RESIN) | R-2 | Shelf | Supplier A (S-10)',
+                'back | 2 | part | 1 | Sample RESIN (RESIN) | R-2 | Cast | -',
+                'back | 2 | part_back | 1 | Sample RESIN (RESIN) | R-1 | Cast | -',
+              ],
+            );
+            traced = rows[0]!.rowId;
+          },
+        );
 
         const manager = await w.principalOf('manager');
         const start = (await w.follow('BAD')).rows[0]!.rowId;
@@ -430,6 +516,90 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
               await w.list(HOLDS_LIST, 'All, with those released')
             ).rows.map(({ text }) => text[C.hold]);
             assert.ok(marked.includes('Marked on its place, not held'));
+          },
+        );
+
+        await t.test(
+          'the trace changes between the review and the yes: nothing is held, it is read again',
+          async () => {
+            // The part that was put back is not of what was made.
+            const seen = JSON.stringify(
+              (await w.pressing(w.onRow('holdTraced', traced), everything))
+                .seen,
+            );
+            assert.match(seen, /"R-2"/u);
+            assert.doesNotMatch(seen, /"R-1"/u);
+            assert.match(seen, /Of 1 row all goods came back/u);
+
+            const before = await holds();
+            const made = async (number: string) => {
+              const job = await w.wanted(
+                `More ${number}`,
+                inHouse,
+                [[pigment, '1']],
+                [paint, '1'],
+              );
+              await w.confirmTake(await w.slipOf(job, [0, '1', 'GOOD']));
+              const finish = await w.several(job.recordId, paint, [
+                [number, '1'],
+              ]);
+              return () => w.putIn(finish);
+            };
+            const good = (await w.follow('GOOD')).rows[0]!.rowId;
+            const refusedAs = (answer: unknown) =>
+              (answer as { kind: string; reason?: string }).reason;
+            // Before the press is read again.
+            const [first, second] = [await made('C-21'), await made('C-22')];
+            const early = await w.pressing(
+              w.onRow('holdTraced', good),
+              everything,
+            );
+            assert.equal(early.seen?.kind, 'review');
+            await first();
+            assert.notEqual((await early.yes())?.kind, 'done');
+            assert.deepEqual(await holds(), before);
+
+            // While the press waits for a posting that is still open: it was
+            // read before that posting ended, and is compared again behind it.
+            const late = await w.pressing(
+              w.onRow('holdTraced', good),
+              everything,
+            );
+            const db = await pool.connect();
+            try {
+              await db.query('BEGIN');
+              await db.query(
+                "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true)",
+                [w.scope[0], w.scope[1]],
+              );
+              await db.query(
+                'SELECT north_star_internal.stock_hold_lock($1,false)',
+                [COMPANY],
+              );
+              const answer = late.yes();
+              // Until it stands behind that lock.
+              for (;;) {
+                const { rows } = await db.query<{ waits: boolean }>(
+                  "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype='advisory' AND NOT granted) AS waits",
+                );
+                if (rows[0]!.waits) break;
+                await new Promise((done) => setTimeout(done, 10));
+              }
+              const posting = second();
+              // A finish takes nothing away, so it asks for no hold and ends.
+              await posting;
+              await db.query('COMMIT');
+              const said = await answer;
+              assert.equal(
+                refusedAs(said),
+                'changed',
+                `what was made meanwhile was left out: ${JSON.stringify(said)}`,
+              );
+            } finally {
+              await db.query('ROLLBACK');
+              db.release();
+            }
+            assert.deepEqual(await holds(), before);
           },
         );
       } finally {

@@ -35,7 +35,9 @@ import {
   goodsLie,
   goodsOfMovement,
   goodsWereHere,
+  isAllBack,
   traceGoods,
+  cameBackSaid,
   goodsIn,
   namesOfSteps,
   TRACE_ROW,
@@ -45,6 +47,8 @@ import {
 
 /** Rows a review names one by one; the rest are counted. */
 const NAMED = 50;
+const REASON_IS_READ =
+  'Everybody who tries to take the goods reads the reason. Do not write a customer’s name in it.';
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 /** The database's own refusals, by the catalogue's name for them. */
 const REFUSED: Readonly<Record<string, string>> = {
@@ -509,6 +513,7 @@ export function stockHoldEngines({
             },
             hints: [
               'A lot or number is held wherever it lies. A place is held with everything in it, also goods without a number.',
+              REASON_IS_READ,
             ],
             problem,
           };
@@ -606,6 +611,7 @@ export function stockHoldEngines({
             },
             hints: [
               'Everything found is worked out anew for this one item and number, whatever the list shows.',
+              REASON_IS_READ,
             ],
             problem,
           };
@@ -625,7 +631,10 @@ export function stockHoldEngines({
             (happened === 'also_came' || happened === 'part_maybe'),
         ).length;
         const ends = seen.trace!.steps.filter(
-          ({ move }) => move.number === null,
+          ({ happened, move }) => move.number === null && !isAllBack(happened),
+        ).length;
+        const elsewhere = seen.trace!.steps.filter(
+          ({ move }) => move.toOwn,
         ).length;
         const hidden = await hiddenIn(view, company, seen.trace!);
         return holding(
@@ -640,6 +649,12 @@ export function stockHoldEngines({
                     `${String(unsure)} of the rows are of goods that only came in, or were only taken, for the same record. It is not recorded whether they have to do with it; they are held too.`,
                   ]
                 : []),
+              ...(elsewhere
+                ? [
+                    `${String(elsewhere)} of the rows ${elsewhere === 1 ? 'is' : 'are'} of goods that went to another company of yours. They are not held there: follow the number on that company’s own list, and hold it there.`,
+                  ]
+                : []),
+              ...cameBackSaid(seen.trace!.steps),
               ...(ends
                 ? [
                     `${String(ends)} of the rows are of goods without a number. They are not held by this. Hold the place where they lie.`,

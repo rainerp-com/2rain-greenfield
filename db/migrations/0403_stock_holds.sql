@@ -147,7 +147,7 @@ $$;
 -- Asked by every posting before it writes a movement, for what it takes away. `lines`: [{item,lot,place,places,quantity}],
 -- `places` being the place itself and every place it lies in. `supplier`: the goods go back to who delivered them.
 -- `arrives`: where the same goods arrive in this very posting, with every place that one lies in. They pass when they are
--- held there too: a held number is held wherever it lies, and a held place holds what comes in. `stays` says why they
+-- held there too, and at least as strictly: a held number is held wherever it lies, and a held place holds what comes in. `stays` says why they
 -- move: 'same', they get another name in the same place, so only a held place still holds them; 'moved', somebody carries them, who has to be allowed to
 -- hold stock. It says what stands in the company, so that whoever asks looks further only where something does.
 CREATE FUNCTION north_star_internal.stock_hold_check(c uuid,lines jsonb,supplier boolean) RETURNS text
@@ -165,9 +165,9 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     WHERE NOT (supplier AND h.to_supplier) AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=h.hold_id)
       AND NOT ((l.stays='same' OR (l.stays='moved' AND mover)) AND l.arrives IS NOT NULL AND (
         l.stays='moved' AND EXISTS (SELECT FROM platform.stock_holds n WHERE (n.tenant_id,n.environment_id,n.company_id,n.item_id,n.lot)=(t,e,c,l.item,l.lot)
-          AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=n.hold_id))
+          AND n.to_supplier<=h.to_supplier AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=n.hold_id))
         OR EXISTS (SELECT FROM platform.stock_holds n WHERE (n.tenant_id,n.environment_id,n.company_id)=(t,e,c) AND n.place_id=ANY(l.arrives)
-          AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=n.hold_id))))
+          AND n.to_supplier<=h.to_supplier AND NOT EXISTS (SELECT FROM platform.stock_hold_releases r WHERE r.hold_id=n.hold_id))))
     ORDER BY h.held_at,h.hold_id LIMIT 1;
   IF FOUND THEN RAISE EXCEPTION USING MESSAGE='stockHold.held',DETAIL=jsonb_build_object('itemId',held.item,'lot',held.lot,
     'locationId',held.place,'heldPlaceId',held.place_id,'quantity',held.quantity,'reason',held.reason,'day',held.day::text,
@@ -177,20 +177,22 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 -- For which record a movement took goods or brought them in: of these movements, and of all movements of these records.
 -- `made`: goods the record finished (0288). `out`, `back`: a booked unit left on a booking, or came from it; its record
 -- is the one it was booked for. `taken_back`: how much of it was put back, or was not finished after all. `only_undoes`:
--- it is such a taking back itself. Goods sent back to who delivered them are neither: they went to somebody.
+-- it is such a taking back itself. `to_own`: it took goods to another company of the same owner (0384). Goods sent back to who delivered them are neither: they went to somebody.
 CREATE INDEX inventory_movement_facts_for_record ON platform.inventory_movement_facts
   (tenant_id,environment_id,company_id,cost_object_record_id) WHERE cost_object_record_id IS NOT NULL;
 CREATE INDEX inventory_movement_facts_taken_back ON platform.inventory_movement_facts
   (tenant_id,environment_id,company_id,reversal_of_movement_id) WHERE reversal_of_movement_id IS NOT NULL;
 CREATE FUNCTION north_star_internal.stock_trace_facts(c uuid,moves uuid[],records uuid[])
-RETURNS TABLE(movement_id uuid,effect text,made boolean,paper_type text,paper_id uuid,for_type text,for_id uuid,taken_back numeric,only_undoes boolean)
+RETURNS TABLE(movement_id uuid,effect text,made boolean,paper_type text,paper_id uuid,for_type text,for_id uuid,taken_back numeric,only_undoes boolean,to_own boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT f.movement_id,coalesce(b.phase,f.effect),s.movement_id IS NOT NULL,f.source_entity_id,f.source_record_id,
       coalesce(b.entity_id,f.cost_object_entity_id),coalesce(b.record_id,f.cost_object_record_id),
       coalesce((SELECT sum(u.quantity_delta) FROM platform.inventory_movement_facts u WHERE (u.tenant_id,u.environment_id,u.company_id,u.reversal_of_movement_id)=
         (f.tenant_id,f.environment_id,f.company_id,f.movement_id) AND (u.effect<>'receive' OR s.movement_id IS NOT NULL)),0),
       f.reversal_of_movement_id IS NOT NULL AND (f.effect<>'receive' OR EXISTS (SELECT FROM platform.stock_finishes o WHERE
-        (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(f.tenant_id,f.environment_id,f.company_id,f.reversal_of_movement_id)))
+        (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(f.tenant_id,f.environment_id,f.company_id,f.reversal_of_movement_id))),
+      EXISTS (SELECT FROM platform.stock_company_moves w WHERE (w.tenant_id,w.environment_id,w.from_company_id,w.from_transaction_id)=
+        (f.tenant_id,f.environment_id,f.company_id,f.transaction_id) AND w.undoes IS NULL)
     FROM (SELECT x.* FROM platform.inventory_movement_facts x WHERE (x.tenant_id,x.environment_id,x.company_id)=
           (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c) AND x.movement_id=ANY(moves)
       UNION SELECT x.* FROM platform.inventory_movement_facts x WHERE (x.tenant_id,x.environment_id,x.company_id)=

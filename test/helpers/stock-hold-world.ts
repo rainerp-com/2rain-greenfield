@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { Pool, PoolConfig } from 'pg';
+import type { Pool, PoolClient, PoolConfig } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
@@ -25,6 +25,7 @@ import {
   changed,
   companyDay,
   entity,
+  field,
   JOB,
   SENT,
   withGoodsBack,
@@ -345,6 +346,100 @@ export async function holdWorld(
   };
 }
 export type HoldWorld = Awaited<ReturnType<typeof holdWorld>>;
+
+const MOVED = (local: string) => field(`inventory_movement_${local}`);
+/** Copies of rows `o`, each with these changes, without what the database works
+ * out by itself. */
+const copied = async (db: PoolClient, name: string, changes: string) => {
+  const { rows } = await db.query<{ names: string }>(
+    "SELECT string_agg(quote_ident(attname),',' ORDER BY attnum) AS names FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' AND attidentity=''",
+    [name],
+  );
+  const { names } = rows[0]!;
+  return `INSERT INTO ${name}(${names}) SELECT ${names
+    .split(',')
+    .map((one) => `(made).${one}`)
+    .join(
+      ',',
+    )} FROM (SELECT jsonb_populate_record(NULL::${name},to_jsonb(o)||jsonb_build_object(${changes})) AS made`;
+};
+/** FIXTURE: `count` more jobs like this one, each a second before the last:
+ * the record, its movements with their facts, and what was finished, under a
+ * number of its own (F-1, F-2, ...). Its triggers are off: only what a trace
+ * reads is written. */
+export async function clonedJobs(
+  w: Pick<HoldWorld, 'table'>,
+  db: PoolClient,
+  job: string,
+  count: number,
+) {
+  const jobs = w.table(entity(JOB)).name;
+  const { name, column } = w.table(entity('inventory_movement'));
+  await db.query(
+    'CREATE TEMP TABLE jobs_made ON COMMIT DROP AS SELECT k,gen_random_uuid() AS id,gen_random_uuid() AS paper FROM generate_series(1,$1::int) k',
+    [count],
+  );
+  await db.query(
+    `CREATE TEMP TABLE moves_made ON COMMIT DROP AS
+       SELECT j.*,f.movement_id AS was,gen_random_uuid() AS move FROM jobs_made j
+         JOIN platform.inventory_movement_facts f ON f.cost_object_record_id=$1`,
+    [job],
+  );
+  await db.query(
+    `${await copied(db, jobs, "'record_id',j.id")} FROM ${jobs} o,jobs_made j WHERE o.record_id=$1) x`,
+    [job],
+  );
+  await db.query(
+    `${await copied(
+      db,
+      name,
+      `'record_id',n.move,
+         '${column(MOVED('effective_at'))}',o."${column(MOVED('effective_at'))}"-n.k*interval '1 second',
+         'business_period',north_star_internal.inventory_business_period(o.tenant_id,o."${column(MOVED('effective_at'))}"-n.k*interval '1 second'),
+         '${column(MOVED('tracking_number'))}',CASE WHEN o."${column(MOVED('tracking_number'))}"='F-0' THEN 'F-'||n.k ELSE o."${column(MOVED('tracking_number'))}" END`,
+    )} FROM ${name} o JOIN moves_made n ON n.was=o.record_id) x`,
+  );
+  // One paper for the parts of a job, and one for what it finished.
+  await db.query(
+    `${await copied(
+      db,
+      'platform.inventory_movement_facts',
+      `'movement_id',n.move,'cost_object_record_id',n.id,
+         'transaction_id',CASE WHEN o.effect='receive' THEN n.paper ELSE n.id END,
+         'effective_at',o.effective_at-n.k*interval '1 second'`,
+    )} FROM platform.inventory_movement_facts o JOIN moves_made n ON n.was=o.movement_id) x`,
+  );
+  await db.query(
+    `${await copied(
+      db,
+      'platform.stock_finishes',
+      "'movement_id',n.move,'order_record_id',n.id,'transaction_id',n.paper",
+    )} FROM platform.stock_finishes o JOIN moves_made n ON n.was=o.movement_id) x`,
+  );
+}
+/** FIXTURE: the first movement of these goods `count` times more, a day before
+ * it, as if they had only been carried from place to place. */
+export async function carried(
+  w: Pick<HoldWorld, 'table'>,
+  db: PoolClient,
+  item: string,
+  count: number,
+) {
+  const { name, column } = w.table(entity('inventory_movement'));
+  const role = `"${column(MOVED('posting_role'))}"`;
+  const at = `"${column(MOVED('effective_at'))}"`;
+  await db.query(
+    `${await copied(
+      db,
+      name,
+      `'record_id',gen_random_uuid(),
+         '${column(MOVED('effective_at'))}',o.${at}-interval '1 day'-k*interval '1 millisecond',
+         'business_period',north_star_internal.inventory_business_period(o.tenant_id,o.${at}-interval '1 day'-k*interval '1 millisecond'),
+         '${column(MOVED('posting_role'))}',regexp_replace(o.${role}::text,'_role_.*$','_role_transfer')`,
+    )} FROM (SELECT * FROM ${name} WHERE "${column(MOVED('item_id'))}"::text=$1 ORDER BY ${at} LIMIT 1) o,generate_series(1,$2::int) k) x`,
+    [item, count],
+  );
+}
 
 /** Holds and lets go as this person, through the functions the app calls: for a
  * world that has no list and no button. The part is open and both ticks are on. */

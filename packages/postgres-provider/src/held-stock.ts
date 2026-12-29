@@ -284,6 +284,8 @@ async function heldOfNumbers(
     number: (number) =>
       // Asked of the whole list at once, which the database keeps by key.
       `(w.item||'/'||${number}) IN (SELECT h.item_id||'/'||h.lot FROM north_star_internal.stock_holds_of($1::uuid,false) h WHERE h.lot IS NOT NULL)`,
+    // Every reservation is off it already.
+    unreserved: true,
   });
   if (!there) return new Map();
   const { rows } = await client.query<{
@@ -308,8 +310,9 @@ async function heldOfNumbers(
   );
 }
 
-/** A scalar: of the numbers `at.number` keeps, what lies on one shelf and no
- * reservation of that very number keeps. Null: no movement has a number. */
+/** A scalar: of the numbers `at.number` keeps, what lies on one shelf; with
+ * `unreserved` only what no reservation of that very number keeps. Null: no
+ * movement has a number. */
 function heldThereSql(
   target: StorageTargetPayloadV1,
   at: {
@@ -317,6 +320,7 @@ function heldThereSql(
     readonly item: string;
     readonly location: string;
     readonly number: (number: string) => string;
+    readonly unreserved: boolean;
   },
 ): string | null {
   const named = (local: string) =>
@@ -331,7 +335,7 @@ function heldThereSql(
   // compared alike; the cast of the second costs no index.
   const m = (name: string) =>
     `held_m.${q(fulfillmentColumn(movement, `inventory_movement_${name}`))}`;
-  return `(SELECT coalesce(sum(greatest(lies.quantity-${reservedOfNumbers(target, named('reservation'), named('reservation_balance'), at)},0)),0)
+  return `(SELECT coalesce(sum(greatest(lies.quantity${at.unreserved ? `-${reservedOfNumbers(target, named('reservation'), named('reservation_balance'), at)}` : ''},0)),0)
      FROM (SELECT held_m.${q(tracking)} AS lot,sum(${m('quantity_delta')}) AS quantity
              FROM ${fulfillmentTable(movement)} held_m
             WHERE held_m.tenant_id=north_star_internal.trusted_tenant_id()
@@ -431,7 +435,8 @@ const standingSql = (companies: string) =>
   `unnest(${companies}::uuid[]) held_c(company) CROSS JOIN LATERAL north_star_internal.stock_holds_of(held_c.company,false) held_h`;
 
 /** For a figure that adds up what is reserved at usable places: nothing of a
- * held one, whose stock is left out too, or the figure went below zero. */
+ * held one, or of a held number, whose stock is left out too, or the figure
+ * went below zero. */
 export function reservedElsewhereSql(
   target: StorageTargetPayloadV1,
   reservation: Entity,
@@ -439,12 +444,18 @@ export function reservedElsewhereSql(
   quantity: string,
   companies: string,
 ): string {
+  const company = `${q(alias)}.${q(reservation.legalEntity!.column)}`;
+  const number = optionalColumn(reservation, 'reservation_tracking_number');
   return `(CASE WHEN ${heldPlaceSql(
     target,
-    `${q(alias)}.${q(reservation.legalEntity!.column)}`,
+    company,
     `${q(alias)}.${q(fulfillmentColumn(reservation, 'reservation_location_id'))}`,
     companies,
-  )} THEN 0 ELSE ${quantity} END)`;
+  )} THEN 0 ${
+    number
+      ? `WHEN (${company}||'/'||${q(alias)}.${q(fulfillmentColumn(reservation, 'reservation_item_id'))}||'/'||${q(alias)}.${q(number)}) IN (SELECT held_c.company||'/'||held_h.item_id||'/'||held_h.lot FROM ${standingSql(companies)} WHERE held_h.lot IS NOT NULL) THEN 0`
+      : ''
+  } ELSE ${quantity} END)`;
 }
 /**
  * For a figure that adds up the stock at usable places: the quantity of one row
@@ -469,6 +480,8 @@ export function unheldBalanceSql(
     location: `${b('location_id')}::uuid`,
     number: (number) =>
       `(${company}||'/'||${b('item_id')}||'/'||${number}) IN (SELECT held_c.company||'/'||held_h.item_id||'/'||held_h.lot FROM ${holds} WHERE held_h.lot IS NOT NULL)`,
+    // Whole: what is reserved of it stands in no figure (`reservedElsewhereSql`).
+    unreserved: false,
   });
   return `(CASE WHEN ${heldPlaceSql(target, company, b('location_id'), companies)} THEN 0
     ${

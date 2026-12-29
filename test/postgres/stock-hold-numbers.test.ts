@@ -20,16 +20,20 @@ import {
   STOCK_PROVIDER,
 } from '../../packages/canonical-model/src/stock-sources.js';
 import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
+import { slotCorrectionsMember } from '../../packages/customization/src/booking-slot-corrections.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { wallTime, withBookedNumbers } from '../helpers/booked-number-world.js';
 import { MANAGER, NS } from '../helpers/line-stock-world.js';
 import { holdsBy } from '../helpers/stock-hold-world.js';
+import { corrector } from '../helpers/hire-correct-world.js';
 import { comesIn } from '../helpers/tracked-documents.js';
 
 const HELD = /Number D-\d is held since .*“Cracked seals”/u;
 
 test('LOT-TRACE-1 numbered units', { timeout: 1_200_000 }, async (t) => {
-  await withBookedNumbers('stock-hold-numbers', async (w) => {
+  const work = async (
+    w: Parameters<Parameters<typeof withBookedNumbers>[1]>[0],
+  ) => {
     const { runtime } = w.line.app;
     const seen = await runtime.entry.run(MANAGER, (view) =>
       Promise.resolve({
@@ -183,6 +187,38 @@ test('LOT-TRACE-1 numbered units', { timeout: 1_200_000 }, async (t) => {
       },
     );
 
+    await t.test(
+      'a hand-over whose time was put right is told once, at the right time, and came back never',
+      async () => {
+        const four = await w.tool('D-4', drill);
+        await comesIn(w.world, drill, w.yard, [['D-4', '1']]);
+        const { last, correct } = corrector(w.world, 'custom_visit', 'tool');
+        const visit = await w.book(four, 'Grey');
+        await new Promise((done) => setTimeout(done, 2_500));
+        await visit.handOver();
+        const forward = async () =>
+          (await follow('D-4')).filter((row) => row.startsWith('forward'));
+        const times = async () => {
+          const { rows } = await w.pool.query<{ n: string }>(
+            "SELECT count(*)::text AS n FROM platform.inventory_document_grants WHERE reviewed->'custody' ? 'corrects' AND consumed_at IS NOT NULL",
+          );
+          return Number(rows[0]!.n);
+        };
+        const { handedOver } = await last(visit.visit);
+        await correct(visit.visit, {
+          start: new Date(Date.parse(handedOver) - 1_000).toISOString(),
+        });
+        assert.equal(await times(), 2, 'the correction moved no stock');
+        assert.deepEqual(await forward(), ['forward | handed | 1 | Grey']);
+        // And later again.
+        await correct(visit.visit, {
+          start: new Date(Date.parse(handedOver) - 400).toISOString(),
+        });
+        assert.equal(await times(), 4);
+        assert.deepEqual(await forward(), ['forward | handed | 1 | Grey']);
+      },
+    );
+
     await t.test('the choice of a unit says which one is held', async () => {
       const words = () =>
         runtime.entry.run(MANAGER, (view) =>
@@ -233,5 +269,8 @@ test('LOT-TRACE-1 numbered units', { timeout: 1_200_000 }, async (t) => {
       await release();
     });
     await pool.end();
+  };
+  await withBookedNumbers('stock-hold-numbers', work, {
+    more: [slotCorrectionsMember(`${NS}slot.custom_visit_tool`, true)],
   });
 });

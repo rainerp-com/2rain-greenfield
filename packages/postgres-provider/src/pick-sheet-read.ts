@@ -729,7 +729,10 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         followed.map(([, shelf]) => shelf),
       );
       const lots = new Map<string, readonly PickLot[]>();
-      const unusable = new Map<string, Map<string, 'expired' | 'kept'>>();
+      const unusable = new Map<
+        string,
+        Map<string, 'expired' | 'held' | 'kept'>
+      >();
       const askedFor = Map.groupBy(
         rows.flatMap(({ shelf, waiting }) =>
           waiting.flatMap((id) => {
@@ -765,13 +768,15 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
         unusable.set(
           shelf,
           new Map(
-            onHand.rows.flatMap<[string, 'expired' | 'kept']>(
-              ({ number, expired, free: quantity }) =>
+            onHand.rows.flatMap<[string, 'expired' | 'held' | 'kept']>(
+              ({ number, expired, held, free: quantity }) =>
                 expired
                   ? [[number, 'expired']]
-                  : decimalUnits(quantity) <= 0n
-                    ? [[number, 'kept']]
-                    : [],
+                  : held
+                    ? [[number, 'held']]
+                    : decimalUnits(quantity) <= 0n
+                      ? [[number, 'kept']]
+                      : [],
             ),
           ),
         );

@@ -80,6 +80,15 @@ export interface StockNumbersGateway {
     entityId: string,
     unitIds: readonly string[],
   ) => Promise<ReadonlyMap<string, string>>;
+  /** LOT-TRACE-1: what is kept for these records and on hold, in words. */
+  readonly heldFor?: (
+    view: never,
+    company: string,
+    entityId: string,
+    recordIds: readonly string[],
+  ) => Promise<
+    ReadonlyMap<string, { readonly short: string; readonly long: string }>
+  >;
   /** Every movement of one number (`stock-number-page.ts`). */
   readonly trace?: StockNumberTraceGateway;
   /** The same for the lines of a record that takes its lines from stock. */

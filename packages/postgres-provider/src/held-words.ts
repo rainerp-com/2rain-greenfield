@@ -13,10 +13,17 @@ import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operatio
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { storageOf } from './charge-so-far.js';
 import {
+  fulfillmentColumn,
+  fulfillmentDecimal,
+  fulfillmentQuantity,
   fulfillmentTable,
+  holdOrderLineColumn,
+  optionalColumn,
   quoteFulfillmentIdentifier as q,
 } from './fulfillment.js';
-import { heldNumberKey, placesAround } from './held-stock.js';
+import { heldNumberKey, placesAround, standingHolds } from './held-stock.js';
+import { holdColumns } from './line-stock-hold.js';
+import { mayReadWholeList, typeReadQuery } from './record-labels.js';
 import { mayReadMovements, moduleRead } from './stock-numbers-read.js';
 import { goodsLie } from './stock-trace.js';
 
@@ -24,6 +31,11 @@ export interface GoodsAt {
   readonly itemId: string;
   readonly locationId: string;
   readonly number: string | null;
+}
+/** What is reserved for a record and on hold: on a list, and on its page. */
+export interface KeptHeld {
+  readonly short: string;
+  readonly long: string;
 }
 type Say = (at: GoodsAt) => string | null;
 
@@ -69,7 +81,10 @@ async function wordsAt(
 
 export function heldWordsRead(
   pool: Pool,
-  queries: Pick<SemanticQueryGateway, 'invoke'>,
+  queries: Pick<
+    SemanticQueryGateway,
+    'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+  >,
 ) {
   return {
     /** Of each of these goods, why it cannot leave; null where it can. */
@@ -101,6 +116,147 @@ export function heldWordsRead(
           }),
         );
       });
+    },
+    /** Of records of any type that stock is reserved for: how much of it is on
+     * hold. The record reads as covered, and it is not. Only for who may read
+     * reservations. */
+    async heldFor(
+      view: RequestRuntimeView,
+      company: string,
+      entityId: string,
+      recordIds: readonly string[],
+    ): Promise<ReadonlyMap<string, KeptHeld>> {
+      const none = new Map<string, KeptHeld>();
+      const storage = await storageOf(pool, view);
+      const cols = holdColumns(storage);
+      if (!cols || !recordIds.length) return none;
+      const { reservation, reservationBalance: balance } = cols.binding;
+      const link = (
+        source: string | undefined,
+        keeps: (
+          relation: StorageTargetPayloadV1['relations'][number],
+        ) => boolean,
+      ) =>
+        storage.relations.find(
+          (one) => one.sourceEntityId === source && keeps(one),
+        );
+      const ofBalance = link(balance.entityId, ({ relationId }) =>
+        relationId.endsWith(':relation.reservation_balance_reservation'),
+      );
+      // A supplied order through the line its reservation names; any other
+      // record is named by the reservation itself.
+      const lineColumn = holdOrderLineColumn(cols.binding);
+      const toLine = link(
+        reservation.entityId,
+        ({ relationColumn }) => relationColumn.physicalName === lineColumn,
+      );
+      const toHead = link(
+        toLine?.targetEntityId,
+        ({ targetEntityId }) => targetEntityId === entityId,
+      );
+      const line = storage.entities.find(
+        (one) => one.entityId === toLine?.targetEntityId,
+      );
+      const number = optionalColumn(reservation, 'reservation_tracking_number');
+      const remaining = `b.${q(fulfillmentColumn(balance, 'reservation_balance_remaining_quantity'))}`;
+      const found = await moduleRead(pool, view, async (client) => {
+        const holds = await standingHolds(client, company);
+        if (!ofBalance || (!holds.numbers.size && !holds.places.size))
+          return null;
+        const { rows } = await client.query<{
+          record: string;
+          item: string;
+          place: string;
+          number: string | null;
+          quantity: string;
+        }>(
+          `SELECT ${toHead && line ? `coalesce(r.${cols.record}::text,l.${q(toHead.relationColumn.physicalName)}::text)` : `r.${cols.record}::text`} AS record,
+                  r.${cols.item}::text AS item,r.${cols.location}::text AS place,
+                  ${number ? `r.${q(number)}::text` : 'NULL::text'} AS number,trim_scale(${remaining})::text AS quantity
+             FROM ${cols.table} r JOIN ${fulfillmentTable(balance)} b
+               ON b.tenant_id=r.tenant_id AND b.environment_id=r.environment_id
+              AND b.${q(balance.legalEntity!.column)}=r.${cols.company}
+              AND b.${q(ofBalance.relationColumn.physicalName)}=r.record_id AND b.archived_at IS NULL
+             ${
+               toHead && line
+                 ? `LEFT JOIN ${fulfillmentTable(line)} l ON l.tenant_id=r.tenant_id AND l.environment_id=r.environment_id
+              AND l.record_id=r.${q(lineColumn!)}`
+                 : ''
+             }
+            WHERE r.tenant_id=north_star_internal.trusted_tenant_id()
+              AND r.environment_id=north_star_internal.trusted_environment_id()
+              AND r.${cols.company}=$1::uuid AND r.archived_at IS NULL
+              AND r.${cols.state}=ANY($2::text[]) AND ${remaining}>0
+              AND (r.${cols.record}::text=ANY($3::text[])${toHead && line ? ` OR l.${q(toHead.relationColumn.physicalName)}=ANY($3::text[]::uuid[])` : ''})
+            ORDER BY r.record_id`,
+          [company, cols.live, recordIds],
+        );
+        const around = holds.places.size
+          ? await placesAround(
+              client,
+              storage,
+              rows.map(({ place }) => place),
+            )
+          : new Map<string, readonly string[]>();
+        return rows.map((row) => ({
+          ...row,
+          held:
+            row.number !== null &&
+            holds.numbers.has(heldNumberKey(row.item, row.number))
+              ? row.number
+              : (around.get(row.place) ?? []).some((one) =>
+                    holds.places.has(one),
+                  )
+                ? (row.number ?? 'its whole place')
+                : null,
+        }));
+      });
+      if (
+        !found?.some(({ held }) => held !== null) ||
+        !(await mayReadWholeList(
+          queries,
+          view,
+          typeReadQuery(view, reservation.entityId),
+          company,
+        ))
+      )
+        return none;
+      const said = new Map<string, KeptHeld>();
+      for (const [record, rows] of Map.groupBy(found, (row) => row.record)) {
+        const items = [...Map.groupBy(rows, ({ item }) => item).values()]
+          .filter((own) => own.some(({ held }) => held !== null))
+          .map((own) => {
+            const sum = (of: typeof own) =>
+              fulfillmentDecimal(
+                of.reduce(
+                  (all, { quantity }) => all + fulfillmentQuantity(quantity),
+                  0n,
+                ),
+              );
+            const held = own.filter((row) => row.held !== null);
+            return {
+              held: sum(held),
+              all: sum(own),
+              which: [...new Set(held.map((row) => row.held!))].join(', '),
+            };
+          });
+        const [only, ...more] = items;
+        if (!only) continue;
+        said.set(record, {
+          short: more.length
+            ? `Goods of ${String(items.length)} items kept for it are on hold`
+            : `${only.held} of ${only.all} kept for it ${only.held === '1' ? 'is' : 'are'} on hold`,
+          long: `${items
+            .map(
+              ({ held, all, which }) =>
+                `${held} of ${all} kept for this ${held === '1' ? 'is' : 'are'} on hold (${which}).`,
+            )
+            .join(
+              ' ',
+            )} What is on hold cannot leave until somebody releases it, so this is not covered. Keep other stock for it, or ask whoever may release it.`,
+        });
+      }
+      return said;
     },
     /** The units of one type whose own goods are held, with the words. A unit
      * that is not kept as stock has none. */

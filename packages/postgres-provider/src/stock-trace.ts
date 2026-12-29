@@ -68,6 +68,12 @@ interface Moved {
   readonly record: Found | null;
   /** That record finished it. */
   readonly made: boolean;
+  /** It is a half of a move to another company of the same owner. */
+  readonly toOwn: boolean;
+  /** Of what went out: how much of it came back, and the last day some did.
+   * `quantity` is what is left of it. */
+  readonly back: bigint;
+  readonly backOn: string | null;
 }
 export interface TracedStep {
   readonly way: Way;
@@ -91,6 +97,23 @@ export interface Trace {
 
 /** Of a set of rows, those of the named goods. */
 type Goods = readonly TracedGoods[];
+/** The most movements one read looks at, and a whole trace. */
+const PORTION = 4_000;
+const MOST_MOVES = 40_000;
+/** What a trace may still tell and still look at. */
+interface Room {
+  /** Rows it can still take. */
+  readonly rows: number;
+  /** Whether a movement becomes a row. */
+  readonly counts: (move: Moved) => boolean;
+  /** Counted down over the whole trace. */
+  readonly budget: { moves: number };
+}
+/** `more`: there was more than there was room for. */
+interface Read {
+  readonly moves: readonly Moved[];
+  readonly more: boolean;
+}
 const goodsKey = ({ itemId, number }: TracedGoods) =>
   heldNumberKey(itemId, number);
 
@@ -113,13 +136,16 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
     company: string,
     where: string,
     values: readonly unknown[],
+    after: { readonly at: string; readonly id: string } | null,
   ) => {
+    const from = values.length + 2;
     const { rows } = await client.query<{
       id: string;
       item: string;
       number: string | null;
       quantity: string;
       back: string;
+      back_on: string | null;
       undoes: boolean;
       day: string;
       at: string;
@@ -135,9 +161,10 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
             AND m.environment_id=north_star_internal.trusted_environment_id()
             AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
             AND ${where}
-          ORDER BY ${m('effective_at')},m.record_id LIMIT ${String(TRACE_ROWS * 2 + 1)}
+            ${after ? `AND (${m('effective_at')},m.record_id)>($${String(from)}::timestamptz,$${String(from + 1)}::uuid)` : ''}
+          ORDER BY ${m('effective_at')},m.record_id LIMIT ${String(PORTION + 1)}
        ), back AS MATERIALIZED (
-         SELECT ${m('reversal_of_movement_id')}::text AS of,sum(${m('quantity_delta')}) AS back
+         SELECT ${m('reversal_of_movement_id')}::text AS of,sum(${m('quantity_delta')}) AS back,max(${m('effective_at')}) AS back_on
            FROM ${fulfillmentTable(movement)} m
           WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
             AND m.environment_id=north_star_internal.trusted_environment_id()
@@ -147,13 +174,14 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
           GROUP BY 1)
        SELECT m.record_id::text AS id,${m('item_id')}::text AS item,m.${q(tracking)} AS number,
               trim_scale(${m('quantity_delta')})::text AS quantity,trim_scale(coalesce(back.back,0))::text AS back,
+              north_star_internal.inventory_business_period(m.tenant_id,back.back_on)::text AS back_on,
               ${m('reversal_of_movement_id')} IS NOT NULL AS undoes,
               to_char(${m('effective_at')} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS at,
               north_star_internal.inventory_business_period(m.tenant_id,${m('effective_at')})::text AS day,
               ${m('posting_role')}::text AS role,${m('source_type')}::text AS source_type,${m('source_id')}::text AS source_id
          FROM found m LEFT JOIN back ON back.of=m.record_id::text
         ORDER BY ${m('effective_at')},m.record_id`,
-      [company, ...values],
+      [company, ...values, ...(after ? [`${after.at}Z`, after.id] : [])],
     );
     return rows.map((row) => ({
       id: row.id,
@@ -161,6 +189,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       number: row.number,
       quantity: fulfillmentQuantity(row.quantity),
       back: fulfillmentQuantity(row.back),
+      backOn: row.back_on,
       undoes: row.undoes,
       day: row.day,
       at: row.at,
@@ -185,14 +214,15 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
           id: string;
           effect: string;
           made: boolean;
-          paper_type: string;
-          paper_id: string;
+          paper_type: string | null;
+          paper_id: string | null;
           for_type: string | null;
           for_id: string | null;
           taken_back: string;
           only_undoes: boolean;
+          to_own: boolean;
         }>(
-          `SELECT movement_id::text AS id,effect,made,paper_type,paper_id::text AS paper_id,for_type,for_id::text AS for_id,trim_scale(taken_back)::text AS taken_back,only_undoes
+          `SELECT movement_id::text AS id,effect,made,paper_type,paper_id::text AS paper_id,for_type,for_id::text AS for_id,trim_scale(taken_back)::text AS taken_back,only_undoes,to_own
              FROM north_star_internal.stock_trace_facts($1::uuid,$2::uuid[],$3::uuid[])`,
           [company, moves, records],
         )
@@ -204,21 +234,25 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
   ): readonly Moved[] =>
     rows.flatMap((row): readonly Moved[] => {
       const fact = facts.get(row.id);
-      // What was taken back whole did not happen, and what takes back is no
-      // step of its own. The posting itself says it, where it kept that.
-      const quantity =
-        row.quantity + (fact ? fulfillmentQuantity(fact.taken_back) : row.back);
+      // What takes back is no step of its own. The posting itself says how much
+      // was taken back, where it kept that. What came in and was taken back
+      // whole did not happen; what went out was with somebody.
+      const back = fact ? fulfillmentQuantity(fact.taken_back) : row.back;
       if (fact ? fact.only_undoes : row.undoes) return [];
-      if (quantity === 0n) return [];
-      const { back: _back, undoes: _undoes, ...move } = row;
-      void _back;
+      const quantity = row.quantity + back;
+      const out = row.quantity < 0n;
+      if (quantity === 0n && !out) return [];
+      const { undoes: _undoes, ...move } = row;
       void _undoes;
       const one: Moved = {
         ...move,
         quantity,
+        back: out ? back : 0n,
+        backOn: out && back !== 0n ? row.backOn : null,
+        toOwn: fact?.to_own === true,
         effect: fact?.effect ?? null,
-        paper: fact
-          ? { entityId: fact.paper_type, recordId: fact.paper_id }
+        paper: fact?.paper_type
+          ? { entityId: fact.paper_type, recordId: fact.paper_id! }
           : row.paper,
         record:
           fact?.for_type && fact.for_id
@@ -228,6 +262,46 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       };
       return [one];
     });
+  /** Reads on in portions, the oldest first, until there is no more, no room,
+   * or too much was looked at. */
+  const readAll = async (
+    company: string,
+    where: string,
+    values: readonly unknown[],
+    { rows: room, counts, budget }: Room,
+    known: Awaited<ReturnType<typeof factsOf>> | null,
+  ): Promise<Read> => {
+    const moves: Moved[] = [];
+    let after: { at: string; id: string } | null = null;
+    let counted = 0;
+    for (;;) {
+      const found: Awaited<ReturnType<typeof read>> = await read(
+        company,
+        where,
+        values,
+        after,
+      );
+      // Counted before anything is left out of it.
+      const more = found.length > PORTION;
+      const rows = found.slice(0, PORTION);
+      budget.moves -= rows.length;
+      const facts =
+        known ??
+        (await factsOf(
+          company,
+          rows.map(({ id }) => id),
+          [],
+        ));
+      for (const move of told(rows, facts)) {
+        moves.push(move);
+        if (counts(move)) counted += 1;
+      }
+      if (!more) return { moves, more: false };
+      if (counted > room || budget.moves <= 0) return { moves, more: true };
+      const last: { at: string; id: string } = rows.at(-1)!;
+      after = { at: last.at, id: last.id };
+    }
+  };
   return {
     /** Every item that ever had this number here. */
     async asked(company: string, number: string): Promise<Goods> {
@@ -242,27 +316,25 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       return rows.map(({ item }) => ({ itemId: item, number }));
     },
     /** All that happened to these goods. */
-    async ofGoods(company: string, goods: Goods): Promise<readonly Moved[]> {
-      const rows = await read(
+    async ofGoods(company: string, goods: Goods, room: Room): Promise<Read> {
+      const { moves, more } = await readAll(
         company,
         `(${m('item_id')}::uuid,m.${q(tracking)}) IN (SELECT * FROM unnest($2::uuid[],$3::text[]))`,
         [goods.map(({ itemId }) => itemId), goods.map(({ number }) => number)],
+        room,
+        null,
       );
-      return told(
-        rows,
-        await factsOf(
-          company,
-          rows.map(({ id }) => id),
-          [],
-        ),
-      );
+      return { moves: asCorrected(moves), more };
     },
-    /** All that was taken for these records or finished on them. */
+    /** What was finished on these records, or came in for them; or else what
+     * was taken for them. The other kind is not read: it could be the most. */
     async ofRecords(
       company: string,
       records: readonly Found[],
-    ): Promise<readonly Moved[]> {
-      if (!records.length) return [];
+      kind: 'receive' | 'issue',
+      room: Room,
+    ): Promise<Read> {
+      if (!records.length) return { moves: [], more: false };
       const facts = await factsOf(
         company,
         [],
@@ -272,13 +344,14 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       const ids = [...facts.values()].flatMap((fact) =>
         fact.for_id &&
         wanted.has(`${fact.for_type!} ${fact.for_id}`) &&
-        ['issue', 'receive'].includes(fact.effect)
+        fact.effect === kind &&
+        !fact.only_undoes
           ? [fact.id]
           : [],
       );
       return ids.length
-        ? told(await read(company, 'm.record_id=ANY($2::uuid[])', [ids]), facts)
-        : [];
+        ? readAll(company, 'm.record_id=ANY($2::uuid[])', [ids], room, facts)
+        : { moves: [], more: false };
     },
     /** What lies where of these goods, now. */
     async there(company: string, goods: Goods) {
@@ -307,15 +380,46 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
   };
 }
 
+/**
+ * A hand-over or a return whose time was put right stands beside the transfers
+ * that did it: the unit went, and came back, at one moment. Such a pair never
+ * happened, so the time that is true is left. One that was taken back as well.
+ */
+function asCorrected(moves: readonly Moved[]): readonly Moved[] {
+  const gone = new Set<Moved>();
+  const legs = moves.filter(
+    ({ effect, quantity, record }) =>
+      record &&
+      ((effect === 'out' && quantity < 0n) ||
+        (effect === 'back' && quantity > 0n)),
+  );
+  const ms = ({ at }: Moved) => Date.parse(`${at.slice(0, 23)}Z`);
+  for (const own of Map.groupBy(
+    legs,
+    ({ item, number, record }) =>
+      `${heldNumberKey(item, number ?? '')} ${keyOf(record!)}`,
+  ).values()) {
+    const stands: Moved[] = [];
+    for (const leg of own) {
+      const last = stands.at(-1);
+      if (last && last.effect !== leg.effect && ms(leg) - ms(last) <= 1) {
+        gone.add(stands.pop()!);
+        gone.add(leg);
+      } else stands.push(leg);
+    }
+  }
+  return gone.size ? moves.filter((move) => !gone.has(move)) : moves;
+}
+
 /** Where a movement leads, seen from the goods it moved. `finished`: the record
- * it was taken for has finished something. */
+ * it was taken for has finished something, or the one it came in for took goods. */
 function happenedTo(
   move: Moved,
   way: Way,
   party: Found | null,
   finished: boolean,
 ): Happened | null {
-  const out = move.quantity < 0n;
+  const out = wentOut(move);
   // A booked unit went out with somebody, or came back from there.
   if (move.effect === 'out' || move.effect === 'back')
     return way !== 'forward' || out !== (move.effect === 'out')
@@ -328,6 +432,10 @@ function happenedTo(
   const isBack = move.role === 'shipment' || move.role === 'return';
   if (way === 'forward') {
     if (!out) return isBack ? 'came_back' : null;
+    // Somebody had it. What was only counted wrong was with nobody.
+    if (move.quantity === 0n)
+      return party || move.record || move.toOwn ? 'all_back' : null;
+    if (move.toOwn) return 'to_own';
     if (move.role === 'supplier_return' || move.effect === 'receive')
       return 'returned';
     if (move.record) return party && !finished ? 'for_partner' : 'taken';
@@ -335,9 +443,10 @@ function happenedTo(
   }
   if (out || isBack) return null;
   if (move.made) return 'made_on';
-  return party ? 'came' : 'entered';
+  return party && !finished ? 'came' : 'entered';
 }
-const takenFor = (move: Moved) => move.effect === 'issue' && move.quantity < 0n;
+const wentOut = ({ quantity, back }: Moved) => quantity - back < 0n;
+const takenFor = (move: Moved) => move.effect === 'issue' && wentOut(move);
 const cameFor = (move: Moved) =>
   move.effect === 'receive' && move.quantity > 0n;
 
@@ -352,6 +461,7 @@ export async function traceGoods(
   const reader = movementReader(client, storage);
   const steps: TracedStep[] = [];
   let cut = false;
+  const budget = { moves: MOST_MOVES };
   const everything = new Map(asked.map((one) => [goodsKey(one), one]));
   if (reader)
     for (const way of ways) {
@@ -359,20 +469,34 @@ export async function traceGoods(
       // A number is opened once: what was made of itself ends there.
       const opened = new Set(asked.map(goodsKey));
       const records = new Set<string>();
+      /** Records that finished something, or for which goods were taken. */
+      const finished = new Set<string>();
       let front: Goods = asked;
       for (let step = 1; front.length; step += 1) {
         if (step > TRACE_STEPS || steps.length > TRACE_ROWS) {
           cut = true;
           break;
         }
-        const moves = await reader.ofGoods(company, front);
-        if (moves.length > TRACE_ROWS * 2) cut = true;
+        // Whether it is a row does not rest on who the partner is, but for one
+        // that all came back; that one is counted as a row.
+        const { moves, more } = await reader.ofGoods(company, front, {
+          rows: TRACE_ROWS - steps.length,
+          counts: (move) =>
+            move.quantity === 0n || happenedTo(move, way, null, false) !== null,
+          budget,
+        });
+        if (more) cut = true;
         // The records these goods went into, or came in for.
         const through = new Map<string, Found>();
         /** From when on, or until when, a record had to do with them. */
         const since = new Map<string, { at: string; made: boolean }>();
         for (const move of moves) {
-          if (!move.record || !(forward ? takenFor(move) : cameFor(move)))
+          // What all came back went into nothing.
+          if (
+            !move.record ||
+            move.quantity === 0n ||
+            !(forward ? takenFor(move) : cameFor(move))
+          )
             continue;
           const key = keyOf(move.record);
           through.set(key, move.record);
@@ -385,14 +509,23 @@ export async function traceGoods(
             made: move.made || known?.made === true,
           });
         }
-        const all = (
-          await reader.ofRecords(company, [...through.values()])
-        ).filter(forward ? cameFor : takenFor);
-        const finished = new Set(
-          all.flatMap(({ made, record }) =>
-            made && record ? [keyOf(record)] : [],
-          ),
+        const found = await reader.ofRecords(
+          company,
+          // What a record has to tell is told once.
+          [...through].flatMap(([key, one]) => (records.has(key) ? [] : [one])),
+          forward ? 'receive' : 'issue',
+          {
+            rows: TRACE_ROWS - steps.length,
+            counts: forward ? cameFor : takenFor,
+            budget,
+          },
         );
+        if (found.more) cut = true;
+        const all = found.moves.filter(forward ? cameFor : takenFor);
+        for (const { made, record } of all)
+          // On the way back: goods were taken for it, so what came in for it was
+          // made there, or nobody knows; its partner did not deliver it.
+          if ((made || !forward) && record) finished.add(keyOf(record));
         const parties = await partiesOf(client, storage, company, moves);
         for (const move of moves) {
           const party = parties(move);
@@ -407,8 +540,6 @@ export async function traceGoods(
         const next = new Map<string, TracedGoods>();
         for (const move of all) {
           const key = keyOf(move.record!);
-          // What a record has to tell is told once.
-          if (records.has(key)) continue;
           const { at, made } = since.get(key)!;
           const sure = forward ? move.made : made;
           steps.push({
@@ -420,19 +551,22 @@ export async function traceGoods(
                 : move.at < at
                   ? 'made_before'
                   : 'made'
-              : !sure
-                ? 'part_maybe'
-                : move.at > at
-                  ? 'part_after'
-                  : 'part',
+              : move.quantity === 0n
+                ? 'part_back'
+                : !sure
+                  ? 'part_maybe'
+                  : move.at > at
+                    ? 'part_after'
+                    : 'part',
             move,
             party: null,
           });
           if (move.number === null) continue;
           const goods = { itemId: move.item, number: move.number };
           everything.set(goodsKey(goods), goods);
-          // It is not recorded whether they have to do with each other.
-          if (!sure) continue;
+          // It is not recorded whether they have to do with each other; or all
+          // of it was put back, and it is not in it.
+          if (!sure || move.quantity === 0n) continue;
           if (!opened.has(goodsKey(goods))) next.set(goodsKey(goods), goods);
           opened.add(goodsKey(goods));
         }
@@ -451,7 +585,33 @@ export async function traceGoods(
 }
 /** Whether a way ends with it: it has no number, or nobody recorded more. */
 export const endsThere = ({ happened, move }: TracedStep): boolean =>
-  move.number === null || happened === 'also_came' || happened === 'part_maybe';
+  !isAllBack(happened) &&
+  (move.number === null ||
+    happened === 'also_came' ||
+    happened === 'part_maybe');
+/** Somebody had it and nobody has it now: told, and followed no further. */
+export const isAllBack = (happened: Happened): boolean =>
+  happened === 'all_back' || happened === 'part_back';
+/** How many rows tell of goods that came back, all of them or some. */
+export function cameBackSaid(steps: readonly TracedStep[]): readonly string[] {
+  const whole = steps.filter(({ happened }) => isAllBack(happened)).length;
+  const some = steps.filter(
+    ({ happened, move }) => !isAllBack(happened) && move.back !== 0n,
+  ).length;
+  const of = (count: number) =>
+    `${String(count)} ${count === 1 ? 'row' : 'rows'}`;
+  const told = [
+    ...(whole ? [`Of ${of(whole)} all goods came back`] : []),
+    ...(some
+      ? [`${whole ? 'of' : 'Of'} ${of(some)} a part of them came back`]
+      : []),
+  ].join(', ');
+  return told
+    ? [
+        `${told}. Whoever had them is named all the same; “Came back” says how much, and on which day last.`,
+      ]
+    : [];
+}
 
 async function standing(
   client: PoolClient,
@@ -547,8 +707,9 @@ export const goodsIn = ({ asked, steps }: Trace): readonly TracedGoods[] =>
     ...new Map(
       [
         ...asked,
-        ...steps.flatMap(({ move }) =>
-          move.number === null
+        ...steps.flatMap(({ happened, move }) =>
+          // What was put back whole is not in what was made.
+          move.number === null || happened === 'part_back'
             ? []
             : [{ itemId: move.item, number: move.number }],
         ),
@@ -559,7 +720,11 @@ export const goodsIn = ({ asked, steps }: Trace): readonly TracedGoods[] =>
 /** The row of a list, and back: which way, from which movement of the goods
  * that were asked for, and which movement it tells of. */
 const rowIdOf = (way: Way, step: number, happened: Happened, id: string) =>
-  [way, String(step), happened, id].join('~');
+  // Rows of one step stand in the order of their IDs: who has nothing of it any
+  // more stands after those who have.
+  [way, String(step), `${isAllBack(happened) ? 'z_' : ''}${happened}`, id].join(
+    '~',
+  );
 export const TRACE_ROW =
   /^(asked|forward|back)~\d{1,2}~[a-z_]+~([0-9a-f-]{36})~([0-9a-f-]{36})$/u;
 
@@ -681,6 +846,8 @@ export async function traceRows(
           [C.step]: '0',
           [C.happened]: 'asked',
           [C.quantity]: null,
+          [C.back]: null,
+          [C.backOn]: null,
           [C.day]: null,
           [C.paper]: null,
           [C.paperName]: null,
@@ -697,9 +864,12 @@ export async function traceRows(
           [C.way]: way,
           [C.step]: String(step),
           [C.happened]: happened,
+          // What went out, also where some of it came back since.
           [C.quantity]: fulfillmentDecimal(
-            move.quantity < 0n ? -move.quantity : move.quantity,
+            wentOut(move) ? move.back - move.quantity : move.quantity,
           ),
+          [C.back]: move.back === 0n ? null : fulfillmentDecimal(move.back),
+          [C.backOn]: move.backOn,
           [C.day]: move.day,
           [C.paper]: names.of(move.paper),
           [C.paperName]: names.label(move.paper),
@@ -731,9 +901,10 @@ export async function traceRows(
         : []),
       ...(cut
         ? [
-            `This is not all: at most ${String(TRACE_STEPS)} steps and ${String(TRACE_ROWS)} rows are followed. Follow one of the numbers in it from there.`,
+            `This is not all: at most ${String(TRACE_STEPS)} steps, ${String(TRACE_ROWS)} rows and ${String(MOST_MOVES)} movements are followed. It cannot be held as the whole. Follow one of the numbers in it from there.`,
           ]
         : []),
+      ...cameBackSaid(found.each.flatMap(({ steps }) => steps)),
       ...many(
         ends,
         'way ends without being followed further: the goods have no number, or it is not recorded whether they were made there.',

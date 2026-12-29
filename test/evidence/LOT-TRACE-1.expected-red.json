@@ -145,6 +145,79 @@
           "file": "test/postgres/stock-hold-edges.test.ts",
           "name": "a trace that is too long says so, and is never held as the whole",
           "expected": "a part was offered to be held as the whole"
+        },
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "one lot in 300 jobs of 14 parts is found whole; more than can be followed says so, and is never held as the whole",
+          "expected": "a part was offered to be held as the whole"
+        }
+      ]
+    },
+    {
+      "name": "what-was-not-read-is-said",
+      "claim": "A trace that stopped reading before the end says so and is not held as the whole: the newest goods would leave while the company believes they are held.",
+      "file": "packages/postgres-provider/src/stock-trace.ts",
+      "original": "        if (more) cut = true;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/stock-hold-edges.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-edges.test.ts",
+          "name": "one lot in 300 jobs of 14 parts is found whole; more than can be followed says so, and is never held as the whole",
+          "expected": "This is not all: at most 12 steps"
+        }
+      ]
+    },
+    {
+      "name": "the-trace-is-compared-again-behind-the-lock",
+      "claim": "What is held as everything found is what stands behind the lock: goods that were made while the press waited are not left out in silence.",
+      "file": "packages/postgres-provider/src/stock-hold-action.ts",
+      "original": "            still &&\n            !(await withModuleRuntimeRole(client, () => still(client)))\n",
+      "replacement": "            still === null\n",
+      "test": {
+        "files": ["test/postgres/stock-trace-hold.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-trace-hold.test.ts",
+          "name": "the trace changes between the review and the yes: nothing is held, it is read again",
+          "expected": "what was made meanwhile was left out"
+        }
+      ]
+    },
+    {
+      "name": "a-reserved-held-number-is-not-usable",
+      "claim": "A held number counts as nothing that can be used, also where an order has it reserved: else too little is bought for it.",
+      "file": "packages/postgres-provider/src/held-stock.ts",
+      "original": "    unreserved: false,\n",
+      "replacement": "    unreserved: true,\n",
+      "test": {
+        "files": ["test/postgres/stock-hold-figures.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-figures.test.ts",
+          "name": "a held number that was reserved is not counted twice: what can be used, and what is bought",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "no-way-round-a-stricter-hold",
+      "claim": "Goods that a held place keeps from the supplier are not moved out of it to where only a hold stands that lets them go back.",
+      "file": "db/migrations/0403_stock_holds.sql",
+      "original": "n.item_id,n.lot)=(t,e,c,l.item,l.lot)\n          AND n.to_supplier<=h.to_supplier AND NOT",
+      "replacement": "n.item_id,n.lot)=(t,e,c,l.item,l.lot)\n          AND NOT",
+      "test": {
+        "files": ["test/postgres/stock-hold-ways.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/stock-hold-ways.test.ts",
+          "name": "a place holds goods without a number, and the places inside it",
+          "expected": "not refused"
         }
       ]
     }

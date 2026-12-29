@@ -3536,6 +3536,28 @@ async function renderSurfaceRuntimeWithDataInContext(
           .catch(() => null);
         if (places) data = { ...data, places };
       }
+      // LOT-TRACE-1: a record whose reserved goods are held reads as covered.
+      if (
+        ofRecords &&
+        gateways.stockNumbers?.heldFor &&
+        compositionScope &&
+        data.status === 'READY' &&
+        data.records.length
+      ) {
+        const held = await gateways.stockNumbers
+          .heldFor(
+            view as never,
+            compositionScope,
+            binding.query.sourceEntityId,
+            data.records.map(({ recordId }) => recordId),
+          )
+          .catch(() => null);
+        if (held?.size)
+          data = {
+            ...data,
+            keptHeld: new Map([...held].map(([id, { short }]) => [id, short])),
+          };
+      }
       if (
         ofRecords &&
         data.status === 'READY' &&
@@ -3598,6 +3620,21 @@ async function renderSurfaceRuntimeWithDataInContext(
           compositionScope,
         );
         if (lineOf) data = { ...data, lineOf };
+      }
+      if (
+        data.status === 'READY' &&
+        data.records[0] &&
+        selection.selected.surfaceRole === 'record' &&
+        gateways.stockNumbers?.heldFor &&
+        compositionScope &&
+        !url.searchParams.has('print')
+      ) {
+        const { recordId, entityId } = data.records[0];
+        const held = await gateways.stockNumbers
+          .heldFor(view as never, compositionScope, entityId, [recordId])
+          .catch(() => null);
+        const note = held?.get(recordId)?.long;
+        if (note) data = { ...data, recordNote: note };
       }
       if (
         data.status === 'READY' &&
