@@ -54,7 +54,7 @@
         {
           "file": "test/postgres/workflow-mail.test.ts",
           "name": "who loses the right to read stops the run before its next step; so does a blanked email",
-          "expected": "x"
+          "expected": "'COMPLETED'"
         }
       ]
     },
@@ -161,7 +161,7 @@
         {
           "file": "test/postgres/workflow-mail.test.ts",
           "name": "what does not fit, a copy, and mail nobody vouches for start nothing, and it says why",
-          "expected": "x"
+          "expected": "'orders: checkFailed'"
         }
       ]
     },
@@ -178,7 +178,7 @@
         {
           "file": "test/postgres/workflow-mail.test.ts",
           "name": "what does not fit, a copy, and mail nobody vouches for start nothing, and it says why",
-          "expected": "x"
+          "expected": "from-clinic: waits"
         }
       ]
     },
@@ -195,7 +195,7 @@
         {
           "file": "test/postgres/workflow-mail.test.ts",
           "name": "what does not fit, a copy, and mail nobody vouches for start nothing, and it says why",
-          "expected": "x"
+          "expected": "'orders: copy'"
         }
       ]
     },
@@ -212,7 +212,7 @@
         {
           "file": "test/postgres/workflow-mail.test.ts",
           "name": "a flood stays in its own rows, and stops no other workflow",
-          "expected": "x"
+          "expected": "120 !== 100"
         }
       ]
     }
