@@ -203,7 +203,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // COUNT-BOOKS-1 (0299): mirrors a count, scrap or damage, whose lines are
     // on Inventory and Stock differences only (asserted below).
     'stock.differenceMirror',
-    // MADE-COST-1 (0402): mirrors a piece that became own equipment. That entry
+    // MADE-COST-1 (0404): mirrors a piece that became own equipment. That entry
     // IS the cost of an asset, so the act withdraws the asset first, in the same
     // transaction, and the guard refuses it while the asset stands.
     'stock.ownUseMirror',
@@ -272,7 +272,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
   );
   // MADE-COST-1 states `fixed_asset_entry_stands` again, with every clause, and
   // admits one stock entry: that of a piece that became own equipment.
-  const own = readFileSync('db/migrations/0402_made_cost.sql', 'utf8');
+  const own = readFileSync('db/migrations/0404_made_cost.sql', 'utf8');
   const again = own.slice(
     own.indexOf(
       'FUNCTION north_star_internal.fixed_asset_entry_stands(company uuid',
@@ -297,7 +297,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
       name.endsWith('.sql') &&
       name > '0212_intercompany_reversal_asset.sql' &&
       name !== '0344_asset_void_guard.sql' &&
-      name !== '0402_made_cost.sql',
+      name !== '0404_made_cost.sql',
   )) {
     const later = readFileSync(join('db/migrations', file), 'utf8');
     assert.ok(

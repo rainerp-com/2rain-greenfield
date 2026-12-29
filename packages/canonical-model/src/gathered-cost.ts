@@ -11,7 +11,7 @@ import { rateAsksOf } from './rate-asks.js';
  * the record carry the acts: `choose` (which lines this company uses, on which
  * accounts, from which day) and `wait` (what a record cost so far goes to its
  * waiting account, or back). The ledger works out and checks everything
- * (migration 0402): no line is known here by a trade or a type.
+ * (migration 0404): no line is known here by a trade or a type.
  */
 export const GATHERED_COST_VERSION = 'gatheredCost/v1' as const;
 export const GATHERED_COST_ACTS = ['choose', 'wait'] as const;

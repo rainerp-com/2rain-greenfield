@@ -2,7 +2,7 @@
  * MADE-COST-1: a piece of stock becomes the company's own equipment, and goes
  * back into stock, on every type whose record stands for a unit in stock. The
  * database works it out and asks every right (`own_equipment_review`,
- * `own_equipment_apply`, migration 0402); this half reads its answer to the
+ * `own_equipment_apply`, migration 0404); this half reads its answer to the
  * person, and with their yes makes and posts the one stock document of it in
  * the transaction of the whole. It knows no record type.
  */

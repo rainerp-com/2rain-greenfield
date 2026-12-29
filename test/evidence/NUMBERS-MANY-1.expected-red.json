@@ -37,7 +37,7 @@
     {
       "name": "nm-entry-counts-once",
       "claim": "Money: the one entry of several lines counts once in what the record still holds.",
-      "file": "db/migrations/0402_made_cost.sql",
+      "file": "db/migrations/0404_made_cost.sql",
       "original": " ORDER BY x.addition_id LIMIT 1) d ON true",
       "replacement": ") d ON true",
       "test": {

@@ -313,7 +313,7 @@ DROP FUNCTION north_star_internal.labour_rate_in_force(uuid,uuid,text,uuid,text,
 -- * `cost_waits` keeps each move to and from a waiting account, with the account it left and its marks: the journal
 --   lets no asset line name a job. `stock_finish_sources` says of every cent goods took which line it is and where
 --   it came from.
--- * Hours are booked only at a rate that names no person (0402): the amount is open to who reads the books.
+-- * Hours are booked only at a rate that names no person (0404): the amount is open to who reads the books.
 --
 -- Rights: the finish's own two (`stock_finish_may`) and, to choose, `stock_setup`. EXECUTE, as the owner said yes on
 -- 28 December 2026: cost_ways_read, cost_ways_apply, cost_wait_review, cost_wait_apply for north_star_runtime.
