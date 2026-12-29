@@ -298,6 +298,7 @@ test(
               assert.match(
                 await waitText('costsWait', id),
                 /more than one currency \(CAD, USD\)/u,
+                'an amount an hour in USD is left out unsaid',
               );
               await assert.rejects(
                 w.finish(id, item, '1'),

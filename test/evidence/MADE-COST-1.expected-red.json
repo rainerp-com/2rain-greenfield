@@ -225,6 +225,11 @@
           "file": "test/postgres/made-cost-beside.test.ts",
           "name": "F1: overhead of 15.00 USD an hour on a job in CAD is refused in words, never counted as nothing",
           "expected": "an amount an hour in USD is left out unsaid"
+        },
+        {
+          "file": "test/postgres/made-cost-beside.test.ts",
+          "name": "B1: the amount an hour is put right from today: older hours in USD are left out and named, and the job is finished",
+          "expected": "an amount an hour in USD is left out unsaid"
         }
       ]
     },
