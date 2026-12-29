@@ -299,6 +299,7 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
                       condition: condition as never,
                       names: {
                         mayRead: (queryId: string) => queryId !== denied,
+                        onlyTheirs: () => false,
                         title: () => Promise.resolve('Account A'),
                         type: () => 'Party',
                       } as never,

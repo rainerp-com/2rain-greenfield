@@ -79,7 +79,7 @@ export type AskGoingOut = (
  * What the person may read is decided here, before any transaction is open.
  */
 export async function goingOut(
-  /** Which of these gets the person may read, in that company. */
+  /** Which of these gets show the person every record, in that company. */
   mayRead: (queryIds: readonly string[]) => Promise<ReadonlySet<string>>,
   view: RequestRuntimeView,
   storage: StorageTargetPayloadV1,
@@ -105,7 +105,10 @@ export async function goingOut(
 /** The same by the query gateway, for a press that has one. */
 export const readableHere =
   (
-    queries: Pick<SemanticQueryGateway, 'previewEligibility'>,
+    queries: Pick<
+      SemanticQueryGateway,
+      'previewEligibility' | 'previewOwnRecordsOnly'
+    >,
     view: RequestRuntimeView,
     company: string | null,
   ) =>
@@ -116,7 +119,11 @@ export const readableHere =
         registeredSemanticQueryFromPinnedView(view, queryId) &&
         (await queries
           .previewEligibility(view, queryId, company)
-          .catch(() => 'ineligible' as const)) === 'eligible'
+          .catch(() => 'ineligible' as const)) === 'eligible' &&
+        // OWN-NAMES-1: figures of all bills are told to who may see them all.
+        !(await queries
+          .previewOwnRecordsOnly(view, queryId, company ? [company] : [])
+          .catch(() => true))
       )
         readable.add(queryId);
     return readable;
@@ -170,6 +177,10 @@ async function askRules(
           title: () => Promise.resolve(null),
           state: () => '',
           mayRead: (queryId) => readable.has(queryId),
+          // `readable` holds only reads that show the person every record.
+          told: () => Promise.resolve(() => ({ title: null })),
+          isTheirs: () => Promise.resolve(true),
+          onlyTheirs: () => false,
         },
       },
       false,

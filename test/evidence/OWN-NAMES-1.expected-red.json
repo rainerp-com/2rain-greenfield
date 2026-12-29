@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "packet": "OWN-NAMES-1",
+  "entries": [
+    {
+      "name": "own-names-namer-asks-the-type-alone",
+      "claim": "No sentence names a record to somebody who sees only their own of its type. With the right to the type alone, a refusal tells a technician the name and the stage of another person’s job.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "        (kept!.get(entityId) ?? []).map((plan) =>",
+      "replacement": "        ([] as readonly OwnRecordsPlan[]).map((plan) =>",
+      "test": {
+        "files": ["test/postgres/own-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-names.test.ts",
+          "name": "the jobs that belong to this one",
+          "expected": "Secret part is Open"
+        },
+        {
+          "file": "test/postgres/own-names.test.ts",
+          "name": "the job this one belongs to: its stage",
+          "expected": "Secret main is Open"
+        },
+        {
+          "file": "test/postgres/own-names.test.ts",
+          "name": "the job this one belongs to: for whom it is",
+          "expected": "Secret client"
+        }
+      ]
+    },
+    {
+      "name": "own-names-agreed-tells-the-stage",
+      "claim": "What stays as it was agreed says where the other record stands only to who may open that record. By the right to its type alone, it tells a technician the stage of another person’s job.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "              (await grant.isTheirs(client, storage, linked, company))",
+      "replacement": "              true",
+      "test": {
+        "files": ["test/postgres/own-names.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-names.test.ts",
+          "name": "what was agreed stays: where the other one stands",
+          "expected": "No action of the Jobs leads back"
+        }
+      ]
+    }
+  ]
+}
