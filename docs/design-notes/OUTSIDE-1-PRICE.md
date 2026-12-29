@@ -193,3 +193,27 @@ a company promise a stranger the shown price for some days? Advice: no, the orde
 of a review. Whether a rule with a meter gives a planned price at all or refuses. Whether minimum terms and time paid ahead come out right for an invented use. How long
 25 lines take. Whether one snapshot can hold both questions. 283 may change before it merges; its other readers of `engine-sources` were not all read. The older ranked
 price was only read as far as its lock.
+
+## 13. Written down on 29 December, not built
+
+**For the visitor piece (slice 5), a requirement.** Outside, every reason that names a price list, an agreed customer price, a stage of the record or how many
+are booked reads **"Ask us"**, and nothing of the reason goes out: not in the text, not in the source of the page, an address, a log a visitor can read or another answer
+of the same question. The same holds for what stands beside a total: no name of a rule, a least amount, a deposit or a rule that no button bills, unless the company
+chose to show that. It is built **with the door**, in the one place where an answer leaves the company, never in each block and never as a second calculation.
+- *Its test, on a made-up type:* one record for each case (two lists that fit equally well, a price agreed with one customer, a stage that stops billing, three booked, a
+  meter, nothing booked, handed over). Asked as staff, each gives its own reason. Asked through the door, all give "Ask us" and nothing else; the whole answer is searched
+  for the names of the list, customer, stage, rule and meter and for the number, and none is there. The time it takes does not say which case it was.
+- *Its control:* the door hands the reason on; the test is then red for the first name it finds.
+- *Before it opens:* the two seconds are asked for each record inside a group too (done on 29 December); a visitor's first record still has no limit, so the door needs one.
+
+**For the join with main** (from the review of 28 December; main 5d5a975ddf meets the money files more than the four branches do):
+1. `billing-quote.ts` is a real conflict. Main has `askingTheRecordOnly`, the same as `recordsOfQuotes` here: keep **one, main's**, and let `price-of-time.ts` and the
+   test `price-of-time-again` use it. Keep both `calledOff` in the evidence and `asOf` in the answer. Main's `start: planned?.start ?? booked.start` stays, beside
+   `booked` as it is worked out here. New since the review: `asCharged`, `beforeWork`, `least` and `pricesAsCharged` stand in the planned branch alone; keep them there.
+2. Main leaves out the time after a record was cancelled (`called-off.ts`). A cancelled line that never went out then comes to 0.00 without a word, inside a total. The
+   amount is right: add "It was cancelled", with a test of one cancelled line of two.
+3. `storageOf` moved to `release-payload.ts` and is passed on by `charge-so-far.ts`: the import here still holds. In `engine-source-list.ts` keep `shownFigureValues` in
+   place of the old loop; in `page-part-answers.ts` keep `revision: record.revision`, or this figure reads "could not be read". In `engine-answers/` keep both sides.
+4. Shards 850 to 854 are taken elsewhere (850 to 852 by TAX-IN-COST-1 and BATCH-286): give the five files here new numbers. In `ci.yml`, `package.json`, both composition
+   roots and `surface-runtime.ts` keep every gateway line.
+5. After it run: the five `price-of-time*` files, `charge-so-far*`, the tests of cancelled charges, `billing-binding-possession`, `several-units-bills`.
