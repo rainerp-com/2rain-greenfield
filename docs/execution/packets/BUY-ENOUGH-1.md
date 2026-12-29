@@ -40,7 +40,7 @@ No wall at 2,000 any more. Items are read a hundred at a time, four portions at 
 ## Gates (sandbox, on d138775116; BATCH-286 moved on since and says STOP, so it is not merged again)
 - PostgreSQL on the code of round 2, each file whole and green: `buy-enough` 10, `buy-enough-again` 8 (new: B1, B2, use, rights, a day on each line), `buy-enough-many` 3 (new), `buying-orders` 7, `-clicks` 1, `-counting` 12, `-safety` 11, `line-prices-buying` 6, `made-plan` 6, `-clicks` 1, `-edges` 10, `-yard` 5, `cost-plan` 11, `batch-273-direct` 6, `direct-delivery-freight` 6.
 - 109 unit, architecture, compiler and integration files that name what was touched, one by one: green but for the next line. Three were red while too much ran at once or the tree was not committed, and green alone: `logistics-discovery`, `record-import-task`, `customization-upgrade`.
-- Still red, not from here: `link-set-later` 7 is red on the base too (two file names in the wrong order). `dependency-boundaries` 17 to 19, `repository-hygiene` 10, `test-lock-observability` 8 and 20 are in files that ask a real Docker or a user who is not root: the orchestrator runs these.
+- Still red, not from here: `link-set-later` 7 is red on the base too (two file names in the wrong order). `dependency-boundaries` 17 to 19, `repository-hygiene` 10, `test-lock-observability` 8 and 20 are in files that ask a real Docker or a user who is not root: the orchestrator runs these. In round 2 `test-lock-observability` was stopped at 500 seconds, so only its test 8 was seen red.
 - Types: the first half clean; the second has 2 errors in `workflow-record-created-approval.test.ts` (665, 666), a file this packet does not touch; not run on the base by itself.
 - eslint, prettier, `regen-shared --check`, language coverage, list of controls: clean.
 - Controls run red and restored in round 2: `be-slowest-day-for-all`, `be-jobs-not-seen`, `be-minimum-forgets-jobs`, `be-put-back-is-used`, `be-counted-is-used`, `be-kept-number-told` (new); `be-late-counts` (one more test named), `be-late-never-comes`, `be-use-and-promises-added`, `be-parts-of-the-missing`; `bfl-old-quantity-kept`, `bfl-proposed-beside-unknown` (re-pointed). Of round 1, not run again: `be-use-of-another-company`, `mp-drafts-forgotten`, `mp-shelf-forgotten`, `mp-on-the-way-forgotten`.
@@ -55,7 +55,7 @@ No wall at 2,000 any more. Items are read a hundred at a time, four portions at 
 - More than 20,000 open lines are still refused in words, as before.
 - "Movements of stock" names no "What for" for goods taken by a company's own records (`MOVED_FOR` has no such words). Older, not touched.
 - A smallest order for a supplier cannot be made a refusal, only the one on the item: a rule follows one link.
-- In "What to order" the parts of open work have no day and count as wanted now; the plan for made parts knows their day.
+- Where no plan for made parts is set up, the parts of open work have no day in "What to order" and count as wanted now.
 - Sizes are in the item's own unit.
 - Not checked: Customize clicked in a browser; the full run.
 
