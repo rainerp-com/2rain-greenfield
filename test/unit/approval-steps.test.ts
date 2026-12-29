@@ -26,6 +26,7 @@ import {
 } from '../../packages/canonical-model/src/move-approval.js';
 import {
   applyCustomizationPatches,
+  DRAFTER_KINDS,
   parseCustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
@@ -184,6 +185,14 @@ test('the stage of a linked record can be asked of, the record’s own cannot', 
       bound(design(inOrder([{ approver: OWNER, when }]))).problem?.rule ?? '',
       /cannot go by the record’s own Status: an action starts from one stage/u,
     );
+  // The assistant is told the same: what it is offered here is what stands.
+  const [, ownFields, linkedFields] =
+    /its field \{[^}]*\} \(([^)]*)\), a link .* a field of the record a link names \{[^}]*\} \(([^)]*)\)/u.exec(
+      DRAFTER_KINDS.requireApproval.guidance,
+    ) ?? [];
+  assert.match(ownFields ?? '', /never its own stage: that is refused/u);
+  assert.match(ownFields ?? '', /put the approval on the action that starts/u);
+  assert.match(linkedFields ?? '', /^the stage of that linked record too$/u);
 });
 
 /** Worked out by the code of before the steps: a request or a yes that is
