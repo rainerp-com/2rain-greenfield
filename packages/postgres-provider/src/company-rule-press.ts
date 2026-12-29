@@ -262,6 +262,7 @@ export async function askRules(
           read.readable,
           {
             company: tenant,
+            patience: { leftMs: over - performance.now() },
             ...(options.execute ? { execute: options.execute } : {}),
           },
         ).catch(() => null);

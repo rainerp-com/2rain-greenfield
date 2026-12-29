@@ -416,7 +416,9 @@ export async function answerCompanyQuery(
   let release: (() => void) | null = null;
   try {
     const asked = askedReads(plan, answers);
+    const came = performance.now();
     release = await slots.acquire(door.tenant, door.person);
+    const waited = performance.now() - came;
     if (!release) return companyCodeRefused('busy');
     if (remaining() <= 0) return companyCodeRefused('tooLong');
     const reading = await door.read(company, asked, remaining);
@@ -429,6 +431,10 @@ export async function answerCompanyQuery(
     if (remaining() <= 0) return companyCodeRefused('tooLong');
     const evaluation = await evaluateApprovedLogicBlock(block, input, {
       company: door.tenant,
+      // One patience for a place here and a room, inside the page's own time.
+      patience: {
+        leftMs: Math.min(COMPANY_CODE_PLACES.waitMs - waited, remaining()),
+      },
       ...(options.execute ? { execute: options.execute } : {}),
     });
     if (evaluation.status !== 'evaluated')

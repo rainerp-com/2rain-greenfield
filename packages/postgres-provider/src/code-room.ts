@@ -108,7 +108,7 @@ class Room {
         // `unshare` ends after the room's first process, and that one after all
         // others; seen once more, whatever happened to `unshare` itself.
         while (this.#first !== null && this.#stands()) {
-          process.kill(this.#first, 'SIGKILL');
+          this.#kill(this.#first);
           await pause(10);
         }
         this.over = true;
@@ -192,13 +192,16 @@ class Room {
     const outer = this.#outer.pid;
     const first = this.#first ?? (outer ? firstInside(outer) : null);
     if (first !== null && outer && standsUnder(first, outer))
-      try {
-        process.kill(first, 'SIGKILL');
-        return;
-      } catch {
-        // It ended by itself in between.
-      }
+      return this.#kill(first);
     this.#outer.kill('SIGKILL');
+  }
+
+  #kill(first: number): void {
+    try {
+      process.kill(first, 'SIGKILL');
+    } catch {
+      // It ended by itself in between.
+    }
   }
 }
 

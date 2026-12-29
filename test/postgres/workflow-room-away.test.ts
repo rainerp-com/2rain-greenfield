@@ -148,6 +148,7 @@ test(
         await t.test(
           'a run that finds no room waits as it was, and then acts once',
           async () => {
+            const before = await probes();
             const { recordId } = await desk.world.create('custom_quillon', {
               name: 'Heavy',
               weight: '12.5',
@@ -161,13 +162,13 @@ test(
               ['RUNNABLE', null, []],
               'an outage was told as the fault of the workflow',
             );
-            assert.equal(await probes(), 0);
+            assert.equal(await probes(), before);
             state.away = false;
             await desk.work();
             const [done] = await desk.runs(recordId, 'probe-at-once');
             assert.equal(done?.status, 'COMPLETED', JSON.stringify(done));
             await desk.work();
-            assert.equal(await probes(), 1);
+            assert.equal(await probes(), before + 1);
           },
         );
         await desk.close();
