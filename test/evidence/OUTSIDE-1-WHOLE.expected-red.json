@@ -43,7 +43,7 @@
       "claim": "A session that ends while a picture is read gives none.",
       "file": "db/migrations/0399_outside_customer.sql",
       "original": "\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\nCREATE FUNCTION platform.customer_picture(",
-      "replacement": " THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\nCREATE FUNCTION platform.customer_picture(",
+      "replacement": " THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\nCREATE FUNCTION platform.customer_picture(",
       "test": {
         "files": ["test/postgres/outside-whole.test.ts"],
         "namePattern": "^(?:what ends or moves while a customer looks at a picture gives none)$"
@@ -115,7 +115,7 @@
       "claim": "An access of another restore number makes no copy.",
       "file": "db/migrations/0399_outside_customer.sql",
       "original": " AND a.restore_generation = r.restore_generation\n$$;",
-      "replacement": "\n$$;",
+      "replacement": "\n$$$$;",
       "test": {
         "files": ["test/postgres/outside-whole.test.ts"],
         "namePattern": "^(?:only the records of a customer for whom somebody is let in here get a copy, and it goes when nobody is any more)$"

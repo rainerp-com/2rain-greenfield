@@ -133,7 +133,7 @@
       "claim": "A door that is closed while records are read gives nothing.",
       "file": "db/migrations/0399_outside_customer.sql",
       "original": "  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
-      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
+      "replacement": "  IF false AND NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept))\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
       "test": {
         "files": ["test/postgres/outside-visitor.test.ts"],
         "namePattern": "^(?:a door that is closed during a read gives nothing)$"
