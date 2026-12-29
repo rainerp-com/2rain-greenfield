@@ -101,10 +101,14 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 **Everything I saw red, with its cause**
 
 - In the work I took over, never run before: nearly all of the two PostgreSQL files. The tests asked for a company on parts that belong to all, used other connections than the gateways, and one waited for itself. Behind them stood the real faults listed above.
-- `ticked-button-customize` ("the design is walked once"): red on `AI-BASE-1` alone too at `c54f3c91fb`; TICKED
+- `ticked-button-customize` ("the design is walked once"): red on AI-BASE-1 alone too, last at `eaf4534efa`. Not touched: this packet changes nothing in what it counts.
 - `agent-run-store.test.ts` did not pass the types before AI-BASE-1 mended it.
 - Mine, mended: the guard of the AI's limits found that the engine held the object that can change them; it only gets to read them now. Three refusals without a sentence. A table no undo was told of. A changed value made over while it was checked. Two shards over their time.
-- **Cannot run here, no Docker:** `dependency-boundaries` (three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"); the last one is red here on AI-BASE-1 too.
+- `merge-points-at` ("every table has an answer to what a merge does with it"): nine tables `agent_*` of AI-BASE-1 have none, there too. **For that lane.** The two of this packet have theirs.
+- Mine, mended: the list of who signs an ordinary confirmation did not know the job.
+- **Cannot run here.** No Docker: `dependency-boundaries` (the three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"). The sandbox is root: `test-lock-observability` ("cannot record its lease", two tests).
+
+**What ran on the merged tree:** the three PostgreSQL files; all of `test/agent` (8 files, 111 tests) and `test/unit/agent-*` (4 files), green; all 54 files of architecture and the 111 unit and integration files that touch what I changed, green but for the above; `current-policy`, `record-import`, `file-import-rights`, `ticked-rows-clicks`, `shared-list-names`, `role-reads`, `ai-limits-button`, `agent-run-store`, `agent-run-worker` on PostgreSQL, green, before the last merge. The other unit files were not run to their end: that is CI's.
 
 ## Not proven, and what is left
 
