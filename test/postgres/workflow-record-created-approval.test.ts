@@ -669,12 +669,16 @@ test(
               elsewhere?.kind === 'refused' && elsewhere.reason === 'notFound',
               JSON.stringify(elsewhere),
             );
-            const seen = await press.read(own, back, null);
+            const reason = { reason: 'Not this week.' };
+            const seen = await press.read(own, back, {
+              answers: reason,
+              search: {},
+            });
             assert.ok(seen?.kind === 'review', JSON.stringify(seen));
             const key = randomUUID();
-            const no = await press.agree(own, back, {}, seen, key);
+            const no = await press.agree(own, back, reason, seen, key);
             assert.equal(no?.kind, 'done', JSON.stringify(no));
-            const again = await press.agree(own, back, {}, seen, key);
+            const again = await press.agree(own, back, reason, seen, key);
             assert.ok(
               again?.kind === 'done' &&
                 /Nothing was done a second time/u.test(again.says.join(' ')),
