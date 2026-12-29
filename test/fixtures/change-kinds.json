@@ -4867,5 +4867,36 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareExpectedNeed": {
+    "change": {
+      "kind": "declareExpectedNeed",
+      "entity": "northstar.app:entity.custom_kiln_outlook",
+      "expecting": "fromPast",
+      "every": "week",
+      "ahead": "12",
+      "thing": "northstar.app:relation.custom_kiln_outlook_what",
+      "day": "northstar.app:field.custom_kiln_outlook_from",
+      "likely": "northstar.app:field.custom_kiln_outlook_maybe",
+      "low": "northstar.app:field.custom_kiln_outlook_at_least",
+      "high": "northstar.app:field.custom_kiln_outlook_at_most",
+      "reason": "northstar.app:field.custom_kiln_outlook_because",
+      "until": "northstar.app:field.custom_kiln_outlook_up_to",
+      "madeBy": "northstar.app:field.custom_kiln_outlook_how",
+      "past": "northstar.app:relation.custom_kiln_firings_what",
+      "pastAmount": "northstar.app:field.custom_kiln_firings_so_many",
+      "pastDay": "northstar.app:field.custom_kiln_firings_fired",
+      "eats": ["northstar.app:entity.custom_client_orders"],
+      "eatsNot": [
+        "northstar.app:state.custom_client_orders_draft",
+        "northstar.app:state.custom_client_orders_cancelled"
+      ],
+      "standsFor": "orders"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }

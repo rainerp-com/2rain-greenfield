@@ -360,6 +360,52 @@ test('needs of made parts come on top, unless the past holds them too', () => {
   assert.equal(missing(true), '10');
 });
 
+test('a job that should have begun already uses up this week’s number, open as a draft', () => {
+  // Its parts were wanted a week ago; 30 of them, and 10 are expected.
+  const line = {
+    itemId: 'Frame',
+    quantity: '30',
+    day: TODAY,
+    makes: 'Tray',
+  };
+  const missing = (everything: boolean, open: boolean) =>
+    plan({
+      items: [
+        item({
+          itemId: 'Tray',
+          name: 'Tray',
+          usable: '0',
+          onOrder: '0',
+          comes: [],
+          promised: '0',
+          leadDays: 7,
+          enough: enough({}),
+        }),
+        item({
+          usable: '0',
+          onOrder: '0',
+          comes: [],
+          promised: open ? '30' : '0',
+          leadDays: 0,
+          enough: enough({ expected: weekly([TEN], everything) }),
+        }),
+      ],
+      needs: open ? [line] : [],
+      real: open && everything ? [line] : [],
+      makes: [
+        {
+          itemId: 'Tray',
+          left: '1',
+          draft: !open,
+          day: TODAY,
+          parts: open ? 'promised' : [{ itemId: 'Frame', quantity: '30' }],
+        },
+      ],
+    }).get('Frame')!.missing;
+  assert.deepEqual([missing(false, false), missing(false, true)], ['40', '40']);
+  assert.deepEqual([missing(true, false), missing(true, true)], ['30', '30']);
+});
+
 test('without delivery days only the running week counts', () => {
   const row = plan({
     items: [

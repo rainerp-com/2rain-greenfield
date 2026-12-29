@@ -144,8 +144,8 @@ export const CHANGE_KINDS = Object.freeze([
   clockAsksKind,
   ownCompanyBillsKind,
   resultMarkKind,
-  farDatesKind,
   expectedNeedKind,
+  farDatesKind,
 ] as const);
 
 export type DescribedChangeKind = (typeof CHANGE_KINDS)[number]['kind'];

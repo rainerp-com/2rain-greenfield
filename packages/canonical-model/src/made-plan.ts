@@ -19,6 +19,7 @@ import {
 import { compareCodeUnits } from './diagnostics.js';
 import {
   laidOut,
+  timeOf,
   type ExpectedPiece,
   type ExpectedTime,
 } from './expected-need.js';
@@ -552,6 +553,7 @@ export function planMade(input: PlanInput): PlanRow[] {
       inside.reduce((sum, n) => sum + n.quantity, 0n),
     );
     const wanted = inside.map(({ quantity, day }) => ({ quantity, day }));
+    const expects = item.enough?.expected;
     /** What eats up the expected numbers; needs of made parts only where those
      * stand for everything that goes out. */
     const real = [
@@ -559,7 +561,7 @@ export function planMade(input: PlanInput): PlanRow[] {
         quantity: exactUnits(one.quantity),
         day: dayOf(one),
       })),
-      ...(item.enough?.expected?.everything
+      ...(expects?.everything
         ? every.map(({ quantity, day }) => ({
             quantity,
             day: day !== null && day < today! ? null : day,
@@ -571,7 +573,17 @@ export function planMade(input: PlanInput): PlanRow[] {
     )) {
       const quantity = min(exactUnits(one.quantity), open);
       if (quantity <= 0n) continue;
-      wanted.push({ quantity, day: dayOf(one) });
+      const day = dayOf(one);
+      wanted.push({ quantity, day });
+      // What an open record should have taken by now it takes now, as a draft's
+      // parts are counted: opening it changes nothing.
+      if (
+        one.makes !== undefined &&
+        expects?.everything &&
+        day !== null &&
+        day < timeOf(today!, expects.every)
+      )
+        real.push({ quantity, day: null });
       open -= quantity;
     }
     if (open > 0n) wanted.push({ quantity: open, day: null });
