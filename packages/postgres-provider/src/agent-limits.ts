@@ -69,13 +69,30 @@ export class AgentLimitsOfPerson {
     );
   }
 
+  /** Whether they may add and lift: only then a page offers it. */
+  mayChange(): Promise<boolean> {
+    return withTrustedRequestTransaction(
+      this.pool,
+      this.person,
+      async (client) => {
+        const { rows } = await client.query<{ mine: boolean }>(
+          'SELECT platform.agent_limits_mine($1) AS mine',
+          [this.companyId],
+        );
+        return rows[0]!.mine;
+      },
+    );
+  }
+
+  /** `limitId` is the key of the form: the same form twice adds one. */
   add({
+    limitId,
     kinds,
     recordTypeIds,
     how,
     when,
     above,
-  }: Omit<AiLimit, 'limitId'>): Promise<string> {
+  }: AiLimit): Promise<string> {
     // A kind that does not exist would be a limit that never holds.
     if (
       kinds !== 'all' &&
@@ -87,9 +104,10 @@ export class AgentLimitsOfPerson {
       this.person,
       async (client) => {
         const { rows } = await client.query<{ id: string }>(
-          'SELECT platform.agent_limit_add($1,$2,$3,$4,$5,$6,$7) AS id',
+          'SELECT platform.agent_limit_add($1,$2,$3,$4,$5,$6,$7,$8) AS id',
           [
             this.companyId,
+            limitId,
             kinds === 'all' ? null : kinds,
             recordTypeIds === 'all' ? null : recordTypeIds,
             how,

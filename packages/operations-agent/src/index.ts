@@ -90,6 +90,7 @@ export {
   renderBusinessMap,
   type BusinessMapStructure,
 } from './business-map.js';
+export { limitSentence, limitWords } from './limit-words.js';
 export {
   BULK_PLAN_STEPS,
   CONFIRMATION_CLASSES,

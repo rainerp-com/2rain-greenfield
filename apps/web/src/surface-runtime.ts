@@ -8,6 +8,7 @@ import {
   tickPages,
   type TickRunGateway,
 } from './tick-actions.js';
+import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import {
@@ -1357,6 +1358,11 @@ export interface SurfaceRuntimeGateways {
   /** TICK-ACT-1: one action on several ticked rows, with one yes. */
   readonly tickRun?: TickRunGateway;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
+  /** AI-BASE-1: the limits of one company's AI; only where chats are kept. */
+  readonly aiLimits?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly AiLimit[]>;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,

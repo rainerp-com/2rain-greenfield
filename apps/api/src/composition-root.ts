@@ -378,6 +378,7 @@ export async function startComposedApplication(
       }, 2000);
       addressTimer.unref();
     }
+    const { agentRuns } = runtime;
     server = createSurfaceRuntimeServer(
       runtime.entry,
       {
@@ -425,6 +426,11 @@ export async function startComposedApplication(
         // BOOKS-MONTH-1: the local demo only; closed in the real sign-in.
         ...(runtime.identityMode === 'LOCAL_DEMO' && {
           repeatingJournals: runtime.repeatingJournals,
+          // AI-BASE-1: beside the runs it is about, which are kept there alone.
+          ...(agentRuns && {
+            aiLimits: (view, companyId) =>
+              agentRuns.limitsOf(view, companyId).list(),
+          }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
         }),

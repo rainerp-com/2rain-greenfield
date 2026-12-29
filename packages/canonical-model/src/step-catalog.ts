@@ -30,6 +30,8 @@ import type { LinkedStepRefusal } from './linked-step.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
+import { recordGetOf } from './record-fact.js';
+import { isCompanyEntity } from './role-choices.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 
@@ -64,7 +66,9 @@ export type StepEngineKind =
   | 'orderItems'
   | 'draftNeeds'
   | 'settle'
-  | 'ledgerFile';
+  | 'ledgerFile'
+  | 'addAiLimit'
+  | 'liftAiLimit';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -335,6 +339,12 @@ export interface StepButton {
   /** It writes nothing: it rests on a query, whose right its engine asks at the
    * offer, at the review and at the yes. */
   readonly readsOnly?: true;
+  /** No operation carries its right: an owner of the business alone has it, by
+   * their own hand. It rests on a query of the page it stands on; who presses is
+   * asked of the database by its engine, at the offer, the review and the yes.
+   * No list of steps, ticked row, import, company rule, tool of the AI or
+   * company's own code has a way to it. */
+  readonly ownerOnly?: true;
 }
 
 const CHANGED = [
@@ -416,6 +426,29 @@ const ORDER_ASKS: readonly StepAsk[] = [
 ];
 /** TIME-CLOCK: the source whose rows are clocked time, one entry a row. */
 export const TIME_ENTRIES_SOURCE = 'northstar.time:source.entries';
+
+/** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
+export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** On the page of a company, for whoever may read that company. */
+const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
+  part('entities')
+    .filter(({ lifecycle }) => lifecycle !== 'retired')
+    .map(({ entityId }) => String(entityId))
+    .filter(isCompanyEntity)
+    .flatMap((entityId) => {
+      const read = recordGetOf(
+        {
+          operations: operationsOf(entityId, 'createRecordEffect'),
+          queries: part('queries'),
+        },
+        entityId,
+      );
+      return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+    });
+const BY_AN_OWNER =
+  'an owner of the business does it by hand, on the page of the company';
+const NOT_BY_YOU =
+  'Only an owner of the business adds and lifts the limits of the AI. Nothing was changed.';
 
 const correctsTime = (operation: Row): StepOffer | null => {
   const clock = operation.timeClock as Row | undefined;
@@ -1298,6 +1331,96 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       compared: {
         before:
           'The company and the days are compared. The lines are those of the moment of the press, and the file says how many they are and when they were read.',
+      },
+      keys: 'form',
+    },
+  }),
+  // AI-BASE-1: what the AI of a company asks first, or never does.
+  addAiLimit: engine('addAiLimit', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Add an AI limit',
+      does: 'It adds one limit for the AI in this company: what it asks a person about first, or never does. A limit only takes away. It gives nobody a right.',
+      asks: [
+        {
+          id: 'how',
+          label: 'The AI',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'deeds',
+          label: 'What',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'records',
+          label: 'On',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'when',
+          label: 'When',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'above',
+          label: 'Only above this amount (empty: any amount)',
+          type: 'amount',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'currency',
+          label: 'Currency of that amount',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['the limit in words', 'from when it holds and for whom'],
+      refusals: { ...BUTTON_REFUSALS, notAllowed: NOT_BY_YOU },
+      again: 'The same form sent twice adds one limit.',
+      undo: { entry: 'liftAiLimit' },
+      compared: {
+        before:
+          'The company and the answers are compared. Nothing else that is there changes what this limit means.',
+      },
+      keys: 'form',
+    },
+  }),
+  liftAiLimit: engine('liftAiLimit', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: { row: AI_LIMITS_SOURCE },
+      label: 'Lift this AI limit',
+      does: 'It ends one limit of the AI in this company. The AI may then do again what the person it works for may do. Who set it and who lifted it stays on record.',
+      asks: [],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['the limit in words', 'what the AI may do afterwards'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NOT_BY_YOU,
+        notFound: 'This limit does not hold any more, or it is not there.',
+      },
+      again: 'A second press finds the limit lifted and changes nothing.',
+      undo: { entry: 'addAiLimit' },
+      compared: {
+        before:
+          'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
       },
       keys: 'form',
     },

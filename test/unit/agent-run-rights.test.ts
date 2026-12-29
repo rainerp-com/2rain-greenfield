@@ -1,10 +1,18 @@
 // AI-BASE-1: the AI may do everything until a person sets a limit.
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import {
+  STEP_CATALOG,
+  type StepCatalogEntry,
+} from '../../packages/canonical-model/src/step-catalog.js';
+import { CHAT_TOOLS } from '../../packages/operations-agent/src/run-chats.js';
+import { OPERATIONS_AGENT_TOOLS } from '../../packages/operations-agent/src/tools.js';
 import { CONFIRMATION_CLASSES } from '../../packages/operations-agent/src/risk.js';
 import {
   aiMay,
+  deedAmount,
   NO_LIMITS,
   type AiDeed,
   type AiLimit,
@@ -87,4 +95,80 @@ test('never is stronger than ask, and the limits that decided are named', () => 
     may: 'ask',
     limitIds: ['l1', 'l2'],
   });
+});
+
+test('an amount as text becomes the smallest unit, and never looks smaller', () => {
+  const cents = (text: unknown, currency: unknown = 'CAD') =>
+    deedAmount(currency, text)?.amount ?? null;
+  assert.equal(cents('5000.00'), 500_000n);
+  assert.equal(cents('5000'), 500_000n);
+  assert.equal(cents('-12.5'), -1_250n);
+  assert.equal(cents('5000.001'), 500_001n);
+  assert.equal(cents('-0.001'), -1n);
+  assert.equal(cents('5000.000'), 500_000n);
+  for (const unknown of ['', '1,000.00', '1e3', null, 5])
+    assert.equal(cents(unknown), null);
+  assert.equal(cents('1.00', 'XYZ'), null);
+  assert.equal(cents('1.00', null), null);
+  const above = limit({ above: { currency: 'CAD', amount: 500_000n } });
+  const asks = (text: string | null) =>
+    may([above], { amount: deedAmount('CAD', text) });
+  assert.deepEqual(
+    [asks('5000.00'), asks('5000.01'), asks('-5000.01'), asks(null)],
+    ['do', 'ask', 'ask', 'ask'],
+  );
+});
+
+test('neither the AI nor company code can reach the limits', () => {
+  // What the model is offered in a kept chat is these tools, and no more.
+  for (const { name } of [...OPERATIONS_AGENT_TOOLS, ...CHAT_TOOLS])
+    assert.doesNotMatch(name, /limit/iu);
+  // The doors of the store: who names them. An operation, a step, a function
+  // for company code or a tool would stand in another file. The page of the
+  // company reads them (`composition-root`); an owner's own two buttons write.
+  const doors = /agent_limit_(?:add|lift)|AgentLimitsOfPerson|\.limitsOf\b/u;
+  const named = ['packages', 'apps']
+    .flatMap((root) =>
+      readdirSync(root, { recursive: true, encoding: 'utf8' }).map(
+        (file) => `${root}/${file}`,
+      ),
+    )
+    .filter(
+      (file) =>
+        /\/src\/.*\.ts$/u.test(file) &&
+        !file.includes('/node_modules/') &&
+        doors.test(readFileSync(file, 'utf8')),
+    );
+  assert.deepEqual(named.sort(), [
+    'apps/api/src/composition-root.ts',
+    'packages/postgres-provider/src/agent-limits.ts',
+    'packages/postgres-provider/src/ai-limits-action.ts',
+    'packages/postgres-provider/src/composed-application-runtime.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+  ]);
+  // Those two buttons are no step, no ticked row, no row of an import and
+  // nothing a company rule may propose; and no code of the agent, of a workflow
+  // or of a company's sandbox holds the buttons at all.
+  const owners = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
+    ({ button }) => typeof button === 'object' && button.ownerOnly,
+  );
+  assert.deepEqual(
+    owners.map((one) => [
+      one.kind,
+      one.family,
+      one.ticked ?? one.onRow ?? one.proposable ?? null,
+    ]),
+    [
+      ['addAiLimit', 'engine', null],
+      ['liftAiLimit', 'engine', null],
+    ],
+  );
+  const buttons = /StepButtonGateway|stepButtons\b/u;
+  for (const folder of [
+    'packages/operations-agent/src',
+    'packages/customization/src',
+  ])
+    for (const file of readdirSync(folder, { encoding: 'utf8' }))
+      if (file.endsWith('.ts'))
+        assert.doesNotMatch(readFileSync(`${folder}/${file}`, 'utf8'), buttons);
 });

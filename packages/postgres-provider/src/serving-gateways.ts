@@ -105,6 +105,8 @@ import {
 } from './step-engines.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
+import { AgentLimitsOfPerson } from './agent-limits.js';
+import { aiLimitEngines } from './ai-limits-action.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
@@ -1062,6 +1064,17 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    // AI-BASE-1: the local demo only, as the runs they are about.
+    ...(options.localDemoIdentity
+      ? aiLimitEngines(
+          (view, companyId) =>
+            new AgentLimitsOfPerson(
+              runtimePool,
+              trustedContextForRequestRuntimeView(view),
+              companyId,
+            ),
+        )
+      : []),
     moveEngine({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({

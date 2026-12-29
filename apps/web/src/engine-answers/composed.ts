@@ -3,6 +3,7 @@ import type { ChargesSoFar } from '../../../../packages/canonical-model/src/bill
 import type { HasNowPanel } from '../../../../packages/canonical-model/src/has-now-words.js';
 import type { KindShortPanel } from '../../../../packages/canonical-model/src/kind-short-words.js';
 import type { TaxReasons } from '../../../../packages/canonical-model/src/tax-answer-words.js';
+import type { AiLimit } from '../../../../packages/operations-agent/src/run-rights.js';
 import type { EngineRecordAt } from '../../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { RecordFileImportGateway } from '../../../../packages/runtime/src/record-file-import.js';
 import type { RequestRuntimeView } from '../../../../packages/runtime/src/request-runtime-view.js';
@@ -88,6 +89,11 @@ interface EngineReads {
     record: SemanticRecordDto,
     told: boolean,
   ) => Promise<CreditsWaiting | 'withheld' | null>;
+  /** The limits of one company's AI, for who is in that company. */
+  readonly aiLimits: (
+    view: RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly AiLimit[]>;
   readonly whoHas: (
     view: RequestRuntimeView,
     company: string,

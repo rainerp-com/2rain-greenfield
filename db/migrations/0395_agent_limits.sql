@@ -4,9 +4,10 @@
 -- empty. A row is a limit that an owner added, in one company: for these kinds of deed and record types the AI asks
 -- first, or never does it. A limit can only take away. It is lifted, never removed or changed, so it can be seen
 -- later who set what, and when.
--- No role, permission or table grant. Three functions may be called: the list by the pages' login
--- (north_star_runtime) and the worker's (north_star_workflow_worker); add and lift by the pages' login alone, and
--- only for a person who is an owner of the business: never for an AI, an automation, a robot or the worker.
+-- No role, permission or table grant. Four functions may be called: the list by the pages' login
+-- (north_star_runtime) and the worker's (north_star_workflow_worker); "may I change them", add and lift by the pages'
+-- login alone, and only for a person who is an owner of the business: never for an AI, an automation, a robot or the
+-- worker.
 
 CREATE TABLE platform.agent_limits (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, limit_id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -65,13 +66,24 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
     WHERE (l.tenant_id,l.environment_id,l.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
       AND l.lifted_at IS NULL); END $$;
 
-CREATE FUNCTION platform.agent_limit_add(c uuid,for_kinds text[],for_types text[],do_what text,alone boolean,currency text,amount numeric) RETURNS uuid
+-- Whether the caller is one who may add and lift: a page offers its buttons by this. The two below ask it again.
+CREATE FUNCTION platform.agent_limits_mine(c uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
+  PERFORM north_star_internal.agent_limit_owner(c); RETURN true;
+  EXCEPTION WHEN insufficient_privilege THEN RETURN false; END $$;
+
+-- `which` is the key of the form: the same form sent twice adds one limit.
+CREATE FUNCTION platform.agent_limit_add(c uuid,which uuid,for_kinds text[],for_types text[],do_what text,alone boolean,currency text,amount numeric) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE who uuid:=north_star_internal.agent_limit_owner(c); made uuid; BEGIN
-  INSERT INTO platform.agent_limits(tenant_id,environment_id,company_id,kinds,record_type_ids,how,only_alone,above_currency,above_amount,added_by)
-    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,for_kinds,for_types,do_what,alone,currency,amount,who)
-    RETURNING limit_id INTO made;
-  RETURN made; END $$;
+DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
+  INSERT INTO platform.agent_limits(tenant_id,environment_id,company_id,limit_id,kinds,record_type_ids,how,only_alone,above_currency,above_amount,added_by)
+    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,which,for_kinds,for_types,do_what,alone,currency,amount,who)
+    ON CONFLICT (tenant_id,environment_id,limit_id) DO NOTHING;
+  IF NOT EXISTS(SELECT FROM platform.agent_limits l WHERE (l.tenant_id,l.environment_id,l.company_id,l.limit_id,l.added_by)
+      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,which,who)
+    AND (l.kinds,l.record_type_ids,l.how,l.only_alone,l.above_currency,l.above_amount) IS NOT DISTINCT FROM (for_kinds,for_types,do_what,alone,currency,amount))
+    THEN RAISE EXCEPTION 'agent.limitOther' USING ERRCODE='23505'; END IF;
+  RETURN which; END $$;
 
 -- False: it is not there, or somebody lifted it before.
 CREATE FUNCTION platform.agent_limit_lift(c uuid,which uuid) RETURNS boolean
@@ -82,9 +94,10 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
       AND l.lifted_at IS NULL;
   RETURN FOUND; END $$;
 
-REVOKE ALL ON FUNCTION platform.agent_limits_of(uuid),platform.agent_limit_add(uuid,text[],text[],text,boolean,text,numeric),
-  platform.agent_limit_lift(uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform.agent_limits_of(uuid),platform.agent_limits_mine(uuid),
+  platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric),platform.agent_limit_lift(uuid,uuid) FROM PUBLIC;
 -- Both: read.
 GRANT EXECUTE ON FUNCTION platform.agent_limits_of(uuid) TO north_star_runtime,north_star_workflow_worker;
 -- The person alone.
-GRANT EXECUTE ON FUNCTION platform.agent_limit_add(uuid,text[],text[],text,boolean,text,numeric),platform.agent_limit_lift(uuid,uuid) TO north_star_runtime;
+GRANT EXECUTE ON FUNCTION platform.agent_limits_mine(uuid),platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric),
+  platform.agent_limit_lift(uuid,uuid) TO north_star_runtime;

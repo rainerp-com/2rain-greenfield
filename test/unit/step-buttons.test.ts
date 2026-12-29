@@ -348,7 +348,9 @@ for (const entry of entries)
     for (const effect of stepEffects(entry)) assert.ok(said.includes(effect));
     assert.match(
       said,
-      /The button gives nobody a right\. Only who holds “[^”:]+”/u,
+      entry.button.ownerOnly
+        ? /The button gives nobody a right\. Only an owner of the business/u
+        : /The button gives nobody a right\. Only who holds “[^”:]+”/u,
     );
     const press = pressOf(option, revision);
     const view = viewOf(after);
@@ -367,9 +369,10 @@ for (const entry of entries)
       ...engine,
       may: () => Promise.resolve(false),
     });
-    // No operation carries the right of an act that only reads: its engine alone
-    // says no (`ledger-file-button` takes that right away in the database).
-    for (const gateway of entry.button.readsOnly
+    // No operation carries the right of an act that only reads, or an owner's
+    // own: its engine alone says no (`ledger-file-button` and `ai-limits-button`
+    // take that right away in the database).
+    for (const gateway of entry.button.readsOnly || entry.button.ownerOnly
       ? [elsewhere]
       : [denied, elsewhere]) {
       const at = {
@@ -1690,6 +1693,17 @@ test('every entry says truly what it does, compared with what its operations and
         String(operationId),
       ),
     );
+    if (button.button.ownerOnly) {
+      // By an owner's own hand and no other way; its page is a live query.
+      assert.deepEqual(
+        [entry.proposable, entry.ticked, entry.onRow, entry.family],
+        [undefined, undefined, undefined, 'engine'],
+        entry.kind,
+      );
+      assert.match(engines[0]!, /mayChange\(\)/u, entry.kind);
+      assert.equal(rests.length, 0, entry.kind);
+      continue;
+    }
     if (button.button.readsOnly) {
       // It writes nothing: it rests on a live query, whose right it takes, and
       // its engine reaches for nothing that writes.
