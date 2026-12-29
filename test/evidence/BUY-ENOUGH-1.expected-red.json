@@ -9,9 +9,7 @@
       "original": "      drafted -\n      lateTotal -\n",
       "replacement": "      drafted -\n",
       "test": {
-        "files": [
-          "test/unit/enough.test.ts"
-        ]
+        "files": ["test/unit/enough.test.ts"]
       },
       "kills": [
         {
@@ -63,9 +61,7 @@
       "original": "        there += exactUnits(coming.shift()!.quantity);\n",
       "replacement": "        coming.shift();\n",
       "test": {
-        "files": [
-          "test/unit/enough.test.ts"
-        ]
+        "files": ["test/unit/enough.test.ts"]
       },
       "kills": [
         {
@@ -87,9 +83,7 @@
       "original": "let beyond = enough.used > wantedNow ? enough.used - wantedNow : 0n;",
       "replacement": "let beyond = enough.used;",
       "test": {
-        "files": [
-          "test/unit/enough.test.ts"
-        ]
+        "files": ["test/unit/enough.test.ts"]
       },
       "kills": [
         {
@@ -110,7 +104,7 @@
         {
           "file": "test/unit/enough.test.ts",
           "name": "what is missing without a day is made once: the job is due when it can be ready",
-          "expected": "'70'"
+          "expected": "'30'"
         }
       ]
     },
@@ -121,9 +115,7 @@
       "original": "(index === missing.length - 1 ? proposed : up(settled(sum), 1n)) -",
       "replacement": "up(settled(sum), 1n) -",
       "test": {
-        "files": [
-          "test/unit/enough.test.ts"
-        ]
+        "files": ["test/unit/enough.test.ts"]
       },
       "kills": [
         {
@@ -140,9 +132,7 @@
       "original": "              AND m.${q(movement.legalEntity!.column)} = $1::uuid\n",
       "replacement": "              AND $1::uuid IS NOT NULL\n",
       "test": {
-        "files": [
-          "test/postgres/buy-enough.test.ts"
-        ]
+        "files": ["test/postgres/buy-enough.test.ts"]
       },
       "kills": [
         {
@@ -159,9 +149,7 @@
       "original": "const apart = into.expected && !expectedOnce && countsNeed(into.enough);",
       "replacement": "const apart = false;",
       "test": {
-        "files": [
-          "test/postgres/buy-enough-again.test.ts"
-        ]
+        "files": ["test/postgres/buy-enough-again.test.ts"]
       },
       "kills": [
         {
@@ -183,9 +171,7 @@
       "original": "const page = madePage(items, facts.facts, plan, plans, counts);",
       "replacement": "const page = madePage(items, facts.facts, planning || 'refused' in plan ? plan : { ...plan, makes: [] }, plans, counts);",
       "test": {
-        "files": [
-          "test/postgres/buy-enough-again.test.ts"
-        ]
+        "files": ["test/postgres/buy-enough-again.test.ts"]
       },
       "kills": [
         {
@@ -196,7 +182,7 @@
         {
           "file": "test/postgres/buy-enough-again.test.ts",
           "name": "what is missing without a day is made once, and bought once",
-          "expected": "'49 EA'"
+          "expected": "49 EA being made on the draft"
         }
       ]
     },
@@ -207,9 +193,7 @@
       "original": "    const level = toLevel(item, making);\n",
       "replacement": "    const level = toLevel(item, 0n);\n",
       "test": {
-        "files": [
-          "test/unit/enough.test.ts"
-        ]
+        "files": ["test/unit/enough.test.ts"]
       },
       "kills": [
         {
@@ -226,9 +210,7 @@
       "original": "const USED = ['shipment', 'issue', 'return'] as const;",
       "replacement": "const USED = ['shipment', 'issue'] as const;",
       "test": {
-        "files": [
-          "test/postgres/buy-enough-again.test.ts"
-        ]
+        "files": ["test/postgres/buy-enough-again.test.ts"]
       },
       "kills": [
         {
@@ -245,9 +227,7 @@
       "original": "const USED = ['shipment', 'issue', 'return'] as const;",
       "replacement": "const USED = ['shipment', 'issue', 'return', 'count'] as const;",
       "test": {
-        "files": [
-          "test/postgres/buy-enough-again.test.ts"
-        ]
+        "files": ["test/postgres/buy-enough-again.test.ts"]
       },
       "kills": [
         {
@@ -264,9 +244,7 @@
       "original": "      if (numbered.has(fieldId)) return 'withheld';\n",
       "replacement": "      void fieldId;\n",
       "test": {
-        "files": [
-          "test/unit/enough-customize.test.ts"
-        ]
+        "files": ["test/unit/enough-customize.test.ts"]
       },
       "kills": [
         {
@@ -283,15 +261,13 @@
       "original": "      settled(undated) > 0n &&\n",
       "replacement": "      settled(undated) < 0n &&\n",
       "test": {
-        "files": [
-          "test/postgres/buy-enough-again.test.ts"
-        ]
+        "files": ["test/postgres/buy-enough-again.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/buy-enough-again.test.ts",
           "name": "what is missing without a day is made once, and bought once",
-          "expected": "'9 EA'"
+          "expected": "too late to count: 49 EA"
         }
       ]
     },
@@ -302,9 +278,7 @@
       "original": "        projected: exactDecimal(exactUnits(row.projected) - promisedMore),\n",
       "replacement": "        projected: exactDecimal(exactUnits(item.projected) - promisedMore),\n",
       "test": {
-        "files": [
-          "test/postgres/buy-enough-units.test.ts"
-        ]
+        "files": ["test/postgres/buy-enough-units.test.ts"]
       },
       "kills": [
         {

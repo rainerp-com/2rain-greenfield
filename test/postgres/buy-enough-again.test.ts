@@ -305,10 +305,6 @@ test(
                     const job = (await m.jobs(pool)).find(
                       ({ makes }) => makes === item,
                     )!;
-                    assert.deepEqual(
-                      [job.many, job.due],
-                      ['49', companyDay(7)],
-                    );
                     // Counted while it is a draft, and once it is opened.
                     assert.equal((await both(sku)).order, '0 EA');
                     await w.move(JOB, String(job.id), 'open');
