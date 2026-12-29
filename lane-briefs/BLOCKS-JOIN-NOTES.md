@@ -13,3 +13,5 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 - CHAT-BLOCK-1 (REVISE a3f85ee63): readers 287 to 291 are taken in batch 286; ASK-PERSON-1 and PAGES-1 change the deleted `assistant-panel.ts` (carry over, or question cards are not seen); an exchanged page part of PAGES-1 must be bound again; the door says batch 286's "untold", "elsewhere", "reaches back".
 - OUTSIDE-1-PRICE f93ef867be, then DATES-PRICE-1 on top of it.
 - BULK-1 (REVISE e4f332c5e): AI-BASE-1's newer `planMay` must take a job's `bulk` mark, or a limit on "many at once" stops finding jobs WITHOUT a conflict in the text; LINES-AT-ONCE-1 overlaps most; 0400 is taken in batch 286.
+- MAIL-1 slice 2 ACCEPT 29176c7de: renumber 0403 and 0404 together (20 controls name them); a line DOOR-1 adds to connection_key_logins belongs in 0404's text.
+- LINES-AT-ONCE-1 ACCEPT 50067b7a0 (join before COPY-RECORD-1 and BULK-1); its writer for the signed-in chat stays the owner's yes. The end check of rules over lines is built in COPY-RECORD-1; TOTALS-RULE-1's limits hang into the same place.
