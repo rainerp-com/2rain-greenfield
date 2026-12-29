@@ -1,0 +1,405 @@
+/**
+ * MAIL-1: what the mail of a company lets others LIST: its mailboxes, the emails
+ * that went, those that did not arrive, and the addresses that get none. They
+ * are ordinary sources of `engine-sources.ts`; a company makes its lists of them
+ * in Customize and puts the acts of `step-catalog.ts` on them. They are there
+ * where a design sends any paper by email, whatever type that is.
+ *
+ * Every email stands in one of the two lists: `sent` once a service took it,
+ * else `open`, until somebody says what became of it.
+ */
+import type { Condition } from './condition.js';
+import { EMAIL_OUTCOMES, type EmailOutcome } from './document-email.js';
+import {
+  designRows,
+  designTarget,
+  listedTypes,
+  recordColumns,
+  typeParts,
+} from './engine-listed-types.js';
+import {
+  MOST_DAYS_BACK,
+  registerEngineSourceProvider,
+  type EngineColumnDeclaration,
+  type EngineRests,
+  type EngineSourceDeclaration,
+} from './engine-sources.js';
+import { MAIL_PROVIDER, MAIL_SOURCES } from './mail-source-ids.js';
+import { sharedNameFieldIds } from './shared-names.js';
+
+export { MAIL_PROVIDER, MAIL_SOURCES } from './mail-source-ids.js';
+
+const P = MAIL_PROVIDER;
+export const MAIL_LIMIT = 50_000;
+export const MAIL = {
+  record: `${P}:column.record`,
+  title: `${P}:column.title`,
+  type: `${P}:column.type`,
+  subject: `${P}:column.subject`,
+  to: `${P}:column.to`,
+  from: `${P}:column.from`,
+  approved: `${P}:column.approved`,
+  by: `${P}:column.approved_by`,
+  stands: `${P}:column.stands`,
+  why: `${P}:column.why`,
+  tries: `${P}:column.tries`,
+  last: `${P}:column.last`,
+  said: `${P}:column.said`,
+} as const;
+export const MAILBOX = {
+  address: `${P}:column.address`,
+  way: `${P}:column.way`,
+  stands: `${P}:column.box_stands`,
+  since: `${P}:column.since`,
+  sent: `${P}:column.sent_today`,
+  left: `${P}:column.left_today`,
+  person: `${P}:column.person`,
+  answers: `${P}:column.answers_to`,
+} as const;
+export const STOP = {
+  address: `${P}:column.stopped_address`,
+  why: `${P}:column.stopped_why`,
+  since: `${P}:column.stopped_since`,
+  by: `${P}:column.stopped_by`,
+  now: `${P}:column.stopped_now`,
+  lifted: `${P}:column.lifted`,
+} as const;
+export const mailState = (outcome: EmailOutcome): string =>
+  `${P}:state.${outcome.toLowerCase()}`;
+/** What stands in “Mail sent”; every other state is in the other list. */
+export const MAIL_TAKEN = 'sent' satisfies EmailOutcome;
+export const MAILBOX_STANDS = {
+  live: 'It sends',
+  needsPasskey: 'It waits for the owner’s passkey',
+  signInRefused:
+    'Paused: the mail server does not accept the password. Give the new one',
+  hostRefused:
+    'Paused: its mail server cannot be used. End it and connect the right one',
+  personLeft:
+    'Paused: the person who connected it is no longer here. Take it over',
+  ended: 'Ended',
+} as const;
+export type MailboxStands = keyof typeof MAILBOX_STANDS;
+export const mailboxState = (stands: MailboxStands): string =>
+  `${P}:box.${stands.toLowerCase()}`;
+export const MAILBOX_WAYS = { mailServer: 'A mail server' } as const;
+export const mailboxWay = (way: keyof typeof MAILBOX_WAYS): string =>
+  `${P}:way.${way.toLowerCase()}`;
+export const STOP_WHY = {
+  receiverRefused: 'The receiver’s side says there is no such address',
+  person: 'Somebody asked for it',
+} as const;
+export const stopWhy = (why: keyof typeof STOP_WHY): string =>
+  `${P}:why.${why.toLowerCase()}`;
+
+const options = <K extends string>(
+  words: Readonly<Record<K, string>>,
+  id: (key: K) => string,
+): EngineColumnDeclaration['value'] => ({
+  kind: 'choice',
+  options: (Object.entries(words) as [K, string][]).map(([key, label]) => ({
+    optionId: id(key),
+    label,
+  })),
+});
+const column = (
+  columnId: string,
+  label: string,
+  value: EngineColumnDeclaration['value'],
+  more: Partial<EngineColumnDeclaration> = {},
+): EngineColumnDeclaration => ({ columnId, label, value, ...more });
+const text = (columnId: string, label: string, rests?: EngineRests) =>
+  column(
+    columnId,
+    label,
+    { kind: 'text' },
+    { empty: true, ...(rests && { rests }) },
+  );
+
+/** The papers a design sends: their types, and whom they go to. */
+function mailed(revision: unknown) {
+  const emails = designRows(revision, 'documentEmails');
+  const relations = designRows(revision, 'relations');
+  const customers = new Map<string, string[]>();
+  for (const { entityId, customerRelationId, addressFieldId } of emails) {
+    // A statement goes to the very customer whose type it names.
+    const party = customerRelationId
+      ? designTarget(
+          relations.find(({ relationId }) => relationId === customerRelationId)
+            ?.targetEntity,
+        )
+      : String(entityId);
+    customers.set(party, [
+      ...(customers.get(party) ?? []),
+      ...(typeof addressFieldId === 'string' ? [addressFieldId] : []),
+    ]);
+  }
+  const names: NonNullable<EngineRests['names']> = [...customers.keys()].map(
+    (party) => {
+      const queryId = `${party.replace(':entity.', ':query.')}_get`;
+      const known = sharedNameFieldIds(party);
+      const query = designRows(revision, 'queries').find(
+        (one) => one.queryId === queryId,
+      );
+      return {
+        queryId,
+        fieldIds: (Array.isArray(query?.selections)
+          ? (query.selections as { readonly field?: unknown }[])
+          : []
+        ).flatMap(({ field }) =>
+          known.has(designTarget(field)) ? [designTarget(field)] : [],
+        ),
+      };
+    },
+  );
+  return {
+    types: listedTypes(
+      revision,
+      emails.flatMap(({ entityId, customerRelationId }) =>
+        customerRelationId ? [String(entityId)] : [],
+      ),
+    ),
+    /** The words of an email name its customer. */
+    named: { queryIds: [], fieldIds: [], names } satisfies EngineRests,
+    /** The address, beside that. */
+    address: {
+      queryIds: [],
+      fieldIds: [...new Set([...customers.values()].flat())],
+      names,
+    } satisfies EngineRests,
+  };
+}
+
+const isOpen: Condition = {
+  kind: 'comparison',
+  schemaVersion: 'v6',
+  operator: 'equal',
+  left: { kind: 'engine', schemaVersion: 'v6', valueId: STOP.now },
+  right: {
+    kind: 'literal',
+    schemaVersion: 'v6',
+    scalar: { kind: 'boolean', value: true },
+  },
+};
+const stands = (outcome: EmailOutcome): Condition => ({
+  kind: 'comparison',
+  schemaVersion: 'v6',
+  operator: 'equal',
+  left: { kind: 'engine', schemaVersion: 'v6', valueId: MAIL.stands },
+  right: {
+    kind: 'literal',
+    schemaVersion: 'v6',
+    scalar: { kind: 'text', value: mailState(outcome) },
+  },
+});
+
+registerEngineSourceProvider({
+  provider: P,
+  sources(revision): readonly EngineSourceDeclaration[] {
+    const { types, named, address } = mailed(revision);
+    if (types.length === 0) return [];
+    const newest = [
+      { column: MAIL.approved, direction: 'descending' as const },
+    ];
+    const orderOf = (sort: typeof newest) =>
+      sort.map(({ column: columnId, direction }) => ({ columnId, direction }));
+    const base = {
+      speaksOf: 'now' as const,
+      companies: 'one' as const,
+      judged: true as const,
+      limits: { rows: MAIL_LIMIT },
+    };
+    const emails = (
+      sourceId: string,
+      label: string,
+      row: string,
+      more: Pick<EngineSourceDeclaration, 'ready'>,
+    ): EngineSourceDeclaration => ({
+      ...base,
+      sourceId,
+      label,
+      row,
+      columns: [
+        // A test and a statement stand on no record of a list.
+        ...recordColumns(types, MAIL).map((one) => ({
+          ...one,
+          empty: true as const,
+        })),
+        text(MAIL.subject, 'Subject', named),
+        text(MAIL.to, 'To', address),
+        text(MAIL.from, 'From mailbox'),
+        column(MAIL.approved, 'Approved on', { kind: 'date' }),
+        text(MAIL.by, 'Approved by'),
+        column(
+          MAIL.stands,
+          'What became of it',
+          options(EMAIL_OUTCOMES, mailState),
+        ),
+        text(MAIL.why, 'Why'),
+        column(MAIL.tries, 'Times tried', { kind: 'count', unit: '' }),
+        column(MAIL.last, 'Last news', { kind: 'instant' }, { empty: true }),
+        text(MAIL.said, 'What a person said of it'),
+      ],
+      standsFor: { columnId: MAIL.record },
+      parts: typeParts(P, types, ({ titleFieldIds }) => ({
+        nameFieldIds: titleFieldIds,
+      })),
+      narrowedBy: [MAIL.record],
+      reaches: {
+        column: { columnId: MAIL.approved },
+        days: 92,
+        most: MOST_DAYS_BACK,
+      },
+      order: orderOf(newest),
+      ...more,
+    });
+    const own: EngineSourceDeclaration['parts'] = [
+      {
+        partId: `${P}:part.own`,
+        label: 'Mail',
+        // A page over it stands on a list; who is told is the engine's to say.
+        rests: { queryIds: [types[0]!.queryId], fieldIds: [] },
+      },
+    ];
+    const shown = [
+      MAIL.title,
+      MAIL.type,
+      MAIL.subject,
+      MAIL.to,
+      MAIL.approved,
+      MAIL.by,
+    ];
+    return [
+      {
+        ...base,
+        sourceId: MAIL_SOURCES.mailboxes,
+        label: 'Mailboxes',
+        row: 'One mailbox your company sends its papers from, or did.',
+        explains:
+          'Only the owner of the company sees its mailboxes, connects one and ends it.',
+        columns: [
+          column(MAILBOX.address, 'Address', { kind: 'text' }),
+          column(MAILBOX.way, 'Through', options(MAILBOX_WAYS, mailboxWay)),
+          column(
+            MAILBOX.stands,
+            'How it stands',
+            options(MAILBOX_STANDS, mailboxState),
+          ),
+          column(MAILBOX.since, 'Since', { kind: 'instant' }),
+          column(MAILBOX.sent, 'Sent today', { kind: 'count', unit: '' }),
+          column(MAILBOX.left, 'Left today', { kind: 'count', unit: '' }),
+          text(MAILBOX.person, 'Connected by'),
+          text(MAILBOX.answers, 'Answers go to'),
+        ],
+        parts: own,
+        order: [{ columnId: MAILBOX.since, direction: 'descending' }],
+        ready: [
+          {
+            label: 'Mailboxes',
+            views: [
+              {
+                label: 'All',
+                columns: Object.values(MAILBOX).filter(
+                  (one) => one !== MAILBOX.way,
+                ),
+                sort: [{ column: MAILBOX.since, direction: 'descending' }],
+              },
+            ],
+            buttons: [
+              { label: 'Connect a mailbox', does: 'connectMailbox' },
+              { label: 'Send a test', does: 'testMailbox' },
+              { label: 'Name and signature', does: 'wordMailbox' },
+              { label: 'New password', does: 'renewMailbox' },
+              { label: 'Take over', does: 'takeOverMailbox' },
+              { label: 'End', does: 'endMailbox' },
+            ],
+          },
+        ],
+      },
+      emails(
+        MAIL_SOURCES.sent,
+        'Mail sent',
+        'One email that a mail service took, or that a person says went.',
+        {
+          ready: [
+            {
+              label: 'Mail sent',
+              views: [
+                { label: 'All', columns: [...shown, MAIL.said], sort: newest },
+              ],
+            },
+          ],
+        },
+      ),
+      emails(
+        MAIL_SOURCES.open,
+        'Mail that did not arrive',
+        'One email that waits, was stopped or refused, or of which nobody knows whether it went.',
+        {
+          ready: [
+            {
+              label: 'Mail that did not arrive',
+              views: [
+                {
+                  label: 'All',
+                  columns: [...shown, MAIL.stands, MAIL.why, MAIL.last],
+                  sort: newest,
+                },
+                {
+                  label: 'Unknown, check',
+                  columns: [...shown, MAIL.why, MAIL.last],
+                  sort: newest,
+                  conditions: stands('unknown'),
+                },
+              ],
+              buttons: [
+                { label: 'It went', does: 'mailWent' },
+                { label: 'It did not go', does: 'mailDidNotGo' },
+                { label: 'Do not send it', does: 'takeBackMail' },
+              ],
+            },
+          ],
+        },
+      ),
+      {
+        ...base,
+        sourceId: MAIL_SOURCES.stops,
+        label: 'Stopped addresses',
+        row: 'One address that gets no mail from your company, or got none for a time.',
+        columns: [
+          text(STOP.address, 'Address', address),
+          column(STOP.why, 'Why', options(STOP_WHY, stopWhy)),
+          column(STOP.since, 'Since', { kind: 'instant' }),
+          text(STOP.by, 'By'),
+          column(STOP.now, 'Stopped now', { kind: 'yesNo' }),
+          text(STOP.lifted, 'Gets mail again because'),
+        ],
+        actsWhen: { columnId: STOP.now },
+        parts: own,
+        order: [{ columnId: STOP.since, direction: 'descending' }],
+        ready: [
+          {
+            label: 'Stopped addresses',
+            views: [
+              {
+                label: 'Stopped now',
+                columns: [STOP.address, STOP.why, STOP.since, STOP.by],
+                sort: [{ column: STOP.since, direction: 'descending' }],
+                conditions: isOpen,
+              },
+              {
+                label: 'All',
+                columns: Object.values(STOP),
+                sort: [{ column: STOP.since, direction: 'descending' }],
+              },
+            ],
+            buttons: [
+              { label: 'Stop an address', does: 'stopAddress' },
+              { label: 'Send there again', does: 'allowAddress' },
+            ],
+          },
+        ],
+      },
+    ];
+  },
+});

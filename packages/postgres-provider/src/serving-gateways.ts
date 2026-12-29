@@ -26,6 +26,7 @@ import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
 import { companySenderReader } from './document-email.js';
+import { mailboxEngines } from './mailbox-acts.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
@@ -1215,6 +1216,7 @@ export function composeServingGateways(
     ),
     emailEngine('emailPaper', emailing),
     emailEngine('sendReminder', emailing),
+    ...mailboxEngines({ pool: runtimePool, queryGateway }),
     ...buyingNeeds(
       runtimePool,
       buyingOrders(

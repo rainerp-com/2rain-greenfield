@@ -815,6 +815,13 @@ DECLARE b platform.mailboxes; BEGIN
     coalesce(b.paused,CASE WHEN NOT EXISTS (SELECT FROM platform.connections c WHERE c.connection_id = b.connection_id AND c.status = 'active') THEN 'needsPasskey' END),
     b.day_limit,greatest(0,b.day_limit - north_star_internal.mail_handed_today(b) - north_star_internal.mail_waiting(b)); END $$;
 
+-- What this person may do with the mail of a company, for a button to show. Each
+-- act asks its own right again, under its locks.
+CREATE FUNCTION north_star_internal.mail_rights(company uuid) RETURNS TABLE (owner boolean,sends boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT coalesce(north_star_internal.standing_is_owner(t,e,p),false),north_star_internal.mail_may_send_any(t,e,p,company)
+    FROM (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e,north_star_internal.connection_principal() AS p) x $$;
+
 -- The mailboxes of one company, for its owner; nobody else is told there are any.
 CREATE FUNCTION north_star_internal.mail_boxes_read(company uuid)
 RETURNS TABLE (connection_id uuid,revision bigint,sender text,address text,sender_name text,signature text,answers_to text,host text,port integer,user_name text,
@@ -832,28 +839,30 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp A
     WHERE (b.tenant_id,b.environment_id,b.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company); END $$;
 
 -- The emails of one company, one row each. The reader of the list joins them to
--- the records this person may open; a test is the owner's.
-CREATE FUNCTION north_star_internal.mail_rows_read(company uuid,since date,messages uuid[],records uuid[])
+-- the records this person may open; a test, and a statement, which is no record of
+-- a list, are `listed` for the owner alone.
+CREATE FUNCTION north_star_internal.mail_rows_read(company uuid,since date,messages uuid[],records uuid[],listed boolean DEFAULT true)
 RETURNS TABLE (message_id uuid,purpose text,entity_id text,record_id uuid,approved_on date,approved_at timestamptz,approved_by text,from_address text,to_address text,subject text,
-  state text,reason text,tried text,attempts integer,last_at timestamptz,said_by text,said text,handed boolean,settles_at timestamptz)
+  state text,reason text,tried text,attempts integer,last_at timestamptz,said_by text,said text,settles_at timestamptz,owner_only boolean)
 LANGUAGE sql STABLE ROWS 5000 SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET jit = off AS $$
   SELECT m.message_id,m.purpose,m.entity_id,m.record_id,m.approved_on,m.approved_at,m.approved_by_name,x.from_address,m.to_address,m.subject,
       coalesce(north_star_internal.document_email_state(m.tenant_id,m.environment_id,m.message_id),CASE
         WHEN EXISTS (SELECT FROM platform.document_email_queue q WHERE (q.tenant_id,q.environment_id,q.message_id)=(m.tenant_id,m.environment_id,m.message_id)) THEN 'waiting'
         WHEN north_star_internal.document_email_signable(m) THEN 'signature' ELSE 'lapsed' END),
-      v.reason,v.tried,v.attempts,v.last_at,v.said_by,v.said,coalesce(v.handed,false),v.settles_at
+      v.reason,v.tried,v.attempts,v.last_at,v.said_by,v.said,v.settles_at,
+      m.entity_id IS NULL OR m.entity_id = 'northstar.documents:entity.customer_statement'
     FROM platform.document_emails m
     LEFT JOIN platform.document_email_mailboxes x USING (tenant_id,environment_id,message_id)
     LEFT JOIN LATERAL (SELECT (array_agg(o.reason ORDER BY o.event_no DESC))[1] AS reason,
         (array_agg(o.reason ORDER BY o.event_no DESC) FILTER (WHERE o.state = 'later'))[1] AS tried,
-        (count(*) FILTER (WHERE o.state = 'handing'))::integer AS attempts,max(o.at) AS last_at,
+        (count(o.*) FILTER (WHERE o.state = 'handing'))::integer AS attempts,max(o.at) AS last_at,
         max(o.said_by_name) FILTER (WHERE o.state IN ('saidSent','saidNotSent')) AS said_by,
-        max(o.state) FILTER (WHERE o.state IN ('saidSent','saidNotSent')) AS said,bool_or(o.state = 'handing') AS handed,
+        max(o.state) FILTER (WHERE o.state IN ('saidSent','saidNotSent')) AS said,
         max(o.at) FILTER (WHERE o.state = 'handing') + interval '15 minutes' AS settles_at
       FROM platform.document_email_events o WHERE (o.tenant_id,o.environment_id,o.message_id)=(m.tenant_id,m.environment_id,m.message_id)) v ON true
     WHERE (m.tenant_id,m.environment_id,m.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company)
       AND (since IS NULL OR m.approved_on >= since) AND (messages IS NULL OR m.message_id = ANY(messages)) AND (records IS NULL OR m.record_id = ANY(records))
-      AND (m.purpose = 'paper' OR north_star_internal.standing_is_owner(m.tenant_id,m.environment_id,north_star_internal.connection_principal())) $$;
+      AND (NOT listed OR (m.entity_id IS NOT NULL AND m.entity_id <> 'northstar.documents:entity.customer_statement') OR north_star_internal.standing_is_owner(m.tenant_id,m.environment_id,north_star_internal.connection_principal())) $$;
 CREATE INDEX document_emails_of_company ON platform.document_emails (tenant_id,environment_id,company_id,approved_on);
 
 -- Addresses that get no mail. Who may not see the customers' address is given
@@ -877,7 +886,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       m.approved_on || CASE WHEN m.own_day THEN '' ELSE ' (UTC)' END,m.approved_by_name,m.reminder_days,m.file_name,m.to_address,m.subject,
       m.words||coalesce(E'\n\n'||x.signature,''),x.from_address,r.tried,r.said,r.said_by
     FROM platform.document_emails m
-    CROSS JOIN LATERAL north_star_internal.mail_rows_read(m.company_id,NULL,ARRAY[m.message_id],NULL) r
+    CROSS JOIN LATERAL north_star_internal.mail_rows_read(m.company_id,NULL,ARRAY[m.message_id],NULL,false) r
     LEFT JOIN platform.document_email_mailboxes x ON (x.tenant_id,x.environment_id,x.message_id)=(m.tenant_id,m.environment_id,m.message_id)
     WHERE (m.tenant_id,m.environment_id,m.entity_id)
         =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity)
@@ -896,7 +905,7 @@ GRANT EXECUTE ON FUNCTION platform.document_email_apply(uuid,uuid,jsonb), platfo
   platform.mail_box_words(uuid,uuid,bigint,jsonb), platform.mail_box_end(uuid,uuid,bigint), platform.mail_box_take_over(uuid,uuid,bigint),
   platform.mail_box_test(uuid,uuid,bigint,uuid), platform.mail_box_of(uuid), platform.mail_settle(uuid,boolean), platform.mail_withdraw(uuid),
   platform.mail_stop_put(uuid,text,text), platform.mail_stop_lift(uuid,uuid,text) TO north_star_runtime;
-GRANT EXECUTE ON FUNCTION north_star_internal.mail_boxes_read(uuid), north_star_internal.mail_rows_read(uuid,date,uuid[],uuid[]),
+GRANT EXECUTE ON FUNCTION north_star_internal.mail_rights(uuid), north_star_internal.mail_boxes_read(uuid), north_star_internal.mail_rows_read(uuid,date,uuid[],uuid[],boolean),
   north_star_internal.mail_stops_read(uuid) TO north_star_module_runtime;
 GRANT EXECUTE ON FUNCTION platform.connection_secret_read(uuid,uuid,text), platform.mail_due(), platform.mail_next(uuid,integer),
   platform.mail_answer(uuid,uuid,text,text,text,jsonb) TO north_star_mail_worker;

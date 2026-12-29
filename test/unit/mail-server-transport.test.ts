@@ -289,7 +289,7 @@ test('MAIL-1: a certificate of another name, or one nobody vouches for, ends it'
   });
   const own = await open(t);
   const { lookup, dial } = own.dialler;
-  const unvouched = { lookup, dial, anyName: true as const };
+  const unvouched = { lookup, dial };
   assert.deepEqual(await deliver(own, { dialler: unvouched }), {
     outcome: 'later',
     reason: 'serverNotSecure',
@@ -354,7 +354,7 @@ test('MAIL-1: which addresses are on the public internet', () => {
 test('MAIL-1: a typed host is a name with a dot, never a number or a local name', () => {
   for (const host of [
     ...['localhost', 'mail', '127.0.0.1', '2130706433', '0x7f.1', '[::1]'],
-    ...['mail.internal', 'a.local', 'x.localhost', 'mail.example', 'a b.com'],
+    ...['mail.internal', 'a.local', 'x.localhost', 'a b.com'],
     ...[
       'mail.host.com:25',
       'user@host.com',

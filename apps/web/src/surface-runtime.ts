@@ -12388,9 +12388,9 @@ async function submitStepButton(
   url: URL,
   submission: SurfaceRuntimeSubmission,
 ): Promise<SurfaceRuntimeResponse> {
-  const asked = readStepSubmission(submission);
+  const posted = readStepSubmission(submission);
   const steps = gateways.stepButtons;
-  if (!asked || !steps)
+  if (!posted || !steps)
     return renderApplicationDiagnostic(400, {
       code: 'UNTRUSTED_CONTEXT_REJECTED',
     });
@@ -12399,11 +12399,16 @@ async function submitStepButton(
   const companies = legalEntitySelectionForSurface(binding, url);
   if (companies.length > 1) return missing();
   const company = companies[0] ?? null;
-  const press = pressOf(asked, {
+  const press = pressOf(posted, {
     surfaceId: selection.selected.surfaceId,
     company,
     recordId: url.searchParams.get('record'),
   });
+  // MAIL-1: a password goes no further than this as it was typed.
+  const asked = {
+    ...posted,
+    answers: await steps.sealed(view, press, posted.answers),
+  };
   const answer =
     asked.step === 'confirm'
       ? await steps.confirm(view, press, asked.answers, asked.yes)

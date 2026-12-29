@@ -102,7 +102,6 @@ export async function openStandInMailServer(
     offers: ['AUTH PLAIN LOGIN', 'SIZE 20000000', 'ENHANCEDSTATUSCODES'],
     behindStartTls: '',
     dialler: {
-      anyName: true,
       ca: cert,
       lookup: () => Promise.resolve(state.addresses),
       dial: (address, wanted) => {

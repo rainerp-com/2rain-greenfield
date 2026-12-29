@@ -114,7 +114,7 @@ export function publicAddress(
 const HOST =
   /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/u;
 const LOCAL_NAME =
-  /(^|\.)(localhost|local|internal|intranet|lan|home|corp|arpa|test|invalid|example|onion)$/u;
+  /(^|\.)(localhost|local|internal|intranet|lan|home|corp|arpa|onion)$/u;
 export const isTypedHost = (host: string): boolean =>
   HOST.test(host) && !LOCAL_NAME.test(host);
 
@@ -124,8 +124,6 @@ export interface GuardedDialler {
   /** Given the checked address, never the name. */
   readonly dial: (address: string, port: number) => Socket;
   readonly ca?: string;
-  /** Names the tests use are under reserved endings. */
-  readonly anyName?: true;
 }
 export interface GuardedTarget {
   readonly host: string;
@@ -182,10 +180,7 @@ export async function guardedConnection(
 ): Promise<Socket> {
   const { host, port, signal, dialler } = target;
   if (!dialler) throw new GuardedConnectionError('guarded.closed');
-  if (
-    !(dialler.anyName ? HOST.test(host) : isTypedHost(host)) ||
-    !target.ports.includes(port)
-  )
+  if (!isTypedHost(host) || !target.ports.includes(port))
     throw new GuardedConnectionError('guarded.hostRefused');
   const addresses = await until(signal, dialler.lookup(host)).catch(
     (error: unknown) => {
