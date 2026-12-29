@@ -151,10 +151,11 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       const { rows } = await w.f.pool.query<{ item: string; place: string }>(
         `SELECT ${physicalNameFor('column', 'northstar.app:field.item_name')} AS item,
                 (SELECT ${physicalNameFor('column', 'northstar.app:field.location_name')}
-                   FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.location')} LIMIT 1) AS place
+                   FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.location')} WHERE record_id = $2) AS place
            FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.item')}
           WHERE record_id = $1`,
-        [w.f.item],
+        // The place that the fixture receives at.
+        [w.f.item, '71000000-0000-4000-8000-000000000021'],
       );
       const { item, place } = rows[0]!;
       assert.ok(place, 'the company has a place');
@@ -166,10 +167,7 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
             [id('field', '_type')]: id('option', '_type_adjustment'),
             [id('field', '_state')]: id('option', '_state_draft'),
             [id('field', '_source_type')]: 'inventoryTransaction',
-            [id('field', '_source_id')]: 'KITE-1',
-            [id('field', '_actor_id')]: 'fixture',
             [id('field', '_effective_at')]: at,
-            [id('field', '_recorded_at')]: moment,
           },
           lines: [
             {
@@ -191,7 +189,7 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       // A moment kept in UTC is never guessed from a clock without a zone.
       const zoneless = await w.look(document(item, '2026-12-01T09:00'));
       assert.ok(zoneless.status === 'doubts', JSON.stringify(zoneless));
-      assert.equal(zoneless.doubts.length, 1);
+      assert.equal(zoneless.doubts.length, 1, JSON.stringify(zoneless.doubts));
       assert.match(zoneless.doubts[0]!.reason, /in UTC, such as 2026-12-10T/u);
       const made = await press(document(item));
       const line = (await w.live(id('entity', '_line'))).find(

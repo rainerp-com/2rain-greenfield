@@ -16,6 +16,11 @@
           "file": "test/postgres/batch-290-one-company.test.ts",
           "name": "the order is copied: its cart has its parts once",
           "expected": "are parts of another line"
+        },
+        {
+          "file": "test/postgres/batch-290-one-company.test.ts",
+          "name": "a count with a line whose goods moved: that line is taken out",
+          "expected": "Expected values"
         }
       ]
     },

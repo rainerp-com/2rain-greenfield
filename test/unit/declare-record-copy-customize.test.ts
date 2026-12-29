@@ -12,6 +12,7 @@ import {
   bindRecordCopies,
   copyChoices,
   RECORD_COPY_OPERATION_READER,
+  recordCopyRefusal,
   recordCopyStops,
   type RecordCopy,
 } from '../../packages/canonical-model/src/record-copy.js';
@@ -188,7 +189,7 @@ test('a day goes along only where no copy could be made without it', () => {
 test('built-in and made-up types alike are offered, lines are not', () => {
   const offers = recordCopyOffers(authoredWith([...types(), copy()]));
   const offered = new Set(offers.map((one) => one.entityId));
-  for (const entity of [FESTIVAL, MAKER, `${NS}:entity.sales_order`])
+  for (const entity of [FESTIVAL, MAKER, `${NS}:entity.price_list`])
     assert.ok(offered.has(entity), entity);
   assert.ok(!offered.has(KITES));
   assert.deepEqual(
@@ -204,23 +205,7 @@ test('built-in and made-up types alike are offered, lines are not', () => {
 });
 
 test('a type that only its own steps move on is not offered, and says why', () => {
-  const offered = new Set(
-    recordCopyOffers(authoredWith([...types(), copy()])).map(
-      (one) => one.entityId,
-    ),
-  );
-  for (const posted of ['customer_invoice', 'goods_receipt', 'vendor_payment'])
-    assert.ok(!offered.has(`${NS}:entity.${posted}`), posted);
-  assert.match(
-    refused(
-      copy({
-        entity: `${NS}:entity.customer_invoice`,
-        along: [`${NS}:field.customer_invoice_state`],
-      }),
-    ),
-    /cannot be copied, because only its own steps move it on/u,
-  );
-  // By its own create, and not by its name: a made-up type alike.
+  // By its own create, and not by its name.
   const on = authoredWith([...types(), copy()]);
   assert.equal(bindRecordCopies(on).length, 1);
   const make = (on.operations as Json[]).find(
@@ -238,6 +223,11 @@ test('a type that only its own steps move on is not offered, and says why', () =
     },
   };
   assert.equal(copyChoices(on, FESTIVAL), null);
+  assert.ok(!recordCopyOffers(on).some((one) => one.entityId === FESTIVAL));
+  assert.match(
+    recordCopyRefusal(on, FESTIVAL)!,
+    /^only its own steps move it on/u,
+  );
   assert.deepEqual(bindRecordCopies(on), [], 'its button is idle');
 });
 

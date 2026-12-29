@@ -1,5 +1,64 @@
 # BATCH-290 — lines, totals, copies, papers and lists
 
-Status: BUILDING (the join is under way; nothing here is finished yet)
+Status: BUILDING (all pieces are in; the last checks run)
 CI tier: pull request
-Branch `packet/BATCH-290` from `ddb98f5aa` (`packet/BATCH-288`: batches 287 and 288 and the program without built-in orders). Integrator lane: no new feature. Critical: money, stock, one right.
+Branch `packet/BATCH-290` from `ddb98f5aa`, with main `b4d5630f7b` (batches 287, 288, BUILT-IN-OUT-1 and CI-GATE-1) merged forward. Integrator lane: no new feature. Critical: money, stock, one right. **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens blocks and engines that exist (its own record says how); the join adds no page, block, button or right, and no shipped code knows a type.
+
+## For the owner: what each piece means
+| Piece, taken at | Migration | In plain words |
+|---|---|---|
+| LINES-AT-ONCE-1 `50067b7a0` | none | The assistant writes a record with up to 500 lines after one yes, whole or not at all. |
+| COPY-RECORD-1 `4789962d65` | none | One button makes a new record from an old one with its lines, at today's prices or at the old ones, as you choose. |
+| SETS-1 `959ae6d992` | none | A line can sell a set: its parts are taken from stock, the customer sees and pays for the set. |
+| TOTALS-RULE-1 `b5c48e006b` | none | Nobody takes more from a record than it has, also when two people press at the same moment. |
+| TOTALS-FREE-1 `25c1ab09b9` | none | A record may have any number of linked records; its total no longer stops the 1,001st. |
+| PAPERS-GAPS-1 `e26bbe785f` | none | A printed paper leaves out empty lines, sorts its lines as you choose and prints a choice by its words. |
+| EXCEL-OUT-1 `82ca02848` | none | A list or a report leaves as an Excel file with real numbers and dates. |
+| PROVE-1 `0acb1b16d` | none | Tests only. |
+| COUNT-ORDER-2 `8e63ba1aa1` | none | When goods moved after they were counted, the count says which lines and takes them out with one press. |
+| PARTNER-CODES-1 `80ca2b6ce8` | none | A thing is found and printed by the number that your customer or supplier uses for it. |
+| FORMULAS-1 `dd47225639` | none | You type a formula as in Excel, for a value or for a rule that must be true before a record is saved. |
+| NEW-BESIDE-1 `336bf17437` | none | "+ New" beside a link in a form adds the missing record without leaving the form. |
+| FIRST-STOCK-1 `ef985929f0`, with FINISH-COST-1 `725747fea4` | 0408, 0409 | A new company gives its opening stock a cost on its first day; finished goods go on after a rollback. |
+
+**New functions and rights.** No role, login, table grant or EXECUTE grant is new. The inner functions of 0408 and 0409 are taken from everybody; only functions of the database itself call them.
+**NOT approved yet, the owner is being asked:** the one right of this batch, FIRST-STOCK-1. In one sentence: until the first record type brings goods in at a cost, the owner of a company types and reads what its goods cost, and may put its stock in the books for good; after a rollback of a type by which goods came in, in any of the own companies, also if that receipt was taken back, only who could read that type sees costs. Its merge commit is the last piece and alone, so the batch can land without it.
+**Closed until a review of their own:** every new kind of change (copy, limit, partner's codes, "+ New", sets, formulas) is refused in the real sign-in.
+
+## The join, by meaning
+- **A copy beside sets.** COPY-RECORD-1 copied the parts of a set and SETS-1 wrote them again: a copied order wanted everything twice. The parts stay behind now, and the page says that they are written anew from today's list. Found by the one company below.
+- **A paper that comes after a count** (BILL-FIRST-1 beside COUNT-ORDER-1): goods that a count found before their supplier's paper was booked would stand twice. The page of that paper now names the count and the goods. It is said, not refused: the count may have found others.
+- **Sets beside "take from stock":** a line whose own goods left before its parts existed says so and offers no more of either.
+- **Totals.** TOTALS-RULE-1's lock and TOTALS-FREE-1's free number of links are one text; "at most N, that number stays" is said for a record's own lines alone. A total sums only the record's own rows (SETS-1), also in the fast lists of batch 288. A record with lines and a list of steps are asked once, whole, at their end.
+- **A rule that can never pass** is named on its card: a field that must be empty and that the action itself fills in.
+- **A busy record is not a refused starting value:** the save says "somebody else", and nothing is saved without its price. Tested now.
+- **One lookup by name.** A scan or a search asks all types, a file and a written line ask one; both take the type's own lookup from one place (`ownLookup`). They stay two questions, since only the second may refuse two of one name. A partner's code goes through both.
+- **Equipment.** The words of COUNT-ORDER-2 know batch 288's "became your own equipment"; adjustments have one key (`adjustmentKey`), COUNT-ORDER-2's copy of it is gone.
+- **Excel:** asked again, a file stays of the kind first asked for; a company that is none gives no file and no error page; a report's column Company holds the name. One file was opened in LibreOffice: numbers, days, a leading 0 and `=1+1` as text are right.
+- **Printed lines by a partner's code** (PAPERS-GAPS-1 with PARTNER-CODES-1): one test, `partner-codes-issued`.
+- **The assistant's first call** passed its limit of 16,384 bytes with four new kinds. Seven kinds say their purpose in a shorter sentence; none lost a word of its rules.
+- **`days` reads as in Excel now** (FORMULAS-1): `days([End], [Start])`, the end first. A formula that stands keeps its meaning and is shown in the new order; nothing we ship was typed in the old one.
+- **What a set writes** (its parts, how many for one) stands on the one list of written fields, so a figure kept from somebody is followed there too.
+- **FIRST-STOCK-1:** its first count's notice stands before COUNT-ORDER-2's in one answer; its notice before the yes stands before MADE-COST-1's offer. It says "takes or receives pieces without a cost". No function of 0405 to 0407 is stated again in 0408 or 0409.
+
+### What two pieces state in full, compared with each piece's own
+| Text | Pieces | The last one |
+|---|---|---|
+| `lockTotalledParents` | TOTALS-RULE, TOTALS-FREE | RULE's order, with FREE's "no bound for links" |
+| `figureSumSql`, `figureTotalSql` | SETS, batch 288 | both with SETS' own rows |
+| the end of a record with lines | LINES, COPY, TOTALS-RULE | the totals of its head, then the whole act, inside COPY's one hearing of the rules |
+| the finder of a linked record | LINES, PARTNER-CODES | LINES', then the partner's code where nothing has the name |
+| `previewTaskStep` of Post | COUNT-ORDER-2, FIRST-STOCK | both, first stock first |
+| the review of the stock accounts | batch 288, FIRST-STOCK | both notices |
+
+### What rested on a built-in record
+`record-copy-prices`, `record-with-lines-people`, `prove-1-partner-score`, `prove-1-frame-order`, `totals-rule-press`, `totals-rule-ways` and `count-order-books` stand on a company's own types; what they claim is unchanged. Nothing new stands on the frozen design.
+
+## By hand, all in ONE company of its own types (`batch-290-one-company`)
+Opening stock with a cost before the first receipt, goods bought, a set sold, the order copied (its cart has its parts once), a price that the total stops, both carts out at 30.00 each, and a count with one line taken out because its goods moved. 265.00 is left in stock, the books balance and the stock check is quiet. `batch-290-one-form`: one form with all parts at once, and its list as an Excel file.
+
+## Limits
+- COPY-RECORD-1, LINES-AT-ONCE-1: while 500 lines are reviewed or saved (up to about 9 s), new records of the same number series and changes of roles wait. A row of a file that meets such a lock is tried again before it counts as wrong.
+- SETS-1: who may not read the parts sees the stock of those lines as withheld, also without a set. The first cost plan (0315) still counts a priced line by its own item, not by its parts; it is a comparison, nothing is posted from it.
+- A copied record does not take along links between lines of the same record.
+- FORMULAS-1's change for many records at once waits for BULK-1, which is not in this batch.

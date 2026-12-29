@@ -203,11 +203,11 @@ test(
               await write(
                 DELIVERY,
                 'On time mark',
-                'if(days([Promised], [Arrived]) <= 0, 1, 0)',
+                'if(days([Arrived], [Promised]) <= 0, 1, 0)',
               );
               await write(
                 PARTNER,
-                'A new value (a formula over totals)',
+                'A new value (worked out when somebody looks)',
                 'divide(sum([Delivery].[On time mark]) * 100, count([Delivery]), 2)',
                 'On time by hand',
               );
