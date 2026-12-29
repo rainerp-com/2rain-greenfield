@@ -1180,6 +1180,8 @@ const PANEL_STYLES = `
 .assistant-between{padding:8px 12px;border-left:3px solid var(--rule-2);background:var(--sheet);color:var(--ink-2)}
 .assistant-between p{margin:0 0 4px}
 .assistant-panel button.assistant-link{display:inline;height:auto;min-height:0;padding:0;border:0;background:none;color:var(--accent-text);font:inherit;line-height:1.45;text-align:left;overflow-wrap:anywhere}
+.assistant-panel :is(button.assistant-link,button.assistant-chat){box-shadow:none}
+.assistant-panel [data-assistant-wide][aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
 .assistant-panel button.assistant-link:hover{text-decoration:underline}
 .assistant-side{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--sheet)}
 .assistant-panel .assistant-side>header{min-height:44px}
@@ -1233,7 +1235,7 @@ const PANEL_STYLES = `
   .assistant-resize::after{content:"";position:absolute;inset:0 auto 0 4px;width:1px;background:var(--rule)}
   .assistant-resize:is(:hover,:focus)::after{width:3px;background:var(--accent)}
 }
-@media (min-width:801px){.assistant-panel.assistant-panel--wide{width:100vw;border-left:0}.assistant-panel--wide .assistant-resize{display:none}.assistant-panel--wide .assistant-log>*{width:100%;max-width:820px;margin-inline:auto}.assistant-panel--wide .assistant-log>.assistant-me{width:auto;max-width:640px;margin-right:max(0px,calc(50% - 410px))}}
+@media (min-width:801px){.assistant-panel .assistant-tasks form button[type=submit]{height:30px}.assistant-panel.assistant-panel--wide{width:100vw;border-left:0}.assistant-panel--wide .assistant-resize{display:none}.assistant-panel--wide .assistant-log>*{width:100%;max-width:820px;margin-inline:auto}.assistant-panel--wide .assistant-log>.assistant-me{width:auto;max-width:640px;margin-right:max(0px,calc(50% - 410px))}}
 @media (max-width:800px){.assistant-panel [data-assistant-wide]{display:none}.assistant-panel button.assistant-link{height:auto;min-height:0;padding:0}.assistant-panel input:not([type=checkbox]){height:44px;font-size:16px}.assistant-panel textarea{font-size:16px}.assistant-panel{width:100%;border-left:0}.assistant-panel button,.assistant-panel form button[type=submit]{height:44px;min-height:44px;padding:0 14px}.assistant-toggle--inline{height:36px}}
 `;
 

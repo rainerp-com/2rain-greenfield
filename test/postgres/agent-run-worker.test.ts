@@ -694,10 +694,10 @@ test('the worker of the AI on the real gateway', async (t) => {
         );
         const before = await process(adapter(answers));
         const { id, card } = await before.page().untilCard('order PATIENT');
-        assert.match(
-          JSON.stringify(card.reasons),
-          /Your company wants a person to say yes to this/u,
-        );
+        // Nothing else: several steps or a new record ask nobody by themselves.
+        assert.deepEqual(card.reasons, [
+          'Your company wants a person to say yes to this.',
+        ]);
         await before.close();
         assert.equal((await stateOf(id)).worker, null);
         const app = await process(adapter(answers));
