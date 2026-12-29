@@ -15,12 +15,15 @@ import {
   OWNER,
   REMARKED,
   role,
+  TRIAL_STEPS,
 } from '../helpers/approval-steps-design.js';
 import { REQUIRED, withKilns } from '../helpers/approval-steps-world.js';
 
 const FEE = field('custom_kiln_order_fee');
 const REMARK = field('custom_kiln_order_remark');
 const COUNTRY = field('custom_grower_country');
+const TRIAL_FEE = field('custom_glaze_trial_fee');
+const TRIAL_REMARK = field('custom_glaze_trial_remark');
 const TYPE = 'custom_kiln_order';
 const shop = { approver: role('shop'), when: ABROAD, onlyWhatItReads: true };
 const books = {
@@ -65,7 +68,7 @@ test(
             // Two people on one step: one yes.
             const last = await at(order, 3);
             assert.equal(await w.decide(owner, last), 'decided');
-            assert.equal(await w.decide(owner, last), 'alreadyDecided');
+            assert.equal(await w.decide(owner, last), 'notDecidable');
             assert.equal(await w.press(order), 'succeeded');
           },
         );
@@ -91,7 +94,10 @@ test(
             assert.deepEqual(await steps(order), [3]);
             await w.decide(owner, await at(order, 3));
             // Another grower in the same country is another grower.
-            await w.relink(order, await w.grower('abroad'));
+            assert.equal(
+              await w.relink(order, await w.grower('abroad')),
+              'succeeded',
+            );
             assert.equal(
               await w.press(order),
               REQUIRED,
@@ -147,27 +153,35 @@ test(
         await t.test(
           'after the action: what a yes went by stays, and a step that was left out is not slipped past',
           async () => {
-            const order = await make('9400');
+            const order = await w.trial(abroad, { [TRIAL_FEE]: '9400' });
             await w.ask(order);
             await w.decide(sam, await at(order, 1));
             await w.decide(owner, await at(order, 3));
-            assert.equal(await w.press(order), 'succeeded');
+            assert.equal(await w.press(order, 'pass'), 'succeeded');
             assert.equal(
-              await w.change(TYPE, order, { [FEE]: '50000' }),
+              await w.change('custom_glaze_trial', order, {
+                [TRIAL_FEE]: '50000',
+              }),
               'MODULE_APPROVED_AMOUNT_KEPT',
               'APPROVAL-STEPS-1 skipped: a step that was left out was slipped past after the action',
             );
             assert.equal(
-              await w.change(TYPE, order, { [FEE]: null }),
+              await w.change('custom_glaze_trial', order, {
+                [TRIAL_FEE]: null,
+              }),
               'MODULE_APPROVED_AMOUNT_KEPT',
               'what cannot be told would be asked',
             );
             assert.equal(
-              await w.change(TYPE, order, { [FEE]: '9000' }),
+              await w.change('custom_glaze_trial', order, {
+                [TRIAL_FEE]: '9000',
+              }),
               'succeeded',
             );
             assert.equal(
-              await w.change(TYPE, order, { [REMARK]: 'x' }),
+              await w.change('custom_glaze_trial', order, {
+                [TRIAL_REMARK]: 'x',
+              }),
               'succeeded',
             );
             assert.equal(
@@ -258,7 +272,10 @@ test(
           },
         );
       },
-      [inOrder([shop, { ...books, withPrevious: true }, { approver: OWNER }])],
+      [
+        inOrder([shop, { ...books, withPrevious: true }, { approver: OWNER }]),
+        TRIAL_STEPS,
+      ],
     );
   },
 );

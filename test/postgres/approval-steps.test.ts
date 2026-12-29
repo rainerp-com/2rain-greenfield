@@ -90,7 +90,7 @@ test(
           code: 'MODULE_MOVE_APPROVAL_REASON_REQUIRED',
         });
         assert.equal(await w.decide(sam, first), 'nextStep');
-        assert.equal((await w.waiting(nobody))[0]?.role, 'books');
+        assert.equal((await w.waiting(nobody))[0]?.step, 3);
       });
 
       await t.test('sent back with a reason, and asked again', async () => {

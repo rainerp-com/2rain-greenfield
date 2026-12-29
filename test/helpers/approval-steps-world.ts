@@ -35,6 +35,7 @@ import {
   NS,
   relation,
   THREE,
+  TRIAL,
 } from './approval-steps-design.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { withStaffOwner } from './staff-role-assignment.js';
@@ -43,6 +44,7 @@ export type Run = <T>(
   work: (view: RequestRuntimeView) => Promise<T>,
 ) => Promise<T>;
 export const AGREE = `${NS}:operation.custom_kiln_order_action_agree`;
+const PASS = `${NS}:operation.custom_glaze_trial_action_pass`;
 export const REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
 const permission = (local: string) => `${NS}:permission.${local}`;
 const code = (error: unknown) =>
@@ -80,9 +82,14 @@ export interface KilnWorld {
     recordId: string,
     patch: Readonly<Record<string, string | null>>,
   ): Promise<string>;
+  /** A record of the type without lines. */
+  trial(
+    grower: string,
+    values: Readonly<Record<string, string | null>>,
+  ): Promise<string>;
   /** The order names another grower. */
   relink(order: string, grower: string): Promise<string>;
-  press(order: string, action?: 'agree' | 'reopen'): Promise<string>;
+  press(order: string, action?: 'agree' | 'pass' | 'reopen'): Promise<string>;
   ask(order: string, who?: Run): Promise<string>;
   decide(
     who: Run,
@@ -148,6 +155,7 @@ export async function withKilns(
         await publish([
           ...KILN_DESIGN,
           { kind: 'requireApproval', entity: KILN, action: 'Agree' },
+          { kind: 'requireApproval', entity: TRIAL, action: 'Pass' },
         ]);
         for (const label of ['Shop', 'Books'])
           await publish([
@@ -162,6 +170,9 @@ export async function withKilns(
                   permission('custom_kiln_order_read'),
                   permission('custom_kiln_order_lines_read'),
                   permission('custom_grower_read'),
+                  permission('custom_glaze_trial_approve_pass'),
+                  permission('custom_glaze_trial_action_pass'),
+                  permission('custom_glaze_trial_read'),
                   permission('legal_entity_read'),
                 ],
               },
@@ -169,6 +180,9 @@ export async function withKilns(
           ]);
         if (steps.length) await publish(steps);
 
+        /** Each made record's type, by its local name. */
+        const types = new Map<string, string>();
+        const typeOf = (recordId: string) => types.get(recordId)!;
         const made = async (
           local: string,
           values: Readonly<Record<string, string | null>>,
@@ -182,6 +196,7 @@ export async function withKilns(
             ...(Object.keys(relations).length ? { relations } : {}),
           });
           assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+          types.set(recordId, local);
           return recordId;
         };
         const revision = async (type: string, recordId: string) =>
@@ -212,11 +227,11 @@ export async function withKilns(
         const press: KilnWorld['press'] = async (order, action = 'agree') => {
           const input = {
             recordId: order,
-            expectedRevision: await revision('custom_kiln_order', order),
+            expectedRevision: await revision(typeOf(order), order),
           };
-          const operationId = `${NS}:operation.custom_kiln_order_action_${action}`;
+          const operationId = `${NS}:operation.${typeOf(order)}_action_${action}`;
           return viewAs(
-            action === 'agree' ? 'buyer' : 'manager',
+            action === 'reopen' ? 'manager' : 'buyer',
             async (view) => {
               const definition = parsePinnedOperationCatalog(
                 view.projections.operation.payload,
@@ -338,28 +353,31 @@ export async function withKilns(
                   await line(order, amount, String(at + 1));
                 return order;
               },
+              trial: (of, values) =>
+                made(
+                  'custom_glaze_trial',
+                  { [field('custom_glaze_trial_name')]: 'T', ...values },
+                  { [relation('custom_glaze_trial_grower')]: of },
+                ),
               change,
               relink: async (order, to) =>
                 world
-                  .invoke('custom_kiln_order_update', {
+                  .invoke(`${typeOf(order)}_set_grower`, {
                     recordId: order,
-                    expectedRevision: await revision(
-                      'custom_kiln_order',
-                      order,
-                    ),
-                    patch: { [relation('custom_kiln_order_grower')]: to },
+                    expectedRevision: await revision(typeOf(order), order),
+                    target: to,
                   })
                   .then((result) => String(result.outcome), code),
               press,
               async ask(order, who = buyer) {
                 const input = {
                   recordId: order,
-                  expectedRevision: await revision('custom_kiln_order', order),
+                  expectedRevision: await revision(typeOf(order), order),
                 };
                 return who((view) =>
                   app.runtime.recordApprovals.submit(
                     view,
-                    AGREE,
+                    typeOf(order) === 'custom_kiln_order' ? AGREE : PASS,
                     input,
                     COMPANY,
                   ),
@@ -377,7 +395,7 @@ export async function withKilns(
               history: (order, who) =>
                 who((view) =>
                   app.runtime.recordApprovals.history(view, {
-                    entityId: KILN,
+                    entityId: `${NS}:entity.${typeOf(order)}`,
                     recordId: order,
                     companyId: COMPANY,
                   }),

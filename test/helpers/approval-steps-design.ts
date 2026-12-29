@@ -6,6 +6,8 @@
 export const NS = 'northstar.app';
 export const GROWER = `${NS}:entity.custom_grower`;
 export const KILN = `${NS}:entity.custom_kiln_order`;
+/** One without lines, whose own fields may be edited after its action. */
+export const TRIAL = `${NS}:entity.custom_glaze_trial`;
 export const field = (local: string) => `${NS}:field.${local}`;
 export const relation = (local: string) => `${NS}:relation.${local}`;
 const v6 = { schemaVersion: 'v6' } as const;
@@ -46,6 +48,36 @@ export const KILN_DESIGN = [
   },
   { kind: 'addLink', entity: KILN, label: 'Grower', target: GROWER },
   {
+    kind: 'declareLinkLater',
+    entity: KILN,
+    links: [relation('custom_kiln_order_grower')],
+    change: 'yes',
+  },
+  {
+    kind: 'addRecordType',
+    label: 'Glaze trial',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text' },
+      { label: 'Remark', type: 'text' },
+      { label: 'Fee', ...CAD },
+    ],
+  },
+  { kind: 'addLink', entity: TRIAL, label: 'Grower', target: GROWER },
+  {
+    kind: 'declareLinkLater',
+    entity: TRIAL,
+    links: [relation('custom_glaze_trial_grower')],
+    change: 'yes',
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: TRIAL,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Passed' }],
+    transitions: [{ label: 'Pass', from: 'Draft', to: 'Passed' }],
+  },
+  {
     kind: 'addLineTable',
     entity: KILN,
     label: 'Lines',
@@ -68,11 +100,11 @@ export const KILN_DESIGN = [
   },
 ] as const;
 
-const own = (local: string) =>
+const own = (local: string, of = 'custom_kiln_order') =>
   ({
     kind: 'field',
     ...v6,
-    fieldId: field(`custom_kiln_order_${local}`),
+    fieldId: field(`${of}_${local}`),
     select: 'value',
   }) as const;
 const text = (value: string) =>
@@ -89,18 +121,25 @@ export const isCondition = (
   right,
 });
 /** The linked grower's country is not ours. */
-export const ABROAD = isCondition(
-  {
-    kind: 'path',
-    ...v6,
-    relationIds: [relation('custom_kiln_order_grower')],
-    fieldId: field('custom_grower_country'),
-  },
-  'notEqual',
-  text(`${NS}:option.custom_grower_country_here`),
-);
-export const above = (amount: string, currency = 'CAD', of = 'total') =>
-  isCondition(own(of), 'greaterThan', {
+export const abroadOf = (of: string) =>
+  isCondition(
+    {
+      kind: 'path',
+      ...v6,
+      relationIds: [relation(`${of}_grower`)],
+      fieldId: field('custom_grower_country'),
+    },
+    'notEqual',
+    text(`${NS}:option.custom_grower_country_here`),
+  );
+export const ABROAD = abroadOf('custom_kiln_order');
+export const above = (
+  amount: string,
+  currency = 'CAD',
+  name = 'total',
+  of = 'custom_kiln_order',
+) =>
+  isCondition(own(name, of), 'greaterThan', {
     kind: 'literal',
     ...v6,
     scalar: {
@@ -135,6 +174,22 @@ export const inOrder = (
   action: 'Agree',
   inOrder: { steps, ...over },
 });
+/** The same two for the trial, then the owner. */
+export const TRIAL_STEPS = {
+  kind: 'requireApproval',
+  entity: TRIAL,
+  action: 'Pass',
+  inOrder: {
+    steps: [
+      { approver: role('shop'), when: abroadOf('custom_glaze_trial') },
+      {
+        approver: role('books'),
+        when: above('10000', 'CAD', 'fee', 'custom_glaze_trial'),
+      },
+      { approver: OWNER },
+    ],
+  },
+} as const;
 /** First the shop, then above 10,000 the books, then the owner. */
 export const THREE = [
   { approver: role('shop'), when: ABROAD },
