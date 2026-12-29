@@ -388,7 +388,8 @@ test(
         for (const words of [
           'Site · Name: Hill Road 12',
           'Site · Opened: ',
-          'Site · Place: Hill Road 12, gate 10',
+          // PAPERS-GAPS-1: an address prints on several lines.
+          'Site · Place: Hill Road 12\ngate 10',
           `Site · Keeper · Name: ${before}`,
           'Part · Name',
           'Filter 10 inch',
