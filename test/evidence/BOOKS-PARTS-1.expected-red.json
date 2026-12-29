@@ -16,6 +16,11 @@
           "file": "test/postgres/books-parts-wall.test.ts",
           "name": "nothing else of the books is there, whoever asks",
           "expected": "bookkeeping_fixed_asset_accounts by UI"
+        },
+        {
+          "file": "test/postgres/books-parts-wall.test.ts",
+          "name": "nor in what the assistant is offered",
+          "expected": "bookkeeping_"
         }
       ]
     },
