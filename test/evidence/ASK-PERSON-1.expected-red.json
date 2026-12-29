@@ -83,7 +83,7 @@
         {
           "file": "test/postgres/person-ask.test.ts",
           "name": "the question that was read is the one that is answered",
-          "expected": "now"
+          "expected": "'now' !== 'refused'"
         }
       ]
     },
@@ -107,17 +107,17 @@
     {
       "name": "ask-answer-in-time-counts",
       "claim": "An answer given in time is never told as no reply.",
-      "file": "packages/postgres-provider/src/agent-run-store.ts",
-      "original": "        let run: StoredRun = await journal.hear(opened, now);\n",
-      "replacement": "        let run: StoredRun = opened;\n",
+      "file": "packages/operations-agent/src/run-state.ts",
+      "original": "      if (wait.until !== null && givenAt >= wait.until) refuse('badWait');\n",
+      "replacement": "      if (wait.until !== null && event.at >= wait.until) refuse('badWait');\n",
       "test": {
-        "files": ["test/postgres/person-ask.test.ts"]
+        "files": ["test/unit/agent-run-state.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/person-ask.test.ts",
-          "name": "an answer that waits is heard before anything else, and once",
-          "expected": "it never came"
+          "file": "test/unit/agent-run-state.test.ts",
+          "name": "ASK-PERSON-1: somebody else is asked: it may rest, their answer wakes it, and that is not the presence of its own person",
+          "expected": "badWait"
         }
       ]
     }

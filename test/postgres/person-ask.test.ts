@@ -698,7 +698,11 @@ test(
             await goesBy(runId, 7 * 86_400_000 - 1_000);
             await new Promise((done) => setTimeout(done, 1_100));
             assert.equal(await answer('manager', ask!), 'lapsed');
-            assert.ok(!(await page('manager').get()).includes(COUNT.question));
+            assert.ok(
+              !(
+                await as('manager', (view) => personAsks(pages, view).open())
+              ).rows.some(({ askId }) => askId === ask!.id),
+            );
             await w.pool.query(
               'UPDATE platform.agent_runs SET next_at=1 WHERE run_id=$1',
               [runId],
@@ -966,7 +970,13 @@ test(
                   [BEN],
                 );
                 await holds.query('COMMIT');
-                assert.equal(await pressed, 'refused');
+                const stands = await pressed;
+                if (stands !== 'refused')
+                  await w.pool.query(
+                    "UPDATE platform.staff_accounts SET status='active' WHERE display_name=$1",
+                    [BEN],
+                  );
+                assert.equal(stands, 'refused');
               } finally {
                 holds.release();
               }
