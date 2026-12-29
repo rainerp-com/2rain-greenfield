@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { linkedStepTargets } from '../../packages/customization/src/index.js';
+import { stepListSentences } from '../../packages/customization/src/step-list-words.js';
 import type { step } from '../helpers/bill-first-design.js';
 import {
   application,
@@ -16,6 +17,7 @@ import {
   id,
   R,
 } from '../helpers/bill-first-design.js';
+import { changed } from '../helpers/part-for-record-designs.js';
 
 type Row = Record<string, unknown>;
 const base = billFirstDesign();
@@ -33,6 +35,37 @@ test('the nine steps of “Book it” are chosen one after another, and compile'
   );
   const { compiled } = application(design);
   assert.ok(compiled);
+  // Whoever approves it is not told that the bill cannot stand beside its goods.
+  const words = stepListSentences(base as never, design as never).join(' ');
+  assert.match(words, /“Book it” on a Reed papers does 9 steps/u);
+  assert.doesNotMatch(words, /journal entr/u);
+});
+
+test('no action takes back one that moved goods by a document', () => {
+  const design = changed(bookIt(base), {
+    kind: 'extendLifecycle',
+    entity: id('entity', R.paper),
+    states: [],
+    transitions: [{ label: 'Undo all', from: 'Booked', to: 'Checked' }],
+  });
+  const offered = linkedStepTargets(design).find(
+    ({ entityId }) => entityId === id('entity', R.paper),
+  )!;
+  assert.doesNotMatch(JSON.stringify(offered), /Take back Book it/u);
+  // Nor does the compiler take it, whoever drafts it.
+  assert.throws(
+    () =>
+      application(
+        changed(design, {
+          kind: 'addLinkedStep',
+          entity: id('entity', R.paper),
+          action: 'Undo all',
+          operation: id('operation', `${R.paper}_action_book_it`),
+          undoes: `northstar.app:transition.${R.paper}_book_it`,
+        }),
+      ),
+    /does not take back|void the bill, then send the goods back/u,
+  );
 });
 
 test('lists that could never finish are refused in the form', () => {

@@ -14,6 +14,7 @@ import {
   settableFields,
   stepTargetOf,
   actionWritesEntry,
+  billsItsArrival,
   stepEntryPlanned,
   stepWritesEntry,
   type SettableField,
@@ -293,6 +294,20 @@ export function stepLabel(design: Design, step: Json, target: string): string {
       );
 }
 
+/** What a stored step does, or null for no engine action. */
+const storedKind = (
+  design: Design,
+  own: string,
+  step: Json,
+  steps: readonly Json[],
+) =>
+  linkableAction(
+    design as unknown as Parameters<typeof linkableAction>[0],
+    String(step.operationId),
+    String(stepTargetOf(design, own, step as never, steps as never)),
+    step as never,
+  )?.kind ?? null;
+
 /** The sentence for one stored action step, or null for another kind. */
 export function storedActionSentence(
   design: Design,
@@ -306,13 +321,8 @@ export function storedActionSentence(
     mergedSteps(design),
     transition,
   ) as unknown as Json[];
-  const act = linkableAction(
-    design as unknown as Parameters<typeof linkableAction>[0],
-    String(step.operationId),
-    String(stepTargetOf(design, own, step as never, steps as never)),
-    step as never,
-  );
-  if (!act?.kind) return null;
+  const act = { kind: storedKind(design, own, step, steps) };
+  if (!act.kind) return null;
   return actionStepSentence(
     String(design.entities.find((row) => row.entityId === own)?.label ?? own),
     String(transition.label),
@@ -326,17 +336,32 @@ export function storedActionSentence(
 /** Two journal entries, and one of them never stands beside another. */
 function entryWarnings(
   design: Design,
+  own: string,
   transition: Json,
   steps: readonly Json[],
 ): readonly string[] {
   const action = String(transition.label);
-  const entries = steps
-    .filter((step) => step.operationKind === 'action' && !step.setField)
-    .map((step) => String(step.operationId))
-    .filter((operationId) => stepWritesEntry(design, operationId));
+  const entries = steps.filter(
+    (step) =>
+      step.operationKind === 'action' &&
+      !step.setField &&
+      stepWritesEntry(design, String(step.operationId)),
+  );
+  const named = steps.map((step) => ({
+    stepId: String(step.stepId),
+    madeBy: step.madeBy as string | undefined,
+    acts: storedKind(design, own, step, steps),
+  }));
   return [
     ...(entries.length > 1 &&
-    entries.some((operationId) => !stepEntryPlanned(design, operationId))
+    entries.some(
+      (step) =>
+        !stepEntryPlanned(
+          design,
+          String(step.operationId),
+          billsItsArrival(named, { madeBy: step.madeBy as string | undefined }),
+        ),
+    )
       ? [twoEntriesWarning(action)]
       : []),
     ...(entries.length &&
@@ -400,7 +425,12 @@ export function stepListSentences(from: Design, to: Design): string[] {
                     }),
                   ),
                   ...undatedIssues(design, String(transition.label), steps),
-                  ...entryWarnings(design, transition, steps),
+                  ...entryWarnings(
+                    design,
+                    String(refOf(machine.entity)),
+                    transition,
+                    steps,
+                  ),
                 ].join(' '),
               ] as const,
             ];

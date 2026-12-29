@@ -2090,6 +2090,28 @@ function copiedDayProblem(
         : 'A step copies a day into a date of the new record.';
 }
 
+/** BILL-FIRST-1: a list that moves goods by a document, or goes on with a record
+ * it makes. No action takes it back: a movement and an issued bill are undone on
+ * their own records, each by a document of its own. */
+export const undoneOnItsRecords = (
+  revision: MergedDesign<StepSource>,
+  ownEntityId: string,
+  steps: readonly MergedStep[],
+): boolean =>
+  steps.some((done) => {
+    const on = stepTargetOf(revision, ownEntityId, done, steps);
+    const does =
+      on &&
+      stepFamily(done) === 'action' &&
+      linkableAction(revision, done.operationId, on, done)?.kind;
+    return (
+      does === 'moveGoods' ||
+      does === 'moveMade' ||
+      does === 'copyDay' ||
+      (does === 'makeRecord' && done.madeBy !== undefined)
+    );
+  });
+
 /** LOST-UNIT-1B: what is wrong with a step of its kinds, or undefined. */
 function pressStepProblem(
   revision: MergedDesign<StepSource>,
@@ -2154,6 +2176,17 @@ function pressStepProblem(
     )
   )
     return 'An action takes back an action of the same record that does steps, and leads back to where that one began.';
+  if (
+    kind === 'takeBack' &&
+    revision.stateMachines.some(({ transitions }) =>
+      transitions.some(
+        (one) =>
+          one.transitionId === step.undoes &&
+          undoneOnItsRecords(revision, ownEntityId, stepsOfMove(revision, one)),
+      ),
+    )
+  )
+    return 'An action does not take back one that moves goods by a document or goes on with a record it makes. Undo it on those records: void the bill, then send the goods back.';
   if (
     step.addLine &&
     !step.addLine.currency &&
