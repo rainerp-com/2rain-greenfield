@@ -1,0 +1,309 @@
+import { createHash } from 'node:crypto';
+
+import { AGREED_PRICE_LISTS } from './item-costs.js';
+import { bindOutsideViews } from './outside-binding.js';
+import { costPartsOf, costsAfter, type FormerCosts } from './outside-costs.js';
+import { outsidePagesOf, outsidePartKey } from './outside-page.js';
+import {
+  outsideTypes,
+  outsideViewsOf,
+  placeOf,
+  type OutsideAudience,
+} from './outside-view.js';
+
+/**
+ * OUTSIDE-1, "the door": what a design shows people outside, in single items an
+ * owner signs with a passkey. Each says what it is by a digest, so that one that
+ * is not the same any more waits for a new yes. The staff worker writes this
+ * down for every release that went live (`outside_notes`), and the functions of
+ * migration `outside_door` compare it. It opens nothing.
+ */
+export interface OutsideItem {
+  readonly kind:
+    | 'page'
+    | 'words'
+    | 'button'
+    | 'records'
+    | 'view'
+    | 'stage'
+    | 'field'
+    | 'choice'
+    | 'picture'
+    | 'linked'
+    | 'lines';
+  readonly label: string;
+  readonly digest: string;
+  /** The item it stands on: it goes out only with that one. */
+  readonly above?: string;
+  readonly fieldId?: string;
+  /** A cost is asked of each: the fields of the lines stand in one item. */
+  readonly shows?: readonly string[];
+  readonly amount?: true;
+  /** Of a view: its record type, and what that is called. */
+  readonly entityId?: string;
+  readonly type?: string;
+  /** Of a view, in words: whose records it shows, and which of them. */
+  readonly whose?: string;
+  readonly only?: string;
+  /** Of a view: each right it rests on, and what the right is about. */
+  readonly needs?: readonly (readonly [string, string])[];
+}
+export type OutsideItems = Readonly<Record<string, OutsideItem>>;
+export type OutsideNote = Readonly<Record<OutsideAudience, OutsideItems>> & {
+  /** What ever held a cost, of all that is shown, and what put it there. */
+  readonly costs: Readonly<Record<string, string>>;
+};
+
+type Row = Readonly<Record<string, unknown>>;
+const rows = (def: unknown, key: string): readonly Row[] => {
+  const found = (def as Row | null | undefined)?.[key];
+  return Array.isArray(found) ? (found as Row[]) : [];
+};
+const ref = (value: unknown) => String((value as Row | undefined)?.targetId);
+
+/** What a field is made of, by the place its rows stand in. */
+const MADE_OF = [
+  'fields',
+  'calculatedDisplayFields',
+  'derivedDecimals',
+  'derivedTotals',
+  'rollups',
+  'relations',
+] as const;
+/** How the application lays a field out for staff is nothing people read. */
+const FOR_STAFF = new Set(['orderKey', 'reportable', 'searchable', 'options']);
+
+/** The same text for the same value, whatever the order of its keys. */
+const plain = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(plain)
+    : typeof value === 'object' && value !== null
+      ? Object.fromEntries(
+          Object.entries(value)
+            .filter(([key]) => !FOR_STAFF.has(key))
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([key, one]) => [key, plain(one)]),
+        )
+      : value;
+const digestOf = (value: unknown): string =>
+  createHash('sha256')
+    .update(JSON.stringify(plain(value)))
+    .digest('hex');
+
+/** The rows that say what an ID is, and all they are made of. */
+function madeOf(def: unknown): (id: string) => readonly unknown[] {
+  const known = new Map<string, Row[]>();
+  for (const section of MADE_OF)
+    for (const row of rows(def, section)) {
+      const id = String(row.fieldId ?? row.relationId);
+      known.set(id, [...(known.get(id) ?? []), row]);
+    }
+  return (id) => {
+    const found = new Map<string, readonly Row[]>();
+    const walk = (value: unknown): void => {
+      if (typeof value === 'string') {
+        const more = known.get(value);
+        if (!more || found.has(value)) return;
+        found.set(value, more);
+        more.forEach(walk);
+      } else if (typeof value === 'object' && value !== null)
+        Object.values(value).forEach(walk);
+    };
+    walk(id);
+    return [...found].sort(([a], [b]) => (a < b ? -1 : 1));
+  };
+}
+
+function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
+  const items: Record<string, OutsideItem> = {};
+  const pages = outsidePagesOf(def).filter((one) => one.audience === audience);
+  const shown = new Set<string>();
+  for (const page of pages) {
+    const above = `page ${page.pageId}`;
+    items[above] = {
+      kind: 'page',
+      label: page.title,
+      digest: digestOf([page.address, page.title, page.opensFirst ?? false]),
+    };
+    for (const part of page.parts) {
+      const what = digestOf(part);
+      if (part.kind === 'words')
+        items[`${above} words ${what}`] = {
+          kind: 'words',
+          label: part.text,
+          digest: what,
+          above,
+        };
+      else {
+        if (part.kind === 'records') shown.add(part.viewId);
+        const to = part.kind === 'records' ? part.viewId : part.pageId;
+        const named =
+          part.kind === 'records'
+            ? outsideViewsOf(def).find((one) => one.viewId === to)
+            : outsidePagesOf(def).find((one) => one.pageId === to);
+        items[`${above} ${outsidePartKey(part)}`] = {
+          kind: part.kind === 'records' ? 'records' : 'button',
+          label: named?.title ?? to,
+          digest: what,
+          above,
+        };
+      }
+    }
+  }
+
+  const types = new Map(outsideTypes(def).map((one) => [one.entityId, one]));
+  const made = madeOf(def);
+  const fields = new Map(
+    rows(def, 'fields').map((one) => [String(one.fieldId), one]),
+  );
+  const choicesOf = (fieldId: string) =>
+    rows(fields.get(fieldId)?.fieldType, 'options').map((one) => [
+      String(one.optionId),
+      String(one.label),
+    ]);
+  const rights = new Map(
+    rows(def, 'permissions').map((one) => [
+      String(one.permissionId),
+      ref(one.resource),
+    ]),
+  );
+  const queries = rows(def, 'queries');
+  const reads = (queryId: string | null | undefined): [string, string][] => {
+    const right = ref(
+      queries.find((one) => one.queryId === queryId)?.permission,
+    );
+    const about = rights.get(right);
+    return about === undefined ? [] : [[right, about]];
+  };
+  const priceLists = AGREED_PRICE_LISTS.flatMap((type) =>
+    queries
+      .filter(
+        (one) =>
+          one.queryType === 'list' &&
+          !one.readModel &&
+          ref(one.sourceEntity).endsWith(type),
+      )
+      .flatMap((one) => reads(String(one.queryId))),
+  );
+
+  for (const view of bindOutsideViews(def)) {
+    if (!shown.has(view.viewId)) continue;
+    const type = types.get(view.entityId)!;
+    const above = `view ${view.viewId}`;
+    const link =
+      view.audience.kind === 'customer' ? view.audience.relationId : null;
+    const yes = view.only && type.yes.find((f) => f.id === view.only!.fieldId);
+    const offered = [...type.fields, ...type.pictures, ...type.linked];
+    let amounts = false;
+    for (const part of view.parts) {
+      if (part.kind === 'lines') {
+        items[`${above} lines ${part.relationId}`] = {
+          kind: 'lines',
+          label: view.lines!.label,
+          digest: digestOf([
+            part,
+            view.lines!.label,
+            made(part.relationId),
+            part.parts.map((one) => [
+              made(one.fieldId),
+              one.kind === 'linked' ? made(one.relationId) : null,
+              choicesOf(one.fieldId),
+            ]),
+          ]),
+          above,
+          shows: part.parts.map(({ fieldId }) => fieldId),
+        };
+        continue;
+      }
+      const place = placeOf(part);
+      const key = `${above} ${part.kind} ${place}`;
+      const label = view.labels[place] ?? place;
+      const amount = offered.find((one) => one.id === place)?.amount;
+      amounts ||= amount === true;
+      items[key] = {
+        kind: part.kind,
+        label,
+        digest: digestOf([
+          part,
+          label,
+          made(part.fieldId),
+          part.kind === 'linked' ? made(part.relationId) : null,
+        ]),
+        above,
+        fieldId: part.fieldId,
+        shows: [part.fieldId],
+        ...(amount && { amount }),
+      };
+      for (const choice of choicesOf(part.fieldId))
+        items[`${key} choice ${choice[0]!}`] = {
+          kind: 'choice',
+          label: choice[1]!,
+          digest: digestOf(choice),
+          above: key,
+        };
+    }
+    for (const id of view.stateIds ?? []) {
+      const label = type.stages.find((one) => one.id === id)?.label ?? id;
+      items[`${above} stage ${id}`] = {
+        kind: 'stage',
+        label,
+        digest: digestOf([id, label]),
+        above,
+      };
+    }
+    const lists = [view.links, view.lines?.links].flatMap((one) =>
+      one ? [one.queryId, ...Object.values(one.lists)] : [],
+    );
+    const needs = [
+      view.queryId,
+      view.listQueryId,
+      view.lines?.queryId,
+      ...lists,
+    ].flatMap(reads);
+    items[above] = {
+      kind: 'view',
+      label: view.title,
+      digest: digestOf([
+        view.title,
+        view.entityId,
+        view.typeLabel,
+        view.audience,
+        link && [made(link), view.customer],
+        view.only && made(view.only.fieldId),
+        view.stateFieldId ?? null,
+      ]),
+      entityId: view.entityId,
+      type: view.typeLabel,
+      ...(view.customer && { whose: view.customer.label }),
+      ...(yes && { only: yes.label }),
+      needs: [
+        ...new Map(
+          [...needs, ...(amounts ? priceLists : [])].map((one) => [
+            one.join(' '),
+            one,
+          ]),
+        ).values(),
+      ],
+    };
+  }
+  return items;
+}
+
+/** `former`: what held a cost in the releases that were live until this one. */
+export function outsideNoteOf(def: unknown, former: FormerCosts): OutsideNote {
+  const everyone = itemsFor(def, 'everyone');
+  const customer = itemsFor(def, 'customer');
+  const held = costsAfter(costPartsOf(def), former);
+  return {
+    everyone,
+    customer,
+    costs: Object.fromEntries(
+      [...Object.values(everyone), ...Object.values(customer)]
+        .flatMap(({ shows }) => shows ?? [])
+        .flatMap((id) => {
+          const by = held.get(id);
+          return by === undefined ? [] : [[id, by] as const];
+        }),
+    ),
+  };
+}

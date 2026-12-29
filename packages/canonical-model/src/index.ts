@@ -398,6 +398,7 @@ export * from './first-page.js';
 export * from './outside-binding.js';
 export * from './outside-page.js';
 export * from './outside-costs.js';
+export * from './outside-door.js';
 export * from './outside-view.js';
 export * from './step-deadline.js';
 export * from './step-deadline-source.js';
