@@ -101,8 +101,12 @@ const TYPES = [
       kind: 'declareLifecycle',
       entity: entity(FIRING),
       initial: 'Open',
-      states: [{ label: 'Open' }, { label: 'Closed', role: 'success' }],
-      transitions: [{ label: 'Close', from: 'Open', to: 'Closed' }],
+      states: [{ label: 'Open' }, { label: 'Closed', role: 'attention' }],
+      transitions: [
+        { label: 'Close', from: 'Open', to: 'Closed' },
+        // So the kiln stays booked: a stage nothing leads out of ends that.
+        { label: 'Reopen', from: 'Closed', to: 'Open' },
+      ],
     },
   ]),
   set([total('Worn', WEAR), total('Used', USE)]),

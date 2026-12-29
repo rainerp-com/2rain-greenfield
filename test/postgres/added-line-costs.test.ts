@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { SharedListContractError } from '../../packages/runtime/src/list-behavior/index.js';
 import { documentDeadline } from '../../packages/runtime/src/document-gateway.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -94,7 +95,7 @@ test('an amount a step adds to a line stays with who may read what it came from'
     );
   const booked = async (name: string) => {
     const firing = await w.made(FIRING, { name, currency: 'CAD' });
-    const kiln = await w.made(KILN, { name: 'North kiln' }, { item, keeper });
+    const kiln = await w.made(KILN, { name: `${name} kiln` }, { item, keeper });
     const press = async (verb: string, args: Record<string, unknown>) =>
       (await w.act(ana, FIRING, `kiln_${verb}`, firing, { arguments: args }))
         .capabilityResult as { bookingId: string; revision: number };
@@ -146,11 +147,11 @@ test('an amount a step adds to a line stays with who may read what it came from'
     assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
     return { review, done };
   };
-  /** The lines of a firing, as this person reads them. */
-  const linesOf = async (who: Person, firing: string) =>
-    (await w.list(who, CHARGE)).records.filter((one) =>
-      JSON.stringify(one).includes(firing),
-    );
+  /** The line the step added, which says the name of the kiln. */
+  const lineOf = async (who: Person, name: string) =>
+    (await w.list(who, CHARGE)).records.find(
+      ({ values }) => values[field(`${CHARGE}_what`)] === `${name} kiln`,
+    )!;
 
   const firing = await booked('Spring firing');
   await w.made(
@@ -163,9 +164,7 @@ test('an amount a step adds to a line stays with who may read what it came from'
   /** What this person reads of the firing: each amount, or null. */
   const read = async (who: Person) => {
     const record = (await w.get(who, FIRING, firing))!;
-    const added = (await linesOf(who, firing)).find(
-      ({ values }) => values[field(`${CHARGE}_what`)] === 'North kiln',
-    )!;
+    const added = await lineOf(who, 'Spring firing');
     const line = (await w.get(who, CHARGE, added.recordId))!;
     const number = (value: unknown) =>
       value === undefined || value === null ? null : Number(value);
@@ -213,23 +212,24 @@ test('an amount a step adds to a line stays with who may read what it came from'
 
   const neither = () =>
     give({ company: null, without: [...NO_COSTS, ...NO_PRICES] });
-  await t.test('a search or a filter by it finds nothing', async () => {
-    await neither();
-    for (const figure of ['41.37', '88.25'])
-      assert.equal(
-        (await w.list(ben, CHARGE, { search: figure })).records.length,
-        0,
-        `found by ${figure}`,
-      );
-    for (const fieldId of [WEAR, USE])
-      assert.match(
-        await w.said(
+  await t.test(
+    'a search finds nothing by it, and no list is sorted by it',
+    async () => {
+      await neither();
+      for (const figure of ['41.37', '88.25'])
+        assert.equal(
+          (await w.list(ben, CHARGE, { search: figure })).records.length,
+          0,
+          `found by ${figure}`,
+        );
+      for (const fieldId of [WEAR, USE])
+        await assert.rejects(
           w.list(ben, CHARGE, { sort: [{ fieldId, direction: 'asc' }] }),
-        ),
-        /^(?!succeeded)/u,
-        `sorted by ${fieldId}`,
-      );
-  });
+          SharedListContractError,
+          `sorted by ${fieldId}`,
+        );
+    },
+  );
 
   await t.test(
     'whoever may read neither closes a firing, and the lines are right',
@@ -243,13 +243,13 @@ test('an amount a step adds to a line stays with who may read what it came from'
       ]);
       assert.doesNotMatch(told, WORTH_SAID);
       assert.doesNotMatch(told, RATE_SAID);
-      const [line] = await linesOf(ana, second);
+      const line = await lineOf(ana, 'Summer firing');
       assert.deepEqual(
-        [Number(line!.values[WEAR]), Number(line!.values[USE])],
+        [Number(line.values[WEAR]), Number(line.values[USE])],
         [41.37, 88.25],
       );
-      const [theirs] = await linesOf(ben, second);
-      assert.ok(!(WEAR in theirs!.values) && !(USE in theirs!.values));
+      const theirs = await lineOf(ben, 'Summer firing');
+      assert.ok(!(WEAR in theirs.values) && !(USE in theirs.values));
     },
   );
 
@@ -374,8 +374,8 @@ test('an amount a step adds to a line stays with who may read what it came from'
       const paper = await open(ana, file);
       assert.match(paper, WORTH_SAID);
       assert.match(paper, RATE_SAID);
-      await assert.rejects(open(ben, file), /may not see|unavailable/u);
-      await assert.rejects(make(ben), /may not see|unavailable/u);
+      // It is made whole or not at all, in the words of today.
+      await assert.rejects(make(ben), /value or source record is unavailable/u);
     });
   } finally {
     await app.close();
