@@ -79,7 +79,7 @@ test(
                     (error as { details?: { sentence?: string } }).details
                       ?.sentence,
                   ),
-                  /^Stock moved here after it was counted: line 1\. Count again: /u,
+                  /^Stock moved here after it was counted: line 1\. Line 1, .*: taken from stock, 1 EA[ .].*.*Count again: /u,
                 );
                 return true;
               },
@@ -167,7 +167,11 @@ test(
             counts.map((count, i) => c.confirm(count, shown[i]!)),
           );
           assert.equal(fulfilled(pressed), 1, reasons(pressed).join('\n'));
-          assert.match(reasons(pressed)[0]!, /Press Return to counting/u);
+          // The later one is to be counted again, the earlier one put away.
+          assert.match(
+            reasons(pressed)[0]!,
+            /Press Return to counting|This was counted again later/u,
+          );
           await p.agrees('after two counts at once');
         });
 

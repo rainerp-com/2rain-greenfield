@@ -46,7 +46,7 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.match(
         refused.words,
         new RegExp(
-          `^Stock moved here after it was counted: line 1\\. Line 1, Part \\d+ \\(PART-\\d+\\): taken from stock, 4 EA \\(.+\\); counted again \\(${number}\\)\\. Nothing was changed\\. Count again: press Edit, .*The other line keeps its figure\\.$`,
+          `^Stock moved here after it was counted: line 1\\. Line 1, Part \\d+ \\(PART-\\d+\\): taken from stock, 4 EA; counted again \\(${number}\\)\\. Nothing was changed\\. Count again: press Edit, .*The other line keeps its figure\\.$`,
           'u',
         ),
       );
@@ -223,7 +223,7 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.equal((await o.outcome(read)).code, STALE);
       const refused = await o.reviewing(await o.reopen(read));
       assert.equal(refused.code, STALE);
-      assert.match(refused.words, /Line 1, Pump batch.* number L-1: taken/u);
+      assert.match(refused.words, /Line 1, Pump batch.* number l-1: taken/u);
       assert.equal(await o.onHand(lot, w.location, 'L-1'), '18');
       const serial = await moves.numbered('unit', [COMPANY]);
       await o.adjust(serial, '1', { number: 'S-1' });

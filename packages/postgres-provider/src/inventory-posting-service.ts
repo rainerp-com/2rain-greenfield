@@ -99,7 +99,13 @@ import {
   countedLaterError,
   settledLater,
   type PostedCounts,
+  type PostingCount,
 } from './later-count.js';
+import {
+  adjustedSinceCounted,
+  movedSinceError,
+  type StockMoves,
+} from './moved-since-count.js';
 import { mergedAway } from './record-merge-lock.js';
 import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
 import { planCarry, stockInBooks } from './record-merge-carry.js';
@@ -1009,6 +1015,8 @@ interface PostingStorageBinding {
   writerVerifiers: ReadonlyMap<string, ReadonlySet<string>>;
   /** The same, for whoever asks which posted count came later. */
   counts: PostedCounts;
+  /** And for whoever asks what moved since a count was made. */
+  moves: StockMoves;
   stockCount: EntityBinding;
   stockCountActorColumn: string;
   stockCountInitialKind: string;
@@ -2703,6 +2711,12 @@ export class PostgresInventoryPostingService {
         await assertNoLaterCount(
           client,
           this.#binding.counts,
+          context,
+          posting,
+        );
+        await assertNotAdjustedSince(
+          client,
+          this.#binding.moves,
           context,
           posting,
         );
@@ -4605,6 +4619,28 @@ function resolvePostingStorage(
       transactionLine,
       'inventory_transaction_line_unit_id',
     ).name,
+    moves: Object.freeze({
+      table: movement.tableName,
+      id: movement.recordIdColumn,
+      company: movement.legalEntityColumn!,
+      archived: movement.archiveColumn,
+      item: requiredField(movement, 'inventory_movement_item_id').name,
+      place: requiredField(movement, 'inventory_movement_location_id').name,
+      number:
+        movement.fields.get('inventory_movement_tracking_number')?.name ?? null,
+      quantity: requiredField(movement, 'inventory_movement_quantity_delta')
+        .name,
+      unit: requiredField(movement, 'inventory_movement_unit_id').name,
+      effectiveAt: requiredField(movement, 'inventory_movement_effective_at')
+        .name,
+      recordedAt: requiredField(movement, 'inventory_movement_recorded_at')
+        .name,
+      role: movementPostingRole.name,
+      byHand: requiredEnumOption(movementPostingRole, 'adjustment'),
+      sourceType: requiredField(movement, 'inventory_movement_source_type')
+        .name,
+      sourceId: requiredField(movement, 'inventory_movement_source_id').name,
+    }),
     counts: Object.freeze({
       entityId: stockCount.entityId,
       itemEntityId: item.entityId,
@@ -11060,16 +11096,24 @@ async function assertStockCountCompensationAvailable(
   }
 }
 
-const postedCounts = new WeakMap<StorageTargetPayloadV1, PostedCounts>();
+type Kept = Pick<PostingStorageBinding, 'counts' | 'moves'>;
+const kept = new WeakMap<StorageTargetPayloadV1, Kept>();
+function keptBy(target: StorageTargetPayloadV1): Kept {
+  const known = kept.get(target);
+  if (known) return known;
+  const { counts, moves } = resolvePostingStorage(target);
+  kept.set(target, { counts, moves });
+  return { counts, moves };
+}
 
 /** COUNT-ORDER-1: where this engine keeps the counts it posts, for whoever asks
  * which of them came later. */
-export function postedCountsOf(target: StorageTargetPayloadV1): PostedCounts {
-  const found =
-    postedCounts.get(target) ?? resolvePostingStorage(target).counts;
-  postedCounts.set(target, found);
-  return found;
-}
+export const postedCountsOf = (target: StorageTargetPayloadV1): PostedCounts =>
+  keptBy(target).counts;
+
+/** COUNT-ORDER-2: and its movements, for whoever asks what moved since. */
+export const stockMovesOf = (target: StorageTargetPayloadV1): StockMoves =>
+  keptBy(target).moves;
 
 /**
  * COUNT-ORDER-1. A count whose stock was counted again later, by a count that
@@ -11083,21 +11127,54 @@ async function assertNoLaterCount(
   context: TrustedRequestContext,
   posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
 ): Promise<void> {
-  const { command } = posting;
-  const takesBack = command.kind === 'reversal';
-  const found = await settledLater(client, counts, context, {
-    company: command.legalEntityId,
-    locationId: command.locationId,
-    countedAt: command.countedAt ?? command.effectiveAt,
-    takesBack: takesBack ? command.supersedesStockCountId : null,
-    lines: command.lines.map((line) => ({
-      line: line.sourceLine,
-      itemId: line.itemId,
-      trackingNumber: trackingNumberOf(line),
-      difference: line.varianceQuantity,
-    })),
-  });
-  if (found.length) throw countedLaterError(found, takesBack);
+  const count = countOf(posting.command);
+  const found = await settledLater(client, counts, context, count);
+  if (found.length) throw countedLaterError(found, count);
+}
+
+/** A count as the two questions above and below ask of it. */
+const countOf = (
+  command: Extract<
+    ParsedPosting,
+    { postingRole: 'correction' | 'count' }
+  >['command'],
+): PostingCount => ({
+  company: command.legalEntityId,
+  locationId: command.locationId,
+  countedAt: command.countedAt ?? command.effectiveAt,
+  takesBack:
+    command.kind === 'reversal' ? command.supersedesStockCountId : null,
+  lines: command.lines.map((line) => ({
+    line: line.sourceLine,
+    itemId: line.itemId,
+    trackingNumber: trackingNumberOf(line),
+    difference: line.varianceQuantity,
+  })),
+});
+
+/**
+ * COUNT-ORDER-2. A person who wrote off by hand what this count found missing
+ * after it was made: posting it would take the piece off again. It may be
+ * another piece, which nobody can know from here, so the line is to be counted
+ * again. A sale or any other movement since is no difference and does not hold.
+ */
+async function assertNotAdjustedSince(
+  client: PoolClient,
+  moves: StockMoves,
+  context: TrustedRequestContext,
+  posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
+): Promise<void> {
+  const count = countOf(posting.command);
+  if (count.takesBack !== null) return;
+  const found = await adjustedSinceCounted(
+    client,
+    moves,
+    { ...context, ...count },
+    count.lines,
+    count.countedAt,
+  );
+  if (found.length)
+    throw movedSinceError(found, { lines: count.lines.length, posting: true });
 }
 
 /**

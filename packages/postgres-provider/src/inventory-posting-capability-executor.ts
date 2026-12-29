@@ -60,6 +60,7 @@ import {
   InventoryPostingError,
   PostgresInventoryPostingService,
   postedCountsOf,
+  stockMovesOf,
   translateInventoryPostingError,
   type InventoryAdjustmentPostingCommandV1,
   type InventoryTransferPostingCommandV1,
@@ -74,7 +75,10 @@ import {
   countedLaterRefusal,
   countedLaterWords,
   settledLater,
+  type PostingCount,
 } from './later-count.js';
+import { adjustedSinceCounted, movedSinceError } from './moved-since-count.js';
+import { movedSinceRefusal } from './moved-since-words.js';
 import {
   givingWayWords,
   leavingOf,
@@ -696,38 +700,66 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     };
   }
 
-  /** COUNT-ORDER-1: the words of Post's own refusal, before the yes. */
-  async #settledLater(
+  /** COUNT-ORDER-1, COUNT-ORDER-2: what Post itself would refuse because of
+   * what happened since this count was made, in its words, before the yes. */
+  async #overtaken(
     request: Pick<TaskStepPreviewRequest, 'context' | 'view'>,
     document: DifferenceDocument,
-    count: HydratedStockCount,
+    hydrated: HydratedStockCount,
   ): Promise<InventoryPostingError | null> {
-    const found = await withTrustedRequestTransaction(
+    const count: PostingCount = {
+      company: document.company,
+      locationId: hydrated.locationId,
+      countedAt: hydrated.countedAt,
+      takesBack: document.reversal ? hydrated.supersedesStockCountId : null,
+      lines: document.lines.map((line) => ({
+        line: line.number,
+        itemId: line.itemId,
+        trackingNumber: line.trackingNumber,
+        difference: line.quantity,
+      })),
+    };
+    const error = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,
       (client) =>
-        withModuleRuntimeRole(client, () =>
-          settledLater(client, postedCountsOf(this.storage), request.context, {
-            company: document.company,
-            locationId: count.locationId,
-            countedAt: count.countedAt,
-            takesBack: document.reversal ? count.supersedesStockCountId : null,
-            lines: document.lines.map((line) => ({
-              line: line.number,
-              itemId: line.itemId,
-              trackingNumber: line.trackingNumber,
-              difference: line.quantity,
-            })),
-          }),
-        ),
+        withModuleRuntimeRole(client, async () => {
+          const later = await settledLater(
+            client,
+            postedCountsOf(this.storage),
+            request.context,
+            count,
+          );
+          if (later.length) return countedLaterError(later, count);
+          if (count.takesBack !== null) return null;
+          const adjusted = await adjustedSinceCounted(
+            client,
+            stockMovesOf(this.storage),
+            { ...request.context, ...count },
+            count.lines,
+            count.countedAt,
+          );
+          return adjusted.length
+            ? movedSinceError(adjusted, {
+                lines: count.lines.length,
+                posting: true,
+              })
+            : null;
+        }),
     );
-    if (!found.length) return null;
-    return countedLaterRefusal(
-      countedLaterError(found, document.reversal),
-      this.context,
-      request.view,
-      postedCountsOf(this.storage),
-      document.company,
+    return error && this.#overtakenWords(error, request.view, count.company);
+  }
+
+  /** The later count, or what moved, by name to a person who may read it. */
+  async #overtakenWords(
+    error: unknown,
+    view: TaskStepPreviewRequest['view'],
+    company: string,
+  ): Promise<InventoryPostingError | null> {
+    const at = [this.context, view, postedCountsOf(this.storage)] as const;
+    return (
+      (await countedLaterRefusal(error, ...at, company)) ??
+      (await movedSinceRefusal(error, ...at, this.storage, company))
     );
   }
 
@@ -806,7 +838,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       const refused =
         document.company === request.company &&
         revision === request.expectedRevision
-          ? await this.#settledLater(request, document, count)
+          ? await this.#overtaken(request, document, count)
           : null;
       if (refused)
         return { kind: 'refused', message: refused.details.sentence! };
@@ -964,14 +996,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         request.view.pointer,
         await this.#approval(request, document),
       );
-    // COUNT-ORDER-1: the later count by name, to a person who may read it.
     const named = async (error: unknown): Promise<never> => {
       throw (
-        (await countedLaterRefusal(
+        (await this.#overtakenWords(
           error,
-          this.context,
           request.view,
-          postedCountsOf(this.storage),
           count.hydrated.legalEntityId,
         )) ?? error
       );
@@ -993,7 +1022,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       );
       const refused =
         original.legalEntityId === document.company
-          ? await this.#settledLater(
+          ? await this.#overtaken(
               request,
               {
                 ...document,
@@ -1024,11 +1053,12 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         : await executeStockCountChange(
             this.context,
             this.#count!,
+            stockMovesOf(this.storage),
             request,
             count.command,
             input,
             count.hydrated.legalEntityId,
-          );
+          ).catch(named);
     let readBack;
     try {
       readBack = await this.context.queryGateway.invoke(request.view, {

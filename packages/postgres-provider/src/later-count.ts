@@ -191,6 +191,10 @@ export async function countedAfter<Stock extends CountedStock>(
   });
 }
 
+/** Posting a line without a difference changes nothing. */
+const differs = ({ difference }: { readonly difference: string }) =>
+  !/^-?0(?:\.0+)?$/u.test(difference);
+
 /** One count that is about to post, as far as this question goes. */
 export interface PostingCount {
   readonly company: string;
@@ -223,7 +227,7 @@ export async function settledLater(
   count: PostingCount,
 ): Promise<Found<CountedLine>> {
   const stocks = count.lines
-    .filter(({ difference }) => !/^-?0(?:\.0+)?$/u.test(difference))
+    .filter(differs)
     .map(({ line, itemId, trackingNumber }) => ({
       line,
       itemId,
@@ -252,8 +256,13 @@ export async function settledLater(
  * far as the page's own side, which names what this person may read. */
 export function countedLaterError(
   found: Found<CountedLine>,
-  takesBack: boolean,
+  count: Pick<PostingCount, 'takesBack' | 'lines'>,
 ): InventoryPostingError {
+  const takesBack = count.takesBack !== null;
+  const later = new Set(found.map(({ line }) => line));
+  const others = count.lines
+    .filter((line) => differs(line) && !later.has(line.line))
+    .map(({ line }) => line);
   return new InventoryPostingError(
     'INVENTORY_COUNTED_LATER',
     takesBack
@@ -261,24 +270,25 @@ export function countedLaterError(
       : 'a later posted count of the same stock stands, so this one would book its difference twice',
     {
       [FOUND]: JSON.stringify(found),
+      ...(others.length && { others: others.join(', ') }),
       ...(takesBack && { takesBack: 'yes' }),
     },
   );
 }
 const FOUND = 'countedLater';
 
-interface Reader {
+export interface StockReader {
   readonly pool: Pool;
   readonly queryGateway: SemanticQueryGateway;
 }
 
 /** Names as this person's own reads show them. */
-async function namesFor(
-  reader: Reader,
+export async function stockNames(
+  reader: StockReader,
   view: RequestRuntimeView,
   source: PostedCounts,
   company: string,
-  stocks: Found<CountedStock>,
+  stocks: readonly (CountedStock & { readonly later?: LaterCount })[],
 ) {
   const read = (entityId: string, ids: string[]) =>
     readRecordLabels(reader.queryGateway, view, entityId, ids, company, true);
@@ -295,7 +305,7 @@ async function namesFor(
   const counts = new Map<string, { name: string; at: string | null }>();
   const get = typeReadQuery(view, source.entityId);
   for (const id of get
-    ? new Set(stocks.map(({ later }) => later.countId))
+    ? new Set(stocks.flatMap(({ later }) => (later ? [later.countId] : [])))
     : []) {
     const row = await reader.queryGateway
       .invoke(view, {
@@ -335,7 +345,7 @@ async function namesFor(
   return {
     item: ({ itemId, trackingNumber }: CountedStock) =>
       named(items, itemId, 'a product you cannot open') +
-      (trackingNumber ? ` number ${trackingNumber}` : ''),
+      (trackingNumber?.trim() ? ` number ${trackingNumber.trim()}` : ''),
     place: ({ locationId }: CountedStock) =>
       named(places, locationId, 'a place you cannot open'),
     /** Neither number nor moment to a person who may not read the count. */
@@ -351,13 +361,18 @@ async function namesFor(
   };
 }
 
+/** "line 1" or "lines 1, 3", as the count's own page numbers them. */
+export const lineWords = (lines: readonly { readonly line: string }[]) =>
+  (lines.length === 1 ? 'line ' : 'lines ') +
+  lines.map(({ line }) => line).join(', ');
+
 const more = (left: number, one: string, many: string) =>
   left > 0 ? ` and ${String(left)} more ${left === 1 ? one : many}` : '';
 
 /** The refusal in words, for the person who pressed; any other error is null. */
 export async function countedLaterRefusal(
   error: unknown,
-  reader: Reader,
+  reader: StockReader,
   view: RequestRuntimeView,
   source: PostedCounts,
   company: string,
@@ -370,7 +385,7 @@ export async function countedLaterRefusal(
     return null;
   const found = JSON.parse(error.details[FOUND]) as Found<CountedLine>;
   const shown = found.slice(0, NAMED);
-  const names = await namesFor(reader, view, source, company, shown);
+  const names = await stockNames(reader, view, source, company, shown);
   const lines =
     shown
       .map((line) => {
@@ -378,9 +393,18 @@ export async function countedLaterRefusal(
         return `line ${line.line}, ${names.item(line)}, by ${count ? `count ${count.name}${count.moment ? ` of ${count.moment}` : ''}` : 'a later count you cannot open'}`;
       })
       .join('; ') + more(found.length - shown.length, 'line', 'lines');
+  // One line refuses the whole count, so what the others found is not booked
+  // either: they can be posted without it, with the figures they have.
+  const { others } = error.details;
+  const [which, was, it] = others?.includes(',')
+    ? [`differences on lines ${others}`, 'were', 'them']
+    : [`difference on line ${others}`, 'was', 'it'];
+  const way = others
+    ? `The ${which} ${was} not booked either. To book ${it}, press Return to counting, then Edit, remove ${lineWords(found)} and save. Then review and post again.`
+    : 'Put this count away with Cancel count.';
   const sentence = error.details.takesBack
     ? `This count cannot be taken back alone. What it left was counted again since: ${lines}. Taking it back would change stock that was counted. Nothing was posted and stock did not change. Take the later count back first. Or put this one away with Cancel count and, if something is still wrong, count again or write an adjustment.`
-    : `This was counted again later, and that count is posted: ${lines}. Posting this one too would book the same difference twice. Nothing was posted and stock did not change. Put this count away with Cancel count. If something is still wrong, count again or write an adjustment.`;
+    : `This was counted again later, and that count is posted: ${lines}. Posting this one too would book the same difference twice. Nothing was posted and stock did not change. ${way} If something is still wrong, count again or write an adjustment.`;
   return new InventoryPostingError(error.code, sentence, { sentence });
 }
 
@@ -390,7 +414,7 @@ export async function countedLaterRefusal(
  * are often written down late; '' when there is nothing to say.
  */
 export async function countedLaterWords(
-  reader: Reader,
+  reader: StockReader,
   view: RequestRuntimeView,
   source: PostedCounts,
   company: string,
@@ -406,7 +430,7 @@ export async function countedLaterWords(
   const each = [...new Map(found.map((one) => [keyOf(one), one])).values()];
   if (!each.length) return '';
   const shown = each.slice(0, NAMED);
-  const names = await namesFor(reader, view, source, company, shown);
+  const names = await stockNames(reader, view, source, company, shown);
   const said = shown.map((stock) => {
     const count = names.count(stock.later);
     return `${names.item(stock)} at ${names.place(stock)}${count ? `${count.moment ? ` on ${count.moment}` : ''} (count ${count.name})` : ''}`;

@@ -17,6 +17,11 @@ import {
   InventoryPostingError,
   type InventoryStockCountPostingCommandV2,
 } from './inventory-posting-service.js';
+import {
+  movedSinceEntered,
+  movedSinceError,
+  type StockMoves,
+} from './moved-since-count.js';
 import { loadInventoryPostingConfiguration } from './migrations.js';
 import {
   auditFieldId,
@@ -344,6 +349,7 @@ export function stockCountPostingCommand(
 export async function executeStockCountChange(
   context: PostgresCapabilityOperationExecutorContext,
   binding: StockCountBinding,
+  moves: StockMoves,
   request: RegisteredCapabilityOperationExecutionRequest,
   command: Exclude<StockCountCommand, 'post'>,
   input: { readonly expectedRevision: number; readonly recordId: string },
@@ -380,32 +386,32 @@ export async function executeStockCountChange(
               tenantId: request.context.tenantId,
             })
           : null;
-      // OWNER-COUNT-1, COUNT-BOOKS-1: only where a difference is money. When
-      // each line's physical count was last entered, read from the change
-      // history before the module role is assumed. The count and its lines are
-      // locked first and stay locked, so no entry changes between this read
-      // and the review.
+      // OWNER-COUNT-1, COUNT-ORDER-2: when each line's physical count was last
+      // entered, read from the change history before the module role is
+      // assumed. The count and its lines are locked first and stay locked, so
+      // no entry changes between this read and the review.
       const books =
         command === 'review' &&
         (await withModuleRuntimeRole(client, () =>
           stockInBooks(client, authorizedLegalEntityId),
         ));
-      const entered = books
-        ? await readPhysicalEntries(
-            client,
-            binding,
-            request.context,
-            await withModuleRuntimeRole(client, () =>
-              readStockCount(
-                client,
-                binding,
-                request.context,
-                input.recordId,
-                true,
+      const entered =
+        command === 'review'
+          ? await readPhysicalEntries(
+              client,
+              binding,
+              request.context,
+              await withModuleRuntimeRole(client, () =>
+                readStockCount(
+                  client,
+                  binding,
+                  request.context,
+                  input.recordId,
+                  true,
+                ),
               ),
-            ),
-          )
-        : null;
+            )
+          : null;
       return withModuleRuntimeRole(client, async () => {
         const count = await readStockCount(
           client,
@@ -491,7 +497,9 @@ export async function executeStockCountChange(
                   request,
                   count,
                   now,
-                  entered,
+                  moves,
+                  entered!,
+                  books,
                 );
         } else if (command === 'reopen') {
           for (const line of count.lines) {
@@ -728,12 +736,13 @@ async function reviewCountedLines(
   request: RegisteredCapabilityOperationExecutionRequest,
   count: HydratedStockCount,
   now: string,
-  /** Null outside the books: the review is what it always was there. */
-  entered: ReadonlyMap<string, string> | null,
+  moves: StockMoves,
+  entered: ReadonlyMap<string, string>,
+  books: boolean,
 ): Promise<number> {
   // COUNT-BOOKS-1: in the books a refusal says what to do. Elsewhere the page
   // says what it always said.
-  const plain = (sentence: string) => (entered ? sentence : undefined);
+  const plain = (sentence: string) => (books ? sentence : undefined);
   if (count.lines.length === 0) {
     throw inputError(
       'add at least one product before the count is reviewed',
@@ -775,15 +784,14 @@ async function reviewCountedLines(
       );
     }
   }
-  if (entered)
-    await assertNothingMovedSinceCounted(
-      client,
-      binding,
-      request,
-      count,
-      now,
-      entered,
-    );
+  await assertNothingMovedSinceCounted(
+    client,
+    moves,
+    request,
+    count,
+    now,
+    entered,
+  );
   const m = binding.movementFields;
   const number = binding.tracking
     ? quoted(binding.tracking.movement)
@@ -890,55 +898,39 @@ async function readPhysicalEntries(
  * stock of the product moved at this location since, its book no longer means
  * what the counter saw: one missing of 7, then one shipped, reads "6 expected,
  * 6 counted" and the loss disappears. So Review refuses and names the lines to
- * count again; entering a line again answers it. Two transactions are ordered
- * by their database transaction ids, never by a clock. Which transaction
- * wrote a movement is its row's xmin (movements are never updated).
+ * count again; entering a line again answers it. COUNT-ORDER-2: in every
+ * company, for Review gives an old figure the moment of today.
  */
 async function assertNothingMovedSinceCounted(
   client: PoolClient,
-  binding: StockCountBinding,
+  moves: StockMoves,
   request: RegisteredCapabilityOperationExecutionRequest,
   count: HydratedStockCount,
   now: string,
   entered: ReadonlyMap<string, string>,
 ): Promise<void> {
-  const m = binding.movementFields;
-  const { rows } = await client.query<{ line: string }>(
-    `SELECT l.line
-       FROM unnest($5::text[], $6::text[], $7::text[], $9::text[]) AS l(line, item, xid, number)
-      WHERE EXISTS (
-        SELECT FROM ${table(binding.movement)} m
-         WHERE m.tenant_id = $1 AND m.environment_id = $2
-           AND m.${quoted(binding.legalEntityColumn)} = $3
-           AND m.${quoted(m.locationId)} = $4
-           AND m.${quoted(m.itemId)}::text = l.item
-           AND (l.number IS NULL OR ${binding.tracking ? `m.${quoted(binding.tracking.movement)}` : 'NULL::text'} = l.number)
-           AND m.${quoted(m.effectiveAt)} <= $8::timestamptz
-           AND m.${quoted(binding.movement.archive.archivedAtColumn)} IS NULL
-           AND (l.xid IS NULL
-             OR age(m.xmin) < age((l.xid::numeric % 4294967296)::text::xid)))`,
-    [
-      request.context.tenantId,
-      request.context.environmentId,
-      count.legalEntityId,
-      count.locationId,
-      count.lines.map((line) => line.lineNumber),
-      count.lines.map((line) => line.itemId),
-      count.lines.map((line) => entered.get(line.stockCountLineId) ?? null),
-      now,
-      count.lines.map((line) => line.trackingNumber),
-    ],
-  );
-  if (rows.length === 0) return;
-  const moved = new Set(rows.map((row) => row.line));
-  const lines = count.lines.filter((line) => moved.has(line.lineNumber));
-  throw new InventoryPostingError(
-    'INVENTORY_COUNT_EXPECTED_STALE',
-    `stock moved at the count's location after ${lineWords(lines)} was counted; count again`,
+  const found = await movedSinceEntered(
+    client,
+    moves,
     {
-      sentence: `Stock moved here after it was counted: ${lineWords(lines)}. Count again: press Edit, empty the physical count and save, then enter what is there now and save. Then review it again.`,
+      tenantId: request.context.tenantId,
+      environmentId: request.context.environmentId,
+      company: count.legalEntityId,
+      locationId: count.locationId,
     },
+    count.lines.map((line) => ({
+      line: line.lineNumber,
+      itemId: line.itemId,
+      trackingNumber: line.trackingNumber,
+      enteredBy: entered.get(line.stockCountLineId) ?? null,
+    })),
+    now,
   );
+  if (found.length)
+    throw movedSinceError(found, {
+      lines: count.lines.length,
+      posting: false,
+    });
 }
 
 /**

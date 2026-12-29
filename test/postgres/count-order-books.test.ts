@@ -99,6 +99,52 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         assert.deepEqual(await moved(), [-5000, 1000]);
       });
 
+      await t.test('written off by hand, then the count posted', async () => {
+        const { item, moved } = await twenty();
+        const count = await c.counting([{ item, physical: '19' }]);
+        const step = await c.review(count);
+        const scrap = await c.adjustment([{ item, quantity: '-1' }]);
+        await c.post(scrap);
+        const refused = await o.outcome(step);
+        assert.equal(refused.code, STALE);
+        assert.match(
+          refused.words,
+          /^Stock was written off or added here by hand after it was counted: line 1\. Line 1, .*taken out by an adjustment, 1 EA \(.+\)\. .*Press Return to counting\./u,
+        );
+        assert.deepEqual(await moved(), [-1000, 1000]);
+        // Read again without counting: refused, and what moved is named.
+        const back = await o.reopen(step);
+        const again = await o.reviewing(back);
+        assert.equal(again.code, STALE);
+        assert.match(again.words, /^Stock moved here after it was counted/u);
+        await c.enterAgain(count.lines[0]!, '19');
+        await o.post(await c.review(back));
+        assert.equal(await o.onHand(item), '19');
+        assert.deepEqual(await moved(), [-1000, 1000]);
+      });
+
+      await t.test('one line counted later: the others can post', async () => {
+        const [one, two] = [await twenty(), await twenty()];
+        const count = await c.counting([
+          { item: one.item, physical: '19' },
+          { item: two.item, physical: '19' },
+        ]);
+        const monday = await c.review(count);
+        await o.post(await c.reviewed([{ item: two.item, physical: '19' }]));
+        const refused = await o.outcome(monday);
+        assert.equal(refused.code, LATER);
+        assert.match(refused.words, /on line 1 was not booked either\./u);
+        const back = await o.reopen(monday);
+        await o.removeLine(count.lines[1]!);
+        await o.post(await c.review(back));
+        assert.deepEqual(
+          [await o.onHand(one.item), await o.onHand(two.item)],
+          ['19', '19'],
+        );
+        // Both came in after `two` was read: 10.00 left for each.
+        assert.deepEqual(await two.moved(), [-2000, 2000]);
+      });
+
       await t.test('not taken back under a later one', async () => {
         const { item, moved } = await twenty();
         const monday = await c.reviewed([{ item, physical: '19' }]);
