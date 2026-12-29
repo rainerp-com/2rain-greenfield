@@ -182,6 +182,8 @@ export function sourceListProblem(
     list.rowActions ||
     list.ordersInto ||
     list.madePlan ||
+    list.expected ||
+    list.expectedPlan ||
     list.searchChildren
   )
     return {

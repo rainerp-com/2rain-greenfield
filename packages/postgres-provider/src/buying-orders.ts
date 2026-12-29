@@ -41,6 +41,7 @@ import {
 } from '../../canonical-model/src/enough.js';
 import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
+  offerFields,
   startingValues,
   type StartingPrices,
 } from '../../canonical-model/src/starting-value-schema.js';
@@ -81,6 +82,17 @@ import {
 } from './line-stock-position-read.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readEnough, type EnoughRead } from './enough-read.js';
+import {
+  eatenFields,
+  eatenTypes,
+  expectedNumbersIn,
+  mayReadWhole,
+  readExpected,
+  readReal,
+  runningTime,
+  thingsOf,
+} from './expected-read.js';
+import type { ExpectedOfItem } from '../../canonical-model/src/expected-need.js';
 import {
   makingMarks,
   makingOf,
@@ -162,6 +174,23 @@ export interface BesideLine {
   readonly said: string;
 }
 
+/** The expected numbers of what this list orders, or null. */
+const expectedOf = (
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  shape: Shape,
+) =>
+  expectedNumbersIn(view, target).find(
+    ({ thingEntityId }) =>
+      thingEntityId === storedTarget(target, shape.flow.itemRelationId),
+  ) ?? null;
+/** A plan by name, with what is expected if it comes true. */
+export interface TriedPlan {
+  readonly planId: string;
+  readonly entityId: string;
+  readonly name: string;
+  readonly expected: ReadonlyMap<string, ExpectedOfItem>;
+}
 const storedTarget = (target: StorageTargetPayloadV1, relationId: string) =>
   target.relations.find((r) => r.relationId === relationId)!.targetEntityId;
 
@@ -530,6 +559,42 @@ export function buyingOrders(
     return price ? exactDecimal(exactUnits(price)) : null;
   };
 
+  /** PRICE-LIST-ANY-1: the rule by which a line starts from what a supplier
+   * asks; null where it does not, and `hidden` where this person may not see
+   * that price, or one of the fields it is found by. */
+  const offersOf = async (view: RequestRuntimeView, company: string) => {
+    const target = await storageOf(pool, view);
+    const shape = shapeOf(view, target);
+    const create = shape && createOf(view, shape.lineEntityId);
+    const rule =
+      create && 'inputContract' in create
+        ? startingValues(create.inputContract?.resolvedValues).find(
+            (one) => one.fieldId === shape.price && one.prices,
+          )
+        : undefined;
+    const source = rule?.prices?.source;
+    if (!shape || !rule || source?.kind !== 'offers') return null;
+    const prices = target.relations.find(
+      (one) => one.relationId === source.itemRelationId,
+    )!.sourceEntityId;
+    for (const queryId of [getOf(prices), getOf(shape.lineEntityId)])
+      if (
+        (await queries.previewEligibility(view, queryId, company)) !==
+        'eligible'
+      )
+        return 'hidden';
+    return (await mayReadWhole(
+      queries,
+      view,
+      target,
+      company,
+      [prices, shape.lineEntityId],
+      [shape.price, ...offerFields(rule)],
+    ))
+      ? { target, rule, source }
+      : 'hidden';
+  };
+
   return {
     /** Which record type the list orders into; null when it does not. */
     async into(view: RequestRuntimeView) {
@@ -548,6 +613,8 @@ export function buyingOrders(
           expected: shape.expected !== undefined,
           expectedOnLine: onTheLine(target, shape, shape.expected),
           enough: shape.enough ?? null,
+          /** DEMAND-1: expected numbers count in what must be ordered. */
+          expects: expectedOf(view, target, shape) !== null,
           createOperationIds: [
             createOf(view, shape.entityId).operationId,
             createOf(view, shape.lineEntityId).operationId,
@@ -563,16 +630,124 @@ export function buyingOrders(
     ): Promise<EnoughRead | 'withheld' | null> {
       const target = await storageOf(pool, view);
       const shape = shapeOf(view, target);
-      return shape?.enough
-        ? readEnough(
+      const numbers = shape && expectedOf(view, target, shape);
+      if (!shape || (!shape.enough && !numbers)) return null;
+      // Rights before every other answer.
+      if (
+        numbers &&
+        !(await mayReadWhole(
+          queries,
+          view,
+          target,
+          company,
+          [numbers.entityId, ...eatenTypes(view, target, numbers)],
+          [
+            numbers.thing,
+            numbers.day,
+            numbers.likely,
+            numbers.until,
+            numbers.reason,
+            numbers.madeBy,
+            numbers.plan,
+            ...eatenFields(view, target, numbers),
+          ],
+        ))
+      )
+        return 'withheld';
+      const instant = clock();
+      const read = await readEnough(
+        pool,
+        queries,
+        view,
+        target,
+        company,
+        shape.enough ?? {},
+        storedTarget(target, shape.flow.itemRelationId),
+        instant,
+      );
+      if (read === 'withheld' || !numbers) return read;
+      const expected = await readExpected(
+        pool,
+        view,
+        target,
+        numbers,
+        company,
+        await runningTime(pool, view, company, numbers, instant),
+      );
+      return {
+        itemIds: [...new Set([...read.itemIds, ...expected.keys()])],
+        of: (itemId) => ({
+          ...read.of(itemId),
+          expected: expected.get(itemId),
+        }),
+      };
+    },
+
+    /** DEMAND-1: whether the price an order would start with is hidden from this
+     * person: then no other one is told in its place without a word. */
+    pricesHidden: async (view: RequestRuntimeView, company: string) =>
+      (await offersOf(view, company)) === 'hidden',
+
+    /** DEMAND-1: the plans that numbers are tried in, each with what would count
+     * there; null where the design tries none. More than `most` are refused
+     * before the numbers of any are read. Rights were asked by `enough`. */
+    async tried(
+      view: RequestRuntimeView,
+      company: string,
+      /** These plans alone; null: every one. */
+      only: ReadonlySet<string> | null,
+      most: number,
+    ): Promise<readonly TriedPlan[] | 'tooMany' | null> {
+      const target = await storageOf(pool, view);
+      const shape = shapeOf(view, target);
+      const numbers = shape && expectedOf(view, target, shape);
+      if (!numbers?.planEntityId) return null;
+      const plans = [
+        ...(
+          await thingsOf(pool, view, target, numbers.planEntityId, company)
+        ).entries(),
+      ].filter(([planId]) => !only || only.has(planId));
+      if (plans.length > most) return 'tooMany';
+      const running = await runningTime(pool, view, company, numbers, clock());
+      const found: TriedPlan[] = [];
+      for (const [planId, { name }] of plans)
+        found.push({
+          planId,
+          entityId: numbers.planEntityId,
+          name,
+          expected: await readExpected(
+            pool,
+            view,
+            target,
+            numbers,
+            company,
+            running,
+            planId,
+          ),
+        });
+      return found;
+    },
+
+    /** DEMAND-1: what was really ordered of what is expected, whole lines; null
+     * where the design expects nothing. `enough` was asked first, for rights. */
+    async real(
+      view: RequestRuntimeView,
+      company: string,
+      units: ReadonlyMap<string, string>,
+    ) {
+      const target = await storageOf(pool, view);
+      const shape = shapeOf(view, target);
+      const numbers = shape && expectedOf(view, target, shape);
+      return numbers
+        ? readReal(
             pool,
             queries,
             view,
             target,
+            numbers,
             company,
-            shape.enough,
-            storedTarget(target, shape.flow.itemRelationId),
-            clock(),
+            await runningTime(pool, view, company, numbers, clock()),
+            units,
           )
         : null;
     },
@@ -689,7 +864,8 @@ export function buyingOrders(
     ) {
       const target = await storageOf(pool, view);
       const shape = shapeOf(view, target);
-      return shape && countsNeed(shape.enough ?? null)
+      return shape &&
+        (countsNeed(shape.enough ?? null) || expectedOf(view, target, shape))
         ? readPromised(
             pool,
             queries,
@@ -863,30 +1039,9 @@ export function buyingOrders(
       company: string,
       asks: readonly AskedPrice[],
     ): Promise<readonly AnsweredPrice[] | null> {
-      const target = await storageOf(pool, view);
-      const shape = shapeOf(view, target);
-      const create = shape && createOf(view, shape.lineEntityId);
-      const rule =
-        create && 'inputContract' in create
-          ? startingValues(create.inputContract?.resolvedValues).find(
-              (one) => one.fieldId === shape.price && one.prices,
-            )
-          : undefined;
-      const source = rule?.prices?.source;
-      if (!shape || !rule || source?.kind !== 'offers') return null;
-      const prices = target.relations.find(
-        (one) => one.relationId === source.itemRelationId,
-      )!.sourceEntityId;
-      for (const queryId of [
-        getOf(prices),
-        queryOf(prices),
-        getOf(shape.lineEntityId),
-      ])
-        if (
-          (await queries.previewEligibility(view, queryId, company)) !==
-          'eligible'
-        )
-          return null;
+      const offers = await offersOf(view, company);
+      if (offers === null || offers === 'hidden') return null;
+      const { target, rule, source } = offers;
       return moduleRead(pool, view, async (client) => {
         const day = (
           await readCompanyCivilDays(client, company, clock(), [0])

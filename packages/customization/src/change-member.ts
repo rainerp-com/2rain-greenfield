@@ -155,6 +155,8 @@ const KIND_EFFECTS: Readonly<
   // SMALL-GAPS-271: a figure on a page; nothing is posted.
   declareOrderedCost: NONE,
   declareMadePlan: NONE,
+  // DEMAND-1: numbers a person keeps; nothing is ordered by them alone.
+  declareExpectedNeed: NONE,
   declareCostPlan: NONE,
   // JOB-RIGHT-1: what may still be changed or archived, and when.
   declareKeptWhile: LIFECYCLE,
@@ -269,6 +271,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareOwnCompanyBills: 'Makes bills between your own companies',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',
+  declareExpectedNeed: 'Says what is likely to come',
   declareCostPlan: 'Keeps what a record was planned to cost',
   declareDocumentEmail: 'Sends a document by email',
   declareStockCosts: 'Lets a bill’s costs be added to stock',

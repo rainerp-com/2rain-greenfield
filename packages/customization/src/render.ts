@@ -266,6 +266,7 @@ import {
 import { costPlanSentences } from './apply/declare-cost-plan.js';
 import { linkLaterSentences } from './apply/declare-link-later.js';
 import { madePlanSentences } from './apply/declare-made-plan.js';
+import { expectedNeedSentences } from './apply/declare-expected-need.js';
 import { stockCostChangeSentences } from './stock-cost-words.js';
 import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
@@ -1113,6 +1114,7 @@ export function renderReleaseDiff(input: {
   ))
     lines.push(sentence);
   lines.push(
+    ...expectedNeedSentences(from as unknown as Json, to as unknown as Json),
     ...costPlanSentences(from as unknown as Json, to as unknown as Json),
     ...linkLaterSentences(from as unknown as Json, to as unknown as Json),
   );

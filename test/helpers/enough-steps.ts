@@ -110,8 +110,27 @@ export function enoughSteps(
       client.release();
     }
   };
+  /** These records were written so many days ago. */
+  const writtenAgo = async (ids: readonly string[], days: number) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      const { rowCount } = await client.query(
+        `UPDATE platform.trust_business_change_documents
+            SET recorded_at = recorded_at - make_interval(days => $2)
+          WHERE record_id = ANY($1::text[])`,
+        [ids, days],
+      );
+      assert.ok(rowCount, 'nothing was written of it');
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+  };
   return {
     again,
+    writtenAgo,
     stock,
     movements,
     moved,

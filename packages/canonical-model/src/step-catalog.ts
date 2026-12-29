@@ -40,6 +40,11 @@ import { stockDocumentOf } from './stock-document.js';
 import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
+import {
+  expectedCreateOf,
+  expectedNumbersOf,
+  spareOfNumbers,
+} from './expected-design.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import type { GatheredCostAct } from './gathered-cost.js';
 import { writeOffOffers } from './write-off.js';
@@ -100,6 +105,9 @@ export type StepEngineKind =
   | 'sendReminder'
   | 'orderItems'
   | 'draftNeeds'
+  | 'keepExpected'
+  | 'takeSpare'
+  | 'takeOver'
   | 'settle'
   | 'approveRequest'
   | 'sendBackRequest'
@@ -1497,6 +1505,71 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           ]
         : [];
     },
+  ),
+  // DEMAND-1: what is likely of the ticked things, kept as ordinary records.
+  keepExpected: drafting(
+    'keepExpected',
+    'Keep what is likely of the ticked ones as expected',
+    [],
+    'Each number becomes an ordinary record of the type that holds expected numbers. A number a person typed or changed stands as it is, and no earlier record is changed. Nothing is ordered, made, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        return create
+          ? [{ entityId: one.thingEntityId, operationIds: [create] }]
+          : [];
+      }),
+  ),
+  // DEMAND-1: how far off the numbers were, taken as the spare amount.
+  takeSpare: drafting(
+    'takeSpare',
+    'Take what was most short as the spare amount',
+    [
+      {
+        id: 'spare',
+        label: 'Spare amount',
+        type: 'quantity',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    'The spare amount of each ticked one becomes the number you read, in place of the one that stands there. What must be ordered counts it from then on. Nothing is ordered, sent or posted.',
+    (def) => {
+      const spare = spareOfNumbers(def);
+      return spare
+        ? [
+            {
+              entityId: spare.planned.thingEntityId,
+              operationIds: [spare.update],
+            },
+          ]
+        : [];
+    },
+    'northstar.app:act.take_spare',
+  ),
+  // DEMAND-1: a plan that comes true.
+  takeOver: drafting(
+    'takeOver',
+    'Take over the numbers of the ticked plan',
+    [],
+    'Each expected number that is only tried in the plan becomes a real one of the person who presses, and the plan is archived. No number that stands there is changed: the newest counts. Nothing is ordered, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        const { planEntityId } = one;
+        return create && planEntityId !== null
+          ? [
+              {
+                entityId: planEntityId,
+                operationIds: [
+                  create,
+                  `${planEntityId.replace(':entity.', ':operation.')}_archive`,
+                ],
+              },
+            ]
+          : [];
+      }),
+    'northstar.app:act.take_over',
   ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',
@@ -3715,6 +3788,8 @@ function drafting(
   asks: readonly StepAsk[],
   says: string,
   offered: NonNullable<TickedRows['offered']>,
+  /** Where its operation is that of another act too. */
+  named?: string,
 ): StepCatalogEntry {
   return {
     kind,
@@ -3726,7 +3801,15 @@ function drafting(
     notAStep: 'a person reads the drafts of several items together',
     button:
       'It puts several records together: put it over the ticked rows of a list.',
-    ticked: { by: 'link', together: ['all'], label, asks, says, offered },
+    ticked: {
+      by: 'link',
+      together: ['all'],
+      label,
+      asks,
+      says,
+      offered,
+      ...(named && { named }),
+    },
     refusals: CHANGED,
   };
 }

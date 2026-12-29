@@ -15,6 +15,7 @@ import {
   changed,
   countsForAssemblies,
 } from '../helpers/ordered-cost-designs.js';
+import { EXPECTED, KILN_LISTS } from '../helpers/expected.js';
 import { KEEPING, PLANNING_DAYS, withoutPlan } from '../helpers/made-plan.js';
 import { WORKSHOP, shopWithPlan } from '../helpers/work-plan-shop.js';
 import {
@@ -663,6 +664,11 @@ declaration(
   'entityId',
   PLANNING_DAYS.entity,
 ).lifecycle = 'retired';
+// DEMAND-1: the lists of the past and of the numbers, and the latter retired.
+const kilnLists = applied(plannable, [KILN_LISTS]) as Base;
+const retiredOutlook = structuredClone(kilnLists);
+declaration(retiredOutlook, 'entities', 'entityId', EXPECTED.entity).lifecycle =
+  'retired';
 const retiredRepeatBilled = structuredClone(billedAgreements);
 declaration(
   retiredRepeatBilled,
@@ -2237,6 +2243,14 @@ const cases = {
     change: COST_LINES,
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
+  },
+  // DEMAND-1: a retired record type of expected numbers identifies it.
+  declareExpectedNeed: {
+    source: kilnLists,
+    conflict: retiredOutlook,
+    change: { ...EXPECTED },
+    code: 'RETIRED_TARGET',
+    subject: EXPECTED.entity,
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

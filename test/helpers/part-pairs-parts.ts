@@ -9,6 +9,8 @@
  * fills one when it can, the slot's first part fills it otherwise. A need
  * with a dot names one part, where only that choice will do.
  */
+import { orderTypesOf } from '../../packages/canonical-model/src/expected-design.js';
+import { EXPECTED, KILN_LISTS } from './expected.js';
 import { listChange, structureMember } from './structure-fixture.js';
 import assert from 'node:assert/strict';
 
@@ -1146,6 +1148,8 @@ part(
 // MADE-PLAN-1: a record that makes an item from its parts at cost, and keeps
 // what they were planned to cost; then the plan that drafts it.
 const KITS = 'custom_kit_builds';
+const { eats: _eats, eatsNot: _eatsNot, ...withoutOrders } = EXPECTED;
+void [_eats, _eatsNot];
 part(
   'stock.costPlan',
   'Kits keep what their parts were planned to cost',
@@ -1197,6 +1201,20 @@ part(
     },
   ]),
   { needs: ['stock.bought', 'stock.costPlan'] },
+);
+
+part(
+  'stock.expected',
+  'What is likely to come of each product, from a list of the past',
+  ['declareExpectedNeed', 'addRecordType', 'addLink'],
+  (authored: Row) => {
+    // The orders its numbers stand for, where the design has any.
+    const eats = orderTypesOf(authored, ITEM).map(({ entityId }) => entityId);
+    return set([
+      ...KILN_LISTS.patches,
+      { ...withoutOrders, ...(eats.length && { eats }) },
+    ]);
+  },
 );
 
 // ---- Counting ----------------------------------------------------------------

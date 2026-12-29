@@ -53,6 +53,7 @@
   "declareBuyingOrders": "entity expected lineAmount neededOn ordering ordering=fromList ordering=no pack price smallest spare supplier supplierPack supplierSmallest usedDays",
   "declareLinkLater": "action actionId binding buttons change change=no change=yes contractVersion entity inputs kind=engineAction kind=userEntry label links needs needs=any notFor operationIds part place place=everyPage place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source stages status status=active surface target text",
   "declareCostPlan": "action actionId binding buttons contractVersion countsFor entity inputs keeping keeping=byLine keeping=no keeping=whenOpened kind=engineAction kind=userEntry label needs needs=any operationIds part place place=everyPage place=line place=list place=part place=record place=row place=tickedRows predecessor revisionId slot source stage status status=active surface target text",
+  "declareExpectedNeed": "ahead day eats eatsNot entity every every=month every=week expecting expecting=fromPast expecting=no high likely low madeBy past pastAmount pastDay pastNot plan reason standsFor standsFor=everything standsFor=orders thing until",
   "declareMadePlan": "due entity makes neededOn planning planning=fromOrders planning=no quantity",
   "declareDue": "about doneDay doneStates entity every everyField followUp label meter remove remove=yes soonDays startDay startReading unit unit=day unit=month useAmount useField useSoon",
   "declareHeldMoney": "entity partOfPrice",

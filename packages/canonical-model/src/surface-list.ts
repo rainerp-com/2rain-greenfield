@@ -16,6 +16,7 @@ import {
   itemFlowsOf,
   stockSettlementRead,
 } from './item-flow.js';
+import { expectedProblem } from './expected-design.js';
 import {
   BUYING_ORDER_LIST,
   buyingOrdersOf,
@@ -1675,6 +1676,10 @@ export function validateSurfaceLists(
     }
     if (list.madePlan) {
       const problem = madePlanProblem(model, id, list.madePlan);
+      if (problem) fail(id, problem);
+    }
+    if (list.expected) {
+      const problem = expectedProblem(model, id, list.expected);
       if (problem) fail(id, problem);
     }
     // CATALOG-EXTRAS: a search that also finds a row through its children,

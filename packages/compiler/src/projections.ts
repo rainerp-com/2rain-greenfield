@@ -208,6 +208,12 @@ import {
   enoughDeclared,
 } from '../../canonical-model/src/enough.js';
 import {
+  EXPECTED_PLAN_SURFACE_READER,
+  EXPECTED_SURFACE_READER,
+  keepsPlansApart,
+  expectedNumbersOf,
+} from '../../canonical-model/src/expected-design.js';
+import {
   ITEM_FLOW_SURFACE_READER,
   RECEIVED_STOCK_SURFACE_READER,
   SETTLED_STOCK_SURFACE_READER,
@@ -2923,6 +2929,9 @@ function surfaceManifestPayload(
     madePlanDeclared(original) ? MADE_PLAN_SURFACE_READER : 0,
     // BUY-ENOUGH-1: it would order in no packs and count no use.
     enoughDeclared(original) ? ENOUGH_SURFACE_READER : 0,
+    // DEMAND-1: an older reader refuses the List's new key.
+    expectedNumbersOf(original).length ? EXPECTED_SURFACE_READER : 0,
+    keepsPlansApart(original) ? EXPECTED_PLAN_SURFACE_READER : 0,
     // FIRST-PAGE-1: an older reader would open Today and count nothing late.
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,

@@ -59,6 +59,11 @@ const NEVER_OF_EXCHANGE: LaterRule = {
   reason: 'written by the system: it says which exchange the record is of',
 };
 
+const TRIED_ONLY: LaterRule = {
+  class: 'never',
+  reason: 'it says in which plan a number is only tried, from when it is made',
+};
+
 /**
  * The uses ruled on for this slice. The older list stays as it is: "Lines take
  * stock" and "Change place" ask it when an old change is applied again, and a
@@ -137,6 +142,12 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'operations[].booking.asks.record.outRelationId': NEVER_OF_EXCHANGE,
   'surfaces[].list.madePlan.makes': emit('worked out at each read'),
   'surfaces[].list.madePlan.place': emit('worked out at each read'),
+  'surfaces[].list.expected.thing': emit('worked out at each read'),
+  'surfaces[].list.expected.past.thing': emit('worked out at each read'),
+  'surfaces[].list.expected.past.parent': emit('worked out at each read'),
+  // DEMAND-1: moved or cleared, a number tried in a plan would order in earnest.
+  'surfaces[].list.expected.plan': TRIED_ONLY,
+  'surfaces[].list.expectedPlan': TRIED_ONLY,
   'surfaces[].list.figures.sums[].rows.match': emit('list figure, read live'),
   'surfaces[].calendarResourceRows.body.sources[].relationId': emit(
     'where work is shown, read live',

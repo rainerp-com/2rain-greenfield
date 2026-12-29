@@ -10,6 +10,10 @@ import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/sr
 import { NOTICE_SURFACE_READER } from '../../packages/canonical-model/src/notice-source.js';
 import { ENOUGH_SURFACE_READER } from '../../packages/canonical-model/src/enough.js';
 import {
+  EXPECTED_PLAN_SURFACE_READER,
+  EXPECTED_SURFACE_READER,
+} from '../../packages/canonical-model/src/expected-design.js';
+import {
   SOURCE_DAYS_SURFACE_READER,
   SOURCE_LIST_SURFACE_READER,
 } from '../../packages/canonical-model/src/source-list.js';
@@ -518,6 +522,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // ROLE-SHARED-2, in the family of pages and of operations.
     // BUY-ENOUGH-1.
     ENOUGH_SURFACE_READER,
+    // DEMAND-1.
+    EXPECTED_SURFACE_READER,
+    EXPECTED_PLAN_SURFACE_READER,
     LAYOUT_SAME_NAME_SURFACE_READER,
     ROLE_PARTIES_OPERATION_READER,
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.

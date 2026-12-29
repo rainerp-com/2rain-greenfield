@@ -19,6 +19,7 @@ import {
   stage,
 } from '../helpers/ordered-cost-designs.js';
 import { KEEPING, planBase, PLANNING_DAYS } from '../helpers/made-plan.js';
+import { EXPECTED, KILN_LISTS } from '../helpers/expected.js';
 import { EMAIL, quoteTypes } from '../helpers/document-email-changes.js';
 import { DUE, dueTypes } from '../helpers/due-changes.js';
 import type { RatePlanPrices } from './rate-plan-pricing.js';
@@ -148,6 +149,7 @@ export type Expectation =
         | 'buyingOrders'
         | 'orderedCost'
         | 'madePlan'
+        | 'expectedNeed'
         | 'costPlan'
         | 'numbering';
       readonly entity: string;
@@ -1135,6 +1137,23 @@ export const BUILD_CASES: readonly BuildCase[] = [
         due: PLANNING_DAYS.due,
         neededOn: PLANNING_DAYS.neededOn,
       },
+    },
+  },
+  // DEMAND-1: what is likely to come, from a list the company made itself.
+  {
+    id: 'EN01',
+    split: 'test',
+    category: 'follow-up',
+    base: [...planBase(), KILN_LISTS],
+    request:
+      'Our Kiln outlook should hold what is likely to come of each item, a number for each week, 12 weeks ahead: What says which item, From when it begins, Up to its last day, Maybe the number, At least and At most the low and the high one, Because the reason and How how it was made. Work it out from Kiln firings: So many on the day Fired. The numbers stand for what customers order on Client orders; drafts and cancelled ones do not count.',
+    expect: {
+      outcome: 'expectedNeed',
+      entity: EXPECTED.entity,
+      parts: (({ kind: _kind, entity: _entity, ...parts }) => (
+        void [_kind, _entity],
+        parts
+      ))(EXPECTED),
     },
   },
   {
@@ -3948,6 +3967,7 @@ export function scoredKinds(c: BuildCase): readonly string[] {
   if (e.outcome === 'buyingOrders') return ['declareBuyingOrders'];
   if (e.outcome === 'orderedCost') return ['declareOrderedCost'];
   if (e.outcome === 'madePlan') return ['declareMadePlan'];
+  if (e.outcome === 'expectedNeed') return ['declareExpectedNeed'];
   if (e.outcome === 'costPlan') return ['declareCostPlan'];
   if (e.outcome === 'numbering') return ['declareNumbering'];
   if (e.outcome === 'openItemPosting') return ['declareOpenItemPosting'];
@@ -4568,6 +4588,7 @@ export function dueDraftProblem(
         | 'buyingOrders'
         | 'orderedCost'
         | 'madePlan'
+        | 'expectedNeed'
         | 'costPlan'
         | 'numbering';
     }
@@ -4586,11 +4607,13 @@ export function dueDraftProblem(
             ? 'declareOrderedCost'
             : expect.outcome === 'madePlan'
               ? 'declareMadePlan'
-              : expect.outcome === 'costPlan'
-                ? 'declareCostPlan'
-                : expect.outcome === 'numbering'
-                  ? 'declareNumbering'
-                  : 'declareDue';
+              : expect.outcome === 'expectedNeed'
+                ? 'declareExpectedNeed'
+                : expect.outcome === 'costPlan'
+                  ? 'declareCostPlan'
+                  : expect.outcome === 'numbering'
+                    ? 'declareNumbering'
+                    : 'declareDue';
   if (member?.kind !== kind || member.entity !== expect.entity)
     return `The accepted change is not one ${kind} on the requested record type.`;
   const wrong = Object.entries(expect.parts).filter(

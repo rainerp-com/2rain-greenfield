@@ -90,6 +90,9 @@ import './notice-read.js';
 import './approval-read.js';
 import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
+import { spareEngine } from './expected-misses.js';
+import { expectedEngine } from './expected-needs.js';
+import { takeOverEngine } from './expected-plans.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
 import './repeat-months-read.js';
@@ -1263,6 +1266,9 @@ export function composeServingGateways(
       queryGateway,
       operationGateway,
     ).engines(),
+    ...[expectedEngine, spareEngine, takeOverEngine].map((engine) =>
+      engine(runtimePool, queryGateway, operationGateway, operationMediation),
+    ),
     settleRows(
       runtimePool,
       policy,
