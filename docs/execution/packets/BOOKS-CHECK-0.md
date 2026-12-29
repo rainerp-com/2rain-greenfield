@@ -17,6 +17,15 @@ Read at 450f1bc32e (packet/BATCH-288). No program file changed. **Proven** = a n
 | CURRENCY-1 | missing (a table of rates is there) | table proven, rest judged | Rates by day can be stored and refuse when old; nothing uses them, and no amount in home money or gain or loss exists. |
 | PAY-FILE-1 | mostly there; three things missing | there: proven; missing: judged | Many bills, one yes, one file with the company's own columns works; missing are fixed bank layouts, the warning about a changed bank number, and cheques. |
 | LATE-DAYS-1 | **there, build nothing** | proven | A company sets the days itself, for all goods or one type, 0 to 3,650; a closed month still refuses. |
+| BOOKS-PARTS-1 | missing | judged | A company can place single buttons of the books already; the big set on its own page comes to everybody and cannot be taken off. Its lane has started. |
+| BANK-RULES-1 | missing | judged | From a line only a fee or interest is booked; no rule reads a line. |
+| CARD-1 | missing | judged | No account that owes has statement lines; the bank engine takes cash accounts only. |
+| SAY-ENTRY-1 | missing for the AI, there for people | people proven, AI judged | Repeat, turn back and spread are there as presses; the AI does not reach them all, and undoes only its last small change. |
+| BILL-IN-1 | on its way in part (MAIL-2), rest missing | judged | Mail comes in and starts a workflow there; reading the paper by itself and the warning about a bank number are missing. |
+| CLOSE-LIST-1 | missing, four of its lists are there | lists proven, rest judged | What stands open is a list already; nothing holds the close back by it, except missing entries. |
+| LOCK-PARTS-1 | missing | judged | One closed day for the books and one for stock; no day per kind of entry, no sign-off of an account. |
+| LOOK-ONLY-1 | blocks can do most; a ready role is missing | judged | The right to read the books can be ticked alone; nobody has walked every page with such a login. |
+| COST-RATE-1 | missing | judged | An hour costs by person and day only. |
 
 ## The claims of the order
 
@@ -108,6 +117,64 @@ BANK-MATCH-1, CURRENCY-1, DUE-PARTS-1 and TAX-ENDS-1 meet at 1. A row there has 
 - **There.** Customize, "Dates": how many days back goods may be dated, for the company or for one record type (`declareFarDates` with `of: stockBack`).
 - **Proof:** `bill-first-days-back.test.ts`, on the types "Reed" and "Loose" of the test: 30 days for the company, 3 for one type, the 31st and 4th day refused in words, 14 days back works with the month closed through the 15th, a day in the closed month refuses.
 - The kind stands on the list that waits for its own review, so it is closed in the real sign-in.
+
+## Wave 2, for the builders
+
+### BOOKS-PARTS-1
+- **Near blocks:** single buttons from `step-catalog.ts` on any page (`addPopupActionRevision`; `ledgerFile`, `moveMoney`, `turnBack` are books buttons done that way), and "What the system knows" on a page (`addLayoutRevision`, RECORD-PARTS-1).
+- **Missing block:** the presses of `workspace.ts` (start, accounts, chart, close, intercompany, recognition, bank, assets) as entries of the step catalogue, each with its part, so that a company places them.
+- **Widen:** `workspace.ts` with `bank.ts`, `close.ts`, `intercompany.ts`, `recognition.ts`, `fixed-assets.ts`; `step-catalog.ts`; the pages that read those Tasks. **Others:** every piece of the order.
+
+### BANK-RULES-1
+- **Missing block:** "a line fits this condition, so make this": conditions of `condition.ts` over a line, and an act on the row of a source.
+- **Widen:** `bank_apply_line_post` (0199; one fee or interest account) to an entry of many lines, or any step of the catalogue on a line; the bank provider in `standing-open-sources.ts`. Marks: `ledger_dimension_sets` and the job of a line are there.
+- **Lean on:** BANK-LINES-1 (the line as a row), CHOICE-MEMORY-1 (what is proposed), the posting rule for a record a step makes.
+- **The design settles:** two rules that fit one line; a rule changed later; which part of the kernel binds the entry to its line (`bank_line_posts`, one live post per line, undone together).
+- **Needs:** migration, changed definer functions, one list of rules in the design of a company. Booking without a person is the owner's decision 2, with a limit by amount and account (`agent_limits` of AI-JOIN-1).
+
+### CARD-1
+- **Missing block:** an account with lines that owes. `bank_account` (0199) and the bank source both ask for the kind `cash`.
+- **Widen:** the same functions as BANK-LINES-1; one more kind of account in ADR-0093, or "has statement lines" as a property of any balance account (more general; then no name of a card stands in code).
+- **There:** money between own accounts (`moveMoney`) only takes cash and bank accounts: widen it, or paying the card has no press.
+- **The design settles:** signs of a statement that owes; whose card (a link of the company's own record type); the fee and interest of a card. Income when paid (0404) treats a card as "another debt": the cost counts when written.
+- **Needs:** migration, ADR-0093 amended. Do it with BANK-LINES-1's design, not after.
+
+### SAY-ENTRY-1
+- **There, proven:** repeat (`repeating-journals.test.ts`), turn back any journal (`books-gaps-journals.test.ts`), a cost over months (`prepaid-costs.test.ts`), split by share on an own type (`books-own-entries.test.ts`, new here).
+- **Missing block:** steps that ask a person a value cannot be planned by the assistant as a draft a person sees; "from April, 12 months" of a journal that is no bill (the spread hangs on a supplier bill's line).
+- **Widen:** `erp_plan` in `session.ts` for acts of the step catalogue that carry `onlyByYes`, answering in the same form (BUTTON-FORMS-1 inside AI-JOIN-1).
+- **The design settles:** one question for all missing words; which "one from Tuesday" when there are two. No migration expected.
+
+### BILL-IN-1
+- **On its way:** MAIL-2 (`mail_received`, trigger `mail`, the same mail once, sender checked). In the base: BILL-FIRST-1, "Fill from file" (a person's press, only forms without lines), `noOther` for the same bill twice.
+- **Missing blocks:** a step of a workflow that reads a file into a draft with lines; the file put on the record; the fact "changed in the last … days", the same one PAY-FILE-1 needs. Build that once.
+- **Widen:** `form-fill.ts` and its services for lines; `workflow-flow.ts` for the step. **Others:** AI-JOIN-1, MAIL-2.
+- **The design settles:** the proof when a PDF never counts as certain today (FILL-FROM-FILE-2 claim 3); text in a paper stays data (its claim 5). Migration: perhaps one for the step.
+
+### CLOSE-LIST-1
+- **There, proven** (`books-gaps-month.test.ts`): sources for papers not in the books, unmatched bank lines, what is owed and stock beside the books; journals to turn back. Close refuses missing entries unless a person repeats their exact digest, and refuses due reversals (0152), due months (0198) and unfinished wear (0206).
+- **Missing block:** "ready before": any move or press waits until chosen sources are empty and items are done, with owner, day and proof. Widen `record-fact.ts` with "this list has no rows"; the items are a company's own record type.
+- **Lean on:** the clock of BATCH-291 for items that come back each month. CLOSE-2 for the registry of checks.
+- **The design settles:** Close is a press of the ledger, not a move of a record: it must ask the same facts in its own transaction; going past a check with a reason; a source too large to count must refuse, never pass.
+- **Needs:** migration (the reason kept, the asking inside `ledger_apply_books_close`). **Others:** LOCK-PARTS-1 changes the same function.
+
+### LOCK-PARTS-1
+- **Missing block:** a closed day per kind of entry, and the sign-off of an account at a day.
+- **Widen:** `ledger_companies.closed_through` and its audited setter (0152); the writer `ledger_write_entry` (latest body 0326) must ask the kind of source. Stock already has its own day (`inventory_period_lock`).
+- **The design settles:** what "kind" is without naming a paper (the record type that posts, or `source_type`); reversals of a closed kind; that a later entry takes the sign-off away inside its own transaction, or that the sign-off is judged when read (cheaper, writes nothing).
+- **Needs:** migration, a table of sign-offs, one right to sign. Critical: the one writer. Not beside CURRENCY-1.
+
+### LOOK-ONLY-1
+- **How a company does it:** Customize, roles, a new role: "Read posted books" and the lists it may see, no action; given in the companies chosen. "Read posted books" brings the ledger's reading right with it (`capability-engine-grants.ts`).
+- **Proven today:** without it no figure, another company nothing (`ledger-report-reads`, `ledger-statements`, `source-rights-everywhere`). **Judged:** the whole role on every page.
+- **Missing:** the ready role as a saved design, and the walk "every button refused by the server". The bank lists ask the right to match, so a reader never sees them: give that source a reading right of its own.
+- "What it asked" is a record type of the company. DOOR-1 lets programs read, not people. **Needs:** perhaps one reading right for the bank.
+
+### COST-RATE-1
+- **There:** rate per person from a day, by name only (`labour_rate_lines`, `labour_rate_in_force`, 0220).
+- **Missing block:** a rate by any field of the hour, the closest match wins. Widen `declareLabourCost` and `labour_rate_in_force`; look at the price list first, which chooses by several fields already (PRICE-LIST-ANY-1).
+- **Others:** made goods take hours into their cost (0406): the same function must answer both. The design settles: ties, hours without a match (counted as missing today, never zero), hours costed already.
+- **Needs:** migration; the rights "by name only" stay.
 
 ## The four old branches (quarries only)
 
