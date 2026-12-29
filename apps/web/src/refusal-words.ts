@@ -90,7 +90,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
     agent: 'sequence',
     analysis: 'imageMismatch',
-    bank: 'reconciliationChanged reviewChanged',
+    bank: 'linesChanged reconciliationChanged reviewChanged',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
@@ -132,7 +132,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     address: 'configureDenied',
     analysis: 'denied',
     assistant: 'reviewUnavailable',
-    bank: 'depositUnavailable entryUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
+    bank: 'depositUnavailable entryUnavailable importUnavailable receiptUnavailable reconciliationUnavailable statementLineUnavailable',
     billClaim: 'entitlementUnavailable voidUnavailable',
     bulk: 'unavailable',
     calendar: 'readUnavailable',
@@ -729,6 +729,32 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A line of the credit note goes to another account than the months of its invoice. Choose the account of the months on that line.',
   'recognition.creditAccounts':
     'The lines of this invoice go to more than one account, so a credit note that names it cannot say whose income it takes back. Make the credit note without naming the invoice, or void the invoice and issue it again.',
+  // BANK-LINES-1: lines and what brought them.
+  'bank.accountHasNoLines':
+    'An account can have statement lines if it is something the company has or owes, and no list of customers, suppliers or own companies keeps it. Choose another one.',
+  'bank.accountTakesNoLines':
+    'This account takes no statement lines. Say first that it does.',
+  'bank.balancesRequired':
+    'Lines that were read from a paper need both balances. Write them down.',
+  'bank.importOfReconciliation':
+    'These lines were typed for a reconciliation. Discard that one, and they go with it.',
+  'bank.importReplacedSince':
+    'A later statement changed lines of this one. Take that one back first.',
+  'bank.importTakenBack': 'This statement was taken back already.',
+  'bank.lateLineRefused':
+    'One of the ticked lines is not one that came late. Read the list again.',
+  'bank.lateLines':
+    'Lines of finished days came in later. Start from the lines, and tick which of them this statement shows.',
+  'bank.lineBound':
+    'A line that would change stands in a reconciliation. Discard that one first.',
+  'bank.linesBound':
+    'Lines of this statement stand in a reconciliation. Discard that one first.',
+  'bank.linesUnsure':
+    'Some lines may be here already, and nobody can tell. Say which they are.',
+  'bank.noLines': 'This file has no lines of a statement. Choose another one.',
+  'bank.nothingNew': 'Every line of this file is here already.',
+  'bank.notYourImport':
+    'Somebody else brought this statement in. Your role takes back only its own.',
   'bank.accountRetired': `One of the accounts of this deposit is switched off. ${BOOKKEEPER} to switch it on.`,
   'bank.accountUnknown':
     'There is no account with that code in this company. Check the code.',

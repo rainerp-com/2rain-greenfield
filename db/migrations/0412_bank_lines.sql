@@ -801,6 +801,40 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         LEFT JOIN platform.bank_lines l ON (l.tenant_id, l.environment_id, l.line_id) = (t, e, q.line_id)
         GROUP BY q.verdict) g)); END $$;
 
+-- From 0204: before it is finished, it says how many lines of its days came in later and
+-- stand on none.
+CREATE OR REPLACE FUNCTION platform.bank_completion_review(company uuid, released uuid, pinned_fence bigint, arguments jsonb)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE args jsonb; r platform.bank_reconciliations; items jsonb; figures jsonb; BEGIN
+  IF NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_reconcile') THEN
+    RETURN NULL; END IF;
+  IF jsonb_typeof(arguments) IS DISTINCT FROM 'object'
+     OR arguments - 'bankAccountId' - 'currency' - 'outstanding' <> '{}' THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
+  <<resolved>> BEGIN
+    PERFORM north_star_internal.bank_known_entries(company, arguments->'outstanding', 'bank.outstandingRefused');
+    args := north_star_internal.bank_resolve(company, arguments, 'complete');
+    -- Read, not locked: the apply locks and re-checks everything shown here.
+    SELECT * INTO r FROM platform.bank_reconciliations x
+      WHERE (x.tenant_id, x.environment_id, x.company_id, x.reconciliation_id::text, x.state)
+        = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company,
+           args->>'reconciliationId', 'open');
+    IF NOT FOUND THEN RAISE EXCEPTION 'bank.reconciliationUnavailable'; END IF;
+    items := north_star_internal.bank_outstanding(r, coalesce(args->'outstanding', '[]'));
+  EXCEPTION WHEN raise_exception THEN
+    RETURN jsonb_build_object('refused', split_part(SQLERRM, ':', 1))
+      || CASE WHEN position(':' IN SQLERRM) > 0
+           THEN jsonb_build_object('detail', btrim(substr(SQLERRM, position(':' IN SQLERRM) + 1))) ELSE '{}' END; END resolved;
+  figures := north_star_internal.bank_figures(r, items);
+  RETURN jsonb_build_object('reconciliationId', r.reconciliation_id, 'revision', r.revision, 'currency', r.currency_code,
+    'reviewToken', north_star_internal.bank_review_token(r, items),
+    'minorUnit', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = r.currency_code),
+    'periodStart', to_char(r.period_start, 'YYYY-MM-DD'), 'periodEnd', to_char(r.period_end, 'YYYY-MM-DD'),
+    'items', items, 'outstandingItems', figures->'outstandingItems', 'outstanding', figures->'outstanding',
+    'difference', figures->'difference', 'unmatchedLines', figures->'unmatchedLines',
+    'notHeld', (SELECT count(*) FROM platform.bank_lines l WHERE (l.tenant_id, l.environment_id, l.company_id, l.account_id, l.currency_code)
+        = (r.tenant_id, r.environment_id, r.company_id, r.bank_account_id, r.currency_code) AND l.live AND l.day BETWEEN r.period_start AND r.period_end
+      AND NOT north_star_internal.bank_line_bound(l.line_id))); END $$;
+
 -- The lines that stand, for the block that lists any source (as 0402).
 CREATE FUNCTION north_star_internal.bank_source_lines(company uuid, released uuid, pinned_fence bigint, only_asks boolean)
 RETURNS TABLE (row_id text, account text, day date, words text, amount numeric, currency text, bank_number text, statement text, stands text, matched text)

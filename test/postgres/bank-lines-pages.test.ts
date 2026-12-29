@@ -1,0 +1,440 @@
+// postgres-suite: postgres-865 (estimate 110 s)
+/**
+ * BANK-LINES-1 on real pages: a company puts four buttons and two lists on a record
+ * type no line of the program knows, brings a statement in from a file, is asked what
+ * nobody can tell, sees the lines, takes the statement back, and starts to compare.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
+import {
+  BANK_LINES,
+  BANK_LINES_SOURCE,
+  BANK_STATEMENTS,
+  BANK_STATEMENTS_SOURCE,
+} from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import {
+  readCompiledSurfaceDataBinding,
+  readCompiledSurfaceManifest,
+} from '../../apps/web/src/surface-contract.js';
+import { COMPANY } from '../agent/agent-world.js';
+import {
+  bookButton,
+  booksGaps,
+  LOG,
+  logType,
+} from '../helpers/books-gaps-world.js';
+import { engineForm, engineHttp } from '../helpers/engine-press.js';
+import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
+import {
+  booksAuthored,
+  type Json,
+  withMonthlyBooks,
+} from '../helpers/monthly-books-world.js';
+import { readSourceView, readyList } from '../helpers/source-lists.js';
+
+const STATEMENTS = 'northstar.app:surface.custom_statements_and_balances_list';
+const BUTTONS = [
+  ['nameStatementAccount', 'Has statements'],
+  ['bringInStatement', 'New statement'],
+  ['startFromLines', 'Compare'],
+] as const;
+
+test(
+  'statements by the buttons of a company',
+  { timeout: 600_000 },
+  async (t) => {
+    const made = Object.fromEntries(
+      BUTTONS.map(([kind, label]) => [
+        kind,
+        bookButton([logType], LOG, kind, label, 'Yes'),
+      ]),
+    );
+    const lists = [BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE].map((source) =>
+      readyList(source)(booksAuthored([logType]) as never),
+    );
+    const onRow = allPopupOptions(
+      booksAuthored([logType, ...lists]) as never,
+    ).find(
+      ({ surface, engine }) =>
+        surface === STATEMENTS && engine?.kind === 'takeStatementBack',
+    );
+    assert.ok(onRow, 'a statement cannot be taken back from its row');
+    const back = popupCommand([onRow], {
+      option: popupOptionId(onRow),
+      inputs: onRow.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+      label: 'Wrong one',
+      yes: 'Yes',
+    });
+    await withMonthlyBooks(
+      'bank-lines-pages',
+      [
+        logType,
+        ...Object.values(made).map(({ button }) => button),
+        ...lists,
+        back as unknown as Json,
+      ],
+      async (w) => {
+        const g = booksGaps(w);
+        const f = await ledgerFileWorld(w);
+        const record = await g.log('Low tide');
+        const press = (kind: string, more = {}) =>
+          g.at(LOG, record, made[kind]!.actionId, more);
+        /** The form of a file as a browser sends it. */
+        const send = async (
+          typed: Readonly<Record<string, string>>,
+          file?: string,
+          actor = 'manager',
+        ) => {
+          const form = new FormData();
+          for (const [name, value] of Object.entries({
+            stepButton: made.bringInStatement!.actionId,
+            stepStage: 'review',
+            ...Object.fromEntries(
+              Object.entries(typed).map(([id, value]) => [
+                id.includes(':') || id === 'stepSeveral' ? id : `ask:${id}`,
+                value,
+              ]),
+            ),
+          }))
+            form.set(name, value);
+          if (file !== undefined)
+            form.set(
+              'file:file',
+              new Blob([file], { type: 'text/csv' }),
+              'may.csv',
+            );
+          const answer = await fetch(
+            new URL(press('bringInStatement').path, w.app.baseUrl),
+            {
+              method: 'POST',
+              redirect: 'manual',
+              headers: {
+                cookie: `northstar-demo-actor=${actor}`,
+                origin: new URL(w.app.baseUrl).origin,
+              },
+              body: form,
+            },
+          );
+          const html = await answer.text();
+          return {
+            status: answer.status,
+            html,
+            text: html.replaceAll(/<[^>]*>/gu, ' ').replaceAll(/\s+/gu, ' '),
+          };
+        };
+        const lines = async (actor = 'manager') =>
+          w.app.runtime.entry.run(
+            { headers: { cookie: `northstar-demo-actor=${actor}` } },
+            (view) =>
+              readSourceView(
+                w.app.runtime.queryGateway,
+                view as never,
+                'northstar.app:surface.custom_bank_lines_list',
+                'All',
+                COMPANY,
+              ),
+          );
+        const base = { company: COMPANY, account: '1010', currency: 'cad' };
+        const may =
+          'Account 7,,,\r\nWhen,What,Out,In\r\n03/14/2026,Rope,"1,250.10",\r\n03/15/2026,Hire,,900.00\r\n03/15/2026,Hire,,900.00\r\n';
+        const columns = {
+          day: 'When',
+          days: 'monthFirst',
+          words: 'What',
+          out: 'Out',
+          in: 'In',
+          numbers: 'dot',
+        };
+
+        await t.test(
+          'the file is read, its columns are proposed, and one yes brings it in',
+          async () => {
+            const first = await send(base, may);
+            assert.equal(first.status, 422, first.text.slice(0, 600));
+            assert.match(first.text, /Look where each column goes/u);
+            assert.match(first.html, /<option value="When" selected>/u);
+            assert.match(first.html, /<option value="monthFirst" selected>/u);
+            const held = engineForm(first.html, 'ask')['ask:file']!;
+            assert.match(held, /^[0-9a-f-]{36} may\.csv$/u);
+            const review = await send({ ...base, file: held, ...columns });
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            assert.match(review.text, /New lines 3/u);
+            assert.match(review.text, /1 lines, 1,250\.10/u);
+            assert.equal(
+              (await lines()).rows.length,
+              0,
+              'the review kept lines',
+            );
+            const key = randomUUID();
+            const both = await Promise.all([
+              press('bringInStatement').yes(review, key),
+              press('bringInStatement').yes(review, key),
+            ]);
+            assert.ok(
+              both.some(({ text }) => /3 lines came in/u.test(text)),
+              both.map(({ text }) => text.slice(0, 500)).join('\n'),
+            );
+            assert.deepEqual(
+              (await lines()).rows
+                .map(({ text }) => [
+                  text[BANK_LINES.words],
+                  text[BANK_LINES.amount],
+                ])
+                .sort(),
+              [
+                ['Hire', '900.00 CAD'],
+                ['Hire', '900.00 CAD'],
+                ['Rope', '-1,250.10 CAD'],
+              ],
+            );
+          },
+        );
+
+        await t.test(
+          'the columns are remembered, and the same file brings nothing',
+          async () => {
+            const again = await send(base, may);
+            assert.equal(again.status, 200, again.text.slice(0, 600));
+            assert.match(again.text, /Nothing in this file is new/u);
+          },
+        );
+
+        await t.test(
+          'what nobody can tell is asked, with a tick for each exception',
+          async () => {
+            const next =
+              'When,What,Out,In\r\n03/15/2026,Hire,,900.00\r\n03/15/2026,Hire,,900.00\r\n03/20/2026,Oil,44.00,\r\n';
+            const asked = await send(base, next);
+            assert.equal(asked.status, 422);
+            assert.match(asked.text, /look like lines that are here/u);
+            assert.equal(
+              [...asked.html.matchAll(/type="checkbox" name="tick:againBut:/gu)]
+                .length,
+              2,
+            );
+            const held = engineForm(asked.html, 'ask')['ask:file']!;
+            const review = await send({
+              ...base,
+              file: held,
+              again: 'same',
+              stepSeveral: 'againBut',
+              'tick:againBut:1': '1',
+            });
+            assert.equal(review.status, 200, review.text.slice(0, 900));
+            assert.match(review.text, /New lines 2/u);
+            assert.match(
+              (await press('bringInStatement').yes(review)).text,
+              /2 lines came in\. 1 were here/u,
+            );
+            assert.equal((await lines()).rows.length, 5);
+          },
+        );
+
+        await t.test(
+          'refused in words: a wrong file, one too large, an account without statements',
+          async () => {
+            const row = await send(
+              { ...base, ...columns },
+              'When,What,Out,In\r\n03/40/2026,Oil,1.00,\r\n',
+            );
+            assert.match(row.text, /Row 2: “03\/40\/2026” is no day/u);
+            const large = await send(base, 'x'.repeat(4 * 1024 * 1024 + 1));
+            assert.match(large.text, /larger than 4 MB/u);
+            await w.asOwner(
+              'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
+              [
+                COMPANY,
+                randomUUID(),
+                '2150',
+                'northstar.ledger:role.other_current_liability',
+                'Fuel card',
+              ],
+            );
+            const none = await send({ ...base, account: '2150' }, may);
+            assert.doesNotMatch(none.text, /New lines/u);
+          },
+        );
+
+        await t.test(
+          'an account that owes is named, and a balance is what is owed',
+          async () => {
+            const name = press('nameStatementAccount');
+            const review = await name.review({
+              company: COMPANY,
+              account: '2150',
+              takes: 'yes',
+            });
+            assert.equal(review.status, 200, review.text.slice(0, 500));
+            assert.match((await name.yes(review)).text, /It is done/u);
+            const card =
+              'Date,Description,Amount\r\n2026-03-04,Diesel,80.00\r\n2026-03-09,Paid,-50.00\r\n';
+            const on = { ...base, account: '2150' };
+            const first = await send(on, card);
+            assert.match(first.html, /<option value="out" selected>/u);
+            const held = engineForm(first.html, 'ask')['ask:file']!;
+            const as = {
+              ...on,
+              file: held,
+              day: 'Date',
+              days: 'yearFirst',
+              words: 'Description',
+              amount: 'Amount',
+              sign: 'out',
+              numbers: 'dot',
+              opening: '0',
+            };
+            const wrong = await send({ ...as, closing: '40' });
+            assert.match(wrong.text, /-10\.00 is missing|10\.00 is missing/u);
+            const right = await send({ ...as, closing: '30.00' });
+            assert.equal(right.status, 200, right.text.slice(0, 900));
+            assert.match(
+              (await press('bringInStatement').yes(right)).text,
+              /2 lines came in/u,
+            );
+            const compare = press('startFromLines');
+            const started = await compare.review({
+              ...on,
+              from: '2026-03-01',
+              to: '2026-03-31',
+              opening: '0',
+              closing: '30',
+            });
+            assert.equal(started.status, 200, started.text.slice(0, 900));
+            assert.match(
+              (await compare.yes(started)).text,
+              /The reconciliation is started/u,
+            );
+          },
+        );
+
+        await t.test(
+          'a statement is taken back on its own row, but not while a reconciliation holds its lines',
+          async () => {
+            const read = async () =>
+              (
+                await w.app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) =>
+                    readSourceView(
+                      w.app.runtime.queryGateway,
+                      view as never,
+                      STATEMENTS,
+                      'All',
+                      COMPANY,
+                    ),
+                )
+              ).rows;
+            const http = engineHttp(w.app.baseUrl, {
+              cookie: 'northstar-demo-actor=manager',
+            });
+            const scope = await w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                Promise.resolve(
+                  readCompiledSurfaceDataBinding(
+                    view as never,
+                    readCompiledSurfaceManifest(view as never).surfaces.find(
+                      ({ surfaceId }) => surfaceId === STATEMENTS,
+                    )!,
+                  ).query.legalEntityScope!.operand.parameterId,
+                ),
+            );
+            const path = `/?${new URLSearchParams({ surface: STATEMENTS, [scope]: COMPANY }).toString()}`;
+            const all = await read();
+            const of = (account: string, count: string) =>
+              all.find(
+                ({ text }) =>
+                  text[BANK_STATEMENTS.account] === account &&
+                  text[BANK_STATEMENTS.lines]?.startsWith(count),
+              )!.rowId;
+            const held = await http.review(
+              path,
+              back.actionId,
+              { reason: 'wrong' },
+              of('2150 Fuel card', '2'),
+            );
+            assert.match(
+              held.html,
+              /2 lines of this statement stand in a reconciliation/u,
+              held.html.slice(-1500),
+            );
+            const was = (await lines()).rows.length;
+            const review = await http.review(
+              path,
+              back.actionId,
+              { reason: 'wrong' },
+              of('1010 Bank', '2'),
+            );
+            assert.match(review.html, /Lines that go/u);
+            const done = await http.post(
+              path,
+              engineForm(review.html, 'review'),
+            );
+            assert.match(
+              done.html,
+              /2 lines were taken back/u,
+              done.html.slice(-1500),
+            );
+            assert.equal((await lines()).rows.length, was - 2);
+          },
+        );
+
+        await t.test(
+          '5,000 lines come in on the page, in one press',
+          async (s) => {
+            const many = `When,What,Out,In\r\n${Array.from({ length: 5000 }, (_, at) => `04/${String(1 + (at % 28)).padStart(2, '0')}/2026,Shop ${String(at)},${String(1 + (at % 90))}.25,\r\n`).join('')}`;
+            const from = performance.now();
+            const review = await send(base, many);
+            const read = performance.now();
+            assert.match(
+              review.text,
+              /New lines 5000/u,
+              review.text.slice(0, 600),
+            );
+            assert.match(
+              (await press('bringInStatement').yes(review)).text,
+              /5000 lines came in/u,
+            );
+            s.diagnostic(
+              `read and reviewed ${String(Math.round(read - from))} ms, written ${String(Math.round(performance.now() - read))} ms`,
+            );
+          },
+        );
+
+        await t.test(
+          'another company, and who has no right to it',
+          async () => {
+            const other = await f.company('SHED', 'Tool Shed');
+            await g.holds('buyer', other);
+            assert.notEqual((await send(base, may, 'buyer')).status, 200);
+            await g.holds('buyer', COMPANY, [
+              'northstar.ledger:permission.bank_reconcile',
+            ]);
+            await assert.rejects(lines('buyer'));
+          },
+        );
+      },
+    );
+  },
+);
+
+test('a company that adds none of it is offered it, and sees nothing', () => {
+  const offered = allPopupOptions(booksAuthored([logType]) as never).filter(
+    ({ engine, surface }) =>
+      engine &&
+      surface.endsWith(`${LOG}_detail`) &&
+      BUTTONS.some(([kind]) => kind === engine.kind),
+  );
+  assert.equal(offered.length, BUTTONS.length);
+  assert.doesNotMatch(
+    JSON.stringify(booksAuthored([logType])),
+    /bringInStatement|northstar\.bank:source\.(?:lines|statements)/u,
+  );
+});

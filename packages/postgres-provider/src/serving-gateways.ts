@@ -139,6 +139,7 @@ import {
   createStepButtonGateway,
   formReceipts,
   stepEngines,
+  type StepFiles,
 } from './step-engines.js';
 import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
@@ -151,6 +152,7 @@ import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
+import { statementEngines } from './statement-steps.js';
 import { turnBackEngine } from './journal-turn-back.js';
 import { gatheredCostEngines } from './gathered-cost-step.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
@@ -1071,13 +1073,14 @@ export function composeServingGateways(
   });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
+  let filesOfButtons: StepFiles | null = null;
   const fileImports = (
     key: Buffer,
     field?: RecordFileImportGateway['field'],
     /** EXCEL-IN-1: where jobs are open. */
     jobs?: BulkJobs | null,
-  ): RecordFileImportGateway =>
-    recordFileImport(
+  ): RecordFileImportGateway => {
+    const gateway = recordFileImport(
       runtimePool,
       operationGateway,
       queryGateway,
@@ -1093,6 +1096,9 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+    if (gateway.jobs) filesOfButtons = gateway.jobs;
+    return gateway;
+  };
   // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
   const withLines = recordWithLines(
     runtimePool,
@@ -1181,6 +1187,9 @@ export function composeServingGateways(
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
+  // BANK-LINES-1: where a file of a button is held: with the jobs of files, so it
+  // is open where they are.
+  const heldFiles = (): StepFiles | null => filesOfButtons;
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
   const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
@@ -1321,6 +1330,12 @@ export function composeServingGateways(
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...statementEngines({
+      ...acting,
+      pool: runtimePool,
+      queryGateway,
+      files: heldFiles,
+    }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
@@ -1329,6 +1344,7 @@ export function composeServingGateways(
     operationGateway,
     queryGateway,
     engines,
+    files: heldFiles,
   });
   return {
     workflowAnswers,

@@ -5,6 +5,7 @@ import {
   FILE_TABLE_LIMITS,
   readFileTables,
 } from '../../packages/runtime/src/file-table.mjs';
+import { keptCell } from '../../packages/runtime/src/import-profile/sheet-table.js';
 import {
   layoutFits,
   proposeLayout,
@@ -18,13 +19,17 @@ import {
 
 // BANK-LINES-1: a statement file is read by code, to the cent, or refused by row.
 
+// As the one reader keeps a CSV that is a sheet of cells.
 const table = (text: string) =>
   readFileTables(Buffer.from(text.replaceAll('\n', '\r\n')), 'csv', {
     ...FILE_TABLE_LIMITS,
     rows: 30_000,
-  }).tables[0]!;
+  }).tables[0]!.rows.map(({ row, cells }) => ({
+    row,
+    cells: cells.map(keptCell),
+  }));
 const read = (text: string, layout: StatementLayout, places = 2) =>
-  statementOfTable(table(text), layout, places, false);
+  statementOfTable(table(text), layout, places);
 const plain: StatementLayout = {
   day: 'Date',
   days: 'yearFirst',
@@ -46,7 +51,7 @@ const refuses = (work: () => unknown, words: RegExp, row?: number) =>
 test('one column with a sign: every line in the order of the file, two equal ones are two', () => {
   const file =
     'Date,Description,Amount,Ref\n2026-11-03,Deposit,105.00,D1\n2026-11-03,Deposit,105.00,D2\n2026-11-04,"Fee,  monthly",-4.95,\n2026-11-05,Nothing,0.00,\n';
-  assert.deepEqual(proposeLayout(table(file), false), {
+  assert.deepEqual(proposeLayout(table(file)), {
     layout: plain,
     open: [],
   });
@@ -80,8 +85,8 @@ test('one column with a sign: every line in the order of the file, two equal one
 
 test('money out and money in; purchases without a sign; several columns of words', () => {
   const file =
-    'Posted,Payee,Place,Withdrawals,Deposits\n11/13/2026,Supplier,Hull,250.10,\n11/14/2026,Customer,Leeds,,"1,000"\n';
-  const { layout, open } = proposeLayout(table(file), false);
+    'Posted,Payee,Place,Withdrawals,Deposits\n11/13/2026,Supplier,Hull,250.10,\n11/14/2026,Customer,Leeds,,"1,000.00"\n';
+  const { layout, open } = proposeLayout(table(file));
   assert.deepEqual(open, []);
   assert.deepEqual(layout, {
     day: 'Posted',
@@ -139,23 +144,18 @@ test('what stands above the heading is no line', () => {
 
 test('a day and a number that can be read two ways are asked', () => {
   const two = 'Date,Description,Amount\n03/04/2026,a,1.00\n04/05/2026,b,2.00\n';
-  assert.deepEqual(proposeLayout(table(two), false).open, ['days']);
+  assert.deepEqual(proposeLayout(table(two)).open, ['days']);
   // Both ways name the same days: there is nothing to ask.
   assert.deepEqual(
-    proposeLayout(table('Date,Description,Amount\n04/04/2026,a,1.00\n'), false)
-      .open,
+    proposeLayout(table('Date,Description,Amount\n04/04/2026,a,1.00\n')).open,
     [],
   );
   assert.deepEqual(
-    proposeLayout(
-      table('Date,Description,Amount\n2026-03-04,a,"1,234"\n'),
-      false,
-    ).open,
+    proposeLayout(table('Date,Description,Amount\n2026-03-04,a,"1,234"\n'))
+      .open,
     ['numbers'],
   );
-  assert.deepEqual(proposeLayout(table('One,Two\nx,y\n'), false).open, [
-    'columns',
-  ]);
+  assert.deepEqual(proposeLayout(table('One,Two\nx,y\n')).open, ['columns']);
 });
 
 test('days as they are commonly written, and none that does not exist', () => {

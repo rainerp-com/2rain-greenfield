@@ -319,7 +319,7 @@ export function fileImportJobs(parts: FileJobParts): {
   ) => Promise<boolean>;
 } & Pick<
   NonNullable<RecordFileImportGateway['jobs']>,
-  'keep' | 'kept' | 'read'
+  'keep' | 'kept' | 'held' | 'read'
 > {
   const { pool, operations, queries, mediation, jobs, withLines, rows } = parts;
   const context = trustedContextForRequestRuntimeView;
@@ -449,7 +449,15 @@ export function fileImportJobs(parts: FileJobParts): {
   async function open(
     view: RequestRuntimeView,
     t: Pick<Target, 'operationId' | 'input'>,
-    { bytes, name }: { readonly bytes: Uint8Array; readonly name: string },
+    {
+      bytes,
+      name,
+      asSheet,
+    }: {
+      readonly bytes: Uint8Array;
+      readonly name: string;
+      readonly asSheet?: boolean;
+    },
   ): Promise<string | { readonly problem: string }> {
     if (bytes.length > FILE_ROWS_LIMITS.bytes)
       return {
@@ -511,6 +519,7 @@ export function fileImportJobs(parts: FileJobParts): {
           );
           next += some.length;
         },
+        asSheet,
       );
     } catch (error) {
       return { problem: fileWords(error) };
@@ -2783,6 +2792,40 @@ export function fileImportJobs(parts: FileJobParts): {
         file,
       );
       return typeof made === 'string' ? { job: made, name: file.name } : made;
+    },
+    async held(view, company, jobId) {
+      let job;
+      try {
+        job = await jobs.look(view, company, jobId);
+      } catch {
+        // Another person's, another company's, or gone: the same answer.
+        return null;
+      }
+      const file = job.emptied ? null : fileOf(job);
+      if (job.state !== 'gathering' || file?.page !== ANYWHERE || !file.sheets)
+        return null;
+      const rows: (KeptRow & { readonly sheet: number })[] = [];
+      for (;;) {
+        const some = await jobs.records(
+          view,
+          company,
+          jobId,
+          ['open'],
+          rows.length,
+          500,
+        );
+        for (const { after } of some)
+          rows.push(after as unknown as KeptRow & { sheet: number });
+        if (some.length < 500) break;
+      }
+      return {
+        name: file.name,
+        sha256: file.sha256,
+        sheets: file.sheets.map(({ sheet, name }) => ({
+          name,
+          rows: rows.filter((row) => row.sheet === sheet),
+        })),
+      };
     },
     async read(view, company, jobId, milliseconds) {
       let job = await jobs.look(view, company, jobId);

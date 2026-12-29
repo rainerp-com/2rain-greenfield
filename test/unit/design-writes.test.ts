@@ -120,6 +120,8 @@ const STEP_EXEMPT: Exempt = {
   'a limit a company sets on its AI, or the end of a job, is the engine’s own record':
     'addAiLimit liftAiLimit stopBulkJob',
   'the next number is no value of a field': 'giveNumbers',
+  'what a bank says of an account is kept as its own line, never on a record; the books are not touched':
+    'nameStatementAccount bringInStatement takeStatementBack startFromLines',
   'it reads, or answers, and writes no record':
     'sendReminder ledgerFile sayYes sayNo stopRun tryAgain emailPaper sendBackRequest customerAccess openLabels goTo openCamera',
 };

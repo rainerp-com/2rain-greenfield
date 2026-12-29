@@ -12,11 +12,8 @@ import {
   type ExactDecimal,
   type NumberStyle,
 } from '../import-profile/exact-decimal.js';
-import {
-  columnName,
-  type FileTable,
-  type FileTableCell,
-} from '../file-table.mjs';
+import { columnName } from '../file-table.mjs';
+import type { KeptCell, KeptRow } from '../import-profile/sheet-table.js';
 import { isCalendarDate } from '../file-quote.js';
 
 export const STATEMENT_LIMITS = Object.freeze({
@@ -73,7 +70,7 @@ export type DayStyle = keyof typeof DAY_STYLES;
 export interface StatementLayout {
   readonly day: string;
   readonly days: DayStyle;
-  /** Up to three columns, put together. */
+  /** Up to two columns, put together. */
   readonly words: readonly string[];
   /** One column with a sign, or one for money out and one for money in. */
   readonly amount?: string;
@@ -120,19 +117,14 @@ export function statementDay(text: string, style: DayStyle): string | null {
   return style === 'dayFirst' ? iso(full, b, a) : iso(full, a, b);
 }
 
-const textOf = (cell: FileTableCell | undefined): string => {
-  switch (cell?.kind) {
-    case 'text':
-      return cell.text.trim();
-    case 'number':
-      return (cell.written ?? cell.text).trim();
-    case 'date':
-      return cell.iso;
-    case 'boolean':
-      return cell.value ? 'true' : 'false';
-    default:
-      return '';
-  }
+/** The rows of one sheet, as the one reader of files kept them. */
+export type StatementRows = readonly Pick<KeptRow, 'row' | 'cells'>[];
+const textOf = (cell: KeptCell | undefined): string => {
+  if (cell === undefined) return '';
+  if (typeof cell === 'string') return cell.trim();
+  if ('n' in cell) return cell.n;
+  if ('day' in cell) return cell.day;
+  return 'yes' in cell ? (cell.yes ? 'true' : 'false') : '';
 };
 /** One space between words, and no more of them than a line keeps. */
 export const statementWords = (text: string, most: number) =>
@@ -149,22 +141,26 @@ const isSomeDay = (text: string) =>
 /** The row that names the columns: the first that fills most of the width, if it
  * is words alone. A row with a day in it is a line already, also where all of it
  * is text, so a file without a heading loses none. */
-function headingOf(table: FileTable): number | null {
-  const filled = table.rows.map(({ cells }) => cells.filter(textOf).length);
+function headingOf(rows: StatementRows): number | null {
+  const filled = rows.map(({ cells }) => cells.filter(textOf).length);
   const width = filled.reduce((most, one) => Math.max(most, one), 0);
-  const first = table.rows[filled.findIndex((one) => one * 5 >= width * 3)];
+  const first = rows[filled.findIndex((one) => one * 5 >= width * 3)];
   return first &&
-    first.cells.every(({ kind }) => kind === 'text' || kind === 'empty') &&
+    first.cells.every((cell) => typeof cell === 'string') &&
     !first.cells.some((cell) => isSomeDay(textOf(cell)))
     ? first.row
     : null;
 }
 /** The columns by the names of the heading; by their letter where the file has
  * no heading, and where two have one name. */
-export function statementColumns(table: FileTable): readonly Column[] {
-  const row = headingOf(table);
-  const heading = table.rows.find((one) => one.row === row);
-  const names = Array.from({ length: table.columnCount }, (_, at) =>
+export function statementColumns(rows: StatementRows): readonly Column[] {
+  const row = headingOf(rows);
+  const heading = rows.find((one) => one.row === row);
+  const width = rows.reduce(
+    (most, { cells }) => Math.max(most, cells.length),
+    0,
+  );
+  const names = Array.from({ length: width }, (_, at) =>
     textOf(heading?.cells[at]).replaceAll(/\s+/gu, ' ').slice(0, 100),
   );
   return names.map((name, at) => ({
@@ -175,37 +171,32 @@ export function statementColumns(table: FileTable): readonly Column[] {
         : `Column ${columnName(at + 1)}${name ? ` (${name})` : ''}`,
   }));
 }
-const rowsOf = (table: FileTable) => {
-  const heading = headingOf(table);
-  return table.rows.filter(
+const linesIn = (rows: StatementRows): StatementRows => {
+  const heading = headingOf(rows);
+  return rows.filter(
     ({ row, cells }) =>
       (heading === null || row > heading) &&
-      cells.some((cell) => cell.kind !== 'empty' || cell.note !== undefined),
+      cells.some(
+        (cell) => textOf(cell) || (typeof cell !== 'string' && 'bad' in cell),
+      ),
   );
 };
-
-const storedNumber = (cell: FileTableCell | undefined, stored: boolean) =>
-  stored && cell?.kind === 'number' ? parseStoredNumber(cell.text) : null;
 const readAmount = (
-  cell: FileTableCell | undefined,
+  cell: KeptCell | undefined,
   numbers: NumberStyle,
-  stored: boolean,
 ): ExactDecimal | null =>
-  storedNumber(cell, stored) ??
-  parseAmount(textOf(cell), numbers)?.value ??
-  null;
+  typeof cell === 'object' && 'n' in cell
+    ? parseStoredNumber(cell.n)
+    : (parseAmount(textOf(cell), numbers)?.value ?? null);
 
 /** What the files of this shape most likely mean, and what they leave open. A
  * proposal: the person reads it before a line comes in. */
-export function proposeLayout(
-  table: FileTable,
-  stored: boolean,
-): {
+export function proposeLayout(table: StatementRows): {
   readonly layout: Partial<StatementLayout>;
   readonly open: readonly LayoutQuestion[];
 } {
   const columns = statementColumns(table);
-  const rows = rowsOf(table);
+  const rows = linesIn(table);
   const cellsOf = ({ at }: Column) =>
     rows.flatMap(({ cells }) => (textOf(cells[at]) ? [cells[at]!] : []));
   const styles = (Object.keys(DAY_STYLES) as DayStyle[]).map((style) => ({
@@ -226,7 +217,7 @@ export function proposeLayout(
       (['dot', 'comma'] as const).some(
         (numbers) =>
           cells.length > 0 &&
-          cells.every((cell) => readAmount(cell, numbers, stored) !== null),
+          cells.every((cell) => readAmount(cell, numbers) !== null),
       )
     );
   };
@@ -259,7 +250,7 @@ export function proposeLayout(
   const sums = amount ? [amount] : out && into ? [out, into] : [];
   const readings = (['dot', 'comma'] as const).filter((numbers) =>
     sums.every((one) =>
-      cellsOf(one).every((cell) => readAmount(cell, numbers, stored) !== null),
+      cellsOf(one).every((cell) => readAmount(cell, numbers) !== null),
     ),
   );
   const alike =
@@ -267,7 +258,7 @@ export function proposeLayout(
     sums.every((one) =>
       cellsOf(one).every((cell) => {
         const [a, b] = readings.map((numbers) =>
-          normalize(readAmount(cell, numbers, stored)!),
+          normalize(readAmount(cell, numbers)!),
         );
         return a!.units === b!.units && a!.scale === b!.scale;
       }),
@@ -294,7 +285,7 @@ export function proposeLayout(
 }
 
 /** Whether what was said of an account still names the columns of this file. */
-export const layoutFits = (layout: StatementLayout, table: FileTable) => {
+export const layoutFits = (layout: StatementLayout, table: StatementRows) => {
   const names = new Set(statementColumns(table).map(({ name }) => name));
   return [
     layout.day,
@@ -308,10 +299,9 @@ export const layoutFits = (layout: StatementLayout, table: FileTable) => {
 
 /** Every line of a table, in the order of the file; or no line at all. */
 export function statementOfTable(
-  table: FileTable,
+  table: StatementRows,
   layout: StatementLayout,
   places: number,
-  stored: boolean,
 ): StatementFile {
   const columns = statementColumns(table);
   const at = (name: string) =>
@@ -324,31 +314,31 @@ export function statementOfTable(
     );
   if (one === undefined && (out === undefined || into === undefined))
     refuseStatement('Choose both columns: money out and money in.');
-  if (!layout.words.length || layout.words.length > 3)
-    refuseStatement('Choose one to three columns for the words of a line.');
+  if (!layout.words.length || layout.words.length > 2)
+    refuseStatement('Choose one or two columns for the words of a line.');
   const day = at(layout.day);
   const words = layout.words.map(at);
   const number = layout.number === undefined ? null : at(layout.number);
-  const rows = rowsOf(table);
+  const rows = linesIn(table);
   if (rows.length > STATEMENT_LIMITS.lines) tooMany();
   const empty: number[] = [];
   const lines: StatementLine[] = [];
   const money = (
-    cells: readonly FileTableCell[],
+    cells: readonly KeptCell[],
     place: number,
     row: number,
   ): bigint | null => {
     const cell = cells[place];
     const text = textOf(cell);
     if (!text) {
-      if (cell?.kind === 'empty' && cell.note)
+      if (typeof cell === 'object' && 'bad' in cell)
         refuseStatement(
           `Row ${String(row)}: the amount is a formula or an error without a value.`,
           row,
         );
       return null;
     }
-    const value = readAmount(cell, layout.numbers, stored);
+    const value = readAmount(cell, layout.numbers);
     if (!value)
       return refuseStatement(
         `Row ${String(row)}: “${text.slice(0, 60)}” is no amount.`,
