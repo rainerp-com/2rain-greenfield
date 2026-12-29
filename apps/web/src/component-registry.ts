@@ -1,6 +1,7 @@
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
+import { totalLink, totalLinks } from './total-opens.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import type {
@@ -1860,6 +1861,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             ? { places: context.data.places }
             : {}),
           chargeRefusal: totalled.missing,
+          totalHref: listTotalHref(context),
           ...(data.result.listCoverage.totalCount === 0 && {
             unfilteredHref: unfilteredListHref(context),
           }),
@@ -6393,6 +6395,8 @@ function renderLayoutDetailSection(
   record: SemanticRecordDto,
   cells?: Readonly<Record<string, string>>,
   map?: string,
+  /** TOTALS-LINE-1: by column, the way from a total to what it counted. */
+  opens?: Readonly<Record<string, string>>,
 ): string {
   const look = lookOf(context);
   if (look?.hides('formSection', section.id)) return '';
@@ -6403,7 +6407,10 @@ function renderLayoutDetailSection(
       if (look?.hides('field', field.id)) return undefined;
       // Composed reads have already formatted the bound column. Operation read-backs carry field IDs.
       const value = cells
-        ? escapeHtml(cells[field.binding] ?? '—')
+        ? totalLink(
+            opens?.[field.binding],
+            escapeHtml(cells[field.binding] ?? '—'),
+          )
         : recordFieldValue(context, record, field.id);
       const stored = record.values[field.id];
       const empty = cells
@@ -7346,6 +7353,7 @@ function renderKnownEntry(
     return `${currency && /\d/u.test(cell.text) ? `${escapeHtml(currency)} ` : ''}${plainCell(cell)}`;
   };
   const plainCell = (cell: PartCell) => {
+    if (cell.open) return totalLink(cell.open, escapeHtml(cell.text));
     const page = cell.record && recordPageOf(context, cell.record.entityId);
     return page
       ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
@@ -7632,6 +7640,7 @@ function renderSections(context: SurfaceComponentContext): string {
         data.record,
         data.fields.cells,
         maps?.[section.id],
+        data.fields.opens,
       );
     });
     return `<div class="composed-record-body">${layout.parts ? members.join('') : inOrder(members, tables)}</div>`;
@@ -9782,6 +9791,22 @@ export function withListTotals(
   };
 }
 
+/** TOTALS-LINE-1: asked once for the list, answered for each of its rows. */
+function listTotalHref(
+  context: SurfaceComponentContext,
+): NonNullable<DeclaredListRenderInput['totalHref']> {
+  if (!context.surface.list?.columns.some((column) => column.total))
+    return () => null;
+  const companies = context.legalEntitySelection ?? [];
+  const opens = totalLinks(
+    context.view,
+    surfaceEntityId(context),
+    companies.length === 1 ? companies[0]! : null,
+  );
+  return (record, column) =>
+    column.total && !record.archived ? opens(record, column.field) : null;
+}
+
 export interface DeclaredListRenderInput {
   /** CODE-SCREEN-1: the view drawn, or the way back to its drawing. */
   readonly drawing?: { readonly html: string } | { readonly note: string };
@@ -9789,6 +9814,11 @@ export interface DeclaredListRenderInput {
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
   /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
+  /** TOTALS-LINE-1: the way from a total of the row to what it counted. */
+  readonly totalHref?: (
+    record: SemanticRecordDto,
+    column: DeclaredListColumn,
+  ) => string | null;
   readonly chargeRefusal?: (
     record: SemanticRecordDto,
     column: DeclaredListColumn,
@@ -10722,6 +10752,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
               ? null
               : (input.engine?.cellHref?.(record, column.field) ?? null);
           const opens = input.engine?.pageHref?.(record, column.field) ?? null;
+          const counted =
+            text === null ? null : (input.totalHref?.(record, column) ?? null);
+          if (counted !== null)
+            return `<td ${label}>${kind(column) !== '' && pill ? `${pill.trimStart()} ` : ''}${clipped(column, totalLink(counted, escapeHtml(text!)))}${kind(column) !== '' ? '' : pill}</td>`;
           if (opens !== null)
             return `<td ${label}><a class="secondary-action" href="${escapeHtml(opens)}">${escapeHtml(text!)}</a>${pill}</td>`;
           if (named !== null)

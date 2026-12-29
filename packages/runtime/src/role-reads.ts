@@ -455,6 +455,14 @@ export function keptFromRoles(view: RequestRuntimeView): ReadonlySet<string> {
   return kept;
 }
 
+/** The types of which some role of the release sees only its own records. */
+export const ownRecordTypes = (view: RequestRuntimeView): ReadonlySet<string> =>
+  new Set(
+    roleReadsOfView(view).flatMap(({ entityId, own }) =>
+      own ? [entityId] : [],
+    ),
+  );
+
 /** Whether any role of the release sees only its own records of some type. */
 export const hasOwnRecords = (view: RequestRuntimeView): boolean =>
   roleReadsOfView(view).some(({ own }) => own !== null);

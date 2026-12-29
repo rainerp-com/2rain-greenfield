@@ -1,7 +1,7 @@
 import type { LineOver } from '../../../packages/canonical-model/src/approval-lines.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
-  PAGE_ROWS,
+  pageRowsShown,
   type PageRows,
 } from '../../../packages/canonical-model/src/page-entries.js';
 import type { PressToldGateway } from './press-told.js';
@@ -20,6 +20,7 @@ import {
   isCompanyEntity,
   pressTickOf,
 } from '../../../packages/canonical-model/src/role-choices.js';
+import { totalLink, totalLinks } from './total-opens.js';
 import { keptFromRoles } from '../../../packages/runtime/src/role-reads.js';
 import { MOVE_CONDITION_SENTENCES } from '../../../packages/canonical-model/src/move-condition.js';
 import { stockBesideMove } from '../../../packages/canonical-model/src/stock-beside-move.js';
@@ -521,6 +522,8 @@ function taskCanApplyDirectly(
 type Row = {
   record: SemanticRecordDto;
   cells: Readonly<Record<string, string>>;
+  /** TOTALS-LINE-1: by column, the way from a total to what it counted. */
+  opens?: Readonly<Record<string, string>>;
 };
 export interface CompositionData {
   /** SCREENS-UPGRADE-1: buttons this person may use on every row of a line table. */
@@ -883,7 +886,7 @@ export async function readRowsOf(
         schemaVersion: SHARED_LIST_QUERY_VERSION,
         cursor: null,
         matchMode: 'substring',
-        pageSize: Math.min(PAGE_ROWS, list.maximumResultCount),
+        pageSize: Math.min(pageRowsShown(kind), list.maximumResultCount),
         search: '',
         sort: [],
         relationLabels: [],
@@ -2116,6 +2119,13 @@ export async function loadSurfaceComposition(
         record.values,
       ),
     };
+    const opens = totalLinks(view, record.entityId, scope);
+    data.fields.opens = Object.fromEntries(
+      composition.fields.flatMap(({ columnId, field }) => {
+        const href = opens(record, field);
+        return href ? [[columnId, href]] : [];
+      }),
+    );
   } catch {
     data.fieldsFailed = true;
   }
@@ -3061,7 +3071,9 @@ function renderCompositionFacts(
       quiet: !column?.showWhenEmpty && isQuietFigure(value),
     };
   });
-  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), h(facts[index]!.value)) ?? h(facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
+  const said = (id: string, value: string) =>
+    totalLink(data.fields.opens?.[id], h(value));
+  return `<section class="panel composition-facts" aria-label="Key facts"><dl class="composition-header-facts">${shownFacts.map((id, index) => `<div${facts[index]!.quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldOf(id)) ?? ''}><dt>${label(id)}</dt><dd>${look?.fieldValue(fieldOf(id), said(id, facts[index]!.value)) ?? said(id, facts[index]!.value)}${look?.fieldAfter(fieldOf(id)) ?? ''}</dd></div>`).join('')}</dl>${showAllFields(facts.filter((fact) => fact.quiet).length)}</section>`;
 }
 
 /**
@@ -4041,7 +4053,7 @@ function renderCompositionTotals(
     ? data.fields.cells[print.currency]
     : undefined;
   const last = totals.at(-1);
-  return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`).join('')}</dl>`;
+  return `<dl class="composition-totals">${shown.map((id) => `<div><dt>${h(label(id))}${id === last && currency && currency !== '—' ? ` <span class="composition-totals__currency">${h(currency)}</span>` : ''}</dt><dd>${totalLink(data.fields.opens?.[id], h(data.fields.cells[id] ?? '—'))}</dd></div>`).join('')}</dl>`;
 }
 
 /**
@@ -4060,7 +4072,7 @@ function renderTotalsUnderRows(
     .map((id) => {
       const column = surface.composition!.fields.find((c) => c.columnId === id);
       return column
-        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${h(data.fields.cells[id] ?? '—')}</dd></div>`
+        ? `<div data-field-id="${h(column.field)}"><dt>${h(column.label)}</dt><dd>${totalLink(data.fields.opens?.[id], h(data.fields.cells[id] ?? '—'))}</dd></div>`
         : '';
     })
     .join('')}</dl>`;
@@ -4202,10 +4214,11 @@ export function renderCompositionFields(
         // replayed fact), so only a declared header's always-show is honoured:
         // an owner-built record type, which has none, folds its empty fields.
         const quiet = !(header && column.showWhenEmpty) && isQuietFigure(value);
+        const text = totalLink(data.fields.opens?.[column.columnId], h(value));
         return {
           orderKey: column.orderKey,
           quiet,
-          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, h(value)) ?? h(value)}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
+          html: `<div${quiet ? ' data-field-quiet' : ''}${look?.fieldMarks(column.field) ?? ''}><dt>${h(column.label)}</dt><dd>${look?.fieldValue(column.field, text) ?? text}${look?.fieldAfter(column.field) ?? ''}</dd></div>`,
         };
       }),
     ...blocks.map((block) => {

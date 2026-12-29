@@ -2797,6 +2797,8 @@ export async function renderCustomizeScreen(
           const label = (submission.label ?? '').trim();
           if (!offer || !label)
             return failure('Choose what to total and name the total.');
+          const where = totalConditionsOf(submission, offer.relationId);
+          if (typeof where === 'string') return failure(where);
           return drafted(
             await service.draft(
               {
@@ -2813,6 +2815,7 @@ export async function renderCustomizeScreen(
                         aggregandFieldId: offer.aggregandFieldId,
                       }
                     : { operator: 'count' }),
+                  ...(where.length && { where }),
                   ...shownOn(submission),
                 },
               },
@@ -8472,6 +8475,99 @@ function lineTotalOffers(targets: CustomizationTargets) {
   });
 }
 
+/** How a condition of a total compares, in the words of its form. */
+const TOTAL_COMPARES = [
+  ['equal', 'is'],
+  ['notEqual', 'is not'],
+  ['lessThan', 'is less than, or before'],
+  ['lessThanOrEqual', 'is at most, or on or before'],
+  ['greaterThan', 'is more than, or after'],
+  ['greaterThanOrEqual', 'is at least, or on or after'],
+  ['present', 'is filled in'],
+  ['absent', 'is empty'],
+] as const;
+const TOTAL_CONDITION_ROWS = ['1', '2'] as const;
+
+/**
+ * TOTALS-LINE-1: which rows a total counts, as the assistant can say it too: a
+ * field of theirs beside a value, or beside another field of the same row.
+ */
+function totalConditionRows(targets: CustomizationTargets): string {
+  const h = escapeHtml;
+  const all = targets.validationTargets ?? [];
+  const groups = new Map<string, string>();
+  for (const { relationId, collection, from } of all.flatMap(
+    ({ collections = [] }) => collections,
+  )) {
+    if (groups.has(relationId)) continue;
+    const fields = (
+      all.find(({ entityId }) => entityId === from)?.fields ?? []
+    ).filter(({ valueType }) =>
+      ['text', 'integer', 'decimal', 'date', 'boolean'].includes(
+        valueType.kind,
+      ),
+    );
+    groups.set(
+      relationId,
+      fields.length
+        ? `<optgroup label="${h(collection)}">${fields.map(({ fieldId, label }) => `<option value="${h(`${relationId} ${fieldId}`)}">${h(label)}</option>`).join('')}</optgroup>`
+        : '',
+    );
+  }
+  const fields = [...groups.values()].join('');
+  return fields
+    ? `<details><summary>Count only some of them</summary>${TOTAL_CONDITION_ROWS.map(
+        (at) =>
+          `<p><label>Only where <select name="whereField.${at}"><option value="">every one counts</option>${fields}</select></label> <label>compares <select name="whereIs.${at}">${TOTAL_COMPARES.map(([is, words]) => `<option value="${is}">${h(words)}</option>`).join('')}</select></label> <label>with this value <input name="whereValue.${at}" maxlength="80" placeholder="10.5, 2026-04-30 or yes"></label> <label>or with this field <select name="whereOther.${at}"><option value="">no field</option>${fields}</select></label></p>`,
+      ).join('')}</details>`
+    : '';
+}
+
+/** The conditions a form states, or what is wrong with them. */
+function totalConditionsOf(
+  form: Readonly<Record<string, string | undefined>>,
+  relationId: string,
+): string | NonNullable<TotalValue['where']> {
+  const where: NonNullable<TotalValue['where']> = [];
+  for (const at of TOTAL_CONDITION_ROWS) {
+    const [link, fieldId] = (form[`whereField.${at}`] ?? '').split(' ');
+    const said = (form[`whereValue.${at}`] ?? '').trim();
+    const [otherLink, otherFieldId] = (form[`whereOther.${at}`] ?? '').split(
+      ' ',
+    );
+    if (!link || !fieldId) {
+      // Never a total over all of them where only some were meant.
+      if (said || otherLink)
+        return 'Choose which field of the counted records is compared.';
+      continue;
+    }
+    if (link !== relationId || (otherLink && otherLink !== relationId))
+      return 'A condition asks a field of the records this total counts.';
+    const operator = TOTAL_COMPARES.find(
+      ([is]) => is === form[`whereIs.${at}`],
+    )?.[0];
+    if (!operator) return 'Choose how the field is compared.';
+    if (operator === 'present' || operator === 'absent') {
+      where.push({ fieldId, operator });
+      continue;
+    }
+    if (!said === !otherFieldId)
+      return 'Compare with one value or with one other field.';
+    where.push({
+      fieldId,
+      operator,
+      ...(otherFieldId
+        ? { otherFieldId }
+        : { value: { yes: 'true', no: 'false' }[said.toLowerCase()] ?? said }),
+    });
+  }
+  return where;
+}
+type TotalValue = Extract<
+  Extract<CustomizationPatch, { kind: 'addDerivedValue' }>['value'],
+  { kind: 'total' }
+>;
+
 /** TOTALS-SHOWN-1: the total of a record's lines, or of what links to it. */
 function lineTotalForm(targets: CustomizationTargets): string {
   const options = lineTotalOffers(targets)
@@ -8481,7 +8577,7 @@ function lineTotalForm(targets: CustomizationTargets): string {
     )
     .join('');
   return options
-    ? `<form method="post" data-customize-form="addLineTotal"><fieldset class="panel"><legend>Total of its lines</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLineTotal"><label>What to total <select name="offer" required>${options}</select></label><label>Name of the total <input name="label" maxlength="80" required></label>${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft the total</button></p></fieldset></form>`
+    ? `<form method="post" data-customize-form="addLineTotal"><fieldset class="panel"><legend>Total of its lines</legend><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLineTotal"><label>What to total <select name="offer" required>${options}</select></label><label>Name of the total <input name="label" maxlength="80" required></label>${totalConditionRows(targets)}${SHOW_TOTAL_BOXES}<p><button class="primary-action">Draft the total</button></p></fieldset></form>`
     : '';
 }
 

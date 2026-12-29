@@ -8,8 +8,9 @@
  * the same design reads nothing.
  *
  * NOT PROVED, and the test says so: "too much is refused" does not work (the
- * rule that would refuse it refuses every new line), and neither paper's page
- * has the column.
+ * rule that would refuse it refuses every new line). TOTALS-LINE-1 cured the
+ * other gap: both papers show the figures of their lines, and a figure opens
+ * what it counted.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -30,6 +31,7 @@ import {
   listAddress,
   openCompany,
   ownerAt,
+  publish,
   recordAddress,
   relation,
   said,
@@ -233,7 +235,11 @@ test('PROVE-1: a frame order, on made-up types', { timeout: 900_000 }, (t) =>
           async () => {
             assert.equal(await want(first, '60'), 'done');
             const now = await figures();
-            assert.deepEqual([now.called, now.left], ['60.00', '40'], now.text);
+            assert.deepEqual(
+              [now.called, now.left],
+              ['60.00', '40.00'],
+              now.text,
+            );
           },
         );
 
@@ -248,25 +254,17 @@ test('PROVE-1: a frame order, on made-up types', { timeout: 900_000 }, (t) =>
             const now = await figures();
             assert.deepEqual(
               [now.called, now.left],
-              ['170.00', '-70'],
+              ['170.00', '-70.00'],
               now.text,
             );
           },
         );
 
         await t.test(
-          'NOT on the two papers’ pages: no column there, and none to add',
+          'by clicks: both papers have the figures as columns of their lines, and a figure opens what it counted',
           async () => {
-            // The figures stand on the page of the one line …
-            for (const [type, id, rows] of [
-              [FRAME, frame, 'Oak peg 100'],
-              [CALL, first, 'Oak peg 60'],
-            ] as const) {
-              await page.goto(recordAddress(a.app.baseUrl, type, id));
-              const paper = await said(page);
-              assert.match(paper, new RegExp(rows, 'u'));
-              assert.doesNotMatch(paper, /Called off|Left/u, paper);
-              // … and Customize offers neither as a column of its lines.
+            /** The part of a page Customize offers for its lines. */
+            const arrange = async (type: string) => {
               await page.goto(`${a.app.baseUrl}/?customize`);
               const choose = page.locator('#customize-layout-page');
               await choose.evaluate((element) => {
@@ -280,16 +278,87 @@ test('PROVE-1: a frame order, on made-up types', { timeout: 900_000 }, (t) =>
               await choose.selectOption(`${N}surface.${type}_detail/detail`);
               await page.getByRole('button', { name: 'Choose page' }).click();
               await page.waitForLoadState('load');
-              const offered = await page.locator('main').evaluate((main) => {
-                for (const d of main.querySelectorAll('details')) d.open = true;
-                return (main as HTMLElement).innerText.replace(/\s+/gu, ' ');
+              const offer = page.locator('[data-part-add] > details').filter({
+                hasText: 'One line of this record.',
               });
-              assert.match(offered, /One line of this record/u);
-              assert.doesNotMatch(offered, /Called off|\bLeft\b/u);
-            }
+              await offer.locator('> summary').click();
+              return offer;
+            };
+            const rows = async () =>
+              (
+                await page
+                  .locator('[data-record-part] tr[data-known-row]')
+                  .allInnerTexts()
+              ).map((row) => row.replace(/\s+/gu, ' ').trim());
+
+            // The frame: called off and left, of each of its own lines.
+            let offer = await arrange(FRAME);
+            assert.match(
+              (await offer.innerText()).replace(/\s+/gu, ' '),
+              /Called off.*Left/u,
+            );
+            let review = await publish(
+              page,
+              offer.getByRole('button', { name: 'Add to this page' }),
+            );
+            assert.match(review, /Called off, Left/u);
+            await page.goto(recordAddress(a.app.baseUrl, FRAME, frame));
+            assert.deepEqual(await rows(), ['1 Oak peg 100 170.00 -70.00']);
+
+            // The call-off: what the line of the frame it names has left.
+            offer = await arrange(CALL);
+            review = await publish(
+              page,
+              offer.getByRole('button', { name: 'Add to this page' }),
+            );
+            assert.match(review, /Agreed line: Left/u);
+            await page.goto(recordAddress(a.app.baseUrl, CALL, first));
+            assert.deepEqual(await rows(), [
+              '1 Oak peg 60 170.00 -70.00',
+              '3 Oak peg 30 170.00 -70.00',
+            ]);
+
+            // Pressed on the frame, "Called off" is the four lines it added.
+            await page.goto(recordAddress(a.app.baseUrl, FRAME, frame));
+            await page
+              .locator('[data-record-part]')
+              .getByRole('link', { name: '170.00', exact: true })
+              .click();
+            await page.waitForLoadState('load');
+            const opened = page.locator('[data-total-records]');
+            assert.deepEqual(
+              (
+                await opened.locator('tbody tr td:last-child').allInnerTexts()
+              ).sort(),
+              ['30.00', '30.00', '50.00', '60.00'],
+            );
+            assert.match(
+              (await opened.locator('tfoot').innerText()).replace(/\s+/gu, ' '),
+              /4 records 170\.00/u,
+            );
+
+            // Changed and taken off again, as any part of a page.
+            await arrange(FRAME);
+            const part = page.locator('[data-layout-part^="part/"]').filter({
+              has: page.getByRole('button', { name: 'Take off this page' }),
+            });
+            await publish(
+              page,
+              part.getByRole('button', { name: 'Take off this page' }).first(),
+            );
+            await page.goto(recordAddress(a.app.baseUrl, FRAME, frame));
+            assert.doesNotMatch(await said(page), /Called off|Left/u);
+
             await page.goto(listAddress(a.app.baseUrl, AGREED));
-            // The list of the lines themselves does have both.
-            assert.match(await said(page), /Called off Left .*170\.00 -70/u);
+            // The list of the lines themselves has both, and opens them too.
+            assert.match(
+              await said(page),
+              /Called off Left .*170\.00 -70\.00/u,
+            );
+            assert.equal(
+              await page.locator('main [data-total-opens]').count(),
+              2,
+            );
           },
         );
 

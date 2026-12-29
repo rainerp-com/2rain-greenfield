@@ -1878,6 +1878,7 @@ export function customizationTargets(definition: {
                       {
                         relationId: String(relation.relationId),
                         collection,
+                        from: sourceId,
                         fieldId: String(field.fieldId),
                         label: String(field.label),
                         // A total adds up a value every row has.

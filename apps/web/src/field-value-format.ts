@@ -270,6 +270,45 @@ export function measuresOfTotals(
   return found;
 }
 
+const totalScales = new WeakMap<
+  RequestRuntimeView,
+  ReadonlyMap<string, number>
+>();
+/**
+ * TOTALS-LINE-1: a figure with all the decimals its total declares: 50.00, not
+ * 50. A formula over totals is worked out without its last zeros.
+ */
+function withDeclaredDecimals(
+  view: RequestRuntimeView,
+  fieldId: string,
+  value: string,
+): string {
+  let scales = totalScales.get(view);
+  if (!scales) {
+    const payload = view.projections.query?.payload as unknown as
+      | {
+          readonly queries?: readonly {
+            readonly derivedTotals?: readonly {
+              readonly fieldId: string;
+              readonly scale: number;
+            }[];
+          }[];
+        }
+      | undefined;
+    scales = new Map(
+      (payload?.queries ?? []).flatMap(({ derivedTotals = [] }) =>
+        derivedTotals.map((total) => [total.fieldId, total.scale] as const),
+      ),
+    );
+    totalScales.set(view, scales);
+  }
+  const scale = scales.get(fieldId) ?? 0;
+  const [, whole, decimals = ''] = /^(-?\d+)(?:\.(\d+))?$/u.exec(value) ?? [];
+  return whole === undefined || decimals.length >= scale
+    ? value
+    : `${whole}.${decimals.padEnd(scale, '0')}`;
+}
+
 const totalMeasures = new WeakMap<
   RequestRuntimeView,
   ReadonlyMap<string, Measured>
@@ -378,7 +417,11 @@ export function displayFieldValue(
   }
   const measure = field ? undefined : totalMeasure(view, fieldId);
   if (measure && typeof value === 'string')
-    return totalText(measure, value, record);
+    return totalText(
+      measure,
+      withDeclaredDecimals(view, fieldId, value),
+      record,
+    );
   const result = record.displayValues?.[fieldId] ?? text(value);
   if (
     field &&

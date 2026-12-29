@@ -610,6 +610,13 @@ import {
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
 import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
 import {
+  opensRecords,
+  totalsBehind,
+  type OpenedTotal,
+  type OpenTotalAsk,
+} from '../../runtime/src/total-records.js';
+import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
+import {
   RULE_READ_REFUSED,
   RULE_READ_UNSURE,
   ruleReadNotSeen,
@@ -19773,6 +19780,16 @@ export function identicalReadKey(
       request.list,
       request.legalEntityReadScope?.legalEntityIds ?? null,
       'companyListScope' in request ? (request.companyListScope ?? null) : null,
+      // TOTALS-LINE-1: which totals were asked, of which records, and which of
+      // them is opened: a read that asks for less never answers one for more.
+      'rollups' in request
+        ? [
+            request.rollups ?? null,
+            [...(request.ownTotals ?? [])],
+            request.besides ?? null,
+            request.openTotal ?? null,
+          ]
+        : null,
     ])}`;
   } catch {
     return null;
@@ -19845,6 +19862,7 @@ async function executeQueryOnClient(
           request.rollups,
           request.view.release.releaseId,
           request.view,
+          request.ownTotals,
         )
       : [];
   let readScope = await verifyLegalEntityReadScope(
@@ -19908,60 +19926,89 @@ async function executeQueryOnClient(
         entity,
         args.relationTargets,
       );
-      const record = await loadScopedRawRecord(
+      const asked = [
+        recordId,
+        ...(('besides' in request && request.besides) || []).map((id) =>
+          requiredUuid(id, 'recordId'),
+        ),
+      ];
+      const found = await loadScopedRawRecords(
         client,
         entity,
-        recordId,
+        asked,
         includeArchived,
         filterPlans,
         readScope,
         targets,
         rollupPlans,
       );
-      const others = new Set<string>();
       const own = 'ownRecords' in request ? request.ownRecords : undefined;
-      for (const { relationId, targetEntityId } of own ? targets : []) {
-        const linked = record?.relationTargets?.[relationId];
-        const plans = own!.get(targetEntityId);
-        if (
-          linked &&
-          plans &&
-          !(await isOwnRecord(client, storage, linked, plans))
-        )
-          others.add(relationId);
-      }
-      const dto =
-        record &&
-        withRollups(
-          withRelationTargets(
-            toDto(entity, record, definition.selections),
+      const read = async (record: RawRecord | null) => {
+        const others = new Set<string>();
+        for (const { relationId, targetEntityId } of own ? targets : []) {
+          const linked = record?.relationTargets?.[relationId];
+          const plans = own!.get(targetEntityId);
+          if (
+            linked &&
+            plans &&
+            !(await isOwnRecord(client, storage, linked, plans))
+          )
+            others.add(relationId);
+        }
+        const dto =
+          record &&
+          withRollups(
+            withRelationTargets(
+              toDto(entity, record, definition.selections),
+              record,
+              targets,
+              others,
+            ),
             record,
-            targets,
-            others,
-          ),
-          record,
-          'rollups' in request ? request.rollups : undefined,
-          definition.derivedTotals,
-        );
-      const company = request.legalEntityReadScope?.legalEntityIds;
-      const visible =
-        dto && recordFactReader && company?.length === 1
-          ? await recordFactReader(
-              client,
-              storage,
-              definition.queryId,
-              dto,
-              company[0]!,
-              request.view.release.releaseId,
-              request.view.projections.query.payload,
-            )
-          : dto;
-      return queryResult(
+            'rollups' in request ? request.rollups : undefined,
+            definition.derivedTotals,
+          );
+        const company = request.legalEntityReadScope?.legalEntityIds;
+        const visible =
+          dto && recordFactReader && company?.length === 1
+            ? await recordFactReader(
+                client,
+                storage,
+                definition.queryId,
+                dto,
+                company[0]!,
+                request.view.release.releaseId,
+                request.view.projections.query.payload,
+              )
+            : dto;
+        return visible;
+      };
+      const records: SemanticRecordDto[] = [];
+      for (const record of found) {
+        const one = await read(record);
+        if (one) records.push(one);
+      }
+      const result = queryResult(
         definition.queryId,
-        visible ? 'exact' : 'not-found',
-        visible ? [visible] : [],
+        records.length ? 'exact' : 'not-found',
+        records,
         null,
       );
+      const opening = 'openTotal' in request ? request.openTotal : undefined;
+      return opening && records[0]
+        ? {
+            ...result,
+            openedTotal: await openTotal(
+              client,
+              entity,
+              rollupPlans,
+              request as SemanticQueryExecutionRequest,
+              records[0],
+              opening,
+              readScope,
+            ),
+          }
+        : result;
     }
     case 'list': {
       if (args.boardPage !== undefined) {
@@ -25951,14 +25998,16 @@ async function matchResolveRecords(
           const kept =
             target === undefined
               ? null
-              : await loadScopedRawRecord(
-                  client,
-                  entity,
-                  target,
-                  false,
-                  filterPlans,
-                  readScope,
-                );
+              : ((
+                  await loadScopedRawRecords(
+                    client,
+                    entity,
+                    [target],
+                    false,
+                    filterPlans,
+                    readScope,
+                  )
+                )[0] ?? null);
           if (kept) found.set(kept.recordId, kept);
         }
         return [...found.values()];
@@ -26709,21 +26758,26 @@ async function loadRawRecord(
   return result.rows[0] ? rawRecord(entity, result.rows[0]) : null;
 }
 
-async function loadScopedRawRecord(
+/** TOTALS-LINE-1: several records of one type in one statement, in the order
+ * they were asked; one the reader may not see is not among them. */
+async function loadScopedRawRecords(
   client: PoolClient,
   entity: StorageEntity,
-  recordId: string,
+  recordIds: readonly string[],
   includeArchived: boolean,
   filterPlans: readonly ExecutedFilterPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   relationTargets: readonly RelationTargetPlan[] = [],
   rollups: readonly RollupReadPlan[] = [],
-): Promise<RawRecord | null> {
+): Promise<readonly RawRecord[]> {
   const values: unknown[] = [];
   const predicates = archivePredicate(entity, includeArchived);
   appendLegalEntityReadScopePredicate(entity, readScope, values, predicates);
+  const [first] = recordIds;
   predicates.push(
-    `${quoted(entity.recordIdentity.column)} = ${parameter(values, recordId)}`,
+    recordIds.length === 1
+      ? `${quoted(entity.recordIdentity.column)} = ${parameter(values, first)}`
+      : `${quoted(entity.recordIdentity.column)} = ANY(${parameter(values, [...recordIds])}::uuid[])`,
   );
   appendQueryFilterPredicates(entity, filterPlans, values, predicates);
   // ADR-0094: each total is computed in the same statement as its record,
@@ -26735,14 +26789,36 @@ async function loadScopedRawRecord(
     selectSql(
       entity,
       predicates,
-      'LIMIT 1',
+      `LIMIT ${String(recordIds.length)}`,
       relationTargets.map((target) => target.column),
       expressions,
     ),
     values,
   );
-  const row = result.rows[0];
-  if (!row) return null;
+  const rows = new Map(
+    result.rows.map((row) => [
+      String(row[entity.recordIdentity.column]).toLowerCase(),
+      row,
+    ]),
+  );
+  const records: RawRecord[] = [];
+  for (const recordId of recordIds) {
+    const row = rows.get(recordId.toLowerCase());
+    if (row)
+      records.push(
+        await scopedRawRecord(client, entity, row, relationTargets, rollups),
+      );
+  }
+  return records;
+}
+
+async function scopedRawRecord(
+  client: PoolClient,
+  entity: StorageEntity,
+  row: QueryResultRow,
+  relationTargets: readonly RelationTargetPlan[],
+  rollups: readonly RollupReadPlan[],
+): Promise<RawRecord> {
   // TIME-TOTALS-1: clocked-time totals are read after the record, in the
   // same transaction, under the runtime login.
   const timeValues = rollups.some((plan) => timeTotalPlan(plan))
@@ -26950,6 +27026,9 @@ interface RollupReadPlan {
   readonly members?: true;
   /** JOB-RIGHT-1: only what this one child gives to the total. */
   readonly onlyChild?: string;
+  /** TOTALS-LINE-1: only the reader's own children, for the figure that is
+   * opened as theirs; never for the total of a page or a list. */
+  readonly own?: readonly ResolvedOwnRecords[];
   readonly precision: number;
   readonly scale: number;
   /** G13: the filter over the children's own columns. */
@@ -27211,20 +27290,25 @@ function rollupReadPlans(
   authorized: SemanticQueryExecutionRequest['rollups'],
   releaseId: string,
   view: RequestRuntimeView,
+  ownTotals?: SemanticQueryExecutionRequest['ownTotals'],
 ): readonly RollupReadPlan[] {
   if (!definition.rollups?.length || !authorized) return [];
   const allowed = new Set(authorized.authorized);
   return definition.rollups
     .filter((rollup) => allowed.has(rollup.fieldId))
-    .map((rollup) =>
-      resolveAggregatePlan(
+    .map((rollup) => {
+      const plan = resolveAggregatePlan(
         storage,
         entity,
         rollupSpec(rollup),
         releaseId,
         view,
-      ),
-    );
+      );
+      const own = ownTotals?.get(rollup.fieldId);
+      return own
+        ? { ...plan, own: own.map((one) => resolveOwnRecords(storage, one)) }
+        : plan;
+    });
 }
 
 /** A compiled get total as the spec both read paths resolve. */
@@ -27467,6 +27551,233 @@ function rollupExpression(
 }
 
 /**
+ * Which children of a record a total counts, beside their link to it: the one
+ * child asked for, the reader's own, the filter and the window. The figure and
+ * the list of the records behind it (TOTALS-LINE-1) are both made of this, so
+ * neither can hold a record the other leaves out.
+ */
+function countedChildren(
+  plan: RollupReadPlan,
+  line: string,
+  values: unknown[],
+  anchorSql: WindowAnchorSql,
+): {
+  readonly conditions: string[];
+  /** The window's ends; one that is absent leaves the total without a value. */
+  readonly anchors: readonly string[];
+  readonly filterMalformed: string | null;
+} {
+  const conditions: string[] = [];
+  const filterMalformed = plan.filter
+    ? aggregateFilterMalformedSql(plan.filter, line)
+    : null;
+  if (plan.onlyChild !== undefined)
+    conditions.push(
+      `${qualified(line, plan.lines.recordIdentity.column)} = ${parameter(values, plan.onlyChild)}`,
+    );
+  for (const own of plan.own ?? [])
+    conditions.push(ownRecordsPredicate(plan.lines, own, values, line));
+  if (plan.filter)
+    conditions.push(
+      filterMalformed
+        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
+        : aggregateFilterSql(plan.filter, line, values),
+    );
+  const anchors: string[] = [];
+  if (plan.window) {
+    const dated = qualified(line, plan.window.column);
+    for (const [end, side] of [
+      [plan.window.from, 'from'],
+      [plan.window.to, 'to'],
+    ] as const) {
+      if (!end) continue;
+      const anchor = anchorSql(end);
+      anchors.push(anchor);
+      const bound = windowEndSql(end, plan.window.valueType, anchor, values);
+      const operator =
+        side === 'from'
+          ? end.inclusive
+            ? '>='
+            : '>'
+          : end.inclusive
+            ? '<='
+            : '<';
+      conditions.push(`(${dated} ${operator} ${bound})`);
+    }
+  }
+  return { conditions, anchors, filterMalformed };
+}
+
+/**
+ * TOTALS-LINE-1: the records behind one total of the record just read, or
+ * behind a formula over totals, through the reader of the reports' figures
+ * (`readFigureRecords`) and in the read's own snapshot. The rows are narrowed
+ * by `countedChildren`, as the figure is, before anything is counted. Totals
+ * over rows of several types have no one list: each is opened by itself.
+ */
+async function openTotal(
+  client: PoolClient,
+  entity: StorageEntity,
+  plans: readonly RollupReadPlan[],
+  request: SemanticQueryExecutionRequest,
+  record: SemanticRecordDto,
+  { fieldId, offset, count }: OpenTotalAsk,
+  readScope: VerifiedLegalEntityReadScope | null,
+): Promise<OpenedTotal> {
+  const { definition, view } = request;
+  const behind = totalsBehind(definition, fieldId);
+  if (
+    !behind.length ||
+    record.withheldFieldIds?.includes(fieldId) ||
+    behind.some((one) => record.withheldFieldIds?.includes(one.fieldId))
+  )
+    return { kind: 'withheld' };
+  const read = behind.flatMap(
+    (one) => plans.find((plan) => plan.fieldId === one.fieldId) ?? [],
+  );
+  const lines = read[0]?.lines;
+  const ownOnly = read.some((plan) => plan.own?.length);
+  if (
+    !lines ||
+    read.length !== behind.length ||
+    behind.some((one) => !opensRecords(one)) ||
+    read.some((plan) => plan.lines.entityId !== lines.entityId)
+  )
+    return { kind: 'several', ownOnly };
+  const companies = readScope?.legalEntityIds ?? [];
+  const index = lines.indexes.find(
+    (one) =>
+      one.indexKind === 'relation' &&
+      one.columnNames.includes(read[0]!.parentColumn),
+  );
+  if (!index || (lines.legalEntity && companies.length !== 1))
+    return { kind: 'narrow' };
+  const [only] = read.length === 1 ? read : [];
+  const added =
+    only?.aggregandColumn &&
+    behind[0]!.aggregandFieldId !== undefined &&
+    only.operator !== 'count'
+      ? { fieldId: behind[0]!.aggregandFieldId, column: only.aggregandColumn }
+      : undefined;
+  const settings = await client.query<{ timeout: string; at: Date }>(
+    "SELECT pg_catalog.current_setting('statement_timeout') AS timeout, pg_catalog.transaction_timestamp() AS at",
+  );
+  const { timeout, at } = settings.rows[0]!;
+  const deadline = performance.now() + REPORT_READER_POLICY.deadlineMs;
+  const reading: Parameters<typeof readFigureRecords>[2] = lines;
+  const answer = await readFigureRecords(
+    {
+      figure: { partition: { kind: 'unitless' }, keys: [] },
+      offset,
+      count,
+    },
+    client,
+    reading,
+    [],
+    {
+      view,
+      scope: { legalEntityIds: companies },
+      remaining: () => Math.max(1, Math.floor(deadline - performance.now())),
+      input: {
+        queryId: definition.queryId,
+        company: companies[0] ?? '',
+        parameters: {},
+        pageSize: count,
+      },
+      report: {
+        accessPath: {
+          table: lines.physicalTableName,
+          index: index.physicalName,
+          keys: index.columnNames,
+        },
+        columns: added
+          ? [
+              {
+                fieldId: added.fieldId,
+                type: 'decimal',
+                scale: only!.scale,
+                columnName: added.column,
+                label: '',
+              },
+            ]
+          : [],
+        measures: [
+          {
+            measureId: fieldId,
+            label: '',
+            operator: added
+              ? { kind: only!.operator, fieldId: added.fieldId }
+              : { kind: 'count' },
+          },
+        ],
+        revision: {
+          body: {
+            version: 'grouped-report/v2',
+            dimensions: [],
+            filters: [],
+            measures: [],
+            links: [],
+          },
+        },
+      } as unknown as RegisteredReport,
+    },
+    {
+      readInstant: at.toISOString(),
+      businessDate: '',
+      zone: 'UTC',
+      boundary: '00:00',
+    },
+    {
+      range: (alias, values, predicates) => {
+        const parent = 'opened_record';
+        const counted = read.map((plan) => {
+          const { conditions } = countedChildren(plan, alias, values, (end) =>
+            qualified(parent, end.column),
+          );
+          return [
+            `${qualified(alias, plan.parentColumn)} = ${qualified(parent, entity.recordIdentity.column)}`,
+            ...conditions,
+          ].join(' AND ');
+        });
+        const id = parameter(values, record.recordId);
+        predicates.push(
+          `(${read.map((plan) => `${qualified(alias, plan.parentColumn)} = ${id}`).join(' OR ')})`,
+          `${qualified(alias, lines.archive.archivedAtColumn)} IS NULL`,
+          `EXISTS (SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(parent)}
+            WHERE ${qualified(parent, 'tenant_id')} = ${qualified(alias, 'tenant_id')}
+              AND ${qualified(parent, 'environment_id')} = ${qualified(alias, 'environment_id')}
+              AND ${qualified(parent, entity.recordIdentity.column)} = ${id}${sameCompanySql(alias, lines, parent, entity)}
+              AND (${counted.map((one) => `(${one})`).join(' OR ')}))`,
+        );
+      },
+      grain: () => undefined,
+      link: () => undefined,
+    },
+    REPORT_READER_POLICY,
+    (table, name, keys) => reportIndexReady(client, table, name, keys),
+  );
+  // The reader bounds its own statements; the page's next ones keep theirs.
+  await client.query(
+    "SELECT pg_catalog.set_config('statement_timeout',$1,true)",
+    [timeout],
+  );
+  return answer.kind === 'records'
+    ? {
+        kind: 'records',
+        entityId: lines.entityId,
+        ownOnly,
+        records: answer.records.map(({ recordId, values }) => ({
+          recordId,
+          value: added ? (values[0] ?? null) : null,
+        })),
+        ...(added && { adds: true as const }),
+        recordCount: answer.recordCount,
+        readInstant: answer.horizon.readInstant,
+      }
+    : { kind: 'narrow' };
+}
+
+/**
  * One total as a scalar subquery over the children of the row `recordAlias`
  * names (ROLLUPS-S1: the record, or a child row for an inner total).
  */
@@ -27523,18 +27834,12 @@ function rollupSubquery(
       : plan.operator === 'sum'
         ? `CASE WHEN count(*) = count(${amount}) THEN coalesce(sum(${amount}), 0) END`
         : `CASE WHEN count(*) = count(${amount}) THEN ${plan.operator}(${amount}) END`;
-  const conditions: string[] = [];
-  const filterMalformed = plan.filter
-    ? aggregateFilterMalformedSql(plan.filter, line)
-    : null;
-  if (plan.onlyChild !== undefined)
-    conditions.push(`${child} = ${parameter(values, plan.onlyChild)}`);
-  if (plan.filter)
-    conditions.push(
-      filterMalformed
-        ? `(${aggregateFilterSql(plan.filter, line, values)} OR ${filterMalformed})`
-        : aggregateFilterSql(plan.filter, line, values),
-    );
+  const { conditions, anchors, filterMalformed } = countedChildren(
+    plan,
+    line,
+    values,
+    anchorSql,
+  );
   const innerMalformed =
     plan.aggregandTotal && !timeInner
       ? `coalesce(${innerText} = '${MALFORMED_AGGREGATE_TEXT}', false)`
@@ -27543,28 +27848,6 @@ function rollupSubquery(
     filterMalformed && innerMalformed
       ? `(${filterMalformed} OR ${innerMalformed})`
       : (filterMalformed ?? innerMalformed);
-  const anchors: string[] = [];
-  if (plan.window) {
-    const dated = qualified(line, plan.window.column);
-    for (const [end, side] of [
-      [plan.window.from, 'from'],
-      [plan.window.to, 'to'],
-    ] as const) {
-      if (!end) continue;
-      const anchor = anchorSql(end);
-      anchors.push(anchor);
-      const bound = windowEndSql(end, plan.window.valueType, anchor, values);
-      const operator =
-        side === 'from'
-          ? end.inclusive
-            ? '>='
-            : '>'
-          : end.inclusive
-            ? '<='
-            : '<';
-      conditions.push(`(${dated} ${operator} ${bound})`);
-    }
-  }
   // TIME-TOTALS-1: a roll-up of clocked time states every live linked
   // record (no company or scope narrowing that could skip one silently, at
   // most one past its bound) with its company and the totalling record's;

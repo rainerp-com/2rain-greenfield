@@ -56,6 +56,9 @@ type Via = readonly string[] | undefined;
 const pathKey = (via: Via) => via?.join('>') ?? '';
 
 export interface ReportPolicyHooks {
+  /** TOTALS-LINE-1: a grain already narrowed to one record's own rows, before
+   * they are counted against the most a report reads. */
+  range?(alias: string, values: unknown[], predicates: string[]): void;
   /** The issued live narrowing of the source list, at the grain alias. */
   grain(alias: string, values: unknown[], predicates: string[]): void;
   /** The issued live narrowing of link i's target list, at its alias. */
@@ -206,6 +209,7 @@ async function readReport(
   ];
   if (entity.legalEntity)
     conditions.push(`g.legal_entity_id=${param(company)}::uuid`);
+  policy.range?.('g', args, conditions);
   for (const f of body.filters) {
     const v = input.parameters[filterParameterId(f)];
     if (f.kind !== 'dateRange' || !v || typeof v !== 'object' || !('from' in v))

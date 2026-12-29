@@ -104,6 +104,29 @@ export const holdsParts = (surfaces: readonly object[]) =>
     ).layouts?.some(({ body }) => body.parts),
   );
 
+/** TOTALS-LINE-1: whether a stored layout shows a total of the rows of a part,
+ * of these totals; a linked record's stands under the link's own column. */
+export const holdsPartTotals = (
+  surfaces: readonly object[],
+  totalIds: ReadonlySet<string>,
+) =>
+  surfaces.some((surface) =>
+    (
+      surface as { layouts?: readonly { readonly body: ArrangedParts }[] }
+    ).layouts?.some(({ body }) =>
+      body.parts?.some(({ entries }) =>
+        entries.some(
+          ({ source, columns }) =>
+            source.startsWith('page:') &&
+            columns.some(
+              ({ columnId }) =>
+                totalIds.has(columnId) || columnId.includes(':linked.'),
+            ),
+        ),
+      ),
+    ),
+  );
+
 // ---- What an engine answers for one record ----
 
 export interface PartCell {
@@ -113,6 +136,8 @@ export interface PartCell {
   readonly value?: string;
   /** The record it names, where this person may open it. */
   readonly record?: { readonly entityId: string; readonly recordId: string };
+  /** TOTALS-LINE-1: the page with the records a total counted. */
+  readonly open?: string;
 }
 /** A way on from a part: it opens a page and does nothing by itself. */
 export interface PartWay {

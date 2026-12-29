@@ -131,6 +131,12 @@ import {
   type OwnRecords,
 } from './role-reads.js';
 import {
+  opensRecords,
+  totalsBehind,
+  type OpenedTotal,
+  type OpenTotalAsk,
+} from './total-records.js';
+import {
   dependentQueryWithoutFields,
   queryWithoutFields,
   resultWithoutFields,
@@ -433,6 +439,8 @@ export interface SemanticQueryResultEnvelope {
     readonly scanLimitReached: boolean;
   };
   readonly listCoverage?: SharedListCoverage;
+  /** TOTALS-LINE-1: the records behind the total the get was asked to open. */
+  readonly openedTotal?: OpenedTotal;
   /** The company list was limited by the principal’s company grants. */
   readonly companyScopeRestricted?: true;
   readonly unsupportedReason: string | null;
@@ -563,6 +571,14 @@ export interface SemanticQueryExecutionContext {
    * named as withheld, and so is a formula that reads it. Absent, all are.
    */
   readonly onlyTotals?: ReadonlySet<string>;
+  /**
+   * TOTALS-LINE-1: a get answers for these records too, under the same
+   * authority and in one statement: the totals of many rows on one page.
+   * Server code only, as everything here.
+   */
+  readonly besides?: readonly string[];
+  /** TOTALS-LINE-1: the get also states the records behind this total. */
+  readonly openTotal?: OpenTotalAsk;
   /** SHOP-PLAN-1: the diary of a whole plan, asked by `readDiary` alone. */
   readonly wholePlanDiary?: true;
 }
@@ -617,6 +633,10 @@ export interface SemanticQueryExecutionRequest {
   readonly parameterValues: Readonly<Record<string, ImmutableJsonValue>>;
   /** ADR-0094: a get's on-read totals, authorized or withheld per request. */
   readonly rollups?: AuthorizedRollups;
+  readonly besides?: readonly string[];
+  readonly openTotal?: OpenTotalAsk;
+  /** TOTALS-LINE-1: totals worked out over the reader's own records alone. */
+  readonly ownTotals?: OwnRecords;
   /**
    * READ-SCOPE-1: the types of which the person sees only their own records:
    * a link the get is asked to state tells nothing of another one.
@@ -2715,26 +2735,65 @@ export class SemanticQueryGateway {
       Object.hasOwn(definition.readModel.resultFields, ITEM_COST_RESULT)
     )
       await authorizeDependentReads(ownCostReads(definition.readModel.queries));
-    const rollups =
+    const { openTotal } = executionContext;
+    const authorizedTotals = (
+      get: RegisteredQueryDefinition,
+      kept: OwnRecords,
+    ) =>
+      authorizeRollups(
+        this.currentPolicy,
+        view,
+        get,
+        declaredScope && scopeSelection
+          ? {
+              members: scopeSelection,
+              parameterId: declaredScope.operand.parameterId,
+            }
+          : null,
+        this.policyNarrowing !== undefined && this.policyNarrowing !== null,
+        legalEntityReadScope?.legalEntityIds,
+        this.observePredicateReceipt,
+        hidden,
+        openTotal
+          ? totalsRead(get, [openTotal.fieldId])
+          : executionContext.onlyTotals,
+        kept,
+      );
+    let rollups =
       definition.queryType === 'get'
-        ? await authorizeRollups(
-            this.currentPolicy,
-            view,
-            definition,
-            declaredScope && scopeSelection
-              ? {
-                  members: scopeSelection,
-                  parameterId: declaredScope.operand.parameterId,
-                }
-              : null,
-            this.policyNarrowing !== undefined && this.policyNarrowing !== null,
-            legalEntityReadScope?.legalEntityIds,
-            this.observePredicateReceipt,
-            hidden,
-            executionContext.onlyTotals,
-            own,
-          )
+        ? await authorizedTotals(definition, own)
         : undefined;
+    let ownTotals: OwnRecords | undefined;
+    if (openTotal && rollups && own.size && definition.queryType === 'get') {
+      // Whoever sees only their own of the counted records is given the figure
+      // and the list of those, said to be theirs: they may read each of them
+      // already. Every other right is asked as for the whole total, and a total
+      // that adds up totals of such records stays withheld.
+      const kept = new Map<string, readonly OwnRecordsPlan[]>();
+      const whole = await authorizedTotals(definition, new Map());
+      const source = definition.sourceEntityId;
+      for (const total of totalsBehind(definition, openTotal.fieldId))
+        if (
+          rollups.withheld.includes(total.fieldId) &&
+          whole?.authorized.includes(total.fieldId) &&
+          opensRecords(total) &&
+          readsOthersRecords(own, source, total.lineEntityId) &&
+          !(
+            total.aggregandTotal &&
+            readsOthersRecords(own, source, total.aggregandTotal.lineEntityId)
+          )
+        )
+          kept.set(total.fieldId, own.get(total.lineEntityId)!);
+      if (kept.size) {
+        ownTotals = kept;
+        rollups = Object.freeze({
+          authorized: Object.freeze([...rollups.authorized, ...kept.keys()]),
+          withheld: Object.freeze(
+            rollups.withheld.filter((fieldId) => !kept.has(fieldId)),
+          ),
+        });
+      }
+    }
     const mapGroupRead =
       definition.queryType === 'list' &&
       legalEntityReadScope?.legalEntityIds.length === 1
@@ -3012,6 +3071,11 @@ export class SemanticQueryGateway {
             ? { readDiary: (ask: DiaryAsk) => this.#readDiary(view, ask) }
             : {}),
           ...(rollups ? { rollups } : {}),
+          ...(ownTotals ? { ownTotals } : {}),
+          ...(openTotal ? { openTotal } : {}),
+          ...(executionContext.besides
+            ? { besides: executionContext.besides }
+            : {}),
           ...(own.size ? { ownRecords: own } : {}),
           view,
         }),

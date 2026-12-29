@@ -1,6 +1,16 @@
 import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-source.js';
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
+import {
+  openedTotalHtml,
+  openedTotalOf,
+  totalLinks,
+  totalsOfRecords,
+  typeOfTotal,
+  TOTAL_RECORDS_PER_PAGE,
+} from './total-opens.js';
+import { isTotal } from './field-value-format.js';
+import { totalOpens } from '../../../packages/runtime/src/total-records.js';
 import { linesOverHtml } from './surface-composition.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { CompanyAnswer } from '../../../packages/canonical-model/src/company-code.js';
@@ -1869,11 +1879,16 @@ async function openedRecords(
   view: RuntimeViewContract.RequestRuntimeView,
   gateways: SurfaceRuntimeGateways,
   surfaces: readonly CompiledSurfaceDefinition[],
-  report: RegisteredReport,
-  company: string,
+  {
+    entityId,
+    numberFieldId: number,
+  }: {
+    readonly entityId: string;
+    readonly numberFieldId?: string | undefined;
+  },
+  company: string | null,
   records: readonly { readonly recordId: string }[],
 ): Promise<OpenedRecord[]> {
-  const entityId = reportOpensEntity(report);
   const active = surfaces.filter(
     (s) =>
       s.lifecycle === 'active' && surfaceSourceEntityId(view, s) === entityId,
@@ -1882,7 +1897,6 @@ async function openedRecords(
   const title = active
     .flatMap((s) => s.list?.columns ?? [])
     .find((c) => c.role === 'title' && !c.reference)?.field;
-  const number = paperOf(view, report)?.numberFieldId;
   const queryId = `${entityId.replace(':entity.', ':query.')}_get`;
   const scope = registeredSemanticQueryFromPinnedView(
     view,
@@ -1901,7 +1915,7 @@ async function openedRecords(
             arguments: {
               recordId,
               includeArchived: false,
-              ...(scope && { [scope.operand.parameterId]: company }),
+              ...(scope && company && { [scope.operand.parameterId]: company }),
             },
           })
           .then(
@@ -1917,7 +1931,7 @@ async function openedRecords(
             row && page
               ? surfaceHref(page, recordId, false, {
                   view,
-                  legalEntitySelection: [company],
+                  legalEntitySelection: company ? [company] : [],
                 })
               : null,
           title: !row
@@ -1928,6 +1942,94 @@ async function openedRecords(
     );
   return records.map(
     ({ recordId }) => named.get(recordId) ?? { href: null, title: null },
+  );
+}
+
+/**
+ * TOTALS-LINE-1: one figure of a record and the records it counted. The
+ * record's own read decides everything: who may not open the record, or not
+ * read the total, reads here what they read on its page.
+ */
+async function openedTotalPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  selection: SelectedSurface,
+  gateways: SurfaceRuntimeGateways,
+  url: URL,
+  binding: CompiledSurfaceDataBinding,
+  workspaceContext: WorkspaceContextBar | null,
+  company: string | null,
+): Promise<SurfaceRuntimeResponse> {
+  const page = (statusCode: number, body: string) => ({
+    statusCode,
+    html: shellDocument(
+      view,
+      selection.surfaces,
+      selection.navigation,
+      selection.selected,
+      body,
+      workspaceContext,
+    ),
+  });
+  const gone = () =>
+    page(404, '<section role="alert"><h1>View not available</h1></section>');
+  const asked = openedTotalOf(url);
+  const recordId = url.searchParams.get('record');
+  const { query } = binding;
+  const get = registeredSemanticQueryFromPinnedView(view, query.queryId);
+  if (
+    !asked ||
+    !recordId ||
+    get?.queryType !== 'get' ||
+    !totalOpens(get, asked.fieldId) ||
+    (get.legalEntityScope && !company)
+  )
+    return gone();
+  const read = await gateways.queryGateway
+    .invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: get.queryId,
+        arguments: {
+          recordId,
+          includeArchived: false,
+          ...(get.legalEntityScope && {
+            [get.legalEntityScope.operand.parameterId]:
+              get.legalEntityScope.cardinality === 'exactlyOne'
+                ? company!
+                : [company!],
+          }),
+        },
+      },
+      { openTotal: { ...asked, count: TOTAL_RECORDS_PER_PAGE } },
+    )
+    .catch((error: unknown) => {
+      if (error instanceof SemanticQueryPolicyDeniedError) return null;
+      throw error;
+    });
+  const record = read?.outcome === 'exact' ? read.records[0] : undefined;
+  const opened = read?.openedTotal;
+  if (!record || !opened) return gone();
+  return page(
+    opened.kind === 'withheld' ? 403 : 200,
+    openedTotalHtml(view, {
+      record,
+      title: listRecordTitle(selection.selected, record, { view }),
+      company,
+      asked,
+      opened,
+      names:
+        opened.kind === 'records'
+          ? await openedRecords(
+              view,
+              gateways,
+              selection.surfaces,
+              { entityId: opened.entityId },
+              company,
+              opened.records,
+            )
+          : [],
+    }),
   );
 }
 
@@ -1962,6 +2064,19 @@ export function pageReadsOf(
     cells: (of, fieldIds, header) =>
       presentCells(view, gateways, company, of, fieldIds, header),
     rowsOf: (asked) => readRowsOf(view, gateways, record, asked, company),
+    totalsOf: (entityId, recordIds, fieldIds, relationIds) =>
+      totalsOfRecords(
+        view,
+        gateways.queryGateway,
+        entityId,
+        recordIds,
+        company,
+        fieldIds,
+        relationIds,
+      ),
+    isTotal: (fieldId) => isTotal(view, fieldId),
+    typeOfTotal: (fieldId) => typeOfTotal(view, fieldId),
+    opens: (of, fieldId) => totalLinks(view, of.entityId, company)(of, fieldId),
   };
 }
 
@@ -2771,6 +2886,21 @@ async function renderSurfaceRuntimeWithDataInContext(
     shellCompany,
     gateways.clock?.() ?? new Date(),
   );
+  if (
+    !names &&
+    !building &&
+    selection.selected.surfaceRole === 'record' &&
+    url.searchParams.has('open')
+  )
+    return openedTotalPage(
+      view,
+      selection,
+      gateways,
+      url,
+      binding,
+      workspaceContext,
+      legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+    );
   if (names) {
     const recordSurface = selection.surfaces.find(
       (surface) =>
@@ -3323,7 +3453,10 @@ async function renderSurfaceRuntimeWithDataInContext(
                   view,
                   gateways,
                   selection.surfaces,
-                  registered,
+                  {
+                    entityId: reportOpensEntity(registered),
+                    numberFieldId: paperOf(view, registered)?.numberFieldId,
+                  },
                   reportCompany,
                   opened.records,
                 )
