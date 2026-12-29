@@ -246,7 +246,13 @@ const DESIGN = [
   holds('round', 'first'),
   // A lap is done only without a held draw, and when its paper is signed.
   type('Paper', []),
-  lifecycle('paper', 'Signed', 'Sign'),
+  {
+    ...lifecycle('paper', 'Signed', 'Sign'),
+    transitions: [
+      { label: 'Sign', from: 'Open', to: 'Signed' },
+      { label: 'Withdraw', from: 'Signed', to: 'Open' },
+    ],
+  },
   type('Lap', []),
   link('lap', 'paper', 'Paper'),
   link('draw', 'lap', 'Lap'),
@@ -570,14 +576,15 @@ test(
             async () => {
               const turn = async (signed: boolean) => {
                 const paper = await made('paper', { name: 'Paper' });
-                if (signed)
+                const move = async (action: string) =>
                   assert.equal(
                     await tried(
-                      'custom_paper_action_sign',
+                      `custom_paper_action_${action}`,
                       await at('paper', paper),
                     ),
                     'done',
                   );
+                await move('sign');
                 const lap = await made('lap', { name: 'Lap' }, { paper });
                 const of = await draw(await frame({}), '1', { lap });
                 const recordId = await made(
@@ -585,12 +592,12 @@ test(
                   { name: 'Turn' },
                   { lap, draw: of },
                 );
-                return {
-                  lap,
-                  said: await (await finish('turn', recordId)).press(),
-                };
+                const looked = await finish('turn', recordId);
+                // Between the look and the press, so the press tries the lap.
+                if (!signed) await move('withdraw');
+                return { lap, said: await looked.press() };
               };
-              // Not signed: the lap stays open, and its rule is not asked.
+              // Withdrawn: the lap stays open, and its rule is not asked.
               const open = await turn(false);
               assert.equal(open.said, 'done');
               assert.equal(await shown('lap', open.lap, 'held_draws'), '1');
