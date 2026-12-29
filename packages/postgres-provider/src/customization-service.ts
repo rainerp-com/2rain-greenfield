@@ -3286,6 +3286,22 @@ export class PostgresCustomizationService {
     return (await this.#targetsAndDefinition(actor)).targets;
   }
 
+  /** FORMULAS-1: the company's day, as a record page and a rule have it. */
+  async today(actor?: TrustedRequestContext): Promise<string | undefined> {
+    const context = await this.#context(actor);
+    return withTrustedRequestTransaction(
+      this.connection.runtimePool,
+      context,
+      async (client) =>
+        (
+          await client.query<{ day: string }>(
+            `SELECT to_char(north_star_internal.inventory_business_period($1, transaction_timestamp()), 'YYYY-MM-DD') AS day`,
+            [context.tenantId],
+          )
+        ).rows[0]?.day,
+    );
+  }
+
   /**
    * STARTER-2: the ready-made companies and how far each is: from the live
    * design and the changes recorded on it. Nobody without the right to

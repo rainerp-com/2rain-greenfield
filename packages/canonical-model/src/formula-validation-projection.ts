@@ -5,7 +5,10 @@ import {
   type BoundFormulaValidation,
 } from './formula-validation-bindings.js';
 import { VALIDATION_POSITION_PROFILE } from './formula-validation.js';
-import { FormulaValidationRuleDefinitionSchema } from './schemas.js';
+import {
+  FormulaValidationRuleDefinitionSchema,
+  ValidationPredicateDefinitionSchema,
+} from './schemas.js';
 
 const watchedField = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['text', 'boolean', 'integer', 'date']) }),
@@ -45,7 +48,7 @@ const validationAggregate = z.strictObject({
   scale: z.int().min(0).max(36),
   filter: z
     .strictObject({
-      predicate: FormulaValidationRuleDefinitionSchema.shape.predicate,
+      predicate: ValidationPredicateDefinitionSchema,
       fields: z.record(z.string(), watchedField),
     })
     .optional(),

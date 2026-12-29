@@ -350,6 +350,7 @@ export const reachabilityProducers = [
     'test/unit/picture.test.ts',
     'test/unit/rate-asks.test.ts',
     'test/unit/one-at-a-time.test.ts',
+    'test/unit/formula-functions.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -413,6 +414,7 @@ export const reachabilityProducers = [
     'test/unit/gathered-cost.test.ts',
     'test/unit/same-record.test.ts',
     'test/unit/declare-taken-limit-customize.test.ts',
+    'test/unit/formula-rule.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -535,6 +537,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/starter-bill-first.test.ts',
+    'test/unit/formula-before-after.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',

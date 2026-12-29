@@ -73,7 +73,10 @@ import {
   type CanonicalLanguageVersion,
 } from './constants.js';
 import { calculatedDisplayFieldSchema } from './calculated-display-schema.js';
-import { formulaValidationRuleSchema } from './formula-validation-schema.js';
+import {
+  formulaValidationRuleSchema,
+  validationPredicateSchema,
+} from './formula-validation-schema.js';
 import type { ValidationPredicate } from './formula-validation.js';
 import { lineFillSchema } from './line-fill-schema.js';
 import {
@@ -2914,13 +2917,13 @@ export type ReportRevision = z.infer<typeof ReportRevisionSchema>;
 /** UI-CUSTOM-1: a surface's declared tones and sizing, on the ADR-0076 kernel. */
 export const SurfacePresentationRevisionSchema =
   surfacePresentationRevisionSchema(
-    formulaValidationRuleSchema({
+    validationPredicateSchema({
       canonicalId: CanonicalIdSchema,
       currencyCode: CurrencyCodeSchema,
       date: IsoDateValueSchema,
       decimal: CanonicalSignedDecimalStringSchema,
       integer: CanonicalIntegerStringSchema,
-    }).shape.predicate,
+    }),
   );
 export const CompiledPresentationSchema = compiledPresentationSchema(
   SurfacePresentationRevisionSchema,
@@ -3808,6 +3811,14 @@ export const FormulaValidationRuleDefinitionSchema =
     decimal: CanonicalSignedDecimalStringSchema,
     integer: CanonicalIntegerStringSchema,
   });
+/** The same language without a formula (`validationPredicateSchema`). */
+export const ValidationPredicateDefinitionSchema = validationPredicateSchema({
+  canonicalId: CanonicalIdSchema,
+  currencyCode: CurrencyCodeSchema,
+  date: IsoDateValueSchema,
+  decimal: CanonicalSignedDecimalStringSchema,
+  integer: CanonicalIntegerStringSchema,
+});
 
 export const CalculatedDisplayFieldDefinitionSchema =
   calculatedDisplayFieldSchema(
@@ -3829,7 +3840,7 @@ const lineTotals = lineTotalsSchemas(
   LabelSchema,
   CanonicalSignedDecimalStringSchema,
   // G13: an aggregate's filter is the validation language over the child.
-  FormulaValidationRuleDefinitionSchema.shape.predicate,
+  ValidationPredicateDefinitionSchema,
 );
 
 // OPEN-ITEM-1: the open-item role and its application type.
@@ -4214,7 +4225,7 @@ export const ScheduledOnFieldTriggerSchema = z
  * operand whose truth can change without a row revision.
  */
 const [conditionRequiredSchema, conditionComparisonSchema] = (
-  FormulaValidationRuleDefinitionSchema.shape.predicate as unknown as {
+  ValidationPredicateDefinitionSchema as unknown as {
     readonly options: readonly [
       z.ZodObject<z.ZodRawShape>,
       z.ZodObject<z.ZodRawShape>,

@@ -83,6 +83,7 @@ export function staffAssistantSetting(
 export interface StaffCustomizeSource {
   readonly status: PostgresCustomizationService['status'];
   readonly targets: PostgresCustomizationService['targets'];
+  readonly today: PostgresCustomizationService['today'];
   /** Rebuilds the saved change on the one compile queue. */
   readonly reviewChange: (
     ...args: Parameters<PostgresCustomizationService['reviewChange']>
@@ -704,6 +705,7 @@ export function staffCustomize(
             );
           },
         }),
+      today: () => source.today(person),
       targets,
       async status() {
         const [status, ids] = await Promise.all([

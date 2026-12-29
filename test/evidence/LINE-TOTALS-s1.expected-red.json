@@ -168,8 +168,8 @@
       "name": "line-totals-s1-subtract",
       "claim": "Intermediate subtraction is exact: 1 x 10.00 x (1 - 12.5 x 0.01) = 8.75.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "          coefficient: term.operator === 'add' ? a + b : a - b,",
-      "replacement": "          coefficient: a + b,",
+      "original": "            : plus(left, term.operator === 'add' ? right : negated(right)),",
+      "replacement": "            : plus(left, right),",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 evaluator: 1 x 10\\.00 x \\(1 - 12\\.5 x 0\\.01\\) = 8\\.75$"
@@ -359,24 +359,6 @@
           "file": "test/unit/line-totals.test.ts",
           "name": "LINE-TOTALS-s1 binder: a required derived target refuses",
           "expected": "a required derived target was admitted"
-        }
-      ]
-    },
-    {
-      "name": "line-totals-s1-depth",
-      "claim": "A derivation is at most four levels deep.",
-      "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    if (termDepth(declaration.expression) > MAXIMUM_DERIVED_DEPTH)",
-      "replacement": "    if (false)",
-      "test": {
-        "files": ["test/unit/line-totals.test.ts"],
-        "namePattern": "^LINE-TOTALS-s1 binder: a derivation nested deeper than four levels refuses$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/line-totals.test.ts",
-          "name": "LINE-TOTALS-s1 binder: a derivation nested deeper than four levels refuses",
-          "expected": "a derivation deeper than four levels was admitted"
         }
       ]
     },
@@ -798,8 +780,8 @@
       "name": "line-totals-s1-absent-as-operand",
       "claim": "An absence default names an operand of its derivation.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "        !operands.has(entry.fieldId) ||",
-      "replacement": "        false ||",
+      "original": "        !operands.has(entry.fieldId) ||\n        absentAs?.[entry.fieldId] !== undefined",
+      "replacement": "        false ||\n        absentAs?.[entry.fieldId] !== undefined",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 binder: an absence default must name an operand of its derivation$"

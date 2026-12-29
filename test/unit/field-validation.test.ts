@@ -175,7 +175,7 @@ test('a later-date guard compares both typed fields and distinguishes equality',
         scalar: {
           kind: 'date',
           value:
-            operand.kind !== 'link' && operand.fieldId === start
+            'fieldId' in operand && operand.fieldId === start
               ? '2026-12-31'
               : endDate,
         },
