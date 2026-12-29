@@ -126,7 +126,7 @@ test(
         ? 'In which currency are the fees?'
         : `Then: ${JSON.stringify(last)}`;
     }, requests);
-    const drafting = scripted((_, results) =>
+    const drafting = scripted(() =>
       !choseKinds
         ? ((choseKinds = true),
           {

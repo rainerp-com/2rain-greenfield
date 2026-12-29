@@ -4527,11 +4527,14 @@ export class OperationsAgentSession {
   ): Promise<readonly FileImportPageOffered[]> {
     const files = this.#fileJobs;
     const open: FileImportPageOffered[] = [];
-    for (const page of this.#options.filePages!(view, this.#options.companyId))
-      if (await files.offers(view, page.target)) {
-        const { start } = await files.open(view, page.target);
-        if (start.many && !start.closed) open.push(page);
-      }
+    for (const page of this.#options.filePages!(
+      view,
+      this.#options.companyId,
+    )) {
+      // Refused to who may not add one by hand.
+      const opened = await files.open(view, page.target).catch(unavailable);
+      if (opened?.start.many && !opened.start.closed) open.push(page);
+    }
     return open;
   }
 
@@ -5575,6 +5578,10 @@ function linesReview({
 const startOfUtcDay = (now: Date): string =>
   `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
 
+const unavailable = (error: unknown): null => {
+  if (error instanceof FileImportUnavailable) return null;
+  throw error;
+};
 const isBulkIntent = (
   intent: ImmutableJsonValue,
 ): intent is Record<string, ImmutableJsonValue> =>

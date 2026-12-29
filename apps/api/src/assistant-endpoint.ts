@@ -493,7 +493,12 @@ export function createAssistantEndpoint(
       .run({ headers: { cookie } }, async (view) => {
         const { companyId } = company;
         for (const { target } of options.filePages!(view, companyId))
-          if (await options.runtime.fileImport!.offers(view, target))
+          if (
+            await options.runtime.fileImport!.open(view, target).then(
+              ({ start }) => start.many === true,
+              () => false,
+            )
+          )
             return files.keep(view, companyId, { bytes, name });
         return {
           problem:

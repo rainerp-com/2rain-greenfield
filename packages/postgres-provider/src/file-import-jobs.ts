@@ -1274,7 +1274,6 @@ export function fileImportJobs(parts: FileJobParts): {
       for (const one of next) {
         const { links, made } = looked.get(one.ordinal)!;
         const l = Object.keys(links).length ? { l: links } : {};
-        const m = Object.keys(made).length ? { m: made } : {};
         const is = stands.get(one.ordinal)!;
         if ('why' in is) answers.push(wrong(one, is.why));
         else if ('same' in is)
