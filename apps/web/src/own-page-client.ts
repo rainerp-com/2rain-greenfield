@@ -35,9 +35,21 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   const put = (url) => { address = url; history.replaceState(history.state, '', url.pathname + url.search); };
   // One reading at a time counts: the newest.
   let generation = 0;
+  // How the lists were asked for last, while no reading has shown it yet: every
+  // reading asks for that, so none brings back the lists of before it.
+  let wanted = null;
+  const lastAsked = () => new URL(wanted || here());
   // A press that has no answer yet, or that goes on in parts.
   let running = false;
   let pause = 0;
+  // What was typed went with the press that is on its way.
+  let sentTyped = false;
+  // Nobody waits for that press any more, and it may still be done.
+  const later = () => {
+    if (!running) return;
+    running = false;
+    for (const wait of [3000, 15000]) setTimeout(() => void read(false), wait);
+  };
   let frame = place.querySelector('iframe');
   let coming = null;
   let count = 0;
@@ -114,7 +126,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     const one = newFrame();
     one.src = address;
     coming = one;
-    running = false;
+    later();
     clearTimeout(pause);
     tell('');
     place.append(one);
@@ -126,7 +138,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   const shut = (back = true) => {
     place.querySelectorAll('iframe').forEach((one) => one.remove());
     frame = coming = null;
-    running = false;
+    later();
     clearTimeout(pause);
     tell('');
     aside.hidden = true;
@@ -185,6 +197,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       opened();
       void read(false).then((state) => {
         if (state === 'signedOut') tell(was ? 'You are signed out. Sign in, then look whether the last press was done.' : 'You are signed out.', { href: '/', words: 'Sign in' });
+        else if (was) tell('The answer to the last press did not arrive. Look whether it was done.');
         else tell('This cannot be shown here.', { href: aside.querySelector('[data-own-whole]').href, words: 'Open it in the whole window' });
       });
       return;
@@ -195,6 +208,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       const listed = [...page.querySelectorAll('[data-own-list]')].some((part) => part.getAttribute('data-own-list') === to.searchParams.get('surface'));
       if (!listed || to.searchParams.has('export')) { location.assign(to.href); return; }
       const was = running;
+      running = false;
       const typedRow = to.searchParams.get('saved');
       if (typedRow) {
         const part = partOf(from) || page.querySelector('[data-own-list="' + quote(to.searchParams.get('surface')) + '"]');
@@ -202,7 +216,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       }
       // The list is on this page: it is read again, and the panel shuts.
       if (one === coming && frame && frame !== one && !typedRow) settle(one);
-      if (typedRow && frame && frame !== one) { one.remove(); coming = null; running = false; clearTimeout(pause); }
+      if (typedRow && frame && frame !== one) { one.remove(); coming = null; clearTimeout(pause); }
       else shut();
       if (was) void read(false);
       return;
@@ -214,13 +228,16 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       naming(at.pathname + at.search);
       aside.querySelector('[data-own-whole]').href = at.pathname + at.search;
     }
+    // A step that asks once more: nothing of it is saved yet.
+    if (sentTyped && view.document.querySelector('[data-confirmation-step], button[name="tickStep"][value="press"]')) view.northstarStillTyped?.();
+    sentTyped = false;
     opened();
     view.focus();
     answered(view.northstarGoesOn?.() === true);
   };
   // Asked by our own page in the frame: a plain call within one site.
   window.northstarOwnPage = {
-    sent: () => { running = true; clearTimeout(pause); pause = setTimeout(() => void read(false), 3000); },
+    sent: (had) => { sentTyped = had === true; running = true; clearTimeout(pause); pause = setTimeout(() => void read(false), 3000); },
     answered,
     close: () => void close(),
     // A step of the frame gets a frame of its own, so that Back leaves the page
@@ -319,8 +336,8 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   /** Asks this page again. Only what a person pressed keeps the session. */
   const read = async (pressed, target) => {
     const mine = ++generation;
-    const url = target || here();
-    const asked = new URL(url);
+    if (target) wanted = target;
+    const asked = lastAsked();
     for (const [key, value] of typing) asked.searchParams.set('typing.' + key, value);
     page.setAttribute('aria-busy', 'true');
     let state = 'failed';
@@ -341,15 +358,16 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
         again.type = 'button';
         again.className = 'secondary-action';
         again.textContent = 'Try again';
-        again.addEventListener('click', () => { say(''); void read(true, target); });
+        again.addEventListener('click', () => { say(''); void read(true); });
         status.append(' ', again);
       }
       return state;
     }
     say('');
+    wanted = null;
     const address = new URL(fresh.getAttribute('data-own-address'), location.href);
     const shown = here().searchParams.get('show');
-    if (shown && !address.searchParams.has('show')) address.searchParams.set('show', shown);
+    if (shown) address.searchParams.set('show', shown); else address.searchParams.delete('show');
     put(address);
     page.setAttribute('data-assistant-page', fresh.getAttribute('data-assistant-page'));
     apply(fresh);
@@ -366,7 +384,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     return state;
   };
   const readAs = (part, given) => {
-    const next = here();
+    const next = lastAsked();
     const key = part.getAttribute('data-first-page-part');
     const state = stateOf(part, given).toString();
     if (state) next.searchParams.set('at.' + key, state); else next.searchParams.delete('at.' + key);
@@ -395,7 +413,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       const parts = [...page.querySelectorAll('[data-own-list]')].filter((one) => filters.has('at.' + one.getAttribute('data-first-page-part')));
       void mayReplace(parts).then((yes) => {
         if (!yes) return;
-        const next = here();
+        const next = lastAsked();
         for (const [name, value] of filters) if (value) next.searchParams.set(name, value); else next.searchParams.delete(name);
         void read(true, next);
       });
@@ -424,6 +442,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       // A form is not sent again while its first press is still being told.
       await new Promise((resolve) => setTimeout(resolve));
       from = submitter || form;
+      later();
       if (form.matches('.row-typing')) sentRow = form;
       coming?.remove();
       coming = newFrame();
@@ -494,6 +513,7 @@ export const OWN_FRAME_SCRIPT = String.raw`(() => {
   const refused = () => document.querySelector('[data-form-error-summary], form[method=post] [aria-invalid="true"]') !== null;
   const goesOn = () => document.querySelector('form[data-step-go-on]') !== null;
   window.northstarTyped = () => typed;
+  window.northstarStillTyped = () => { typed = true; };
   window.northstarGoesOn = goesOn;
   typed = refused();
   const mark = (event) => { if (event.target.closest?.('form')?.method === 'post' || event.target.form?.method === 'post') typed = true; };
@@ -516,9 +536,10 @@ export const OWN_FRAME_SCRIPT = String.raw`(() => {
     const form = event.target;
     if (native || !(form instanceof HTMLFormElement) || form.method === 'dialog') return;
     const to = new URL(form.action, location.href);
+    const had = typed;
     if (form.method === 'post') { typed = false; }
     if (event.defaultPrevented) {
-      if (form.method === 'post') { waiting = true; page.sent(); }
+      if (form.method === 'post') { waiting = true; page.sent(had); }
       return;
     }
     if (to.origin !== location.origin || to.pathname !== '/' || form.target) return;
@@ -530,7 +551,7 @@ export const OWN_FRAME_SCRIPT = String.raw`(() => {
     const name = page.name();
     if (!name) { event.preventDefault(); return; }
     form.target = name;
-    page.sent();
+    page.sent(had);
     setTimeout(() => form.removeAttribute('target'));
   });
   // A piece of this page was replaced by the answer to a press.

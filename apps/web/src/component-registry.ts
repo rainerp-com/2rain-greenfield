@@ -6462,6 +6462,8 @@ export interface OwnPartMarks {
   readonly mark: (key: string) => string;
   readonly tile?: (key: string) => string;
   readonly bar?: (key: string) => BarLink;
+  /** Why no bar of it filters a list of the page. */
+  readonly note?: () => string | null;
 }
 /** The attributes of a link on a bar; null where it leads nowhere. */
 type BarLink = (point: ChartPoint) => string | null;
@@ -6483,6 +6485,7 @@ export function firstPagePart(
     more = '',
   ) =>
     `<li><a class="launcher-tile" href="${escapeHtml(href)}" ${mark(key)}${own?.tile?.(key) ?? ''}><strong class="launcher-tile__label">${escapeHtml(label)}</strong><span class="launcher-tile__count">${escapeHtml(value)}</span>${more ? `<span class="launcher-tile__description">${escapeHtml(more)}</span>` : ''}</a></li>`;
+  const words = own?.note?.();
   switch (part.kind) {
     case 'card':
       return [
@@ -6521,7 +6524,7 @@ export function firstPagePart(
       if (part.chart?.parts.length)
         return [
           'charts',
-          `<section class="panel first-page-chart" ${mark(part.key)}><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map(), own?.bar?.(part.key))}</section>`,
+          `<section class="panel first-page-chart" ${mark(part.key)}><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map(), own?.bar?.(part.key))}${words ? `<p data-own-bars-apart>${escapeHtml(words)}</p>` : ''}</section>`,
         ];
     // falls through
     default:

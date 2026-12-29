@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 
+import type { RegisteredReport } from '../../../packages/canonical-model/src/declared-report.js';
 import { escapeHtml as h } from './html.js';
 import { OWN_FRAME_SCRIPT } from './own-page-client.js';
 import { registerStaticAsset } from './surface-assets.js';
@@ -28,6 +29,55 @@ export type DrawnAs = 'piece' | 'frame';
 const asked = new AsyncLocalStorage<DrawnAs>();
 export const drawnAs = (): DrawnAs | undefined => asked.getStore();
 export const drawAs = <T>(as: DrawnAs, work: () => T): T => asked.run(as, work);
+
+/** Why a bar pressed would leave a list with other records than it counted, in
+ * words that go on from "because"; null where the list can be kept to them. */
+export function whyBarsStandApart(
+  {
+    revision: { body },
+    columns,
+  }: Pick<RegisteredReport, 'revision' | 'columns'>,
+  list: {
+    /** Both are cut by the design in the same way. */
+    readonly sameRecords: boolean;
+    /** The stages and choices it can be kept to. */
+    readonly fields: ReadonlySet<string>;
+  },
+): string | null {
+  const of = (one: object): string | null =>
+    'kind' in one &&
+    one.kind === 'direct' &&
+    'fieldId' in one &&
+    !('via' in one && one.via)
+      ? String(one.fieldId)
+      : null;
+  const by = body.dimensions.map(of);
+  const { voidPapers } = body as { voidPapers?: { fieldId: string } };
+  if (body.source.grain !== 'record')
+    return 'the bars count lines and the list shows whole records';
+  if (!list.sameRecords)
+    return 'the report and the list do not hold the same records';
+  if (voidPapers && !by.includes(voidPapers.fieldId))
+    return 'the bars leave void papers out and the list shows them too';
+  if (columns.some(({ currency }) => currency?.kind === 'stored'))
+    return 'a bar adds up one currency and the list shows all of them';
+  if (
+    'columns' in body ||
+    !by.length ||
+    by.some((field) => field === null || !list.fields.has(field))
+  )
+    return 'the list cannot be kept to what the bars go by';
+  return null;
+}
+/** The line under the bars, where no list of the page is filtered by them. */
+export const barsWords = (
+  lists: readonly (string | null | undefined)[],
+): string | null => {
+  const [why] = lists.flatMap((one) => (typeof one === 'string' ? [one] : []));
+  return why === undefined || lists.includes(null)
+    ? null
+    : `A bar does not filter the list on this page, because ${why}.`;
+};
 
 type Headers = Readonly<Record<string, string | string[] | undefined>>;
 /** Whether a frame of our own site asks. A missing header is a no, so no other
@@ -251,10 +301,14 @@ const panel = (show: string | null) =>
  * the whole window. The script sends the window there, or shuts the panel when
  * it is a list the page has; without one the link does.
  */
-export const awayFromFrame = (href: string) => ({
-  statusCode: 200,
-  html: `<!doctype html><html lang="en" data-own-frame data-own-away="${h(href)}"><head><meta charset="utf-8"><title>Opens in the whole window</title></head><body><main><p>This opens in the whole window.</p><a href="${h(href)}" target="_top">Open it</a></main></body></html>`,
-});
+export const awayFromFrame = (asked: string) => {
+  // Two at its head would name another site.
+  const href = asked.replace(/^\/{2,}/u, '/');
+  return {
+    statusCode: 200,
+    html: `<!doctype html><html lang="en" data-own-frame data-own-away="${h(href)}"><head><meta charset="utf-8"><title>Opens in the whole window</title></head><body><main><p>This opens in the whole window.</p><a href="${h(href)}" target="_top">Open it</a></main></body></html>`,
+  };
+};
 
 /** Any answer to a frame of ours: a link or form that leads to another address
  * leaves the frame, and our script stands in it. */

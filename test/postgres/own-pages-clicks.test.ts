@@ -5,7 +5,7 @@
  * The record types are made up; no code names them.
  */
 import assert from 'node:assert/strict';
-import test, { after, before } from 'node:test';
+import test, { after, afterEach, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { scriptedModel } from '../../packages/operations-agent/src/index.js';
@@ -55,6 +55,8 @@ after(async () => {
   await clicks?.close();
   await app?.close();
 });
+// No test leaves its network to the next.
+afterEach(() => clicks.page.unrouteAll({ behavior: 'ignoreErrors' }));
 let on: ReturnType<typeof ownPageClicks>;
 /** What the scripted assistant was given last. */
 let asked: unknown;
@@ -245,9 +247,10 @@ test('two quick presses: the first one’s answer is not lost without a question
 const answersNext = async (
   record: string,
   bodies: readonly { readonly html?: string; readonly file?: string }[],
+  sentTo = /custom_rounds_list/u,
 ) => {
   let at = 0;
-  await clicks.page.route(/custom_rounds_list/u, async (route) => {
+  await clicks.page.route(sentTo, async (route) => {
     const next = bodies[at];
     if (route.request().method() !== 'POST' || !next) return route.continue();
     at += 1;
@@ -376,6 +379,117 @@ test('newest-reading-wins, and filters-keep-the-session', async () => {
   assert.ok(marks.length > 2);
   assert.ok(marks.slice(2).every((mark) => mark === undefined));
   await page.unroute(/own=/u);
+});
+
+/** Presses "Set the day" of a row, with an answer that is held back. */
+const pressHeld = async (name: string, day: string) => {
+  const { page } = clicks;
+  let go: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await on.setTheDay(name, day, async () => {
+    // The question may still be working out what it says.
+    await page.waitForTimeout(900);
+    await page.route(/custom_rounds_detail/u, async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.continue().catch(() => undefined);
+    });
+  });
+  return async () => {
+    go();
+    await Promise.resolve();
+  };
+};
+
+test('a filter pressed while a press is answered is kept', async () => {
+  const { page } = clicks;
+  await on.open(on.yard());
+  const go = await pressHeld('Round 2', '2026-12-25');
+  let slow = true;
+  await page.route(/own=/u, async (route) => {
+    if (route.request().resourceType() !== 'fetch') return route.continue();
+    if (slow) {
+      slow = false;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
+    return route.continue().catch(() => undefined);
+  });
+  const search = on.lists().first().locator('input[name=q]');
+  await search.fill('Round 2');
+  await search.press('Enter');
+  // The answer comes first, and the page is read again for it.
+  await go();
+  await on.row('Round 2').getByText('Dec 25, 2026').waitFor();
+  assert.equal(await on.row('Round 1').count(), 0, 'the filter was lost');
+  await page.waitForTimeout(2800);
+  assert.equal(await on.row('Round 1').count(), 0);
+  assert.equal(await on.lists().first().locator('tbody tr').count(), 1);
+  assert.match(decodeURIComponent(page.url()), /q=Round/u);
+  await page.unroute(/custom_rounds_detail/u);
+  await page.unroute(/own=/u);
+});
+
+test('an answer that is lost on the way: look whether it was done', async () => {
+  const { page } = clicks;
+  await on.open(on.yard());
+  await page.route(/custom_rounds_list/u, (route) =>
+    route.request().method() === 'POST' ? route.abort() : route.continue(),
+  );
+  const readings = readingsOf();
+  await on.row('Round 4').locator('input[type=checkbox]').check();
+  await on.lists().first().getByRole('button', { name: 'Send off' }).click();
+  await on
+    .panel()
+    .getByText(
+      'The answer to the last press did not arrive. Look whether it was done.',
+    )
+    .waitFor();
+  assert.deepEqual(readings, ['none']);
+  assert.equal(await on.row('Round 4').count(), 1);
+  // One that is answered in place says so itself, beside what was typed.
+  let before = 0;
+  await on.setTheDay('Round 4', '2026-12-24', async () => {
+    await page.waitForTimeout(900);
+    before = readings.length;
+    await page.route(/custom_rounds_detail/u, (route) =>
+      route.request().method() === 'POST' ? route.abort() : route.continue(),
+    );
+  });
+  await on.beside().locator('[data-task-transport-error]:visible').waitFor();
+  await page.waitForTimeout(600);
+  assert.equal(readings.length, before + 1);
+});
+
+test('a step that asks once more keeps what was typed from being lost unasked', async () => {
+  const { page } = clicks;
+  await on.open(on.yard());
+  const record = new URL(
+    (await on.row('Round 5').locator('a.record-link').getAttribute('href'))!,
+    app.baseUrl,
+  ).href;
+  await on.row('Round 5').getByRole('link', { name: /^Edit/u }).click();
+  const name = on.beside().getByLabel('Name', { exact: false }).first();
+  await name.fill('Round 5 half');
+  const sentTo = /custom_rounds_/u;
+  await answersNext(
+    record,
+    [
+      {
+        html: '<section data-confirmation-step="once"><h1>Confirm the save</h1><form method="post"><button>Confirm</button></form></section>',
+      },
+    ],
+    sentTo,
+  );
+  await on.beside().getByRole('button', { name: 'Save' }).click();
+  await on
+    .beside()
+    .getByRole('heading', { name: 'Confirm the save' })
+    .waitFor();
+  await page.locator('[data-own-close]').click();
+  const ask = page.locator('dialog.own-ask');
+  assert.match(await ask.innerText(), /Discard what you typed\?/u);
+  await ask.getByRole('button', { name: 'Discard' }).click();
+  await on.panel().waitFor({ state: 'hidden' });
+  await page.unroute(sentTo);
 });
 
 test('one-part-failed-the-rest-stands: it keeps what it showed, with a line of its own', async () => {
@@ -554,5 +668,17 @@ test('on a phone the panel is the whole screen, and Back shuts it', async () => 
   await on.beside().getByRole('heading', { name: 'Round 1' }).first().waitFor();
   await page.getByRole('button', { name: 'Back to the page' }).click();
   await on.panel().waitFor({ state: 'hidden' });
+  // Back while a press has no answer yet: the page is read again a little
+  // later, whatever became of that press.
+  const go = await pressHeld('Round 1', '2026-12-23');
+  await page.goBack();
+  await on.panel().waitFor({ state: 'hidden' });
+  const late = await w.made(ROUND, { name: 'Done meanwhile' });
+  assert.equal(await on.row('Done meanwhile').count(), 0);
+  await on.row('Done meanwhile').waitFor();
+  assert.ok(await on.panel().isHidden());
+  await go();
+  await page.unroute(/custom_rounds_detail/u);
+  await w.act(w.ana, ROUND, 'archive', late);
   await page.setViewportSize({ width: 1280, height: 900 });
 });

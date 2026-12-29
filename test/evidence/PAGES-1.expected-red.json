@@ -24,8 +24,8 @@
       "name": "pages1-list-kept-from-a-role",
       "claim": "A list that rests on a field kept from the person is not on the page, not even by its name.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "  const seen = await listAsSeen(view, queryGateway, surface, company, part);\n  if (!seen) return null;\n",
-      "replacement": "  const seen = (await listAsSeen(view, queryGateway, surface, company, part)) ?? { shown: undefined };\n",
+      "original": "  if (!seen) return null;\n  const list = seen instanceof Error ? surface.list! : seen.list;\n",
+      "replacement": "  if (!seen)\n    return {\n      ...listAt(view, part, surface, company, said, surface.list!),\n      seen: { own: surface, list: surface.list!, shown: undefined },\n    };\n  const list = seen instanceof Error ? surface.list! : seen.list;\n",
       "test": {
         "files": ["test/postgres/own-pages.test.ts"],
         "namePattern": "a role that is kept from a field does not meet what rests on"
@@ -35,6 +35,24 @@
           "file": "test/postgres/own-pages.test.ts",
           "name": "a role that is kept from a field does not meet what rests on it, not by name",
           "expected": "expected to not match the regular expression /Urgent"
+        }
+      ]
+    },
+    {
+      "name": "pages1-words-of-a-hidden-field",
+      "claim": "A field or view that is kept from a person is not named above a list they were sent, and nothing is said to narrow a list that shows all.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "  const list = seen instanceof Error ? surface.list! : seen.list;\n",
+      "replacement": "  const list = surface.list!;\n",
+      "test": {
+        "files": ["test/postgres/own-pages.test.ts"],
+        "namePattern": "a person who may not see the field is not told by what the"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-pages.test.ts",
+          "name": "a person who may not see the field is not told by what the sender’s list was narrowed",
+          "expected": "words over a list that shows all"
         }
       ]
     },

@@ -19,7 +19,7 @@ import {
  * stands on it; it is no right, and a part a person may not see is not there.
  * A role's first page can be one of them (`opensFirstFor`).
  */
-export const OWN_PAGE_SURFACE_READER = 291;
+export const OWN_PAGE_SURFACE_READER = 294;
 export const MAX_OWN_PAGES = 64;
 export const MAX_OWN_PAGE_PARTS = 12;
 /** Each is read whole, as on its own page. */

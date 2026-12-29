@@ -25,11 +25,15 @@ import {
   callsHelper,
   helperKeeps,
   officeRole,
+  roundsReport,
   state,
   surface,
 } from './first-page-fixture.js';
+import { FIND_SOURCE } from '../../packages/canonical-model/src/find-source.js';
+import { readyList } from './source-lists.js';
 import {
   field,
+  JOB,
   ownJobs,
   roleReadsRelease,
   TECHNICIAN,
@@ -48,12 +52,12 @@ export const own = <M extends Row>(more: M) => ({
 /** How many rounds stand in each stage, as bars. */
 export const roundsByStage = (authored: Row) =>
   stagesNamed(authored, 'Rounds by stage');
-const stagesNamed = (authored: Row, label: string) => {
+const stagesNamed = (authored: Row, label: string, of: string = ROUND) => {
   const target = reportTargets(
     normalizeApplicationPackage(structuredClone(authored) as never) as never,
-  ).find(({ source }) => source.listSurfaceId === surface(`${ROUND}_list`))!;
+  ).find(({ source }) => source.listSurfaceId === surface(`${of}_list`))!;
   return draftReport(target, label, {
-    dimensions: [{ kind: 'direct', fieldId: STAGE }],
+    dimensions: [{ kind: 'direct', fieldId: STAGE.replace(ROUND, of) }],
     filters: [],
     measures: [
       {
@@ -171,8 +175,17 @@ export const WIDE_PARTS = [
   'List: Rounds',
   'List: Rounds, In the yard',
   'List: Jobs, Urgent',
+  'List: Jobs',
   'Button: new rounds',
 ] as const;
+/** Bars that a list can be kept to, bars it cannot, and one search over all. */
+const DESK_PARTS = [
+  'Report: Jobs by stage',
+  'Report: Rounds by day',
+  'List: Jobs, Urgent',
+  'List: Rounds',
+  'List: Find anything',
+];
 export const widePage = (authored: Row) =>
   own({
     title: 'Yard',
@@ -192,12 +205,19 @@ export const wideRelease = () =>
     callsHelper,
     ownJobs,
     ...helperKeeps,
-    own({
-      title: 'Desk',
-      roles: [OFFICE],
-      menu: `${N}module.catalog`,
-      parts: [PART.machines],
-    }),
+    (authored: Row) => stagesNamed(authored, 'Jobs by stage', JOB),
+    roundsReport,
+    readyList(FIND_SOURCE),
+    (authored: Row) =>
+      own({
+        title: 'Desk',
+        roles: [OFFICE],
+        menu: `${N}module.catalog`,
+        parts: [
+          PART.machines,
+          ...DESK_PARTS.map((label) => partOf(authored, label)),
+        ],
+      }),
     widePage,
   );
 export { HELPER };

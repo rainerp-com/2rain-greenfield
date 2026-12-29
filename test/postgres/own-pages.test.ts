@@ -111,6 +111,10 @@ const unescaped = (text: string) =>
 const all = () => true;
 const recordPage = (id: string, company: string = COMPANY) =>
   `/?${new URLSearchParams({ surface: surface(`${ROUND}_detail`), record: id, [GET_COMPANY]: company }).toString()}`;
+/** Without the one line in which a list says, here as on its own page, which
+ * fields it leaves out for the role. */
+const withoutNote = (html: string) =>
+  html.replaceAll(/<p[^>]*data-withheld-fields>[^<]*<\/p>/gu, '');
 /** The rows of one part, as the page names them. */
 const rowsOf = (html: string, key: string) =>
   [
@@ -131,7 +135,7 @@ test('the page opens first for its role, with every part, and says plain words a
   // One first heading: the lists of the page give theirs up.
   assert.equal(page.main.match(/<h1/gu)?.length, 1);
   assert.match(page.main, /first &lt;b&gt;stands&lt;\/b&gt; on top/u);
-  assert.equal(page.keys.length, 9, page.keys.join('\n'));
+  assert.equal(page.keys.length, 10, page.keys.join('\n'));
   assert.doesNotMatch(page.main, /could not be read/u);
 });
 
@@ -173,7 +177,7 @@ test('a role that is kept from a field does not meet what rests on it, not by na
   await w.holdsOnly(w.ben, { key: HELPER, may: all });
   const { main, status, keys } = await get(address());
   assert.equal(status, 200);
-  assert.doesNotMatch(main, /Urgent|Priority|_priority/u);
+  assert.doesNotMatch(withoutNote(main), /Urgent|Priority|_priority/u);
   assert.doesNotMatch(main, /could not be read/u);
   assert.ok(keys.includes(AT));
   // Nor the way to a page of another role.
@@ -330,6 +334,117 @@ test('a tile and a bar name the lists they filter; the list says by what', async
   assert.doesNotMatch(hidden.main, /data-only-with|_priority/u);
   await w.holdsOnly(w.ben, { key: OFFICE, may: all });
   assert.match((await get(jobs)).main, /data-list-total="0"/u);
+});
+
+test('a person who may not see the field is not told by what the sender’s list was narrowed', async () => {
+  const jobs = `list ${surface(`${JOB}_list`)}`;
+  const urgent = `${N}field.${JOB}_priority~${N}option.${JOB}_priority_low`;
+  const said = async (state: Record<string, string>) => {
+    const { main } = await get(
+      address({ [`at.${jobs}`]: new URLSearchParams(state).toString() }),
+    );
+    const part = main.split(`data-first-page-part="${jobs}"`)[1] ?? '';
+    return {
+      main,
+      rows: rowsOf(main, jobs).length,
+      words: /class="own-narrowed"[^>]*>([^<]*)/u.exec(
+        part.split('data-own-place=')[0]!,
+      )?.[1],
+    };
+  };
+  const view = (await get(address())).keys
+    .find((key) => key.startsWith(`${jobs} view=`))!
+    .split('view=')[1]!;
+  const office = await said({ is: urgent });
+  assert.match(office.words ?? '', /^Priority: Low/u);
+  assert.equal(office.rows, 0);
+  assert.match((await said({ view })).words ?? '', /^Urgent/u);
+  await w.holdsOnly(w.ben, { key: HELPER, may: all });
+  for (const state of [{ is: urgent }, { view }, { is: urgent, view }]) {
+    const helper = await said(state as Record<string, string>);
+    assert.equal(helper.words, undefined, 'words over a list that shows all');
+    assert.equal(helper.rows, 1);
+    assert.doesNotMatch(
+      withoutNote(helper.main),
+      /Urgent|Priority|_priority|_urgent/u,
+    );
+    // The address the page goes on with says nothing of it either.
+    assert.doesNotMatch(helper.main, /data-own-address="[^"]*at\./u);
+  }
+  // What they may see still narrows, and is said.
+  const found = await said({ is: urgent, q: 'Nothing like it' });
+  assert.match(found.words ?? '', /^Found by “Nothing like it” $/u);
+  assert.equal(found.rows, 0);
+});
+
+test('a list that finds the one exact record shows it on the page', async () => {
+  const find = `list ${surface('custom_find_anything_list')}`;
+  const search = async (q: string) => {
+    const page = await get(
+      address({
+        own: DESK,
+        [`at.${find}`]: new URLSearchParams({ q }).toString(),
+      }),
+    );
+    assert.equal(page.status, 200);
+    assert.doesNotMatch(page.main, /could not be read/u, q);
+    const part = page.main.split(`data-first-page-part="${find}"`)[1]!;
+    assert.match(part, /type="search"/u);
+    // The record opens beside the page.
+    return [
+      ...part.matchAll(/data-own-open="[^"]*record=([\w-]+)[^"]*"/gu),
+    ].map(([, id]) => id);
+  };
+  const one = await w.made(ROUND, { name: 'Quillfeather' });
+  assert.deepEqual([...new Set(await search('Quillfea'))], [one]);
+  // Asked twice, as a page that is loaded again asks it.
+  for (let n = 0; n < 2; n += 1)
+    assert.deepEqual([...new Set(await search('Quillfeather'))], [one]);
+  // The list's own page still opens it at once.
+  const own = await get(
+    `/?${new URLSearchParams({ surface: surface('custom_find_anything_list'), q: 'Quillfeather' }).toString()}`,
+  );
+  assert.equal(own.status, 303);
+  await w.act(w.ana, ROUND, 'archive', one);
+});
+
+test('the list shows what the bar counted, or the bar says why it does not filter', async () => {
+  // One job is urgent and one is not; both are open.
+  const other = await w.made(
+    JOB,
+    { name: 'Gate', value: '1', priority: `${N}option.${JOB}_priority_low` },
+    { technician: w.ben.worker },
+  );
+  try {
+    const desk = (more: Record<string, string> = {}) =>
+      get(address({ own: DESK, ...more }));
+    const page = await desk();
+    const urgent = page.keys.find((key) => key.includes(`${JOB}_list view=`))!;
+    assert.equal(rowsOf(page.main, urgent).length, 1);
+    const bar =
+      /<a href="([^"]+)" data-own-filters="[^"]+" aria-label="Open: (\d+)"/u.exec(
+        page.main,
+      );
+    assert.ok(bar, 'the bar leads nowhere');
+    const pressed = await get(unescaped(bar[1]!));
+    assert.equal(rowsOf(pressed.main, urgent).length, Number(bar[2]));
+    assert.match(
+      pressed.main,
+      /class="own-narrowed"[^>]*>All records · Status: Open /u,
+    );
+    // Rounds by day: a list is not kept to a day, so no bar pretends to.
+    const byDay = page.main
+      .split('Rounds by day</a>')[1]!
+      .split('data-own-place=')[0]!;
+    assert.doesNotMatch(byDay, /data-own-filters/u);
+    assert.match(
+      byDay,
+      /A bar does not filter the list on this page, because the list cannot be kept to what the bars go by\./u,
+    );
+    assert.equal(page.main.match(/data-own-bars-apart/gu)?.length, 1);
+  } finally {
+    await w.act(w.ana, JOB, 'archive', other);
+  }
 });
 
 test('framed-page-is-bare: a record in a frame of ours, and only there', async () => {

@@ -15,7 +15,10 @@ import {
   frameSources,
   inOurFrame,
   pageWords,
+  awayFromFrame,
+  barsWords,
   placeOf,
+  whyBarsStandApart,
 } from '../../apps/web/src/own-page.js';
 
 const at = (html: string) =>
@@ -96,6 +99,58 @@ test('only a frame of our own site is one', () => {
     { ...both, 'sec-fetch-site': ['same-origin', 'cross-site'] },
   ])
     assert.equal(asksInOurFrame(headers), false, JSON.stringify(headers));
+});
+
+test('a bar filters a list that can show what it counted, and says why not', () => {
+  const why = (
+    body: object = {},
+    list: object = {},
+    columns: readonly object[] = [],
+  ) =>
+    whyBarsStandApart(
+      {
+        columns,
+        revision: {
+          body: {
+            source: { grain: 'record' },
+            dimensions: [{ kind: 'direct', fieldId: 'a:stage' }],
+            ...body,
+          },
+        },
+      } as never,
+      { sameRecords: true, fields: new Set(['a:stage']), ...list },
+    );
+  assert.equal(why(), null);
+  const direct = { kind: 'direct', fieldId: 'a:stage' };
+  for (const [said, words] of [
+    [why({ source: { grain: 'line' } }), /count lines/u],
+    [why({}, { sameRecords: false }), /do not hold the same records/u],
+    [why({ voidPapers: { fieldId: 'a:paper' } }), /leave void papers out/u],
+    [why({}, {}, [{ currency: { kind: 'stored' } }]), /one currency/u],
+    [why({}, { fields: new Set() }), /cannot be kept/u],
+    [why({ dimensions: [{ ...direct, via: ['a:of'] }] }), /cannot be kept/u],
+    [why({ dimensions: [{ ...direct, kind: 'calendar' }] }), /cannot be kept/u],
+    [why({ dimensions: [direct, { ...direct, fieldId: 'a:b' }] }), /cannot/u],
+    [why({ columns: direct }), /cannot be kept/u],
+  ] as const)
+    assert.match(said ?? 'it filters', words);
+  // Void has a bar of its own where the bars go by it.
+  assert.equal(why({ voidPapers: { fieldId: 'a:stage' } }), null);
+  assert.equal(why({}, {}, [{ currency: { kind: 'fixed' } }]), null);
+  // Said where a list of these records stands and none is filtered.
+  assert.equal(barsWords([]), null);
+  assert.equal(barsWords([undefined]), null);
+  assert.equal(barsWords(['x', null]), null);
+  assert.equal(
+    barsWords([undefined, 'x']),
+    'A bar does not filter the list on this page, because x.',
+  );
+});
+
+test('an address that leaves a frame stays on our own site', () => {
+  const { html } = awayFromFrame('//elsewhere.test/?a=1');
+  assert.match(html, /data-own-away="\/elsewhere\.test\/\?a=1"/u);
+  assert.match(html, /href="\/elsewhere/u);
 });
 
 test('the sources of frames stand in one directive', () => {

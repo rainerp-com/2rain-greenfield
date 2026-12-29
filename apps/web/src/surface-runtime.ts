@@ -218,11 +218,13 @@ import {
   SHOWN_RECORD,
   atPlace,
   awayFromFrame,
+  barsWords,
   drawAs,
   drawnAs,
   ownPageBody,
   pageWords,
   placeOf,
+  whyBarsStandApart,
   type OwnPart,
 } from './own-page.js';
 import { OWN_PAGE_SCRIPT } from './own-page-client.js';
@@ -379,7 +381,10 @@ import {
   type FileImportPage,
 } from './file-import-page.js';
 import { IMPORT_NEW_FIELD_TYPES } from '../../../packages/runtime/src/import-profile/plan.js';
-import type { RecordTemplateBinding } from '@north-star/canonical-model';
+import {
+  canonicalize,
+  type RecordTemplateBinding,
+} from '@north-star/canonical-model';
 import {
   RecordTemplateContentSchema,
   type RecordTemplateContent,
@@ -3433,7 +3438,8 @@ async function renderSurfaceRuntimeWithDataInContext(
             surface.surfaceRole === 'record' &&
             surfaceSourceEntityId(view, surface) === opens.entityId,
         );
-      if (opens && page)
+      // On a page of the company's own the one row stands there and opens beside.
+      if (opens && page && drawnAs() !== 'piece')
         return {
           html: '',
           statusCode: 303,
@@ -19792,6 +19798,8 @@ interface ListAt {
   readonly list: SurfaceList;
   /** As it is read now, with nothing that is as the page has it. */
   readonly state: URLSearchParams;
+  /** What this person sees of it, or why that could not be read. */
+  readonly seen: NonNullable<Awaited<ReturnType<typeof listAsSeen>>> | Error;
 }
 const partView = (part: OwnListPart, list: SurfaceList) =>
   part.view ?? (list.views.length ? 'all' : undefined);
@@ -19803,8 +19811,8 @@ function listAt(
   surface: CompiledSurfaceDefinition,
   company: string | null,
   said: string | null,
-): ListAt {
-  const list = surface.list!;
+  list: SurfaceList,
+): Omit<ListAt, 'seen'> {
   const given = new URLSearchParams(said ?? '');
   const names = new Set(readingNames(list));
   const url = new URL('http://list.local/');
@@ -19819,7 +19827,13 @@ function listAt(
       given.getAll(parameter).some((one) => one !== company));
   if (!theirs)
     for (const name of new Set(given.keys()))
-      if (names.has(name)) {
+      // A view that is not there leaves the list as the page has it.
+      if (
+        names.has(name) &&
+        (name !== 'view' ||
+          given.get(name) === 'all' ||
+          list.views.some(({ viewId }) => viewId === given.get(name)))
+      ) {
         url.searchParams.delete(name);
         for (const value of given.getAll(name))
           url.searchParams.append(name, value);
@@ -19828,8 +19842,33 @@ function listAt(
     readDeclaredListState(list, url),
     new URLSearchParams(),
   );
-  if (state.get('view') === (stored ?? null)) state.delete('view');
+  if (state.get('view') === (stored ?? 'all')) state.delete('view');
   return { part, surface, list, state };
+}
+
+/** The same, worked out from what this person sees of the list: a field, a
+ * stage or a view that is kept from them narrows nothing and is not named.
+ * Null where the list is not theirs to see. */
+async function listAtAsSeen(
+  view: RuntimeViewContract.RequestRuntimeView,
+  queryGateway: SemanticQueryGateway,
+  part: OwnListPart,
+  surface: CompiledSurfaceDefinition,
+  company: string | null,
+  said: string | null,
+): Promise<ListAt | null> {
+  const seen = await listAsSeen(
+    view,
+    queryGateway,
+    surface,
+    company,
+    part,
+  ).catch((error: unknown) =>
+    error instanceof Error ? error : new Error('List unread'),
+  );
+  if (!seen) return null;
+  const list = seen instanceof Error ? surface.list! : seen.list;
+  return { ...listAt(view, part, surface, company, said, list), seen };
 }
 
 const sameState = (one: URLSearchParams, other: URLSearchParams) => {
@@ -19926,22 +19965,22 @@ async function renderOwnPage(
   if (first.includes(page))
     rememberFirstPage(workspacePrincipalKey(view), page.pageId);
   const now = gateways.clock?.() ?? new Date();
-  const lists = page.parts.flatMap((part) => {
-    const surface =
-      part.kind === 'list' &&
-      surfaces.find((one) => one.surfaceId === part.surface);
-    return part.kind === 'list' && surface && surface.list
-      ? [
-          listAt(
-            view,
-            part,
-            surface,
-            company,
-            url.searchParams.get(PLACE_STATE + pagePartKey(part)),
-          ),
-        ]
-      : [];
-  });
+  const lists: ListAt[] = [];
+  for (const part of page.parts) {
+    if (part.kind !== 'list') continue;
+    const surface = surfaces.find((one) => one.surfaceId === part.surface);
+    const at =
+      surface?.list &&
+      (await listAtAsSeen(
+        view,
+        gateways.queryGateway,
+        part,
+        surface,
+        company,
+        url.searchParams.get(PLACE_STATE + pagePartKey(part)),
+      ));
+    if (at) lists.push(at);
+  }
   const show = url.searchParams.get(SHOWN_RECORD);
   const beside =
     show === null
@@ -19963,7 +20002,7 @@ async function renderOwnPage(
     change: (at: ListAt) => URLSearchParams | null,
   ): { readonly attributes: string; readonly href: string } | null => {
     const changed = lists.flatMap((at) => {
-      const next = change(at);
+      const next = at.seen instanceof Error ? null : change(at);
       return next ? [{ at, next }] : [];
     });
     if (!changed.length) return null;
@@ -20092,6 +20131,8 @@ async function renderOwnPage(
             const at = filters((one) => barFilter(view, report, one, point));
             return at && `href="${escapeHtml(at.href)}"${at.attributes}`;
           },
+          note: () =>
+            barsWords(lists.map((one) => barsApart(view, report, one))),
         }),
       },
     );
@@ -20150,28 +20191,64 @@ async function renderOwnPage(
   });
 }
 
+/** Why the bars of a report say nothing to a list: it is of other records
+ * (undefined), or what it would show is not what they count (the words). Null
+ * where a bar filters it. */
+function barsApart(
+  view: RuntimeViewContract.RequestRuntimeView,
+  report: RegisteredReport,
+  { seen, surface, list }: ListAt,
+): string | null | undefined {
+  const { source } = report.revision.body;
+  const counted = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) => one.surfaceId === source.listSurfaceId,
+  );
+  if (
+    seen instanceof Error ||
+    !counted ||
+    list.source ||
+    surfaceSourceEntityId(view, counted) !==
+      surfaceSourceEntityId(view, surface)
+  )
+    return undefined;
+  const filterOf = (queryId: string) =>
+    registeredSemanticQueryFromPinnedView(view, queryId)?.filter;
+  return whyBarsStandApart(report, {
+    sameRecords:
+      canonicalize(filterOf(source.queryId) ?? null) ===
+      canonicalize(
+        filterOf(readCompiledSurfaceDataBinding(view, surface).query.queryId) ??
+          null,
+      ),
+    fields: new Set([
+      ...list.filters.map(({ field }) => field as string),
+      ...report.columns.flatMap(({ fieldId, options }) =>
+        options?.length &&
+        readHeld(list.columns, [
+          heldValue({ field: fieldId, value: options[0]!.id }),
+        ]).length
+          ? [fieldId as string]
+          : [],
+      ),
+    ]),
+  });
+}
+
 /** How a list is kept to the records a bar stands for; null where it shows
  * other records, or not the field the bar goes by. */
 function barFilter(
   view: RuntimeViewContract.RequestRuntimeView,
   report: RegisteredReport,
-  { part, surface, list }: ListAt,
+  at: ListAt,
   point: ChartPoint,
 ): URLSearchParams | null {
-  const source = readCompiledSurfaceManifest(view).surfaces.find(
-    (one) => one.surfaceId === report.revision.body.source.listSurfaceId,
-  );
-  if (
-    point.group === undefined ||
-    !source ||
-    surface.list?.source ||
-    surfaceSourceEntityId(view, source) !== surfaceSourceEntityId(view, surface)
-  )
+  if (point.group === undefined || barsApart(view, report, at) !== null)
     return null;
+  const { part, list } = at;
   const [, keys] = JSON.parse(point.group) as [unknown, readonly unknown[]];
   const state = new URLSearchParams();
-  for (const [at, dimension] of report.revision.body.dimensions.entries()) {
-    const value = keys[at];
+  for (const [i, dimension] of report.revision.body.dimensions.entries()) {
+    const value = keys[i];
     if (dimension.kind !== 'direct' || typeof value !== 'string') return null;
     const filter = list.filters.find(
       ({ field }) => field === dimension.fieldId,
@@ -20185,14 +20262,9 @@ function barFilter(
     ]);
     if (!held) return null;
     state.append(HOLDS, heldValue(held));
-    // A view that goes by the same field would leave the bar's records out.
-    if (
-      list.views
-        .find(({ viewId }) => viewId === part.view)
-        ?.filters.some(({ field }) => field === dimension.fieldId)
-    )
-      state.set('view', 'all');
   }
+  // A view shows some of the records, and the bar counted all of them.
+  if (part.view !== undefined) state.set('view', 'all');
   return state.size ? state : null;
 }
 
@@ -20218,7 +20290,7 @@ async function listPiece(
   asTable: boolean,
 ): Promise<(OwnPart & { readonly drawn: boolean }) | 'noCompany' | null> {
   if (!at) return null;
-  const { part, surface, list, state } = at;
+  const { part, surface, list, state, seen } = at;
   const { queryGateway } = gateways;
   const { query } = readCompiledSurfaceDataBinding(view, surface);
   const parameter = query.legalEntityScope?.operand.parameterId;
@@ -20230,8 +20302,7 @@ async function listPiece(
     !(await mayReadFigures(view, queryGateway, surface, company))
   )
     return null;
-  const seen = await listAsSeen(view, queryGateway, surface, company, part);
-  if (!seen) return null;
+  if (seen instanceof Error) throw seen;
   const key = pagePartKey(part);
   const place = placeOf(key);
   const address = new URLSearchParams({

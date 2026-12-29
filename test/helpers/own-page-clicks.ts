@@ -40,7 +40,12 @@ export function ownPageClicks(
   };
   const yard = (more: Record<string, string> = {}) =>
     `/?${new URLSearchParams({ own: YARD, company: COMPANY, ...more }).toString()}`;
-  const setTheDay = async (name: string, day: string) => {
+  const setTheDay = async (
+    name: string,
+    day: string,
+    /** Done once the question stands and before it is answered. */
+    before?: () => Promise<void>,
+  ) => {
     await row(name)
       .getByRole('button', { name: /^Set the day/u })
       .click();
@@ -48,6 +53,7 @@ export function ownPageClicks(
     await dialog.locator('input:visible').first().waitFor();
     assert.match(await dialog.innerText(), new RegExp(name, 'u'));
     await dialog.locator('input:visible').first().fill(day);
+    await before?.();
     await dialog.getByRole('button', { name: 'Set the day' }).click();
   };
   return {
