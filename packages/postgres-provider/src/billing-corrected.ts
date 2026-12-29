@@ -167,6 +167,33 @@ export async function correctedUse(
   };
 }
 
+/** Why no amount can be told, in words of its own. */
+export class CannotTell extends Error {}
+/** OUTSIDE-1: which bills count no more once a record that is not out goes out:
+ * Generate tells them by the change that begins the use, and that one is still
+ * to come. All that was billed was for hand-overs that were taken back: of other
+ * bookings (`since`) or of the one that stands (`again`). */
+export function takenBack(
+  earlier: readonly string[],
+  {
+    bookingId,
+    neverOut,
+  }: {
+    readonly bookingId?: string | undefined;
+    readonly neverOut: { readonly snapshot: { readonly cursor: string } };
+  },
+): Pick<CorrectedUse, 'since' | 'again'> | null {
+  if (!earlier.length) return null;
+  const next = String(BigInt(neverOut.snapshot.cursor) + 1n);
+  if (bookingId === undefined || !earlier.includes(bookingId))
+    return { since: next, again: undefined };
+  if (earlier.length > 1)
+    throw new CannotTell(
+      'It was billed for more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
+    );
+  return { since: undefined, again: next };
+}
+
 /**
  * Whether the agreed dates a rule bills by were changed since they were first
  * entered. Asked only where the owner lets a person change them with the

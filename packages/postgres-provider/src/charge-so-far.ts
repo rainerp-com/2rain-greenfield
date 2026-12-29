@@ -30,6 +30,10 @@ import {
   type BillingCoverage,
   unknownCoveragePlans,
 } from '../../canonical-model/src/billing-charge-set.js';
+import {
+  engagementsWithUse,
+  SERVICE_USE_LATEST,
+} from '../../canonical-model/src/service-evidence.js';
 import { reading } from '../../canonical-model/src/billing-refusals.js';
 import {
   centsAmount,
@@ -97,11 +101,13 @@ import {
   type ChargeBalance,
 } from '../../canonical-model/src/charge-balance.js';
 import {
+  CannotTell,
   chargeBalance,
   correctedUse,
   handMark,
   notBilledAgain,
   standingOf,
+  takenBack,
 } from './billing-corrected.js';
 import { creditsByLine, type CreditReads } from './billing-credited.js';
 import { letGoLines } from './let-go.js';
@@ -115,6 +121,7 @@ import {
   askingWhatItComesTo,
   billingPlannedPrice,
   billingPlansIn,
+  readServiceUse,
   upcomingCharge,
   type PlannedDates,
 } from './billing-quote.js';
@@ -331,7 +338,8 @@ export function reasonOf(error: unknown, rule: string | null): string {
     error.sentence
   )
     return error.sentence.replace(/^Nothing was drafted\. /u, '');
-  if (error instanceof TooManyPeriodsError) return error.message;
+  if (error instanceof TooManyPeriodsError || error instanceof CannotTell)
+    return error.message;
   const why = bindingRefusal(error);
   if (why === null) return 'The charge could not be worked out.';
   const sentence = `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`;
@@ -1368,19 +1376,70 @@ export function chargesSoFar(
             since: told?.since,
             again: told?.again,
           });
-        asked.push({ planId, givesBack, quote, byUse, told, priceOf });
+        /** DATES-PRICE-1: the same as its next charge asks it, which is made
+         * after the dates that are asked are `saved`. An invoice of another
+         * customer stops that charge until it is voided, and then none of its
+         * prices is kept, as without this. */
+        const nextOf = (dates: Parameters<typeof priceOf>[0], saved: boolean) =>
+          priceOf({
+            ...dates,
+            asCharged: async () => {
+              const [row] = request.result.records;
+              const source =
+                byUse && billingEvidenceQuery(bindings.arrearsSource);
+              const at = (cursor: string) =>
+                String(BigInt(cursor) + (saved ? 1n : 0n));
+              if (!source)
+                return {
+                  since: undefined,
+                  again: undefined,
+                  cursor: at(String(row!.revision)),
+                };
+              const use = await readServiceUse(
+                { view, gateway: queryGateway },
+                { companyId: company, asOf: SERVICE_USE_LATEST },
+                row!,
+                source,
+              );
+              const counts = engagementsWithUse(use.snapshot, source.subjectId)
+                .length
+                ? told
+                : takenBack(told?.earlier ?? [], {
+                    bookingId: input.bookingId,
+                    neverOut: use,
+                  });
+              return {
+                since: counts?.since,
+                again: counts?.again,
+                cursor: at(use.snapshot.cursor),
+              };
+            },
+          }).catch((error: unknown) => {
+            if (
+              error instanceof BillingReviewRefusal &&
+              error.code === 'billing.customerChanged'
+            )
+              return priceOf(dates);
+            throw error;
+          });
+        asked.push({ planId, givesBack, quote, byUse, told, priceOf, nextOf });
       }
       const issued = new Map<string, PlannedLines>();
-      for (const dates of input.dates) {
+      const next = new Map<string, bigint>();
+      for (const [k, dates] of input.dates.entries()) {
         let cents = 0n;
-        for (const { planId, byUse, priceOf } of asked) {
-          const price = await priceOf({
-            record: dates.record,
-            booked: byUse ? dates.booked : null,
-            ...(byUse && dates.use !== undefined && { use: dates.use }),
-            ...(byUse && dates.moment && { moment: dates.moment }),
-          });
+        for (const { planId, byUse, nextOf } of asked) {
+          const price = await nextOf(
+            {
+              record: dates.record,
+              booked: byUse ? dates.booked : null,
+              ...(byUse && dates.use !== undefined && { use: dates.use }),
+              ...(byUse && dates.moment && { moment: dates.moment }),
+            },
+            k > 0,
+          );
           issued.set(planId, price.issued);
+          next.set(planId, BigInt(price.cents));
           if ((currency ??= price.currency) !== price.currency)
             return {
               status: 'refused',
@@ -1391,18 +1450,12 @@ export function chargesSoFar(
         amounts.push(centsAmount(cents));
       }
       const { use, moment, ...last } = input.dates.at(-1)!;
-      return {
-        status: 'price',
-        currency: currency!,
-        amounts,
-        byUse: rules.some((rule) => rule.byUse),
-        ...(input.billed &&
-          use !== null &&
-          asked.some(
-            ({ planId, givesBack }) => givesBack && issued.get(planId)?.length,
-          ) && { givesBack: true as const }),
-        ...(input.billed && {
-          balances: await balancesOf(
+      // What is billed too much, or still owed, stays as Generate reckons it, at
+      // the prices of what is billed. Where the next charge asks others, it is
+      // said beside it.
+      let otherPrices = false;
+      const balances = input.billed
+        ? await balancesOf(
             view,
             company,
             { entityId: input.entityId, recordId },
@@ -1426,18 +1479,36 @@ export function chargesSoFar(
                 lines: issued.get(planId) ?? [],
                 goesOn,
                 exchanged: byUse && (told?.exchanged ?? false),
-                price: () =>
-                  priceOf({
+                price: async () => {
+                  const price = await priceOf({
                     record: last.record,
                     booked: byUse ? last.booked : null,
                     ...(byUse && use !== undefined && { use }),
                     ...(byUse && moment && { moment }),
                     byNow: goesOn,
-                  }),
+                  });
+                  otherPrices ||=
+                    !goesOn && BigInt(price.cents) !== next.get(planId);
+                  return price;
+                },
               };
             }),
-          ),
-        }),
+          )
+        : undefined;
+      return {
+        status: 'price',
+        currency: currency!,
+        amounts,
+        byUse: rules.some((rule) => rule.byUse),
+        ...(input.billed &&
+          use !== null &&
+          asked.some(
+            ({ planId, givesBack }) => givesBack && issued.get(planId)?.length,
+          ) && { givesBack: true as const }),
+        ...(balances !== undefined && { balances }),
+        ...(otherPrices &&
+          balances?.length &&
+          balances !== 'withheld' && { otherPrices: true as const }),
       };
     } catch (error) {
       return { status: 'refused', reason: reasonOf(error, null) };

@@ -10,7 +10,7 @@ import type {
   DatesPrice,
   DatesPriceRequest,
 } from '../../../packages/canonical-model/src/billing-running-charge.js';
-import { GIVES_BACK } from './booking-correction-review.js';
+import { GIVES_BACK, OTHER_PRICES } from './booking-correction-review.js';
 import {
   BookingFreeAnswer,
   type LiveBooking,
@@ -129,6 +129,7 @@ export interface DatesReview {
 function issuedWords({
   balances,
   givesBack,
+  otherPrices,
 }: Extract<DatesPrice, { status: 'price' }>): string {
   if (balances === 'withheld')
     return 'An invoice that was issued does not change; ask somebody who may see it whether a credit is needed.';
@@ -136,6 +137,7 @@ function issuedWords({
   const said = [
     ...(givesBack ? [GIVES_BACK] : []),
     ...(balances ?? []).map((balance) => balanceWords(balance, true).words),
+    ...(otherPrices ? [OTHER_PRICES] : []),
   ];
   if (!said.length)
     return 'An invoice that was issued does not change; the next charge settles the difference.';

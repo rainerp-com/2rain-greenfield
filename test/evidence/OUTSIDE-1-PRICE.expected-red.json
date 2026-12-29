@@ -132,7 +132,7 @@
     {
       "name": "outside-price-bill-taken-back",
       "claim": "What was billed for a hand-over that was taken back does not hold its old prices for another booking (silent harm: 270.00 told where 300.00 is billed).",
-      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
       "original": "    return { since: next, again: undefined };",
       "replacement": "    return { since: undefined, again: undefined };",
       "test": {

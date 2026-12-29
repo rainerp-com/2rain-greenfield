@@ -388,11 +388,16 @@ export interface PlannedDates {
   readonly neverOut?: Awaited<ReturnType<typeof readServiceUse>>;
   /** OUTSIDE-1: it is priced as the next charge will be, so what is billed
    * already keeps its prices only where Generate would keep them. Asked, where
-   * anything is billed, which of it was for a hand-over taken back. */
+   * anything is billed, which of it was for a hand-over taken back, and at what
+   * change of the record or its use (`cursor`) that charge will be made: a draft
+   * from before it counts no more. */
   readonly asCharged?: () => Promise<{
     readonly since: string | undefined;
     readonly again: string | undefined;
+    readonly cursor?: string;
   } | null>;
+  /** OUTSIDE-1: also what a least amount or time of the rule added. */
+  readonly asksLeast?: true;
   /** OUTSIDE-1: called right before the calculation, which is the long part of
    * it; what it throws ends the price. */
   readonly beforeWork?: () => void;
@@ -420,9 +425,10 @@ export async function billingPlannedPrice(
   readonly asOf: string;
   /** The same by part of the rule. */
   readonly parts: Readonly<Record<string, string>>;
-  /** What of it only a least amount or time of the rule added. */
-  readonly least: LeastAdded;
-  /** Its lines that stand on issued invoices. */
+  /** What of it only a least amount or time of the rule added (`asksLeast`). */
+  readonly least?: LeastAdded | undefined;
+  /** Its lines that stand on issued invoices, without those of an earlier
+   * booking (`since`): also where it is priced as the next charge will be. */
   readonly issued: readonly PlannedLine[];
   /** MONEY-ASKS-1: what each line that was let go counts as billed; null
    * where what its days cost now cannot be told. */
@@ -444,7 +450,7 @@ export async function billingPlannedPrice(
     asOf: answer.asOf,
     currency: answer.currency,
     parts: answer.parts ?? {},
-    least: answer.least ?? { parts: {} },
+    least: answer.least,
     issued: answer.issued,
     waived: answer.waived ?? new Map(),
   };
@@ -816,8 +822,8 @@ async function reviewService(
         row.recordId,
         p.id,
       ]);
-      const { since, again } =
-        (stored.lines.length && (await planned.asCharged?.())) || planned;
+      const next = stored.lines.length ? await planned.asCharged?.() : null;
+      const { since, again } = next ?? planned;
       const billed = {
         ...stored,
         lines: stored.lines.filter((l) => !ofEarlierBooking(l, since)),
@@ -886,7 +892,9 @@ async function reviewService(
                 recordId: row.recordId,
                 revision: row.revision,
                 cursor:
-                  planned.neverOut?.snapshot.cursor ?? String(row.revision),
+                  next?.cursor ??
+                  planned.neverOut?.snapshot.cursor ??
+                  String(row.revision),
                 ...(read.parent && { parent: parentOf(read.parent) }),
               },
               evidenceAt(undefined),
@@ -895,7 +903,12 @@ async function reviewService(
         startOfIssued(billed.lines),
         ask,
       );
-      planned.answer.issued = issued;
+      planned.answer.issued = stored.lines.filter(
+        (line) =>
+          line.issued &&
+          !line.released &&
+          !ofEarlierBooking(line, planned.since),
+      );
       planned.answer.waived = ask?.counted;
       planned.answer.currency = p.currency;
       planned.answer.cents = cents;
@@ -1553,9 +1566,10 @@ async function plannedPrice(
     moment,
     neverOut,
     beforeWork,
+    asksLeast,
   }: Pick<
     PlannedDates,
-    'booked' | 'use' | 'moment' | 'neverOut' | 'beforeWork'
+    'booked' | 'use' | 'moment' | 'neverOut' | 'beforeWork' | 'asksLeast'
   >,
   billed: ReturnType<typeof pricesOfBilled>,
   issuedFrom: string | undefined,
@@ -1704,12 +1718,9 @@ async function plannedPrice(
   }
   // The review itself: where the service starts and ends under this rule, and
   // the calculation that bills it.
-  const whole: {
-    readonly until: string;
-    cents?: string;
-    parts?: Readonly<Record<string, string>>;
-    least?: LeastAdded;
-  } = { until };
+  const whole: NonNullable<
+    NonNullable<Parameters<typeof reviewArrearsCharges>[3]>['whole']
+  > = { until, asksLeast };
   beforeWork?.();
   reviewArrearsCharges(plan, evidence, use, {
     whole,

@@ -386,7 +386,10 @@ export function reviewArrearsCharges(
           cents?: string;
           /** The same by part of the rule. */
           parts?: Readonly<Record<string, string>>;
-          /** OUTSIDE-1: what of it only a least amount or time added. */
+          /** OUTSIDE-1: also what of it only a least amount or time added:
+           * worked out only where it is asked, so no other question about
+           * money can fail with it. */
+          readonly asksLeast?: true | undefined;
           least?: LeastAdded;
         }
       | undefined;
@@ -470,7 +473,7 @@ export function reviewArrearsCharges(
   if (options?.whole) {
     Object.assign(
       options.whole,
-      wholePrice(plan, evidence, use, options.whole.until),
+      wholePrice(plan, evidence, use, options.whole),
     );
     return { status: 'notDue' as const };
   }
@@ -609,11 +612,14 @@ function wholePrice(
   plan: BillingPlan,
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
-  until: string,
+  {
+    until,
+    asksLeast,
+  }: { readonly until: string; readonly asksLeast?: true | undefined },
 ): {
   readonly cents: string;
   readonly parts: Record<string, string>;
-  readonly least: LeastAdded;
+  readonly least?: LeastAdded;
 } {
   const end = evidence.serviceEnd ?? until;
   const { lines } = quoteBillingCycle(
@@ -638,7 +644,7 @@ function wholePrice(
       Object.values(parts).reduce((sum, cents) => sum + BigInt(cents), 0n),
     ),
     parts,
-    least: leastAdded(plan, evidence, use, lines, until),
+    ...(asksLeast && { least: leastAdded(plan, evidence, use, lines, until) }),
   };
 }
 

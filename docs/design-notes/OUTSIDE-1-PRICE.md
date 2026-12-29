@@ -210,6 +210,8 @@ chose to show that. It is built **with the door**, in the one place where an ans
 1. `billing-quote.ts` is a real conflict. Main has `askingTheRecordOnly`, the same as `recordsOfQuotes` here: keep **one, main's**, and let `price-of-time.ts` and the
    test `price-of-time-again` use it. Keep both `calledOff` in the evidence and `asOf` in the answer. Main's `start: planned?.start ?? booked.start` stays, beside
    `booked` as it is worked out here. New since the review: `asCharged`, `beforeWork`, `least` and `pricesAsCharged` stand in the planned branch alone; keep them there.
+   Since DATES-PRICE-1 `asCharged` also tells the `cursor` the next charge is made at, `asksLeast` asks for `least`, and the answer's `issued` goes by the
+   caller's own `since`. In `charge-so-far.ts` `priceForDates` asks its amounts by `nextOf` and its balances by `priceOf`: keep both. `takenBack` is in `billing-corrected.ts`.
 2. Main leaves out the time after a record was cancelled (`called-off.ts`). A cancelled line that never went out then comes to 0.00 without a word, inside a total. The
    amount is right: add "It was cancelled", with a test of one cancelled line of two.
 3. `storageOf` moved to `release-payload.ts` and is passed on by `charge-so-far.ts`: the import here still holds. In `engine-source-list.ts` keep `shownFigureValues` in

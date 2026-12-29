@@ -145,6 +145,7 @@ export interface DatesPriceRequest {
   readonly company: string;
   /** The booking role whose dates are asked about. */
   readonly slotId: string;
+  /** The first as it stands now, the others as they would be saved. */
   readonly dates: readonly {
     /** What the record's own dates would say, by field; others stay. */
     readonly record: Readonly<Record<string, string>>;
@@ -181,6 +182,9 @@ export type DatesPrice =
       /** An invoice stands by a rule that credits time not used itself, and bills
        * a longer time itself (CREDIT-AHEAD-1), and some use is left. */
       readonly givesBack?: true;
+      /** DATES-PRICE-1: the balances are reckoned at the prices of what is
+       * billed, and the next charge asks others: those of `amounts`. */
+      readonly otherPrices?: true;
     }
   | { readonly status: 'none' | 'withheld' }
   | { readonly status: 'refused'; readonly reason: string };

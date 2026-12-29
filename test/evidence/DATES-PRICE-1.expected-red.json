@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "packet": "DATES-PRICE-1",
+  "entries": [
+    {
+      "name": "dates-price-as-charged",
+      "claim": "The form that changes dates names the price the next bill asks (silent harm: a person agrees to 270.00 and 300.00 is billed).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "for (const { planId, byUse, nextOf } of asked) {",
+      "replacement": "for (const { planId, byUse, priceOf: nextOf } of asked) {",
+      "test": {
+        "files": ["test/postgres/price-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "billed, taken back and booked again: 300.00, as the bill asks",
+          "expected": "270.00"
+        },
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "only a draft was made for the first one",
+          "expected": "270.00"
+        },
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "a draft by the agreed time, before the change",
+          "expected": "270.00"
+        },
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "two price rules: both are asked so",
+          "expected": "290.00"
+        },
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "for less than was billed: the balance stays, and what it is reckoned at is said",
+          "expected": "180.00"
+        },
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "billed for two hand-overs that were both taken back: no price, and why",
+          "expected": "CAD 270.00 before tax"
+        },
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "billed by hand after a booking was taken back: every word of the balance stays",
+          "expected": "CAD 270.00 before tax"
+        }
+      ]
+    },
+    {
+      "name": "dates-price-balance-as-billed",
+      "claim": "What is billed too much is reckoned beside that price as Generate reckons it, at the prices of what is billed (silent harm: the form and Generate ask for two different credits).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "asked.map(({ planId, givesBack, quote, byUse, told, priceOf }) => {",
+      "replacement": "asked.map(({ planId, givesBack, quote, byUse, told, nextOf: priceOf }) => {",
+      "test": {
+        "files": ["test/postgres/price-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "for less than was billed: the balance stays, and what it is reckoned at is said",
+          "expected": "It costs CAD 200.00"
+        },
+        {
+          "file": "test/postgres/price-of-new-dates.test.ts",
+          "name": "billed by hand after a booking was taken back: every word of the balance stays",
+          "expected": "It costs CAD 300.00"
+        }
+      ]
+    }
+  ]
+}
