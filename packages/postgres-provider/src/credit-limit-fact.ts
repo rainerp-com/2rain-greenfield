@@ -26,6 +26,8 @@ import {
   settled,
   type RecordAfter,
 } from './credit-exposure.js';
+import { BILLS_PAID_SENTENCES as UNPAID } from '../../canonical-model/src/bills-paid.js';
+import { billsPaidAnswer, type CompiledBillsPaid } from './bills-paid-fact.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import {
   RECEIVABLES_CAPABILITY_ID,
@@ -231,20 +233,32 @@ export const figuresSeen = (answer: CreditAnswer | null): string =>
     .update(answer ? answer.fact.sentence : 'no limit')
     .digest('hex');
 
+/** The conditions with figures, that an action may let a record through. */
+type WithFigures = CompiledCreditLimit | CompiledBillsPaid;
+/** Those figures now, also of a record that passes. */
+export const figuresOf = (
+  asked: Asked<WithFigures>,
+  hold: boolean,
+): Promise<CreditAnswer | null> =>
+  asked.condition.kind === 'billsPaid'
+    ? billsPaidAnswer(asked as Asked<CompiledBillsPaid>, true, hold)
+    : creditLimitAnswer(asked as Asked<CompiledCreditLimit>, true, {}, hold);
+
 /**
  * The yes that lets a record through is a yes to figures. They are read again
- * under the customer's lock; if they are not the ones that were shown, or none
- * were, the record is not moved. Returns why, or null.
+ * under their lock; if they are not the ones that were shown, or none were,
+ * the record is not moved. Returns why, or null.
  */
 export async function throughRefusal(
-  asked: Asked<CompiledCreditLimit>,
+  asked: Asked<WithFigures>,
   seen: unknown,
 ): Promise<string | null> {
   const { subject } = asked.given;
-  const answer = await creditLimitAnswer(asked, true, {}, true);
-  if (answer?.unseen) return SAYS.unseen(subject);
-  if (typeof seen !== 'string') return SAYS.unreviewed(subject);
+  const says = asked.condition.kind === 'billsPaid' ? UNPAID : SAYS;
+  const answer = await figuresOf(asked, true);
+  if (answer?.unseen) return says.unseen(subject);
+  if (typeof seen !== 'string') return says.unreviewed(subject);
   return seen === figuresSeen(answer)
     ? null
-    : SAYS.changed(subject, answer?.fact.sentence ?? null);
+    : says.changed(subject, answer?.fact.sentence ?? null);
 }

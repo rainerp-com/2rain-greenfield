@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { netByRole } from '../helpers/from-blank-journey.js';
-import type { OwnerClicks } from '../helpers/owner-clicks.js';
+import { lineOf, type OwnerClicks } from '../helpers/owner-clicks.js';
 import {
   companyToday,
   stockMovements,
@@ -42,9 +42,9 @@ async function billAndPay(o: OwnerClicks) {
   await o.choose('Supplier', 'Supplier', 'Supplier A');
   await o.fill('Line 1 description', 'Bill of Lot 2');
   await o.fill('Line 1 unit', 'EA');
-  await o.choose('Line 1 request', 'Goods', 'Goods of Lot 2');
+  await o.choose('Line 1 request', 'Goods', lineOf('Goods of Lot 2'));
   await o.choose('Line 1 product', 'Gasket', 'Gasket set');
-  await o.choose('Line 1 delivery', 'Goods', 'Goods of Lot 2');
+  await o.choose('Line 1 delivery', 'Goods', lineOf('Goods of Lot 2'));
   await o.fill('Line 1 billed', '3');
   await o.fill('Line 1 price', '1.335');
   await o.fill('Line 1 amount', '4.01');

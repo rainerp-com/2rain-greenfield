@@ -129,6 +129,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSlot',
   'declareBudget',
   'declareChangeHistory',
+  'declareFarDates',
   'declareFileImport',
   'declareClockStages',
   'declareClockStart',
@@ -297,6 +298,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SELL-HOME-1: what may be sold or written off, and how its stock leaves.
     guardMove: [
       'kind=creditLimit',
+      // GOING-OUT-1: what goes out only when it is paid, and who lets it go.
+      'kind=billsPaid',
       'kind=linkedActive',
       'kind=linksAgree',
       'throughLines',
@@ -321,6 +324,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'corrections',
       'dates',
       'losses',
+      // GOING-OUT-1: what goes out after its booked end.
+      'late',
       'asks',
       'placeChanges',
       'byKind',
@@ -384,6 +389,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
+ * and BILL-CONTROL-1, rights by what a line says (migration 0396):
+ *   approvalLines  who lets a line through that is above what was agreed
+ * and money (migration 0396):
+ *   supplierMoney  money paid to a supplier before the bill, or paid back
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
  * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
@@ -415,6 +424,8 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockTransfers',
   'companyMoves',
   'approvalAmount',
+  'approvalLines',
+  'supplierMoney',
   'roleChoices',
   'rolePapers',
   'ownResult',
@@ -483,6 +494,13 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     )
       ? ['approvalAmount' as const]
       : []),
+    ...((Array.isArray(members) ? members : [change]).some(
+      (one: { kind?: unknown; lines?: unknown }) =>
+        one.kind === 'requireApproval' && one.lines !== undefined,
+    )
+      ? ['approvalLines' as const]
+      : []),
+    ...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
@@ -731,6 +749,7 @@ export function mayLoosenApproval(
         : member.kind === 'requireApproval' &&
           // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
           (member.steps !== undefined ||
+            member.lines !== undefined ||
             (change.kind === 'changeSet' &&
               (member.required === false || member.approver !== undefined))) &&
           live.entities.some(({ entityId }) => entityId === member.entity),

@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "packet": "FIND-AND-NOTICE-1",
+  "entries": [
+    {
+      "name": "notice-tells-only-the-person",
+      "claim": "A notice is told to the person its link names and to nobody else who may read the record.",
+      "file": "packages/postgres-provider/src/notice-read.ts",
+      "original": "            viewerFilters: mine.map(({ field, value }) => ({\n              fieldId: field,\n              operand: value,\n            })),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/notice-to-a-person.test.ts"],
+        "namePattern": "^a person is told$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "told in the stage, counted on another page",
+          "expected": "and nobody else"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "a day that passed, and one that has not",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "another company is told there alone",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "the right ends between the notice and reading it",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "500 notices: all counted, a page shown",
+          "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "a card, the assistant and a report say the same",
+          "expected": "metric.custom_told"
+        },
+        {
+          "file": "test/postgres/notice-to-a-person.test.ts",
+          "name": "a page waits for no number",
+          "expected": "strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "slip-reads-only-readable-segments",
+      "claim": "A word typed with a slip is looked for only in the fields this person may read.",
+      "file": "packages/postgres-provider/src/search-key-predicate.ts",
+      "original": "AND ${inSegment(near.pattern)})`",
+      "replacement": "AND ${keyColumn} ~ ${parameter(near.pattern)}::text)`",
+      "test": {
+        "files": ["test/postgres/find-anything.test.ts"],
+        "namePattern": "^one search over everything$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "a field that is kept from a role finds nothing",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "the title of one type is kept from a role: every search answers",
+          "expected": "ZQ-771"
+        }
+      ]
+    },
+    {
+      "name": "a-kept-title-orders-no-search",
+      "claim": "What the records of a type are called by, kept from a role, orders nothing of its search and breaks no search; that role finds them by the rest and nothing of the title is told.",
+      "file": "packages/postgres-provider/src/find-read.ts",
+      "original": "        unnamed: withheld.has(one.type.title),\n",
+      "replacement": "        unnamed: withheld.size < 0,\n",
+      "test": {
+        "files": ["test/postgres/find-anything.test.ts"],
+        "namePattern": "^one search over everything$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "the title of one type is kept from a role: every search answers",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/find-anything.test.ts",
+          "name": "a type that cannot be read takes nothing from the others",
+          "expected": "not match"
+        }
+      ]
+    }
+  ]
+}

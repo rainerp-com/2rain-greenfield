@@ -4,7 +4,10 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
+import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
+import { NOTICE_SURFACE_READER } from '../../packages/canonical-model/src/notice-source.js';
 import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
 import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
 import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
@@ -63,6 +66,9 @@ import {
   RECORDS_APART_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import { FAR_DATES_OPERATION_READER } from '../../packages/canonical-model/src/far-dates.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
 import { LAYOUT_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
@@ -131,6 +137,7 @@ import {
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
@@ -448,6 +455,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     VIEW_CONDITION_SURFACE_READER,
     LINK_CONDITION_OPERATION_READER,
     SOURCE_LIST_SURFACE_READER,
+    // FIND-AND-NOTICE-1, in the family of pages.
+    NOTICE_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
     // RECORD-PARTS-1, in the family of pages.
@@ -476,6 +485,15 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     TICK_ACTIONS_OPERATION_READER,
     // BOOKS-REPORT-1, in the family of pages.
     SOURCE_REPORT_SURFACE_READER,
+    // LAST-RULES-1, in the family of pages.
+    DOCGEN_BOUGHT_SURFACE_READER,
+    // BILL-CONTROL-1: one number in two families.
+    APPROVED_ISSUE_OPERATION_READER,
+    LIST_FILE_SURFACE_READER,
+    // GOING-OUT-1, all three in the family of operations.
+    BILLS_PAID_OPERATION_READER,
+    BOOKING_LATE_END_OPERATION_READER,
+    FAR_DATES_OPERATION_READER,
     // CODE-FLOW-1, in the family of pages.
     WORKFLOW_PROPOSES_SURFACE_READER,
     // SCREENS-UPGRADE-1, six in the family of pages.

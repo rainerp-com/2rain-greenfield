@@ -32,16 +32,17 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { canonicalize } from '@north-star/canonical-model';
 import {
-  approvalStepsNeeded,
+  approvalStepsAsked,
   type ApprovalAmountNow,
   type CompiledApprovalStep,
 } from '../../canonical-model/src/approval-amount.js';
+import type { LineOver } from '../../canonical-model/src/approval-lines.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
 import type { CompiledApprover } from '../../canonical-model/src/move-approval.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type {
   RegisteredOperationDefinition,
   RegisteredRecordOperationDefinition,
-  RegisteredTransitionOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
@@ -305,8 +306,14 @@ export function approvalArgumentsDigest(
         ? {
             approvalStep: {
               step: approvalStep.step,
-              amount: approvalStep.amount,
-              currency: approvalStep.currency,
+              ...(approvalStep.amount === undefined
+                ? {}
+                : {
+                    amount: approvalStep.amount,
+                    currency: approvalStep.currency,
+                  }),
+              // BILL-CONTROL-1: a yes lets through these lines at these figures.
+              ...(approvalStep.over ? { over: approvalStep.over } : {}),
             },
           }
         : {}),
@@ -345,24 +352,37 @@ export const OWNER_APPROVER = '@owner';
 /** APPROVE-BY-AMOUNT-1: what one step's request is bound to, and shows. */
 export interface ApprovalStepBinding {
   readonly step: number;
-  /** How many steps this amount asks for. */
+  /** The last step this amount asks for. */
   readonly of: number;
-  readonly amount: string;
-  readonly currency: string | null;
+  /** Absent: the approval goes by no amount. */
+  readonly amount?: string;
+  readonly currency?: string | null;
+  /** BILL-CONTROL-1: the lines over their limit, where one is. */
+  readonly over?: readonly LineOver[];
 }
 
 /** The binding of one step, or nothing for an approval without steps. */
 export function approvalStepBinding(
   approval: {
     readonly deciderPermissionId: string;
+    readonly amount?: unknown;
     readonly steps?: readonly CompiledApprovalStep[];
   },
   now: ApprovalAmountNow | undefined,
   step: number,
   of: number,
 ): ApprovalStepBinding | undefined {
-  return approval.steps?.length && now && now.amount !== null
-    ? { step, of, amount: now.amount, currency: now.currency }
+  return approval.steps?.length &&
+    now &&
+    (now.amount !== null || !approval.amount)
+    ? {
+        step,
+        of,
+        ...(approval.amount
+          ? { amount: now.amount!, currency: now.currency }
+          : {}),
+        ...(now.over?.length ? { over: now.over } : {}),
+      }
     : undefined;
 }
 
@@ -426,7 +446,7 @@ export async function consumeMoveApproval(
   entity: StorageEntity,
   request: {
     readonly view: RequestRuntimeView;
-    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly definition: RegisteredOperationDefinition;
     readonly input: unknown;
     readonly resolvedDateTimes?: Readonly<Record<string, unknown>>;
     /**
@@ -440,8 +460,9 @@ export async function consumeMoveApproval(
   recordId: string,
   company?: string | null,
 ): Promise<boolean> {
-  const approval = request.definition.effect.approval;
-  if (!approval) return true;
+  const move = approvedMoveOf(request.definition);
+  if (!move) return true;
+  const { approval, transitionId } = move;
   const narrowing = deciderNarrowing(
     request.view,
     approval.deciderPermissionId,
@@ -459,13 +480,12 @@ export async function consumeMoveApproval(
   );
   if (!image) return false;
   const now = approval.steps?.length ? await request.amountNow?.() : undefined;
-  const needed = request.asksEverybody
-    ? (approval.steps?.length ?? 1)
-    : approvalStepsNeeded(approval, now);
+  const asked = request.asksEverybody
+    ? (approval.steps ?? [undefined]).map((_, at) => at + 1)
+    : approvalStepsAsked(approval, now);
   // An amount nobody can work out is no small amount.
-  if (needed === null) return false;
-  const transitionId = request.definition.effect.transition.targetId;
-  if (needed === 0) {
+  if (asked === null) return false;
+  if (asked.length === 0) {
     await client.query(
       "SELECT set_config($1, coalesce(current_setting($1, true), '') || $2, true)",
       [MOVES_WITHOUT_STEP, belowKey(entity.entityId, recordId, transitionId)],
@@ -480,8 +500,8 @@ export async function consumeMoveApproval(
     recordId,
   );
   // All the steps or none: a refusal gives back what an earlier one used.
-  if (needed > 1) await client.query('SAVEPOINT approval_steps');
-  for (let step = 1; step <= needed; step += 1)
+  if (asked.length > 1) await client.query('SAVEPOINT approval_steps');
+  for (const step of asked)
     if (
       !(await consumeStep(
         client,
@@ -495,16 +515,19 @@ export async function consumeMoveApproval(
           request.input,
           request.resolvedDateTimes,
           bound,
-          approvalStepBinding(approval, now, step, needed),
+          approvalStepBinding(approval, now, step, asked.at(-1)!),
         ),
         step,
         narrowing.excluded,
       ))
     ) {
-      if (needed > 1)
+      if (asked.length > 1)
         await client.query('ROLLBACK TO SAVEPOINT approval_steps');
       return false;
     }
+  // Closed again: what the move writes next is its transaction's own, which the
+  // books ask of a document they post.
+  if (asked.length > 1) await client.query('RELEASE SAVEPOINT approval_steps');
   return true;
 }
 
@@ -516,7 +539,7 @@ export async function consumeStep(
   image: MoveApprovalImage,
   request: {
     readonly view: RequestRuntimeView;
-    readonly definition: RegisteredTransitionOperationDefinition;
+    readonly definition: RegisteredOperationDefinition;
   },
   approval: Parameters<typeof approverArguments>[0],
   argumentsDigest: string,
@@ -530,7 +553,7 @@ export async function consumeStep(
       recordId,
       image.company,
       request.definition.operationId,
-      request.definition.effect.transition.targetId,
+      approvedMoveOf(request.definition)!.transitionId,
       argumentsDigest,
       request.view.release.releaseId,
       request.view.pointer.fence,

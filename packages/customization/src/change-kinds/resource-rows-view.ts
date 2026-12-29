@@ -31,7 +31,7 @@ export const resourceRowsView = defineChangeKind({
   drafter: {
     input: ResourceRowsDraft,
     guidance:
-      'Show each owner record (a job, order or visit) on a day timeline with one row per booked resource (unit, truck, person), a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
+      'A day timeline with one row per booked resource (unit, truck, person). Each owner record (a job, order or visit) has a bar for its agreed hours. Choose the owner by entity ID; slotIds are its declared booking roles (default: all). Declare the roles earlier in the same change set or before. To show a new role, revise the existing calendar (surface) rather than adding a second. lifecycle retired removes a listed calendar. Publishing adds no bookings and no permissions.',
     toMembers: ({ input, definitionAfter, prior }) => [
       draftResourceRowsRevision(
         definitionAfter?.(prior) ??

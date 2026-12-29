@@ -4,7 +4,10 @@ import {
   listOr,
   type BillStage,
 } from '../../canonical-model/src/bill-stages.js';
-import { unmarkedMoves } from '../../canonical-model/src/billed-moves.js';
+import {
+  takenAsClosing,
+  unmarkedMoves,
+} from '../../canonical-model/src/billed-moves.js';
 
 /**
  * BILL-LINES-STAGE-1: the one choice "Billed in these stages" of a button that
@@ -115,6 +118,31 @@ const markWords = (
       : `A ${type} with an issued bill goes back from “${from}” to “${to}” after only being told of that bill, because “${from}” is not marked In progress. Marked In progress, that is refused until the bill is taken back.`,
   );
 
+/** The record types that a price rule charges, and those their lines are of. */
+function chargedTypes(definition: Definition): readonly string[] {
+  type Row = Readonly<Record<string, unknown>>;
+  const of = (key: string) =>
+    ((definition as unknown as Row)[key] as readonly Row[] | undefined) ?? [];
+  const target = (value: unknown) =>
+    String((value as Row | undefined)?.targetId ?? value ?? '');
+  const billed = of('billingPlans').flatMap((plan) => {
+    const query = (plan.bindings as Row | undefined)?.evidenceQueryId;
+    const found = of('queries').find((one) => one.queryId === query);
+    return found ? [target(found.sourceEntity)] : [];
+  });
+  return [
+    ...new Set([
+      ...billed,
+      ...of('relations').flatMap((one) =>
+        one.ownership === 'parentScopedChild' &&
+        billed.includes(target(one.sourceEntity))
+          ? [target(one.targetEntity)]
+          : [],
+      ),
+    ]),
+  ];
+}
+
 /** For the approver: where a change starts or stops the billing of a stage. */
 export function billStageChanges(from: Definition, to: Definition): string[] {
   const said: string[] = [];
@@ -175,6 +203,15 @@ export function billStageChanges(from: Definition, to: Definition): string[] {
     const again = stages.filter((s) => !s.cancelled && was(s.id)?.cancelled);
     if (again.length)
       said.push(`${name} bills a ${type} that is ${quoted(again)} again.`);
+  }
+  // CANCELLED-CHARGES-1: where the design cannot tell filed from taken up.
+  for (const entity of chargedTypes(to)) {
+    const known = takenAsClosing(from, entity);
+    for (const label of takenAsClosing(to, entity))
+      if (!known.includes(label))
+        said.push(
+          `“${label}” counts as closed: only a cancelled record comes to it, and only a cancelling action leads on. So price rules charge nothing there. Marked In progress, they charge again from the moment a record comes to it.`,
+        );
   }
   return [...said, ...marks];
 }

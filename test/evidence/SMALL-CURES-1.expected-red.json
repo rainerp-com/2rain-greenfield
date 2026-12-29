@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "packet": "SMALL-CURES-1",
+  "entries": [
+    {
+      "name": "sc1-a-choice-leaves-by-its-label",
+      "claim": "A field that is a choice leaves a file as its own label, never as the ID it is kept by, though a form shows it as a choice too.",
+      "file": "apps/web/src/field-value-format.ts",
+      "original": "  if (field?.kind === 'enumFieldType') {\n    const own = field.options.find(({ optionId }) => optionId === value);",
+      "replacement": "  const never: boolean = false;\n  if (never && field?.kind === 'enumFieldType') {\n    const own = field.options.find(({ optionId }) => optionId === value);",
+      "test": {
+        "files": ["test/integration/surface-data-binding.test.ts"],
+        "namePattern": "REPLENISHMENT: Stock by item"
+      },
+      "kills": [
+        {
+          "file": "test/integration/surface-data-binding.test.ts",
+          "name": "REPLENISHMENT: Stock by item and the Buying worklist add up each item in one company in the statement, keep a band per tab and refuse a denied figure query by its name",
+          "expected": "a choice left the file as its ID"
+        }
+      ]
+    }
+  ]
+}

@@ -805,6 +805,16 @@ test('SALES-TAX-T2 clicks', { timeout: 900_000 }, async (t) => {
           // An account that is there already is chosen by its exact name.
           await chooseAccount(`${B}collect`, '2320', 'Tax B Collected', true);
           assert.match(await yes(), /no active account 2320 with the name/u);
+          // SMALL-CURES-1: nor is one added on a number that is taken; the form
+          // stays as it was filled in.
+          await page.getByLabel(/is new: add/u).check();
+          await look();
+          assert.match(await yes(), /There is already an account 2320/u);
+          assert.equal(
+            await page.getByLabel('Account code').inputValue(),
+            '2320',
+          );
+          await page.getByLabel(/is already in the books/u).check();
           await page.getByLabel('Account name').fill('Tax B collected');
           assert.match(await look(), /already in the books .*only chosen/u);
           await yes();

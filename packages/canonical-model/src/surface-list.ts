@@ -24,6 +24,7 @@ import {
 import { linkedViewProblem } from './linked-view-filter.js';
 import { figureColumnProblem, figuresInList } from './figure-columns.js';
 import { sourceListProblem } from './source-list.js';
+import { tellsProblem } from './notice-source.js';
 import {
   comparedFieldIds,
   listConditionProblem,
@@ -803,6 +804,8 @@ export function validateSurfaceLists(
         view.viewId,
         'conditions on a linked record',
       );
+      const telling = tellsProblem(view, false);
+      if (telling) fail(view.viewId, telling);
       if (view.linked && !view.layout)
         fail(view.viewId, 'only a saved view reads a linked record');
       if (view.conditions) {
@@ -1740,7 +1743,7 @@ export function validateSurfaceLists(
         filterable(filter.field, option.value, filter.filterId);
     }
     if (
-      list.export &&
+      (list.export || list.views.some((view) => view.file)) &&
       !(
         'exportMaximumResultCount' in query &&
         query.exportMaximumResultCount !== undefined

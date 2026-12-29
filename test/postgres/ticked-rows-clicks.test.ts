@@ -257,6 +257,11 @@ test(
                 await text(),
                 /One Seen on: nothing becomes May 6, 2031; Spokes: nothing becomes 3\.5/u,
               );
+              // GOING-OUT-1: a date years ahead is said, and may be confirmed.
+              assert.match(
+                await text(),
+                /“Seen on” is 2031-05-06, \d+ days from today\. That is further away than a year\./u,
+              );
               // Somebody else changes one of them meanwhile.
               const edited = await w.invoke('manager', `${ZORB}_update`, {
                 recordId: two,

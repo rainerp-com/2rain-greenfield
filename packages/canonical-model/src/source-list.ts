@@ -189,6 +189,7 @@ export function sourceListProblem(
       view.before ||
       view.band ||
       view.supply ||
+      view.tells ||
       (view.conditions && ofTheDesign(view.conditions))
     )
       return {
