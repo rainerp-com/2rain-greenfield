@@ -102,6 +102,20 @@ export interface TalkWords {
     readonly runId: string;
     readonly name: string;
   };
+  /**
+   * By the worker, when the talk gets too long for the model: `text` stands
+   * for all but the newest `keep` entries from here on.
+   */
+  readonly summed: { readonly text: string; readonly keep: number };
+  /**
+   * One piece of the talk as it was after that, in order. Whoever takes the
+   * run up begins here. The words before it stay, for people to read.
+   */
+  readonly talk: {
+    readonly no: number;
+    readonly of: number;
+    readonly text: string;
+  };
 }
 export type TalkWordOf<K extends keyof TalkWords = keyof TalkWords> = {
   [W in K]: { readonly what: W; readonly body: TalkWords[W] };
@@ -188,6 +202,79 @@ export async function takeNewWords(
   }
 }
 
+/** Kinds of words that no page shows: what the AI looked up on the way. */
+export const NOT_SHOWN: readonly (keyof TalkWords)[] = [
+  'given',
+  'reply',
+  'result',
+  'deed',
+  'deedEnd',
+  'planEnd',
+  'news',
+  'waiting',
+  'summed',
+  'talk',
+];
+
+/** Below the store's own bound for one part. */
+const MOST_IN_PART = 400_000;
+/** Plans that are over and yet kept with a summary, for Undo and for talk of them. */
+const LAST_PLANS = 20;
+/** Records whose number the session goes on knowing after a summary. */
+const LAST_RECORDS = 5_000;
+
+/** What `saved` keeps. */
+type Kept = Pick<
+  RunTalk,
+  | 'seq'
+  | 'open'
+  | 'request'
+  | 'company'
+  | 'spentBefore'
+  | 'calls'
+  | 'title'
+  | 'openedBy'
+  | 'reported'
+  | 'answered'
+> & {
+  readonly entries: readonly (readonly [ConversationEntry, string | null])[];
+  readonly system: string | null;
+  readonly heard: Heard[];
+  readonly upTo: number;
+  readonly words: readonly string[];
+  readonly plans: readonly (Omit<TalkPlan, 'kept' | 'results'> & {
+    readonly plan: string;
+    readonly results: readonly StepResult[];
+  })[];
+  readonly deeds: readonly TalkWords['deed'][];
+  readonly news: SessionNews;
+  readonly shown: readonly PanelEvent[];
+  readonly since: readonly string[];
+  readonly undone: readonly string[];
+  readonly waiting: readonly TalkWords['waiting'][];
+};
+
+/** All that was learned, each once, the newest last. */
+function newest(all: readonly SessionNews[]): SessionNews {
+  const identities = new Map<string, 'candidate' | 'exact'>();
+  const touched = new Map<string, SessionNews['touched'][number]>();
+  for (const news of all) {
+    for (const [key, evidence] of news.identities) {
+      identities.delete(key);
+      identities.set(key, evidence);
+    }
+    for (const record of news.touched) {
+      touched.delete(record.recordId);
+      touched.set(record.recordId, record);
+    }
+  }
+  return {
+    identities: [...identities].slice(-LAST_RECORDS),
+    currencies: [...new Set(all.flatMap(({ currencies }) => currencies))],
+    touched: [...touched.values()].slice(-LAST_RECORDS),
+  };
+}
+
 export class RunTalk {
   readonly #entries: ConversationEntry[] = [];
   /** Which model said an entry: another one cannot read its own notes. */
@@ -195,6 +282,8 @@ export class RunTalk {
   #system: string | null = null;
   #heard: Heard[] = [];
   #upTo = 0;
+  /** What the person said, word for word, since the run began. */
+  readonly #words: string[] = [];
   /** The newest event of which the words are here. */
   seq = 0;
   /** The tools the last reply asked for, in its order. */
@@ -237,6 +326,7 @@ export class RunTalk {
         if (as === 'opened') {
           this.openedBy = from ?? '';
           this.company = company ?? '';
+          this.#words.push(`(The chat that opened you:) ${text ?? ''}`);
         }
         const card = { runId: word.fromRunId, name: from ?? '' };
         this.shown.push({ type: 'heard', ...card, text: text ?? '' });
@@ -260,6 +350,7 @@ export class RunTalk {
     switch (word.what) {
       case 'said':
         this.shown.push({ type: 'said', text: word.body.text });
+        this.#words.push(word.body.text);
         this.#hear(seq, 'said', word.body.text, word.body);
         break;
       case 'undo':
@@ -356,7 +447,166 @@ export class RunTalk {
       case 'waiting':
         this.waiting.set(word.body.callId, word.body);
         break;
+      case 'summed':
+        this.#entries.splice(0, this.#entries.length - word.body.keep, {
+          role: 'user',
+          text: word.body.text,
+        });
+        // What is kept was thought after words that are not there any more.
+        this.#entries.forEach((entry, i) => {
+          const [bare] = withoutReasoning([entry]);
+          const by = this.#by.get(entry);
+          if (by !== undefined) this.#by.set(bare!, by);
+          this.#entries[i] = bare!;
+        });
+        break;
+      case 'talk':
+        // For whoever begins here (`RunTalk.of`).
+        break;
     }
+  }
+
+  /** The conversation as it is kept, for the one who shortens it. */
+  get entries(): readonly ConversationEntry[] {
+    return this.#entries;
+  }
+
+  /**
+   * What must never be summed up: the person's own words, what waits for them,
+   * and what they decided. From the host, not from a model.
+   */
+  neverSummed(most: number): string {
+    const words = [...this.#words];
+    // Very long ones, or very many: the first, which say what it is all
+    // about, and the newest. The others are in what is summed up.
+    const shown: string[] = [];
+    let room = most;
+    for (const text of [words.shift(), ...words.reverse()]) {
+      if (text === undefined || text.length > room) break;
+      room -= text.length;
+      shown.push(text);
+    }
+    const said = [...shown.slice(0, 1), ...shown.slice(1).reverse()];
+    const plans = [...this.plans.values()];
+    const line = ({ kept, results }: TalkPlan) =>
+      `${kept.planId}: ${kept.shown.steps.map(({ operationLabel, effect, targetLabel, target }) => [operationLabel ?? effect, targetLabel ?? target].filter(Boolean).join(' of ')).join('; ')} [${[...results.values()].map(({ outcome }) => outcome).join(', ') || 'not done'}]`;
+    const open = plans.filter(({ over }) => !over).map(line);
+    const over = plans.filter((plan) => plan.over).map(line);
+    const waits = [...this.waiting.values()].map(({ name }) => name);
+    const part = (title: string, lines: readonly string[]) =>
+      lines.length ? [`${title}:`, ...lines.map((one) => `- ${one}`)] : [];
+    return [
+      ...part(
+        this.#words.length > said.length
+          ? `What the person said, word for word (${String(this.#words.length - said.length)} in the middle are left out)`
+          : 'All that the person said, word for word',
+        said.map((text) => JSON.stringify(text)),
+      ),
+      ...part('Plans that are not over', open),
+      ...part('Plans that are over, the last ones', over.slice(-LAST_PLANS)),
+      ...part('Chats you wait for', waits),
+    ].join('\n');
+  }
+
+  /** The last change and the last answer: of the cards, only they count on. */
+  #lastShown(): PanelEvent[] {
+    const change = this.shown.findLast((card) =>
+      Boolean(card.did ?? card.type === 'undo'),
+    );
+    const answer = this.shown.findLast(({ type }) => type === 'answer');
+    return this.shown.filter((card) => card === change || card === answer);
+  }
+
+  /** The talk as it is now, to begin from (`RunTalk.of`). */
+  saved(): TalkWords['talk'][] {
+    const plans = [...this.plans.values()];
+    const last = new Set(plans.slice(-LAST_PLANS));
+    const kept = plans.filter(
+      (plan) =>
+        !plan.over || last.has(plan) || this.since.has(plan.kept.planId),
+    );
+    const ids = new Set(kept.map((plan) => plan.kept.planId));
+    const text = JSON.stringify({
+      seq: this.seq,
+      entries: this.#entries.map((entry) => [
+        entry,
+        this.#by.get(entry) ?? null,
+      ]),
+      system: this.#system,
+      heard: this.#heard,
+      upTo: this.#upTo,
+      words: this.#words,
+      open: this.open,
+      plans: kept.map(({ kept: plan, results, ...rest }) => ({
+        ...rest,
+        plan: planText(plan),
+        results: [...results.values()],
+      })),
+      deeds: [...this.deeds.values()].filter(({ planId }) => ids.has(planId)),
+      news: newest(this.#news),
+      shown: this.#lastShown(),
+      request: this.request,
+      company: this.company,
+      spentBefore: this.spentBefore,
+      calls: this.calls,
+      since: [...this.since],
+      undone: this.undone,
+      title: this.title,
+      waiting: [...this.waiting.values()],
+      openedBy: this.openedBy,
+      reported: this.reported,
+      answered: this.answered,
+      // Letters outside ASCII as their numbers, so that no piece ends inside one.
+    }).replace(
+      /[\u007f-\uffff]/gu,
+      (one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    );
+    const of = Math.ceil(text.length / MOST_IN_PART);
+    return Array.from({ length: of }, (_, no) => ({
+      no,
+      of,
+      text: text.slice(no * MOST_IN_PART, (no + 1) * MOST_IN_PART),
+    }));
+  }
+
+  /** The talk that `saved` kept; `null` if a piece is not there any more. */
+  static of(words: readonly TalkWord[]): RunTalk | null {
+    const parts = words
+      .filter(({ what, body }) => what === 'talk' && body !== null)
+      .map(({ body }) => body as TalkWords['talk'])
+      .sort((a, b) => a.no - b.no);
+    if (parts.length === 0 || parts.length !== parts[0]!.of) return null;
+    const kept = JSON.parse(parts.map(({ text }) => text).join('')) as Kept;
+    const talk = new RunTalk();
+    for (const [entry, by] of kept.entries) {
+      talk.#entries.push(entry);
+      if (by !== null) talk.#by.set(entry, by);
+    }
+    talk.#system = kept.system;
+    talk.#heard = kept.heard;
+    talk.#upTo = kept.upTo;
+    talk.#words.push(...kept.words);
+    talk.open = kept.open;
+    for (const { plan, results, ...rest } of kept.plans) {
+      const known = planOfText(plan);
+      talk.plans.set(known.planId, {
+        ...rest,
+        kept: known,
+        results: new Map(results.map((result) => [result.step, result])),
+      });
+    }
+    for (const deed of kept.deeds) talk.deeds.set(deed.no, deed);
+    talk.#news.push(kept.news);
+    talk.shown.push(...kept.shown);
+    for (const planId of kept.since) talk.since.add(planId);
+    talk.undone.push(...kept.undone);
+    for (const one of kept.waiting) talk.waiting.set(one.callId, one);
+    const { seq, request, company, spentBefore, calls } = kept;
+    const { title, openedBy, reported, answered } = kept;
+    return Object.assign(talk, {
+      ...{ seq, request, company, spentBefore, calls },
+      ...{ title, openedBy, reported, answered },
+    });
   }
 
   /** Every tool that was asked for has an answer before anything else is said. */

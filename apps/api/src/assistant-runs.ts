@@ -15,6 +15,7 @@ import {
   OperationsAgentSession,
   readTaskBoard,
   RunRefusal,
+  NOT_SHOWN,
   RunTalk,
   RunWorker,
   runStanding,
@@ -43,7 +44,6 @@ import {
 } from '../../../packages/postgres-provider/src/agent-run-store.js';
 import type { ComposedApplicationRuntime } from '../../../packages/postgres-provider/src/composed-application-runtime.js';
 import {
-  ASSISTANT_CONVERSATION_CAP_USD,
   ASSISTANT_DEFAULT_PRICES,
   detailSurfaces,
   handOff,
@@ -158,7 +158,9 @@ export function createAssistantRuns(
   if (!runtime.agentRuns)
     throw new Error('kept chats are open in the local demo only');
   const { agentRuns } = runtime;
-  const capUsd = options.capUsd ?? ASSISTANT_CONVERSATION_CAP_USD;
+  // None at the start: a chat goes on for as long as its work needs. What it
+  // has cost is always shown.
+  const capUsd = options.capUsd ?? null;
   const eligibility = new Map<string, Map<string, boolean>>();
   const watching = new Map<string, Set<(event: LiveEvent) => void>>();
   const steps = new Map<string, string>();
@@ -236,7 +238,7 @@ export function createAssistantRuns(
           ...(await handOff(
             options,
             { meter, cookie },
-            capUsd,
+            capUsd ?? Infinity,
             request,
             signal,
           )),
@@ -348,8 +350,10 @@ export function createAssistantRuns(
         // Whether it is theirs is asked every time, whatever is known here.
         const now = await runs.open(runId, known?.stored);
         await takeNewWords(talk, (after, most) =>
-          runs.words(runId, after, most),
+          runs.words(runId, after, most, NOT_SHOWN),
         );
+        // What is not shown lies in between; it is not looked for again.
+        talk.seq = Math.max(talk.seq, now.seq);
         return now;
       });
       remember(key, talk, stored);
@@ -444,7 +448,7 @@ export function createAssistantRuns(
         },
       ],
     };
-    const limit = Math.round(capUsd * 1_000_000);
+    const limit = capUsd === null ? null : Math.round(capUsd * 1_000_000);
     const start = async (runId: string) => {
       wanted(runId);
       const stored = await inCompany(request, (runs) =>
@@ -487,7 +491,7 @@ export function createAssistantRuns(
     }
   }
   const usedUp = () =>
-    `This conversation has used its spending limit of USD ${capUsd.toFixed(2)}. Start a new conversation to keep going.`;
+    `This conversation has used its spending limit of USD ${(capUsd ?? 0).toFixed(2)}. Start a new conversation to keep going.`;
 
   async function ask(request: RunRequest): Promise<void> {
     const { response, company } = request;

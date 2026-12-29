@@ -5,6 +5,8 @@
 --    after the other, never changed and never removed. platform.agent_run_contents: the words, plans and exact
 --    inputs of an event, apart from it, so that they can be erased while the history stays.
 --    platform.agent_messages: which message of one run reached which other run.
+--    platform.agent_run_saves: for a long run, how it stood at one of its events, so that a worker or a page does not
+--    read it from the first event each time. No words are in it. It can always be made again from the events.
 -- 2. platform.agent_task_lists, agent_task_events, agent_task_contents: the same for a list of tasks that several
 --    runs and their person work from.
 -- 3. What may follow what is decided in one place outside the database (run-state.ts, task-list.ts). Here is what
@@ -12,8 +14,8 @@
 --    event they have not seen; that history stays; and who says what. The login of the pages writes only what a
 --    person does, for the signed-in person, never for an AI or a robot. The login of the worker writes only what
 --    the AI does: it cannot speak, say yes, settle a doubt or raise a limit in a person's place.
--- No role, permission or table grant. Twelve functions may be called: seven by both logins, two by the pages'
--- (north_star_runtime) and three by the worker's (north_star_workflow_worker). Both logins exist.
+-- No role, permission or table grant. Thirteen functions may be called: seven by both logins, two by the pages'
+-- (north_star_runtime) and four by the worker's (north_star_workflow_worker). Both logins exist.
 
 CREATE TABLE platform.agent_runs (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, run_id uuid NOT NULL,
@@ -71,6 +73,18 @@ CREATE TABLE platform.agent_messages (
   FOREIGN KEY (tenant_id,environment_id,to_run_id,to_seq) REFERENCES platform.agent_run_events(tenant_id,environment_id,run_id,seq)
 );
 
+CREATE TABLE platform.agent_run_saves (
+  tenant_id uuid NOT NULL, environment_id uuid NOT NULL, run_id uuid NOT NULL,
+  -- After which event it stood so, and by which rules that was worked out.
+  seq integer NOT NULL, version integer NOT NULL CHECK (version>=1),
+  state jsonb NOT NULL CHECK (jsonb_typeof(state)='object'),
+  -- The event with the newest summary of the talk, if there is one: older words are not needed to go on.
+  talk_from integer CHECK (talk_from BETWEEN 1 AND seq),
+  PRIMARY KEY (tenant_id,environment_id,run_id),
+  FOREIGN KEY (tenant_id,environment_id,run_id,seq) REFERENCES platform.agent_run_events(tenant_id,environment_id,run_id,seq),
+  FOREIGN KEY (tenant_id,environment_id,run_id,talk_from) REFERENCES platform.agent_run_events(tenant_id,environment_id,run_id,seq)
+);
+
 CREATE TABLE platform.agent_task_lists (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, list_id uuid NOT NULL,
   company_id uuid NOT NULL, owner_principal_id uuid NOT NULL, seq integer NOT NULL CHECK (seq>=0),
@@ -110,13 +124,15 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
     IF TG_TABLE_NAME IN ('agent_runs','agent_task_lists') THEN
       IF NEW.seq>=OLD.seq AND to_jsonb(NEW)-ARRAY['seq','last_at','heard_at','heard_fence','status','next_at','standing']
         =to_jsonb(OLD)-ARRAY['seq','last_at','heard_at','heard_fence','status','next_at','standing'] THEN RETURN NEW; END IF; END IF;
+    IF TG_TABLE_NAME='agent_run_saves' THEN
+      IF NEW.seq>=OLD.seq AND (NEW.tenant_id,NEW.environment_id,NEW.run_id)=(OLD.tenant_id,OLD.environment_id,OLD.run_id) THEN RETURN NEW; END IF; END IF;
     IF TG_TABLE_NAME IN ('agent_run_contents','agent_task_contents') THEN
       IF OLD.body IS NOT NULL AND NEW.body IS NULL
         AND to_jsonb(NEW)-ARRAY['body','erased_at']=to_jsonb(OLD)-ARRAY['body','erased_at'] THEN RETURN NEW; END IF; END IF; END IF;
   RAISE EXCEPTION 'agent.kept' USING ERRCODE='55000'; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.agent_history_kept() FROM PUBLIC;
 DO $$ DECLARE one text; BEGIN
-  FOREACH one IN ARRAY ARRAY['agent_runs','agent_run_events','agent_run_contents','agent_messages',
+  FOREACH one IN ARRAY ARRAY['agent_runs','agent_run_events','agent_run_contents','agent_messages','agent_run_saves',
       'agent_task_lists','agent_task_events','agent_task_contents'] LOOP
     EXECUTE format('ALTER TABLE platform.%I ENABLE ROW LEVEL SECURITY',one);
     EXECUTE format('ALTER TABLE platform.%I FORCE ROW LEVEL SECURITY',one);
@@ -167,13 +183,18 @@ DECLARE who uuid:=north_star_internal.agent_caller(c); h platform.agent_runs; BE
   RETURN h; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.agent_run_of(uuid,uuid,boolean) FROM PUBLIC;
 
--- The run and its events after a number. `locked`: nobody else writes in it until this transaction ends.
-CREATE FUNCTION platform.agent_run_open(run uuid,c uuid,after integer,locked boolean) RETURNS jsonb
+-- The run and its events after a number. `locked`: nobody else writes in it until this transaction ends. Where a
+-- state was saved later than that number, by the caller's own rules, that state and the events after it.
+CREATE FUNCTION platform.agent_run_open(run uuid,c uuid,after integer,locked boolean,rules integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,c,locked); BEGIN
+DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,c,locked); kept platform.agent_run_saves; talk integer; BEGIN
   IF h.run_id IS NULL THEN RETURN NULL; END IF;
+  SELECT s.talk_from INTO talk FROM platform.agent_run_saves s WHERE (s.tenant_id,s.environment_id,s.run_id)=(h.tenant_id,h.environment_id,h.run_id);
+  SELECT * INTO kept FROM platform.agent_run_saves s WHERE (s.tenant_id,s.environment_id,s.run_id)=(h.tenant_id,h.environment_id,h.run_id)
+    AND s.version=rules AND s.seq>after AND s.seq<=h.seq;
+  after:=coalesce(kept.seq,after);
   RETURN jsonb_build_object('runId',h.run_id,'companyId',h.company_id,'ownerId',h.owner_principal_id,'leadId',h.lead_run_id,'seq',h.seq,
-    'heardAt',h.heard_at,'heardFence',h.heard_fence,'now',north_star_internal.agent_clock(),'events',coalesce((
+    'heardAt',h.heard_at,'heardFence',h.heard_fence,'now',north_star_internal.agent_clock(),'talkFrom',talk,'state',kept.state,'events',coalesce((
       SELECT jsonb_agg(v.data||jsonb_build_object('kind',v.kind,'at',v.at) ORDER BY v.seq) FROM platform.agent_run_events v
         WHERE (v.tenant_id,v.environment_id,v.run_id)=(h.tenant_id,h.environment_id,h.run_id) AND v.seq>after AND v.seq<=h.seq),'[]')); END $$;
 
@@ -245,6 +266,16 @@ DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,NULL,true); 
     WHERE (r.tenant_id,r.environment_id,r.run_id)=(h.tenant_id,h.environment_id,h.run_id);
   RETURN h.seq; END $$;
 
+-- Keeps how the run stands after its newest event, over what was kept before. `talk`: the event with a new summary.
+CREATE FUNCTION platform.agent_run_save(run uuid,expected integer,rules integer,state jsonb,talk integer) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,NULL,true); BEGIN
+  IF session_user<>'north_star_workflow_worker' OR h.run_id IS NULL THEN RAISE EXCEPTION 'agent.unavailable' USING ERRCODE='42501'; END IF;
+  IF h.seq IS DISTINCT FROM expected THEN RAISE EXCEPTION 'agent.sequence' USING ERRCODE='40001'; END IF;
+  INSERT INTO platform.agent_run_saves AS s VALUES(h.tenant_id,h.environment_id,h.run_id,h.seq,rules,state,talk)
+    ON CONFLICT (tenant_id,environment_id,run_id) DO UPDATE SET seq=excluded.seq,version=excluded.version,state=excluded.state,
+      talk_from=coalesce(excluded.talk_from,s.talk_from); END $$;
+
 -- The run that has waited longest for a worker, held for this transaction. One that another worker looks at is passed over.
 CREATE FUNCTION platform.agent_run_due(moment bigint,leave_out uuid[]) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -272,8 +303,9 @@ DECLARE who uuid:=north_star_internal.agent_caller(c); h platform.agent_runs; BE
         =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),who,c)
       ORDER BY a.last_at DESC,a.run_id LIMIT least(greatest(most,1),200)) r),'[]'); END $$;
 
--- The words of a run after a number, in order; for a message that arrived, those of the run that sent it.
-CREATE FUNCTION platform.agent_run_words(run uuid,c uuid,after integer,most integer) RETURNS jsonb
+-- The words of a run after a number, in order; for a message that arrived, those of the run that sent it. A page
+-- names the kinds it does not show (`leave_out`): what the AI looked up on the way is most of a long run.
+CREATE FUNCTION platform.agent_run_words(run uuid,c uuid,after integer,most integer,leave_out text[]) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,c,false); BEGIN
   IF h.run_id IS NULL THEN RETURN NULL; END IF;
@@ -281,7 +313,7 @@ DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,c,false); BE
       'fromRunId',w.sender) ORDER BY w.seq,w.part)
     FROM (SELECT * FROM (
         SELECT x.seq,x.part,x.what,x.body,x.erased_at,NULL::uuid AS sender FROM platform.agent_run_contents x
-          WHERE (x.tenant_id,x.environment_id,x.run_id)=(h.tenant_id,h.environment_id,h.run_id) AND x.seq>after
+          WHERE (x.tenant_id,x.environment_id,x.run_id)=(h.tenant_id,h.environment_id,h.run_id) AND x.seq>after AND x.what<>ALL(leave_out)
         UNION ALL
         SELECT m.to_seq,x.part,x.what,x.body,x.erased_at,m.from_run_id FROM platform.agent_messages m JOIN platform.agent_run_contents x
             ON (x.tenant_id,x.environment_id,x.run_id,x.seq)=(m.tenant_id,m.environment_id,m.from_run_id,m.from_seq)
@@ -381,18 +413,20 @@ DECLARE l platform.agent_task_lists:=north_star_internal.agent_tasks_of(list,c,N
   GET DIAGNOSTICS erased=ROW_COUNT;
   RETURN erased; END $$;
 
-REVOKE ALL ON FUNCTION platform.agent_run_open(uuid,uuid,integer,boolean),platform.agent_run_append(uuid,uuid,integer,jsonb,jsonb),
-  platform.agent_run_heard(uuid,integer,bigint,bigint),platform.agent_run_due(bigint,uuid[]),platform.agent_runs_of(uuid,uuid,integer),
-  platform.agent_run_words(uuid,uuid,integer,integer),platform.agent_run_erase(uuid,uuid),platform.agent_tasks_open(uuid,uuid,uuid,boolean),
+REVOKE ALL ON FUNCTION platform.agent_run_open(uuid,uuid,integer,boolean,integer),platform.agent_run_append(uuid,uuid,integer,jsonb,jsonb),
+  platform.agent_run_heard(uuid,integer,bigint,bigint),platform.agent_run_save(uuid,integer,integer,jsonb,integer),
+  platform.agent_run_due(bigint,uuid[]),platform.agent_runs_of(uuid,uuid,integer),
+  platform.agent_run_words(uuid,uuid,integer,integer,text[]),platform.agent_run_erase(uuid,uuid),platform.agent_tasks_open(uuid,uuid,uuid,boolean),
   platform.agent_tasks_append(uuid,uuid,uuid,integer,jsonb),platform.agent_task_lists_of(uuid,uuid),platform.agent_task_lists_worked(uuid),
   platform.agent_task_erase(uuid,uuid,text) FROM PUBLIC;
 -- Both: read and add, each as far as agent_caller and the lists of kinds let them.
-GRANT EXECUTE ON FUNCTION platform.agent_run_open(uuid,uuid,integer,boolean),platform.agent_run_append(uuid,uuid,integer,jsonb,jsonb),
-  platform.agent_run_words(uuid,uuid,integer,integer),platform.agent_tasks_open(uuid,uuid,uuid,boolean),
+GRANT EXECUTE ON FUNCTION platform.agent_run_open(uuid,uuid,integer,boolean,integer),platform.agent_run_append(uuid,uuid,integer,jsonb,jsonb),
+  platform.agent_run_words(uuid,uuid,integer,integer,text[]),platform.agent_tasks_open(uuid,uuid,uuid,boolean),
   platform.agent_tasks_append(uuid,uuid,uuid,integer,jsonb),platform.agent_task_lists_of(uuid,uuid),
   platform.agent_runs_of(uuid,uuid,integer) TO north_star_runtime,north_star_workflow_worker;
 -- The person alone.
 GRANT EXECUTE ON FUNCTION platform.agent_run_erase(uuid,uuid),platform.agent_task_erase(uuid,uuid,text) TO north_star_runtime;
 -- The worker alone.
-GRANT EXECUTE ON FUNCTION platform.agent_run_heard(uuid,integer,bigint,bigint),platform.agent_run_due(bigint,uuid[]),
+GRANT EXECUTE ON FUNCTION platform.agent_run_heard(uuid,integer,bigint,bigint),platform.agent_run_save(uuid,integer,integer,jsonb,integer),
+  platform.agent_run_due(bigint,uuid[]),
   platform.agent_task_lists_worked(uuid) TO north_star_workflow_worker;

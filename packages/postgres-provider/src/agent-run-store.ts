@@ -26,6 +26,7 @@ import {
   runFree,
   runHeard,
   RunRefusal,
+  RUN_STATE_VERSION,
   runStanding,
   type RunEvent,
   type RunStanding,
@@ -53,6 +54,8 @@ export interface RunWords {
 export interface StoredRun {
   readonly run: RunState;
   readonly seq: number;
+  /** The event with the newest summary of its talk; `null` without one. */
+  readonly talkFrom: number | null;
   readonly companyId: string;
   readonly ownerId: string;
 }
@@ -62,6 +65,8 @@ export interface HeldRun extends StoredRun {
   readonly fence: number;
 }
 export interface ClaimedRun extends HeldRun {
+  /** Events that had to be read to take it: what `save` would spare. */
+  readonly folded: number;
   readonly words?: readonly StoredWords[];
 }
 /** Parts of a run's words that come along when it is taken. */
@@ -155,10 +160,15 @@ interface RunRow {
   readonly heardAt: number | null;
   readonly heardFence: number | null;
   readonly now: number;
+  readonly talkFrom: number | null;
+  /** Kept for a long run: how it stood just before `events`. */
+  readonly state: RunState | null;
   readonly events: readonly RunEvent[];
 }
 interface Opened extends StoredRun {
   readonly now: number;
+  /** How many events were read for it. */
+  readonly folded: number;
 }
 interface Written {
   readonly event: RunEvent;
@@ -196,14 +206,12 @@ class Journal {
     runId: string,
     { known, locked }: { known?: StoredRun | undefined; locked: boolean },
   ): Promise<Opened> {
-    const row = await this.#ask<RunRow | null>('agent_run_open($1,$2,$3,$4)', [
-      runId,
-      this.company,
-      known?.seq ?? 0,
-      locked,
-    ]);
+    const row = await this.#ask<RunRow | null>(
+      'agent_run_open($1,$2,$3,$4,$5)',
+      [runId, this.company, known?.seq ?? 0, locked, RUN_STATE_VERSION],
+    );
     if (!row) throw new AgentRunNotThere();
-    let run: RunState | null = known?.run ?? null;
+    let run: RunState | null = row.state ?? known?.run ?? null;
     try {
       for (const event of row.events) run = applyRunEvent(run, event);
     } catch (error) {
@@ -216,6 +224,8 @@ class Journal {
       seq: row.seq,
       companyId: row.companyId,
       ownerId: row.ownerId,
+      talkFrom: row.talkFrom,
+      folded: row.events.length,
       now: Math.max(this.clock(row.now), run!.at),
     };
   }
@@ -283,7 +293,7 @@ class Journal {
         event: {
           kind: 'wasTold',
           fromRunId: runId,
-          chain: nextChain(after.run),
+          ...nextChain(after.run),
           at: to.at,
         },
         from: { runId, seq: after.seq },
@@ -334,6 +344,16 @@ class Journal {
     ]);
   }
 
+  save({ run, seq }: StoredRun, talkFrom: number | null) {
+    return this.#ask<null>('agent_run_save($1,$2,$3,$4,$5)', [
+      run.runId,
+      seq,
+      RUN_STATE_VERSION,
+      JSON.stringify(run),
+      talkFrom,
+    ]);
+  }
+
   /** `runId`: whose sister chats, for the worker; the person's are their own. */
   runs(runId: string | null, most: number) {
     return this.#ask<readonly RunCard[]>('agent_runs_of($1,$2,$3)', [
@@ -343,10 +363,15 @@ class Journal {
     ]);
   }
 
-  async words(runId: string, after: number, most: number) {
+  async words(
+    runId: string,
+    after: number,
+    most: number,
+    leaveOut: readonly string[] = [],
+  ) {
     const words = await this.#ask<readonly StoredWords[] | null>(
-      'agent_run_words($1,$2,$3,$4)',
-      [runId, this.company, after, most],
+      'agent_run_words($1,$2,$3,$4,$5)',
+      [runId, this.company, after, most, leaveOut],
     );
     if (!words) throw new AgentRunNotThere();
     return words;
@@ -459,8 +484,8 @@ export interface StoredWords extends RunWords {
 /** A run that a person begins. */
 export interface NewRun {
   readonly runId: string;
-  /** Millionths of a US dollar. */
-  readonly limit: number;
+  /** Millionths of a US dollar; `null` without a limit. */
+  readonly limit: number | null;
   readonly mayWrite: boolean;
   readonly title?: string;
 }
@@ -536,8 +561,13 @@ export class AgentRunsOfPerson {
     return this.#in((journal) => journal.runs(null, most));
   }
 
-  words(runId: string, after = 0, most = 200): Promise<readonly StoredWords[]> {
-    return this.#in((journal) => journal.words(runId, after, most));
+  words(
+    runId: string,
+    after = 0,
+    most = 200,
+    leaveOut: readonly string[] = [],
+  ): Promise<readonly StoredWords[]> {
+    return this.#in((journal) => journal.words(runId, after, most, leaveOut));
   }
 
   /** Of a run that has ended, with its helpers. The number of parts erased. */
@@ -657,11 +687,13 @@ export class AgentRunWorker {
         ]);
         const after = knownTo?.(runId) ?? null;
         const words =
-          after === null
+          // Then the reader begins with the summary, not with the first word.
+          after === null || (after === 0 && run.talkFrom !== null)
             ? null
             : await journal.words(runId, after, MOST_ALONG + 1);
         return {
           ...run,
+          folded: opened.folded,
           fence: run.run.fence,
           ...(words && words.length <= MOST_ALONG ? { words } : {}),
         };
@@ -684,13 +716,14 @@ export class AgentRunWorker {
     return this.#in(async (journal) => {
       const { runId } = held.run;
       const opened = await journal.openAll([runId, ...others], held);
-      const { run, seq, companyId, ownerId, now } = opened.get(runId)!;
+      const { run, seq, companyId, ownerId, talkFrom, now } =
+        opened.get(runId)!;
       // Also for what carries no fence of its own, as `paused`.
       if (!run.worker || run.fence !== held.fence)
         throw new RunRefusal('notTheWorker');
       return work(
         journal,
-        { run, seq, companyId, ownerId, fence: held.fence },
+        { run, seq, companyId, ownerId, talkFrom, fence: held.fence },
         now,
         opened,
       );
@@ -746,6 +779,17 @@ export class AgentRunWorker {
       });
       await journal.heard(run);
       return { ...mine, run };
+    });
+  }
+
+  /**
+   * Keeps how a long run stands now, so that whoever takes it up does not read
+   * it from the first event. `talkFrom`: the event with a new summary.
+   */
+  save(held: HeldRun, talkFrom: number | null = null): Promise<HeldRun> {
+    return this.#held(held, [], async (journal, mine) => {
+      await journal.save(mine, talkFrom);
+      return { ...mine, talkFrom: talkFrom ?? mine.talkFrom };
     });
   }
 

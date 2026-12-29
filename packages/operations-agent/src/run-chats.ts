@@ -19,6 +19,8 @@ import { randomUUID } from 'node:crypto';
 import { isRecord } from './catalog.js';
 import type { ToolCall } from './model.js';
 import {
+  broughtNothing,
+  goesRound,
   RUN_LIMITS,
   runEnded,
   runLeft,
@@ -65,7 +67,7 @@ export interface ChatStore {
     held: HeldRun,
     helper: {
       readonly runId: string;
-      readonly limit: number;
+      readonly limit: number | null;
       readonly mayWrite: boolean;
     },
     words: readonly Word[],
@@ -111,7 +113,7 @@ export const CHAT_TOOLS: readonly ModelToolDefinition[] = Object.freeze([
   },
   {
     name: 'chat_open',
-    description: `Open another chat that works beside you on one part of the job and tells you its answer. It knows nothing of this talk: say in "request" everything it needs. For large work that falls into independent parts, not for a quick look. At most ${String(RUN_LIMITS.helpers)} at once. Tell the person that you opened it.`,
+    description: `Open another chat that works beside you on one part of the job and tells you its answer. It knows nothing of this talk: say in "request" everything it needs. For large work that falls into independent parts, not for a quick look. Those for which there is no place yet begin as soon as there is one. Tell the person that you opened it.`,
     inputSchema: schema(
       {
         name: text('A short name, as it stands in the list of chats.'),
@@ -192,11 +194,25 @@ export const nameOf = (title: unknown): string =>
 export function toolEntries(
   run: RunState,
   call: ToolCall,
-  input: string,
+  digest: (value: unknown) => string,
   answer: { readonly content: unknown; readonly isError: boolean },
   words: readonly TalkWordOf[] = [],
 ): WorkEntry[] {
   const no = run.steps.length + 1;
+  const input = digest(call.input ?? null);
+  const result = digest(answer.content ?? null);
+  // Going round is seen by what comes back, never by how much was done.
+  const again =
+    broughtNothing(run, { no, tool: call.name, input }, result) &&
+    run.same + 1 >= RUN_LIMITS.same;
+  const content = again
+    ? {
+        ...(isRecord(answer.content)
+          ? answer.content
+          : { answer: answer.content }),
+        host: goesRound(run.same + 1),
+      }
+    : answer.content;
   return [
     {
       event: {
@@ -213,6 +229,7 @@ export function toolEntries(
         kind: 'stepEnded',
         no,
         how: answer.isError ? 'refused' : 'done',
+        result,
       },
       words: [
         ...words,
@@ -220,7 +237,7 @@ export function toolEntries(
           what: 'result',
           body: {
             callId: call.id,
-            content: JSON.stringify(answer.content),
+            content: JSON.stringify(content),
             isError: answer.isError,
           },
         },
@@ -228,6 +245,9 @@ export function toolEntries(
     },
   ];
 }
+
+/** Into how many parts a chat with a limit divides its money. */
+const SHARES = 6;
 
 /** Why it cannot be done, for the model. */
 class Not extends Error {}
@@ -237,7 +257,7 @@ const WHY_RUN: Partial<Record<string, string>> = {
   notOpen: 'that chat was just stopped by the person',
   chatsOnly:
     'the chats have written to each other for a long time without the person. Stop here and tell the person how it stands',
-  badHelper: `not now: at most ${String(RUN_LIMITS.helpers)} chats that you opened work at once, and a chat that was opened by another opens none`,
+  badHelper: 'a chat that was opened by another opens none',
   badAmount: 'no money of this chat is left for another one',
   overLimit: 'no money of this chat is left for another one',
 };
@@ -269,7 +289,7 @@ export class RunChats {
     return toolEntries(
       this.hand.run,
       call,
-      this.digest(call.input ?? null),
+      this.digest,
       { content, isError },
       words,
     );
@@ -353,18 +373,21 @@ export class RunChats {
     const { hand } = this;
     const { run, talk } = hand;
     const working = run.helpers.filter((h) => h.state === 'working').length;
-    // Each gets the same, and one part stays here to put it together; but never
-    // so little that it could not even begin.
-    const half = Math.floor(runLeft(run) / 2);
-    const least = await this.least(request);
-    if (least > half)
-      throw new Not(
-        'too little money is left in this chat for another one: do it here, or tell the person',
+    // Where nobody set a limit there is none for it either. Else each gets the
+    // same, and one part stays here to put it together; but never so little
+    // that it could not even begin.
+    let limit: number | null = null;
+    if (run.limit !== null) {
+      const least = await this.least(request);
+      if (least > Math.floor(runLeft(run) / 2))
+        throw new Not(
+          'too little money is left in this chat for another one: do it here, or tell the person',
+        );
+      limit = Math.max(
+        least,
+        Math.floor(runLeft(run) / Math.max(2, SHARES - working)),
       );
-    const limit = Math.max(
-      least,
-      Math.floor(runLeft(run) / Math.max(2, RUN_LIMITS.helpers + 1 - working)),
-    );
+    }
     const runId = randomUUID();
     await hand.reach((held) =>
       this.store.beginHelper(
