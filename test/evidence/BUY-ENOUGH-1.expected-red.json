@@ -8,8 +8,41 @@
       "file": "packages/canonical-model/src/made-plan.ts",
       "original": "      drafted -\n      lateTotal -\n",
       "replacement": "      drafted -\n",
-      "test": { "files": ["test/unit/enough.test.ts"] },
-      "kills": []
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "7 days at 3 a day and 5 spare, 8 there and 10 that come too late: 20",
+          "expected": "'8' !== '18'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is used and what is promised are not added: the larger counts",
+          "expected": "'8'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what comes on the last day counts, a day later it does not",
+          "expected": "'8' !== '18'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "the same for what is made, and its parts are for what is really made",
+          "expected": "'8'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "a late delivery still covers what is promised after it",
+          "expected": "'0' !== '10'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "each figure of the sum adds up to what is missing on that day",
+          "expected": "'7'"
+        }
+      ]
     },
     {
       "name": "be-late-never-comes",
@@ -17,8 +50,43 @@
       "file": "packages/canonical-model/src/made-plan.ts",
       "original": "        there += exactUnits(coming.shift()!.quantity);\n",
       "replacement": "        coming.shift();\n",
-      "test": { "files": ["test/unit/enough.test.ts"] },
-      "kills": []
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "a late delivery still covers what is promised after it",
+          "expected": "'10' !== '0'"
+        }
+      ]
+    },
+    {
+      "name": "be-use-and-promises-added",
+      "claim": "The larger of what is used and what is promised counts, never both (silent harm: bought twice).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "let beyond = enough.used > wantedNow ? enough.used - wantedNow : 0n;",
+      "replacement": "let beyond = enough.used;",
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is used and what is promised are not added: the larger counts",
+          "expected": "'30'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "a late delivery still covers what is promised after it",
+          "expected": "'10'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "each figure of the sum adds up to what is missing on that day",
+          "expected": "'26'"
+        }
+      ]
     },
     {
       "name": "be-parts-of-the-missing",
@@ -26,8 +94,16 @@
       "file": "packages/canonical-model/src/made-plan.ts",
       "original": "(index === missing.length - 1 ? proposed : up(settled(sum), 1n)) -",
       "replacement": "up(settled(sum), 1n) -",
-      "test": { "files": ["test/unit/enough.test.ts"] },
-      "kills": []
+      "test": {
+        "files": ["test/unit/enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "the same for what is made, and its parts are for what is really made",
+          "expected": "'36' !== '40'"
+        }
+      ]
     },
     {
       "name": "be-use-of-another-company",
@@ -35,8 +111,16 @@
       "file": "packages/postgres-provider/src/enough-read.ts",
       "original": "              AND m.${q(movement.legalEntity!.column)} = $1::uuid\n",
       "replacement": "              AND $1::uuid IS NOT NULL\n",
-      "test": { "files": ["test/postgres/buy-enough.test.ts"] },
-      "kills": []
+      "test": {
+        "files": ["test/postgres/buy-enough.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough.test.ts",
+          "name": "a second company sees and gets nothing",
+          "expected": "90 EA left stock"
+        }
+      ]
     }
   ]
 }
