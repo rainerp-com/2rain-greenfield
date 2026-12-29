@@ -63,6 +63,8 @@ export interface DeclaredListState {
   /** Values are typed into: `on`, or the one row that is open. */
   readonly typing?: string | undefined;
   readonly filterValues: Readonly<Record<string, string>>;
+  /** PAGES-1: only rows with this value in a column the list shows. */
+  readonly holds?: readonly HeldValue[] | undefined;
   readonly referenceScope?: SharedListQueryRequest['referenceScope'];
   readonly includeArchived: boolean;
   readonly page: number;
@@ -79,6 +81,41 @@ export interface DeclaredListState {
 }
 
 export type DeclaredListColumn = SurfaceList['columns'][number];
+interface HeldValue {
+  readonly field: DeclaredListColumn['field'];
+  readonly value: string;
+}
+/** `is=<field>~<value>`: a stage or choice a column of the list has. A field
+ * the list does not show this person narrows nothing and says nothing. */
+export const HOLDS = 'is';
+const MOST_HELD = 4;
+export const heldValue = (one: {
+  readonly field: string;
+  readonly value: string;
+}) => `${one.field}~${one.value}`;
+export function readHeld(
+  columns: readonly DeclaredListColumn[],
+  given: readonly string[],
+): readonly HeldValue[] {
+  const held = new Map<string, HeldValue>();
+  for (const one of given) {
+    const [field = '', value = ''] = one.split('~');
+    const column = columns.find(
+      (candidate) =>
+        candidate.field === field &&
+        !candidate.relation &&
+        !candidate.reference &&
+        !candidate.figure,
+    );
+    if (
+      column &&
+      held.size < MOST_HELD &&
+      /^[\w.-]{1,120}:[\w.-]{1,120}$/u.test(value)
+    )
+      held.set(field, { field: column.field, value });
+  }
+  return Object.freeze([...held.values()]);
+}
 
 export function orderedColumns(
   list: SurfaceList,
@@ -188,9 +225,13 @@ export function readDeclaredListState(
       : undefined;
   // Rows of an engine are no records of the list; there it narrows nothing.
   const only = list.source ? [] : onlyRecords(url.searchParams);
+  const holds = list.source
+    ? []
+    : readHeld(list.columns, url.searchParams.getAll(HOLDS));
   return Object.freeze({
     ...(only.length ? { only } : {}),
     filterValues: Object.freeze(filterValues),
+    ...(holds.length ? { holds } : {}),
     ...(group ? { group } : {}),
     ...(columns.some((column) => chosen.has(column.columnId)) &&
     shown.length < columns.length
@@ -280,6 +321,7 @@ export function declaredListParameters(
   if (next.viewId) parameters.set('view', next.viewId);
   for (const [filterId, value] of Object.entries(next.filterValues))
     parameters.set(filterId, value);
+  for (const one of next.holds ?? []) parameters.append(HOLDS, heldValue(one));
   if (next.referenceScope) {
     parameters.set('link', next.referenceScope.relationId);
     parameters.set('linkedRecord', next.referenceScope.recordId);
@@ -836,6 +878,15 @@ export function declaredViewFilters(
         ? []
         : [Object.freeze({ fieldId: filter.field, value })];
     }),
+    ...(state.holds ?? []).flatMap(({ field, value }) =>
+      pinned.has(field) ||
+      list.filters.some(
+        (filter) =>
+          filter.field === field && filter.filterId in state.filterValues,
+      )
+        ? []
+        : [Object.freeze({ fieldId: field, value })],
+    ),
   ]);
 }
 

@@ -10359,6 +10359,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     adjustableFilters.some(
       (filter) => state.filterValues[filter.filterId] !== undefined,
     ) ||
+    state.holds !== undefined ||
     state.referenceScope !== undefined;
   const formHidden = [
     ...declaredListParameters(state, base, { page: 1 }).entries(),
@@ -10404,7 +10405,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
             '',
           )}</select></div><div class="form-field"><label for="${controlId('dir')}">Order</label><select id="${controlId('dir')}" name="dir"><option value="asc"${current?.direction === 'descending' ? '' : ' selected'}>Ascending</option><option value="desc"${current?.direction === 'descending' ? ' selected' : ''}>Descending</option></select></div>`
       : '';
-  const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, referenceScope: undefined, page: 1, search: '' }).toString()}`;
+  const clearHref = `/?${declaredListParameters(state, base, { filterValues: {}, holds: undefined, referenceScope: undefined, page: 1, search: '' }).toString()}`;
   // UI-POLISH-1: one control row -- search, filters, sort, Apply, then
   // Export at its end. On a phone the row folds behind one "Filter"
   // disclosure that counts what narrows the List, so records come first; on
@@ -10414,7 +10415,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     adjustableFilters.filter(
       (filter) => state.filterValues[filter.filterId] !== undefined,
     ).length +
-    (state.referenceScope !== undefined ? 1 : 0);
+    (state.referenceScope !== undefined ? 1 : 0) +
+    (state.holds?.length ?? 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
   const controls = `<details class="list-filter" data-list-filter${input.engine?.answersText ? ' open' : ''}${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
   // What the view says about itself (who it is filtered to, what it is pinned
@@ -10431,6 +10433,18 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
                 : ''
             }`
       } <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
+    : '';
+  // PAGES-1: and one that is kept to a value of a column.
+  const held = state.holds?.length
+    ? `<span class="muted" role="status" data-only-with>${escapeHtml(
+        state.holds
+          .map(({ field, value }) => {
+            const heading =
+              columns.find((column) => column.field === field)?.label ?? '';
+            return `Only where ${heading} is ${input.present({ values: {} } as SemanticRecordDto, field, value)}.`;
+          })
+          .join(' '),
+      )}</span>`
     : '';
   // And a file with a gap says so before it is sent to another program. It has
   // every column of the view, also one this person hid on the page.
@@ -10466,13 +10480,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     fileGaps ||
     fileQuotes ||
     onlyThese ||
+    held ||
     programSaid ||
     viewerNotice ||
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
     undeclaredPins
-      ? `<div class="list-notes">${programSaid}${onlyThese}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
+      ? `<div class="list-notes">${programSaid}${onlyThese}${held}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut =

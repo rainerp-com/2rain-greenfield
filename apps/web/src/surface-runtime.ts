@@ -550,6 +550,9 @@ import {
   orderedColumns,
   orderedViews,
   readDeclaredListState,
+  HOLDS,
+  heldValue,
+  readHeld,
   viewNeedsProgress,
   viewNeedsSupply,
   withheldProgressQuery,
@@ -2405,8 +2408,9 @@ async function renderSurfaceRuntimeWithDataInContext(
         // The ordinary page asks again, and says what is wrong.
       ).catch(() => null)
     : null;
+  // PAGES-1: a piece stands in the company its page has proved already.
   const entry =
-    explicitReport || names
+    explicitReport || names || drawnAs() === 'piece'
       ? null
       : await resolveWorkspaceEntry(
           view,
@@ -13431,7 +13435,8 @@ async function landingCompanyContext(
   currentUrl: URL,
 ): Promise<WorkspaceContextBar | null> {
   const landing = landingSurface(selection.navigation, selection.surfaces);
-  if (!landing?.launcher || !landing.workspace?.entry) return null;
+  if (!landing?.launcher || !landing.workspace?.entry || drawnAs() === 'piece')
+    return null;
   if (landing.surfaceId === selection.selected.surfaceId) return null;
   const resolved = await resolveWorkspaceEntry(
     view,
@@ -19774,6 +19779,7 @@ function besideAddress(
 /** How a list of a page is read: what its address may say of it. */
 const readingNames = (list: SurfaceList): readonly string[] => [
   ...['view', 'q', 'sort', 'dir', 'page', 'group', 'column', 'archived'],
+  HOLDS,
   ...list.filters.map(({ filterId }) => filterId),
 ];
 type OwnListPart = Extract<OwnPage['parts'][number], { kind: 'list' }>;
@@ -19823,15 +19829,24 @@ function listAt(
   return { part, surface, list, state };
 }
 
+const sameState = (one: URLSearchParams, other: URLSearchParams) => {
+  const said = (state: URLSearchParams) =>
+    JSON.stringify([...state].map(String).sort());
+  return said(one) === said(other);
+};
+
 /** What narrows a list beyond what the page has, in words. */
-function narrowedWords({ list, state }: ListAt): string {
-  const view = state.get('view');
+function narrowedWords(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { list, state }: ListAt,
+): string {
+  const viewId = state.get('view');
   return [
-    ...(view
+    ...(viewId
       ? [
-          view === 'all'
+          viewId === 'all'
             ? 'All records'
-            : (list.views.find(({ viewId }) => viewId === view)?.label ?? ''),
+            : (list.views.find((one) => one.viewId === viewId)?.label ?? ''),
         ]
       : []),
     ...list.filters.flatMap(({ filterId, label, options }) => {
@@ -19839,6 +19854,10 @@ function narrowedWords({ list, state }: ListAt): string {
       const option = options.find((one) => one.value === value);
       return option ? [`${label}: ${option.label}`] : [];
     }),
+    ...readHeld(list.columns, state.getAll(HOLDS)).map(
+      ({ field, value }) =>
+        `${list.columns.find((column) => column.field === field)!.label}: ${displayFieldValue(view, { values: {} } as SemanticRecordDto, field, value)}`,
+    ),
     ...(state.get('q') ? [`Found by “${state.get('q')!}”`] : []),
   ]
     .filter(Boolean)
@@ -19946,8 +19965,7 @@ async function renderOwnPage(
     });
     if (!changed.length) return null;
     const on = changed.every(
-      ({ at, next }) =>
-        at.state.size > 0 && at.state.toString() === next.toString(),
+      ({ at, next }) => at.state.size > 0 && sameState(at.state, next),
     );
     const says = new URLSearchParams();
     const to = new URLSearchParams(address);
@@ -20012,7 +20030,12 @@ async function renderOwnPage(
         if ('drawn' in one && one.drawn) drawings += 1;
         shown.push(one);
       }
-    } catch {
+    } catch (error) {
+      // Its kind alone: a message could hold something of a record.
+      console.error('OWN_PAGE_PART_UNREAD', {
+        surfaceId: part.surface,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
       // It never takes the page with it. Which one it is is not said to
       // somebody who may not see it: its place is a number of its own.
       shown.push({
@@ -20123,12 +20146,12 @@ async function renderOwnPage(
   });
 }
 
-/** The filters of a list that keep the records a bar stands for; null where
- * the list has not all of them, or shows other records. */
+/** How a list is kept to the records a bar stands for; null where it shows
+ * other records, or not the field the bar goes by. */
 function barFilter(
   view: RuntimeViewContract.RequestRuntimeView,
   report: RegisteredReport,
-  { surface, list }: ListAt,
+  { part, surface, list }: ListAt,
   point: ChartPoint,
 ): URLSearchParams | null {
   const source = readCompiledSurfaceManifest(view).surfaces.find(
@@ -20145,12 +20168,26 @@ function barFilter(
   const state = new URLSearchParams();
   for (const [at, dimension] of report.revision.body.dimensions.entries()) {
     const value = keys[at];
-    const filter =
-      dimension.kind === 'direct'
-        ? list.filters.find(({ field }) => field === dimension.fieldId)
-        : undefined;
-    if (!filter?.options.some((option) => option.value === value)) return null;
-    state.set(filter.filterId, String(value));
+    if (dimension.kind !== 'direct' || typeof value !== 'string') return null;
+    const filter = list.filters.find(
+      ({ field }) => field === dimension.fieldId,
+    );
+    if (filter?.options.some((option) => option.value === value)) {
+      state.set(filter.filterId, value);
+      continue;
+    }
+    const [held] = readHeld(list.columns, [
+      heldValue({ field: dimension.fieldId, value }),
+    ]);
+    if (!held) return null;
+    state.append(HOLDS, heldValue(held));
+    // A view that goes by the same field would leave the bar's records out.
+    if (
+      list.views
+        .find(({ viewId }) => viewId === part.view)
+        ?.filters.some(({ field }) => field === dimension.fieldId)
+    )
+      state.set('view', 'all');
   }
   return state.size ? state : null;
 }
@@ -20195,7 +20232,7 @@ async function listPiece(
   const asked = new URLSearchParams(address);
   // A row somebody opened to type in, by a press of theirs just now.
   for (const [name, value] of new URLSearchParams(typing ?? ''))
-    if (name === 'typing' || name === 'cell') asked.set(name, value);
+    if (['typing', 'cell', 'saved'].includes(name)) asked.set(name, value);
   const answer = await drawAs('piece', () =>
     renderSurfaceRuntimeWithDataInContext(
       view,
@@ -20205,7 +20242,7 @@ async function listPiece(
   );
   if (answer.statusCode !== 200) throw new Error('List of a page unavailable');
   const names = readingNames(list);
-  const words = narrowedWords(at);
+  const words = narrowedWords(view, at);
   const name = seen.shown
     ? `${surface.label}, ${seen.shown.label}`
     : surface.label;

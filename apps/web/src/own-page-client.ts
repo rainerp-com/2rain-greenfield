@@ -41,6 +41,10 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   let frame = place.querySelector('iframe');
   let coming = null;
   let count = 0;
+  // Lists somebody types in, by part: no address keeps it, every reading asks it.
+  const typing = new Map();
+  // The row whose values were sent: it is no longer being typed in.
+  let sentRow = null;
   // Where the keyboard was when the panel opened.
   let from = null;
 
@@ -189,6 +193,10 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       if (!listed || to.searchParams.has('export')) { location.assign(to.href); return; }
       const was = running;
       const typedRow = to.searchParams.get('saved');
+      if (typedRow) {
+        const part = partOf(from) || page.querySelector('[data-own-list="' + quote(to.searchParams.get('surface')) + '"]');
+        typing.set(part.getAttribute('data-first-page-part'), 'typing=on&saved=' + encodeURIComponent(typedRow));
+      }
       // The list is on this page: it is read again, and the panel shuts.
       if (one === coming && frame && frame !== one && !typedRow) settle(one);
       if (typedRow && frame && frame !== one) { one.remove(); coming = null; running = false; clearTimeout(pause); }
@@ -265,7 +273,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     }
     // A row somebody is typing in is theirs until it is saved.
     const row = old.querySelector('form.row-typing');
-    if (row && [...row.elements].some((one) => one.type !== 'hidden' && one.name && changed(one))) return;
+    if (row && row !== sentRow && [...row.elements].some((one) => one.type !== 'hidden' && one.name && changed(one))) return;
     const ticked = new Set(controls(old).filter((one) => one.type === 'checkbox' && one.checked && one.closest('[data-record-id]')).map(nameOf));
     const edits = controls(old).filter((one) => changed(one) && !one.closest('[data-record-id]')).map((one) => [nameOf(one), one.type === 'checkbox' ? one.checked : one.value]);
     const open = [...old.querySelectorAll('details')].map((one) => one.open);
@@ -297,11 +305,11 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     lists();
   };
   /** Asks this page again. Only what a person pressed keeps the session. */
-  const read = async (pressed, target, more) => {
+  const read = async (pressed, target) => {
     const mine = ++generation;
     const url = target || here();
     const asked = new URL(url);
-    for (const [name, value] of more || []) asked.searchParams.set(name, value);
+    for (const [key, value] of typing) asked.searchParams.set('typing.' + key, value);
     page.setAttribute('aria-busy', 'true');
     let state = 'failed';
     let fresh = null;
@@ -321,7 +329,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
         again.type = 'button';
         again.className = 'secondary-action';
         again.textContent = 'Try again';
-        again.addEventListener('click', () => { say(''); void read(true, target, more); });
+        again.addEventListener('click', () => { say(''); void read(true, target); });
         status.append(' ', again);
       }
       return state;
@@ -333,6 +341,8 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     put(address);
     page.setAttribute('data-assistant-page', fresh.getAttribute('data-assistant-page'));
     apply(fresh);
+    sentRow = null;
+    for (const key of typing.keys()) typing.set(key, typing.get(key).replace(/&saved=.*$/, ''));
     return 'read';
   };
 
@@ -348,8 +358,8 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     const key = part.getAttribute('data-first-page-part');
     const state = stateOf(part, given).toString();
     if (state) next.searchParams.set('at.' + key, state); else next.searchParams.delete('at.' + key);
-    const typing = given.get('typing');
-    void read(true, next, typing ? [['typing.' + key, new URLSearchParams([...given].filter(([name]) => name === 'typing' || name === 'cell')).toString()]] : []);
+    if (given.get('typing')) typing.set(key, new URLSearchParams([...given].filter(([name]) => name === 'typing' || name === 'cell')).toString()); else typing.delete(key);
+    void read(true, next);
   };
   const plainPress = (event) => event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
   page.addEventListener('click', (event) => {
@@ -390,9 +400,12 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     event.preventDefault();
     const submitter = event.submitter;
     signs.set(submitter || form, signOf(submitter || form));
-    void mayLeave().then((yes) => {
+    void mayLeave().then(async (yes) => {
       if (!yes) return;
+      // A form is not sent again while its first press is still being told.
+      await new Promise((resolve) => setTimeout(resolve));
       from = submitter || form;
+      if (form.matches('.row-typing')) sentRow = form;
       coming?.remove();
       coming = newFrame();
       place.append(coming);
