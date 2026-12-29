@@ -1,0 +1,12 @@
+YOUR ID: TOTALS-RULE-1
+A RULE THAT READS A TOTAL, AND A LIMIT ON WHAT OTHER RECORDS MAY TAKE FROM A RECORD. DESIGN FIRST. Migration 0476 if any.
+Read lane-briefs/BLOCKS-ROUND.md first; it holds for you whole. BASE: packet/<YOUR ID> from origin/packet/BATCH-286, then merge origin/packet/PROVE-1 (tests only): its record docs/execution/packets/PROVE-1.md says what is missing, and its tests ASSERT the gap. When you cure a gap, turn that test round so that it proves the thing; never delete one.
+
+FOUND by the proof (items 2 and 4, faults 1 and 4):
+1. A rule on a MOVE cannot read the totals of the record's lines (`module-runtime-interpreter.ts`: the `guards` call of `requireFormulaValidation` hands in no total reader). So "a wrong combination of options" cannot stop Accept.
+2. A rule "Quantity is at least Called off" (a total) is accepted in Customize, and then NO new line can be saved at all (`MODULE_VALIDATION_OPERAND_UNREADABLE`). A person's work stops: cure it first, and show it red first.
+3. Nothing stops other records from taking more than a record has: a frame order for 500, orders against it for 520.
+4. On the local demo server every rule that reads a total refuses.
+BUILD: rules read totals wherever a rule is asked (create, change, move, a line that is added, a record made by a step, an import, the assistant), always of the state the act would leave. And one rule form in the existing rules block: "the total of [these linked records] may not be more than [a field or a figure of this record]", asked when each of THEM is saved, moved, changed or brought back from the archive, under a lock on the record that is taken from, so that two people at the same moment cannot both take the last 20. The refusal says in the company's words what is left. Lowering the record below what is taken is refused too. Who may not read the record or the total learns only that the rule stops them. More than one level and links on lines: say in the design what holds. Never a deadlock: one order of locks, said and tested.
+DONE WHEN, on made-up types: a frame of 500 with 480 taken lets 20 and not 21, also with two presses at once; a wrong combination over option lines stops Accept in words; the total of an empty list is nothing and not an error; a second company has none of it.
+This is critical (every write): one independent read of the design by a note, one of the code. Push DESIGN READY, later CODE FINAL TOTALS-RULE-1.
