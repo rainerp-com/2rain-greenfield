@@ -1,7 +1,10 @@
 import {
+  AuthoredLogicBlockSchema,
   CalculationDefinitionSchema,
+  QueryDefinitionSchema,
   LOGIC_BLOCK_SCALAR_TYPES,
   type LogicBlockDefinition,
+  type LogicBlockOutputPort,
   type LogicBlockPort,
 } from '../../canonical-model/src/logic-block.js';
 import { canonicalize } from '../../canonical-model/src/canonicalize.js';
@@ -28,11 +31,21 @@ export interface LogicBlockForm {
    * guards.
    */
   readonly uses: string;
+  /** CODE-SCREEN-1: the saved view it draws, as JSON (empty: it calculates). */
+  readonly draws: string;
+  /**
+   * CODE-READ-1: what a query looks up, asks and gives, as JSON (empty: it is a
+   * calculation). The shape is `LooksUpSchema`.
+   */
+  readonly looksUp: string;
 }
 
-function portLines(ports: readonly LogicBlockPort[], indent = ''): string[] {
+function portLines(
+  ports: readonly LogicBlockOutputPort[],
+  indent = '',
+): string[] {
   return ports.flatMap((port) => [
-    `${indent}${port.key} | ${port.type}${port.type !== 'rows' && port.optional ? '?' : ''} | ${port.label}`,
+    `${indent}${port.key} | ${port.type}${'optional' in port && port.optional ? '?' : ''} | ${port.label}`,
     ...(port.type === 'rows' ? portLines(port.columns, '  ') : []),
   ]);
 }
@@ -52,6 +65,8 @@ export function logicBlockForm(block: LogicBlockDefinition): LogicBlockForm {
       )
       .join('\n'),
     uses: block.uses ? JSON.stringify(block.uses, null, 2) : '',
+    draws: block.draws ? JSON.stringify(block.draws, null, 2) : '',
+    looksUp: block.looksUp ? JSON.stringify(block.looksUp, null, 2) : '',
   };
 }
 
@@ -84,6 +99,8 @@ function parsePorts(text: string, side: string): LogicBlockPort[] {
       });
     } else if (type === 'rows') {
       ports.push({ key, label, type: 'rows', columns: [] });
+    } else if (type === 'picture' && side === 'Outputs') {
+      ports.push({ key, label, type } as never);
     } else if ((LOGIC_BLOCK_SCALAR_TYPES as readonly string[]).includes(type)) {
       ports.push({
         key,
@@ -127,12 +144,12 @@ function parseExamples(text: string) {
     });
 }
 
-function parseUses(text: string): { uses?: unknown } {
+function parseJson(text: string, name: string, problem: string) {
   if (!text.trim()) return {};
   try {
-    return { uses: JSON.parse(text) as unknown };
+    return { [name]: JSON.parse(text) as unknown };
   } catch {
-    throw new Error('Where it is used: write a JSON list of uses.');
+    throw new Error(problem);
   }
 }
 
@@ -143,7 +160,23 @@ export function logicBlockFromForm(
   | { readonly kind: 'saveLogicBlock'; readonly block: LogicBlockDefinition }
   | string {
   try {
-    const parsed = CalculationDefinitionSchema.safeParse({
+    const lookUp = parseJson(
+      form.looksUp ?? '',
+      'looksUp',
+      'What it looks up: write one JSON object.',
+    );
+    const view = parseJson(
+      form.draws ?? '',
+      'draws',
+      'The view it draws: write it as JSON.',
+    );
+    const parsed = (
+      'looksUp' in lookUp
+        ? QueryDefinitionSchema
+        : 'draws' in view
+          ? AuthoredLogicBlockSchema
+          : CalculationDefinitionSchema
+    ).safeParse({
       logicBlockId: (form.id ?? '').trim(),
       label: form.label ?? '',
       description: form.description ?? '',
@@ -151,7 +184,13 @@ export function logicBlockFromForm(
       outputs: parsePorts(form.outputs ?? '', 'Outputs'),
       body: form.body ?? '',
       examples: parseExamples(form.examples ?? ''),
-      ...parseUses(form.uses ?? ''),
+      ...parseJson(
+        form.uses ?? '',
+        'uses',
+        'Where it is used: write a JSON list of uses.',
+      ),
+      ...view,
+      ...lookUp,
     });
     if (!parsed.success)
       return parsed.error.issues

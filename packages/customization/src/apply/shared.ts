@@ -62,6 +62,7 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
   | 'CUSTOMIZE_WORK_LOG_INVALID'
   | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_COMPANY_LOOK_INVALID'
   | 'CUSTOMIZE_OWN_COMPANY_BILLS_INVALID'
   | 'CUSTOMIZE_LINK_LATER_INVALID'
   | 'CUSTOMIZE_CLOCK_START_INVALID'
@@ -120,6 +121,15 @@ export function isTenantId(id: string): boolean {
     ? true
     : false;
 }
+
+/** A list that nobody arranged yet: its columns are not written down. */
+export const isListWithoutColumns = (
+  surface: Readonly<Json>,
+  surfaceId: string,
+): boolean =>
+  surface.surfaceId === surfaceId &&
+  surface.surfaceRole === 'list' &&
+  !surface.list;
 
 export type Outcome =
   | Omit<CustomizationRefusal, 'patchIndex' | 'memberIndex' | 'memberTitle'>

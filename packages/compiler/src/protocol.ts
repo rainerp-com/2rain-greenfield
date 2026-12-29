@@ -342,6 +342,12 @@ export interface CompilerExecutionOptions {
   projectionSchedule?: 'canonical' | 'interleaved' | 'reverse';
   unboundPermissionAcknowledgement?: UnboundPermissionAcknowledgementInput;
   untrustedDefinitionSandbox?: UntrustedDefinitionSandboxAttestation;
+  /**
+   * CODE-FLOW-1: the workflows this change does not save. One of these whose
+   * start or grant is not there any more rests instead of refusing the change;
+   * one that is being saved is refused as before.
+   */
+  workflowsKept?: readonly string[];
 }
 
 export type StorageTransitionElementKind =

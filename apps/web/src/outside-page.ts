@@ -8,6 +8,7 @@ import type {
   OutsideLinked,
   OutsideRecords,
 } from '../../../packages/postgres-provider/src/outside-records-read.js';
+import { DESIGN_TOKENS } from './design-tokens.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 
 /**
@@ -101,11 +102,12 @@ const h = (text: string) =>
 
 const STYLES = `
 *{box-sizing:border-box}
-.outside{margin:0;font:16px/1.6 Inter,system-ui,sans-serif;color:#1d2430;background:#f7f7f4}
+.outside{margin:0;font:16px/1.6 var(--f-ui);color:var(--ink);background:var(--paper)}
 .outside a{color:inherit}
-.outside :focus-visible{outline:3px solid #2f6fdd;outline-offset:3px}
-.outside-preview{background:#1d2430;color:#fff;font-size:14px;padding:10px 20px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+.outside :focus-visible{outline:3px solid var(--focus-ring-surface);outline-offset:3px}
+.outside-preview{background:var(--ink);color:var(--sheet);font-size:14px;padding:10px 20px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
 .outside-preview p{margin:0}
+.outside-preview :focus-visible{outline-color:currentColor}
 .outside-preview nav{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
 .outside-preview a{min-height:32px;display:inline-flex;align-items:center}
 .outside-preview a[aria-current]{font-weight:600;text-decoration:none}
@@ -114,40 +116,42 @@ const STYLES = `
 .outside-words{max-width:680px}
 .outside-words h1{font-size:clamp(34px,6vw,60px);line-height:1.05;letter-spacing:-.03em;margin:32px 0 20px;text-wrap:balance}
 .outside-words h2,.outside-records h2,.outside-lines h2{font-size:26px;line-height:1.2;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
-.outside-words p{margin:0 0 14px;font-size:18px;color:#465063}
-.outside-words ul{margin:0 0 14px;padding-left:20px;font-size:18px;color:#465063}
+.outside-words p{margin:0 0 14px;font-size:18px;color:var(--ink-2)}
+.outside-words ul{margin:0 0 14px;padding-left:20px;font-size:18px;color:var(--ink-2)}
 .outside-cards{list-style:none;margin:0;padding:0;display:grid;gap:20px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
-.outside-cards li{background:#fff;border:1px solid #e4e4dd;border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px}
+.outside-cards li{background:var(--sheet);border:1px solid var(--rule);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px}
 .outside-cards h3{margin:0;font-size:19px;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere}
 .outside-cards dl{margin:auto 0 0;display:grid;gap:8px}
-.outside-cards dl div{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #efefe9;padding-top:8px}
-.outside-cards dt{color:#5b6576;font-size:14px}
+.outside-cards dl div{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--rule);padding-top:8px}
+.outside-cards dt{color:var(--muted);font-size:14px}
 .outside-cards dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.outside-cards .outside-picture{display:grid;place-items:center;width:calc(100% + 44px);max-width:none;margin:-22px -22px 0;aspect-ratio:4/3;object-fit:cover;background:#ecece6;color:#5b6576;font-size:14px;border-radius:15px 15px 0 0}
+.outside-cards .outside-picture{display:grid;place-items:center;width:calc(100% + 44px);max-width:none;margin:-22px -22px 0;aspect-ratio:4/3;object-fit:cover;background:var(--sunk);color:var(--ink-2);font-size:14px;border-radius:15px 15px 0 0}
 .outside-cards .outside-picture~.outside-picture{margin-top:0;border-radius:0}
 .outside-record{max-width:680px}
-.outside-record .outside-picture{display:block;width:100%;max-height:480px;object-fit:contain;background:#ecece6;border-radius:16px;margin:0 0 20px}
-.outside-record span.outside-picture{padding:24px;color:#5b6576;text-align:center}
-.outside-record dl{margin:0;background:#fff;border:1px solid #e4e4dd;border-radius:16px;padding:8px 22px}
+.outside-record .outside-picture{display:block;width:100%;max-height:480px;object-fit:contain;background:var(--sunk);border-radius:16px;margin:0 0 20px}
+.outside-record span.outside-picture{padding:24px;color:var(--ink-2);text-align:center}
+.outside-record dl{margin:0;background:var(--sheet);border:1px solid var(--rule);border-radius:16px;padding:8px 22px}
 .outside-record dl div{display:flex;justify-content:space-between;gap:16px;padding:12px 0}
-.outside-record dl div+div{border-top:1px solid #efefe9}
-.outside-record dt{color:#5b6576}
+.outside-record dl div+div{border-top:1px solid var(--rule)}
+.outside-record dt{color:var(--muted)}
 .outside-record dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .outside-table .outside-picture{display:block;width:72px;height:54px;object-fit:cover;border-radius:8px}
-.outside-table{overflow-x:auto;background:#fff;border:1px solid #e4e4dd;border-radius:16px}
+.outside-table{overflow-x:auto;background:var(--sheet);border:1px solid var(--rule);border-radius:16px}
 .outside-table table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
-.outside-table th,.outside-table td{text-align:left;padding:13px 18px;border-bottom:1px solid #efefe9}
-.outside-table th{font-size:14px;font-weight:500;color:#5b6576;white-space:nowrap}
+.outside-table th,.outside-table td{text-align:left;padding:13px 18px;border-bottom:1px solid var(--rule)}
+.outside-table th{font-size:14px;font-weight:500;color:var(--muted);white-space:nowrap}
 .outside-table tbody tr:last-child td{border-bottom:0}
-.outside-quiet{color:#5b6576;margin:14px 0 0}
-.outside-button{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:#1d2430;color:#fff!important;text-decoration:none;font-weight:600}
+.outside-quiet{color:var(--muted);margin:14px 0 0}
+.outside-button{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:var(--accent);color:var(--on-accent)!important;text-decoration:none;font-weight:600}
+/* As in the application: finger-sized on a touch screen, and on a narrow one. */
+@media (pointer:coarse),(max-width:900px){.outside-preview a,.outside-cards h3 a,.outside-table td>a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}}
 @media (max-width:600px){.outside-main{gap:40px;padding-bottom:64px}}
 `;
 export const OUTSIDE_STYLESHEET_HREF = registerStaticAsset(
   'outside-page',
   'css',
   'text/css; charset=utf-8',
-  Buffer.from(STYLES, 'utf8'),
+  Buffer.from(DESIGN_TOKENS + STYLES, 'utf8'),
   true,
 );
 

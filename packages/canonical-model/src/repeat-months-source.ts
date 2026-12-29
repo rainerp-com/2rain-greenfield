@@ -188,6 +188,7 @@ registerEngineSourceProvider({
         ],
         speaksOf: 'now',
         companies: 'one',
+        ownStep: true,
         order: [
           { columnId: REPEATS.day, direction: 'ascending' },
           { columnId: REPEATS.name, direction: 'ascending' },

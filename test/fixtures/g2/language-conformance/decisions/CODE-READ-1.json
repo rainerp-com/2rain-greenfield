@@ -1,0 +1,33 @@
+{
+  "packet": "CODE-READ-1",
+  "rationale": {
+    "unobserved": "What a company's own query looks up, asks and gives (logicBlocks[].looksUp), and an empty column in a list it is handed, are opt-in tenant members saved through Customize; the first-party release declares none. test/unit/company-code.test.ts refuses each shape that does not fit, test/unit/company-query.test.ts and test/unit/company-query-design.test.ts plan, run and check queries with questions, narrowing, links, currencies, engines' rows and figures, and test/postgres/company-query.test.ts and company-query-clicks.test.ts save, publish and answer them on record types no code names. The kinds of read that are not built (a report, rows handed in) are refused in words when a query is written."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.logicBlocks[].inputs[].columns[].optional",
+    "authoredLanguage:$.logicBlocks[].inputs[].columns[].optional.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].choices.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].fixed",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].fixed.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].recordOf.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].start.addDays.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].start.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.asks[].start.value",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.columns[].value.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.sameBy.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.gives.standsFor.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].as",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].as.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].decimals.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].columns[].itself",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].from.kind",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].only.$presence",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].onlyOwn",
+    "authoredLanguage:$.logicBlocks[].looksUp.reads[].onlyOwn.$presence",
+    "authoredLanguage:$.logicBlocks[].outputs[].columns[].optional",
+    "authoredLanguage:$.logicBlocks[].outputs[].columns[].optional.$presence"
+  ]
+}

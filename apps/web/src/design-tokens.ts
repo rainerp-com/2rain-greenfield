@@ -57,6 +57,10 @@ color-scheme:light dark;
 --shadow-dlg:0 20px 50px rgba(20,23,28,.22),0 2px 8px rgba(20,23,28,.08);
 --shadow-bar:0 -6px 18px rgba(20,23,28,.06);
 
+/* Parts of one chart, in this order only: validated for colour-blind readers
+   side by side, in light and in dark. Never a status. */
+--series-1:#257DE0;--series-2:#F47230;--series-3:#00B894;--series-4:#F2A600;--series-5:#EE7FAC;--series-rest:#9AA1AC;
+
 --status-success-ink:var(--success);--status-success-ground:var(--success-soft);
 --status-attention-ink:var(--attention);--status-attention-ground:var(--attention-soft);
 --status-blocked-ink:var(--blocked);--status-blocked-ground:var(--blocked-soft);
@@ -71,7 +75,7 @@ color-scheme:light dark;
 
 --t-caption:12px;--t-small:13px;--t-body:14px;--t-section:15px;--t-title:20px;--t-record:24px;--t-metric:28px;
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-10:40px;
---r-sm:6px;--r-md:8px;--r-lg:12px;
+--r-xs:6px;--r-sm:10px;--r-md:12px;--r-lg:16px;
 
 --row-y:12px;--row-h:44px;--ctl-h:36px;--nav-h:32px;--gap:20px;--pad-x:20px;--sheet-y:34px;--sheet-x:40px;
 --side-w:212px;--rail-w:300px;--page-max:1240px;--gutter:28px;
@@ -94,6 +98,7 @@ color-scheme:light dark;
 --success:#8AD39A;--success-soft:#16301E;
 --attention:#E9B866;--attention-soft:#33270F;
 --blocked:#F4978A;--blocked-soft:#3B1C18;
+--series-1:#338CED;--series-2:#E76624;--series-3:#00A888;--series-4:#D28E05;--series-5:#E24D8B;--series-rest:#626973;
 --scrim:rgba(0,0,0,.6);
 --shadow-card:0 1px 2px rgba(0,0,0,.4);
 --shadow-pop:0 6px 18px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.4);
@@ -112,6 +117,7 @@ color-scheme:dark;
 --success:#8AD39A;--success-soft:#16301E;
 --attention:#E9B866;--attention-soft:#33270F;
 --blocked:#F4978A;--blocked-soft:#3B1C18;
+--series-1:#338CED;--series-2:#E76624;--series-3:#00A888;--series-4:#D28E05;--series-5:#E24D8B;--series-rest:#626973;
 --scrim:rgba(0,0,0,.6);
 --shadow-card:0 1px 2px rgba(0,0,0,.4);
 --shadow-pop:0 6px 18px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.4);
@@ -119,6 +125,45 @@ color-scheme:dark;
 --shadow-bar:0 -6px 18px rgba(0,0,0,.35);
 }
 :root[data-theme="light"]{color-scheme:light}
+/* SCREENS-UPGRADE-1: the accents a company may choose beside the standard teal, and its
+   corners. declare-company-look-customize.test.ts measures every pair of colours here. */
+:root[data-accent="blue"]{--accent:#1F5FBF;--accent-hover:#194E9E;--on-accent:#FFFFFF;--accent-soft:#E4EDFA;--accent-text:#1A54AB;}
+@media (prefers-color-scheme:dark){:root[data-accent="blue"]:not([data-theme="light"]){--accent:#6FA8F0;--accent-hover:#8BBAF5;--on-accent:#07162B;--accent-soft:#15294A;--accent-text:#9CC5F8;}}
+:root[data-accent="blue"][data-theme="dark"]{--accent:#6FA8F0;--accent-hover:#8BBAF5;--on-accent:#07162B;--accent-soft:#15294A;--accent-text:#9CC5F8;}
+:root[data-accent="indigo"]{--accent:#4B4BC4;--accent-hover:#3D3DA6;--on-accent:#FFFFFF;--accent-soft:#EAEAFB;--accent-text:#4242B0;}
+@media (prefers-color-scheme:dark){:root[data-accent="indigo"]:not([data-theme="light"]){--accent:#9A9AF2;--accent-hover:#B0B0F6;--on-accent:#0E0E2C;--accent-soft:#24244F;--accent-text:#B9B9F8;}}
+:root[data-accent="indigo"][data-theme="dark"]{--accent:#9A9AF2;--accent-hover:#B0B0F6;--on-accent:#0E0E2C;--accent-soft:#24244F;--accent-text:#B9B9F8;}
+:root[data-accent="green"]{--accent:#2A6B3F;--accent-hover:#215633;--on-accent:#FFFFFF;--accent-soft:#E4F2E8;--accent-text:#245C36;}
+@media (prefers-color-scheme:dark){:root[data-accent="green"]:not([data-theme="light"]){--accent:#72C08A;--accent-hover:#8BCEA0;--on-accent:#06190D;--accent-soft:#173322;--accent-text:#9AD8AE;}}
+:root[data-accent="green"][data-theme="dark"]{--accent:#72C08A;--accent-hover:#8BCEA0;--on-accent:#06190D;--accent-soft:#173322;--accent-text:#9AD8AE;}
+:root[data-accent="plum"]{--accent:#86357F;--accent-hover:#6E2A68;--on-accent:#FFFFFF;--accent-soft:#F7E8F5;--accent-text:#742D6E;}
+@media (prefers-color-scheme:dark){:root[data-accent="plum"]:not([data-theme="light"]){--accent:#D68FCF;--accent-hover:#E0A6DA;--on-accent:#220B20;--accent-soft:#3B1A38;--accent-text:#E6B5E1;}}
+:root[data-accent="plum"][data-theme="dark"]{--accent:#D68FCF;--accent-hover:#E0A6DA;--on-accent:#220B20;--accent-soft:#3B1A38;--accent-text:#E6B5E1;}
+:root[data-accent="rust"]{--accent:#A3431C;--accent-hover:#873716;--on-accent:#FFFFFF;--accent-soft:#FBEAE3;--accent-text:#8E3A18;}
+@media (prefers-color-scheme:dark){:root[data-accent="rust"]:not([data-theme="light"]){--accent:#EC9A77;--accent-hover:#F2B094;--on-accent:#260F05;--accent-soft:#43200F;--accent-text:#F5BCA4;}}
+:root[data-accent="rust"][data-theme="dark"]{--accent:#EC9A77;--accent-hover:#F2B094;--on-accent:#260F05;--accent-soft:#43200F;--accent-text:#F5BCA4;}
+:root[data-accent="slate"]{--accent:#3F4C5E;--accent-hover:#333E4D;--on-accent:#FFFFFF;--accent-soft:#E9ECF1;--accent-text:#37424F;}
+@media (prefers-color-scheme:dark){:root[data-accent="slate"]:not([data-theme="light"]){--accent:#A7B4C6;--accent-hover:#BAC5D4;--on-accent:#0F141B;--accent-soft:#262D37;--accent-text:#C6D0DD;}}
+:root[data-accent="slate"][data-theme="dark"]{--accent:#A7B4C6;--accent-hover:#BAC5D4;--on-accent:#0F141B;--accent-soft:#262D37;--accent-text:#C6D0DD;}
+/* What lies behind every page, where a company chose it. Cards stay --sheet, and
+   declare-company-look-customize.test.ts measures the words that stand on it. */
+:root[data-ground="white"]{--paper:#FFFFFF;--side:#FFFFFF;}
+@media (prefers-color-scheme:dark){:root[data-ground="white"]:not([data-theme="light"]){--paper:#0E1012;--side:#121417;}}
+:root[data-ground="white"][data-theme="dark"]{--paper:#0E1012;--side:#121417;}
+:root[data-ground="warm"]{--paper:#F8F4EC;--side:#FCFAF5;}
+@media (prefers-color-scheme:dark){:root[data-ground="warm"]:not([data-theme="light"]){--paper:#151310;--side:#191714;}}
+:root[data-ground="warm"][data-theme="dark"]{--paper:#151310;--side:#191714;}
+:root[data-ground="sky"]{--paper:#EFF5FB;--side:#F8FBFE;}
+@media (prefers-color-scheme:dark){:root[data-ground="sky"]:not([data-theme="light"]){--paper:#0F1419;--side:#13181E;}}
+:root[data-ground="sky"][data-theme="dark"]{--paper:#0F1419;--side:#13181E;}
+:root[data-ground="sage"]{--paper:#F0F6F0;--side:#F9FCF9;}
+@media (prefers-color-scheme:dark){:root[data-ground="sage"]:not([data-theme="light"]){--paper:#101511;--side:#141915;}}
+:root[data-ground="sage"][data-theme="dark"]{--paper:#101511;--side:#141915;}
+:root[data-ground="rose"]{--paper:#FBF2F3;--side:#FEF9F9;}
+@media (prefers-color-scheme:dark){:root[data-ground="rose"]:not([data-theme="light"]){--paper:#161213;--side:#1A1617;}}
+:root[data-ground="rose"][data-theme="dark"]{--paper:#161213;--side:#1A1617;}
+:root[data-corners="square"]{--r-xs:1px;--r-sm:2px;--r-md:3px;--r-lg:4px}
+:root[data-corners="round"]{--r-xs:8px;--r-sm:14px;--r-md:18px;--r-lg:24px}
 /* token-definition-block:end */
 `;
 

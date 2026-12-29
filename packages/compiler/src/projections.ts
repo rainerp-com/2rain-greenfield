@@ -26,6 +26,8 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
+import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import { workflowRestsBecause } from '../../canonical-model/src/workflow-rests.js';
 import {
   bindDocumentEmails,
   declaresDocumentEmail,
@@ -53,6 +55,11 @@ import {
   OUTSIDE_VIEW_SURFACE_READER,
   declaresOutsideViews,
 } from '../../canonical-model/src/outside-view.js';
+import {
+  COMPANY_LOOK_SURFACE_READER,
+  companyLookOf,
+  declaresCompanyLook,
+} from '../../canonical-model/src/company-look.js';
 import {
   STEP_DEADLINE_SURFACE_READER,
   bindStepDeadlines,
@@ -152,6 +159,7 @@ import {
   surfacesListSources,
   surfacesShowFigures,
 } from '../../canonical-model/src/source-list.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import {
   hasCondition,
   surfacesHaveConditions,
@@ -298,6 +306,8 @@ import {
 import { REPORT_PIVOT_SURFACE_READER } from '../../canonical-model/src/report-pivot.js';
 import {
   declaresReportChart,
+  declaresReportChartGrid,
+  REPORT_CHART_GRID_SURFACE_READER,
   REPORT_CHART_SURFACE_READER,
 } from '../../canonical-model/src/report-chart.js';
 import {
@@ -320,7 +330,11 @@ import {
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
 import { compilePresentation } from '../../canonical-model/src/surface-presentation.js';
-import { PRESENTATION_READER } from '../../canonical-model/src/surface-presentation-schema.js';
+import {
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
+  PRESENTATION_READER,
+} from '../../canonical-model/src/surface-presentation-schema.js';
 import {
   DATE_TIME_FIELD_READER,
   LINE_DATE_TIME_FIELD_READER,
@@ -370,6 +384,8 @@ import {
   hasBookingEligibility,
   LAYOUT_SURFACE_READER,
   hidesFillFromFile,
+  declaresShowWhen,
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
   holdsParts,
@@ -417,11 +433,15 @@ import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surf
 import type { compileDocuments } from './documents.js';
 import {
   WORKFLOW_PAYLOAD_VERSION,
+  WORKFLOW_PROPOSES_SURFACE_READER,
   WORKFLOW_RUNTIME_CAPABILITY,
   WORKFLOW_SURFACE_FLOOR,
 } from '../../canonical-model/src/workflows.js';
+import { workflowGrantReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   assertWorkflowTriggers,
+  WorkflowGrantBindingError,
+  WorkflowTriggerBindingError,
   workflowSdkBindingDigest,
 } from './workflows.js';
 import { hasStockCountWorkflow } from './conformance.js';
@@ -944,6 +964,7 @@ export function lowerBaseProjectionPayloads(
         ? REPORT_PIVOT_SURFACE_READER
         : 0,
       declaresReportChart(surfaces) ? REPORT_CHART_SURFACE_READER : 0,
+      declaresReportChartGrid(surfaces) ? REPORT_CHART_GRID_SURFACE_READER : 0,
       readsPapers(surfaces) ? REPORT_PAPERS_SURFACE_READER : 0,
       surfaces.some((s) => s.report?.body.version === SOURCE_REPORT_VERSION)
         ? SOURCE_REPORT_SURFACE_READER
@@ -1417,6 +1438,14 @@ export function lowerBaseProjectionPayloads(
       outsidePages: outsidePagesOf(verificationPackageRevision),
     };
   }
+  // SCREENS-UPGRADE-1: how the application looks.
+  const look = companyLookOf(verificationPackageRevision);
+  if (look) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = { ...(surface.payload as object), companyLook: look };
+  }
   // HISTORY-1: the types whose page lists its changes, with every name the
   // list can need; the operation catalog's floor asks for a runtime that reads it.
   if (declaresChangeHistory(verificationPackageRevision)) {
@@ -1624,8 +1653,10 @@ export function lowerBaseProjectionPayloads(
 export function appendWorkflowProjection(
   plans: ProjectionPayloadPlan[],
   revision: VersionedNormalizedApplicationPackage,
+  kept: readonly string[] = [],
 ): void {
   if (revision.languageVersion !== 'v6' || !revision.workflows) return;
+  const catalogue = engineCatalogue(revision);
   const operations = plans.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.operationCatalog,
   )!.payload;
@@ -1636,20 +1667,45 @@ export function appendWorkflowProjection(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   )!;
   // Each member raises the floor to its own rung (B6), never "any object".
-  const triggerFloor = assertWorkflowTriggers(
-    revision.workflows,
-    plans.find(
-      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.storageTarget,
-    )?.payload,
-    operations,
-    revision,
+  const floorOf = (some: readonly WorkflowDefinition[]) =>
+    assertWorkflowTriggers(
+      some,
+      plans.find(
+        ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.storageTarget,
+      )?.payload,
+      operations,
+      revision,
+    );
+  // CODE-FLOW-1: one that rests is named, and is not there for this release.
+  const rests = (workflow: WorkflowDefinition) => {
+    if (workflowRestsBecause(revision, workflow, catalogue)) return true;
+    if (!kept.includes(workflow.workflowId)) return false;
+    try {
+      floorOf([workflow]);
+      workflowSdkBindingDigest(workflow.grants, operations, queries);
+      return false;
+    } catch (error) {
+      if (
+        error instanceof WorkflowTriggerBindingError ||
+        error instanceof WorkflowGrantBindingError
+      )
+        return true;
+      throw error;
+    }
+  };
+  const resting = revision.workflows.filter(rests);
+  const workflows = revision.workflows.filter(
+    (workflow) => !resting.includes(workflow),
   );
+  const triggerFloor = floorOf(workflows);
   surface.requiredRuntimeCapability = {
     ...surface.requiredRuntimeCapability,
     minimumVersion: Math.max(
       surface.requiredRuntimeCapability.minimumVersion,
       WORKFLOW_SURFACE_FLOOR,
       triggerFloor,
+      workflowGrantReaderFloor(workflows),
+      resting.length ? WORKFLOW_PROPOSES_SURFACE_READER : 0,
     ),
   };
   plans.push(
@@ -1660,7 +1716,7 @@ export function appendWorkflowProjection(
       {
         kind: 'workflowPayload',
         schemaVersion: WORKFLOW_PAYLOAD_VERSION,
-        workflows: revision.workflows.map((workflow) => ({
+        workflows: workflows.map((workflow) => ({
           ...workflow,
           sdkDigest: workflowSdkBindingDigest(
             workflow.grants,
@@ -1668,6 +1724,9 @@ export function appendWorkflowProjection(
             queries,
           ),
         })),
+        ...(resting.length && {
+          resting: resting.map(({ workflowId }) => workflowId),
+        }),
       },
     ),
   );
@@ -2602,6 +2661,25 @@ function surfaceManifestPayload(
     )
       ? PRESENTATION_READER
       : 0,
+    // SCREENS-UPGRADE-1: a column drawn as a bar.
+    original.surfaces.some((surface) =>
+      (
+        surface as {
+          presentation?: { sizing?: readonly { bar?: unknown }[] };
+        }
+      ).presentation?.sizing?.some((entry) => entry.bar !== undefined),
+    )
+      ? PRESENTATION_BAR_SURFACE_READER
+      : 0,
+    // SCREENS-UPGRADE-1: a record page with a look of its own.
+    original.surfaces.some(
+      (surface) =>
+        surface.archetype !== 'list' &&
+        'presentation' in surface &&
+        surface.presentation,
+    )
+      ? PRESENTATION_PAGE_SURFACE_READER
+      : 0,
     // X6 W5: an older reader would compare the operand as a literal value.
     original.surfaces.some((surface) =>
       (
@@ -2756,8 +2834,10 @@ function surfaceManifestPayload(
     declaresOutsideViews(original) || declaresOutsidePages(original)
       ? OUTSIDE_VIEW_SURFACE_READER
       : 0,
+    declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
+    declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
