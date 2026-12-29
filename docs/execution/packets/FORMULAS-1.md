@@ -24,13 +24,13 @@ None: no function, login, right or table is new. The kinds that carry a formula 
 
 ## Done when
 1. **50 names, three cases each** (`test/helpers/formula-table.ts`): in the evaluator (`test/unit/formula-functions.test.ts`); in calculated fields on eight made-up types on PostgreSQL (`test/postgres/formula-functions.test.ts`), which also shows that a hidden value is not told by a formula and that a second company has nothing; in a rule, the 41 that need no other records (`test/unit/formula-rule.test.ts`).
-2. **In a bulk change: proved, but not in this branch.** BULK-1 was not final, and its head conflicts with batch 286, so it is not merged. Its `bulk-change.ts` refuses a worked-out text, yes/no or choice. The change it needs, with the same table as its test, stands ready in `docs/design-notes/FORMULAS-1-bulk-change.patch`. Tried on BULK-1's file of f64a552fbc: 41 names, three cases each, green, and so are the five tests of that file that ask nothing else of BULK-1.
+2. **In a bulk change: proved, but not in this branch.** BULK-1 was final only at the end (cc67407b22), and its merge has 16 conflicts, 15 of them with batch 286 and not with this packet; it is left to the join. Its `bulk-change.ts` refuses a worked-out text, yes/no or choice. The change it needs, with the same table as its test, stands ready in `docs/design-notes/FORMULAS-1-bulk-change.patch`. Tried on BULK-1's file, the same in f64a552fbc and cc67407b22: 41 names, three cases each, green, and so are the five tests of that file that ask nothing else of BULK-1.
 3. **By hand in Customize, in a browser**: full name from two texts, "Overdue" as yes/no, end of month plus 30 days, TODAY refused in a saved field, and a division by nothing on the page (`test/postgres/formula-clicks.test.ts`).
 4. **Every formula of the repository** (138 in 72 files, 5,520 rows), the old evaluator against the new: the same to the last digit (`test/unit/formula-before-after.test.ts`).
 5. **10,000 records** worked out, the evaluator alone: a product of two fields 22 ms before and 29 ms now, a discount 30 and 37, an if 27 and 36 (the middle of twelve runs on a busy machine). Under a thousandth of a millisecond more for each record, far below its read and its save.
 
 ## Controls
-Two new, both for amounts, red and restored (`test/evidence/FORMULAS-1.expected-red.json`). Older ones that quoted a line that moved: pointed at it again and run red: `division-rounds-half-away`, `nested-quotient-keeps-the-multiplier-places`, `line-totals-s1-absent-as-operand`; HALF_EVEN_LINE. Taken out, as not about money, stock, rights or companies: `line-totals-s1-depth`, `totals-shown-assistant-same-change`. Their tests stay.
+Two new, both for amounts, red and restored (`test/evidence/FORMULAS-1.expected-red.json`). Older ones that quoted a line that moved: pointed at it again and run red: `division-rounds-half-away`, `nested-quotient-keeps-the-multiplier-places`, `line-totals-s1-absent-as-operand`, `stored-half-even`. Taken out, as not about money, stock, rights or companies: `line-totals-s1-depth`, `totals-shown-assistant-same-change`. Their tests stay.
 
 ## At the join
 - **BULK-1**: apply the patch above; give `bulkValueOf` the company's day, fixed once for the whole job, or TODAY is not worked out there. Its sentence "is no number and no date" for `notWorkedOut` must then say that the formula does not fit the field. `parseTerm` keeps BULK-1's `export` and `depth = 0`.
@@ -46,7 +46,10 @@ Two new, both for amounts, red and restored (`test/evidence/FORMULAS-1.expected-
 - The assistant's short catalog line does not name texts and yes/no; it says "a value the system computes".
 
 ## Not checked
-TESTS_LINE
+- A bulk change on PostgreSQL with these formulas (see above): owed at the join.
+- The full run on GitHub. Here ran: every unit file that reaches the changed code, 29 PostgreSQL files, types, lint, boundaries, the shipped design's own check.
+- No live assistant: its words are tried with a written answer.
+- Red here for the machine alone, not for the packet: tests that need a real Docker or a user that is not root (`dependency-boundaries`, `test-lock-observability`, one of `repository-hygiene`). The check of the language coverage wants the marks of a full run and was not run to its end.
 
 ## Test it yourself
 Customize, "Write a formula", choose a type of your own. Fill a text field with `CONCAT([First name]; " "; [Last name])`. Then choose "A new value (worked out when somebody looks)", call it Overdue and type `[Back by] < TODAY()`. Approve, make it live, open a record. Divide a number by a field that holds 0: the page says why it is empty.
