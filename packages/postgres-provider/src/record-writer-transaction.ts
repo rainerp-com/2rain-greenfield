@@ -51,6 +51,8 @@ export interface RecordWriterAttempt {
   /** STEPS-2: the list has locked and compared all it touches (`openStepList`):
    * what is changed after that, this very press changed. */
   opened?: true;
+  /** COPY-RECORD-1: set by `holdRights`. */
+  rights?: { read?: Promise<unknown> };
 }
 
 const held = new AsyncLocalStorage<HeldWriter>();
@@ -402,6 +404,38 @@ export function recordWriterPolicyClient(
   return writer?.active && writer.pool === pool && writer.context === context
     ? writer.client
     : undefined;
+}
+
+/**
+ * COPY-RECORD-1: from here to its end this transaction holds the policy epoch,
+ * which every change of a role, a membership or a grant has to move first. So
+ * what the person may do cannot change under it, and their grants are read once
+ * (`heldRights`) for all that is still to be written; each decision is taken of
+ * them anew. Asked by the host itself, between two of its children: a savepoint
+ * undone would let the epoch go.
+ */
+export async function holdRights(
+  pool: Pool,
+  context: TrustedRequestContext,
+): Promise<void> {
+  const attempt = recordWriterAttempt(pool, context);
+  if (!attempt) throw new Error('Only a press of its own holds the rights');
+  await withRecordWrite(pool, context, (client) =>
+    client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [
+      context.tenantId,
+      context.environmentId,
+    ]),
+  );
+  attempt.rights = {};
+}
+/** Reads them once under that hold; null: nothing holds them here. */
+export function heldRights<T>(
+  pool: Pool,
+  context: TrustedRequestContext,
+  read: () => Promise<T>,
+): (() => Promise<T>) | null {
+  const rights = recordWriterAttempt(pool, context)?.rights;
+  return rights ? () => (rights.read ??= read()) as Promise<T> : null;
 }
 
 /** The attempt a confirmed step runs in, when it is one of several in one

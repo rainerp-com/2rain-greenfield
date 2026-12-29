@@ -96,6 +96,7 @@ import {
 import {
   askPutOffTotals,
   commitGivenRecord,
+  holdRights,
   letRecordComeWithLines,
   rehearseGivenRecord,
   rehearseRecordWrites,
@@ -164,6 +165,11 @@ interface Planned {
   readonly links: Record<string, string>;
   /** Given for a field that only the system writes: compared, never written. */
   readonly compared: Readonly<Values>;
+  /** Given, and asked of the design anew: told beside its own, never written. */
+  readonly anew: {
+    readonly values: Readonly<Values>;
+    readonly links: Readonly<Record<string, string>>;
+  };
   /** The fields and links somebody gave a value for. */
   readonly given: ReadonlySet<string>;
   /** Different on every run without anything having changed. */
@@ -292,7 +298,7 @@ const requestIdOf = (recordId: string, content: string) => {
 const madeHere = ({ record_id, request_id }: MadeRow) =>
   request_id.replaceAll('-', '').startsWith(proofOf(record_id));
 /** Everything that was given, and nothing about who gave it or when. */
-const contentOf = ({ values, links, lines }: RecordWithLinesRequest) =>
+const contentOf = ({ values, links, anew, lines }: RecordWithLinesRequest) =>
   createHash('sha256')
     .update(
       canonicalize([
@@ -301,8 +307,13 @@ const contentOf = ({ values, links, lines }: RecordWithLinesRequest) =>
         lines.map((one) => [
           one.entityId,
           one.parentRelationId ?? null,
-          one.rows.map((row) => [row.values ?? {}, row.links ?? {}]),
+          one.rows.map((row) => [
+            row.values ?? {},
+            row.links ?? {},
+            ...(row.anew?.length ? [row.anew] : []),
+          ]),
         ]),
+        ...(anew?.length ? [anew] : []),
       ] as unknown as ImmutableJsonValue),
     )
     .digest('hex');
@@ -671,6 +682,17 @@ export function recordWithLines(
           value === null || value === '' ? [] : [key],
         ),
       );
+      // Only what the design fills in by itself can be asked of it.
+      const anew = new Set(
+        (contract.resolvedValues ?? [])
+          .map(({ fieldId }) => fieldId as string)
+          .filter((id) => given.anew?.includes(id) && givenHere.has(id)),
+      );
+      for (const id of anew) givenHere.delete(id);
+      const left = {
+        values: {} as Values,
+        links: {} as Record<string, string>,
+      };
       const passing = new Set<string>();
       const id = line === null ? recordId : lineIdOf(recordId, part);
       const system = systemFields(contract);
@@ -735,6 +757,13 @@ export function recordWithLines(
         if ('reason' in found) doubt(relationId, found.reason);
         else links[relationId] = found.id;
       }
+      for (const id of anew) {
+        // As it was given, so that both are written alike.
+        if (values[id] != null) left.values[id] = given.values![id]!;
+        if (links[id]) left.links[id] = links[id];
+        delete values[id];
+        delete links[id];
+      }
       // What the form writes by itself, by the form's own declaration.
       for (const [fieldId, value] of Object.entries(ownValues)) {
         values[fieldId] = value;
@@ -745,7 +774,8 @@ export function recordWithLines(
       }
       for (const [fieldId, field] of kind.form) {
         if (Object.hasOwn(values, fieldId) || system.has(fieldId)) continue;
-        if (Object.hasOwn(given.values ?? {}, fieldId)) continue;
+        if (Object.hasOwn(given.values ?? {}, fieldId) && !anew.has(fieldId))
+          continue;
         const own = contract.fields.find((f) => f.fieldId === fieldId);
         const value = own && declaredDefault(field, now, days);
         if (value === undefined) continue;
@@ -805,6 +835,7 @@ export function recordWithLines(
           values,
           links,
           compared,
+          anew: left,
           given: givenHere,
           passing,
         });
@@ -1081,8 +1112,10 @@ export function recordWithLines(
       const rows = new Map<Planned, SemanticRecordDto>();
       const [header] = records;
       if (records.length > 1) letRecordComeWithLines(header!.recordId);
-      for (const record of records)
+      for (const [index, record] of records.entries())
         try {
+          // The rights of all the lines together, once the record stands.
+          if (index === 1) await holdRights(pool, context);
           rows.set(
             record,
             await withConfirmedStepRequest(
@@ -1143,8 +1176,13 @@ export function recordWithLines(
         async () => {
           // What a rule says of the whole is told by the run of the whole.
           if (records.length > 1) letRecordComeWithLines(records[0]!.recordId);
-          for (const record of records)
+          for (const [index, record] of records.entries())
             try {
+              if (index === 1)
+                await holdRights(
+                  pool,
+                  trustedContextForRequestRuntimeView(view),
+                );
               await withRecordWriterChildRequest(view, (child) =>
                 makeOne(child, request, record, as),
               );
@@ -1336,6 +1374,7 @@ export function recordWithLines(
       ...(asked.get(record.recordId) ?? []),
     ]);
     const [header, ...lines] = records;
+    const leftLinks = await anewLinks(view, request, records, stored);
     return {
       status: 'ready',
       type: words.own,
@@ -1348,11 +1387,12 @@ export function recordWithLines(
           rows: own.map(cellsOf),
         };
       }),
-      differs,
+      differs: [...differs, ...leftLinks],
       filled: records.flatMap(filledOf),
       unfound: records.flatMap((record) =>
         unfoundOf(record, stored.get(record)!),
       ),
+      anew: records.flatMap((record) => anewOf(record, stored.get(record)!)),
       seen: seenOf(view, request, records, stored, differs, read),
     };
   };
@@ -1414,10 +1454,64 @@ export function recordWithLines(
             ]
           : [],
     );
+  /** What was asked anew, and whether it stands empty for this person. */
+  const anewOf = (
+    { kind, place, anew }: Planned,
+    row: SemanticRecordDto,
+  ): RecordWithLinesReady['anew'] => {
+    const one = (id: string, empty: boolean) => ({
+      ...place,
+      column: kind.column(id),
+      ...columnOf(kind, id),
+      ...(empty && { empty: true as const }),
+    });
+    return [
+      ...Object.keys(anew.values).map((id) =>
+        one(id, row.values[id] == null || !!row.withheldFieldIds?.includes(id)),
+      ),
+      ...Object.keys(anew.links).map((id) =>
+        one(id, !row.relationLabels?.[id]?.recordId),
+      ),
+    ];
+  };
+  /** The links asked anew that lead elsewhere now, by their names. */
+  const anewLinks = async (
+    view: RequestRuntimeView,
+    { company }: RecordWithLinesRequest,
+    records: readonly Planned[],
+    stored: Stored,
+  ): Promise<readonly GivenDifference[]> => {
+    const moved = records.flatMap((record) => {
+      const { kind, place, anew } = record;
+      return Object.entries(anew.links).flatMap(([id, given]) => {
+        const ours = stored.get(record)!.relationLabels?.[id]?.recordId;
+        const entityId = kind.startedLinks.get(id);
+        return ours && entityId && ours !== given
+          ? [{ kind, place, id, entityId, given, ours }]
+          : [];
+      });
+    });
+    const name = await namesOf(
+      view,
+      company,
+      moved.flatMap(({ entityId, given, ours }) => [
+        { entityId, target: given },
+        { entityId, target: ours },
+      ]),
+    );
+    return moved.map(({ kind, place, id, entityId, given, ours }) => ({
+      ...place,
+      column: kind.column(id),
+      ...columnOf(kind, id),
+      given: name(entityId, given),
+      ours: name(entityId, ours),
+      kept: 'ours',
+    }));
+  };
   /** Beside a figure somebody gave stands what the design would have written:
    * the record keeps both, whoever typed the first. */
   const differencesOf = (
-    { kind, place, values, compared }: Planned,
+    { kind, place, values, compared, anew }: Planned,
     row: SemanticRecordDto,
     words: ReturnType<typeof designWords>,
   ): GivenDifference[] => {
@@ -1469,6 +1563,25 @@ export function recordWithLines(
               },
             ];
       }),
+      ...Object.entries(anew.values).flatMap(([id, given]) => {
+        const ours = row.values[id];
+        // Not theirs to read: `anewOf` says no more than that it is empty.
+        return ours === undefined ||
+          row.withheldFieldIds?.includes(id) ||
+          sameValue(kindOf(id), given, ours)
+          ? []
+          : [
+              {
+                ...place,
+                column: kind.column(id),
+                ...columnOf(kind, id),
+                given: said(words, kind, id, given),
+                ours: ours === null ? 'empty' : said(words, kind, id, ours),
+                kept: 'ours' as const,
+                ...figure(kindOf(id)),
+              },
+            ];
+      }),
     ];
   };
 
@@ -1508,8 +1621,13 @@ export function recordWithLines(
               : rule.linkTo !== undefined && links[rule.fieldId] !== undefined),
         )
         .map(({ fieldId }) => fieldId as string);
-    if (!records.some((record) => typed(record).length)) return new Map();
-    const without = records.map((record): Planned => {
+    // Of no other record is anything asked, so no other one is made. The first
+    // stays: the lines stand on it.
+    const about = records.filter(
+      (record, index) => index === 0 || typed(record).length > 0,
+    );
+    if (about.length < 2 && !typed(records[0]!).length) return new Map();
+    const without = about.map((record): Planned => {
       const left = new Set(typed(record));
       const rest = <T>(all: Readonly<Record<string, T>>) =>
         Object.fromEntries(Object.entries(all).filter(([id]) => !left.has(id)));
@@ -1556,7 +1674,7 @@ export function recordWithLines(
             } catch (refused) {
               // A fault is thrown, a refusal is no answer.
               doubtOf(record, refused);
-              await make(records[index]!).catch((again: unknown) =>
+              await make(about[index]!).catch((again: unknown) =>
                 doubtOf(record, again),
               );
             }
@@ -1646,7 +1764,7 @@ export function recordWithLines(
           view.release.contentHash,
           company,
           records.map((record) => {
-            const { kind, recordId, passing } = record;
+            const { kind, recordId, passing, anew } = record;
             const given = new Set(
               kind.create.inputContract.assignedFields?.map(
                 ({ fieldId }) => fieldId,
@@ -1664,6 +1782,7 @@ export function recordWithLines(
                   ([id]) => !given.has(id) && !passing.has(id),
                 ),
               ),
+              ...(Object.keys(anew.links).length ? [anew.links] : []),
             ];
           }),
           differs,
@@ -1971,7 +2090,7 @@ export function recordWithLines(
       step<RecordWithLinesLook>(view, request, (found) =>
         lookAt(view, request, found),
       ),
-    make: (view, request, seen) =>
+    make: (view, request, seen, agrees) =>
       step<RecordWithLinesMade>(view, request, async (found) => {
         const { as, plan } = found;
         const again = async (from: Prepared): Promise<RecordWithLinesMade> => {
@@ -1996,6 +2115,18 @@ export function recordWithLines(
             randomUUID(),
             async () => {
               const made = await run(view, request, plan.records, as, true);
+              if (agrees) {
+                const now = await readyOf(
+                  view,
+                  request,
+                  plan.records,
+                  made,
+                  asked,
+                );
+                if (now.seen !== seen || !agrees(now))
+                  throw new CameOutOtherwise();
+                return made;
+              }
               const differs = plan.records.flatMap((record) => [
                 ...differencesOf(record, made.stored.get(record)!, words),
                 ...(asked.get(record.recordId) ?? []),

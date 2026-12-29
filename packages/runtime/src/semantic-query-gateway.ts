@@ -4994,6 +4994,15 @@ export function registeredSemanticQueryFromPinnedView(
       'pinned query catalog must be an object',
     );
   }
+  // COPY-RECORD-1: each row of a press has a view of its own over the very same
+  // payload; one admitted already is not written out again to be compared.
+  const admitted = cacheable
+    ? parsedQueryCatalogsByPayload.get(payload)
+    : undefined;
+  if (admitted) {
+    pinnedQueryCatalogs.set(view, admitted);
+    return admitted.get(queryId);
+  }
   assertExactKeys(
     payload,
     [
@@ -5052,6 +5061,7 @@ export function registeredSemanticQueryFromPinnedView(
     content === undefined ? undefined : parsedQueryCatalogs.get(content);
   if (shared) {
     pinnedQueryCatalogs.set(view, shared);
+    parsedQueryCatalogsByPayload.set(payload, shared);
     return shared.get(queryId);
   }
   recordCatalogParse('queryCatalog');
@@ -5069,7 +5079,10 @@ export function registeredSemanticQueryFromPinnedView(
   }
   // Publish only after every entry and duplicate check passed. A failed first
   // lookup must not make a later lookup see a partially validated catalog.
-  if (cacheable) pinnedQueryCatalogs.set(view, catalog);
+  if (cacheable) {
+    pinnedQueryCatalogs.set(view, catalog);
+    parsedQueryCatalogsByPayload.set(payload, catalog);
+  }
   if (content !== undefined) {
     if (parsedQueryCatalogs.size >= PARSED_QUERY_CATALOG_LIMIT)
       parsedQueryCatalogs.delete(parsedQueryCatalogs.keys().next().value!);
@@ -5082,6 +5095,11 @@ export function registeredSemanticQueryFromPinnedView(
 const PARSED_QUERY_CATALOG_LIMIT = 8;
 const parsedQueryCatalogs = new Map<
   string,
+  ReadonlyMap<string, RegisteredSemanticQueryDefinition>
+>();
+/** The same by the payload itself, only of issued views: those never change. */
+const parsedQueryCatalogsByPayload = new WeakMap<
+  object,
   ReadonlyMap<string, RegisteredSemanticQueryDefinition>
 >();
 

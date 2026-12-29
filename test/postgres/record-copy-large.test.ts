@@ -131,7 +131,8 @@ test(
       const done = await w.as('manager', (view) =>
         stepButtons.confirm(view, at, answers, {
           digest: seen.digest,
-          proof: null,
+          // As the page sends it back.
+          proof: seen.proof,
           requestKey: key,
           carry: null,
         }),

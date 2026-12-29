@@ -196,7 +196,8 @@ test(
               as(actor, (view) =>
                 w.app.runtime.stepButtons.confirm(view, at, answers, {
                   digest: (seen as { digest: string }).digest,
-                  proof: null,
+                  // As the page sends it back.
+                  proof: (seen as { proof?: string | null }).proof ?? null,
                   requestKey,
                   carry: null,
                 }),
@@ -353,12 +354,12 @@ test(
               copy: copyOf('As it was'),
               to: other,
             });
+            // The price of line 1 is left to the setup, so its old list is no
+            // longer where it comes from.
             const from = table(seen, 'Where these prices came from')!;
-            assert.match(
-              String(from[0]![2]),
-              /^price list “.*Winter deal.*”, until 2099-12-31$/u,
-            );
-            assert.equal(from[1]![2], 'typed by hand');
+            assert.match(String(from[0]![0]), / 2$/u);
+            assert.equal(from[0]![2], 'typed by hand');
+            assert.doesNotMatch(J(from), /Winter deal/u);
             // Only what was typed on line 2 differs from the setup’s own.
             assert.deepEqual(
               table(
@@ -395,6 +396,15 @@ test(
               'buyer',
             );
             // The price of the list is the setup’s own for this customer still.
+            const from = table(seen, 'Where these prices came from')!;
+            assert.match(
+              String(from[0]![2]),
+              /^price list “.*Winter deal.*”, until 2099-12-31$/u,
+            );
+            assert.ok(
+              !from.some((row) => / 2$/u.test(String(row[0]))),
+              J(from),
+            );
             assert.match(
               partOf(review(seen), 'follows').sentences.join('\n'),
               /You may not set [^.]* 2\) to what it was, so your setup’s own is taken/u,
@@ -441,19 +451,52 @@ test(
 
         await t.test('a price that is over is asked anew', async () => {
           // The list ended; the price on line 1 was agreed under it.
-          const at = await w.pool.query<{ revision: string }>(
-            `SELECT max(revision) AS revision
-               FROM platform.trust_business_change_documents
-              WHERE record_id = $1`,
-            [entry],
+          const kettle = await item('Kettle', '20');
+          const dearer = await put(
+            'price_list_entry',
+            {
+              item_id: kettle,
+              minimum_quantity: '1',
+              unit_price: '25',
+              valid_to: '2099-12-31',
+            },
+            { price_list: list },
+            true,
           );
-          const ended = await world.invoke('price_list_entry_update', {
-            recordId: entry,
-            expectedRevision: Number(at.rows[0]!.revision),
-            patch: { [f('price_list_entry', 'valid_to')]: '2020-01-31' },
+          const kettles = await put(ORDER, {
+            customer_party_id: first,
+            order_date: new Date().toISOString(),
+            currency: 'CAD',
           });
-          assert.equal(ended.outcome, 'succeeded');
-          const kept = await look(ORDER, order, { copy: copyOf('As it was') });
+          await put(
+            LINE,
+            {
+              line_number: '1',
+              item_id: kettle,
+              unit_id: 'EA',
+              ordered_quantity: '2',
+              unit_price: '25',
+            },
+            { order: kettles },
+          );
+          for (const one of [entry, dearer]) {
+            const at = await w.pool.query<{ revision: string }>(
+              `SELECT max(revision) AS revision
+                 FROM platform.trust_business_change_documents
+                WHERE record_id = $1`,
+              [one],
+            );
+            const ended = await world.invoke('price_list_entry_update', {
+              recordId: one,
+              expectedRevision: Number(at.rows[0]!.revision),
+              patch: { [f('price_list_entry', 'valid_to')]: '2020-01-31' },
+            });
+            assert.equal(ended.outcome, 'succeeded');
+          }
+          // 25 may still be asked, and stays: its list is told with its end.
+          const kept = await look(ORDER, kettles, {
+            copy: copyOf('As it was'),
+          });
           assert.match(
             String(table(kept.seen, 'Where these prices came from')![0]![2]),
             /until 2020-01-31$/u,

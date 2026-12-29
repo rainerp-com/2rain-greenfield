@@ -244,6 +244,7 @@ import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
+  withManyReads,
   withoutReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -1213,7 +1214,12 @@ export function composeServingGateways(
       queryGateway,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
     }),
-    copyRecordEngine({ operationGateway, queryGateway, records: withLines }),
+    copyRecordEngine({
+      operationGateway,
+      queryGateway,
+      records: withLines,
+      readTogether: (work) => withManyReads(runtimePool, work),
+    }),
     changeLinkEngine({
       ...acting,
       pool: runtimePool,

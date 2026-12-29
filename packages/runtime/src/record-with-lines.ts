@@ -27,6 +27,9 @@ export interface GivenRecord {
   readonly values?: Readonly<Record<string, ImmutableJsonValue>>;
   /** By link ID: the record's ID, or its name or code. */
   readonly links?: Readonly<Record<string, ImmutableJsonValue>>;
+  /** Of these, the IDs that the design is to write itself, as it would today
+   * (COPY-RECORD-1): the given one is only told beside it, and never written. */
+  readonly anew?: readonly string[];
 }
 export interface GivenLines {
   /** The record type of these lines. */
@@ -102,6 +105,9 @@ export interface RecordWithLinesReady {
   /** Given values the design would fill in by itself, and finds nothing for
    * today: they stand on what was given alone. */
   readonly unfound: readonly GivenPlace[];
+  /** Everything asked `anew`. `empty`: the design wrote nothing there that this
+   * person may see, and the two are never told apart. */
+  readonly anew: readonly (GivenPlace & { readonly empty?: true })[];
 }
 export interface RecordWithLinesThere {
   readonly status: 'there';
@@ -166,6 +172,8 @@ export interface RecordWithLinesGateway {
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
     seen: string,
+    /** Asked of what was really written, before it is kept: false undoes it. */
+    agrees?: (now: RecordWithLinesReady) => boolean,
   ): Promise<RecordWithLinesMade>;
   /** What this person's own key made here already, or null. It makes nothing
    * and looks at nothing else. */

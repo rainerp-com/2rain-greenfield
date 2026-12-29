@@ -7,6 +7,9 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { z } from 'zod';
+
+import { canonicalizeAndHash } from '@north-star/canonical-model';
 import { SavedDateTimeSchema } from '../../canonical-model/src/date-time-field.js';
 import {
   pinnedRecordCopies,
@@ -25,6 +28,7 @@ import {
   type GivenPlace,
   type RecordWithLinesGateway,
   type RecordWithLinesReady,
+  type RecordWithLinesRefused,
   type RecordWithLinesRequest,
   type RecordWithLinesThere,
 } from '../../runtime/src/record-with-lines.js';
@@ -32,7 +36,6 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import { canonicalDecimal } from '../../runtime/src/typed-values.js';
 import {
   parsePinnedOperationCatalog,
   type SemanticOperationGateway,
@@ -60,6 +63,7 @@ import type {
   StepRecord,
   StepRefused,
   StepThing,
+  StepYes,
 } from './step-engines.js';
 import { stepRecord } from './step-record.js';
 
@@ -75,7 +79,10 @@ interface Taken {
   /** Withheld from them, or leading where they may not go; a sentence each. */
   readonly left: readonly string[];
   /** Where a price that goes along came from, as its line keeps it. */
-  readonly origins: readonly (readonly [string, string, string])[];
+  readonly origins: readonly {
+    readonly at: string;
+    readonly row: readonly [string, string, string];
+  }[];
 }
 
 /** So often what the setup writes itself is left to it, one after the other: a
@@ -85,6 +92,52 @@ const MOST_CHOICES = 50;
 /** As the lists and their files say it (`NAME_NOT_SHOWN`). */
 const notShown = (names: readonly string[]) =>
   `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}` : names[0]!} ${names.length > 1 ? 'are' : 'is'} not shown to you, so ${names.length > 1 ? 'they do' : 'it does'} not go along.`;
+/** What the yes needs to ask for the very same again, as its review found it:
+ * which values were left to the design, by kind, column and lines from and to.
+ * It comes back from a browser. So it only says what to try: what is written is
+ * compared with what was agreed to before it is kept. */
+const ReviewedSchema = z.strictObject({
+  copy: z.string(),
+  seen: z.string(),
+  parts: z.string(),
+  left: z.array(
+    z.tuple([
+      z.int().nonnegative(),
+      z.string(),
+      z.array(z.tuple([z.int().positive(), z.int().positive()])),
+    ]),
+  ),
+});
+type Reviewed = z.infer<typeof ReviewedSchema>;
+/** Longer than this it does not travel, and the yes looks for itself. */
+const MOST_PROOF = 64 * 1024;
+const reviewedOf = (proof: string | null | undefined): Reviewed | null => {
+  if (!proof || proof.length > MOST_PROOF) return null;
+  try {
+    return ReviewedSchema.safeParse(JSON.parse(proof)).data ?? null;
+  } catch {
+    return null;
+  }
+};
+const leftIn = (
+  rows: readonly (readonly { readonly anew: readonly string[] }[])[],
+): Reviewed['left'] =>
+  rows.flatMap((own, kind) => {
+    const by = new Map<string, [number, number][]>();
+    for (const [index, { anew }] of own.entries())
+      for (const id of anew) {
+        const runs = by.get(id) ?? [];
+        const last = runs.at(-1);
+        if (last?.[1] === index) last[1] = index + 1;
+        else runs.push([index + 1, index + 1]);
+        by.set(id, runs);
+      }
+    return [...by].map(([id, runs]): Reviewed['left'][number] => [
+      kind,
+      id,
+      runs,
+    ]);
+  });
 const said = (sentence: string): StepRefused => ({
   kind: 'refused',
   reason: 'said',
@@ -103,13 +156,18 @@ const whole = (value: ImmutableJsonValue): ImmutableJsonValue => {
     ...(zoneSource.kind === 'perRecordIana' && { zone }),
   };
 };
-const keyOf = ({ entityId, columnId, line }: GivenPlace) =>
+const keyOf = ({
+  entityId,
+  columnId,
+  line,
+}: Pick<GivenPlace, 'entityId' | 'columnId' | 'line'>) =>
   JSON.stringify([entityId, columnId, line]);
 
 export function copyRecordEngine({
   operationGateway,
   queryGateway,
   records,
+  readTogether,
 }: {
   readonly operationGateway: Pick<
     SemanticOperationGateway,
@@ -117,6 +175,9 @@ export function copyRecordEngine({
   >;
   readonly queryGateway: SemanticQueryGateway;
   readonly records: RecordWithLinesGateway;
+  /** Many reads of one person as one: their rights are read once for all of
+   * them, and all is read again when those moved meanwhile. */
+  readonly readTogether: <T>(work: () => Promise<T>) => Promise<T>;
 }): StepEngine {
   const copiesOf = (view: RequestRuntimeView, entityId: string) =>
     pinnedRecordCopies(view.projections.surface.payload).filter(
@@ -269,7 +330,7 @@ export function copyRecordEngine({
     const name = (id: string) => copy.labels[id] ?? id;
     const { company } = thing;
     const left: string[] = [];
-    const origins: (readonly [string, string, string])[] = [];
+    const origins: Taken['origins'][number][] = [];
     /** Each linked record is opened once; null: archived, or not theirs. */
     const opened = new Map<string, Promise<SemanticRecordDto | null>>();
     const open = (entityId: string, recordId: string) => {
@@ -362,13 +423,20 @@ export function copyRecordEngine({
           if (values[rule.fieldId] === undefined) continue;
           const from = await originOf(view, line, rule, open);
           if (from)
-            origins.push([
-              kind.relationId === null
-                ? ''
-                : `${kind.label} ${String(index + 1)}`,
-              name(rule.fieldId),
-              from,
-            ]);
+            origins.push({
+              at: keyOf({
+                entityId: kind.entityId,
+                columnId: rule.fieldId,
+                line: kind.relationId === null ? null : index + 1,
+              }),
+              row: [
+                kind.relationId === null
+                  ? ''
+                  : `${kind.label} ${String(index + 1)}`,
+                name(rule.fieldId),
+                from,
+              ],
+            });
         }
       }
       if (hidden.size)
@@ -426,9 +494,8 @@ export function copyRecordEngine({
     return `price list “${recordLabel(list, recordLabelFields(view, rule.tables.entityId))}”${typeof end === 'string' && end ? `, until ${end.slice(0, 10)}` : ''}`;
   };
 
-  /** The design as the new record would stand by it, asked as often as leaving
-   * a value to it changes another one. */
-  const asked = async (
+  /** The new record as it is asked for, each value in its place. */
+  const askingFor = (
     view: RequestRuntimeView,
     thing: StepThing,
     copy: BoundRecordCopy,
@@ -440,6 +507,8 @@ export function copyRecordEngine({
       own.map(({ values, links }) => ({
         values: { ...values },
         links: { ...links },
+        /** Left to the design: the writer tells it beside its own. */
+        anew: [] as string[],
       })),
     );
     const header = rows[0]![0]!;
@@ -453,83 +522,123 @@ export function copyRecordEngine({
       (copy.backLink.includes(':field.') ? header.values : header.links)[
         copy.backLink
       ] = thing.recordId!;
-    const request = (): RecordWithLinesRequest => ({
-      entityId: copy.entityId,
-      company: thing.company!,
-      key,
-      channel: 'UI',
-      ...header,
-      lines: copy.kinds.flatMap(({ entityId, relationId }, at) =>
-        relationId !== null && rows[at]!.length
-          ? [{ entityId, parentRelationId: relationId, rows: rows[at]! }]
-          : [],
-      ),
-    });
-    const words = designWords(view, copy.entityId);
-    const valueAt = ({ entityId, columnId, line }: GivenPlace) =>
-      String(
-        rows[copy.kinds.findIndex((one) => one.entityId === entityId)]?.[
-          (line ?? 1) - 1
-        ]?.values[columnId ?? ''] ?? '',
-      );
-    /** Leaves one value to the design; false where it was left already. */
-    const leave = ({ entityId, columnId, line }: GivenPlace): boolean => {
-      const at = copy.kinds.findIndex((one) => one.entityId === entityId);
-      const row = rows[at]?.[(line ?? 1) - 1];
-      const bag =
-        columnId === undefined || !row
-          ? undefined
-          : columnId in row.values
-            ? row.values
-            : columnId in row.links
-              ? row.links
-              : undefined;
-      if (!bag) return false;
-      delete bag[columnId!];
-      return true;
+    // What the person just said themselves is not asked anew.
+    const saidNow = (id: string) =>
+      (id === copy.asksLink && !!answers.to) ||
+      (id === copy.asksField && !!answers.name) ||
+      id === copy.backLink;
+    const ruled = copy.kinds.map(
+      ({ entityId }) =>
+        new Set(
+          (createOf(view, entityId)!.inputContract!.resolvedValues ?? []).map(
+            ({ fieldId }) => fieldId as string,
+          ),
+        ),
+    );
+    const rowAt = ({ entityId, line }: GivenPlace) =>
+      rows[copy.kinds.findIndex((one) => one.entityId === entityId)]?.[
+        (line ?? 1) - 1
+      ];
+    return {
+      rows,
+      ruled,
+      saidNow,
+      rowAt,
+      /** Leaves one to the design; false where it was left already, or where
+       * the design has nothing to say. */
+      leave: (kind: number, line: number, id: string): boolean => {
+        const row = rows[kind]?.[line - 1];
+        if (
+          !row ||
+          !ruled[kind]!.has(id) ||
+          row.anew.includes(id) ||
+          !(id in row.values || id in row.links)
+        )
+          return false;
+        row.anew.push(id);
+        return true;
+      },
+      request: (): RecordWithLinesRequest => ({
+        entityId: copy.entityId,
+        company: thing.company!,
+        key,
+        channel: 'UI',
+        ...header,
+        lines: copy.kinds.flatMap(({ entityId, relationId }, at) =>
+          relationId !== null && rows[at]!.length
+            ? [{ entityId, parentRelationId: relationId, rows: rows[at]! }]
+            : [],
+        ),
+      }),
     };
-    /** What it was and what it is today, by its place. */
-    const anew = new Map<string, GivenDifference>();
-    const notTheirs: GivenPlace[] = [];
+  };
+
+  /** The design as the new record would stand by it, asked as often as leaving
+   * a value to it changes another one. */
+  const asked = async (
+    view: RequestRuntimeView,
+    copy: BoundRecordCopy,
+    {
+      rows,
+      ruled,
+      saidNow,
+      rowAt,
+      leave,
+      request,
+    }: ReturnType<typeof askingFor>,
+  ) => {
+    const leaveAt = ({ entityId, columnId, line }: GivenPlace) =>
+      leave(
+        copy.kinds.findIndex((one) => one.entityId === entityId),
+        line ?? 1,
+        columnId ?? '',
+      );
+    // All that the design fills in by itself is asked of it at once: one look
+    // finds what is different today, on every line.
+    let together = false;
+    if (copy.starts === 'asToday')
+      for (const [at, own] of rows.entries())
+        for (const line of own.keys())
+          for (const id of ruled[at]!)
+            if (!(at === 0 && saidNow(id)))
+              together = leave(at, line + 1, id) || together;
+    /** Not theirs to set: these stay with the design, whatever it says. */
+    const notTheirs = new Set<string>();
     for (let turn = 0; ; turn += 1) {
       const found = await records.look(view, request());
+      if (found.status === 'doubts' && together) {
+        // It cannot stand like that. What stands in the way is said of the
+        // record as it was, with each value left to the design by itself.
+        together = false;
+        for (const row of rows.flat()) row.anew.length = 0;
+        continue;
+      }
       if (found.status === 'doubts') {
         const own = found.doubts.filter((doubt) => doubt.ownWouldDo);
-        const less = own.filter((one) => {
-          const was = valueAt(one);
-          if (!leave(one)) return false;
-          anew.set(keyOf(one), {
-            ...one,
-            given: words.value(one.columnId!, canonicalDecimal(was) ?? was),
-            ours: '',
-            kept: 'ours',
-          });
-          return true;
-        });
-        if (turn >= TURNS || !less.length)
-          return { found, request, anew, notTheirs };
-        // Asked anew it is the setup's own anyway; else it is said why.
-        if (copy.starts === 'asTheyWere') notTheirs.push(...less);
+        const less = own.filter(leaveAt);
+        if (turn >= TURNS || !less.length) return found;
+        for (const one of less) notTheirs.add(keyOf(one));
         continue;
       }
       if (found.status !== 'ready' || copy.starts === 'asTheyWere')
-        return { found, request, anew, notTheirs };
-      // What the person just said themselves is not asked anew.
+        return found;
+      // The setup has none of its own today: what stood on the first one stays.
+      const none = found.anew.filter(
+        (one) => one.empty && !notTheirs.has(keyOf(one)),
+      );
+      for (const one of none) {
+        const { anew } = rowAt(one)!;
+        anew.splice(anew.indexOf(one.columnId!), 1);
+      }
+      if (none.length) continue;
       const less = found.differs.filter(
         (one) =>
+          turn < TURNS &&
           one.kept === 'given' &&
-          !(
-            one.line === null &&
-            one.columnId !== undefined &&
-            ((one.columnId === copy.asksLink && answers.to) ||
-              (one.columnId === copy.asksField && answers.name) ||
-              one.columnId === copy.backLink)
-          ) &&
-          leave(one),
+          !(one.line === null && saidNow(one.columnId ?? '')) &&
+          leaveAt(one),
       );
-      for (const one of less) anew.set(keyOf(one), one);
-      if (turn >= TURNS || !less.length)
-        return { found, request, anew, notTheirs };
+      if (!less.length) return found;
     }
   };
 
@@ -539,15 +648,16 @@ export function copyRecordEngine({
     copy: BoundRecordCopy,
     ready: RecordWithLinesReady,
     taken: Taken,
-    anew: ReadonlyMap<string, GivenDifference>,
-    notTheirs: readonly GivenPlace[],
   ): StepPart[] => {
-    const now = new Map(ready.filled.map((one) => [keyOf(one), one.value]));
+    // At the old prices only what is not theirs to set is left to the setup.
+    const notTheirs = copy.starts === 'asTheyWere' ? ready.anew : [];
+    const left = new Set(ready.anew.map(keyOf));
     const where = (place: GivenPlace) =>
       placeWords({ ...place, column: null }) || ready.type;
-    const changed = [...anew]
-      .map(([key, one]) => ({ ...one, ours: now.get(key) ?? 'empty' }))
-      .filter((one) => one.given !== one.ours);
+    const changed = ready.differs.filter(
+      (one) =>
+        one.kept === 'ours' && left.has(keyOf(one)) && one.given !== one.ours,
+    );
     const stays = ready.differs.filter(({ kept }) => kept === 'given');
     const pairs = (
       title: string,
@@ -589,7 +699,11 @@ export function copyRecordEngine({
       );
     };
     // A price of a list that goes along says which list, and until when.
-    const origins = copy.starts === 'asTheyWere' ? taken.origins : [];
+    // One that is left to the setup is not that price any more.
+    const origins =
+      copy.starts === 'asTheyWere'
+        ? taken.origins.filter(({ at }) => !left.has(at))
+        : [];
     const sentences = [
       ...(changed.length
         ? [
@@ -638,7 +752,7 @@ export function copyRecordEngine({
                 { label: 'What' },
                 { label: 'From' },
               ],
-              rows: origins,
+              rows: origins.map(({ row }) => row),
             },
           ]
         : []),
@@ -715,7 +829,7 @@ export function copyRecordEngine({
       view: RequestRuntimeView,
       thing: StepThing,
       answers: StepAnswers,
-      { filled, search, requestKey },
+      { filled, search, requestKey, proof },
     ): ReturnType<StepEngine['read']> {
       const first = await stepRecord(queryGateway, view, thing);
       if (!first || thing.company === null)
@@ -794,8 +908,8 @@ export function copyRecordEngine({
           problem: filled ? 'Say which copy it is.' : null,
         };
       }
-      const taken = await read(view, thing, copy, first);
-      const { found, request, anew, notTheirs } = await asked(
+      const taken = await readTogether(() => read(view, thing, copy, first));
+      const ask = askingFor(
         view,
         thing,
         copy,
@@ -803,40 +917,49 @@ export function copyRecordEngine({
         answers,
         requestKey ?? randomUUID(),
       );
-      if (found.status === 'doubts')
-        return {
-          kind: 'refused',
-          reason: 'doubts',
-          parts: [
-            {
-              kind: 'table',
-              title: 'What stands in the way',
-              columns: [{ label: 'Where' }, { label: 'Why' }],
-              rows: found.doubts.map((one) => [
-                placeWords(one) || found.type,
-                one.reason,
-              ]),
-            },
-          ],
-        };
-      if (found.status === 'refused' || found.status === 'busy')
-        return said(found.reason);
-      if (found.status === 'there')
-        return {
-          kind: 'nothing',
-          says: madeOf(thing.entityId!, found).says.join(' '),
-        };
-      const parts = [about, ...partsOf(copy, found, taken, anew, notTheirs)];
-      const made = request();
-      return {
-        kind: 'review',
-        parts,
-        // The writer's own mark holds every value, link, difference and rule;
-        // beside it stands what the page says of the first record.
-        agreed: { copy: copy.id, seen: found.seen, parts },
-        locks: null,
-        run: async ({ requestKey: key }): Promise<StepDone | StepRefused> => {
-          const done = await records.make(view, { ...made, key }, found.seen);
+      const doubtful = ({
+        type: of,
+        doubts,
+      }: Pick<
+        Extract<RecordWithLinesRefused, { readonly status: 'doubts' }>,
+        'type' | 'doubts'
+      >): StepRefused => ({
+        kind: 'refused',
+        reason: 'doubts',
+        parts: [
+          {
+            kind: 'table',
+            title: 'What stands in the way',
+            columns: [{ label: 'Where' }, { label: 'Why' }],
+            rows: doubts.map((one) => [placeWords(one) || of, one.reason]),
+          },
+        ],
+      });
+      const partsNow = (ready: RecordWithLinesReady) => [
+        about,
+        ...partsOf(copy, ready, taken),
+      ];
+      // The writer's own mark holds every value, link, difference and rule;
+      // beside it stands all that the page says, also of the first record.
+      const agreedTo = (seen: string, parts: readonly StepPart[]) => ({
+        copy: copy.id,
+        seen,
+        parts: canonicalizeAndHash(parts as never).contentHash,
+      });
+      const press =
+        (seen: string) =>
+        async ({
+          requestKey: key,
+          stillAgreed,
+        }: StepYes): Promise<StepDone | StepRefused> => {
+          // Compared with what was agreed to once it is written, and only then
+          // kept: nothing can change between that look and this yes.
+          const done = await records.make(
+            view,
+            { ...ask.request(), key },
+            seen,
+            (now) => stillAgreed(agreedTo(now.seen, partsNow(now))),
+          );
           switch (done.status) {
             case 'made':
               return madeOf(thing.entityId!, { type: done.type, record: done });
@@ -848,10 +971,60 @@ export function copyRecordEngine({
                 : { kind: 'refused', reason: 'notKnown' };
             case 'refused':
               return said(done.reason);
+            case 'doubts':
+              // A right that went away since: the setup's own would do now.
+              return done.doubts.every(({ ownWouldDo }) => ownWouldDo)
+                ? { kind: 'refused', reason: 'changed' }
+                : doubtful(done);
             default:
               return { kind: 'refused', reason: 'changed' };
           }
+        };
+      // At the yes its review says what to ask for, so it is made once and
+      // compared in the write itself, and not tried beforehand.
+      const reviewed = reviewedOf(proof);
+      if (reviewed?.copy === copy.id) {
+        for (const [kind, id, runs] of reviewed.left)
+          for (const [from, to] of runs)
+            for (
+              let line = from;
+              line <= Math.min(to, ask.rows[kind]?.length ?? 0);
+              line += 1
+            )
+              ask.leave(kind, line, id);
+        const { seen, parts } = reviewed;
+        return {
+          kind: 'review',
+          parts: [about],
+          agreed: { copy: copy.id, seen, parts },
+          locks: null,
+          run: press(seen),
+        };
+      }
+      const found = await asked(view, copy, ask);
+      if (found.status === 'doubts') return doubtful(found);
+      if (found.status === 'refused' || found.status === 'busy')
+        return said(found.reason);
+      if (found.status === 'there')
+        return {
+          kind: 'nothing',
+          says: madeOf(thing.entityId!, found).says.join(' '),
+        };
+      const parts = partsNow(found);
+      const agreed = agreedTo(found.seen, parts);
+      return {
+        kind: 'review',
+        parts,
+        agreed,
+        locks: null,
+        proof: () => {
+          const text = JSON.stringify({
+            ...agreed,
+            left: leftIn(ask.rows),
+          } satisfies Reviewed);
+          return text.length > MOST_PROOF ? '' : text;
         },
+        run: press(found.seen),
       };
     },
     did: async (

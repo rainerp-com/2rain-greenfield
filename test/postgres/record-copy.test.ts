@@ -102,7 +102,10 @@ test(
             key,
           ),
         );
-        const yes = () =>
+        // As the page sends it back, or another proof than the review gave.
+        const yes = (
+          proof = (seen as { proof?: string | null }).proof ?? null,
+        ) =>
           as(actor, (view) =>
             w.app.runtime.stepButtons.confirm(
               view,
@@ -110,7 +113,7 @@ test(
               answers,
               {
                 digest: (seen as { digest: string }).digest,
-                proof: null,
+                proof,
                 requestKey: key,
                 carry: null,
               },
@@ -504,16 +507,67 @@ test(
                 patch: { [field(BLEND, 'name')]: 'Morning, renamed' },
               });
             },
+            // Only what the page says: the new one would hold the same.
+            async () => {
+              const guest = await world.read(GUEST, mill);
+              await world.invoke(`${GUEST}_update`, {
+                recordId: mill,
+                expectedRevision: guest.revision,
+                patch: { [field(GUEST, 'name')]: 'Mill House, sold' },
+              });
+            },
           ]) {
             const { yes } = await look(second, called('For another guest'), {
               to: mill,
             });
             await change();
-            const late = await yes();
+            // Compared in the write itself, and without a proof looked at first.
+            for (const proof of [undefined, null]) {
+              const late = await yes(proof as never);
+              assert.ok(late?.kind === 'refused', J(late));
+              assert.equal(late.reason, 'changed');
+            }
+          }
+          assert.equal(await rows(BLEND), count);
+        },
+      );
+
+      await t.test(
+        'what comes back from the page decides nothing by itself',
+        async () => {
+          const count = [await rows(BLEND), await rows(LEAVES)];
+          const { seen, yes } = await look(
+            first,
+            called('For another guest'),
+            {},
+          );
+          const { proof } = review(seen);
+          const read = JSON.parse(proof!) as {
+            seen: string;
+            parts: string;
+            left: [number, string, [number, number][]][];
+          };
+          assert.ok(read.left.length > 0, 'the prices of today are asked');
+          for (const other of [
+            // The old prices, though those of today were read.
+            { ...read, left: [] },
+            // Another line than the review left to the setup.
+            {
+              ...read,
+              left: read.left.map(([kind, id]) => [kind, id, [[1, 1]]]),
+            },
+            { ...read, seen: read.seen.replaceAll(/[0-9a-f]/gu, '0') },
+            { ...read, parts: '0'.repeat(64) },
+          ]) {
+            const late = await yes(JSON.stringify(other));
             assert.ok(late?.kind === 'refused', J(late));
             assert.equal(late.reason, 'changed');
           }
-          assert.equal(await rows(BLEND), count);
+          assert.deepEqual([await rows(BLEND), await rows(LEAVES)], count);
+          // One that cannot be read is none: the yes looks for itself.
+          const done = await yes('{"left":');
+          assert.ok(done?.kind === 'done', J(done));
+          assert.equal(await rows(BLEND), count[0]! + 1);
         },
       );
 
