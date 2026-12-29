@@ -6,3 +6,5 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 - LINES-AT-ONCE-1: its shards 850 to 854 clash with BATCH-286; two finders by name or code (record-by-name.ts and named-records.ts of BATCH-286) become one.
 - OUTSIDE-1-PRICE ACCEPT a264869eec, OUTSIDE-1-DOOR ACCEPT f5abc3b279: points for the join in their reviews.
 - PAGES-1 with OUTSIDE-1: the shared parts fit; five steps in docs/design-notes/OUTSIDE-1.md section 11 on packet/OUTSIDE-1-DOOR; 21 conflicts, mostly lists; form control "texts" stands once, the one of PAGES-1; a test with hand-written parts proves that no signed digest moves.
+- LOT-TRACE-1: BATCH-286 has its own 0403; the joined text of `staff_part_waits` needs `billArrivalAlone`, `stockHold` and `stockRelease` (BILL-FIRST-1 rewrites it too), else the hold tick could be given while the part is closed; BUY-ENOUGH-1 plans from the same "Usable": join it after LOT-TRACE-1's cure 2; suites 853 and up clash.
+- MAIL-1, START-1, PAGES-1: reader 291 is taken in BATCH-286; each gets a free one at the join.
