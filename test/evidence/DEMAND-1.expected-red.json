@@ -285,6 +285,16 @@
           "file": "test/postgres/expected-need-real.test.ts",
           "name": "without the numbers there is no plan, and no smaller one",
           "expected": "'19 EA' !== '15 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "closed after a part went out and written again, it eats once",
+          "expected": "'40 EA' !== '26 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "a hidden quantity or day of the orders tells nothing",
+          "expected": "'19 EA' !== '15 EA'"
         }
       ]
     },
