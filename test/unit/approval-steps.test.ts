@@ -220,11 +220,22 @@ test('a yes covers what its condition reads, however a number is written', () =>
   assert.notDeepEqual(covers(2, '12000'), covers(2, '12000.01'));
   assert.deepEqual(covers(1, '12000'), covers(1, '99'), 'the shop’s yes');
   assert.notDeepEqual(covers(1, '12000'), covers(1, '12000', HERE));
-  assert.deepEqual(
-    approval.steps?.map(({ order }) => order?.whole),
-    [undefined, undefined, true],
-    'a step that is always asked covers the whole record',
-  );
+  // Another grower in the same country is another grower.
+  const grower = (record: string) =>
+    coveredValues(approval, 1, known({ [COUNTRY]: { value: AWAY, record } }));
+  assert.notDeepEqual(grower('a'), grower('b'));
+  // Left out, the whole record is covered; ticked, not where it cannot be told.
+  const only = compiled([
+    { ...THREE[0], onlyWhatItReads: true },
+    THREE[1],
+    THREE[2],
+  ]);
+  const kept = (value: string | null) =>
+    now(only, { [COUNTRY]: { value }, [TOTAL]: cad('1') }).map(
+      (one) => one.only ?? false,
+    );
+  assert.deepEqual(kept(AWAY), [true, false, false]);
+  assert.deepEqual(kept(null), [false, false, false]);
 });
 
 test('steps of one round are asked together', () => {
@@ -246,6 +257,10 @@ test('a design refuses, in words, what cannot stand', () => {
   assert.match(
     problem([{ approver: OWNER, withPrevious: true }])!,
     /none before it/u,
+  );
+  assert.match(
+    problem([{ approver: OWNER, onlyWhatItReads: true }])!,
+    /covers the whole record/u,
   );
   assert.match(
     problem([{ approver: OWNER }, { approver: OWNER }])!,
@@ -304,5 +319,11 @@ test('the reviewer reads each step, what a yes covers, and what waits', () => {
   assert.match(off, /one person may give several of them/u);
   assert.doesNotMatch(off, /One person gives one step/u);
   assert.match(read(first, design()), /no longer needs an approval/u);
+  const ticked = read(
+    design(),
+    design(inOrder([{ ...THREE[0], onlyWhatItReads: true }])),
+  );
+  assert.match(ticked, /It covers only: Grower: Country\. Everything else/u);
+  assert.match(ticked, /After the last yes these things can change/u);
   void ABROAD;
 });

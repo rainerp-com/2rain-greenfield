@@ -4322,7 +4322,10 @@ export const APPROVAL_BY_AMOUNT_WORDS = `The amount is what the record adds up t
 
 /** APPROVAL-STEPS-1: what the author and the reviewer read about steps. */
 export const APPROVAL_IN_ORDER_WORDS =
-  'A step is left out only when its condition plainly does not hold. Where it cannot be told, because a value is empty, in another currency or cannot be read, the step is asked and says why. The next one is asked when the one before said yes. A yes covers the values its condition reads: when one of them changes, that step is asked again and the others stand. A step that is always asked covers the whole record, and so does one marked so. When the record changes its stage, every yes that was not used ends. After the action a save that changes what a step went by is refused. Whoever may not see what a step goes by cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval.';
+  'A step is left out only when its condition plainly does not hold. Where it cannot be told, because a value is empty, in another currency or cannot be read, the step is asked and says why. The next one is asked when the one before said yes. A yes covers the whole record with its lines and files, so any change asks again, except for a step that says its yes stays. When the record changes its stage, every yes that was not used ends. After the action a save that changes what an approved step went by is refused, and so is one that would make a step necessary that was left out. An amount below zero is less than any limit: give a credit a condition of its own. Whoever may not see what a step goes by cannot approve it. The person who asks does not approve, except that an only owner may give the owner’s own approval.';
+/** What may change under a yes that stays. */
+export const yesStaysWords = (reads: readonly string[]): string =>
+  `It covers only: ${reads.join(', ')}. Everything else, also who is paid, addresses, prices and files, can change without asking this step again`;
 /** What a change of the steps does to records that wait. */
 export const APPROVAL_ASKED_AGAIN_WORDS =
   'Records that wait for this approval when it goes live, or have a yes that was not used, have to be asked for again. None goes through by itself.';
@@ -4499,19 +4502,24 @@ export function approvalSentences(
       approval.inOrder as ApprovalInOrder,
     );
     if ('rule' in made) return undefined;
-    return `steps: ${made.steps
-      .map(({ approver, order }, at) => {
-        const { round, words, whole } = order!;
-        const beside = at > 0 && made.steps[at - 1]!.order!.round === round;
-        const by =
-          approver.kind === 'owner'
-            ? 'the owner'
-            : role(definition, { approver } as Json)!;
-        return `${String(at + 1)}. ${beside ? 'at the same time, ' : at ? 'then ' : ''}${by}, ${words === undefined ? 'always' : `when ${words}`}${words !== undefined && whole ? ' (asked again after any change of the record)' : ''}`;
-      })
-      .join(
-        '; ',
-      )}${made.inOrder.severalByOne ? '; one person may give several of them' : ''}`;
+    const { steps, inOrder: rest } = made;
+    const label = (key: string) =>
+      rest.known.find((one) => one.key === key)!.label;
+    const said = steps.map(({ approver, order }, at) => {
+      const { round, words, only, reads = [] } = order!;
+      const beside = at > 0 && steps[at - 1]!.order!.round === round;
+      const by =
+        approver.kind === 'owner'
+          ? 'the owner'
+          : role(definition, { approver } as Json)!;
+      return `${String(at + 1)}. ${beside ? 'at the same time, ' : at ? 'then ' : ''}${by}, ${words === undefined ? 'always' : `when ${words}`}${only ? ` (this yes stays when something else changes. ${yesStaysWords(reads.map(label))})` : ''}`;
+    });
+    return `steps: ${said.join('; ')}${rest.severalByOne ? '; one person may give several of them, never of what they asked for' : ''}${
+      steps.some(({ order }) => order!.only) &&
+      steps.every(({ order }) => order!.when)
+        ? '. After the last yes these things can change and nobody is asked, because no step that is always asked covers the whole record'
+        : ''
+    }`;
   };
   const right = (definition: DiffDefinition, approval: Json) => {
     const id = (approval.decider as Json).targetId;

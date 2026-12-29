@@ -246,6 +246,7 @@ import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
+import { readStepsInOrder } from './approval-steps-read.js';
 import { listConditions } from './list-condition-sql.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
@@ -11294,8 +11295,57 @@ export async function readApprovalAmount(
       }
     : {};
   const nothing: ApprovalAmountNow = { amount: null, currency: null, ...over };
+  // APPROVAL-STEPS-1: each step answers its own condition.
+  if (move?.approval.inOrder) {
+    const of = requiredEntity(storage, move.entityId);
+    return {
+      ...nothing,
+      steps: await readStepsInOrder(
+        client,
+        storage,
+        move.approval,
+        of,
+        recordId,
+        company,
+        (amount) =>
+          readDeclaredAmount(
+            client,
+            storage,
+            view,
+            of,
+            amount,
+            recordId,
+            company,
+          ),
+      ),
+    };
+  }
   if (!declared) return nothing;
-  const entity = requiredEntity(storage, move!.entityId);
+  return {
+    ...(await readDeclaredAmount(
+      client,
+      storage,
+      view,
+      requiredEntity(storage, move!.entityId),
+      declared,
+      recordId,
+      company,
+    )),
+    ...over,
+  };
+}
+
+/** One amount of a record, as an approval goes by it. */
+async function readDeclaredAmount(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  view: RequestRuntimeView,
+  entity: StorageEntity,
+  declared: CompiledApprovalAmount,
+  recordId: string,
+  company: string | null,
+): Promise<ApprovalAmountNow> {
+  const nothing: ApprovalAmountNow = { amount: null, currency: null };
   const record = await loadRawRecord(
     client,
     entity,
@@ -11312,12 +11362,11 @@ export async function readApprovalAmount(
     ? text(record.values[declared.currencyFieldId])
     : (declared.currencyCode ?? null);
   if (declared.kind === 'field')
-    return { amount: text(record.values[declared.fieldId]), currency, ...over };
+    return { amount: text(record.values[declared.fieldId]), currency };
   if (declared.kind === 'lines' && declared.of)
     return {
       amount: await sumOfLines(client, storage, declared.of, recordId, company),
       currency,
-      ...over,
     };
   if (declared.kind === 'orderTotal') {
     const cents = await pricedOrderTotal(
@@ -11331,7 +11380,6 @@ export async function readApprovalAmount(
     return {
       amount: cents === null ? null : formatCents(cents),
       currency,
-      ...over,
     };
   }
   const query = registeredSemanticQueryFromPinnedView(view, declared.queryId);
@@ -11358,7 +11406,7 @@ export async function readApprovalAmount(
     { authorized: totals.map(({ fieldId }) => fieldId), withheld: [] },
     derived,
   );
-  return { amount: text(values[declared.fieldId]), currency, ...over };
+  return { amount: text(values[declared.fieldId]), currency };
 }
 
 /** What the live lines of a record add up to; null while one has no amount, or
@@ -18506,6 +18554,7 @@ async function setRecordLink(
           ? input.linkSet.target
           : null,
       ownValuesStay: true,
+      link: relation.relationId,
     },
   );
   const values: unknown[] = [];

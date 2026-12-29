@@ -50,7 +50,7 @@ export const KILN_DESIGN = [
     label: 'Lines',
     fields: [
       { label: 'What', type: 'text' },
-      { label: 'Amount', ...CAD },
+      { label: 'Amount', ...CAD, required: true },
     ],
   },
   {

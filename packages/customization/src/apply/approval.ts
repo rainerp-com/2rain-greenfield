@@ -199,6 +199,12 @@ export function requireApproval(authored: Json, patch: Patch): Outcome | null {
     if (transition.approval) {
       const approval = transition.approval as Json;
       if (inSteps(patch)) {
+        // APPROVAL-STEPS-1: a limit of the lines is never lost in silence.
+        if (patch.inOrder && approval.lines)
+          return unsupported(
+            'steps beside a limit of the lines',
+            'This approval also asks when a line is above its limit. Steps cannot hold that yet; take that off first if you want steps instead.',
+          );
         const missing = namedSteps(authored, patch);
         if (missing) return missing;
         if (

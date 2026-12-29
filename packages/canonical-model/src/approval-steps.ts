@@ -50,8 +50,9 @@ export const StepInOrderSchema = z.strictObject({
   ]),
   /** Asked unless this plainly does not hold; absent, always. */
   when: conditionSchema(PLAIN_CONDITION_SCALARS).optional(),
-  /** Any change of the record asks again, not only of what `when` reads. */
-  wholeRecord: z.literal(true).optional(),
+  /** The yes stays when something else than what `when` reads changes. Left
+   * out, as today: any change of the record, its lines or files asks again. */
+  onlyWhatItReads: z.literal(true).optional(),
   /** At the same time as the step before it. */
   withPrevious: z.literal(true).optional(),
 });
@@ -138,7 +139,7 @@ export const CompiledStepOrderSchema = z.strictObject({
   when: conditionSchema(PLAIN_CONDITION_SCALARS).optional(),
   words: z.string().min(1).max(4_000).optional(),
   reads: z.array(z.string().min(1).max(600)).optional(),
-  whole: z.literal(true).optional(),
+  only: z.literal(true).optional(),
 });
 export type CompiledStepOrder = z.infer<typeof CompiledStepOrderSchema>;
 
@@ -337,12 +338,23 @@ export function compiledStepsInOrder(
   const steps: CompiledApprovalStep[] = [];
   let round = 0;
   let dated = false;
-  for (const { approver, when, wholeRecord, withPrevious } of declared.steps) {
+  for (const step of declared.steps) {
+    const { approver, when, onlyWhatItReads, withPrevious } = step;
     if (!withPrevious) round += 1;
     if (!when) {
-      steps.push({ approver, order: { round, whole: true } });
+      if (onlyWhatItReads)
+        return {
+          rule: 'A step that is always asked goes by nothing of its own, so its yes covers the whole record. Leave “this yes stays” off there, or give the step a condition.',
+        };
+      steps.push({ approver, order: { round } });
       continue;
     }
+    // The stages of a shared record are not named one after the other, so an
+    // old yes could not be told from a new one.
+    if (onlyWhatItReads && !ofCompany)
+      return {
+        rule: `${rowLabel} belongs to every company, so a yes on it is always for the whole record as it is. Leave “this yes stays” off.`,
+      };
     const problem = conditionProblem(when, values, { rowLabel, ofCompany });
     if (problem) return { rule: problem };
     const reads = [...new Set(conditionReads(when).map(operandKey))].sort();
@@ -380,9 +392,7 @@ export function compiledStepsInOrder(
         when,
         words: conditionWords(when, values),
         reads,
-        // The stages of a shared record are not named one after the other, so a
-        // yes on it can only be for the record as it is.
-        ...((wholeRecord || !ofCompany) && { whole: true as const }),
+        ...(onlyWhatItReads && { only: true as const }),
       },
     });
   }
@@ -403,6 +413,8 @@ export interface KnownNow {
   /** As stored: a day as `YYYY-MM-DD`, an exact number, `true`. */
   readonly value: string | null;
   readonly currency?: string | null;
+  /** Which record the link names: another one in the same country is another. */
+  readonly record?: string | null;
   /** It could not be read: `gone`: the linked record is archived or away. */
   readonly unread?: 'gone' | 'failed';
 }
@@ -419,7 +431,11 @@ export interface StepNow {
   readonly unknown?: readonly string[];
   /** What the condition reads, as a person is shown it. */
   readonly values: readonly StepValueNow[];
-  readonly whole?: true;
+  /** The same, as a yes is bound to it; told to nobody. */
+  readonly goes: readonly CoveredValue[];
+  /** A yes covers only what the condition reads; else the whole record. Never
+   * for what cannot be told: that would stay the same whatever is added. */
+  readonly only?: true;
 }
 export interface StepValueNow {
   readonly key: string;
@@ -555,7 +571,7 @@ export function stepsInOrderNow(
   const at = (key: string): KnownNow =>
     now.get(key) ?? { value: null, unread: 'failed' };
   return (approval.steps ?? []).map(({ order }, index): StepNow => {
-    const { round, when, words, reads = [], whole } = order!;
+    const { round, when, words, reads = [], only } = order!;
     const base = {
       step: index + 1,
       round,
@@ -563,9 +579,10 @@ export function stepsInOrderNow(
         const one = known.get(key)!;
         return { key, label: one.label, shown: shownOf(one, at(key)) };
       }),
+      goes: coveredValues(approval, index + 1, now),
       ...(words !== undefined && { words }),
-      ...(whole && { whole }),
     };
+    const kept = only ? { only } : {};
     if (!when) return { ...base, asked: true, because: 'always' };
     const unread = new Set(reads.filter((key) => at(key).unread));
     const truth = conditionTruth(
@@ -577,8 +594,10 @@ export function stepsInOrderNow(
       },
       today,
     );
-    if (truth === 'false') return { ...base, asked: false, because: 'not' };
-    if (truth === 'true') return { ...base, asked: true, because: 'holds' };
+    if (truth === 'false')
+      return { ...base, ...kept, asked: false, because: 'not' };
+    if (truth === 'true')
+      return { ...base, ...kept, asked: true, because: 'holds' };
     const other = new Map(comparedIn(when));
     const why = reads.flatMap((key) => {
       const one = known.get(key)!;
@@ -605,21 +624,23 @@ export function stepsInOrderNow(
   });
 }
 
-/** What a yes to this step covers, beside the record as a whole where it covers
- * that: each value the condition reads, however its number is written. */
+/** What a yes to this step goes by: each value the condition reads, however its
+ * number is written, and which record it was read of. */
+export type CoveredValue = readonly [
+  key: string,
+  value: string | null,
+  currency: string | null,
+  record: string | null,
+  unread: string | null,
+];
 export const coveredValues = (
   { steps, inOrder }: Parameters<typeof stepsInOrderNow>[0],
   step: number,
   now: ReadonlyMap<string, KnownNow>,
-): readonly (readonly [
-  string,
-  string | null,
-  string | null,
-  string | null,
-])[] =>
+): readonly CoveredValue[] =>
   (steps?.[step - 1]?.order?.reads ?? []).map((key) => {
     const one = inOrder?.known.find((known) => known.key === key);
-    const { value, currency, unread } = now.get(key) ?? {
+    const { value, currency, record, unread }: KnownNow = now.get(key) ?? {
       value: null,
       unread: 'failed' as const,
     };
@@ -629,7 +650,13 @@ export const coveredValues = (
       value.includes('.')
         ? value.replace(/0+$/u, '').replace(/\.$/u, '')
         : value;
-    return [key, plain, currency ?? null, unread ?? null] as const;
+    return [
+      key,
+      plain,
+      currency ?? null,
+      record ?? null,
+      unread ?? null,
+    ] as const;
   });
 
 /** The rounds of the steps that are asked, each in order. */

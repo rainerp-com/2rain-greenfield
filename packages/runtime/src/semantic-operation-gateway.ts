@@ -156,6 +156,7 @@ import {
 import { CompiledApprovalLines } from '../../canonical-model/src/approval-lines.js';
 import {
   CompiledInOrderSchema,
+  type CompiledInOrder,
   CompiledStepOrderSchema,
   MAX_STEPS_IN_ORDER,
 } from '../../canonical-model/src/approval-steps.js';
@@ -532,6 +533,8 @@ export interface RegisteredTransitionOperationDefinition extends RegisteredOpera
       /** BILL-CONTROL-1: what its lines are compared with; the first step. */
       readonly lines?: CompiledApprovalLines;
       readonly steps?: readonly CompiledApprovalStep[];
+      /** APPROVAL-STEPS-1: what the conditions of the steps read. */
+      readonly inOrder?: CompiledInOrder;
     };
     /** LINKED-STEP S1: the confirmed move also does this step on B. */
     readonly linkedSteps?: readonly CompiledLinkedStep[];
@@ -11279,7 +11282,7 @@ function assertStepsInOrder(
     else assertCompiledApprover(step.approver, invalid);
     const order = CompiledStepOrderSchema.safeParse(step.order);
     if (!order.success) throw invalid('an approval step is malformed');
-    const { when, words, reads, whole } = order.data;
+    const { when, words, reads, only } = order.data;
     const read = when
       ? [...new Set(conditionReads(when).map(operandKey))].sort()
       : [];
@@ -11288,7 +11291,7 @@ function assertStepsInOrder(
       order.data.round < 1 ||
       (when !== undefined) !== (words !== undefined) ||
       (when !== undefined) !== (reads !== undefined) ||
-      (when === undefined && whole !== true) ||
+      (when === undefined && only !== undefined) ||
       JSON.stringify(reads ?? []) !== JSON.stringify(read) ||
       read.some((key) => !keys.has(key))
     )

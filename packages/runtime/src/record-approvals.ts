@@ -71,6 +71,22 @@ export interface RecordApprovalRequest {
     readonly over?: readonly LineOver[];
     /** How many they are, to whoever is not shown them. */
     readonly overCount?: number;
+    /** APPROVAL-STEPS-1: a step asked by a condition of the design. What
+     * follows is absent for whoever may not see what it goes by. */
+    readonly inOrder?: true;
+    readonly because?: 'always' | 'holds' | 'unknown' | 'not';
+    /** The condition, in words. */
+    readonly words?: string;
+    /** What it read when this was asked. */
+    readonly values?: readonly {
+      readonly key: string;
+      readonly label: string;
+      readonly shown: string;
+    }[];
+    /** What cannot be told. */
+    readonly unknown?: readonly string[];
+    /** This yes stays when something else changes. */
+    readonly only?: true;
   };
   /** APPROVED-AMOUNT-1: the approval stands, and the amount is another one now:
    * this one (null: none). Said only to who is shown the amount. */
@@ -91,7 +107,11 @@ export interface RecordApprovalRequest {
   };
   /** One person gave this step and another of the same approval. */
   readonly gaveMoreSteps?: true;
-  readonly status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED';
+  /** `WITHDRAWN` (APPROVAL-STEPS-1): asked again for another version, asked no
+   * more, or the record changed its stage; it waits for nobody. */
+  readonly status:
+    'PENDING' | 'APPROVED' | 'DECLINED' | 'CONSUMED' | 'WITHDRAWN';
+  readonly decidedAt?: string;
   readonly decidedBy: string | null;
   readonly decisionReason: string | null;
   /**
