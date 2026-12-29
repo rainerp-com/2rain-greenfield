@@ -11,3 +11,11 @@ DO, in this order:
 The record says it in plain words for the owner: which lists, seconds before and after. Critical path (every read): one independent read follows. Push CODE FINAL LIST-SPEED-1.
 
 FOUND TOO, by PAGES-1 on 10,000 records (29 December): a list's own page takes 2.4 s, and 2.2 s of it is `resolveWorkspaceEntry`, where `workspaceList` reads EVERY record of the list to prove that its company may be opened. A map asks for one row instead. Take this as the FIRST cure: it helps every list there is. The proof must stay as strict: who may open no record of a company still does not learn that it is there. packet/PAGES-1 changes `surface-runtime.ts` and `list-declaration.ts` beside you: keep your change small there.
+
+
+## THE CODE IS READ at 3acc5e4dd, 29 December: figures, rows, rights and counts hold; one line to cure (claude/review-LIST-SPEED-1-code)
+1. BLOCKS: `module-runtime-interpreter.ts` 26342: `lower(text COLLATE "C")` in one branch of the CASE gives the whole CASE that collation, so "begins", "exactly" and "nearly" lose every Cyrillic, Greek or Chinese letter where a text has no folded copy. Cure: `lower(... COLLATE "C") COLLATE "default"`. First make the test red (a made-up type whose text stands outside the search key; Cyrillic, Greek, Chinese, a German sharp s, a Turkish dotted I; the three ways of searching), then green: the same rows as on main.
+2. "What to order": the server's own reader asks for the whole set once, bounded at the 2,000 items it already has; the page limit of 100 stays for everybody else and the wider read cannot be asked for from outside. Test for both. Write the seconds again.
+3. An "open" view narrowed to a few records reads only what those records need, not all lines of the tenant. `foldedColumns.find` gets its guard. The test gets ties across pages and texts that are nearly an ID (capitals, blanks, no ID).
+4. Measure one small company (200 records) in a database with fifty others of 10,000: say the seconds and the plan; cure if it is slower than before.
+Then CODE FINAL AGAIN LIST-SPEED-1; the same reader reads the change alone. Main is not merged by you.
