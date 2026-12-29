@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import {
   MAX_OUTSIDE_PAGE_PARTS,
-  MAX_OUTSIDE_WORDS,
   outsidePagesOf,
   outsidePartChoices,
 } from '../../../canonical-model/src/outside-page.js';
@@ -9,18 +8,24 @@ import {
   OUTSIDE_AUDIENCES,
   type OutsideAudience,
 } from '../../../canonical-model/src/outside-view.js';
+import { MAX_PAGE_WORDS } from '../../../canonical-model/src/page-parts.js';
+import { applyOutsidePage } from '../apply/declare-outside-page.js';
 import {
-  applyOutsidePage,
-  outsidePageWords,
-} from '../apply/declare-outside-page.js';
+  pageFormFields,
+  pageFormWords,
+  pageTextChoices,
+  type PageFormChoice as Choice,
+  type PageFormLimits,
+} from '../page-form.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
-const MAX_TEXTS = 8;
-interface Choice {
-  readonly value: string;
-  readonly label: string;
-}
+/** How much a page for people outside holds; a page of staff has its own. */
+const LIMITS: PageFormLimits = {
+  texts: 8,
+  characters: MAX_PAGE_WORDS,
+  parts: MAX_OUTSIDE_PAGE_PARTS,
+};
 /** A new page for these people, or one that stands. */
 export interface OutsidePageOffer {
   readonly audience: OutsideAudience;
@@ -47,19 +52,18 @@ export const OutsidePagePatch = z.strictObject({
   /** A visit begins with this page. */
   opensFirst: z.literal('yes').optional(),
   /** What the page says; `parts` places them, as "text 1", "text 2". */
-  texts: z.array(z.string().max(MAX_OUTSIDE_WORDS)).max(MAX_TEXTS).optional(),
-  parts: z.array(z.string().min(1).max(400)).max(MAX_OUTSIDE_PAGE_PARTS),
+  texts: z
+    .array(z.string().max(LIMITS.characters))
+    .max(LIMITS.texts)
+    .optional(),
+  parts: z.array(z.string().min(1).max(400)).max(LIMITS.parts),
 });
 
 export function outsidePageOffers(
   definition: Readonly<Record<string, unknown>>,
 ): OutsidePageOffer[] {
-  const texts = Array.from({ length: MAX_TEXTS }, (_, at) => ({
-    value: `text ${String(at + 1)}`,
-    label: `Text ${String(at + 1)}`,
-  }));
   const partsFor = (audience: OutsideAudience, page?: string) => [
-    ...texts,
+    ...pageTextChoices(LIMITS),
     ...outsidePartChoices(definition, audience, page).map(
       ({ value, label }) => ({ value, label }),
     ),
@@ -74,7 +78,7 @@ export function outsidePageOffers(
         now: {
           page: one.pageId,
           title: one.title,
-          ...outsidePageWords(one),
+          ...pageFormWords(one.parts),
           opensFirst: one.opensFirst === true,
         },
       })),
@@ -130,23 +134,10 @@ export const outsidePageKind = defineChangeKind({
         options: () => [{ value: 'yes', label: 'Yes' }],
         chosen: (offer) => (now(offer)?.opensFirst ? ['yes'] : []),
       },
-      {
-        name: 'texts',
-        label:
-          'Texts. “# ” begins a heading, “- ” a line of a list, an empty line a new paragraph',
-        control: 'texts',
-        places: MAX_TEXTS,
-        maxLength: MAX_OUTSIDE_WORDS,
-        chosen: (offer) => now(offer)?.texts ?? [],
-      },
-      {
-        name: 'parts',
-        label: 'What stands on the page, in this order',
-        control: 'ordered',
-        places: MAX_OUTSIDE_PAGE_PARTS,
-        options: (offer) => (offer as OutsidePageOffer).parts,
-        chosen: (offer) => now(offer)?.parts ?? [],
-      },
+      ...pageFormFields<OutsidePageOffer>(LIMITS, (offer) => ({
+        choices: offer.parts,
+        now: offer.now,
+      })),
     ],
     offerInput: (offer) => {
       const { audience } = offer as OutsidePageOffer;

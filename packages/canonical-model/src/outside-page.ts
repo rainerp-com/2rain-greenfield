@@ -1,10 +1,10 @@
-import {
-  OUTSIDE_LAYOUTS,
-  outsidePartKey,
-  type OutsidePage,
-  type OutsidePagePart,
-} from './outside-page-schema.js';
+import type { OutsidePage } from './outside-page-schema.js';
 import { outsideViewsOf, type OutsideAudience } from './outside-view.js';
+import {
+  pagePartKey,
+  RECORD_LAYOUTS,
+  type OutsidePagePart,
+} from './page-parts.js';
 
 /**
  * OUTSIDE-1, slice 3: a page for people outside the company, made of parts in
@@ -40,7 +40,7 @@ export function outsidePartChoices(
   pageId?: string,
 ): readonly OutsidePartChoice[] {
   const choice = (part: OutsidePartChoice['part'], label: string) => ({
-    value: outsidePartKey(part),
+    value: pagePartKey(part),
     label,
     part,
   });
@@ -50,7 +50,7 @@ export function outsidePartChoices(
         (one) => audience === 'customer' || one.audience.kind === audience,
       )
       .flatMap(({ viewId, title }) =>
-        OUTSIDE_LAYOUTS.map((as) =>
+        RECORD_LAYOUTS.map((as) =>
           choice(
             { kind: 'records', viewId, as },
             `${title}, ${as === 'cards' ? 'as cards' : 'as a table'}`,
@@ -99,7 +99,7 @@ export function outsidePageProblem(
       ),
     );
     for (const part of page.parts) {
-      if (part.kind === 'words' || choices.has(outsidePartKey(part))) continue;
+      if (part.kind === 'words' || choices.has(pagePartKey(part))) continue;
       const view =
         part.kind === 'records'
           ? outsideViewsOf(def).find((one) => one.viewId === part.viewId)

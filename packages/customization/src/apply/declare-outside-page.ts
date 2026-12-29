@@ -2,11 +2,10 @@ import {
   MAX_OUTSIDE_PAGES,
   outsidePageProblem,
   outsidePartChoices,
-  outsidePartKey,
   outsidePagesOf,
   type OutsidePage,
-  type OutsidePagePart,
 } from '../../../canonical-model/src/outside-page.js';
+import { pageFormWords, partsOfPageForm } from '../page-form.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import {
   type Json,
@@ -16,20 +15,6 @@ import {
   slug,
   version,
 } from './shared.js';
-
-/** What a page says and shows, as the form and the assistant write it. */
-export function outsidePageWords(page: OutsidePage): {
-  readonly texts: readonly string[];
-  readonly parts: readonly string[];
-} {
-  const texts: string[] = [];
-  const parts = page.parts.map((part) => {
-    if (part.kind !== 'words') return outsidePartKey(part);
-    texts.push(part.text);
-    return `text ${String(texts.length)}`;
-  });
-  return { texts, parts };
-}
 
 const PAGE_SPACE = ':outside_page.custom_';
 
@@ -82,31 +67,11 @@ export function applyOutsidePage(
       one.part,
     ]),
   );
-  const texts = patch.texts ?? [];
-  const parts: OutsidePagePart[] = [];
-  const placed = new Set<string>();
-  for (const value of patch.parts) {
-    if (placed.has(value)) return refuse('Choose each part once.');
-    placed.add(value);
-    const nth = /^text ([1-9]\d?)$/u.exec(value)?.[1];
-    if (nth !== undefined) {
-      const text = texts[Number(nth) - 1]?.trim();
-      if (!text)
-        return refuse(`Text ${nth} is empty. Write it, or leave it out.`);
-      parts.push({ kind: 'words', text });
-      continue;
-    }
-    const part = choices.get(value);
-    if (!part) return refuse(`Choose a listed part (${value}).`);
-    parts.push(part);
-  }
-  const unplaced = texts.findIndex(
-    (text, at) => text.trim() !== '' && !placed.has(`text ${String(at + 1)}`),
+  const parts = partsOfPageForm(
+    { parts: patch.parts, texts: patch.texts ?? [] },
+    choices,
   );
-  if (unplaced >= 0)
-    return refuse(
-      `Text ${String(unplaced + 1)} stands nowhere on the page. Choose its place, or leave it empty.`,
-    );
+  if (typeof parts === 'string') return refuse(parts);
   // An address stays when the page gets another name: what points at it holds.
   if (!before && pages.some((one) => one.title === title))
     return refuse(
@@ -142,7 +107,7 @@ export function applyOutsidePage(
       one.title,
       one.audience,
       one.opensFirst ?? false,
-      outsidePageWords(one),
+      pageFormWords(one.parts),
     ]);
   if (before && said(before) === said(next))
     return refuse(`“${title}” is exactly this already.`);

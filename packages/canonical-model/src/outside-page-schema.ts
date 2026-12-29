@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
 import type { OutsideAudience } from './outside-view-schema.js';
+import {
+  outsidePartSchema,
+  partsStandOnce,
+  type OutsidePagePart,
+} from './page-parts.js';
 
 /** OUTSIDE-1: how a page stands in a design, by itself like that of a view. */
 export const MAX_OUTSIDE_PAGES = 32;
 export const MAX_OUTSIDE_PAGE_PARTS = 16;
-export const MAX_OUTSIDE_WORDS = 4_000;
-export const OUTSIDE_LAYOUTS = ['cards', 'table'] as const;
-export type OutsideLayout = (typeof OUTSIDE_LAYOUTS)[number];
 
 const once = (all: readonly unknown[]) => new Set(all).size === all.length;
 
@@ -28,34 +30,10 @@ export const outsidePageSchemas = (id: z.ZodType<string>) => ({
         /** The page a visit begins with. */
         opensFirst: z.literal(true).optional(),
         parts: z
-          .array(
-            z.discriminatedUnion('kind', [
-              /** Plain words: "# " begins a heading, "- " a line of a list. */
-              z.strictObject({
-                kind: z.literal('words'),
-                text: z.string().trim().min(1).max(MAX_OUTSIDE_WORDS),
-              }),
-              /** The records of one view. */
-              z.strictObject({
-                kind: z.literal('records'),
-                viewId: id,
-                as: z.enum(OUTSIDE_LAYOUTS),
-              }),
-              /** A button to another page. */
-              z.strictObject({ kind: z.literal('page'), pageId: id }),
-            ]),
-          )
+          .array(outsidePartSchema(id))
           .min(1)
           .max(MAX_OUTSIDE_PAGE_PARTS)
-          .refine(
-            (all) =>
-              once(
-                all.flatMap((one) =>
-                  one.kind === 'words' ? [] : [outsidePartKey(one)],
-                ),
-              ),
-            'A part stands on a page once',
-          ),
+          .refine(partsStandOnce, 'A part stands on a page once'),
       }),
     )
     .min(1)
@@ -67,14 +45,6 @@ export const outsidePageSchemas = (id: z.ZodType<string>) => ({
     .optional(),
 });
 
-export type OutsidePagePart =
-  | { readonly kind: 'words'; readonly text: string }
-  | {
-      readonly kind: 'records';
-      readonly viewId: string;
-      readonly as: OutsideLayout;
-    }
-  | { readonly kind: 'page'; readonly pageId: string };
 export interface OutsidePage {
   readonly schemaVersion: 'v6';
   readonly pageId: string;
@@ -84,9 +54,3 @@ export interface OutsidePage {
   readonly opensFirst?: true | undefined;
   readonly parts: readonly OutsidePagePart[];
 }
-
-/** One spelling of a part that is listed: what a form and the assistant say. */
-export const outsidePartKey = (
-  one: Exclude<OutsidePagePart, { kind: 'words' }>,
-): string =>
-  one.kind === 'page' ? `page ${one.pageId}` : `${one.as} ${one.viewId}`;

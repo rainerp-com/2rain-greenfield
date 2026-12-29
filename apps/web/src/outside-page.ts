@@ -1,7 +1,5 @@
-import type {
-  OutsidePage,
-  OutsidePagePart,
-} from '../../../packages/canonical-model/src/outside-page.js';
+import type { OutsidePage } from '../../../packages/canonical-model/src/outside-page.js';
+import type { OutsidePagePart } from '../../../packages/canonical-model/src/page-parts.js';
 import type { FormerCosts } from '../../../packages/canonical-model/src/outside-costs.js';
 import type { BoundOutsideLinks } from '../../../packages/canonical-model/src/outside-binding.js';
 import type {

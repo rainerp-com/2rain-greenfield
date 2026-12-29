@@ -8,13 +8,14 @@ import {
   fillsOf,
   type FormerCosts,
 } from './outside-costs.js';
-import { outsidePagesOf, outsidePartKey } from './outside-page.js';
+import { outsidePagesOf } from './outside-page.js';
 import {
   outsideTypes,
   outsideViewsOf,
   placeOf,
   type OutsideAudience,
 } from './outside-view.js';
+import { pagePartKey } from './page-parts.js';
 
 /**
  * OUTSIDE-1, "the door": what a design shows people outside, in single items an
@@ -183,7 +184,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           const view = outsideViewsOf(def).find(
             (one) => one.viewId === part.viewId,
           );
-          items[`${above} ${outsidePartKey(part)}`] = {
+          items[`${above} ${pagePartKey(part)}`] = {
             kind,
             label: view?.title ?? part.viewId,
             digest: digestOf([part, view?.title ?? null]),
@@ -196,7 +197,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           const to = outsidePagesOf(def).find(
             (one) => one.pageId === part.pageId,
           );
-          items[`${above} ${outsidePartKey(part)}`] = {
+          items[`${above} ${pagePartKey(part)}`] = {
             kind: 'button',
             label: to?.title ?? part.pageId,
             digest: digestOf([part, to?.title ?? null]),
