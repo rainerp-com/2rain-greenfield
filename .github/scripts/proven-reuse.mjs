@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
 import { criticalDiff } from './ci-selection.mjs';
-import { ranToTheEnd, stoppedByClock } from './clock-stop.mjs';
+import { atTheirLimit, ranToTheEnd, redForMore } from './clock-stop.mjs';
 import { landedOutputs, repositoryGet } from './main-push-reuse.mjs';
 import { patiently, readJobs, smallSteps } from './pr-narrow-reuse.mjs';
 import {
@@ -196,6 +196,15 @@ async function lookupQueue({
         const { parents: of } = await mergeCommit(tested[1]);
         if (of[0] !== base || of[1] !== candidate) continue;
         const shown = await readJobs(other, get);
+        if (tookOver(shown))
+          for (const name of atTheirLimit(git, shown)) {
+            // Also in a run that a push replaced after it: that one is not red.
+            if (clock.has(name))
+              return no(
+                `small run ${other.id} was red before without a cure since: the clock stopped "${name}" a second time`,
+              );
+            clock.add(name);
+          }
         if (
           tookOver(shown) &&
           (other.run_attempt !== 1 ||
@@ -211,17 +220,8 @@ async function lookupQueue({
               `small run ${other.id} was red before without a cure since: ${why}`,
             );
           if (other.run_attempt !== 1) return say('it was run again');
-          const { stopped, doubt } = await stoppedByClock({
-            git,
-            jobs: shown,
-            readLog,
-          });
+          const doubt = await redForMore({ git, jobs: shown, readLog });
           if (doubt) return say(doubt);
-          for (const name of stopped) {
-            if (clock.has(name))
-              return say(`the clock stopped "${name}" a second time`);
-            clock.add(name);
-          }
           if (!ranToTheEnd(shown, jobs, run.created_at))
             return say(`run ${run.id} did not run all of it to the end`);
         }

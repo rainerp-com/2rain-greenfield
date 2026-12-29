@@ -9,13 +9,16 @@ import { grep, shardTags } from './pr-narrow-reuse.mjs';
 //   - The time a job took and how it and its steps ended are GitHub's own. The
 //     limit is the one in ci.yml. The annotation "exceeded the maximum execution
 //     time" is not read: any step can print one (`::error::`).
-//   - A test that fails and then waits for the clock has its "not ok" in the
-//     log. The runner puts "# " before every line that a test prints, so a test
-//     can neither take that line away nor write the runner's closing lines.
+//   - A test that is told as failed has its "not ok" in the log. The runner puts
+//     "# " before every line that a test prints, so printing neither takes that
+//     line away nor writes the runner's closing lines.
 //   - Node leaves a failure out when it stops before that file's turn or beside
 //     another test of the same file. So either the runner told its closing
 //     count, or the step runs one file after another and none of its files runs
 //     tests side by side.
+// What no log can tell: the test that was going when the clock stopped it. Node
+// tells of a test after its cleanup, so one that failed and then hangs in its
+// cleanup is not told. The later run must have passed that same test.
 // The names of jobs and steps come from ci.yml. It is the same file in both
 // runs and in the commit under test: only documents changed between them.
 
@@ -25,7 +28,8 @@ const STOP_LINE = '##[error]The operation was canceled.';
 const QUICK_NODE = '.github/scripts/run-quick-node.mjs';
 const POSTGRES_SUITE = 'test/helpers/run-postgres-suite.ts';
 // A test that sets its own concurrency, in any spelling of the option.
-const SIDE_BY_SIDE = '(^|[^-[:alnum:]_])concurrency[\'"]?[[:space:]]*[:,}]';
+const SIDE_BY_SIDE =
+  '(^|[^-[:alnum:]_])concurrency[\'"]?\\]?[[:space:]]*[:,}=]';
 const CLOSING = [
   /^1\.\.\d+$/u,
   /^# tests \d+$/u,
@@ -55,6 +59,19 @@ function limitOf(job) {
   return plain || quick ? Number(plain ?? quick) * 60 : null;
 }
 
+// Does this step run Node's own runner, telling in TAP? A browser runner prints
+// what a test prints as it is, and tells a failure in other words.
+function tellsInTap(git, { run }) {
+  if (run === `node --import tsx ${QUICK_NODE}`) return true;
+  const script = /^corepack pnpm (test:[\w:-]+)$/u.exec(run ?? '')?.[1];
+  const { scripts } = JSON.parse(git('show', 'HEAD:package.json'));
+  const text = scripts[script] ?? '';
+  return (
+    !text.includes('playwright') &&
+    (text.includes(' --test-reporter=tap ') || text.includes(POSTGRES_SUITE))
+  );
+}
+
 // The files of a step that runs one after another, or null when that is not known.
 function filesInTurn(git, job, { run }, lines) {
   const inTurn = (path) =>
@@ -82,14 +99,33 @@ function filesInTurn(git, job, { run }, lines) {
     .map(([path]) => path);
 }
 
-// Why this job's end is not certainly the clock's alone, or null.
-async function doubtOf({ git, shown, job, readLog }) {
+const reachedLimit = (shown, job) => {
   const limit = job && limitOf(job);
   const took =
     (Date.parse(shown.completed_at) - Date.parse(shown.started_at)) / 1000;
-  if (!['cancelled', 'timed_out'].includes(shown.conclusion) || !limit)
-    return 'was red';
-  if (!(took >= limit)) return 'ended before its time limit';
+  return Boolean(limit) && took >= limit;
+};
+const readJobsOf = (git) => {
+  const known = readCiJobs(git('show', 'HEAD:.github/workflows/ci.yml'));
+  return ({ name }) => known.find((one) => namesOf(one).includes(name));
+};
+
+/** Every job that did not end by itself before its limit, whatever else was red. */
+export function atTheirLimit(git, jobs) {
+  const jobOf = readJobsOf(git);
+  return jobs
+    .filter(
+      (shown) =>
+        ['cancelled', 'timed_out'].includes(shown.conclusion) &&
+        reachedLimit(shown, jobOf(shown)),
+    )
+    .map(({ name }) => name);
+}
+
+// Why this job's end is not certainly the clock's alone, or null.
+async function doubtOf({ git, shown, job, readLog }) {
+  if (!['cancelled', 'timed_out'].includes(shown.conclusion)) return 'was red';
+  if (!reachedLimit(shown, job)) return 'ended before its time limit';
   let lines;
   try {
     lines = (await readLog(shown.id))
@@ -110,6 +146,8 @@ async function doubtOf({ git, shown, job, readLog }) {
   const at = lines.indexOf(STOP_LINE);
   if (at < 0 || lines.filter((line) => line.startsWith('##[error]')).length > 1)
     return 'tells another error than the stop';
+  if (!tellsInTap(git, step))
+    return 'was stopped in a step that does not tell its tests in TAP';
   const last = lines.slice(Math.max(0, at - CLOSING.length), at);
   if (
     last.length === CLOSING.length &&
@@ -125,13 +163,10 @@ async function doubtOf({ git, shown, job, readLog }) {
     : 'may hide a failed test: its files or tests ran side by side';
 }
 
-/**
- * The jobs that the clock stopped in a small run that was red for nothing else:
- * `{ stopped: [name] }`, or `{ doubt }` with the reason why it stays red.
- */
-export async function stoppedByClock({ git, jobs, readLog }) {
-  const known = readCiJobs(git('show', 'HEAD:.github/workflows/ci.yml'));
-  const stopped = [];
+/** Why a red small run was red for more than a stop by the clock, or null. */
+export async function redForMore({ git, jobs, readLog }) {
+  const jobOf = readJobsOf(git);
+  let stopped = false;
   for (const shown of jobs) {
     if (endedWell(shown) || shown.name === GATE) continue;
     if (shown.name.startsWith(ROLL_UP)) {
@@ -139,14 +174,13 @@ export async function stoppedByClock({ git, jobs, readLog }) {
       const red = (shown.steps ?? []).filter((step) => !endedWell(step));
       if (red.length === 1 && red[0].name === 'Check required job conclusions')
         continue;
-      return { doubt: 'the roll-up was red for something else' };
+      return 'the roll-up was red for something else';
     }
-    const job = known.find((one) => namesOf(one).includes(shown.name));
-    const doubt = await doubtOf({ git, shown, job, readLog });
-    if (doubt) return { doubt: `"${shown.name}" ${doubt}` };
-    stopped.push(shown.name);
+    const doubt = await doubtOf({ git, shown, job: jobOf(shown), readLog });
+    if (doubt) return `"${shown.name}" ${doubt}`;
+    stopped = true;
   }
-  return stopped.length ? { stopped } : { doubt: 'no job was stopped' };
+  return stopped ? null : 'no job was stopped';
 }
 
 /** Did the later run begin after the earlier one, and end green all that it ran? */

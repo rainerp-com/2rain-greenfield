@@ -720,6 +720,43 @@ test('a failed test, a second stop and any doubt about the clock stay red', asyn
     [[beside]],
     /"Unit tests \(part 1\)" was red/u,
   ]);
+  // A push of a record came just after the stop: the roll-up never judged it.
+  const replaced = heard();
+  replaced.id = 52515399523;
+  replaced.jobs.find(({ name }) =>
+    name.startsWith('Executed-file'),
+  )!.conclusion = 'cancelled';
+  for (const [name, given] of [
+    ['a stop in a replaced run, and a second', [replaced, heard()]],
+    ['the same, the other way round', [heard(), replaced]],
+  ] as const)
+    cases.push([name, [[...given]], /a second time/u]);
+  cases.push([
+    'a red hidden by a second attempt',
+    [[{ ...heard(), run_attempt: 2 }]],
+    /was run again/u,
+  ]);
+  const steps = (...names: string[]) =>
+    names.map((name) => ({ name, conclusion: 'cancelled' }));
+  cases.push([
+    'two steps cut short',
+    [[heard({ steps: steps('Run compiler tests', SELECTED) })]],
+    /not stopped in one step/u,
+  ]);
+  // Playwright prints what a spec prints as it is, and tells a failure as "✘".
+  cases.push([
+    'a browser step with a closing count that a spec printed',
+    [
+      [heard({ steps: steps('Run the selected browser specs') })],
+      { log: recorded['161534874049'].join('\n') },
+    ],
+    /does not tell its tests in TAP/u,
+  ]);
+  const more = heard();
+  more.jobs
+    .find(({ name }) => name.startsWith('Executed-file'))!
+    .steps!.push({ name: 'Compare executed files', conclusion: 'failure' });
+  cases.push(['a roll-up red twice', [[more]], /roll-up was red/u]);
   const less = structuredClone(recorded['52528358046']!);
   less.jobs = less.jobs.filter(({ name }) => name !== 'Unit tests (part 1)');
   const without = structuredClone(recorded['52528358046']!);
@@ -742,12 +779,15 @@ test('a failed test, a second stop and any doubt about the clock stay red', asyn
     assert.match(decision.reason!, /^small run \d+ was red before/u, name);
     assert.match(decision.reason!, reason, name);
   }
+  // One stop in a replaced run alone says nothing, as before.
+  const once = await afterStops([replaced]);
+  assert.equal(once.proven, true, once.reason);
   // A stop, then a changed test: a cure, as after any red.
   const cured = await afterStops([heard()], { last: FILES[0]! });
   assert.equal(cured.proven, true, cured.reason);
 });
 
-test('a test cannot write the lines that tell of a stop, nor hide its failure', () => {
+test('a test that prints cannot write the closing lines, nor take its failure away', () => {
   // The real runner, stopped while a test waits. What a test prints gets "# ".
   const folder = mkdtempSync(join(tmpdir(), 'clock-stop-'));
   try {
