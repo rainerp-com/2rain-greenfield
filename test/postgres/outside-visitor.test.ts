@@ -12,11 +12,17 @@ import test, { after, before } from 'node:test';
 
 import pg from 'pg';
 
+import { digest } from '../../apps/api/src/staff-protocol.js';
+import { outsideDoorWords } from '../../apps/web/src/outside-door.js';
 import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
-import { endOutsideSessions } from '../../packages/postgres-provider/src/outside-door.js';
+import {
+  endOutsideSessions,
+  outsideCounts,
+  type OutsideDoorShown,
+} from '../../packages/postgres-provider/src/outside-door.js';
 import { outcomeOf, wider, without } from '../helpers/outside-door-world.js';
 import {
   columnOf,
@@ -150,6 +156,8 @@ visitorTest(
       { kind: 'exactDecimal', label: 'Rent', value: '10.00', unit: 'CAD' },
       { kind: 'boolean', label: 'Open to visitors', value: true },
       { kind: 'exactDecimal', label: 'Deposit', value: '7.00', unit: 'USD' },
+      { kind: 'quantity', label: 'Floor space', value: null, unit: 'm2' },
+      { kind: 'text', label: 'Kept for', value: null },
     ]);
     // An amount whose currency the record does not say is no known amount.
     await w.change(
@@ -160,6 +168,70 @@ visitorTest(
     assert.ok(
       !said(await w.record(door, place, VIEWS.places))!.some(
         ([label]) => label === 'Deposit',
+      ),
+    );
+  },
+);
+
+visitorTest(
+  'a quantity goes out with the name of its unit, and no ID where a name is meant',
+  async (w) => {
+    const door = await w.open();
+    const [space, kept] = ['floor_space', 'kept_for'].map(placeField);
+    const id = await w.add(PLACE, {
+      [placeField('name')]: 'Yard',
+      [placeField('open_to_visitors')]: true,
+      [space!]: '120.5',
+      [kept!]: 'The fair',
+    });
+    const shown = async () =>
+      (await w.record(door, id, VIEWS.places))!.fields.filter(({ label }) =>
+        ['Floor space', 'Kept for'].includes(label),
+      );
+    const floor = {
+      kind: 'quantity',
+      label: 'Floor space',
+      value: '120.5',
+      unit: 'm2',
+    };
+    assert.deepEqual(await shown(), [
+      floor,
+      { kind: 'text', label: 'Kept for', value: 'The fair' },
+    ]);
+    // The program keeps an ID in a text here and there.
+    for (const ours of [
+      randomUUID(),
+      randomUUID().toUpperCase(),
+      LARGE,
+      entity(PLACE),
+    ]) {
+      await w.change(PLACE, id, `"${columnOf(PLACE, kept!)}"='${ours}'`);
+      assert.deepEqual(await shown(), [floor], ours);
+    }
+    // What only looks like one is a text as any other.
+    for (const words of ['Note: ask Ana', 'Mon.-Fri.: 8-17', 'a:b']) {
+      await w.change(PLACE, id, `"${columnOf(PLACE, kept!)}"='${words}'`);
+      assert.equal((await shown())[1]?.value, words);
+    }
+    // Another name for the unit is no small thing: it waits for a yes.
+    const rename = (unitLabel?: string) => async () => {
+      const copy = structuredClone(visitorShop.design);
+      const one = (copy.logicalFields as Record<string, unknown>[]).find(
+        ({ fieldId }) => fieldId === space,
+      )!;
+      if (unitLabel) one.unitLabel = unitLabel;
+      else delete one.unitLabel;
+      await w.live(copy);
+      await w.worker();
+    };
+    await rename('M2')();
+    assert.ok(!(await shown()).some(({ label }) => label === 'Floor space'));
+    // One without a name is left out, also with a yes.
+    await rename()();
+    const again = await w.open();
+    assert.ok(
+      !JSON.stringify(await w.record(again, id, VIEWS.places)).includes(
+        'Floor space',
       ),
     );
   },
@@ -590,7 +662,10 @@ visitorTest(
       user: 'north_star_identity',
       max: 1,
     });
-    const beside = async (id: string, tenant = w.scope.tenantId) => {
+    const beside = async (
+      id: string,
+      { tenant = w.scope.tenantId, who = w.ana, company = w.west } = {},
+    ) => {
       const client = await identity.connect();
       try {
         await client.query('BEGIN');
@@ -600,9 +675,11 @@ visitorTest(
         );
         const { rows } = await client.query<{
           views: { label: string; records: number }[] | null;
-        }>('SELECT platform.outside_door_counted($1,$2,$3) AS views', [
+        }>('SELECT platform.outside_door_counted($1,$2,$3,$4,$5) AS views', [
           w.scope.tenantId,
           w.scope.environmentId,
+          digest(who.handle),
+          company,
           id,
         ]);
         return rows[0]!.views && flat(rows[0]!.views);
@@ -613,7 +690,25 @@ visitorTest(
     };
     try {
       assert.deepEqual(await beside(door), now);
-      assert.equal(await beside(door, randomUUID()), null);
+      // Only the person whose door it is, by their session, as for the terms.
+      assert.equal(await beside(door, { who: w.ben }), null, 'another owner');
+      assert.equal(await beside(door, { who: w.staff }), null, 'no owner');
+      assert.equal(await beside(door, { company: w.east }), null, 'east');
+      const east = await w.prepare(w.ana, w.east);
+      assert.equal(await beside(east), null, 'the door of another company');
+      assert.ok(await beside(east, { company: w.east }));
+      assert.equal(
+        await outcomeOf(beside(door, { who: { ...w.ana, handle: 'none' } })),
+        'decision account unavailable',
+      );
+      await w.word(false);
+      assert.equal(await beside(door), null, 'without the word');
+      await w.word(true);
+      assert.equal(
+        await outcomeOf(beside(door, { tenant: randomUUID() })),
+        'ok',
+      );
+      assert.equal(await beside(door, { tenant: randomUUID() }), null);
       // No part of what is signed: it changes, and the yes stands.
       const proof = await w.issue(w.ana, door);
       await w.machine({ [NAME]: 'Saw' });
@@ -630,6 +725,73 @@ visitorTest(
     assert.equal(await counts(w.staff), null);
     assert.equal(await counts(w.ana, w.west, 'customer'), null);
     assert.equal(flat((await counts(w.ana, w.east))!.views)['What we rent'], 1);
+  },
+);
+
+visitorTest(
+  'a count that cannot be had is left out: the button and the terms are there',
+  async (w) => {
+    await w.open();
+    await w.machine();
+    const waiting = await w.prepare();
+    const look = async () => {
+      const shown = await w.ask<OutsideDoorShown>(w.ana, 'shown', w.west);
+      const counts = await outsideCounts(
+        w.runtime,
+        w.ana.context,
+        w.west,
+        'everyone',
+      );
+      const { said: words, buttons } = outsideDoorWords(
+        shown,
+        'everyone',
+        undefined,
+        counts,
+      );
+      const { terms, counted } = await w.desk.identity.reviewInWords(
+        {
+          kind: 'openOutside',
+          outcome: 'open',
+          company: w.west,
+          targets: [waiting],
+        },
+        w.ana.handle,
+      );
+      return {
+        words: words.join(' '),
+        buttons: buttons.map(({ label }) => label),
+        terms,
+        counted,
+      };
+    };
+    const free = await look();
+    assert.match(free.words, /Records that go out now: .*“What we rent” 1/u);
+    assert.match(String(free.counted), /“What we rent” 1/u);
+    const holding = await w.admin.connect();
+    try {
+      await holding.query('BEGIN');
+      await holding.query(
+        `LOCK TABLE north_star_module."${storedType(MACHINE).physicalTableName}" IN ACCESS EXCLUSIVE MODE`,
+      );
+      // It is held until both have answered.
+      const held = await look();
+      assert.deepEqual(held.buttons, ['Close now']);
+      assert.deepEqual(held.terms, free.terms);
+      assert.match(held.words, /^These pages are open/u);
+      assert.match(held.words, /How many records go out is not known now\./u);
+      assert.match(
+        String(held.counted),
+        /^How many records go out with this yes is not known now\./u,
+      );
+      assert.doesNotMatch(
+        `${held.words} ${String(held.counted)}`,
+        /What we rent|\b0\b/u,
+      );
+    } finally {
+      await holding.query('ROLLBACK');
+      holding.release();
+    }
+    assert.deepEqual(await look(), free);
   },
 );
 
@@ -700,10 +862,25 @@ visitorTest('signed in as a visitor, everything else is refused', async (w) => {
     `SELECT platform.outside_door_shown('${w.west}','everyone')`,
     `SELECT platform.outside_door_counts('${w.west}','everyone')`,
     `SELECT platform.outside_door_close('${w.west}','everyone')`,
-    `SELECT platform.outside_door_counted('${w.scope.tenantId}','${w.scope.environmentId}','${door}')`,
+    `SELECT platform.outside_door_counted('${w.scope.tenantId}','${w.scope.environmentId}','x','${w.west}','${door}')`,
     'SELECT platform.outside_sessions_end()',
     `SELECT north_star_internal.outside_window('${door}','x',null,null)`,
     `SELECT north_star_internal.outside_read('${w.scope.tenantId}','${w.scope.environmentId}','${w.west}','{}',null,null,true)`,
+    'CREATE TEMP TABLE mine (a integer)',
+    'CREATE TEMP SEQUENCE mine',
+    'CREATE TEMP VIEW mine AS SELECT 1',
+    'SELECT 1 AS a INTO TEMP mine',
+    'SELECT lo_creat(-1)',
+    'SELECT lo_create(0)',
+    "SELECT lo_from_bytea(0,'x')",
+    "SELECT lo_put(1,0,'x')",
+    "SELECT lowrite(0,'x')",
+    'SELECT lo_truncate(0,0)',
+    'SELECT lo_truncate64(0,0)',
+    'SELECT lo_unlink(1)',
+    "SELECT lo_import('/dev/null')",
+    "SET temp_file_limit='1GB'",
+    'ALTER ROLE north_star_visitor SET temp_file_limit=-1',
     'CREATE TABLE public.mine (a integer)',
     'CREATE TABLE platform.mine (a integer)',
     'CREATE SCHEMA mine',
@@ -729,6 +906,75 @@ test('each login may take only the locks it needs', async () => {
     .split('\n')
     .filter((line) => line && !line.startsWith('#'));
   assert.deepEqual(rows.map(({ one }) => one).sort(), [...list].sort());
+});
+
+/** Of the logins and roles that are no superuser: who may make a temporary
+ * table here, or make or change a large object. */
+const MAKERS = `
+  SELECT r.rolname || ' TEMPORARY' AS one FROM pg_roles r WHERE NOT r.rolsuper AND has_database_privilege(r.oid, current_database(), 'TEMPORARY')
+  UNION ALL SELECT r.rolname || ' ' || p.oid::regprocedure FROM pg_roles r CROSS JOIN pg_proc p
+    WHERE NOT r.rolsuper AND p.pronamespace = 'pg_catalog'::regnamespace AND p.proname ~ '^lo_(creat|from|import|put|trunc|unlink)|^lowrite$'
+      AND has_function_privilege(r.oid, p.oid, 'EXECUTE') ORDER BY 1`;
+
+test('no login makes temporary tables or large objects, and a copy that was put back ends the same', async () => {
+  const { pool, connection } = await database;
+  const makers = async (on: pg.Pool | pg.PoolClient = pool) =>
+    (await on.query<{ one: string }>(MAKERS)).rows.map(({ one }) => one);
+  assert.deepEqual(await makers(), []);
+  const client = await pool.connect();
+  try {
+    // A database that was made anew has what PostgreSQL gives everybody.
+    await client.query('GRANT TEMPORARY ON DATABASE postgres TO PUBLIC');
+    assert.ok((await makers(client)).length > 12);
+    const { applied } = await runMigrations(
+      client,
+      await loadMigrations('db/migrations'),
+    );
+    assert.deepEqual(applied, []);
+    assert.deepEqual(await makers(client), []);
+    // Whatever the database is called.
+    const name = 'Ana"s shop; 100%I';
+    const { rows } = await client.query<{ made: string }>(
+      "SELECT pg_get_functiondef('north_star_internal.database_rights()'::regprocedure) AS made",
+    );
+    await client.query(`CREATE DATABASE ${pg.escapeIdentifier(name)}`);
+    const there = new pg.Pool({ ...connection, database: name, max: 1 });
+    try {
+      assert.ok((await makers(there)).some((one) => /TEMPORARY$/u.test(one)));
+      await there.query('CREATE SCHEMA north_star_internal');
+      await there.query(rows[0]!.made);
+      await there.query('SELECT north_star_internal.database_rights()');
+      assert.ok(!(await makers(there)).some((one) => /TEMPORARY$/u.test(one)));
+      // Who sets the program up keeps it.
+      await there.query('CREATE TEMP TABLE mine (a integer)');
+    } finally {
+      await there.end();
+      await client.query(`DROP DATABASE ${pg.escapeIdentifier(name)}`);
+    }
+  } finally {
+    client.release();
+  }
+});
+
+visitorTest('what a visitor asks fills no more than its limit', async (w) => {
+  const { rows } = await w.visitor.query<{ most: string }>(
+    "SELECT current_setting('temp_file_limit') AS most",
+  );
+  assert.deepEqual(rows, [{ most: '64MB' }]);
+  const client = await w.visitor.connect();
+  try {
+    await client.query("SET statement_timeout='60s'");
+    assert.match(
+      await outcomeOf(
+        client.query(
+          "SELECT count(*) FROM (SELECT repeat('x',500)||n AS v FROM generate_series(1,400000) n ORDER BY v OFFSET 1) one",
+        ),
+      ),
+      /^temporary file size exceeds temp_file_limit/u,
+    );
+  } finally {
+    client.release(true);
+  }
 });
 
 visitorTest('six connections, and not one more', async () => {

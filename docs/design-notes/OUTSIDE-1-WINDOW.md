@@ -214,6 +214,16 @@ Answered by piece 3 (`OUTSIDE-1-VISITOR.md`): the policy holds a function with i
 same commit. The clean-up login of the staff worker may run the job; the job's function has an owner with that power over the visitor's login alone. Which logins need the lock functions stands in `test/postgres/lock-rights.txt`.
 A page of 24 out of 100,000 records takes about 10 ms, so no index is made. An amount carries its currency, which is part of its digest. Left as they are: the text of functions and the estimates in PostgreSQL's catalogues; nothing rests on them.
 
+**For the join** (from the review of piece 3):
+
+- **Order.** The door's migration first, then the visitor's, both after everything that is on main by then; the numbers 0395 and 0396 are taken there. The paths in both evidence files change with them.
+- **DOOR-1 lands before:** the door's and the visitor's migrations both end with `SELECT north_star_internal.program_guard_tables();`. DOOR-1 lands after: its own call covers them.
+- **DOOR-1's login `north_star_program`** has the locks of `north_star_runtime` through its membership: eight lines more in `lock-rights.txt`, the same eight as `north_star_runtime` has there, and no grant. `north_star_door` needs none.
+- **A login of another branch that takes a lock itself** needs its grant (in its own migration if it lands after the visitor, else in the visitor's) and a line in that file. The same holds for one that makes a temporary table or a large object: it is given by name, and
+  the test "no login makes temporary tables or large objects" names it.
+- **Each new login's own test runs on the joined tree:** the lists show a right too many, only that test shows one too few.
+- Made again there: the schema snapshot, the picture of a fresh installation, the lists in `ci.yml`, the count of controls and `refusal-words.ts`. Then one full run.
+
 - **Before the installer's word `outsideDoor` is stored for any company:** the whole general list of what a design writes into a field
   (`packet/COST-FOLLOW-1`, `design-writes.ts`) is in, and `copiesOf` and `fillsOf` read it. A way of writing that is added later changes the
   digests and asks every owner for a new yes. `describeFieldId` of a bill comes first, and in any case before lines open, for it can name an employee.
