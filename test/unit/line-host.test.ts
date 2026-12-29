@@ -37,6 +37,8 @@ import {
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
 import { CLOCK_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/clock-asks.js';
+import { GATHERED_COST_OPERATION_READER } from '../../packages/canonical-model/src/gathered-cost.js';
+import { RATE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/rate-asks.js';
 import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
 import { CLOCK_BREAK_SURFACE_READER } from '../../packages/canonical-model/src/time-clock.js';
 import {
@@ -479,6 +481,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // TIME-RULES-1: what a clock asks, and whether somebody is on a break.
     CLOCK_ASKS_OPERATION_READER,
     CLOCK_BREAK_SURFACE_READER,
+    // MADE-COST-1, in the family of operations.
+    RATE_ASKS_OPERATION_READER,
+    GATHERED_COST_OPERATION_READER,
     // RECORD-PARTS-1, in the family of pages.
     LAYOUT_PARTS_SURFACE_READER,
     // LINES-FOLLOW-1.

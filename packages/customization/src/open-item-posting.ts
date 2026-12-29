@@ -5,6 +5,7 @@ import {
   HELD_MONEY_ROLE,
   PRICE_DIFFERENCE_ROLE,
 } from '@north-star/canonical-model';
+import { WRITTEN_OFF_ROLES } from '../../canonical-model/src/record-members.js';
 import { isTenantId, localOf } from './apply/shared.js';
 
 const role = <T extends string>(name: T) =>
@@ -67,7 +68,7 @@ export const writtenOffRoles = (shape: PostingShape): readonly string[] =>
   shape.direction === 'receivable' &&
   shape.side === 'credit' &&
   shape.lineEntityId !== null
-    ? [role('other_expense')]
+    ? [...WRITTEN_OFF_ROLES]
     : [];
 /** Why a credit note that writes off and sales tax do not go together. */
 export const WRITE_OFF_WITHOUT_TAX =

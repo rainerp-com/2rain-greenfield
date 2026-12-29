@@ -1663,6 +1663,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // LABOUR-COST-2: the same declarative descriptor form; form-drafter parity
   // is asserted in declare-labour-cost-customize.test.ts.
   'declareLabourCost',
+  // MADE-COST-1: the same declarative descriptor form; form-drafter parity
+  // is asserted in gathered-cost.test.ts.
+  'declareCostLines',
   // SERVICE-DUE-1: the same declarative descriptor form, linked from the
   // Customize page; parity is asserted in due-again-customize.test.ts.
   'addMeterReading',

@@ -136,6 +136,7 @@ export const BLOCKS = {
     kinds: [
       'declareJournalCostObject',
       'declareLabourCost',
+      'declareCostLines',
       'declareStockCosts',
     ],
     engines: [],

@@ -337,12 +337,17 @@ export async function finishSteps<W extends PartForRecordWorld>(
       );
     });
   /** The outside bill, issued; its ID. */
-  const outsideBill = async (job: string | null, amount: string) => {
+  const outsideBill = async (
+    job: string | null,
+    amount: string,
+    currency = 'CAD',
+  ) => {
     const id = await b.drafted(
       OUTSIDE,
       { item: 'Outside work' },
       job ? { job } : {},
       amount,
+      currency,
     );
     await w.posted(`${ns}operation.${OUTSIDE}_action_issue`, id);
     return id;

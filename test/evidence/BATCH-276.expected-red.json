@@ -22,10 +22,10 @@
     },
     {
       "name": "b276-lost-stands-nowhere",
-      "file": "db/migrations/0347_lost_unit.sql",
+      "file": "db/migrations/0402_made_cost.sql",
       "claim": "Stock and bookings: a lost unit counts at no yard, so the units that do stand there can still be handed over.",
-      "original": "        AND north_star_internal.booking_unit_lost(d.resource_key)) %s'",
-      "replacement": "        AND false) %s'",
+      "original": "        AND north_star_internal.booking_unit_lost(d.resource_key)) AND NOT north_star_internal.own_equipment_stands(%5$L,u.record_id) %6$s'",
+      "replacement": "        AND false) AND NOT north_star_internal.own_equipment_stands(%5$L,u.record_id) %6$s'",
       "test": {
         "files": ["test/postgres/batch-276-lost-beside.test.ts"]
       },

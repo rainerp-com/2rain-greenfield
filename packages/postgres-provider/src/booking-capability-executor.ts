@@ -1488,7 +1488,12 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     const exchange = operation === 'swap';
     const correction = operation === 'correctActuals';
     if (!found || !moves.length)
-      return found && (found.inUse || exchange || correction)
+      return found &&
+        (found.inUse ||
+          exchange ||
+          correction ||
+          // Own equipment goes out and moves no stock.
+          found.moves.some((m) => m.subject.phase === 'out'))
         ? null
         : refused();
     const { binding } = found;

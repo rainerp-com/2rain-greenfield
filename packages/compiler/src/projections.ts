@@ -146,6 +146,10 @@ import {
   withClockAsks,
 } from '../../canonical-model/src/clock-asks.js';
 import {
+  compiledRateAsks,
+  withRateAsks,
+} from '../../canonical-model/src/rate-asks.js';
+import {
   CLOCK_BREAK_SURFACE_READER,
   readsClockBreak,
   readsTimeClock,
@@ -2291,7 +2295,12 @@ function operationCatalogPayload(
           : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
-          ? { timeClock: compiledClockAsks(original, operation.timeClock) }
+          ? {
+              timeClock: compiledRateAsks(
+                original,
+                compiledClockAsks(original, operation.timeClock),
+              ),
+            }
           : {}),
         // WORK-LOG: the block's Add log entry binding.
         ...('workLog' in operation && operation.workLog
@@ -2300,6 +2309,10 @@ function operationCatalogPayload(
         // FREIGHT-COST-1: a bill's Add costs to stock or its undo.
         ...('stockCost' in operation && operation.stockCost
           ? { stockCost: operation.stockCost }
+          : {}),
+        // MADE-COST-1: the cost of what a record type makes.
+        ...('gatheredCost' in operation && operation.gatheredCost
+          ? { gatheredCost: operation.gatheredCost }
           : {}),
         // GREEN-TAG-1: the record this confirmed step also opens.
         ...('opens' in operation && operation.opens
@@ -2403,6 +2416,8 @@ function operationCatalogPayload(
                     'workLog' in operation ||
                     // FREIGHT-COST-1: both acts take text arguments.
                     'stockCost' in operation ||
+                    // MADE-COST-1: both acts take text arguments.
+                    'gatheredCost' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===
@@ -2564,7 +2579,7 @@ function surfaceManifestPayload(
     original.surfaces.map((surface) => [
       surface.surfaceId,
       'composition' in surface
-        ? withClockAsks(original, surface.composition)
+        ? withRateAsks(original, withClockAsks(original, surface.composition))
         : undefined,
     ]),
   );

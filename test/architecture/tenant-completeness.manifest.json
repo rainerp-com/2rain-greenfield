@@ -1681,6 +1681,30 @@
     },
     {
       "schema": "platform",
+      "table": "cost_ways",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "cost_waits",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "cost_hours",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "own_equipment_moves",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "stock_finish_sources",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

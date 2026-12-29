@@ -26,7 +26,9 @@ import {
   distinctStaffReferences,
   CREDIT_INVOICE_LINES,
   CREDIT_WRITTEN_OFF,
+  CREDIT_WRITTEN_OFF_ANY_COST,
   WRITTEN_OFF_ROLE,
+  WRITTEN_OFF_ROLES,
   staffCreditRoleLabel,
   type StaffLineReference,
   type StaffInvoiceReceipt,
@@ -1474,6 +1476,8 @@ export function openDocument(
       : straightToBank
         ? 'northstar.ledger:role.cash'
         : 'northstar.ledger:role.undeposited_funds';
+  // MADE-COST-1: each such credit says which of the company's cost accounts.
+  const anyCost = creditRole === CREDIT_WRITTEN_OFF_ANY_COST;
   const role = creditRole ?? settled;
   return [
     {
@@ -1613,12 +1617,13 @@ export function openDocument(
     {
       kind: 'declareOpenItemPosting',
       entity,
-      defaultRoleId: role,
-      allowedRoleIds: [role],
+      defaultRoleId: anyCost ? WRITTEN_OFF_ROLE : role,
+      allowedRoleIds: anyCost ? [...WRITTEN_OFF_ROLES] : [role],
+      ...(anyCost && { lineChoosesAccount: true as const }),
       // BOOKS-GAPS-1: a company has many cost accounts; a write-off names one.
       ...(lined &&
         side === 'credit' &&
-        writesOffRole(direction, creditRole) && {
+        (anyCost || writesOffRole(direction, creditRole)) && {
           lineAccounts: true as const,
         }),
     },
@@ -2573,7 +2578,9 @@ export function matchesLinkedDocument(
             creditRole: credit.creditsLines
               ? CREDIT_INVOICE_LINES
               : writesOffRole(credit.direction, against.defaultRoleId)
-                ? CREDIT_WRITTEN_OFF
+                ? against.allowedRoleIds.length > 1
+                  ? CREDIT_WRITTEN_OFF_ANY_COST
+                  : CREDIT_WRITTEN_OFF
                 : against.defaultRoleId,
             ...(credit.creditsLines &&
               credit.creditsLines.quantity === undefined && {

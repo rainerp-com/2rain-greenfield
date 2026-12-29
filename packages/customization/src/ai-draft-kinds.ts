@@ -1452,7 +1452,7 @@ export const CHANGE_SET_SELECTIONS = {
           ])
           .meta({
             description:
-              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, credit.written_off to write off what a customer will never pay, or credit.invoice_lines to take back chosen lines of one invoice or bill, each on the account its line was billed to. purchase_price_variance only for a payable type listed with goods, when the credit is for goods that went back to the supplier',
+              'The account the credit goes against: expense or other_expense for a payable document, revenue or discounts_given for a receivable one, credit.written_off to write off what a customer will never pay (credit.written_off_any_cost when the company wants to name an Expense account for it too), or credit.invoice_lines to take back chosen lines of one invoice or bill, each on the account its line was billed to. purchase_price_variance only for a payable type listed with goods, when the credit is for goods that went back to the supplier',
           }),
       }),
     guidance:

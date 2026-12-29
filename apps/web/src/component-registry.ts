@@ -235,6 +235,7 @@ import {
   STAFF_CREDIT_ROLES,
   CREDIT_INVOICE_LINES,
   CREDIT_WRITTEN_OFF,
+  CREDIT_WRITTEN_OFF_ANY_COST,
   staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
@@ -3772,7 +3773,7 @@ function recordAdditionTerms(
     const undone = escapeHtml(finishedGoods.undoLabel);
     return (
       `<p>${type} gets the button <strong>Finish</strong>. It makes a draft <strong>${made}</strong> with what the record makes, how many and where; change the quantity, the place and the serial number there. <strong>Put into stock</strong> then shows what these goods cost before anybody confirms.</p>` +
-      `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts. Hours of your own staff are not in the books, so they are not in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
+      `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts yet, so hours of your own staff are not in it. If your own people make it, turn on <strong>What goes into the cost</strong> next: then hours and overhead can be in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
       '<p>Confirming debits inventory and credits the cost of sales and expense accounts the cost stands on. No new account is used, and no bill is made.</p>' +
       `<p><strong>${made}</strong> gets the button <strong>Take out of stock again</strong>. It makes a draft <strong>${undone}</strong> that is the exact mirror. It is refused once stock of that item left.</p>` +
       `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once on the company page. Without it they are refused.</p>` +
@@ -4725,8 +4726,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
             (payingSupplier
               ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : creditAccount)}</strong> and credits receivables.</p>`) +
-            (receipt?.creditRole === CREDIT_WRITTEN_OFF
+              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : receipt?.creditRole === CREDIT_WRITTEN_OFF_ANY_COST ? 'the Expense or Other expense account it names' : creditAccount)}</strong> and credits receivables.</p>`) +
+            (receipt?.creditRole === CREDIT_WRITTEN_OFF ||
+            receipt?.creditRole === CREDIT_WRITTEN_OFF_ANY_COST
               ? `<p>${escapeHtml(WRITE_OFF_WORDS)}</p>`
               : '') +
             `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +

@@ -126,6 +126,7 @@ import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
+import { ownEquipmentEngines } from './own-equipment-step.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
 import { mergeDuplicateEngine } from './record-merge-action.js';
@@ -150,6 +151,7 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
+import { gatheredCostEngines } from './gathered-cost-step.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
@@ -1103,7 +1105,7 @@ export function composeServingGateways(
     charges: chargesSoFar(runtimePool, queryGateway),
   });
   // INTERCO-STOCK-1: goods go from one of your own companies to another.
-  const companyMoves = createCompanyMoveGateway({
+  const stockActs: Parameters<typeof createCompanyMoveGateway>[0] = {
     pool: runtimePool,
     operationGateway,
     mediation: operationMediation,
@@ -1117,7 +1119,8 @@ export function composeServingGateways(
     },
     actorIssuer,
     approvalPool: options.approvalPool,
-  });
+  };
+  const companyMoves = createCompanyMoveGateway(stockActs);
   // LINK-SET-LATER S3: a link of a saved record goes to another one.
   const linkChanges = createLinkChangeGateway({
     pool: runtimePool,
@@ -1224,6 +1227,7 @@ export function composeServingGateways(
       release: async (releaseId) => (await servingFor(releaseId)).openItems(),
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
+    ...ownEquipmentEngines(stockActs),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
     ...codeEngines,
     goToEngine(runtimePool, queryGateway),
@@ -1274,6 +1278,7 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
+    ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,
