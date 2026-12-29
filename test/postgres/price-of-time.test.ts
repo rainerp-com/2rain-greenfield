@@ -1,4 +1,4 @@
-// postgres-suite: postgres-860 (estimate 300 s)
+// postgres-suite: postgres-850 (estimate 300 s)
 /**
  * OUTSIDE-1 on PostgreSQL: what the agreed time of a saved record comes to is
  * what the ordinary bills of that time add up to, to the cent. Each case is
