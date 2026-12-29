@@ -19,6 +19,7 @@ import { engineCatalogue } from '../../packages/canonical-model/src/engine-sourc
 import * as customization from '../../packages/customization/src/index.js';
 import { buyingOrdersSentences } from '../../packages/customization/src/apply/declare-buying-orders.js';
 import { buyingOrdersKind } from '../../packages/customization/src/change-kinds/index.js';
+import { readEnough } from '../../packages/postgres-provider/src/enough-read.js';
 import { BUYING, EXPECTED } from '../helpers/buying-orders.js';
 import {
   beforeEnough,
@@ -214,4 +215,42 @@ test('a company that wants a refusal makes a rule over the same number', () => {
   assert.ok(
     normalizeApplicationPackage(changed(changed(plain, ENOUGH), WHOLE_PACK)),
   );
+});
+
+test('who may not read what it rests on, or only their own of it, is told so and gets no smaller number', async () => {
+  const movement = entity('inventory_movement');
+  const table = (entityId: string, ...fields: string[]) => ({
+    entityId,
+    legalEntity: entityId === entity('item') ? undefined : { column: 'c' },
+    columns: fields.map((canonicalFieldId) => ({ canonicalFieldId })),
+  });
+  const target = {
+    entities: [
+      table(entity('item'), ENOUGH.pack, ENOUGH.spare),
+      table(entity(TERMS), ENOUGH.supplierPack, ENOUGH.supplierSmallest),
+      table(movement),
+    ],
+  };
+  const declared = enoughDeclared(changed(plain, ENOUGH))!;
+  for (const type of [movement, entity(TERMS)])
+    for (const own of [true, false]) {
+      const query = `${type.replace(':entity.', ':query.')}_list`;
+      const asked = await readEnough(
+        // It is never reached: the rights are asked first.
+        undefined as never,
+        {
+          previewEligibility: (_view: unknown, id: string) =>
+            Promise.resolve(id === query && !own ? 'denied' : 'eligible'),
+          previewOwnRecordsOnly: (_view: unknown, id: string) =>
+            Promise.resolve(id === query && own),
+        } as never,
+        undefined as never,
+        target as never,
+        'a-company',
+        declared,
+        entity('item'),
+        new Date(),
+      );
+      assert.equal(asked, 'withheld', `${query}, own records: ${String(own)}`);
+    }
 });
