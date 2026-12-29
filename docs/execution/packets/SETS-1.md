@@ -1,8 +1,8 @@
 # SETS-1 — One line that stands for a set: its parts leave the stock, and how many whole sets there are
 
-Status: STOP (built; the last gates of the lane run)
+Status: BUILT
 CI tier: pull request
-Branch `packet/SETS-1` from `packet/BATCH-286` de8fb8978, with `packet/PROVE-1` merged. Design read: ACCEPT with six conditions, all six kept; the ruling (orders whose priced lines take stock) is built.
+Branch `packet/SETS-1` from `packet/BATCH-286`, merged again at 5402467863 (its later cures are not in it), with `packet/PROVE-1` merged. Design read: ACCEPT with six conditions, all six kept; the ruling (orders whose priced lines take stock) is built.
 
 **New grants: NONE. Migration: NONE.** New answer: `sets` of `extendLifecycle.stock`. That part of the kind is closed for a member of staff already and stays so, here and in SQL; the assistant may draft it, and the owner says yes.
 
@@ -48,8 +48,11 @@ Take without parts; a hold without parts; goods of their own line twice; the rig
 - A part followed by lot or serial number: Take asks for it; a move that holds refuses it by name, as for any goods.
 - **Doors the read asked a test of, and that cannot bring such a line** (read in the code, no test): an import refuses lines of another record (`file-import.ts`, `refusalIn`); a record template writes values and no links (`record-template-content.ts`, `cells`); a workflow that acts by itself links only to the record that started it (`workflow-gateway.ts`). A template's lines and a Raise share one writer, which is proved by Raise.
 
+## Gates, on this machine
+Green: the four files above and `prove-1-sold-set`; 28 neighbour files (holds, waiting, returns, sections, fills, Raise, parts lists, totals, rights of sources); 184 unit files that touch stock, Customize or readers; compiler; both type checks; eslint; `regen-shared --check`; `check-expected-red.sh`; the five controls. Part of the neighbours ran before the merge and before two small tidyings of `set-parts.ts`; the files of this packet ran after. The test shards are packed without a gap (853 to 862).
+
 ## Not checked
-A company in production. Speed with thousands of priced lines on one record. The page was not clicked through in a browser; its form is tested as HTML. Three cases of `repository-hygiene` and `dependency-boundaries` need Docker, which this machine has not.
+The whole unit suite, integration, and the browser tests: the pull request runs them. Speed with thousands of priced lines on one record. The Customize form was tested as HTML, not clicked in a browser. One case of `repository-hygiene` and eight of `dependency-boundaries` need Docker, and `performance-budget` a machine that is idle; this one has neither.
 
 ## Test it yourself
 1. Customize: a type "Order" with lines "Sold" (a link to a parts list, "How many", "Price") and lines "Goods" (a link to Item, "Quantity"), and a link to a place.

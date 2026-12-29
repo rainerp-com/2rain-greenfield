@@ -48,7 +48,7 @@ A passing test asserts the gap where there is one; no test was bent.
 Taking each thing off again in Customize; the assistant drafting these changes; lowering a frame quantity below what is called off; GitHub's Docker database and its size limit. No expected-red control: no product line changed.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
-- eslint and prettier on touched files: clean. `regen-shared --check`: current. `check-expected-red.sh`: OK. Shards postgres-881 to 886 are provisional.
+- eslint and prettier on touched files: clean. `regen-shared --check`: current. `check-expected-red.sh`: OK. Shards were provisional (881 to 886); SETS-1 closed the gap.
 - Type check: **2 errors, both older**, in `test/postgres/workflow-record-created-approval.test.ts` (lines 665, 666) of the base; none in a file of this packet.
 - Architecture `general-blocks`, `repository-hygiene`, `block-pairs`: 25/26; "matrix lock and legacy-process waits" needs a real Docker (`docker ps`), the orchestrator runs it.
 - `made-to-size` line-rule case and `four-papers`: later edits (main test; a helper's parameter type) were not followed by a rerun of these two cases.
