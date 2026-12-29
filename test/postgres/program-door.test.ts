@@ -532,6 +532,114 @@ test('a program reads one list through the door, and nothing else', async (t) =>
       },
     );
 
+    // Before anything below makes that login a member for a while.
+    await t.test(
+      'the logins hold exactly what the list for the owner says',
+      async () => {
+        // Every right written down for the two, in every schema there is.
+        const { rows } = await pool.query<{ who: string; what: string }>(
+          `WITH both_of AS (SELECT oid FROM pg_roles WHERE rolname IN ('north_star_door','north_star_program'))
+            SELECT a.grantee::regrole::text AS who, 'runs '||p.proname AS what
+             FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' '||CASE WHEN c.relnamespace='north_star_module'::regnamespace
+                THEN 'records' ELSE c.oid::regclass::text END FROM pg_class c, LATERAL aclexplode(c.relacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' of a column of '||c.attrelid::regclass
+             FROM pg_attribute c, LATERAL aclexplode(c.attacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' '||n.nspname FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT m.member::regrole::text, 'as '||m.roleid::regrole FROM pg_auth_members m WHERE m.member IN (TABLE both_of)
+            UNION ALL SELECT m.roleid::regrole::text, 'is '||m.member::regrole FROM pg_auth_members m WHERE m.roleid IN (TABLE both_of)
+            UNION ALL SELECT o.refobjid::regrole::text, 'owns '||o.objid FROM pg_shdepend o WHERE o.deptype='o' AND o.refobjid IN (TABLE both_of)`,
+        );
+        const said = [
+          ...new Set(rows.map(({ who, what }) => `${who}: ${what}`)),
+        ].sort();
+        assert.deepEqual(
+          said,
+          [
+            'north_star_door: USAGE platform',
+            'north_star_door: runs connection_call_open',
+            'north_star_door: runs connection_call_refused',
+            ...[
+              'INSERT platform.trust_action_invocations',
+              ...PROGRAM_READS.map((table) => `SELECT platform.${table}`),
+              'SELECT records',
+              'USAGE north_star_internal',
+              'USAGE north_star_module',
+              'USAGE platform',
+              'runs connection_call_close',
+              'runs connection_call_principal',
+              'runs connection_pass_take',
+              'runs nsm_search_key_v1',
+              'runs nsm_unicode_case_fold_v1',
+              'runs program_scope',
+              'runs program_type',
+              'runs read_tenant_release_artifacts',
+              'runs trust_json_contains_exposed_classified_value',
+            ].map((what) => `north_star_program: ${what}`),
+          ].sort(),
+        );
+        // And what is open to everybody, or comes in some other way: no table more,
+        // and no function that works with the rights of another but a trigger.
+        const { rows: more } = await pool.query<{ name: string }>(
+          `SELECT c.oid::regclass::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_' AND c.relkind IN ('r','p','v','m','f')
+              AND CASE WHEN c.relrowsecurity AND c.relforcerowsecurity AND has_table_privilege('north_star_program',c.oid,'SELECT')
+                    AND EXISTS (SELECT FROM aclexplode(c.relacl) a WHERE a.grantee='north_star_program'::regrole)
+                  THEN (n.nspname,c.relname)<>('platform','trust_action_invocations')
+                    AND (has_table_privilege('north_star_program',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE') OR has_any_column_privilege('north_star_program',c.oid,'INSERT,UPDATE'))
+                  ELSE has_any_column_privilege('north_star_program',c.oid,'SELECT,INSERT,UPDATE') OR has_table_privilege('north_star_program',c.oid,'DELETE,TRUNCATE') END
+           UNION ALL SELECT p.oid::regprocedure::text FROM pg_proc p
+            WHERE p.prosecdef AND p.prorettype<>'trigger'::regtype AND has_function_privilege('north_star_program',p.oid,'EXECUTE')
+              AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee='north_star_program'::regrole)`,
+        );
+        assert.deepEqual(more, []);
+        // Rules add up, so each table it reads has exactly one that counts for it, one
+        // for everybody included, and that one asks for the live call. The table of
+        // rights asks by the memberships, which ask it.
+        const { rows: rules } = await pool.query<{ name: string; of: string }>(
+          `SELECT c.oid::regclass::text AS name, string_agg(coalesce(p.polname,'none'), ',') AS of
+             FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+             LEFT JOIN pg_policy p ON p.polrelid=c.oid AND p.polcmd IN ('r','*')
+              AND EXISTS (SELECT FROM unnest(p.polroles) x WHERE x=0 OR pg_has_role('north_star_program',x,'USAGE'))
+            WHERE a.grantee='north_star_program'::regrole AND a.privilege_type='SELECT'
+            GROUP BY c.oid HAVING count(*)<>1 OR NOT bool_and(p.polname='program_reads' AND pg_get_expr(p.polqual,p.polrelid)
+              ~ CASE WHEN c.relname IN ('current_policy_roles','current_policy_permission_grants') THEN 'platform\\.current_policy_memberships'
+                  WHEN c.relnamespace='north_star_module'::regnamespace THEN 'north_star_internal\\.program_(type|scope)\\('
+                  ELSE 'north_star_internal\\.program_scope\\(\\)' END)`,
+        );
+        assert.deepEqual(rules, []);
+        await assert.rejects(
+          pools.door.query('SELECT 1 FROM platform.connections'),
+          /permission denied/u,
+        );
+        await assert.rejects(
+          pools.door.query('SELECT platform.connection_pass_take($1,$2)', [
+            'a',
+            sha('a'),
+          ]),
+          /permission denied/u,
+        );
+        await assert.rejects(
+          pools.runtime.query('SELECT platform.connection_pass_take($1,$2)', [
+            'a',
+            sha('a'),
+          ]),
+          /permission denied/u,
+        );
+        for (const role of [
+          'north_star_runtime',
+          'north_star_module_runtime',
+          'north_star_module_materializer',
+          'north_star_identity',
+        ])
+          await assert.rejects(
+            pools.program.query(`SET ROLE ${role}`),
+            /permission denied/u,
+            role,
+          );
+      },
+    );
+
     await t.test(
       'the answering login leaves no trail row, yes or approval in the name of a person',
       () =>
@@ -998,113 +1106,6 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           );
         await world.close(mine);
         assert.deepEqual([...(await seen({}))], [], 'a call that ended');
-      },
-    );
-
-    await t.test(
-      'the logins hold exactly what the list for the owner says',
-      async () => {
-        // Every right written down for the two, in every schema there is.
-        const { rows } = await pool.query<{ who: string; what: string }>(
-          `WITH both_of AS (SELECT oid FROM pg_roles WHERE rolname IN ('north_star_door','north_star_program'))
-            SELECT a.grantee::regrole::text AS who, 'runs '||p.proname AS what
-             FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE a.grantee IN (TABLE both_of)
-            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' '||CASE WHEN c.relnamespace='north_star_module'::regnamespace
-                THEN 'records' ELSE c.oid::regclass::text END FROM pg_class c, LATERAL aclexplode(c.relacl) a WHERE a.grantee IN (TABLE both_of)
-            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' of a column of '||c.attrelid::regclass
-             FROM pg_attribute c, LATERAL aclexplode(c.attacl) a WHERE a.grantee IN (TABLE both_of)
-            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' '||n.nspname FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a WHERE a.grantee IN (TABLE both_of)
-            UNION ALL SELECT m.member::regrole::text, 'as '||m.roleid::regrole FROM pg_auth_members m WHERE m.member IN (TABLE both_of)
-            UNION ALL SELECT m.roleid::regrole::text, 'is '||m.member::regrole FROM pg_auth_members m WHERE m.roleid IN (TABLE both_of)
-            UNION ALL SELECT o.refobjid::regrole::text, 'owns '||o.objid FROM pg_shdepend o WHERE o.deptype='o' AND o.refobjid IN (TABLE both_of)`,
-        );
-        const said = [
-          ...new Set(rows.map(({ who, what }) => `${who}: ${what}`)),
-        ].sort();
-        assert.deepEqual(
-          said,
-          [
-            'north_star_door: USAGE platform',
-            'north_star_door: runs connection_call_open',
-            'north_star_door: runs connection_call_refused',
-            ...[
-              'INSERT platform.trust_action_invocations',
-              ...PROGRAM_READS.map((table) => `SELECT platform.${table}`),
-              'SELECT records',
-              'USAGE north_star_internal',
-              'USAGE north_star_module',
-              'USAGE platform',
-              'runs connection_call_close',
-              'runs connection_call_principal',
-              'runs connection_pass_take',
-              'runs nsm_search_key_v1',
-              'runs nsm_unicode_case_fold_v1',
-              'runs program_scope',
-              'runs program_type',
-              'runs read_tenant_release_artifacts',
-              'runs trust_json_contains_exposed_classified_value',
-            ].map((what) => `north_star_program: ${what}`),
-          ].sort(),
-        );
-        // And what is open to everybody, or comes in some other way: no table more,
-        // and no function that works with the rights of another but a trigger.
-        const { rows: more } = await pool.query<{ name: string }>(
-          `SELECT c.oid::regclass::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-            WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_' AND c.relkind IN ('r','p','v','m','f')
-              AND CASE WHEN c.relrowsecurity AND c.relforcerowsecurity AND has_table_privilege('north_star_program',c.oid,'SELECT')
-                    AND EXISTS (SELECT FROM aclexplode(c.relacl) a WHERE a.grantee='north_star_program'::regrole)
-                  THEN (n.nspname,c.relname)<>('platform','trust_action_invocations')
-                    AND (has_table_privilege('north_star_program',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE') OR has_any_column_privilege('north_star_program',c.oid,'INSERT,UPDATE'))
-                  ELSE has_any_column_privilege('north_star_program',c.oid,'SELECT,INSERT,UPDATE') OR has_table_privilege('north_star_program',c.oid,'DELETE,TRUNCATE') END
-           UNION ALL SELECT p.oid::regprocedure::text FROM pg_proc p
-            WHERE p.prosecdef AND p.prorettype<>'trigger'::regtype AND has_function_privilege('north_star_program',p.oid,'EXECUTE')
-              AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee='north_star_program'::regrole)`,
-        );
-        assert.deepEqual(more, []);
-        // Rules add up, so each table it reads has exactly one that counts for it, one
-        // for everybody included, and that one asks for the live call. The table of
-        // rights asks by the memberships, which ask it.
-        const { rows: rules } = await pool.query<{ name: string; of: string }>(
-          `SELECT c.oid::regclass::text AS name, string_agg(coalesce(p.polname,'none'), ',') AS of
-             FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
-             LEFT JOIN pg_policy p ON p.polrelid=c.oid AND p.polcmd IN ('r','*')
-              AND EXISTS (SELECT FROM unnest(p.polroles) x WHERE x=0 OR pg_has_role('north_star_program',x,'USAGE'))
-            WHERE a.grantee='north_star_program'::regrole AND a.privilege_type='SELECT'
-            GROUP BY c.oid HAVING count(*)<>1 OR NOT bool_and(p.polname='program_reads' AND pg_get_expr(p.polqual,p.polrelid)
-              ~ CASE WHEN c.relname IN ('current_policy_roles','current_policy_permission_grants') THEN 'platform\\.current_policy_memberships'
-                  WHEN c.relnamespace='north_star_module'::regnamespace THEN 'north_star_internal\\.program_(type|scope)\\('
-                  ELSE 'north_star_internal\\.program_scope\\(\\)' END)`,
-        );
-        assert.deepEqual(rules, []);
-        await assert.rejects(
-          pools.door.query('SELECT 1 FROM platform.connections'),
-          /permission denied/u,
-        );
-        await assert.rejects(
-          pools.door.query('SELECT platform.connection_pass_take($1,$2)', [
-            'a',
-            sha('a'),
-          ]),
-          /permission denied/u,
-        );
-        await assert.rejects(
-          pools.runtime.query('SELECT platform.connection_pass_take($1,$2)', [
-            'a',
-            sha('a'),
-          ]),
-          /permission denied/u,
-        );
-        for (const role of [
-          'north_star_runtime',
-          'north_star_module_runtime',
-          'north_star_module_materializer',
-          'north_star_identity',
-        ])
-          await assert.rejects(
-            pools.program.query(`SET ROLE ${role}`),
-            /permission denied/u,
-            role,
-          );
       },
     );
 

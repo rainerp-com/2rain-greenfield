@@ -50,6 +50,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "the handle is good for its own request, in time, until it is closed",
           "expected": "another request"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login reads for its live call alone, whatever its settings say",
+          "expected": "another request"
         }
       ]
     },
@@ -486,12 +491,12 @@
       "original": "ELSE 's.tenant_id, s.environment_id, s.company_id' END,",
       "replacement": "ELSE format('s.tenant_id, s.environment_id, %I', company) END,",
       "test": {
-        "files": ["test/postgres/module-storage-older-tables.test.ts"]
+        "files": ["test/postgres/program-door.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/module-storage-older-tables.test.ts",
-          "name": "a store with tables from before the upgrade still goes live with a change",
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a program reads one list through the door, and nothing else",
           "expected": "altered managed policy"
         }
       ]
