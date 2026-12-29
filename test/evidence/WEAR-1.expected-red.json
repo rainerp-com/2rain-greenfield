@@ -99,6 +99,11 @@
           "file": "test/postgres/wear-ways-own-equipment.test.ts",
           "name": "another way chosen between the reading and the yes: it is read again",
           "expected": "it became equipment that wears another way than was read"
+        },
+        {
+          "file": "test/postgres/wear-ways-own-equipment.test.ts",
+          "name": "a life too short for the half year is refused in words",
+          "expected": "needs a useful life of 12 months or more"
         }
       ]
     },
