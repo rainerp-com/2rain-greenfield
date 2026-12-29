@@ -396,6 +396,8 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
           await holding;
           assert.equal((await standing()).length, 1);
         } finally {
+          // After a COMMIT it does nothing; else nobody gets this one open.
+          await db.query('ROLLBACK');
           db.release();
         }
       },
