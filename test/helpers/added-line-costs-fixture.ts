@@ -1,7 +1,8 @@
 /**
  * COST-FOLLOW-1: kilns that know what they cost and what their keeper agreed to
  * pay, and firings that book one. A step of "Close" adds a line to the firing,
- * with both amounts of the booked kiln. Made up for this test: no
+ * with both amounts of the booked kiln. And refits with parts, whose cost a fill
+ * copies onto the lines of a charge, which is an invoice. Made up for this test: no
  * runtime code knows these words, and every amount is invented.
  */
 import { readFileSync } from 'node:fs';
@@ -40,6 +41,14 @@ export const WEAR = field(`${CHARGE}_wear`);
 export const USE = field(`${CHARGE}_use`);
 export const WEAR_TOTAL = field(`${FIRING}_worn`);
 export const USE_TOTAL = field(`${FIRING}_used`);
+export const REFIT = 'custom_refits';
+export const PART = `${REFIT}_lines`;
+export const PART_COST = field(`${PART}_unit_cost`);
+/** The invoice, and what its lines say an item costs and what they charge. */
+export const DUE = 'custom_dues';
+export const BILLED_COST = field(`${DUE}_lines_unit_cost`);
+export const BILLED = field(`${DUE}_lines_amount`);
+export const FILL = `${DUE}_fill_refit`;
 const SLOT = `${N}slot.${FIRING}_kiln`;
 
 const set = (patches: readonly unknown[]) => ({ kind: 'changeSet', patches });
@@ -115,6 +124,108 @@ const TYPES = [
     `${relation(`${KILN}_item`)} ${field('item_standard_cost_cad')}`,
   ),
   starts(RATE, `${relation(`${KILN}_keeper`)} ${OWN_RATE}`),
+];
+
+const owed = (label: string) => ({
+  label,
+  type: 'money',
+  currency: { kind: 'stored', fieldLabel: 'Currency' },
+});
+const state = (local: string) => `${N}state.${DUE}_${local}`;
+const DUES = [
+  set([
+    type('Refits', [{ label: 'Size', type: 'decimal', scale: 2 }]),
+    {
+      kind: 'addLineTable',
+      entity: entity(REFIT),
+      label: 'Parts',
+      fields: [{ label: 'What', type: 'text' }, cad('Unit cost')],
+    },
+    link(PART, 'Item', 'item'),
+    type('Dues', [
+      { label: 'Currency', type: 'currency', required: true },
+      { label: 'Number', type: 'text' },
+      { label: 'Document date', type: 'date' },
+      { label: 'How many', type: 'decimal', scale: 2 },
+      ...['Subtotal', 'Total', 'Applied', 'Balance'].map(owed),
+    ]),
+    {
+      ...link(DUE, 'Customer', 'party'),
+      required: true,
+      recipientScope: 'tenantShared',
+    },
+    link(DUE, 'Refit', REFIT),
+    {
+      kind: 'addLineTable',
+      entity: entity(DUE),
+      label: 'Lines',
+      fields: [
+        { label: 'What', type: 'text' },
+        cad('Unit cost'),
+        owed('Amount'),
+      ],
+    },
+    {
+      kind: 'declareLifecycle',
+      entity: entity(DUE),
+      initial: 'Draft',
+      states: ['Draft', 'Open', 'Partially settled', 'Settled', 'Void'].map(
+        (label) => ({ label }),
+      ),
+      transitions: [
+        { label: 'Issue', from: 'Draft', to: 'Open' },
+        { label: 'Void', from: 'Open', to: 'Void' },
+      ],
+    },
+    {
+      kind: 'declareOpenItem',
+      entity: entity(DUE),
+      direction: 'receivable',
+      side: 'debit',
+      counterparty: relation(`${DUE}_customer`),
+      currencyField: field(`${DUE}_currency`),
+      numberField: field(`${DUE}_number`),
+      documentDateField: field(`${DUE}_document_date`),
+      subtotalField: field(`${DUE}_subtotal`),
+      totalField: field(`${DUE}_total`),
+      appliedField: field(`${DUE}_applied`),
+      balanceField: field(`${DUE}_balance`),
+      lines: { relation: relation(`${DUE}_lines_parent`), amountField: BILLED },
+      states: {
+        draft: state('draft'),
+        open: state('open'),
+        partiallySettled: state('partially_settled'),
+        settled: state('settled'),
+        void: state('void'),
+      },
+      issue: `${N}transition.${DUE}_issue`,
+      void: `${N}transition.${DUE}_void`,
+      numbering: { prefix: 'DU' },
+    },
+  ]),
+  {
+    ...starts(
+      PART_COST,
+      `${relation(`${PART}_item`)} ${field('item_standard_cost_cad')}`,
+    ),
+    entity: entity(PART),
+  },
+  {
+    kind: 'declareLineFill',
+    schemaVersion: 'v6',
+    recordType: entity(DUE),
+    lines: relation(`${DUE}_lines_parent`),
+    sourceLink: relation(`${DUE}_refit`),
+    sourceLines: relation(`${PART}_parent`),
+    quantity: field(`${DUE}_how_many`),
+    map: ['line_number', 'what'].map((one) => ({
+      from: field(`${PART}_${one}`),
+      to: field(`${DUE}_lines_${one}`),
+      scaled: false,
+    })),
+    amounts: [{ from: PART_COST, to: BILLED_COST }],
+    states: [state('draft')],
+  },
 ];
 
 const booksKiln = (authored: Row) => {
@@ -220,7 +331,7 @@ const paper = (authored: Row) =>
 /** The design, with the step that adds the line. */
 export const kilnDesign = () => {
   const { authored, said } = shopOf(
-    TYPES,
+    [...TYPES, ...DUES],
     booksKiln,
     asksKiln,
     addsLine,

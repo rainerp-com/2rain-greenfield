@@ -23,8 +23,11 @@ import { parseCompiledApplication } from '../../packages/postgres-provider/src/c
 import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
 import { guardedFieldIds } from '../../packages/runtime/src/agreed-prices.js';
 import {
+  BILLED,
+  BILLED_COST,
   kilnDesign,
   kilnRelease,
+  PART_COST,
   RATE,
   USE,
   USE_TOTAL,
@@ -40,6 +43,8 @@ import {
 import { recordedChanges } from '../helpers/stored-start.js';
 
 type Row = Record<string, unknown>;
+const T = (local: string) => `t.app:${local}`;
+const ref = (targetId: string) => ({ targetId });
 /** By reason: what writes into no field by the word of the design. */
 type Exempt = Readonly<Record<string, string>>;
 const reasonOf = (exempt: Exempt) =>
@@ -129,8 +134,8 @@ const keys = (node: unknown) => [
 const element = (node: unknown) => bare(node as Node).def.element;
 const under = (node: unknown, key: string) =>
   shapes(node).flatMap((shape) => (key in shape ? [shape[key]] : []));
-const kindsOf = (node: unknown) =>
-  under(node, 'kind').flatMap((one) => {
+const kindsOf = (node: unknown, key = 'kind') =>
+  under(node, key).flatMap((one) => {
     const { values, entries } = bare(one as Node).def;
     return [...((values ?? []) as string[]), ...Object.values(entries ?? {})];
   }) as string[];
@@ -138,7 +143,7 @@ const language = VersionedNormalizedApplicationPackageSchema.options.at(-1)!
   .shape as unknown as Row;
 
 const SECTION_WRITES =
-  'documentGenerations fields lineFills logicBlocks openItems operations ownCompanyBills quantityEntries recordFollowers stateMachines surfaces'.split(
+  'billingPlans documentGenerations fields lineFills logicBlocks openItems operations ownCompanyBills quantityEntries recordFollowers stateMachines surfaces'.split(
     ' ',
   );
 const SECTION_EXEMPT: Exempt = {
@@ -154,18 +159,18 @@ const SECTION_EXEMPT: Exempt = {
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
-    'billingPlans cardCollections costObjects documentMatches documentTaxes ledgerDimensions openItemApplications openItemPostings postingRules progressLinks progressMeasures',
+    'cardCollections costObjects documentMatches documentTaxes ledgerDimensions openItemApplications openItemPostings postingRules progressLinks progressMeasures',
   'which prices a priced line looks in: what it finds is a starting value':
     'catalogPricing',
   'a company’s own code: the design names what it may do, never which value':
     'workflows',
 };
-const OPERATION_WRITES = ['booking', 'lineStock', 'opens'];
+const OPERATION_WRITES = ['booking', 'lineStock', 'opens', 'timeClock'];
 const OPERATION_EXEMPT: Exempt = {
   'it says what the operation is, and who may do it when':
     'changeApproval confirmation effect kind label lifecycle module operationId permission precondition readBack schemaVersion tier',
   'the engine’s own record of stock, money or time':
-    'custody documentPosting orderAction stagedChangeWriter stockBinding stockCost structure timeClock workLog',
+    'custody documentPosting orderAction stagedChangeWriter stockBinding stockCost structure workLog',
   'which fields a button may fill: the button itself is on the list':
     'generationTarget',
 };
@@ -198,7 +203,9 @@ test('every part of the language is on the list, or has a reason', () => {
     'a part of a step',
   );
   ruledOn(
-    under(element(language.documentGenerations), 'target').flatMap(kindsOf),
+    under(element(language.documentGenerations), 'target').flatMap((one) =>
+      kindsOf(one),
+    ),
     TARGET_WRITES,
     TARGET_EXEMPT,
     'what a button makes',
@@ -211,55 +218,236 @@ test('every part of the language is on the list, or has a reason', () => {
     'a value of an added line',
   );
   ruledOn(
-    under(element(PopupRevisionSchema.shape.inputs), 'source').flatMap(kindsOf),
+    under(element(PopupRevisionSchema.shape.inputs), 'source').flatMap((one) =>
+      kindsOf(one),
+    ),
     ['constant', 'recordField'],
     { 'the person types it': 'userEntry' },
     'what an input of a button starts with',
   );
 });
 
+const SURFACE_WRITES = [
+  'composition',
+  'documentEditor',
+  'list',
+  'popupActions',
+];
+const SURFACE_EXEMPT: Exempt = {
+  'it says what the page is, and how it is found and laid out':
+    'archetype dataSource kind label layouts lifecycle module presentation renderer schemaVersion slots statusRoles surfaceId surfaceRole workspace',
+  'it shows what is there':
+    'board calendar calendarResourceRows form launcher map measure openItemAccount recordTemplateBinding report',
+  'a person uploads it': 'recordImport',
+};
+const FORM_WRITES =
+  'createValues headerFields lineCreateValues lineFields lineNumberFieldId parentRelationId'.split(
+    ' ',
+  );
+const FORM_EXEMPT: Exempt = {
+  'it says what the form is of, and what it is called':
+    'headerFormSurfaceId headerLabel kind lineFormSurfaceId lineQueryId linesLabel recordSurfaceId saveDescription saveMode scope',
+  'which stage may still be changed': 'editableStateIds stateFieldId',
+  'a person chooses the record': 'headerRelations lineRelations',
+  'the act after the save, with what stands in the form': 'saveThen',
+};
+const ENTRY_WRITES =
+  'defaultDaysFromToday defaultFrom defaultNow presentation reference'.split(
+    ' ',
+  );
+const ENTRY_EXEMPT: Exempt = {
+  'which field it is, and how it looks': 'dateOnly disclosure fieldId label',
+};
+const START_WRITES = 'headerFieldId sourceByHeader sourceFieldId tiers'.split(
+  ' ',
+);
+const START_EXEMPT: Exempt = {
+  'the chosen record the value is read from': 'referenceFieldId',
+};
+const TASK_WRITES = ['inputs', 'steps'];
+const TASK_EXEMPT: Exempt = {
+  'it says what the task is, where it stands and when':
+    'actionId conditions datasetId description label navigate orderKey presentation rows stockImpacts',
+};
+const INPUT_WRITES =
+  'defaultFrom perRow periodFrom periodOf presentation'.split(' ');
+const INPUT_EXEMPT: Exempt = {
+  'which input it is, and what a person may choose':
+    'eligibility excludeRecord inputId label labelField orderKey query required type',
+};
+test('every part of a form and of a task on a page is on the list, or has a reason', () => {
+  const surfaces = element(language.surfaces);
+  ruledOn(keys(surfaces), SURFACE_WRITES, SURFACE_EXEMPT, 'a part of a page');
+  const [editor] = under(surfaces, 'documentEditor');
+  ruledOn(keys(editor), FORM_WRITES, FORM_EXEMPT, 'a part of a form');
+  for (const fields of ['headerFields', 'lineFields']) {
+    const field = element(under(editor, fields)[0]);
+    ruledOn(keys(field), ENTRY_WRITES, ENTRY_EXEMPT, 'a part of a form field');
+    ruledOn(
+      under(field, 'defaultFrom').flatMap(keys),
+      START_WRITES,
+      START_EXEMPT,
+      'what a form field starts from',
+    );
+    const shown = under(field, 'presentation')[0];
+    ruledOn(
+      kindsOf(shown),
+      ['choice', 'derived'],
+      { 'only how it looks': 'multiline' },
+      'how a form field is shown',
+    );
+  }
+  const task = element(under(under(surfaces, 'composition')[0], 'actions')[0]);
+  ruledOn(keys(task), TASK_WRITES, TASK_EXEMPT, 'a part of a task');
+  const input = element(under(task, 'inputs')[0]);
+  ruledOn(keys(input), INPUT_WRITES, INPUT_EXEMPT, 'a part of a task input');
+  ruledOn(
+    kindsOf(under(input, 'presentation')[0]),
+    ['choice', 'derived'],
+    { 'a person types it': 'multiline stockNumbers' },
+    'how a task input is shown',
+  );
+  const binding = element(
+    under(element(under(task, 'steps')[0]), 'bindings')[0],
+  );
+  ruledOn(
+    kindsOf(under(binding, 'value')[0], 'source'),
+    'booking generated input literal record selected step timeClock viewer'.split(
+      ' ',
+    ),
+    {},
+    'what a step of a task writes',
+  );
+});
+
 /** Every place of the language that says by its name that it is written into. */
 const NAMED_AS_WRITTEN =
-  /(?:^|\.)(?:to|\w*[tT]oFieldId|describeFieldId|sets\[\]\.fieldId)$/u;
+  /(?:^|\.)(?:to|\w*[tT]oFieldId|describeFieldId|draftNameFieldId|backLinkRelationId|stampFieldIds\[\]|wordsFieldId|(?:sets\[\]|setField|mark|\w*[cC]reateValues\[\])\.fieldId|(?:addLine|documentEditor)\.\w+Id|asks\.record\.(?:\w+RelationId|dayFieldId|reasonFieldId)|timeClock\.(?:named|startsWithJob)\.(?:relationId|textFieldId|nameFieldId)|madePlan\.\w+|path\[\])$/u;
+/** And the others: no word of theirs says it. */
+const WRITTEN_UNNAMED = [
+  'documentGenerations[].target(moveLines).copyIds[]',
+  'documentGenerations[].target(moveLines).sameIds[]',
+  'documentTaxes[].lineTaxCodeFieldId',
+  'fields[].fieldId',
+  'openItemPostings[].counterRole.lineRoleFieldId',
+  'openItems[].counterpartyRelationId',
+  'openItems[].currencyFieldId',
+  'openItems[].dueDateFieldId',
+  'openItems[].lines.amountFieldId',
+  'operations[].opens.links[].relationId',
+  'quantityEntries[].baseCodeId',
+  'quantityEntries[].evidence.numerator',
+  'quantityEntries[].evidence.denominator',
+  'quantityEntries[].evidence.direction',
+  'quantityEntries[].evidence.sourceId',
+  'quantityEntries[].evidence.revision',
+  'quantityEntries[].evidence.ownerId',
+  'quantityEntries[].evidence.companyId',
+  'quantityEntries[].evidence.enteredPlaces',
+  'quantityEntries[].evidence.basePlaces',
+  'quantityEntries[].fieldId',
+  'quantityEntries[].price.fieldId',
+  'surfaces[].composition.actions[].inputs[].periodOf.record.end',
+  'surfaces[].composition.actions[].inputs[].periodOf.record.start',
+  'surfaces[].documentEditor.headerFields[].fieldId',
+  'surfaces[].documentEditor.headerFields[].reference.create.fields[].fieldId',
+  'surfaces[].documentEditor.headerFields[].reference.create.steps[].fixed[].fieldId',
+  'surfaces[].documentEditor.headerFields[].reference.create.steps[].relations[].relationId',
+  'surfaces[].documentEditor.lineFields[].fieldId',
+  'surfaces[].popupActions[].inputs[].binding',
+];
 const WRITTEN = [
-  'documentGenerations[].target.describeFieldId',
-  'documentGenerations[].target.header[].to',
-  'documentGenerations[].target.lines.copy[].to',
-  'documentGenerations[].target.lines.describeFieldId',
-  'documentGenerations[].target.lines.map[].to',
-  'documentGenerations[].target.lines.share.describeFieldId',
-  'documentGenerations[].target.lines.shortfall.toFieldId',
-  'documentGenerations[].target.lines.words.toFieldId',
-  'documentGenerations[].target.ownLine.map[].to',
-  'documentGenerations[].target.ownLine.unit.toFieldId',
-  'documentGenerations[].target.sources[].copy[].to',
-  'documentGenerations[].target.sources[].words.toFieldId',
+  'billingPlans[].bindings.drafts.wordsFieldId',
+  'documentGenerations[].target(bill).draftNameFieldId',
+  'documentGenerations[].target(bill).lines(relation).copy[].to',
+  'documentGenerations[].target(bill).lines(relation).share.describeFieldId',
+  'documentGenerations[].target(bill).lines(relation).words.toFieldId',
+  'documentGenerations[].target(bill).lines(taken).copy[].to',
+  'documentGenerations[].target(bill).lines(taken).describeFieldId',
+  'documentGenerations[].target(bill).lines(time).describeFieldId',
+  'documentGenerations[].target(collect).sources[].copy[].to',
+  'documentGenerations[].target(collect).sources[].words.toFieldId',
+  'documentGenerations[].target(create).backLinkRelationId',
+  'documentGenerations[].target(create).header[].to',
+  'documentGenerations[].target(create).lines.backLinkRelationId',
+  'documentGenerations[].target(create).lines.map[].to',
+  'documentGenerations[].target(create).lines.shortfall.toFieldId',
+  'documentGenerations[].target(create).mark.fieldId',
+  'documentGenerations[].target(create).ownLine.map[].to',
+  'documentGenerations[].target(create).ownLine.unit.toFieldId',
+  'documentGenerations[].target(create).stampFieldIds[]',
+  'documentGenerations[].target(credit).describeFieldId',
+  'documentGenerations[].target(unusedTime|correctedTime).describeFieldId',
   'lineFills[].amounts[].to',
   'lineFills[].map[].to',
-  'operations[].booking.asks.record.header[].to',
+  'logicBlocks[].uses[].proposes.steps[].step.addLine.numberFieldId',
+  'logicBlocks[].uses[].proposes.steps[].step.addLine.parentRelationId',
+  'logicBlocks[].uses[].proposes.steps[].step.setField.fieldId',
+  'operations[].booking(unit|pool|class).asks.record.backRelationId',
+  'operations[].booking(unit|pool|class).asks.record.dayFieldId',
+  'operations[].booking(unit|pool|class).asks.record.header[].to',
+  'operations[].booking(unit|pool|class).asks.record.outRelationId',
+  'operations[].booking(unit|pool|class).asks.record.ownerRelationId',
+  'operations[].booking(unit|pool|class).asks.record.reasonFieldId',
   'operations[].lineStock.host.orderedOn.direct.address.to',
   'operations[].opens.header[].to',
   'operations[].opens.lines.map[].to',
+  'operations[].timeClock.named.relationId',
+  'operations[].timeClock.named.textFieldId',
+  'operations[].timeClock.startsWithJob.nameFieldId',
   'ownCompanyBills[].copies[].to',
   'recordFollowers[].date.to',
+  'stateMachines[].transitions[].linkedSteps[].addLine.numberFieldId',
+  'stateMachines[].transitions[].linkedSteps[].addLine.parentRelationId',
+  'stateMachines[].transitions[].linkedSteps[].setField.fieldId',
+  'surfaces[].composition.actions[].steps[].bindings[].path[]',
+  'surfaces[].documentEditor.createValues[].fieldId',
+  'surfaces[].documentEditor.lineCreateValues[].fieldId',
+  'surfaces[].documentEditor.lineNumberFieldId',
+  'surfaces[].documentEditor.parentRelationId',
+  'surfaces[].list.madePlan.description',
+  'surfaces[].list.madePlan.due',
+  'surfaces[].list.madePlan.lineNumber',
+  'surfaces[].list.madePlan.makes',
+  'surfaces[].list.madePlan.name',
+  'surfaces[].list.madePlan.partsList',
+  'surfaces[].list.madePlan.place',
+  'surfaces[].list.madePlan.quantity',
+  'surfaces[].list.madePlan.unit',
 ];
 const NOT_WRITTEN: Exempt = {
   'the end of days, or of rows that are looked in':
-    'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target.periodToFieldId operations[].booking.resourcePlan.timeOff.toFieldId resolvedValues[].bands.upToFieldId resolvedValues[].prices.source.assignment.range.toFieldId resolvedValues[].prices.source.range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by.closed.toFieldId',
+    'catalogPricing.selectionPolicy.assignmentRange.toFieldId catalogPricing.selectionPolicy.rowRange.toFieldId documentGenerations[].target(collect).periodToFieldId operations[].booking(class).resourcePlan.timeOff.toFieldId operations[].booking(unit).resourcePlan.timeOff.toFieldId operations[].booking(unit|pool|class).resourcePlan.timeOff.toFieldId resolvedValues[](start).bands.upToFieldId resolvedValues[](start).prices.source(lists).assignment.range.toFieldId resolvedValues[](start).prices.source(lists).range.toFieldId resolvedValues[](start).prices.source(offers).range.toFieldId resolvedValues[].selectionPolicy.assignmentRange.toFieldId resolvedValues[].selectionPolicy.rowRange.toFieldId stepDeadlines[].by(workingDays).closed.toFieldId',
   'the stage a paper goes to': 'operations[].documentPosting.state.to',
-  'until when a day is worked': 'operations[].booking.resourcePlan.calendar.to',
+  'until when a day is worked':
+    'operations[].booking(class).resourcePlan.calendar.to operations[].booking(unit).resourcePlan.calendar.to operations[].booking(unit|pool|class).resourcePlan.calendar.to',
   'which record a link names: the link itself is on the list':
     'operations[].opens.links[].to',
   'a company’s own code: the design does not say which value':
     'logicBlocks[].uses[].sets[].fieldId',
+  'which booking the step takes it from':
+    'logicBlocks[].uses[].proposes.steps[].step.addLine.slotId stateMachines[].transitions[].linkedSteps[].addLine.slotId',
+  'what the form is of, and which stage may be changed':
+    'surfaces[].documentEditor.headerFormSurfaceId surfaces[].documentEditor.lineFormSurfaceId surfaces[].documentEditor.lineQueryId surfaces[].documentEditor.recordSurfaceId surfaces[].documentEditor.stateFieldId',
+  'what the plan reads, and the stage a new record starts in anyway':
+    'surfaces[].list.madePlan.draft surfaces[].list.madePlan.figure surfaces[].list.madePlan.neededOn',
 };
-test('a place that is named as written into is on the list', () => {
+/** The places of the language: `target(bill)` is the one of that kind. */
+const PLACES = (() => {
   const found = new Set<string>();
   const seen = new Map<Node, Set<string>>();
+  const kindOf = (option: unknown) => {
+    const kind = bare(option as Node).shape?.kind;
+    const { values, entries } = kind ? bare(kind as Node).def : {};
+    return [
+      ...((values ?? []) as string[]),
+      ...Object.values((entries ?? {}) as Row),
+    ].join('|');
+  };
   const walk = (given: unknown, path: string) => {
     const node = bare(given as Node);
     const at = seen.get(node) ?? new Set();
-    // A formula holds itself; a page writes by its buttons alone.
+    // A formula holds itself.
     if (at.has(path) || path.length > 200 || node.def.type === 'lazy') return;
     seen.set(node, at.add(path));
     const { type, options, element: one, valueType } = node.def;
@@ -267,22 +455,548 @@ test('a place that is named as written into is on the list', () => {
       for (const [key, value] of Object.entries(node.shape))
         walk(value, path ? `${path}.${key}` : key);
     else if (type === 'union')
-      (options as unknown[]).forEach((o) => walk(o, path));
+      for (const option of options as unknown[]) {
+        const kind = (options as unknown[]).length > 1 && kindOf(option);
+        walk(option, kind ? `${path}(${kind})` : path);
+      }
     else if (type === 'array') walk(one, `${path}[]`);
     else if (type === 'record') walk(valueType, `${path}{}`);
-    else if (NAMED_AS_WRITTEN.test(path)) found.add(path);
+    else found.add(path);
   };
   for (const [key, value] of Object.entries(language))
-    if (!['surfaces', 'assertions', 'workflows'].includes(key))
-      walk(value, key);
-  ruledOn(found, WRITTEN, NOT_WRITTEN, 'a place that is written into');
+    if (!['assertions', 'workflows'].includes(key)) walk(value, key);
+  return found;
+})();
+test('a place that is named as written into is on the list', () => {
+  ruledOn(
+    [...PLACES].filter((path) => NAMED_AS_WRITTEN.test(path)),
+    WRITTEN,
+    NOT_WRITTEN,
+    'a place that is written into',
+  );
+  for (const path of WRITTEN_UNNAMED)
+    assert.ok(PLACES.has(path), `the language has no ${path}`);
 });
 
+/** One example of each place, on plain records or all on a bill: what is
+ * written is called `x_…`, and what it comes from `from_…`. */
+const X = 'northstar.app:';
+const into = (local: string) => `${X}field.custom_x_${local}`;
+const linkTo = (local: string) => `${X}relation.custom_x_${local}`;
+const from = (local: string) => `${X}field.custom_from_${local}`;
+const takes = (local: string) => ({ from: from(local), to: into(local) });
+const RECORD_TYPE = `${X}entity.custom_kilns`;
+const LINE_TYPE = `${X}entity.custom_kilns_lines`;
+const LINES = `${X}relation.custom_kilns_lines_parent`;
+const madeBy = (id: string, kind: string, entityId: string) => ({
+  operationId: `${X}operation.${id}`,
+  label: id,
+  effect: { kind, entity: ref(entityId) },
+});
+const EXAMPLE = {
+  fields: [{ fieldId: into('default'), label: 'Size', defaultValue: 3 }],
+  billingPlans: [
+    { bindings: { drafts: { wordsFieldId: into('plan_words') } } },
+  ],
+  documentTaxes: [
+    { entityId: `${X}entity.bill`, lineTaxCodeFieldId: into('tax') },
+  ],
+  openItemPostings: [
+    {
+      openItemEntityId: `${X}entity.bill`,
+      counterRole: { lineRoleFieldId: into('role') },
+    },
+  ],
+  openItems: [
+    {
+      entityId: `${X}entity.bill`,
+      currencyFieldId: into('bill_currency'),
+      counterpartyRelationId: linkTo('billed_to'),
+      dueDateFieldId: into('due'),
+      dueTerms: { counterparty: { daysFieldId: from('days') } },
+      lines: { amountFieldId: into('charged') },
+    },
+  ],
+  documentGenerations: [
+    {
+      target: {
+        kind: 'create',
+        entityId: RECORD_TYPE,
+        stampFieldIds: [into('stamp')],
+        backLinkRelationId: linkTo('back'),
+        mark: { fieldId: into('mark'), optionId: 'x' },
+        header: [takes('made')],
+        lines: {
+          map: [takes('made_line')],
+          backLinkRelationId: linkTo('line_back'),
+          shortfall: {
+            neededFieldId: from('needed'),
+            haveFieldId: from('have'),
+            toFieldId: into('short'),
+          },
+        },
+        ownLine: {
+          map: [takes('own_line')],
+          unit: {
+            toFieldId: into('own_unit'),
+            baseUnitFieldId: from('own_unit'),
+          },
+        },
+      },
+    },
+    ...[
+      {
+        kind: 'relation',
+        amountFieldId: from('amount'),
+        copy: [takes('bill_copy')],
+        words: { toFieldId: into('bill_words'), ownFieldId: from('words') },
+        share: { describeFieldId: into('share_says') },
+        role: { roleId: 'x' },
+        taxCode: { code: 'x' },
+      },
+      {
+        kind: 'taken',
+        priceFieldId: from('price'),
+        copy: [takes('taken_copy')],
+        describeFieldId: into('taken_says'),
+      },
+      {
+        kind: 'time',
+        rate: { kind: 'field', fieldId: from('rate') },
+        describeFieldId: into('time_says'),
+      },
+    ].map((lines) => ({
+      target: {
+        kind: 'bill',
+        documentEntityId: `${X}entity.bill`,
+        counterpartyRelationId: `${X}relation.custom_from_client`,
+        currency: { fieldId: from('currency') },
+        draftNameFieldId: into(`${lines.kind}_draft`),
+        lines,
+      },
+    })),
+    {
+      target: {
+        kind: 'collect',
+        sources: [
+          {
+            copy: [takes('collected')],
+            words: { toFieldId: into('source_words'), ownFieldId: from('w') },
+          },
+        ],
+      },
+    },
+    { target: { kind: 'credit', describeFieldId: into('credit_says') } },
+    { target: { kind: 'unusedTime', describeFieldId: into('unused_says') } },
+    { target: { kind: 'correctedTime', describeFieldId: into('fixed_says') } },
+    {
+      target: {
+        kind: 'moveLines',
+        sameIds: [into('same')],
+        copyIds: [into('copied')],
+      },
+    },
+  ],
+  lineFills: [
+    {
+      targetEntity: RECORD_TYPE,
+      map: [{ ...takes('filled'), scaled: false }],
+      amounts: [takes('fill_amount')],
+    },
+  ],
+  operations: [
+    madeBy('kiln_update', 'updateRecordEffect', RECORD_TYPE),
+    {
+      ...madeBy('line_create', 'createRecordEffect', LINE_TYPE),
+      inputContract: { relationInputs: [{ relationId: LINES }] },
+    },
+    {
+      label: 'Accept',
+      opens: {
+        entityId: RECORD_TYPE,
+        links: [{ relationId: linkTo('about'), to: 'booked' }],
+        header: [takes('opened')],
+        lines: { map: [takes('opened_line')] },
+      },
+    },
+    {
+      label: 'Exchange',
+      booking: {
+        kind: 'unit',
+        asks: {
+          record: {
+            entityId: RECORD_TYPE,
+            ownerRelationId: linkTo('owner'),
+            backRelationId: linkTo('comes_back'),
+            outRelationId: linkTo('goes_out'),
+            dayFieldId: into('exchange_day'),
+            reasonFieldId: into('exchange_reason'),
+            header: [takes('exchanged')],
+          },
+        },
+      },
+    },
+    {
+      label: 'Send',
+      lineStock: {
+        host: { orderedOn: { direct: { address: takes('address') } } },
+      },
+    },
+    {
+      label: 'Clock in',
+      timeClock: {
+        named: { relationId: linkTo('job'), textFieldId: into('clock_name') },
+        startsWithJob: { nameFieldId: into('job_name') },
+      },
+    },
+  ],
+  ownCompanyBills: [{ copies: [takes('own_company')] }],
+  recordFollowers: [{ date: takes('follows') }],
+  quantityEntries: [
+    {
+      entityId: LINE_TYPE,
+      fieldId: into('quantity'),
+      baseCodeId: into('base_code'),
+      evidence: Object.fromEntries(
+        'numerator denominator direction sourceId revision ownerId companyId enteredPlaces basePlaces'
+          .split(' ')
+          .map((key) => [key, into(`by_${key.toLowerCase()}`)]),
+      ),
+      enteredFieldId: from('typed'),
+      price: { fieldId: into('unit_price'), enteredFieldId: from('typed_at') },
+    },
+  ],
+  stateMachines: [
+    {
+      transitions: [
+        {
+          transitionId: `${X}transition.close`,
+          label: 'Close',
+          linkedSteps: [
+            {
+              operationId: `${X}operation.kiln_update`,
+              setField: { fieldId: into('set'), value: { kind: 'today' } },
+            },
+            {
+              operationId: `${X}operation.line_create`,
+              addLine: {
+                parentRelationId: linkTo('added_to'),
+                numberFieldId: into('added_number'),
+                values: {
+                  [into('added')]: {
+                    kind: 'bookedField',
+                    fieldId: from('added'),
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  logicBlocks: [
+    {
+      logicBlockId: 'careful',
+      uses: [
+        {
+          proposes: {
+            transitionId: `${X}transition.close`,
+            position: 1,
+            steps: [
+              {
+                operationId: `${X}operation.kiln_update`,
+                setField: {
+                  fieldId: into('rule_set'),
+                  value: { kind: 'today' },
+                },
+              },
+              {
+                operationId: `${X}operation.line_create`,
+                addLine: {
+                  parentRelationId: linkTo('rule_added_to'),
+                  numberFieldId: into('rule_number'),
+                },
+              },
+            ].map((step) => ({ port: 'yes', step })),
+          },
+        },
+      ],
+    },
+  ],
+  queries: [
+    { queryId: `${X}query.kilns`, sourceEntityId: RECORD_TYPE },
+    { queryId: `${X}query.lines`, sourceEntityId: LINE_TYPE },
+    { queryId: `${X}query.items`, sourceEntityId: `${X}entity.item` },
+  ],
+  surfaces: [
+    {
+      surfaceId: `${X}surface.kiln_form`,
+      label: 'New kiln',
+      dataSourceQueryId: `${X}query.kilns`,
+      documentEditor: {
+        headerFormSurfaceId: `${X}surface.kiln_form`,
+        lineQueryId: `${X}query.lines`,
+        parentRelationId: linkTo('form_parent'),
+        lineNumberFieldId: into('form_number'),
+        createValues: [
+          { fieldId: into('first'), value: { source: 'literal', value: 'x' } },
+        ],
+        lineCreateValues: [
+          {
+            fieldId: into('line_first'),
+            value: { source: 'literal', value: 'x' },
+          },
+        ],
+        headerFields: [
+          {
+            fieldId: into('form'),
+            defaultFrom: { sourceFieldId: from('chosen') },
+            reference: {
+              create: {
+                fields: [
+                  {
+                    fieldId: into('new_field'),
+                    presentation: { kind: 'choice', defaultValue: 'x' },
+                  },
+                ],
+                steps: [
+                  {
+                    fixed: [{ fieldId: into('new_fixed'), value: 'x' }],
+                    relations: [{ relationId: linkTo('new_of') }],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+        lineFields: [
+          {
+            fieldId: into('form_line'),
+            presentation: {
+              kind: 'derived',
+              sourceByHeader: {
+                cases: [{ value: 'x', sourceFieldId: from('case') }],
+              },
+            },
+          },
+        ],
+      },
+      popupActions: [
+        {
+          status: 'active',
+          label: { text: 'Set' },
+          target: {
+            kind: 'update',
+            operationId: `${X}operation.kiln_update`,
+          },
+          inputs: [
+            {
+              binding: into('pressed'),
+              source: { kind: 'recordField', fieldId: from('pressed') },
+            },
+          ],
+        },
+      ],
+      composition: {
+        actions: [
+          {
+            label: 'Receive',
+            inputs: [
+              {
+                inputId: 'dates',
+                periodOf: {
+                  record: { start: into('starts'), end: into('ends') },
+                },
+              },
+            ],
+            steps: [
+              {
+                operation: ref(`${X}operation.kiln_update`),
+                bindings: [
+                  {
+                    path: [into('tasked')],
+                    value: { source: 'record', field: from('tasked') },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      list: {
+        madePlan: Object.fromEntries(
+          'makes quantity name due place partsList lineNumber description unit'
+            .split(' ')
+            .map((key) => [key, into(`plan_${key.toLowerCase()}`)]),
+        ),
+      },
+    },
+  ],
+};
+/** What stands in a design at a place of the language. */
+const standsAt = (design: unknown, path: string): string[] => {
+  let at: unknown[] = [design];
+  for (const [, key, kind, many] of path.matchAll(
+    /([^.()[\]]+)(?:\(([^)]*)\))?((?:\[\])*)(?:\.|$)/gu,
+  )) {
+    at = at.flatMap((one) => {
+      const next = (one as Row | undefined)?.[key!];
+      return next === undefined ? [] : many ? (next as unknown[]) : [next];
+    });
+    if (kind)
+      at = at.filter((one) =>
+        kind.split('|').includes(String((one as Row).kind)),
+      );
+  }
+  return at as string[];
+};
+test('each place that is written into has an example, and the list gives it', () => {
+  const given = new Set(designWrites(EXAMPLE).map(({ to }) => to));
+  const seen = new Set<string>();
+  for (const path of [...WRITTEN, ...WRITTEN_UNNAMED]) {
+    const ids = standsAt(EXAMPLE, path);
+    // Each kind of a place has one of its own: both that give time back.
+    const kinds = /\(([^)]*)\)/u.exec(path)?.[1]?.split('|') ?? [];
+    const needs = kinds.includes('unusedTime') ? kinds.length : 1;
+    assert.ok(ids.length >= needs, `no example for ${path}`);
+    for (const id of ids) {
+      assert.ok(given.has(id), `the list does not give ${path}: ${id}`);
+      seen.add(id);
+    }
+  }
+  // The columns of an added line are keys, so no path names them.
+  assert.deepEqual(
+    [...given].filter((id) => !seen.has(id)),
+    [into('added')],
+    'an example no place names',
+  );
+});
+
+/** All the ways a value of the chosen record or of the page comes into a field
+ * of a form or of a task: one line for each. */
+test('a form and a task say each field a value comes from', () => {
+  const form = (field: Row) => ({
+    surfaces: [
+      {
+        label: 'New pot',
+        documentEditor: { headerFields: [{ fieldId: T('a'), ...field }] },
+      },
+    ],
+  });
+  const byHeader = {
+    sourceByHeader: {
+      headerFieldId: T('money'),
+      cases: ['b', 'c'].map((one) => ({ value: one, sourceFieldId: T(one) })),
+    },
+  };
+  const table = { rows: { valueFieldId: T('listed') } };
+  const task = (value: Row, input: Row = {}) => ({
+    surfaces: [
+      {
+        composition: {
+          children: [
+            {
+              datasetId: 'rows',
+              columns: [{ columnId: 'c', field: T('col') }],
+            },
+          ],
+          actions: [
+            {
+              label: 'Take in',
+              inputs: [{ inputId: 'i', ...input }],
+              steps: [{ bindings: [{ path: ['values', T('a')], value }] }],
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const typed = { source: 'input', inputId: 'i' };
+  const column = { datasetId: 'rows', columnId: 'c' };
+  const cases: [unknown, unknown[]][] = [
+    [form({ defaultFrom: { sourceFieldId: T('b') } }), ['b']],
+    [form({ defaultFrom: { headerFieldId: T('b') } }), ['b']],
+    [
+      form({ defaultFrom: { ...byHeader, tiers: table } }),
+      ['b', 'c', 'listed'],
+    ],
+    [form({ presentation: { kind: 'derived', ...byHeader } }), ['b', 'c']],
+    [form({ presentation: { kind: 'derived', sourceFieldId: T('b') } }), ['b']],
+    [
+      form({
+        presentation: { kind: 'derived', tiers: { ...table, pick: 'table' } },
+      }),
+      [{ kind: 'table' }],
+    ],
+    [form({ presentation: { kind: 'choice', defaultValue: 'x' } }), ['x']],
+    [form({ defaultDaysFromToday: 3 }), [{ kind: 'today', days: 3 }]],
+    [form({ defaultNow: true }), [{ kind: 'now' }]],
+    [task({ source: 'record', field: T('b') }), ['b']],
+    [task({ source: 'selected', field: T('b') }), ['b']],
+    [task({ source: 'step', stepId: 's', field: T('b') }), ['b']],
+    [
+      task({ source: 'record', field: 'recordId' }),
+      [{ kind: 'record', field: 'recordId' }],
+    ],
+    [task({ source: 'literal', value: 'x' }), ['x']],
+    [task({ source: 'generated', value: 'instant' }), [{ kind: 'instant' }]],
+    [task(typed), []],
+    [task(typed, { defaultFrom: { field: T('b') } }), ['b']],
+    [
+      task(typed, {
+        defaultFrom: { field: T('b'), valueField: ref(T('c')) },
+      }),
+      ['b', 'c'],
+    ],
+    [
+      task(typed, {
+        presentation: { defaultFrom: { field: T('b') }, defaultValue: 'x' },
+      }),
+      ['b', 'x'],
+    ],
+    [task(typed, { presentation: { kind: 'derived', column } }), ['col']],
+    [task(typed, { perRow: { fillFrom: column } }), ['col']],
+    [task(typed, { periodFrom: { start: T('b'), end: T('c') } }), ['b', 'c']],
+  ];
+  for (const [design, expected] of cases)
+    assert.deepEqual(
+      says(design).map(([to, value]) => [to, value]),
+      expected.map((one) => ['a', one]),
+      JSON.stringify(design),
+    );
+  // A command takes a plain word, and no field.
+  assert.deepEqual(
+    says({
+      surfaces: [
+        {
+          composition: {
+            actions: [
+              {
+                steps: [
+                  {
+                    bindings: [
+                      {
+                        path: ['reason'],
+                        value: { source: 'record', field: T('b') },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    }),
+    [],
+  );
+});
 // ---- the kinds of change
 
 /** Their recorded example writes into a field, and the list says so. */
 const EXAMPLE_WRITES =
-  'declareDocumentGeneration declareDueTerms declareLineFill declareMadePlan declareOwnCompanyBills'.split(
+  'addLineTable declareClockStart declareDocumentGeneration declareDueTerms declareLineFill declareMadePlan declareOwnCompanyBills'.split(
     ' ',
   );
 /** They may; their example does not, and a test here or beside does. */
@@ -303,13 +1017,13 @@ const CHANGE_EXEMPT: Exempt = {
   'it shows, orders, finds or lays out what is there':
     'addBoardViewRevision addCalendarResourceRowsRevision addCalendarViewRevision addLayoutRevision addMapPlacement addMapViewRevision addMeasureRevision addMetricCard addPresentationRevision addRecordTemplateBindingRevision addReportRevision addTimelineViewRevision addWorkPlan arrangeLayout declareBudget declareChangeHistory declareCompanyLook declareDue declareFarDates declareFirstPage declareMonthlyBooks declareOrderedCost declareStepDeadline saveListView',
   'it adds a type, a field, a link or a choice, and a person fills it':
-    'addAddressField addChoice addDateTimeField addDocumentField addField addLineTable addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
+    'addAddressField addChoice addDateTimeField addDocumentField addField addLink addMeterReading addRecordType addUploadCategory declareFileImport declareLinkLater declareResultMark',
   'it says who may do or see something, and when':
     'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
   'an engine works it out, on a bill, in the books or in stock':
     'addPostingRule addRatePlanVersion bindRatePlan declareCostPlan declareDocumentMatch declareDocumentTax declareHeldMoney declareItemFlow declareJournalCostObject declareJournalTax declareLabourCost declareOpenItem declareOpenItemApplication declareOpenItemCarryIn declareOpenItemPosting declarePreparedBills declareStockCosts declareStructure endPostingRule',
   'the clock, the diary or the next number says it':
-    'addBookingSlotTasks addTimeEntries addWorkLog declareBookableResource declareBookingClass declareBookingSet declareClockStages declareClockStart declareDayClock declareNumbering declareTimeCorrections setTimeClockRules',
+    'addBookingSlotTasks addTimeEntries addWorkLog declareBookableResource declareBookingClass declareBookingSet declareClockStages declareDayClock declareNumbering declareTimeCorrections setTimeClockRules',
   'it prints, sends or shows somebody outside what is there':
     'addDocumentTemplateRevision amendSignatureConsent declareCustomerLink declareDocumentEmail retireDocumentTemplate retireSignatureSlot',
   'a person reads each price on the form, and it starts as the same field did':
@@ -354,8 +1068,6 @@ test('every kind of change is on the list, or has a reason', () => {
 
 // ---- each way, once
 
-const T = (local: string) => `t.app:${local}`;
-const ref = (targetId: string) => ({ targetId });
 const edit = {
   operationId: T('operation.pot_update'),
   label: 'Edit',
@@ -447,6 +1159,7 @@ test('each way of writing says the field, what comes into it and what does it', 
         ['charged', 'amount', 'the button “Make”'],
         ['currency', 'CAD', 'the button “Make”'],
         ['says', 'amount', 'the button “Make”'],
+        ['says', { kind: 'words' }, 'the button “Make”'],
         ['tax', 'GST', 'the button “Make”'],
         ['words', 'own', 'the button “Make”'],
       ],
@@ -626,6 +1339,56 @@ test('each way of writing says the field, what comes into it and what does it', 
         ['h', 'g', 'the bill to an own company'],
       ],
     ],
+    [
+      'what a bill takes from fields: its tax code, its kind and when it is due',
+      {
+        ...button({
+          kind: 'bill',
+          documentEntityId: T('entity.bill'),
+          lines: {
+            taxCode: { fieldId: T('code') },
+            role: { fieldId: T('kind') },
+          },
+        }),
+        openItems: [
+          {
+            entityId: T('entity.bill'),
+            dueDateFieldId: T('due'),
+            dueTerms: {
+              counterparty: {
+                daysFieldId: T('days'),
+                endOfNextMonthFieldId: T('month_end'),
+              },
+              orders: [{ daysFieldId: T('order_days') }],
+            },
+          },
+        ],
+        documentTaxes: [
+          { entityId: T('entity.bill'), lineTaxCodeFieldId: T('tax') },
+        ],
+        openItemPostings: [
+          {
+            openItemEntityId: T('entity.bill'),
+            counterRole: { lineRoleFieldId: T('role') },
+          },
+        ],
+      },
+      [
+        ['due', 'days', 'when it is due'],
+        ['due', 'month_end', 'when it is due'],
+        ['due', 'order_days', 'when it is due'],
+        ['role', 'kind', 'the button “Make”'],
+        ['tax', 'code', 'the button “Make”'],
+      ],
+    ],
+    [
+      'the day a record to be made is due',
+      { surfaces: [{ list: { madePlan: { due: T('a'), neededOn: T('b') } } }] },
+      [
+        ['a', 'b', 'the plan of what to make'],
+        ['a', { kind: 'planned' }, 'the plan of what to make'],
+      ],
+    ],
   ];
   for (const [name, def, expected] of design)
     assert.deepEqual(says(def), expected, name);
@@ -696,4 +1459,138 @@ test('a line a step adds to an invoice keeps its price for whoever reads the inv
   assert.ok(guarded.has(WORTH));
   for (const id of [WEAR, USE, WEAR_TOTAL, USE_TOTAL])
     assert.ok(!guarded.has(id), `an invoice hides its own price: ${id}`);
+});
+
+test('a cost that a fill copies onto the lines of an invoice stays withheld there', () => {
+  const guarded = guardedFieldIds(viewOf(kilnRelease()) as never);
+  assert.ok(guarded.has(PART_COST));
+  assert.ok(guarded.has(BILLED_COST), 'the invoice tells what the item costs');
+  assert.ok(!guarded.has(BILLED), 'an invoice hides what it charges');
+});
+
+/** What main (5d5a975ddf) followed, word for word: a button that makes a
+ * record, a step that opens one and the amounts of a fill. */
+function followedOnMain(projections: {
+  readonly operation: { readonly payload: { readonly operations: Row[] } };
+  readonly surface: { readonly payload: unknown };
+}): string[] {
+  const rowsAt = (value: unknown, key: string) =>
+    ((value as Row | null | undefined)?.[key] ?? []) as Row[];
+  const { operations } = projections.operation.payload;
+  const invoices = new Set(
+    operations.map(
+      (o) => ((o.openItem as Row | undefined)?.item as Row)?.entityId,
+    ),
+  );
+  return [
+    ...rowsAt(projections.surface.payload, 'documentGenerations').map(
+      (generation) => generation.target,
+    ),
+    ...operations.map((o) => o.opens),
+    ...operations.map(({ lineFill }) => {
+      const fill = lineFill as Row | undefined;
+      return (
+        fill && {
+          entityId: fill.targetLineEntity,
+          lines: { map: rowsAt(fill, 'amounts') },
+        }
+      );
+    }),
+  ].flatMap((made) => {
+    if (typeof made !== 'object' || made === null) return [];
+    const { entityId, header, lines } = made as Row;
+    if (invoices.has(entityId)) return [];
+    return [...rowsAt({ header }, 'header'), ...rowsAt(lines, 'map')]
+      .map(({ to }) => String(to))
+      .filter((to) => to.includes(':field.custom_'));
+  });
+}
+test('nothing that main withholds is shown: each way, on a record and on an invoice', () => {
+  const COST = `${X}field.item_standard_cost_cad`;
+  /** The example as a running release has it, each amount from the cost. */
+  const answers = (invoice: boolean) => {
+    const told = JSON.parse(
+      JSON.stringify(EXAMPLE).replaceAll(
+        /northstar\.app:field\.custom_from_\w+/gu,
+        COST,
+      ),
+    ) as typeof EXAMPLE;
+    const [fill] = told.lineFills;
+    const projections = {
+      query: { payload: { queries: told.queries } },
+      operation: {
+        payload: {
+          operations: [
+            ...told.operations.map((one, at) => ({
+              ...one,
+              ...(at === 0 && {
+                openItem: invoice
+                  ? {
+                      item: {
+                        entityId: RECORD_TYPE,
+                        lines: { relationId: LINES },
+                      },
+                    }
+                  : undefined,
+                effect: {
+                  ...madeBy('', 'updateRecordEffect', RECORD_TYPE).effect,
+                  linkedSteps:
+                    told.stateMachines[0]!.transitions[0]!.linkedSteps,
+                },
+              }),
+            })),
+            { lineFill: { ...fill, targetLineEntity: LINE_TYPE } },
+            { inputContract: { quantityEntries: told.quantityEntries } },
+          ],
+        },
+      },
+      surface: {
+        payload: {
+          surfaces: told.surfaces,
+          documentGenerations: told.documentGenerations,
+          ownCompanyBills: told.ownCompanyBills,
+          recordFollowers: told.recordFollowers,
+        },
+      },
+    };
+    const short = (id: string) => id.replace(`${X}field.custom_x_`, '');
+    const now = [...guardedFieldIds({ projections } as never)]
+      .filter((id) => id.includes('custom_x_'))
+      .map(short);
+    return {
+      main: followedOnMain(projections as never)
+        .map(short)
+        .sort(),
+      now: now.sort(),
+    };
+  };
+  const record = answers(false);
+  assert.deepEqual(
+    record.main,
+    ['fill_amount', 'made', 'made_line', 'opened', 'opened_line'],
+    'the example does not have each way main followed',
+  );
+  const invoice = answers(true);
+  assert.deepEqual(invoice.main, ['fill_amount']);
+  for (const [name, { main, now }] of Object.entries({ record, invoice }))
+    assert.deepEqual(
+      main.filter((id) => !now.includes(id)),
+      [],
+      `main withholds it on this ${name}, and now it is shown`,
+    );
+  // And what is withheld beyond that, so that no way comes or goes unseen.
+  const more = ({ main, now }: typeof record) =>
+    now.filter((id) => !main.includes(id));
+  assert.deepEqual(
+    more(record),
+    'added address exchanged filled follows form form_line own_line own_unit pressed quantity short tasked unit_price'.split(
+      ' ',
+    ),
+    'a way is withheld that was not, or no longer',
+  );
+  assert.deepEqual(
+    more(invoice),
+    'address follows'.split(' '),
+    'a way is withheld that was not, or no longer',
+  );
 });

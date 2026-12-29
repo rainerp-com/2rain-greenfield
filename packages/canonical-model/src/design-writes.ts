@@ -11,7 +11,7 @@ import { opensOf } from './opened-record.js';
  *
  * It has no exception. An invoice, a built-in record and an amount a customer is
  * charged are in it like any other; what is left out is the asker's to say, by
- * `on` and `charged`. It reads a design as it is authored, as a company had it
+ * `on`, `charged` and `amounts`. It reads a design as it is authored, as a company had it
  * live once, and as a running release has it (`releaseDesign`): a part that one
  * of them does not have writes nothing there.
  *
@@ -29,8 +29,12 @@ interface Into {
   /** The record type it stands on, where the design names it: that of the
    * record, or of its line. */
   readonly on?: string;
-  /** It is on a bill: what somebody is charged, and the words that say it. */
+  /** It is on a bill: what somebody is charged, the words that say it, and
+   * whatever else the same button copies onto that bill. */
   readonly charged?: true;
+  /** An amount that a fill copies onto a line. Its approver was told who may
+   * read it from then on, on a bill as anywhere. */
+  readonly amounts?: true;
 }
 export interface FieldCopy extends Into {
   /** The field or link it comes from, alone or with others. */
@@ -61,9 +65,11 @@ const target = (value: unknown) =>
 /** The parts of a running release this list reads, as one design. */
 export const releaseDesign = (projections: {
   readonly operation: { readonly payload: unknown };
+  readonly query: { readonly payload: unknown };
   readonly surface: { readonly payload: unknown };
 }): unknown => ({
   ...(projections.surface.payload as object),
+  queries: rows(projections.query.payload, 'queries'),
   operations: rows(projections.operation.payload, 'operations'),
 });
 
@@ -71,12 +77,17 @@ export const releaseDesign = (projections: {
 const writer = (
   found: DesignWrite[],
   by: string,
-  more: { readonly on?: unknown; readonly charged?: boolean } = {},
+  more: {
+    readonly on?: unknown;
+    readonly charged?: boolean;
+    readonly amounts?: boolean;
+  } = {},
 ) => {
   const rest = {
     by,
     ...(typeof more.on === 'string' ? { on: more.on } : {}),
     ...(more.charged ? { charged: true as const } : {}),
+    ...(more.amounts ? { amounts: true as const } : {}),
   };
   const copy = (to: unknown, ...from: readonly unknown[]) => {
     for (const one of from)
@@ -122,6 +133,10 @@ const wordsOf = (
 /** What the engine puts into a link or a text by itself. */
 const RECORD = { kind: 'record' };
 const WORDS = { kind: 'words' };
+const NEXT_NUMBER = { kind: 'nextNumber' };
+const NOW = { kind: 'now' };
+/** Its own count of what open orders still need. */
+const PLANNED = { kind: 'planned' };
 
 /** A button that makes a record, bills, credits or moves lines. */
 function generated(def: unknown, one: Row, found: DesignWrite[]) {
@@ -141,7 +156,7 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
   });
   to.pairs(rows(made, 'header'));
   for (const stamp of (made.stampFieldIds ?? []) as readonly string[])
-    to.value(stamp, { kind: 'now' });
+    to.value(stamp, NOW);
   to.value(made.backLinkRelationId, RECORD);
   to.value(made.draftNameFieldId, WORDS);
   to.value(made.describeFieldId, WORDS);
@@ -193,7 +208,10 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
     ];
     to.copy(amount, ...prices);
     // It says the quantity and the price, or the percent and the amount.
-    to.copy(line.describeFieldId ?? share.describeFieldId, ...prices);
+    const says = line.describeFieldId ?? share.describeFieldId;
+    to.copy(says, ...prices);
+    // Beside it what it is for: of clocked time that is whose it was.
+    to.value(says, WORDS);
     const code = part(line, 'taxCode');
     to.copy(taxCode, code.fieldId);
     to.value(taxCode, code.code);
@@ -229,7 +247,7 @@ function stepped(
   });
   if (setField) to.value(setField.fieldId, setField.value);
   to.value(addLine?.parentRelationId, RECORD);
-  to.value(addLine?.numberFieldId, { kind: 'nextNumber' });
+  to.value(addLine?.numberFieldId, NEXT_NUMBER);
   for (const [id, value] of [
     ...Object.entries(addLine?.values ?? {}),
     ...Object.entries(addLine?.relations ?? {}),
@@ -266,6 +284,16 @@ function operated(def: unknown, one: Row, found: DesignWrite[]) {
   exchange.value(asked.ownerRelationId, RECORD);
   for (const booked of [asked.outRelationId, asked.backRelationId])
     exchange.value(booked, { kind: 'booked' });
+  exchange.value(asked.dayFieldId, { kind: 'today' });
+  exchange.value(asked.reasonFieldId, { kind: 'typed' });
+  // A clock that starts makes the record it runs on, named by whose it is.
+  const clock = part(one, 'timeClock');
+  const starts = writer(found, named('the clock', one.label), {
+    on: clock.entityId,
+  });
+  starts.value(part(clock, 'named').relationId, RECORD);
+  starts.value(part(clock, 'named').textFieldId, WORDS);
+  starts.value(part(clock, 'startsWithJob').nameFieldId, WORDS);
   // The address a supplier sends the goods to.
   const direct = part(part(part(one, 'lineStock').host, 'orderedOn'), 'direct');
   writer(found, named('the step', one.label)).pairs(
@@ -282,9 +310,9 @@ function operated(def: unknown, one: Row, found: DesignWrite[]) {
 }
 
 function filled(fill: Row, label: unknown, found: DesignWrite[]) {
-  const to = writer(found, named('the fill', label), {
-    on: fill.targetEntity,
-  });
+  const by = named('the fill', label);
+  const on = fill.targetEntity;
+  const to = writer(found, by, { on });
   const scale = part(fill, 'scale');
   for (const pair of rows(fill, 'map'))
     to.copy(
@@ -294,7 +322,7 @@ function filled(fill: Row, label: unknown, found: DesignWrite[]) {
         ? [scale.targetQuantityField, scale.sourceBatchField]
         : []),
     );
-  to.pairs(rows(fill, 'amounts'));
+  writer(found, by, { on, amounts: true }).pairs(rows(fill, 'amounts'));
 }
 
 /** What somebody typed in another unit, and its price for one of the own. */
@@ -304,6 +332,9 @@ function typed(entries: readonly Row[], found: DesignWrite[]) {
     const price = part(one, 'price');
     to.copy(one.fieldId, one.enteredFieldId);
     to.copy(price.fieldId, price.enteredFieldId);
+    // The unit it was worked out in, and by which conversion.
+    for (const id of [one.baseCodeId, ...Object.values(part(one, 'evidence'))])
+      to.value(id, { kind: 'conversion' });
   }
 }
 
@@ -321,6 +352,145 @@ function pressed(def: unknown, stands: Row, found: DesignWrite[]) {
     const { kind, fieldId, value } = (source ?? {}) as Row;
     if (kind === 'recordField') to.copy(binding, fieldId);
     if (kind === 'constant') to.value(binding, value);
+  }
+}
+
+/** The type of the records a page or a list shows. */
+const shownBy = (def: unknown, queryId: unknown) => {
+  const query = rows(def, 'queries').find((one) => one.queryId === queryId);
+  return target(query?.sourceEntity) ?? text(query?.sourceEntityId);
+};
+
+/** What the fields of a form start with, or are filled with when the record
+ * beside them is chosen: a field of that record, one of the header, or the
+ * price of a ranked table. */
+function entered(fields: readonly Row[], to: Writer) {
+  for (const one of fields) {
+    const id = one.fieldId;
+    const shown = part(one, 'presentation');
+    for (const from of [
+      part(one, 'defaultFrom'),
+      shown.kind === 'derived' ? shown : {},
+    ]) {
+      to.copy(
+        id,
+        from.sourceFieldId,
+        ...rows(part(from, 'sourceByHeader'), 'cases').map(
+          (chosen) => chosen.sourceFieldId,
+        ),
+        from.headerFieldId,
+      );
+      const tiers = part(from, 'tiers');
+      if (tiers.pick === 'table') to.value(id, { kind: 'table' });
+      else to.copy(id, part(tiers, 'rows').valueFieldId);
+    }
+    if (shown.kind === 'choice') to.value(id, shown.defaultValue);
+    const days = one.defaultDaysFromToday;
+    if (days !== undefined) to.value(id, { kind: 'today', days });
+    if (one.defaultNow) to.value(id, NOW);
+  }
+}
+
+/** The form a document is entered in, with its lines, and the forms in it that
+ * make the record a field is to name. */
+function documentForm(def: unknown, surface: Row, found: DesignWrite[]) {
+  const editor = part(surface, 'documentEditor');
+  const by = named('the form', surface.label);
+  const headed = rows(def, 'surfaces').find(
+    (one) => one.surfaceId === editor.headerFormSurfaceId,
+  );
+  const header = writer(found, by, {
+    on: shownBy(def, target(headed?.dataSource) ?? headed?.dataSourceQueryId),
+  });
+  const line = writer(found, by, { on: shownBy(def, editor.lineQueryId) });
+  line.value(editor.parentRelationId, RECORD);
+  line.value(editor.lineNumberFieldId, NEXT_NUMBER);
+  for (const [to, fields, first] of [
+    [header, 'headerFields', 'createValues'],
+    [line, 'lineFields', 'lineCreateValues'],
+  ] as const) {
+    entered(rows(editor, fields), to);
+    for (const { fieldId, value } of rows(editor, first)) {
+      const { source, value: written } = value as Row;
+      to.value(
+        fieldId,
+        source === 'literal'
+          ? written
+          : source === 'generated'
+            ? NOW
+            : { kind: source },
+      );
+    }
+    for (const field of rows(editor, fields)) {
+      const making = part(part(field, 'reference'), 'create');
+      const made = writer(found, named('the form', making.label));
+      entered(rows(making, 'fields'), made);
+      for (const step of rows(making, 'steps')) {
+        for (const { fieldId, value } of rows(step, 'fixed'))
+          made.value(fieldId, value);
+        for (const { relationId } of rows(step, 'relations'))
+          made.value(relationId, RECORD);
+      }
+    }
+  }
+}
+
+/** A task of a page: what each of its steps writes, straight from the record or
+ * the row it is on, or by an input that starts from one of them. */
+function tasked(def: unknown, surface: Row, found: DesignWrite[]) {
+  const page = part(surface, 'composition');
+  const columnOf = (at: Row) =>
+    rows(
+      rows(page, 'children').find((one) => one.datasetId === at.datasetId),
+      'columns',
+    ).find((one) => one.columnId === at.columnId)?.field;
+  for (const task of rows(page, 'actions')) {
+    const by = named('the task', task.label);
+    const inputs = new Map(
+      rows(task, 'inputs').map((one) => [one.inputId, one]),
+    );
+    for (const step of rows(task, 'steps')) {
+      const to = writer(found, by, {
+        on: writtenBy(def, target(step.operation)),
+      });
+      for (const { path, value } of rows(step, 'bindings')) {
+        // An argument of a command has a plain name; a field its own ID.
+        const id = text((path as readonly unknown[]).at(-1));
+        if (!id?.includes(':')) continue;
+        const from = value as Row;
+        if (from.source === 'literal') to.value(id, from.value);
+        else if (from.source === 'generated')
+          to.value(id, { kind: from.value });
+        else if (from.source !== 'input') {
+          // `recordId` is the record itself, and what an engine says of it.
+          if (text(from.field)?.includes(':')) to.copy(id, from.field);
+          else to.value(id, { kind: from.source, field: from.field });
+        } else {
+          const input = inputs.get(from.inputId);
+          const shown = part(input, 'presentation');
+          const starts = part(input, 'defaultFrom');
+          to.copy(
+            id,
+            starts.field,
+            // The row names a record, and that field of it is read.
+            target(starts.valueField),
+            part(shown, 'defaultFrom').field,
+            columnOf(part(shown, 'column')),
+            columnOf(part(part(input, 'perRow'), 'fillFrom')),
+            part(input, 'periodFrom').start,
+            part(input, 'periodFrom').end,
+          );
+          to.value(id, shown.defaultValue);
+        }
+      }
+    }
+    // The two dates of the record that go along with its booking.
+    for (const input of inputs.values()) {
+      const dates = part(part(input, 'periodOf'), 'record');
+      const to = writer(found, by);
+      to.value(dates.start, { kind: 'booked' });
+      to.value(dates.end, { kind: 'booked' });
+    }
   }
 }
 
@@ -358,6 +528,14 @@ export function designWrites(def: unknown): readonly DesignWrite[] {
     for (const says of [part(terms, 'counterparty'), ...rows(terms, 'orders')])
       to.copy(one.dueDateFieldId, says.daysFieldId, says.endOfNextMonthFieldId);
   }
+  // The reason of each amount that a price rule puts on a bill.
+  for (const one of rows(def, 'billingPlans')) {
+    const drafts = part(part(one, 'bindings'), 'drafts');
+    writer(found, 'the price rule', {
+      on: drafts.documentEntityId,
+      charged: true,
+    }).value(drafts.wordsFieldId, WORDS);
+  }
   // The steps of an action, those a company rule proposes included.
   const merged = mergedSteps(def);
   for (const machine of rows(merged, 'stateMachines').filter(active))
@@ -367,9 +545,24 @@ export function designWrites(def: unknown): readonly DesignWrite[] {
   for (const surface of rows(def, 'surfaces').filter(active)) {
     for (const button of rows(surface, 'popupActions'))
       pressed(def, button, found);
+    documentForm(def, surface, found);
+    tasked(def, surface, found);
     // A record that is to be made for an order is due when that needs it.
-    const { neededOn, due } = part(part(surface, 'list'), 'madePlan');
-    writer(found, 'the plan of what to make').copy(due, neededOn);
+    const plan = part(part(surface, 'list'), 'madePlan');
+    const to = writer(found, 'the plan of what to make');
+    to.copy(plan.due, plan.neededOn);
+    for (const id of [
+      plan.makes,
+      plan.quantity,
+      plan.name,
+      plan.due,
+      plan.place,
+      plan.partsList,
+      plan.description,
+      plan.unit,
+    ])
+      to.value(id, PLANNED);
+    to.value(plan.lineNumber, NEXT_NUMBER);
   }
   return [...new Map(found.map((one) => [JSON.stringify(keyOf(one)), one]))]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -381,6 +574,7 @@ const keyOf = (one: DesignWrite) => [
   one.by,
   one.on ?? null,
   one.charged ?? false,
+  one.amounts ?? false,
 ];
 
 /** The first question: which field is written from which other one. */

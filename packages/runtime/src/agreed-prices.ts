@@ -315,8 +315,10 @@ interface OpenItem {
  * What the design copies from one field into another, by whatever writes there:
  * the one list of `design-writes.ts`, and nothing of our own. A copy on an
  * invoice or on a built-in record is not followed: whoever reads an invoice or
- * an order reads its prices. What an owner's own calculation writes cannot be
- * told from the release's projections; the approver and the form say so.
+ * an order reads its prices. But for the amounts of a fill: whoever approved it
+ * read that they are hidden from then on, on every line of that record. What an
+ * owner's own calculation writes cannot be told from the release's projections;
+ * the approver and the form say so.
  */
 function copiesOf(view: RequestRuntimeView): WorkedOut {
   const operations = rowsAt(view.projections.operation.payload, 'operations');
@@ -341,8 +343,10 @@ function copiesOf(view: RequestRuntimeView): WorkedOut {
   ]);
   return copiesFromFields(releaseDesign(view.projections))
     .filter(
-      ({ to, on, charged }) =>
-        !charged && !invoices.has(on) && to.includes(':field.custom_'),
+      ({ to, on, charged, amounts }) =>
+        !charged &&
+        (amounts || !invoices.has(on)) &&
+        to.includes(':field.custom_'),
     )
     .map(({ to, from }) => ({ fieldId: to, from }));
 }

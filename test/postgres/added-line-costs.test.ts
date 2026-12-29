@@ -17,12 +17,19 @@ import { documentDeadline } from '../../packages/runtime/src/document-gateway.js
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
+  BILLED,
+  BILLED_COST,
   CHARGE,
+  DUE,
+  FILL,
   FIRING,
   field,
   KILN,
   kilnRelease,
   OWN_RATE,
+  PART,
+  PART_COST,
+  REFIT,
   REPORT,
   USE,
   USE_TOTAL,
@@ -253,6 +260,58 @@ test('an amount a step adds to a line stays with who may read what it came from'
       );
       const theirs = await lineOf(ben, 'Summer firing');
       assert.ok(!(WEAR in theirs.values) && !(USE in theirs.values));
+    },
+  );
+
+  await t.test(
+    'a cost a fill copies onto an invoice is withheld there, and what it charges is not',
+    async () => {
+      const refit = await w.made(REFIT, { name: 'New floor' });
+      const part = await w.made(
+        PART,
+        { line_number: '1', what: 'Shelf' },
+        { parent: refit, item },
+      );
+      assert.equal(
+        Number((await w.get(ana, PART, part))!.values[PART_COST]),
+        41.37,
+      );
+      const due = await w.made(
+        DUE,
+        { name: 'Floor', currency: 'CAD', how_many: '1' },
+        { refit, customer: keeper },
+      );
+      const seen = await w.run(ana.actor, (view) =>
+        w.world.runtime.operationGateway.previewLineFill(
+          view,
+          `${N}operation.${FILL}`,
+          due,
+        ),
+      );
+      const done = await w.invokeAs(ana, FILL, seen.input as never);
+      assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+      const [filled] = (done.capabilityResult as { lines: string[] }).lines;
+      const typed = await w.made(
+        `${DUE}_lines`,
+        { line_number: '2', what: 'Work', unit_cost: '41.37', amount: '75' },
+        { parent: due },
+      );
+      await give({ company: null, without: NO_COSTS });
+      for (const line of [filled!, typed]) {
+        const whole = (await w.get(ana, `${DUE}_lines`, line))!;
+        assert.equal(Number(whole.values[BILLED_COST]), 41.37);
+        const read = (await w.get(ben, `${DUE}_lines`, line))!;
+        assert.ok(
+          !(BILLED_COST in read.values),
+          'the invoice tells what the item costs',
+        );
+        assert.ok(read.withheldFieldIds?.includes(BILLED_COST as never));
+        assert.equal(read.values[BILLED], whole.values[BILLED]);
+      }
+      const { records } = await w.list(ben, `${DUE}_lines`);
+      assert.equal(records.length, 2);
+      assert.doesNotMatch(JSON.stringify(records), WORTH_SAID);
+      assert.match(JSON.stringify(records), /"75(?:\.0+)?"/u);
     },
   );
 

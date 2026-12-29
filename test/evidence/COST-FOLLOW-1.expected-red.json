@@ -21,6 +21,38 @@
           "file": "test/unit/design-writes.test.ts",
           "name": "a cost and an agreed price are followed onto the line a step adds, and into its totals",
           "expected": "the added line gives it away"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "each place that is written into has an example, and the list gives it",
+          "expected": "an example no place names"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "nothing that main withholds is shown: each way, on a record and on an invoice",
+          "expected": "a way is withheld that was not, or no longer"
+        }
+      ]
+    },
+    {
+      "name": "filled-cost-stays-withheld-on-an-invoice",
+      "file": "packages/runtime/src/agreed-prices.ts",
+      "claim": "What an item costs, copied by a fill onto the lines of an invoice, stays withheld there from a person who may not read costs, as its approver was told.",
+      "original": "        (amounts || !invoices.has(on)) &&\n",
+      "replacement": "        !invoices.has(on) &&\n",
+      "test": {
+        "files": ["test/unit/design-writes.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "a cost that a fill copies onto the lines of an invoice stays withheld there",
+          "expected": "the invoice tells what the item costs"
+        },
+        {
+          "file": "test/unit/design-writes.test.ts",
+          "name": "nothing that main withholds is shown: each way, on a record and on an invoice",
+          "expected": "main withholds it on this invoice, and now it is shown"
         }
       ]
     }
