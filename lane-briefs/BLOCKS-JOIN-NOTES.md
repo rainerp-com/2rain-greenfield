@@ -18,4 +18,17 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 - DOOR-1 1a ACCEPT 45ea837ca: its migration last, or `program_guard_tables()` called once more after the new tables of BATCH-286, MAIL-1, AI-BASE-1, ASK-PERSON-1, START-1.
 - OUTSIDE-1-VISITOR takes the advisory lock functions from everybody: every batch with a new login or a function that locks needs a grant and a line in test/postgres/lock-rights.txt (DOOR-1, MAIL-1, AI-BASE-1).
 - MADE-COST-1 f8624e8a5 and TAX-IN-COST-1 both state `stock_books_reconcile_movements` again: one joined text (in TAX's record).
-- OUTSIDE-1-VISITOR ACCEPT 9ad58de98: after everything on main, the door first, then the visitor (0395 and 0396 are taken in batch 286); DOOR-1 needs eight lines for `north_star_program` in lock-rights.txt, and if it lands first both migrations end with `SELECT north_star_internal.program_guard_tables();`. BATCH-286, MAIL-1, AI-BASE-1: no lock grant. One full run after the join (rights and locks touch every posting). The upgrade needs the staff application stopped.
+- OUTSIDE-1-VISITOR BUILT and read 9ac35638e0 (temporary tables and large objects taken from everybody; every later migration whose login needs them must say so by name): after everything on main, the door first, then the visitor (0395 and 0396 are taken in batch 286); DOOR-1 needs eight lines for `north_star_program` in lock-rights.txt, and if it lands first both migrations end with `SELECT north_star_internal.program_guard_tables();`. BATCH-286, MAIL-1, AI-BASE-1: no lock grant. One full run after the join (rights and locks touch every posting). The upgrade needs the staff application stopped.
+- PAGES-1 (0f71c9a62, one line left): what OUTSIDE-1-DOOR and CHAT-BLOCK-1 must do at the join stands in reviews/PAGES-1-code-2.md.
+- OUTSIDE-1-JOIN = visitor + door + PAGES-1 + price + batch 286, as one branch: take THAT into the batch, not the four.
+- LIST-SPEED-1: BATCH-286 removes notSent beside its edits (arguments by position); shard 850-852 taken; its test world fills built-in orders that BUILT-IN-OUT-1 removes.
+- START-1: BUILT-IN-OUT-1 also adds a last parameter to workflowTriggerDrafterLines, and 'Clocks' borrows a built-in list that must still exist after it.
+- PAGES-1 BUILT, ACCEPTED c563d73d5 (last lines read by me).
+- LIST-SPEED-1 + BUY-ENOUGH-1: listRows is the only reader of whole lists; the wide ask is its portion; run buy-enough-many again after the join.
+- DATES-PRICE-1 ACCEPT a29a3ecd9d (stands on OUTSIDE-1-PRICE).
+- OWN-NAMES-1 rides in batch 287. BILL-FIRST-1 after it: keep OWN-NAMES-1's `ownAmong` and `isTheirs`, once; its copied set of granted reads becomes `takeReads`, or a linked step names nothing; `automation-read` goes on the list of the architecture test.
+- PROVE-1 0acb1b16d (tests only) stands on 540246786; shards 881 to 886 provisional.
+- AI-BASE-1: 555236cce4 is right but for one sentence (with part 2): lanes may take it at their join.
+- MAIL-1 BUILT ef287d805e, last round read by me: rests. Migrations 0403, 0404 provisional; closed (no address in the program's own way out).
+- LOT-TRACE-1 ACCEPT af66ab735a, rests: no new right since its first read (its two ticks and seven functions stay on the one list). At the join raise the time of `stock-hold-edges` (about 60 s more); the lock test in `stock-trace-hold` waits two seconds and may go red on a busy machine. Small, with the next touch: the hold review also counts a move to another own company that was undone.
+- FROM THE FULL RUN OF BATCH 286, for every join: look for tests that press what a piece moved onto a block BEFORE the run (git grep for the old words and addresses in test/), and measure `draftMs` of combined-set-2 against the last green run.
