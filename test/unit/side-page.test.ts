@@ -14,6 +14,7 @@ import {
   withSidePlace,
   type SideArranged,
 } from '../../apps/web/src/side-place.js';
+import { renderLivePart } from '../../apps/web/src/live-parts.js';
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import {
   AI_CHAT_FORMS,
@@ -342,6 +343,26 @@ test('parts stand above and below the talk as the company put them; the talk kee
   assert.match(html, /aria-label="Close the panel"/u);
   assert.match(html, /data-side-asks="\/\?side=x"/u);
   assert.equal(html.split('data-live-holder=').length, 2, 'only the pumps');
+});
+
+test('a talk without the list of its talks offers the others itself, in the panel and on a page', () => {
+  const alone = draw({
+    asks: '/',
+    title: 'Desk',
+    parts: [live(AI_TALK_SOURCE)],
+  });
+  assert.match(alone, /data-live-show-chats[^>]*>Other chats</u);
+  assert.match(alone, new RegExp(`data-live-source="${AI_CHATS_SOURCE}"`, 'u'));
+  const talk = servedBy([ai]).of(AI_TALK_SOURCE)!;
+  assert.match(
+    renderLivePart({ ...talk, source: AI_TALK_SOURCE, title: 'T' }, 't'),
+    /data-live-others[\s\S]*Other chats/u,
+  );
+  // One talk alone, as behind the real sign-in, has no others.
+  assert.equal(
+    servedBy([{ ...ai, kept: false }]).of(AI_TALK_SOURCE)!.others,
+    undefined,
+  );
 });
 
 test('the button stays while the panel holds a part, and goes when it holds none', () => {

@@ -60,6 +60,41 @@ const echo: ModelAdapter = {
         onText?.('I am at it');
         signal?.addEventListener('abort', () => stopped(new Error('stopped')));
       });
+    if (heard.startsWith('Archive ')) {
+      const since = conversation.slice(
+        conversation.findLastIndex(({ role }) => role === 'user'),
+      );
+      const done = since.filter(({ role }) => role === 'tool').length;
+      const call = [
+        {
+          name: 'erp_query',
+          input: { queryId: `${MOORINGS}_list`, arguments: {} },
+        },
+        {
+          name: 'erp_plan',
+          input: {
+            intents: [
+              {
+                operationId: `${MOORINGS}_archive`,
+                target: heard.split(' ')[1]!,
+              },
+            ],
+          },
+        },
+      ][done];
+      if (call)
+        return Promise.resolve({
+          text: '',
+          toolCalls: [{ ...call, id: randomUUID() }],
+          stop: 'tools' as const,
+          usage: {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+          },
+        });
+    }
     onText?.(`Heard: ${heard}`);
     return Promise.resolve({
       text: `Heard: ${heard}`,
@@ -681,6 +716,114 @@ test(
                 ),
               );
               await hers.setViewportSize({ width: 1440, height: 900 });
+            },
+          );
+
+          await t.test(
+            'a panel with the talk alone: a closed chat that asks for a yes is found and answered, by the keyboard and on a phone',
+            async () => {
+              await app.runtime.entry.run(
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+                (view) =>
+                  app.runtime.agentRuns!.limitsOf(view, COMPANY).add({
+                    limitId: randomUUID(),
+                    kinds: 'all',
+                    recordTypeIds: [`${N}entity.${MOORINGS}`],
+                    how: 'ask',
+                    when: 'always',
+                    above: null,
+                  }),
+              );
+              const spare = await mooring('Spare 7');
+              const page = await as('buyer');
+              await page.setViewportSize({ width: 390, height: 844 });
+              await open(page, north);
+              assert.equal(await button(page).innerText(), 'Desk');
+              await button(page).click();
+              await say(page, side(page), `Archive ${spare}`);
+              await has(side(page), new RegExp(spare, 'u'));
+              await side(page)
+                .getByRole('button', { name: 'New chat' })
+                .first()
+                .click();
+              await say(page, side(page), 'Never ending work');
+              await has(side(page), /I am at it/u);
+              const others = side(page).getByRole('button', {
+                name: /^Other chats/u,
+              });
+              await has(others, /1/u);
+              // Shut, the button in the top bar says it.
+              await side(page)
+                .getByRole('button', { name: 'Close the panel' })
+                .click();
+              await has(button(page), /1/u);
+              assert.equal(
+                await page
+                  .locator('[data-live-badge]')
+                  .getAttribute('aria-label'),
+                '1 chat needs you',
+              );
+              await button(page).focus();
+              await page.keyboard.press('Enter');
+              const here = (one: Locator) =>
+                one.evaluate((node) => node === document.activeElement);
+              for (let n = 0; n < 12 && !(await here(others)); n += 1)
+                await page.keyboard.press('Shift+Tab');
+              assert.ok(await here(others), 'not reached by the keyboard');
+              await page.keyboard.press('Enter');
+              const list = side(page).getByRole('navigation', {
+                name: 'Other chats',
+              });
+              await has(
+                list,
+                /Needs you[\s\S]*Archive[\s\S]*Working[\s\S]*Never/u,
+              );
+              await shoot(page, 'panel-other-chats-390');
+              const asks = list.locator(
+                '[data-live-group=needsYou] .live-chat',
+              );
+              for (let n = 0; n < 6 && !(await here(asks)); n += 1)
+                await page.keyboard.press('ArrowUp');
+              await page.keyboard.press('Enter');
+              const yes = side(page).getByRole('button', {
+                name: 'Yes, do it',
+              });
+              await yes.waitFor();
+              for (let n = 0; n < 12 && !(await here(yes)); n += 1)
+                await page.keyboard.press('Shift+Tab');
+              assert.ok(await here(yes), 'the yes is not reached');
+              await page.keyboard.press('Enter');
+              await has(side(page), /You said yes\./u);
+              await side(page)
+                .locator('[data-live-needs]')
+                .waitFor({ state: 'hidden' });
+              // The one that runs is stopped from the list.
+              await others.click();
+              await list.getByRole('button', { name: /^Stop Never/u }).click();
+              await has(list, /Resting[\s\S]*Never ending work/u);
+
+              // On a page of the company, where the talk stands alone too.
+              await side(page)
+                .getByRole('button', { name: 'Close the panel' })
+                .click();
+              await quay(page);
+              const talk = page.locator(
+                '[data-own-page] [data-live-holder=talk]',
+              );
+              await talk.getByRole('button', { name: /^Other chats/u }).click();
+              await talk
+                .getByRole('button', { name: /^Never ending work/u })
+                .click();
+              await has(talk, /I am at it|Never ending work/u);
+              assert.ok(await talk.getByLabel('Ask the assistant').isVisible());
+              assert.ok(
+                await page.evaluate(
+                  () =>
+                    document.documentElement.scrollWidth <=
+                    document.documentElement.clientWidth,
+                ),
+              );
+              await page.context().close();
             },
           );
 

@@ -9,6 +9,7 @@ import { escapeHtml as h } from './html.js';
 import {
   liveDoorMarks,
   livePartInner,
+  othersTitle,
   renderLivePart,
   withLiveParts,
 } from './live-parts.js';
@@ -75,6 +76,15 @@ export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
       );
       const called =
         standing?.kind === 'standing' ? standing.called : undefined;
+      /** The list whose rows open this talk. */
+      const othersOf = (talk: string) => {
+        const found =
+          kept &&
+          [...forms].find(
+            ([, form]) => form.kind === 'standing' && form.opens === talk,
+          );
+        return found ? { source: found[0], form: found[1] } : undefined;
+      };
       return [...forms]
         .filter(([, { kind }]) => kept || !standing || kind === 'talk')
         .map(
@@ -87,6 +97,8 @@ export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
                 many: kept,
                 ...(called && { called }),
                 ...(notice && { notice }),
+                ...(form.kind === 'talk' &&
+                  othersOf(source) && { others: othersOf(source)! }),
               },
             ] as const,
         );
@@ -246,6 +258,22 @@ const stacked = (part: Docked | { readonly place: string }, at: number) =>
     ? `<div class="side-part" data-side-part="${h(part.place)}"><p class="live-muted">Loading</p></div>`
     : `<section class="side-part" aria-label="${h(part.title)}"><h3>${h(part.title)}</h3>${renderLivePart({ ...part, mine: true }, `side-part-${String(at)}`)}</section>`;
 
+/** A talk without the list of its talks: the list comes along behind a button,
+ * so that one that needs an answer is never out of reach. */
+const withOthers = (dock: readonly Docked[]): readonly Docked[] => {
+  const talk = dock.find(({ others }) => others);
+  return !talk?.others || dock.some(({ form }) => form.kind === 'standing')
+    ? dock
+    : [
+        ...dock,
+        {
+          ...talk,
+          ...talk.others,
+          title: othersTitle(talk),
+        },
+      ];
+};
+
 /** What stands in the place: as the company arranged it, or as it comes. */
 function drawnPlace({ place, arranged, served }: SidePlace): Drawn | null {
   if (!arranged) {
@@ -276,7 +304,7 @@ function drawnPlace({ place, arranged, served }: SidePlace): Drawn | null {
       resize: 'Resize the panel',
       ...(place.who && { who: place.who }),
     },
-    dock: parts.filter(docks),
+    dock: withOthers(parts.filter(docks)),
     above: stack(0, at < 0 ? parts.length : at),
     below: at < 0 ? '' : stack(at, parts.length),
     ...(parts.some((one) => 'place' in one) && { asks: arranged.asks }),

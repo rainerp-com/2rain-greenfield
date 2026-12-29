@@ -505,7 +505,10 @@ test(
               const errands = (page: Page) => part(page, 'My errands');
               await has(pumps(hers), /Working[\s\S]*North pump[\s\S]*Pumping/u);
               // How far back it goes is said, as every list says it.
-              await has(pumps(hers), /90 days/u);
+              await has(
+                pumps(hers),
+                /Only the last 90 days, from [A-Z][a-z]{2} \d+, 20\d\d on\./u,
+              );
               await pumps(hers)
                 .getByRole('button', { name: 'Stop North pump' })
                 .click();
@@ -562,6 +565,13 @@ test(
             async () => {
               const list = (page: Page) => part(page, 'My chats with the AI');
               const talk = (page: Page) => part(page, 'A chat with the AI');
+              // Their list stands on the page, so the talk offers no second one.
+              assert.equal(
+                await talk(hers)
+                  .getByRole('button', { name: /^Other chats/u })
+                  .count(),
+                0,
+              );
               await talk(hers)
                 .getByLabel('Ask the assistant')
                 .fill('The secret of Ana');

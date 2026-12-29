@@ -33,7 +33,21 @@ export interface LivePart {
   readonly mine?: true;
   /** What one row is called, and several. */
   readonly called?: readonly [string, string];
+  /** The list whose rows open the talks of this door. */
+  readonly others?:
+    { readonly source: string; readonly form: SourceForm } | undefined;
 }
+export const othersTitle = ({ called }: Pick<LivePart, 'called'>): string =>
+  `Other ${called?.[1] ?? 'talks'}`;
+
+/** On a page: a talk offers the others itself, in its own place. The script
+ * takes it away where their list stands on the page as a part of its own. */
+const othersOnPage = (part: LivePart, id: string): string => {
+  const { others, ...talk } = part;
+  if (!others) return '';
+  const title = othersTitle(part);
+  return `<div class="live-others" data-live-others><button type="button" data-live-show-chats aria-expanded="false" aria-controls="${id}-others-chats">${h(title)}<span class="live-badge" data-live-needs hidden></span></button>${livePartInner({ ...talk, ...others, title }, `${id}-others`, false)}</div>`;
+};
 
 const TALK = (
   { source, form, title, many, fixed, called }: LivePart,
@@ -105,7 +119,7 @@ export const liveDoorMarks = ({
 
 /** A part of a page, under the title the company gave it. */
 export function renderLivePart(part: LivePart, id: string): string {
-  const inner = livePartInner(part, id, false);
+  const inner = `${othersOnPage(part, id)}${livePartInner(part, id, false)}`;
   const marks = `${part.page ? ` data-live-page="${h(part.page)}"` : ''}${part.mine ? ' data-live-mine' : ''}${liveDoorMarks(part)}`;
   // Two drawings with one sign are the same part, whatever happened in it.
   const sign = createHash('sha256').update(`${marks} ${inner}`).digest('hex');
@@ -211,6 +225,10 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-row{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;padding:6px 8px}
 .live-on-page{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink);font:400 13px/1.45 var(--f-ui)}
 .live-on-page .live-side{display:flex}
+.live-on-page .live-others>button{margin:8px 16px;gap:6px}
+.live-on-page .live-others>.live-side,.live-on-page[data-show=chats] .live-talk{display:none}
+.live-on-page[data-show=chats] .live-others>.live-side{display:flex}
+.live-others[hidden]{display:none}
 .live-on-page .live-side header:not(:has(button:not([hidden]))){display:none}
 .live-on-page .live-log{min-height:120px;max-height:min(60vh,560px)}
 .live-on-page .live-rows{max-height:min(60vh,560px)}

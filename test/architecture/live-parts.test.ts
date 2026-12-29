@@ -6,9 +6,10 @@
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { runInNewContext, Script } from 'node:vm';
 
 import { LIVE_PARTS_SCRIPT } from '../../apps/web/src/live-parts-client.js';
+import { SIDE_PARTS_SCRIPT } from '../../apps/web/src/side-parts-client.js';
 import {
   ACT_CATALOGUE,
   engineProviderKeys,
@@ -112,6 +113,11 @@ test('who may do what is proved by the door, so that no engine can forget it', (
   assert.ok(
     door.lastIndexOf('recordReadState(') < door.indexOf('options.rowsOfRecord'),
   );
+});
+
+test('the scripts of the place and of its parts are read by the engine of a browser', () => {
+  for (const script of [LIVE_PARTS_SCRIPT, SIDE_PARTS_SCRIPT])
+    assert.doesNotThrow(() => new Script(script));
 });
 
 test('an address with a control character is no link', () => {

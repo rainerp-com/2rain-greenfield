@@ -72,9 +72,15 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     }
     return node;
   };
+  // A talk brings the list of the others along. Where that list stands here as
+  // a part of its own, this one is not used.
+  const listedHere = holders.some((one) => one.dataset.liveHolder === 'standing');
+  const alongside = root.querySelector('[data-live-others]');
+  if (alongside) alongside.hidden = listedHere;
+  const find = (one, what) => [...one.querySelectorAll(what)].find((at) => !listedHere || !at.closest('[data-live-others]'));
   const part = (name) => {
     for (const one of holders) {
-      const at = one.querySelector('[data-live-' + name + ']');
+      const at = find(one, '[data-live-' + name + ']');
       if (at) return at;
     }
     return (spares[name] ??= spare(name));
@@ -83,13 +89,13 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const sourceOf = (...kinds) => {
     for (const kind of kinds)
       for (const one of holders) {
-        const at = one.querySelector('[data-live-part=' + kind + ']');
+        const at = find(one, '[data-live-part=' + kind + ']');
         if (at) return at.dataset.liveSource;
       }
     return undefined;
   };
   /** Whether a company put this one here. */
-  const has = (kind) => holders.some((one) => one.querySelector('[data-live-part=' + kind + ']'));
+  const has = (kind) => holders.some((one) => find(one, '[data-live-part=' + kind + ']'));
   const toggle = opener || element('button');
   const log = part('log');
   const form = part('form');
@@ -1108,7 +1114,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
 
   /** Beside the talk where there is room, else in its place. */
   const pane = (name, focus) => {
-    if (!KEPT || !DOCK) return;
+    if (!KEPT || (!DOCK && (!alongside || listedHere))) return;
     const was = root.dataset.show;
     if (name) root.dataset.show = name; else delete root.dataset.show;
     remember('-show', name === 'tasks' ? name : null);

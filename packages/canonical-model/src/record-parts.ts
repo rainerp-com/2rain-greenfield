@@ -198,6 +198,9 @@ export interface RecordPartAnswer {
     readonly fixed?: true;
     readonly called?: readonly [string, string];
     readonly notice?: string | undefined;
+    /** Of a door with many talks: the list whose rows open them. A talk that
+     * stands without it offers it itself, so that each can be reached. */
+    readonly others?: { readonly source: string; readonly form: SourceForm };
   };
 }
 

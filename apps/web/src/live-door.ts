@@ -160,6 +160,13 @@ const told = (
   entry: entryOf(form, row),
 });
 
+/** `Dec 10, 2026`, as the pages write a day. */
+const dayAsShown = (day: string): string =>
+  new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
+
 type Read = NonNullable<Awaited<ReturnType<SourceRowsOfRecord>>>;
 /** What a reader must know of the rows, whichever they are: the words every
  * other block has for it. */
@@ -169,9 +176,19 @@ const says = ({
   reaches,
   beside = [],
 }: Read): readonly string[] => [
-  ...(reaches ? [`${reachWords(reaches)}.`] : []),
+  ...(reaches
+    ? [`${reachWords({ ...reaches, since: dayAsShown(reaches.since) })}.`]
+    : []),
   ...beside,
-  ...(workedOut ? [workedOutWords(workedOut)] : []),
+  // The day it says at its end, never one in the name of the program.
+  ...(workedOut
+    ? [
+        workedOutWords(workedOut).replace(
+          /\d{4}-\d\d-\d\d(?= \d\d:\d\d UTC\.$)/u,
+          dayAsShown,
+        ),
+      ]
+    : []),
   ...(leftOut ? [`${NOT_ALL_SHOWN}.`] : []),
 ];
 const listSays = (read: Read): readonly string[] => [
