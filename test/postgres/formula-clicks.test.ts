@@ -192,7 +192,7 @@ test('formulas written by hand in Customize', { timeout: 900_000 }, () =>
         // Never nought: empty, and it says why.
         assert.match(
           early,
-          /Share \S* ?Cannot be worked out[:.] [Dd]ivided by nothing/u,
+          /Share Cannot be worked out\. It divides by nothing\./u,
         );
       } finally {
         await browser.close();

@@ -1,0 +1,312 @@
+--- a/packages/canonical-model/src/bulk-change.ts
++++ b/packages/canonical-model/src/bulk-change.ts
+@@ -14,7 +14,13 @@
+ import { z } from 'zod';
+ 
+ import { SavedDateTimeSchema } from './date-time-field.js';
+-import { evaluateDerivedField, parseTerm } from './line-totals.js';
++import type { FormulaFault, FormulaFunction } from './formula-functions.js';
++import {
++  evaluateDerivedField,
++  parseTerm,
++  termReadsToday,
++  TODAY_KEY,
++} from './line-totals.js';
+ import type { DerivedTerm } from './line-totals-schema.js';
+ 
+ const id = z.string().min(5).max(180);
+@@ -57,7 +63,10 @@
+   readonly bounds: {
+     readonly precision: number | null;
+     readonly scale: number | null;
++    readonly maximumLength?: number | null;
+   };
++  /** The options of a choice. */
++  readonly enumOptionIds?: readonly string[];
+ }
+ 
+ const NUMBERS: readonly string[] = [
+@@ -68,6 +77,69 @@
+ ];
+ const MOMENTS: readonly string[] = ['dateFieldType', 'dateTimeFieldType'];
+ 
++/** FORMULAS-1: what a formula fills beside a number and a moment. */
++const HELD = {
++  textFieldType: 'text',
++  booleanFieldType: 'yesNo',
++  enumFieldType: 'choice',
++} as const;
++const held = (fieldKind: string) =>
++  Object.hasOwn(HELD, fieldKind)
++    ? HELD[fieldKind as keyof typeof HELD]
++    : undefined;
++const TEXTS: readonly FormulaFunction[] = [
++  'concat',
++  'left',
++  'right',
++  'mid',
++  'upper',
++  'lower',
++  'trim',
++  'substitute',
++  'text',
++];
++const DAYS: readonly FormulaFunction[] = ['today', 'edate', 'eomonth'];
++
++/** What kind of value a term gives; `null`: the field it copies says so. */
++function gives(term: DerivedTerm): 'number' | 'day' | 'text' | 'yesNo' | null {
++  switch (term.kind) {
++    case 'field':
++    case 'path':
++      return term.as === 'choice'
++        ? 'text'
++        : term.as === 'date'
++          ? 'day'
++          : (term.as ?? null);
++    case 'textLiteral':
++      // An answer left blank fits every kind.
++      return term.value === '' ? null : 'text';
++    case 'test':
++    case 'yesNoLiteral':
++      return 'yesNo';
++    case 'dateLiteral':
++    case 'shift':
++      return 'day';
++    case 'conditional':
++      return gives(term.then) ?? gives(term.else);
++    case 'choose':
++      return [...term.cases.map(({ then }) => then), term.else]
++        .flatMap((one) => (one ? [gives(one)] : []))
++        .reduce((found, one) => found ?? one, null);
++    case 'call':
++      return ['iferror', 'smallest', 'largest'].includes(term.name)
++        ? gives(term.args[0]!)
++        : term.name === 'isblank'
++          ? 'yesNo'
++          : TEXTS.includes(term.name)
++            ? 'text'
++            : DAYS.includes(term.name)
++              ? 'day'
++              : 'number';
++    default:
++      return 'number';
++  }
++}
++
+ /** The fields a value is worked out from. */
+ export function bulkReads(value: BulkValue): readonly string[] {
+   const found = new Set<string>();
+@@ -97,8 +169,14 @@
+ ): 'notWorkedOut' | 'readsALink' | null {
+   if ('set' in value || value.work.kind === 'field') return null;
+   if (readsALink(value.work)) return 'readsALink';
+-  return NUMBERS.includes(target.fieldKind) ||
+-    (MOMENTS.includes(target.fieldKind) && value.work.kind === 'shift')
++  const given = gives(value.work);
++  const kind = NUMBERS.includes(target.fieldKind)
++    ? 'number'
++    : MOMENTS.includes(target.fieldKind)
++      ? 'day'
++      : held(target.fieldKind);
++  return kind &&
++    (given === null || given === (kind === 'choice' ? 'text' : kind))
+     ? null
+     : 'notWorkedOut';
+ }
+@@ -106,7 +184,11 @@
+ export type BulkWorkedOut =
+   | { readonly value: unknown }
+   /** This record cannot get it: a field is empty, or the result does not fit. */
+-  | { readonly cannot: 'empty' | 'tooLarge' | 'notReadable' };
++  | {
++      readonly cannot: 'empty' | 'tooLarge' | 'notReadable';
++      /** What went wrong in the formula (`FORMULA_FAULT_SENTENCES`). */
++      readonly why?: FormulaFault;
++    };
+ 
+ /** A day kept as a bare instant: its day, and what stands behind it. */
+ const INSTANT = /^(\d{4}-\d\d-\d\d)(T[\d:.]+Z)$/u;
+@@ -119,11 +201,18 @@
+   target: BulkField,
+   value: BulkValue,
+   record: Readonly<Record<string, unknown>>,
++  /** The day of the company, fixed once for the whole job. */
++  today?: string,
+ ): BulkWorkedOut {
+   if ('set' in value) return { value: writableBulkValue(target, value.set) };
+   const reads = bulkReads(value);
+   if (!reads.every((fieldId) => Object.hasOwn(record, fieldId)))
+     return { cannot: 'notReadable' };
++  if (termReadsToday(value.work)) {
++    if (today === undefined) return { cannot: 'notReadable' };
++    record = { ...record, [TODAY_KEY]: today };
++  }
++  const answer = held(target.fieldKind);
+   const number = NUMBERS.includes(target.fieldKind);
+   // Another field as it is. A number may have more places there.
+   if (value.work.kind === 'field' && !number) {
+@@ -132,22 +221,36 @@
+       ? { cannot: 'empty' }
+       : { value: writableBulkValue(target, from) };
+   }
+-  const first = number ? null : INSTANT.exec(String(record[reads[0]!]));
++  const first =
++    number || answer ? null : INSTANT.exec(String(record[reads[0]!]));
+   const whole = target.fieldKind === 'integerFieldType';
+   try {
+     const outcome = evaluateDerivedField(
+       {
+         expression: value.work,
+-        precision: whole ? 19 : (target.bounds.precision ?? 38),
++        precision: whole
++          ? 19
++          : answer === 'text'
++            ? (target.bounds.maximumLength ?? 10_000)
++            : (target.bounds.precision ?? 38),
+         scale: whole ? 0 : (target.bounds.scale ?? 0),
+         ...(number
+           ? {}
+-          : {
+-              valueType:
+-                first || typeof record[reads[0]!] === 'string'
+-                  ? ('date' as const)
+-                  : ('dateTime' as const),
+-            }),
++          : answer
++            ? {
++                valueType: answer,
++                ...(answer === 'choice'
++                  ? { options: target.enumOptionIds ?? [] }
++                  : {}),
++              }
++            : {
++                valueType:
++                  target.fieldKind === 'dateFieldType' ||
++                  first ||
++                  typeof record[reads[0]!] === 'string'
++                    ? ('date' as const)
++                    : ('dateTime' as const),
++              }),
+       },
+       first ? { ...record, [reads[0]!]: first[1] } : record,
+     );
+@@ -164,7 +267,7 @@
+     // Copied from an empty field, a field that may be empty becomes so.
+     return value.work.kind === 'field' && !target.required
+       ? { value: null }
+-      : { cannot: 'empty' };
++      : { cannot: 'empty', ...(outcome.why ? { why: outcome.why } : {}) };
+   } catch (error) {
+     // Hours on a day without a time, or text where a number is meant.
+     if (error instanceof TypeError || error instanceof RangeError)
+--- /dev/null
++++ b/test/unit/bulk-formulas.test.ts
+@@ -0,0 +1,108 @@
++/**
++ * FORMULAS-1 with BULK-1: the formula table as what each record of a job gets,
++ * on a type a company made up. A list has the record's own values, so what
++ * counts other records is not among them.
++ */
++import assert from 'node:assert/strict';
++import test from 'node:test';
++
++import {
++  bulkValueOf,
++  bulkValueRefusal,
++  type BulkField,
++} from '../../packages/canonical-model/src/bulk-change.js';
++import { placeDerivedTerm } from '../../packages/customization/src/apply/derived-value.js';
++import { parseFormula } from '../../packages/customization/src/index.js';
++import { RECORD, TABLE_DAY } from '../helpers/formula-table.js';
++import {
++  CASES,
++  FIRST,
++  heapField,
++  heapTypes,
++  pickerOf,
++} from '../helpers/formula-world.js';
++import { shop } from '../helpers/role-reads-fixture.js';
++
++const { authored } = shop(
++  { kind: 'changeSet', patches: heapTypes.slice(0, 8) },
++  heapTypes.at(-1),
++);
++const picker = pickerOf(authored, FIRST);
++const options = picker.flatMap(({ options }) => options ?? []);
++const optionOf = (label: unknown) =>
++  options.find((option) => option.label === label)?.id;
++const record = Object.fromEntries(
++  Object.entries(RECORD).map(([label, value]) => [
++    heapField(FIRST, label),
++    label === 'Grade' ? optionOf(value) : value,
++  ]),
++);
++const KINDS = {
++  number: 'exactDecimalFieldType',
++  text: 'textFieldType',
++  yesNo: 'booleanFieldType',
++  date: 'dateFieldType',
++  choice: 'enumFieldType',
++} as const;
++const fieldOf = (gives: keyof typeof KINDS): BulkField => ({
++  fieldId: 'demo.app:field.out',
++  fieldKind: KINDS[gives],
++  required: false,
++  bounds: { precision: 18, scale: 2, maximumLength: 400 },
++  enumOptionIds: options.map(({ id }) => id),
++});
++const termOf = (formula: string, gives: keyof typeof KINDS) => {
++  const parsed = parseFormula(
++    formula,
++    picker,
++    gives === 'choice'
++      ? { holds: 'choice', options, precision: 1, scale: 0 }
++      : gives === 'number'
++        ? { precision: 18, scale: 2 }
++        : { holds: gives, precision: 400, scale: 0 },
++    true,
++  );
++  assert.ok(
++    parsed.status === 'parsed',
++    `${formula}: ${JSON.stringify(parsed)}`,
++  );
++  return placeDerivedTerm(parsed.term, 2).expression as never;
++};
++
++test('the table in a bulk change: each record gets the answer', () => {
++  let tried = 0;
++  for (const { name, formula, answer, gives, looked } of CASES) {
++    if (looked && name !== 'TODAY') continue;
++    const value = { work: termOf(formula, gives as keyof typeof KINDS) };
++    const target = fieldOf(gives as keyof typeof KINDS);
++    assert.equal(bulkValueRefusal(target, value), null, formula);
++    const got = bulkValueOf(target, value, record, TABLE_DAY);
++    if (answer === null) assert.ok('cannot' in got, formula);
++    else
++      assert.deepEqual(
++        got,
++        { value: gives === 'choice' ? optionOf(answer) : answer },
++        `${name}: ${formula}`,
++      );
++    tried += 1;
++  }
++  assert.equal(tried, 41 * 3);
++});
++
++test('what a formula gives must fit the field', () => {
++  const number = { work: termOf('[Count] * 2', 'number') };
++  for (const gives of ['text', 'yesNo', 'date', 'choice'] as const)
++    assert.equal(bulkValueRefusal(fieldOf(gives), number), 'notWorkedOut');
++  const text = { work: termOf('UPPER([Code])', 'text') };
++  for (const gives of ['number', 'yesNo', 'date'] as const)
++    assert.equal(bulkValueRefusal(fieldOf(gives), text), 'notWorkedOut');
++  // Nothing is written for a record whose formula goes wrong; it says why.
++  assert.deepEqual(
++    bulkValueOf(
++      fieldOf('number'),
++      { work: termOf('[Count] / [Nought]', 'number') },
++      record,
++    ),
++    { cannot: 'empty', why: 'dividedByNothing' },
++  );
++});
