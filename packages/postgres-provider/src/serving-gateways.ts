@@ -301,6 +301,9 @@ export function composeServingGateways(
     /** DOOR-1: a host with no standing identity of its own reads a release as
      * the request that needs it. Absent: as `runtimeContext`. */
     readonly loadRelease?: (releaseId: MintedUuid) => Promise<ServingRelease>;
+    /** DOOR-1: a host whose login may run no engine. A list is then its stored
+     * records alone; the host says which columns are not there. */
+    readonly storedValuesOnly?: true;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -413,7 +416,7 @@ export function composeServingGateways(
           : [],
     ),
   );
-  const readModels = {
+  const engineModels = {
     [PROGRESS_REMAINING_CAPABILITY]: progressRemainingReadModel(runtimePool),
     [reportReadRegistration.capabilityId]:
       reportReadRegistration.create(runtimePool),
@@ -444,6 +447,15 @@ export function composeServingGateways(
     [RECEIVING_CAPABILITY_ID]: receivingReadModel,
     [INVENTORY_POSTING_CAPABILITY_ID]: inventoryCountReadModel,
   };
+  const readModels: typeof engineModels = options.storedValuesOnly
+    ? (Object.fromEntries(
+        Object.keys(engineModels).map((capability) => [
+          capability,
+          ({ result }: Parameters<SemanticQueryReadModelExecutor>[0]) =>
+            Promise.resolve(result),
+        ]),
+      ) as unknown as typeof engineModels)
+    : engineModels;
   // Release-scoped state -- the policy bindings of a release's permissions
   // and the capability executors pinned to its id, root and projections --
   // is built per release and chosen per request by the release the request's

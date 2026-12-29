@@ -325,6 +325,7 @@ async function open(
     readonly body: {
       error?: string;
       records?: { id: string; values: Record<string, unknown> }[];
+      notGiven?: string[];
       next?: string | null;
     };
     readonly headers: Readonly<Record<string, unknown>>;

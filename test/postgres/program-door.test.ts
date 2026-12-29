@@ -206,6 +206,39 @@ test('a program reads one list through the door, and nothing else', async (t) =>
     );
 
     await t.test(
+      'a column that an engine works out is named as not given, never blank or zero',
+      async () => {
+        await world.forgetCalls();
+        const types = ['item', 'custom_zibbet', 'purchase_order'];
+        const stock = await world.role([
+          ...(await world.reads(types)),
+          sharedRead('item'),
+        ]);
+        const shop = await world.connect(companyA, stock);
+        const ask = async (list: string) =>
+          (await world.call(shop.connection, shop.key, { list })).body;
+        // Every column of the company's own list: a value of the record, or named.
+        const items = await ask(`${NS}query.item_stock_list`);
+        assert.ok(items.records!.length > 0);
+        for (const label of ['On hand', 'Usable', 'Reserved', 'Available'])
+          assert.ok(items.notGiven!.includes(label), label);
+        assert.ok(!items.notGiven!.includes('SKU'));
+        for (const { values } of items.records!)
+          assert.deepEqual(
+            Object.keys(values).filter((id) => !id.startsWith(`${NS}field.`)),
+            [],
+          );
+        // A list whose rows an engine completes: its stored records, and what is
+        // missing.
+        const orders = await ask(`${NS}query.commercial_purchase_order_list`);
+        assert.ok(orders.records, JSON.stringify(orders));
+        assert.ok(orders.notGiven!.length > 0);
+        // Nothing is missing from a list of values alone.
+        assert.equal((await ask(ZIBBETS)).notGiven, undefined);
+      },
+    );
+
+    await t.test(
       'an address that is not there, a wrong key and one switched off answer alike',
       async () => {
         await world.forgetCalls();

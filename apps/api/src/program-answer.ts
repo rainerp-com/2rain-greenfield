@@ -153,6 +153,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         metrics,
         {
           loadRelease: load,
+          storedValuesOnly: true,
           capabilityOperationExecutorFactories: CAPABILITY_EXECUTOR_FACTORIES,
           providerErrorMappings: INVENTORY_PROVIDER_ERROR_MAPPINGS,
           writeInvariants: INVENTORY_WRITE_INVARIANTS,
@@ -178,7 +179,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
     }));
     // The whole of the call, a release that has to be read for it included, is
     // done as this call.
-    const { result, most } = await calling.run(
+    const { result, most, notGiven } = await calling.run(
       await entry.enter({}),
       async () => {
         const { policy, queryGateway } = await gatewaysFor(calling.getStore()!);
@@ -204,7 +205,11 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
                     : { [definition.companyParameter]: call.company_id }),
                 },
               });
-              return { result, most };
+              return {
+                result,
+                most,
+                notGiven: columnsNotGiven(view, asked.list, result.records),
+              };
             },
           ),
         );
@@ -221,6 +226,8 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
           ? { withheld: record.withheldFieldIds }
           : {}),
       })),
+      // Never an empty value for one of these, and never a zero.
+      ...(notGiven.length ? { notGiven } : {}),
       next:
         result.records.length === most
           ? result.records[result.records.length - 1]!.recordId
@@ -320,6 +327,59 @@ function listOf(view: RequestRuntimeView, queryId: string) {
         companyParameter: found.legalEntityScope?.operand.parameterId ?? null,
       }
     : null;
+}
+
+/**
+ * What the company's own lists over this query show and the door does not give:
+ * what an engine works out (on hand, open amount, days booked), a total, a link.
+ * By the words the company reads above the column. A list that no page shows
+ * says the last word of the value's ID.
+ */
+export function columnsNotGiven(
+  view: Pick<RequestRuntimeView, 'projections'>,
+  queryId: string,
+  records: readonly { readonly values: object }[],
+): string[] {
+  const { queries } = view.projections.query.payload as unknown as {
+    readonly queries: readonly {
+      readonly queryId: string;
+      readonly selections: readonly { readonly fieldId: string }[];
+      readonly readModel?: {
+        readonly resultFields: Readonly<Record<string, string>>;
+      };
+    }[];
+  };
+  const { surfaces } = view.projections.surface.payload as unknown as {
+    readonly surfaces: readonly {
+      readonly dataSourceQueryId?: string;
+      readonly list?: {
+        readonly columns: readonly {
+          readonly field: string;
+          readonly label: string;
+          readonly relation?: boolean;
+        }[];
+      };
+    }[];
+  };
+  const query = queries.find((one) => one.queryId === queryId);
+  const given = new Set([
+    ...(query?.selections.map(({ fieldId }) => fieldId) ?? []),
+    ...records.flatMap(({ values }) => Object.keys(values)),
+  ]);
+  const columns = surfaces.flatMap((surface) =>
+    surface.dataSourceQueryId === queryId ? (surface.list?.columns ?? []) : [],
+  );
+  const shown = new Set(columns.map(({ field }) => field));
+  return [
+    ...new Set([
+      ...columns
+        .filter(({ field, relation }) => relation === true || !given.has(field))
+        .map(({ label }) => label),
+      ...Object.values(query?.readModel?.resultFields ?? {})
+        .filter((field) => !shown.has(field))
+        .map((field) => field.slice(field.lastIndexOf('.') + 1)),
+    ]),
+  ].sort();
 }
 
 /** At most `most` at once and `waiting` behind them, in the order they came. */
