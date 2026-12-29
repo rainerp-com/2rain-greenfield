@@ -289,12 +289,7 @@ test('a second company sees and gets nothing', async () => {
     reasonOf(await form(s, customer, {}, { company: companyB })),
     undefined,
   );
-  const theirs = await s.create(
-    SLIPS,
-    {},
-    { customer },
-    { company: companyB },
-  );
+  const theirs = await s.create(SLIPS, {}, { customer }, { company: companyB });
   assert.deepEqual(await told(s, theirs, 'reason', { company: companyB }), [
     null,
     NOT_FILLED,

@@ -28,10 +28,9 @@ import {
 
 /** Up to so many records with the same values all are looked at. */
 export const REMEMBERED_AT_MOST = 2_000;
-/** Above it the newest changes of the type are walked back, so many in one
- * step, until a choice is found or so many were walked. */
-export const CHANGES_IN_ONE_STEP = 5_000;
-export const CHANGES_WALKED_AT_MOST = 50_000;
+/** Above it the newest changes of the type are walked back, a few at first and
+ * then more, until a choice is found or 50,000 were walked. */
+const STEPS_BACK = [250, 2_000, 5_000, 10_000, 32_750] as const;
 /** Several questions at once find so many records together at most; what is
  * over it is asked one by one. */
 const TOGETHER_AT_MOST = 50_000;
@@ -343,7 +342,7 @@ async function candidatesOf(
   const columns = `${id}::text AS id, ${chosen} AS choice, ${parent} AS parent, ${kind} AS kind`;
   const text = one
     ? `SELECT 0 AS at, ${columns} FROM ${from} WHERE ${all}
-        LIMIT ${String(among === null ? REMEMBERED_AT_MOST + 1 : CHANGES_IN_ONE_STEP)}`
+        ${among === null ? `LIMIT ${String(REMEMBERED_AT_MOST + 1)}` : ''}`
     : `SELECT * FROM (
          SELECT a.at::int AS at, ${columns}, row_number() OVER (PARTITION BY a.at) AS n
            FROM unnest(${same.map((_one, at) => `${bind(questions.map((said) => said[at]))}::text[]`).join(', ')})
@@ -420,27 +419,28 @@ async function walkedBack(
   const at = new Map<string, Chosen>();
   const found: Candidate[] = [];
   let before: string | null = null;
-  for (
-    let walked = 0;
-    walked < CHANGES_WALKED_AT_MOST;
-    walked += CHANGES_IN_ONE_STEP
-  ) {
+  for (const many of STEPS_BACK) {
     const step: {
       rows: { until: string | null; full: boolean; seen: unknown }[];
     } = await asTrustedRuntimeLogin(client, () =>
       client.query(
         `WITH step AS MATERIALIZED (
-           SELECT x.record_id, x.stored_order, x.recorded_at, x.change_document_id,
-                  ${WRITER} AS writer,
-                  (x.changes @> $4::jsonb OR x.changes @> $5::jsonb) AS wrote
-             FROM ${DOCUMENTS} AND x.record_type = $3
-              AND ($6::bigint IS NULL OR x.stored_order < $6::bigint)
-            ORDER BY x.stored_order DESC LIMIT ${String(CHANGES_IN_ONE_STEP)})
-         SELECT min(stored_order)::text AS until,
-                count(*) = ${String(CHANGES_IN_ONE_STEP)} AS "full",
-                coalesce(jsonb_agg(jsonb_build_array(record_id, stored_order::text, recorded_at,
-                  change_document_id, writer) ORDER BY stored_order DESC) FILTER (WHERE wrote), '[]') AS seen
-           FROM step`,
+           SELECT d.record_id, d.stored_order, d.change_document_id,
+                  (d.changes @> $4::jsonb OR d.changes @> $5::jsonb) AS wrote
+             FROM platform.trust_business_change_documents d
+            WHERE d.tenant_id = $1::uuid AND d.environment_id = $2::uuid
+              AND d.record_type = $3
+              AND d.stored_order < coalesce($6::bigint, 9223372036854775807)
+            ORDER BY d.stored_order DESC LIMIT ${String(many)}),
+         newest AS (
+           SELECT DISTINCT ON (record_id) change_document_id
+             FROM step WHERE wrote ORDER BY record_id, stored_order DESC)
+         SELECT (SELECT min(stored_order)::text FROM step) AS until,
+                (SELECT count(*) FROM step) = ${String(many)} AS "full",
+                (SELECT coalesce(jsonb_agg(jsonb_build_array(x.record_id, x.stored_order::text,
+                          x.recorded_at, x.change_document_id, ${WRITER})), '[]')
+                   FROM ${DOCUMENTS}
+                    AND x.change_document_id IN (SELECT change_document_id FROM newest)) AS seen`,
         [
           asked.scope.tenantId,
           asked.scope.environmentId,

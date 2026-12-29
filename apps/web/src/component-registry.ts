@@ -1,3 +1,4 @@
+import { startingEvidence } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
@@ -8908,10 +8909,16 @@ function renderFormFields(
       : [],
   );
   const look = formLook(context, record);
+  // What only the server writes is asked on no form, also once the rule that
+  // wrote it was taken off.
+  const written = new Set(
+    (context.view.formerStarts ?? []).flatMap(startingEvidence),
+  );
   const first = formFieldIds(surface)
     .filter(
       (fieldId) =>
-        operation.inputFields === null || inputFieldsById.has(fieldId),
+        !written.has(fieldId) &&
+        (operation.inputFields === null || inputFieldsById.has(fieldId)),
     )
     .map((fieldId, index) => {
       const declared = presentation.get(fieldId);
