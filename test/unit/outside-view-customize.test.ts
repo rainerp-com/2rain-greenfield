@@ -825,6 +825,25 @@ test('a cost that an exchange writes down, or a bill to an own company takes ove
   );
 });
 
+test('a cost that goes straight into a bill is left out only where a customer pays the bill', () => {
+  const { authored, said } = withItems(worthStarts);
+  assert.equal(said, null);
+  const copied = (direction?: string) =>
+    offeredIn({
+      ...authored,
+      documentGenerations: [
+        { target: { lines: { map: [{ from: WORTH, to: ESTIMATE }] } } },
+      ],
+      ...(direction && {
+        openItems: [{ direction, lines: { amountFieldId: ESTIMATE } }],
+      }),
+    }).includes(ESTIMATE);
+  assert.ok(copied('receivable'), 'what a customer pays');
+  // A supplier's bill, or a credit from one: it is what the company pays.
+  assert.ok(!copied('payable'), 'what the company pays');
+  assert.ok(!copied(), 'no bill at all');
+});
+
 test('a price of a cost and one percentage for all may be shown, and what says of what it was made may not', () => {
   const { authored, said } = withItems({ ...worthStarts, percent: '25' });
   assert.equal(said, null);

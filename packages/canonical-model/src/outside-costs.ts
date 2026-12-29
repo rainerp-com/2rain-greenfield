@@ -53,15 +53,17 @@ export interface CostParts {
  * What the design copies from one field into another, by the one list of
  * `design-writes.ts`. The runtime leaves out copies on invoices and on built-in
  * records, for whoever reads those reads their prices. That holds for staff and
- * not for people outside, so here only what goes into the amount an invoice
- * bills is left out: it is what the customer pays. Whatever else a bill button
- * copies stays, for a mark-up beside that price tells the cost.
+ * not for people outside, so here only what goes into the amount a customer is
+ * billed is left out: it is what the customer pays. The amount of a supplier's
+ * bill, or of a credit from one, is what the company pays, and it stays. So does
+ * whatever else a bill button copies, for a mark-up beside that price tells the
+ * cost.
  */
 function copiesOf(def: unknown): readonly FieldCopy[] {
   const billed = new Set(
-    rows(def, 'openItems').map(
-      ({ lines }) => (lines as Row | undefined)?.amountFieldId,
-    ),
+    rows(def, 'openItems')
+      .filter(({ direction }) => direction === 'receivable')
+      .map(({ lines }) => (lines as Row | undefined)?.amountFieldId),
   );
   return copiesFromFields(def).filter(({ to }) => !billed.has(to));
 }
