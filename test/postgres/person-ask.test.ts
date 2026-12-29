@@ -102,6 +102,34 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
         ]),
       ]
     : (/^(look, )?ask (\[.*\])$/mu.exec(text) ?? []);
+  if (/^rename a partner$/mu.test(text)) {
+    const { records } = JSON.parse(results[0] ?? '{}') as {
+      records?: readonly { readonly recordId: string }[];
+    };
+    if (!records)
+      return [
+        {
+          name: 'erp_query',
+          input: { queryId: PARTIES, companyIds: [COMPANY] },
+        },
+      ];
+    if (results.length === 1)
+      return [
+        {
+          name: 'erp_plan',
+          input: {
+            intents: [
+              {
+                operationId: 'northstar.app:operation.party_update',
+                target: records[0]!.recordId,
+                patch: { name: 'Renamed Partner' },
+              },
+            ],
+          },
+        },
+      ];
+    return `renamed: ${results.at(-1)!}`;
+  }
   if (!asks) return 'heard';
   const calls: Asked[] = [
     ...(look
@@ -1226,6 +1254,60 @@ test(
                     (await answersOf('buyer', runId)).at(-1) === 'heard',
                 );
                 assert.equal((await rows(runId))[0]!.status, 'open');
+
+                // A plan that waits for her yes is shown beside it, and is hers.
+                const limitId = randomUUID();
+                const limits = <T>(
+                  work: (
+                    them: ReturnType<
+                      NonNullable<typeof runtime.agentRuns>['limitsOf']
+                    >,
+                  ) => Promise<T>,
+                ) =>
+                  as('manager', (view) =>
+                    work(runtime.agentRuns!.limitsOf(view, COMPANY)),
+                  );
+                await limits((them) =>
+                  them.add({
+                    limitId,
+                    kinds: ['reversibleEdit', 'createUpdate'],
+                    recordTypeIds: 'all',
+                    how: 'ask',
+                    when: 'always',
+                    above: null,
+                  }),
+                );
+                await post('say', {
+                  conversation: runId,
+                  text: 'rename a partner',
+                });
+                await until(
+                  'buyer',
+                  runId,
+                  (run) => now(run) === 'needsYes' && run.worker === null,
+                );
+                const { pending } = JSON.parse(
+                  (await post('history', { conversation: runId })).text,
+                ) as { pending: { planId: string; digest: string } | null };
+                assert.ok(pending, 'the plan is not shown beside the question');
+                const yes = await post('decide', {
+                  conversation: runId,
+                  planId: pending.planId,
+                  digest: pending.digest,
+                  approve: true,
+                });
+                assert.equal(yes.status, 204, yes.text);
+                await until(
+                  'buyer',
+                  runId,
+                  async (run) =>
+                    waits(run) &&
+                    /^renamed: .*succeeded/u.test(
+                      (await answersOf('buyer', runId)).at(-1)!,
+                    ),
+                );
+                assert.equal((await rows(runId))[0]!.status, 'open');
+                await limits((them) => them.lift(limitId));
               } finally {
                 server.closeAllConnections();
                 await new Promise((done) => server.close(done));
