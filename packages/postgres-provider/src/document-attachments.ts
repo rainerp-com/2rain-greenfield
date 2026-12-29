@@ -694,6 +694,14 @@ export class PostgresDocumentGateway implements DocumentGateway {
           .find((x) => x.o.outcomeId === outcomeId);
         // Not on this record, or on a paper this person may not read.
         if (!found) return { failed: checked.failed, bundle: undefined };
+        if (withheld) {
+          const { rows } = await c.query<{ file_name: string }>(
+            'SELECT file_name FROM platform.signature_staff_bundle($1,$2)',
+            [record.scope, outcomeId],
+          );
+          if (!rows[0]) throw notFound();
+          throw paperWithheld(rows[0].file_name, target);
+        }
         if (found.verified.length === 0 || !checked.keys)
           return { failed: checked.failed, bundle: null };
         const row = (
@@ -707,7 +715,6 @@ export class PostgresDocumentGateway implements DocumentGateway {
           )
         ).rows[0];
         if (!row) throw notFound();
-        if (withheld) throw paperWithheld(row.file_name, target);
         return {
           failed: checked.failed,
           bundle: {

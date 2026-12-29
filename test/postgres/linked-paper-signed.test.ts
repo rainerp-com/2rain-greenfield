@@ -32,6 +32,8 @@ import { signerOf } from '../helpers/signed-record.js';
 
 const id = (suffix: string) => 'northstar.app:' + suffix;
 const PARTY_NAME = id('field.party_name');
+/** COST-LATER-1: what this customer agreed to pay, which few may read. */
+const OWN_RATE = id('field.custom_party_own_rate');
 const WAITS =
   /Agree waits for the customer's signature on this version\. If it was signed before the last change or move, void that signature, make a new PDF and ask again\./u;
 
@@ -45,7 +47,19 @@ test(
       const live = JSON.parse(
         readFileSync('apps/web/release/app.authored.json', 'utf8'),
       ) as Record<string, unknown>;
-      const type = [...JOB.type, ...HIRE.type];
+      const type = [
+        ...JOB.type,
+        ...HIRE.type,
+        {
+          kind: 'addField',
+          entity: id('entity.party'),
+          field: {
+            label: 'Own rate',
+            type: 'money',
+            currency: { kind: 'fixed', code: 'CAD' },
+          },
+        },
+      ];
       const applied = applyCustomizationPatches(
         live,
         [{ kind: 'changeSet', patches: type } as unknown as CustomizationPatch],
@@ -56,7 +70,11 @@ test(
       // PAPER-NAMES-1: and the name of the customer, through the link.
       const signed = JOB.paper(applied.authored, {
         ...JOB.edit,
-        fields: [...JOB.edit.fields, `${JOB.customer}>${PARTY_NAME}`],
+        fields: [
+          ...JOB.edit.fields,
+          `${JOB.customer}>${PARTY_NAME}`,
+          `${JOB.customer}>${OWN_RATE}`,
+        ],
       });
       const answered = HIRE.paper(applied.authored);
       // The owner names no stage to leave out, so each stands on the paper.
@@ -174,6 +192,12 @@ test(
           'northstar.documents:resource.attachments',
         );
 
+      const rated = await f.world.invoke('party_update', {
+        recordId: f.morgan,
+        expectedRevision: (await f.world.read('party', f.morgan)).revision,
+        patch: { [OWN_RATE]: '88.25' },
+      });
+      assert.equal(rated.outcome, 'succeeded', JSON.stringify(rated));
       const { request, sign } = signerOf(f);
       const arrange = async (design: typeof JOB) => {
         const [local, part] = [design.entity, design.partEntity].map(
@@ -377,6 +401,22 @@ test(
           await assert.rejects(bundle(), /record is unavailable/u);
           await client('NULL');
           assert.equal((await lines()).length, 1);
+          // COST-LATER-1: who may not read an amount on it is still told that it
+          // is there and who signed it, and does not open it.
+          const prices = (at: string) =>
+            f.pool.query(
+              `UPDATE platform.current_policy_permission_grants SET revoked_at=${at} WHERE permission_id=$1`,
+              [id('permission.price_list_read')],
+            );
+          one.after(() => prices('NULL'));
+          await prices('clock_timestamp()');
+          await assert.rejects(
+            bundle(),
+            /“[^”]+\.pdf” prints an amount you may not see/u,
+          );
+          assert.equal((await lines()).length, 1);
+          await prices('NULL');
+          await assert.rejects(bundle(), /has no verified seal/u);
           // A right to a record all companies share, held in one of them, shows
           // nothing of it without the mark for names, and the names with it.
           const at = [tenantId, environmentId, f.principalId];

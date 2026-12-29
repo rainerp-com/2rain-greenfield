@@ -1560,6 +1560,19 @@ test('what a step and a fill of an older release copied stays withheld, as it wa
   assert.ok(!guarded.has(BILLED), 'an invoice hides what it charged');
 });
 
+test('while older releases are unread, every number a company added is withheld', () => {
+  const release = viewOf(kilnRelease());
+  const size = 'northstar.app:field.custom_refits_size';
+  assert.ok(!guardedFieldIds(release as never).has(size));
+  const formerUnread = [
+    { entityId: 'northstar.app:entity.custom_refits', fieldId: size },
+  ];
+  assert.ok(
+    guardedFieldIds({ ...release, formerUnread } as never).has(size),
+    'is shown before it is known',
+  );
+});
+
 /** What main (5d5a975ddf) followed, word for word: a button that makes a
  * record, a step that opens one and the amounts of a fill. */
 function followedOnMain(projections: {
