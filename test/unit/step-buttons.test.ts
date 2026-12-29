@@ -77,6 +77,7 @@ import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import { mailedAuthored } from '../helpers/mailbox-lists.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 
 type Row = Record<string, unknown>;
@@ -219,6 +220,7 @@ const DESIGNS = [
   remindersAuthored(),
   writtenOff(),
   flows(),
+  mailedAuthored() as Row,
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
   for (const [authored, source, wanted] of [
@@ -454,6 +456,7 @@ const GOOD: Readonly<Record<string, string>> = {
   choice: 'gate',
   record: RECORD,
   company: COMPANY,
+  secret: 'sealed.made-up',
 };
 const goodAnswers = ({ button }: StepButtonEntry) =>
   Object.fromEntries(
@@ -669,6 +672,41 @@ for (const entry of entries)
     assert.ok(later?.kind === 'refused' && later.reason === 'changed');
     assert.equal(did.filter((one) => one === 'run').length, 1);
   });
+
+test('MAIL-1: a secret is sealed before anything is done with it, and no page draws it', async () => {
+  const entry = buttonEntry('connectMailbox')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, revision);
+  const typed = { ...goodAnswers(entry), password: 'made up words' };
+  for (const [seal, kept] of [
+    [
+      (_view: unknown, _thing: unknown, ask: string) =>
+        Promise.resolve(`sealed.${ask}`),
+      'sealed.password',
+    ],
+    // An engine without a seal gets nothing of it.
+    [undefined, 'x'],
+  ] as const) {
+    const gateway = gatewayOf(
+      engineOf(entry, [], {
+        did: () => Promise.resolve(null),
+        ...(seal && { seal }),
+      }),
+    );
+    const answers = await gateway.sealed(view, press, typed);
+    assert.deepEqual(answers, { ...typed, password: kept });
+    const wrong = await gateway.read(view, press, {
+      answers: { ...answers, address: '' },
+      search: {},
+    });
+    assert.equal(wrong?.kind, 'ask');
+    assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
+  }
+});
 
 /** Every kind of ask, lines, and a right in a second company. */
 const SOUTH = randomUUID();

@@ -9,12 +9,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
+// Its words and the form of an address: nothing here hands an email over, and
+// each act says for itself what it lets go (`step-buttons.test.ts` asks).
 import {
   EMAIL_OUTCOMES,
   EMAIL_REASONS,
   isEmailAddress,
   type EmailOutcome,
-} from '../../canonical-model/src/document-email.js';
+} from '../../canonical-model/src/index.js';
 import {
   MAILBOX_STANDS,
   STOP_WHY,
@@ -42,6 +44,7 @@ import {
   MAIL_KEK_FILE_VARIABLE,
   MAILBOX_PASSWORD_SLOT,
 } from './mail-outbox-work.js';
+import { MAIL_REFUSED } from './mail-refusals.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import {
   withTrustedRequestRead,
@@ -74,48 +77,6 @@ const follows = (...sentences: readonly string[]): StepPart => ({
   kind: 'follows',
   sentences,
 });
-
-/** What the database refuses, in words; anything else is a fault. */
-const REFUSED: Readonly<Record<string, readonly [string, string?]>> = {
-  'mail.ownerOnly': ['notAllowed'],
-  'mail.denied': ['notAllowed'],
-  'mail.input': ['input'],
-  'mail.mailboxThere': [
-    'changed',
-    'Your company has a mailbox it sends from, or this address is used by another of your companies. End that one first. Nothing was changed.',
-  ],
-  'mail.mailboxChanged': ['changed'],
-  'mail.mailboxGone': ['changed', 'This mailbox was ended.'],
-  'mail.personThere': [
-    'unavailable',
-    'The person who connected it is still here and holds the owner’s seat, so there is nothing to take over.',
-  ],
-  'mail.notUnknown': [
-    'changed',
-    'It is known by now what became of this email. Look at it again.',
-  ],
-  'mail.tooEarly': [
-    'unavailable',
-    'It can still arrive. Say that it did not go 15 minutes after it was tried, not before.',
-  ],
-  'mail.notWaiting': [
-    'changed',
-    'This email does not wait any more. Look at it again.',
-  ],
-  'mail.alreadyStopped': [
-    'changed',
-    'This address gets no mail from your company already.',
-  ],
-  'mail.notStopped': ['changed', 'This address is not stopped any more.'],
-  'openItem.emailMailboxPaused': [
-    'unavailable',
-    'This mailbox is paused or waits for a passkey, so nothing goes from it.',
-  ],
-  'openItem.emailDayLimit': [
-    'unavailable',
-    'This mailbox has sent, or has waiting, all the emails it may send today.',
-  ],
-};
 
 interface Box {
   readonly connection_id: string;
@@ -311,7 +272,7 @@ export function mailboxEngines(options: {
       );
       return done;
     } catch (error) {
-      const known = REFUSED[(error as Error).message];
+      const known = MAIL_REFUSED[(error as Error).message];
       if (!known) throw error;
       return refused(...known);
     }
@@ -453,7 +414,7 @@ export function mailboxEngines(options: {
             says: `${EMAIL_OUTCOMES[mail.state]}. Only an email of which nobody knows whether it went is answered here.`,
           };
         if (!went && !mail.settles)
-          return refused(...REFUSED['mail.tooEarly']!);
+          return refused(...MAIL_REFUSED['mail.tooEarly']!);
         return review(
           [
             ofMail(mail),
@@ -500,7 +461,7 @@ export function mailboxEngines(options: {
           (one) => one.stands !== 'ended',
         );
         if (stands && stands.stands !== 'needsPasskey')
-          return refused(...REFUSED['mail.mailboxThere']!);
+          return refused(...MAIL_REFUSED['mail.mailboxThere']!);
         const ask = (problem: string | null) => ({
           kind: 'ask' as const,
           parts: [follows(MICROSOFT)],
@@ -678,7 +639,7 @@ export function mailboxEngines(options: {
     ),
     onBox('takeOverMailbox', async (view, box, company) =>
       box.person_here
-        ? refused(...REFUSED['mail.personThere']!)
+        ? refused(...MAIL_REFUSED['mail.personThere']!)
         : review(
             [ofBox(box), follows('It becomes yours.', SIGN)],
             { box: box.connection_id, revision: box.revision },

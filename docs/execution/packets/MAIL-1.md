@@ -156,6 +156,23 @@ Later, each with its own design read: 3. a message without a paper · 4. Gmail s
 **Done when** (slice 1), on types the code does not name, against a mail server of ours inside the tests that counts what it took: killed after the last dot, it counts one and the page says unknown, and it stays one; too busy twice, then one; two workers, one; a sleeping worker answers "later" after a person's word and nothing goes; company A's worker leaves B's mail alone; a second company sees and gets nothing; the day's limit holds with two workers; the old login cannot open the key, the new one no other; an address is stopped only for its own fault; the owner's clicks from connecting to a settled "unknown".
 **Controls:** sent again after unknown; "later" taken after unknown; over the limit; a key read by the other login; another company's mailbox; sent to a stopped address; a private address dialled; settled too early; without the owner's seat.
 
+## What stands after slice 1
+**Blocks used:** "Send by email" and its button, lists over a source, the acts of the step catalog, the asks of a form (one new kind: `secret`), the passkey decision `connectionActivate`. New for every company alike: four sources, eleven acts. **What a company sets up:** in Customize it puts the lists and acts on a page of its own; then its owner fills in the mailbox and says yes with the passkey.
+
+| Done when | Test |
+|---|---|
+| killed after the last dot: one, unknown, stays one; busy twice, then one; two workers, one; the late "later" after a person's word | `test/postgres/mailbox-outbox.test.ts` |
+| each worker its own messages, each login its own keys; the second company sees and gets nothing; the day's limit with two workers; a stopped address; the person who left, the take-over, the end | the same |
+| the owner's clicks from connecting to a settled "unknown", on a made-up application; the password on no page; the lists by role | `test/postgres/mailbox-lists.test.ts` |
+| what each answer of a mail server means, TLS, bounds, private addresses, the writer of the email | `test/unit/mail-server-transport.test.ts` |
+| nothing in the product dials | `test/architecture/connector-egress-sites.test.ts` |
+
+@@GATES@@
+
+**Limits.** One mailbox that sends for each company; plain words and one file; 1,500 emails a day at most; a stopped address is a company's own; a mail server on another port than 465 or 587 is refused.
+**Test it yourself.** `node --import tsx --test test/postgres/mailbox-lists.test.ts` walks the owner's clicks. By hand, in the demo: a page with the list "Mailboxes", then "Connect a mailbox" with an address under `example.com`; the passkey page shows host and address; send a paper: before the yes the page says "Nothing will leave", and after it the email stands in "Mail that did not arrive" as one that waits.
+**Not verified:** no real mail server was ever spoken to, so what a certain provider answers in practice is unknown; the mail worker is tested as a function, but no service on the host starts it yet, so in the demo an email said yes to stays waiting and nobody closes it after 24 hours; nothing was looked at in a real browser on a phone.
+
 ## Amended openly with slice 1
 ADR-0080: Outlook, Gmail and own servers in place of Resend; a typed host through the guarded connection. ADR-0088: "unknown" is looked up by a person where the mailbox is not read; the stop list; the retries.
 

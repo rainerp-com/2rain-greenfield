@@ -65,10 +65,6 @@ test(
             'only the owner fills in a mailbox, and it sends nothing before the passkey',
             async () => {
               const stranger = randomUUID();
-              assert.equal(
-                await failed(m.fillIn({}, COMPANY, stranger)),
-                'mail.ownerOnly',
-              );
               const forged = randomUUID();
               assert.equal(
                 await failed(
@@ -116,6 +112,10 @@ test(
                 connected_by: m.manager,
                 events: ['filledIn', 'connected'],
               });
+              assert.equal(
+                await failed(m.fillIn({}, COMPANY, stranger)),
+                'mail.ownerOnly',
+              );
             },
           );
 
@@ -490,38 +490,45 @@ test(
                   ),
                 );
               assert.equal(await password('1', 2), 'mail.mailboxChanged');
-              assert.equal(
-                await password(stands.revision, 2, randomUUID()),
-                'mail.ownerOnly',
-              );
               assert.equal(await password(stands.revision, 2), 'done');
               await m.pass();
               assert.equal((await events(one.recordId)).at(-1), 'sent');
+              assert.equal(
+                await password(
+                  (await m.mailbox(box)).revision,
+                  3,
+                  randomUUID(),
+                ),
+                'mail.ownerOnly',
+              );
 
               // Two that nobody repairs: one was being handed over, one waited.
               server.turns.message = [{ silent: true, took: true }];
               const lost = await m.sendIssued('Lost and paused', clinic);
               await m.pass();
               const waits = await m.sendIssued('Waits', clinic);
-              await pool.query(
-                "UPDATE platform.mailboxes SET paused='signInRefused', paused_at=now() WHERE connection_id=$1",
-                [box],
-              );
-              await m.later('7 minutes', lost.messageId);
-              await m.later('25 hours', waits.messageId);
-              await m.pass();
-              assert.equal(
-                (await events(lost.recordId)).at(-1),
-                'unknown:interrupted',
-                'an overdue email of a paused mailbox was never closed',
-              );
-              assert.deepEqual(await events(waits.recordId), [
-                'notSent:triedForADay',
-              ]);
-              await pool.query(
-                'UPDATE platform.mailboxes SET paused=NULL, paused_at=NULL WHERE connection_id=$1',
-                [box],
-              );
+              try {
+                await pool.query(
+                  "UPDATE platform.mailboxes SET paused='signInRefused', paused_at=now() WHERE connection_id=$1",
+                  [box],
+                );
+                await m.later('7 minutes', lost.messageId);
+                await m.later('25 hours', waits.messageId);
+                await m.pass();
+                assert.equal(
+                  (await events(lost.recordId)).at(-1),
+                  'unknown:interrupted',
+                  'an overdue email of a paused mailbox was never closed',
+                );
+                assert.deepEqual(await events(waits.recordId), [
+                  'notSent:triedForADay',
+                ]);
+              } finally {
+                await pool.query(
+                  'UPDATE platform.mailboxes SET paused=NULL, paused_at=NULL WHERE connection_id=$1',
+                  [box],
+                );
+              }
             },
           );
 
@@ -557,29 +564,35 @@ test(
                 'UPDATE platform.mailboxes SET day_limit=$2 WHERE connection_id=$1',
                 [box, handed + 1],
               );
-              const taken = server.taken.length;
-              await Promise.all([m.pass(), m.pass(), m.pass(), m.pass()]);
-              assert.equal(server.taken.length, taken + 1, 'over the limit');
-              const over = await w.send(
-                w.path('fee_note', await w.issuedNote(clinic, 'Limit 3')),
-              );
-              assert.match(over.html, /all the emails it may send today/u);
-              const left = [one, two];
-              const ends = await Promise.all(
-                left.map(({ recordId }) => events(recordId)),
-              );
-              assert.equal(ends.filter((each) => each.length === 0).length, 1);
-              // The next day it goes by itself, inside its 24 hours.
-              await pool.query(
-                'UPDATE platform.mailbox_days SET day = day - 1 WHERE connection_id=$1',
-                [box],
-              );
-              await m.pass();
-              assert.equal(server.taken.length, taken + 2);
-              await pool.query(
-                'UPDATE platform.mailboxes SET day_limit=200 WHERE connection_id=$1',
-                [box],
-              );
+              try {
+                const taken = server.taken.length;
+                await Promise.all([m.pass(), m.pass(), m.pass(), m.pass()]);
+                assert.equal(server.taken.length, taken + 1, 'over the limit');
+                const over = await w.send(
+                  w.path('fee_note', await w.issuedNote(clinic, 'Limit 3')),
+                );
+                assert.match(over.html, /all the emails it may send today/u);
+                const left = [one, two];
+                const ends = await Promise.all(
+                  left.map(({ recordId }) => events(recordId)),
+                );
+                assert.equal(
+                  ends.filter((each) => each.length === 0).length,
+                  1,
+                );
+                // The next day it goes by itself, inside its 24 hours.
+                await pool.query(
+                  'UPDATE platform.mailbox_days SET day = day - 1 WHERE connection_id=$1',
+                  [box],
+                );
+                await m.pass();
+                assert.equal(server.taken.length, taken + 2);
+              } finally {
+                await pool.query(
+                  'UPDATE platform.mailboxes SET day_limit=200 WHERE connection_id=$1',
+                  [box],
+                );
+              }
             },
           );
 
@@ -680,21 +693,24 @@ test(
                 "UPDATE platform.mailboxes SET paused='signInRefused', paused_at=now() WHERE connection_id=$1",
                 [box],
               );
-              const taken = server.taken.length;
-              await m.pass();
-              assert.deepEqual(await events(mine.recordId), []);
-              assert.deepEqual(await events(theirs.recordId), [
-                'handing',
-                'sent',
-              ]);
-              assert.deepEqual(
-                server.taken.slice(taken).map(({ from }) => from),
-                ['second@harbour.example'],
-              );
-              await pool.query(
-                'UPDATE platform.mailboxes SET paused=NULL, paused_at=NULL WHERE connection_id=$1',
-                [box],
-              );
+              try {
+                const taken = server.taken.length;
+                await m.pass();
+                assert.deepEqual(await events(mine.recordId), []);
+                assert.deepEqual(await events(theirs.recordId), [
+                  'handing',
+                  'sent',
+                ]);
+                assert.deepEqual(
+                  server.taken.slice(taken).map(({ from }) => from),
+                  ['second@harbour.example'],
+                );
+              } finally {
+                await pool.query(
+                  'UPDATE platform.mailboxes SET paused=NULL, paused_at=NULL WHERE connection_id=$1',
+                  [box],
+                );
+              }
               await m.pass();
               assert.deepEqual(await events(mine.recordId), [
                 'handing',
@@ -730,7 +746,6 @@ test(
                     press,
                   ]),
                 );
-              assert.equal(await send(randomUUID()), 'mail.ownerOnly');
               assert.equal(await send(m.manager), 'done');
               assert.equal(await send(m.manager), 'done');
               await m.pass();
@@ -738,6 +753,7 @@ test(
                 server.taken.slice(taken).map(({ to }) => to),
                 [[OFFICE]],
               );
+              assert.equal(await send(randomUUID()), 'mail.ownerOnly');
             },
           );
 

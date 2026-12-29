@@ -2073,6 +2073,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   }),
   renewMailbox: mailAct('renewMailbox', MAIL_SOURCES.mailboxes, {
     label: 'Give the new password',
+    also: ['sends'],
     does: 'The mailbox goes on with a new password, with what waits. Another address or mail server is another mailbox.',
     whoMay: OWNER_ONLY,
     asks: [SECRET],
