@@ -297,6 +297,38 @@ test('a code names one record, for whoever may open it', async (t) => {
         /recordCode\.notAllowed/u,
       );
       assert.equal(await find('KT-400'), green.recordId);
+      await t.test(
+        'a record answer that could not have been offered is refused',
+        async () => {
+          const engine = recordCodeEngines({
+            codes,
+            queryGateway: app.runtime.queryGateway,
+          }).find(({ kind }) => kind === 'moveCode')!;
+          const answered = (to: string, actor: Actor = 'manager') =>
+            w.as(actor, (view) =>
+              engine.read(
+                view,
+                { ...green, company: scope, rowId: one!.codeId },
+                { to },
+                { filled: true, search: {} },
+              ),
+            );
+          // One that is not there, one of another company, itself, and one of
+          // a type whose codes this person may not change.
+          for (const [to, reason, actor] of [
+            [randomUUID(), 'notTo'],
+            [theirs.recordId, 'notTo'],
+            [green.recordId, 'same'],
+            [low.recordId, 'notTo', 'buyer'],
+          ] as const) {
+            const read = await answered(to, actor);
+            assert.equal(read.kind, 'refused', JSON.stringify(read));
+            assert.equal((read as { reason: string }).reason, reason);
+          }
+          assert.equal((await answered(low.recordId)).kind, 'review');
+          assert.equal(await find('KT-400'), green.recordId);
+        },
+      );
       // On a shelf already, it stays where it is on the kettle too.
       await add(theirs, 'KT-400', 'manager', second);
       await move(low);

@@ -6,8 +6,10 @@
  * nobody here has heard of, by a scan on its form and by a button on its page.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { countLineEngine } from '../../packages/postgres-provider/src/opening-acts.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   FINISHED,
@@ -212,6 +214,40 @@ test(
               // What was not saved is not on it.
               await page.goto(detail);
               await scan('LABEL-8', /D-8: line 1, How many 2/u);
+            },
+          );
+
+          await t.test(
+            'a record answer that could not have been offered is refused',
+            async () => {
+              const { recordId } = await w.world.create(BASKETS, {
+                name: 'Forged basket',
+              });
+              const engine = countLineEngine(
+                w.runtime.queryGateway,
+                w.runtime.recordCodes,
+              );
+              const answered = (what: string) =>
+                w.runtime.entry.run(w.manager, (view) =>
+                  engine.read(
+                    view,
+                    {
+                      entityId: entity(BASKETS),
+                      company: COMPANY,
+                      recordId,
+                      rowId: null,
+                    },
+                    { what },
+                    { filled: true, search: {} },
+                  ),
+                );
+              // One that is not there, one of another type, and no record.
+              for (const what of [randomUUID(), recordId, 'DRILL']) {
+                const read = await answered(what);
+                assert.equal(read.kind, 'refused', JSON.stringify(read));
+                assert.equal((read as { reason: string }).reason, 'noPlace');
+              }
+              assert.equal((await answered(drill)).kind, 'opens');
             },
           );
 
