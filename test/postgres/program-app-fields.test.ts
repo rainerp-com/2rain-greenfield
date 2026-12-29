@@ -1,4 +1,4 @@
-// postgres-suite: postgres-748 (estimate 450 s)
+// postgres-suite: postgres-748 (estimate 600 s)
 /**
  * DOOR-1, slice 1c: the yes keeps the fields that it told, and every other one
  * waits for the next: one that was hidden, one that was added, one that the
@@ -49,6 +49,7 @@ test('an app is given the fields that the last yes told, and no other', async (t
         sign,
         turn,
         zibbet,
+        rollback,
       } = signed;
       // The page for its programmer, on a list that the company made of it.
       const { rows: live } = await pool.query<{
@@ -196,6 +197,62 @@ test('an app is given the fields that the last yes told, and no other', async (t
             /"newFieldsWithIt":"Colour, Margin, Rate, Weight"/u,
           );
           await given('signed', 'name', 'weight', 'rate', 'margin');
+        },
+      );
+      await t.test(
+        'a field of the same name is another one after the design went back',
+        async () => {
+          await goLive(add('Colour again', { type: 'text' }));
+          await choose();
+          await sign();
+          const colour = field('colour_again');
+          assert.ok(colour in (await zibbet()).values);
+          await rollback();
+          assert.ok(!(colour in (await zibbet()).values));
+          await goLive(add('Colour again', { type: 'text' }));
+          assert.ok(
+            !(colour in (await zibbet()).values),
+            'the old yes gave it',
+          );
+          assert.equal(await choose(), 'needsPasskey');
+          await sign();
+          assert.ok(colour in (await zibbet()).values);
+        },
+      );
+      await t.test(
+        'a yes, and a choice that holds at once, wait for a go-live under way',
+        async () => {
+          const golive = await pool.connect();
+          /** While the row of the running design is held, as a go-live holds it. */
+          const waits = async (act: () => Promise<unknown>) => {
+            await golive.query('BEGIN');
+            await golive.query(
+              'SELECT 1 FROM platform.active_release_pointers WHERE (tenant_id,environment_id)=($1,$2) FOR UPDATE',
+              [tenant, environment],
+            );
+            let over = false;
+            const done = act().finally(() => {
+              over = true;
+            });
+            for (let time = 0; time < 100 && !over; time += 1) {
+              const { rows } = await pool.query<{ n: number }>(
+                'SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND a.datname=current_database()',
+              );
+              if (rows[0]!.n > 0) break;
+              await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            const before = over;
+            await golive.query('COMMIT');
+            await done;
+            return !before;
+          };
+          try {
+            await goLive(add('Shade', { type: 'text' }));
+            assert.equal(await waits(choose), true, 'the choice');
+            assert.equal(await waits(sign), true, 'the yes');
+          } finally {
+            golive.release();
+          }
         },
       );
     },

@@ -883,9 +883,9 @@
     },
     {
       "name": "door-1c-hidden-leaves-the-yes",
-      "claim": "A field that is hidden after the yes waits when it is shown again.",
+      "claim": "A field that is hidden after the yes, or is gone with a design that is brought back, waits when it is there again.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": " AND NOT q.fields->'hidden' @> one.hidden;",
+      "original": " AND (NOT q.fields->'hidden' @> one.hidden OR NOT one.told @> (q.fields->'told'));",
       "replacement": " AND false;",
       "test": {
         "files": ["test/postgres/program-app-fields.test.ts"]
@@ -900,6 +900,11 @@
           "file": "test/postgres/program-app-fields.test.ts",
           "name": "the next yes names them, as they are at that moment",
           "expected": "rate, "
+        },
+        {
+          "file": "test/postgres/program-app-fields.test.ts",
+          "name": "a field of the same name is another one after the design went back",
+          "expected": "the old yes gave it"
         }
       ]
     },
@@ -917,6 +922,23 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "the logins hold exactly what the list for the owner says",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-yes-waits-for-a-go-live",
+      "claim": "A yes and a go-live come one after the other.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "  PERFORM 1 FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id) = (t, e) FOR SHARE; END",
+      "replacement": "  PERFORM 1 FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id) = (t, e); END",
+      "test": {
+        "files": ["test/postgres/program-app-fields.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-fields.test.ts",
+          "name": "a yes, and a choice that holds at once, wait for a go-live under way",
+          "expected": "the choice"
         }
       ]
     }

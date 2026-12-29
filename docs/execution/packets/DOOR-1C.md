@@ -1,6 +1,6 @@
 # DOOR-1C: a role for an app, a yes that names what it reads, reports, the page for its programmer
 
-Status: CODE FINAL (closed; nothing opens; the read at a5a043975, REVISE, is cured: C1 in section 2, C2 in the table). Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Migration `0404_program_door.sql`, one for 1a, 1b and this. Critical: rights.
+Status: ACCEPTED at ee8ecdcf1 (`claude/review-DOOR-1C-cures`; closed, nothing opens). Its three small points are taken after it and are read with the first slice of DOOR-2: a yes and a go-live wait for each other; a design that is brought back takes from the yes the fields it does not have; section 6. Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Migration `0404_program_door.sql`, one for 1a, 1b and this. Critical: rights.
 CI tier: pull request
 
 ## For the owner: every new right of 1c (the older ones: DOOR-1B, same place)
@@ -60,11 +60,12 @@ An eleventh connection is refused, so the pages keep theirs.
 - **To stop it at once:** `ALTER ROLE north_star_program NOLOGIN` and end its sessions. No page uses that login.
 
 ## 6. Known, and left
+- **A column that the door does not store but works out from two fields that were told is given at once.** It tells nothing that those two do not. A column that has a hidden or a waiting field in it is not given.
 - An order of a list goes by all its values, so a list sorted by a field that waits for a yes tells the order, never the value.
 - A field that started from a hidden value under a rule of an older design is told once its own hiding is lifted and signed.
 
 ## Gates, with counts (Node 22.22.2, PostgreSQL 16 in the sandbox)
-- On PostgreSQL: `program-app-rights` 7 steps and `program-app-fields` 5 (new, with 6 and 8 real go-lives), `program-apps` 10, `program-door` 24, `role-choices` 12, `role-choices-role` 1, `connection-core` 58, `standing-authority` 15, `source-lists` 12, `migrations` 10, `application-grants` 4, `module-storage-older-tables` 2, `current-policy` 2, `staff-open-kinds` 1: all pass.
+- On PostgreSQL: `program-app-rights` 7 steps and `program-app-fields` 7 (new, with 6 and 12 real go-lives), `program-apps` 10, `program-door` 24, `role-choices` 12, `role-choices-role` 1, `connection-core` 58, `standing-authority` 15, `source-lists` 12, `migrations` 10, `application-grants` 4, `module-storage-older-tables` 2, `current-policy` 2, `staff-open-kinds` 1: all pass.
 - Units: `program-fields-closed` 4 (new), `role-choices`, `role-shared`, `step-buttons`, `company-rule`, `line-host` and the others that name what changed: pass. The assistant is told of two more lists, two more columns and one more act; the pin of its words moved by exactly that, compared line by line.
 - Controls run red and restored: the 18 of 1c, and `door-1b-owner-turns-on` and `door-1b-refusals-told-to`, whose text moved.
 - Architecture: green but for what needs a real Docker: `dependency-boundaries` 3 and `repository-hygiene` 1. `test-lock-observability` does not end here.

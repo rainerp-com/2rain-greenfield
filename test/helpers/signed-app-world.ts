@@ -227,6 +227,11 @@ async function open(
     sign,
     turn,
     zibbet,
+    /** The design before the last go-live. */
+    rollback: async () => {
+      const back = await service.rollback();
+      assert.equal(back.status, 'rolledBack', JSON.stringify(back));
+    },
   };
 }
 export type SignedApp = Awaited<ReturnType<typeof open>>;

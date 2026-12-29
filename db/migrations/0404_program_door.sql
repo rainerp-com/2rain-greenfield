@@ -382,22 +382,27 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         LATERAL jsonb_array_elements(coalesce(r->'shownFieldIds', '[]')) p WHERE (a.tenant_id, a.environment_id) = (t, e) AND r->>'roleKey' = key))
     FROM north_star_internal.program_fields(t, e, key, pairs) f
 $$;
+-- A yes and a go-live come one after the other: whichever is second sees the first.
+CREATE FUNCTION north_star_internal.program_design_held(t uuid, e uuid) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  PERFORM 1 FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id) = (t, e) FOR SHARE; END $$;
 -- What was signed last for an app, whole.
 CREATE FUNCTION north_star_internal.program_last_yes(connection uuid) RETURNS platform.connection_program_rights
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT y FROM platform.connection_program_rights y WHERE y.connection_id = connection AND y.proof_id IS NOT NULL ORDER BY y.signed_at DESC, y.choice_id LIMIT 1
 $$;
--- A field that a design hides from the role of an app leaves the yes at that go-live:
--- shown again, it waits for the next one.
+-- A go-live keeps in the yes only what its design has and shows the role. A field that it
+-- hides, or does not have, waits for the next yes when it is there again.
 CREATE FUNCTION north_star_internal.program_fields_kept() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   UPDATE platform.connection_program_rights q SET fields = q.fields || jsonb_build_object(
-      'told', (SELECT coalesce(jsonb_agg(f ORDER BY f), '[]') FROM jsonb_array_elements_text(q.fields->'told') f WHERE NOT one.hidden ? f),
+      'told', (SELECT coalesce(jsonb_agg(f ORDER BY f), '[]') FROM jsonb_array_elements_text(q.fields->'told') f WHERE one.told ? f),
       'hidden', (SELECT coalesce(jsonb_agg(DISTINCT f ORDER BY f), '[]') FROM jsonb_array_elements_text(q.fields->'hidden' || one.hidden) f))
-    FROM (SELECT y.choice_id, y.connection_id, north_star_internal.program_fields_now(NEW.tenant_id, NEW.environment_id, y.role_key, y.grants)->'hidden' AS hidden
+    FROM (SELECT y.choice_id, y.connection_id, f->'hidden' AS hidden, f->'told' AS told
         FROM platform.connection_programs x JOIN platform.connections c USING (connection_id) CROSS JOIN LATERAL north_star_internal.program_last_yes(x.connection_id) y
+          CROSS JOIN LATERAL north_star_internal.program_fields_now(NEW.tenant_id, NEW.environment_id, y.role_key, y.grants) f
        WHERE (x.tenant_id, x.environment_id) = (NEW.tenant_id, NEW.environment_id) AND c.status <> 'revoked' AND y.choice_id IS NOT NULL) one
-   WHERE (q.connection_id, q.choice_id) = (one.connection_id, one.choice_id) AND NOT q.fields->'hidden' @> one.hidden;
+   WHERE (q.connection_id, q.choice_id) = (one.connection_id, one.choice_id) AND (NOT q.fields->'hidden' @> one.hidden OR NOT one.told @> (q.fields->'told'));
   RETURN NULL; END $$;
 CREATE TRIGGER program_fields_kept AFTER UPDATE OF release_id ON platform.active_release_pointers
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_fields_kept();
@@ -418,6 +423,7 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   SELECT * INTO role FROM north_star_internal.staff_role_catalog(c.tenant_id, c.environment_id) r WHERE r.version = chosen;
   IF role.version IS NULL OR NOT role.grants @> '[["northstar.programs:permission.app_role"]]' THEN
     RAISE EXCEPTION 'connection.roleNotForApps' USING ERRCODE = '42704'; END IF;
+  PERFORM north_star_internal.program_design_held(c.tenant_id, c.environment_id);
   last := north_star_internal.program_last_yes(c.connection_id);
   DELETE FROM platform.connection_program_rights x WHERE x.connection_id = c.connection_id AND x.proof_id IS NULL;
   INSERT INTO platform.connection_program_rights (tenant_id, environment_id, company_id, connection_id, role_version, role_key, label, grants, fields, chosen_by)
@@ -478,6 +484,7 @@ DECLARE k platform.connections; y platform.connection_program_rights; did text :
     = (proof.tenant_id, proof.environment_id, proof.company_id, proof.target_ids[1]) FOR UPDATE;
   IF k.status = 'draft' OR k.connection_id IS NULL OR NOT EXISTS (SELECT FROM platform.connection_programs q WHERE q.connection_id = k.connection_id) THEN
     did := north_star_internal.connection_consume_any(proof, facts); END IF;
+  PERFORM north_star_internal.program_design_held(proof.tenant_id, proof.environment_id);
   UPDATE platform.connection_program_rights q SET proof_id = proof.proof_id, signed_at = clock_timestamp(),
       fields = north_star_internal.program_fields_now(q.tenant_id, q.environment_id, q.role_key, q.grants)
     WHERE q.connection_id = k.connection_id AND q.proof_id IS NULL RETURNING * INTO y;
