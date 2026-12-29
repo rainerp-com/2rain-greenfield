@@ -11,6 +11,7 @@
  */
 import { CURRENCY_MINOR_UNITS_V0 } from '../../canonical-model/src/index.js';
 import { planConfirmationClasses, type ConfirmationClass } from './risk.js';
+import type { RunCleared, RunMoves, RunState } from './run-state.js';
 
 export interface AiLimit {
   readonly limitId: string;
@@ -20,7 +21,10 @@ export interface AiLimit {
   readonly recordTypeIds: readonly string[] | 'all';
   readonly how: 'ask' | 'never';
   readonly when: 'always' | 'nobodyThere';
-  /** Only above this amount, in the smallest unit of the currency. */
+  /**
+   * Only above this amount, in the smallest unit of the currency. Amounts are
+   * added up over one plan, and over one chat with the chats it opened.
+   */
   readonly above: {
     readonly currency: string;
     readonly amount: bigint;
@@ -65,21 +69,90 @@ export function deedAmount(
 /** The beginning: the AI may do everything. */
 export const NO_LIMITS: readonly AiLimit[] = Object.freeze([]);
 
+type Amount = NonNullable<AiDeed['amount']>;
+
+/** A deed that was done, or of which nobody knows that it was not. */
+export interface DoneDeed {
+  /** Empty: not known, so it may be of any. The same for the types. */
+  readonly kinds: readonly string[];
+  readonly recordTypeIds: readonly string[];
+  readonly amount: AiDeed['amount'];
+  /** Whether a yes answered this limit about it. */
+  cleared(limitId: string): boolean;
+}
+
+/** What a limit with an amount adds up to; `null` where a part is not known. */
+export interface LimitSum {
+  readonly limitId: string;
+  readonly above: Amount;
+  /** What was done before, since the last yes that showed this sum. */
+  readonly before: Amount | null;
+  /** The same with what is about to be done. */
+  readonly total: Amount | null;
+}
+
 export type AiMay =
   | { readonly may: 'do' }
-  /** Which limits said so: the card names them, and a person can lift them. */
-  | { readonly may: 'ask' | 'never'; readonly limitIds: readonly string[] };
+  | {
+      readonly may: 'ask' | 'never';
+      /** Which limits said so: the card names them, a person can lift them. */
+      readonly limitIds: readonly string[];
+      /** Of those with an amount. The card shows them: a yes clears no other. */
+      readonly sums?: readonly LimitSum[];
+    };
 
-export function aiMay(limits: readonly AiLimit[], deed: AiDeed): AiMay {
-  const hit = limits.filter((limit) => holds(limit, deed));
-  const never = hit.filter((limit) => limit.how !== 'ask');
+/** The strongest answer to one deed, or to several that are done together. */
+export function aiMay(
+  limits: readonly AiLimit[],
+  deeds: AiDeed | readonly AiDeed[],
+  done: readonly DoneDeed[] = [],
+): AiMay {
+  const asked = Array.isArray(deeds)
+    ? (deeds as readonly AiDeed[])
+    : [deeds as AiDeed];
+  const hit = limits.flatMap((limit) => {
+    const about = asked.filter(
+      (deed) =>
+        isAbout(limit, deed) &&
+        !(limit.when === 'nobodyThere' && deed.somebodyThere),
+    );
+    if (about.length === 0) return [];
+    const { above, limitId } = limit;
+    if (above === null) return [{ limit, sum: [] }];
+    const earlier = done.filter(
+      (deed) =>
+        isAbout(limit, deed) &&
+        // What a company forbids, no yes has answered.
+        (limit.how !== 'ask' || !deed.cleared(limitId)),
+    );
+    const before = added(above.currency, earlier);
+    const total = added(above.currency, [...earlier, ...about]);
+    return total && total.amount <= above.amount
+      ? []
+      : [{ limit, sum: [{ limitId, above, before, total }] }];
+  });
+  const never = hit.filter(({ limit }) => limit.how !== 'ask');
   const strongest = never.length > 0 ? never : hit;
-  return strongest.length === 0
-    ? { may: 'do' }
-    : {
-        may: never.length > 0 ? 'never' : 'ask',
-        limitIds: strongest.map((limit) => limit.limitId),
-      };
+  if (strongest.length === 0) return { may: 'do' };
+  const sums = strongest.flatMap(({ sum }) => sum);
+  return {
+    may: never.length > 0 ? 'never' : 'ask',
+    limitIds: strongest.map(({ limit }) => limit.limitId),
+    ...(sums.length > 0 ? { sums } : {}),
+  };
+}
+
+/** Money out may be written as a minus: its size counts, and nothing is netted. */
+function added(
+  currency: string,
+  parts: readonly Pick<AiDeed, 'amount'>[],
+): Amount | null {
+  let sum = 0n;
+  for (const { amount } of parts) {
+    if (amount?.currency !== currency) return null;
+    sum += amount.amount < 0n ? -amount.amount : amount.amount;
+  }
+  return { currency, amount: sum };
 }
 
 /** A deed as whoever plans it knows it. */
@@ -87,33 +160,139 @@ export type PlannedFacts = Pick<AiDeed, 'recordTypeIds' | 'amount'> & {
   readonly kind: ConfirmationClass;
 };
 
+/** Its own kind, and "many at once" where it is one of many. */
+export const kindsOf = (
+  { kind }: Pick<PlannedFacts, 'kind'>,
+  size: number,
+): readonly ConfirmationClass[] => [
+  kind,
+  ...planConfirmationClasses(
+    Array.from({ length: size }, () => 'read' as const),
+  ).filter((one) => one === 'bulk'),
+];
+
 /**
- * What the limits say to a plan, or to one deed of a plan with `size` steps.
- * Every chat asks this one, whoever works in it. The strongest answer counts.
+ * What the limits say to a plan, or to one deed of a plan with `size` steps,
+ * after what was `done`. Every chat asks this one, whoever works in it.
  */
-export function planMay(
+export const planMay = (
   limits: readonly AiLimit[],
   somebodyThere: boolean,
   steps: readonly PlannedFacts[],
+  done: readonly DoneDeed[] = [],
   size = steps.length,
-): AiMay {
-  const bulk = planConfirmationClasses(
-    Array.from({ length: size }, () => 'read' as const),
-  ).filter((kind) => kind === 'bulk');
-  const answers = steps.map(({ kind, recordTypeIds, amount }) =>
-    aiMay(limits, {
-      kinds: [kind, ...bulk],
-      recordTypeIds,
+): AiMay =>
+  aiMay(
+    limits,
+    steps.map((step) => ({
+      kinds: kindsOf(step, size),
+      recordTypeIds: step.recordTypeIds,
       somebodyThere,
-      // Not known: a limit above an amount then counts for it.
-      amount,
-    }),
+      amount: step.amount,
+    })),
+    done,
   );
-  return (
-    answers.find(({ may }) => may === 'never') ??
-    answers.find(({ may }) => may === 'ask') ?? { may: 'do' }
+
+/** Whether any limit needs to know what was done before. */
+export const addsUp = (limits: readonly AiLimit[]): boolean =>
+  limits.some(({ above }) => above !== null);
+
+/** The yes of a person to the plan of a deed. */
+export interface SaidYes {
+  /** Whether the card showed the sum of this limit. */
+  showed(limitId: string): boolean;
+  /** The amount of this deed on the card; `null`: that it is not known. */
+  readonly amount: AiDeed['amount'];
+}
+
+/**
+ * The same for one deed right before it is done. A yes answers every limit that
+ * asks about it, but a limit with an amount only for what the card showed: its
+ * sum, and no more for this deed than was read there.
+ */
+export function deedMay(
+  limits: readonly AiLimit[],
+  somebodyThere: boolean,
+  deed: PlannedFacts,
+  size: number,
+  done: readonly DoneDeed[],
+  yes: SaidYes | null,
+): AiMay {
+  const may = planMay(limits, somebodyThere, [deed], done, size);
+  if (may.may !== 'ask' || !yes) return may;
+  const sizeOf = ({ amount }: Amount) => (amount < 0n ? -amount : amount);
+  const asRead =
+    yes.amount === null ||
+    (deed.amount?.currency === yes.amount.currency &&
+      sizeOf(deed.amount) <= sizeOf(yes.amount));
+  const open = (may.sums ?? []).filter(
+    ({ limitId }) => !(asRead && yes.showed(limitId)),
+  );
+  return open.length === 0
+    ? { may: 'do' }
+    : { may: 'ask', limitIds: open.map(({ limitId }) => limitId), sums: open };
+}
+
+/** How a deed is written down before it is done, for the sums after it. */
+export const movesOf = (deed: PlannedFacts, size: number): RunMoves => ({
+  kinds: kindsOf(deed, size),
+  recordTypeIds: deed.recordTypeIds,
+  currency: deed.amount?.currency ?? null,
+  amount: deed.amount?.amount.toString() ?? null,
+});
+
+/**
+ * Every deed of these runs that counts: one whose end is not known too, and one
+ * that is about to be tried again. `except`: the one that is asked about.
+ */
+export function doneIn(
+  runs: readonly RunState[],
+  except?: { readonly runId: string; readonly no: number },
+): readonly DoneDeed[] {
+  return runs.flatMap((run) =>
+    run.steps
+      .filter(
+        ({ no, writes, state, moves }) =>
+          writes &&
+          state !== 'refused' &&
+          moves !== null &&
+          !(run.runId === except?.runId && no === except.no),
+      )
+      .map(({ no, moves, yes }): DoneDeed => {
+        const wait = yes && run.waits.find((w) => w.waitId === yes.waitId);
+        const shown = wait?.for.kind === 'yes' ? wait.for.clears : undefined;
+        return {
+          kinds: moves?.kinds ?? [],
+          recordTypeIds: moves?.recordTypeIds ?? [],
+          amount:
+            moves?.currency && moves.amount !== null
+              ? { currency: moves.currency, amount: BigInt(moves.amount) }
+              : null,
+          cleared: (limitId) =>
+            shown?.[limitId] !== undefined ||
+            runs.some(
+              ({ cleared }) => (cleared[limitId]?.[run.runId] ?? 0) >= no,
+            ),
+        };
+      }),
   );
 }
+
+/** What a card that shows these sums, taken from these runs, is about. */
+export const clearedBy = (
+  may: AiMay,
+  runs: readonly RunState[],
+): RunCleared => {
+  const upTo = Object.fromEntries(
+    runs.map(({ runId, steps }) => [runId, steps.length]),
+  );
+  return Object.fromEntries(
+    (may.may === 'ask' ? (may.sums ?? []) : []).map(({ limitId }) => [
+      limitId,
+      upTo,
+    ]),
+  );
+};
 
 /** Why a deed is not done now, for the AI and the person; `null`: it is. */
 export function whyNot(may: AiMay): string | null {
@@ -125,22 +304,17 @@ export function whyNot(may: AiMay): string | null {
 }
 
 /** Whether a limit is about this deed. In doubt it is: somebody set it. */
-function holds(limit: AiLimit, deed: AiDeed): boolean {
-  const { kinds, recordTypeIds, above } = limit;
-  if (kinds !== 'all' && !deed.kinds.some((kind) => kinds.includes(kind)))
-    return false;
-  // A deed whose record types are not known may be about any of them.
-  if (
-    recordTypeIds !== 'all' &&
-    deed.recordTypeIds.length > 0 &&
-    !deed.recordTypeIds.some((id) => recordTypeIds.includes(id))
-  )
-    return false;
-  if (limit.when === 'nobodyThere' && deed.somebodyThere) return false;
-  if (above && deed.amount && deed.amount.currency === above.currency) {
-    const { amount } = deed.amount;
-    // Money out may be written as a minus: its size counts.
-    return (amount < 0n ? -amount : amount) > above.amount;
-  }
-  return true;
+function isAbout(
+  { kinds, recordTypeIds }: AiLimit,
+  deed: Pick<DoneDeed, 'kinds' | 'recordTypeIds'>,
+): boolean {
+  return (
+    (kinds === 'all' ||
+      deed.kinds.length === 0 ||
+      kinds.some((kind) => deed.kinds.includes(kind))) &&
+    // A deed whose record types are not known may be about any of them.
+    (recordTypeIds === 'all' ||
+      deed.recordTypeIds.length === 0 ||
+      deed.recordTypeIds.some((id) => recordTypeIds.includes(id)))
+  );
 }

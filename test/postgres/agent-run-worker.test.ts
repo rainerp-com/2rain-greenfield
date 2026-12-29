@@ -237,6 +237,8 @@ const mortalStore = (store: RunStore, life: Life): RunStore => ({
   claim: (...asked) =>
     life.dead ? Promise.resolve(null) : store.claim(...asked),
   add: (held, entries) => life.does(() => store.add(held, entries)),
+  addTogether: (...asked) => life.does(() => store.addTogether(...asked)),
+  together: (held) => life.lives(() => store.together(held)),
   heard: (held) => life.lives(() => store.heard(held)),
   save: (...asked) => life.does(() => store.save(...asked)),
   stopHelpers: (held) => life.lives(() => store.stopHelpers(held)),

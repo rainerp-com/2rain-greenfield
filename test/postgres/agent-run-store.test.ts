@@ -973,6 +973,100 @@ test('the runs of the AI in the database', async (t) => {
           },
         );
 
+        await t.test(
+          'of a chat and those it opened, one at a time asks what all did',
+          async () => {
+            const mine = await as(ann);
+            const by = worker();
+            const lead = await begin(mine);
+            let held = (await by.claim())!;
+            assert.equal(held.run.runId, lead);
+            const helpers = [randomUUID(), randomUUID()];
+            for (const runId of helpers)
+              held = await by.beginHelper(
+                held,
+                { runId, limit: 100, mayWrite: true },
+                words('Help'),
+              );
+            await by.add(held, [
+              { event: { kind: 'read', count: 1 } },
+              { event: { kind: 'released' } },
+            ]);
+            const others = [
+              (await by.claim([lead]))!,
+              (await by.claim([lead]))!,
+            ];
+            assert.deepEqual(
+              others.map(({ run }) => run.runId).sort(),
+              helpers.sort(),
+            );
+            // Somebody else has the lead for a moment, and both wait for it.
+            const client = await pool.connect();
+            const seen: number[] = [];
+            let written = 0;
+            let both: Promise<number>[] = [];
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                'SELECT 1 FROM platform.agent_runs WHERE run_id=$1 FOR UPDATE',
+                [lead],
+              );
+              both = others.map((one) =>
+                by
+                  .addTogether(
+                    one,
+                    [
+                      {
+                        event: {
+                          kind: 'stepBegan',
+                          no: 1,
+                          tool: 'pay',
+                          input: 'x',
+                          writes: true,
+                          yes: null,
+                          moves: null,
+                        },
+                      },
+                    ],
+                    (runs) => {
+                      assert.equal(runs.length, 3);
+                      seen.push(runs.flatMap(({ steps }) => steps).length);
+                      return true;
+                    },
+                  )
+                  .then(() => (written += 1)),
+              );
+              await new Promise((done) => setTimeout(done, 300));
+              assert.equal(written, 0, 'one did not wait for the lead');
+            } finally {
+              await client.query('COMMIT');
+              client.release();
+            }
+            await Promise.all(both);
+            // The second one sees what the first one began.
+            assert.deepEqual(seen.sort(), [0, 1]);
+            // Refused: nothing is written.
+            const third = await by.heard(others[0]!);
+            assert.equal(
+              await by.addTogether(
+                third,
+                [{ event: { kind: 'spent', amount: 1 } }],
+                () => false,
+              ),
+              null,
+            );
+            assert.equal((await by.heard(third)).seq, third.seq);
+            for (const one of others)
+              await finish(
+                await by.add(await by.heard(one), [
+                  { event: { kind: 'stepEnded', no: 1, how: 'done' } },
+                ]),
+                by,
+              );
+            await finish((await by.claim())!, by);
+          },
+        );
+
         await t.test('history stays, also for the installer', async () => {
           for (const table of TABLES) {
             const { rows } = await admin.query(

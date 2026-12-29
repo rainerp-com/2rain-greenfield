@@ -16,6 +16,7 @@ import {
   LIMITED_DEEDS,
   limitSentence,
   limitWords,
+  NOT_ADDED,
   WHEN_WORDS,
   type LimitWords,
 } from '../../operations-agent/src/limit-words.js';
@@ -163,6 +164,7 @@ export function aiLimitEngines(limitsOf: LimitsOf): readonly StepEngine[] {
             hints: [
               'Without a limit the AI does whatever the person it works for may do.',
               'Where it cannot be told how much something moves, a limit with an amount holds as well.',
+              NOT_ADDED,
             ],
             problem: limit,
           };
@@ -174,6 +176,7 @@ export function aiLimitEngines(limitsOf: LimitsOf): readonly StepEngine[] {
             {
               kind: 'follows',
               sentences: [
+                ...(limit.above ? [NOT_ADDED] : []),
                 'It holds from now on, for the AI of everybody in this company, also in chats that are at work.',
                 'Everybody in the company who opens this page sees it. Only an owner of the business can lift it.',
               ],
