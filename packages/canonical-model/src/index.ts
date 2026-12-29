@@ -411,6 +411,8 @@ export * from './press-undo.js';
 export * from './line-move.js';
 export * from './exchange-asks.js';
 export * from './first-page.js';
+export * from './page-parts.js';
+export * from './own-page.js';
 export * from './step-deadline.js';
 export * from './step-deadline-source.js';
 export * from './workflow-sources.js';

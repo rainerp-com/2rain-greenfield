@@ -415,6 +415,8 @@ const suiteDefinitions = [
       'test/unit/opening-bills-customize.test.ts',
       'test/unit/own-company-bills.test.ts',
       'test/unit/own-credit-read.test.ts',
+      'test/unit/own-page-drawn.test.ts',
+      'test/unit/own-page.test.ts',
       'test/unit/own-result-customize.test.ts',
       'test/unit/pack-postgres-shards.test.ts',
       'test/unit/page-look.test.ts',

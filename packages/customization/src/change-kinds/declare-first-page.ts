@@ -5,29 +5,80 @@ import {
   firstPagePartKey,
   firstPagesOf,
 } from '../../../canonical-model/src/first-page.js';
+import {
+  MAX_OWN_PAGE_PARTS,
+  ownPageChoices,
+  ownPagesOf,
+  ownPageThatOpens,
+} from '../../../canonical-model/src/own-page.js';
+import { MAX_PAGE_WORDS } from '../../../canonical-model/src/page-parts.js';
 import { applyFirstPage } from '../apply/declare-first-page.js';
+import { NOT_IN_MENU, TOP_OF_MENU, menuWord } from '../apply/own-page.js';
+import {
+  pageFormFields,
+  pageFormWords,
+  pageTextChoices,
+  type PageFormChoice as Choice,
+  type PageFormLimits,
+} from '../page-form.js';
 import { defineChangeKind } from './descriptor.js';
+import { draftId, draftName } from './draft-ids.js';
 
-interface Choice {
-  readonly value: string;
-  readonly label: string;
-}
 /** One role of the company, what its page can show, and what it shows now. */
-export interface FirstPageOffer {
+interface RolePageOffer {
   readonly roleKey: string;
   readonly roleLabel: string;
   readonly parts: readonly Choice[];
   readonly now: readonly string[];
 }
+/** PAGES-1: a new page of the company's own, or one that stands. */
+interface OwnPageOffer {
+  readonly roleKey?: undefined;
+  readonly roles: readonly Choice[];
+  readonly menus: readonly Choice[];
+  readonly parts: readonly Choice[];
+  /** What stands on the page, in the form's words; nothing for a new one. */
+  readonly now: readonly string[];
+  readonly page?: {
+    readonly page: string;
+    readonly title: string;
+    readonly roles: readonly string[];
+    readonly opensFirstFor: readonly string[];
+    readonly menu: string;
+    readonly texts: readonly string[];
+  };
+}
+export type FirstPageOffer = RolePageOffer | OwnPageOffer;
 
+const LIMITS: PageFormLimits = {
+  texts: 8,
+  characters: MAX_PAGE_WORDS,
+  parts: Math.max(MAX_FIRST_PAGE_PARTS, MAX_OWN_PAGE_PARTS),
+};
+const roleKey = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u);
 /**
- * FIRST-PAGE-1. The persisted member, and the drafter's input as it is. It
- * states the whole page of one role, in order; no parts takes the page off.
+ * FIRST-PAGE-1. The persisted member, and the drafter's input as it is. With
+ * `roleKey` it states the whole first page of that role; without it (PAGES-1)
+ * a page of the company's own, `page` naming one that stands. No parts takes
+ * the page off.
  */
 export const FirstPagePatch = z.strictObject({
   kind: z.literal('declareFirstPage'),
-  roleKey: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/u),
-  parts: z.array(z.string().min(1).max(800)).max(MAX_FIRST_PAGE_PARTS),
+  roleKey: roleKey.optional(),
+  page: draftId.optional(),
+  title: draftName.optional(),
+  /** Who sees it. */
+  roles: z.array(roleKey).max(32).optional(),
+  /** The roles that begin with it. */
+  opensFirstFor: z.array(roleKey).max(32).optional(),
+  /** A module, "top", or "none". */
+  menu: z.string().min(1).max(180).optional(),
+  /** What the page says; `parts` places them, as "text 1", "text 2". */
+  texts: z
+    .array(z.string().max(LIMITS.characters))
+    .max(LIMITS.texts)
+    .optional(),
+  parts: z.array(z.string().min(1).max(800)).max(LIMITS.parts),
 });
 
 export function firstPageOffers(
@@ -41,13 +92,15 @@ export function firstPageOffers(
   if (roles.length === 0) return [];
   const choices = firstPageChoices(definition);
   const pages = firstPagesOf(definition);
-  return roles
-    .map(({ roleKey, label, applicationPermissions: may }) => {
-      const now = (
-        pages.find((page) => page.roleKey === roleKey)?.parts ?? []
-      ).map(firstPagePartKey);
+  const ofRoles: RolePageOffer[] = roles
+    // A role that begins with a page of the company's own has its page.
+    .filter((one) => !ownPageThatOpens(definition, one.roleKey))
+    .map(({ roleKey: key, label, applicationPermissions: may }) => {
+      const now = (pages.find((page) => page.roleKey === key)?.parts ?? []).map(
+        firstPagePartKey,
+      );
       return {
-        roleKey,
+        roleKey: key,
         roleLabel: label,
         // A part the role has no right to would never be on its page. SMART-LIST-1:
         // Late is a list like any other now; the older part stays where it is.
@@ -65,7 +118,64 @@ export function firstPageOffers(
     })
     .filter(({ parts, now }) => parts.length > 0 || now.length > 0)
     .sort((a, b) => a.roleLabel.localeCompare(b.roleLabel));
+  const sees = roles
+    .map((one) => ({ value: one.roleKey, label: one.label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const menus = [
+    { value: TOP_OF_MENU, label: 'In the menu, above the groups' },
+    ...(
+      (definition.modules ?? []) as readonly {
+        readonly moduleId: string;
+        readonly label: string;
+      }[]
+    ).map((one) => ({
+      value: one.moduleId,
+      label: `In the menu, under “${one.label}”`,
+    })),
+    { value: NOT_IN_MENU, label: 'Not in the menu' },
+  ];
+  const partsFor = (page?: string) => [
+    ...pageTextChoices(LIMITS),
+    ...ownPageChoices(definition, page).map(({ value, label }) => ({
+      value,
+      label,
+    })),
+  ];
+  const own: OwnPageOffer[] = [
+    { roles: sees, menus, parts: partsFor(), now: [] },
+    ...ownPagesOf(definition).map((one) => {
+      const { texts, parts } = pageFormWords(one.parts);
+      return {
+        roles: sees,
+        menus,
+        parts: partsFor(one.pageId),
+        now: parts,
+        page: {
+          page: one.pageId,
+          title: one.title,
+          roles: one.roles,
+          opensFirstFor: one.opensFirstFor ?? [],
+          menu: menuWord(one),
+          texts,
+        },
+      };
+    }),
+  ];
+  return [...ofRoles, ...own];
 }
+
+const own = (offer: unknown) => {
+  const one = offer as FirstPageOffer;
+  return one.roleKey === undefined ? one : undefined;
+};
+const [texts, parts] = pageFormFields<FirstPageOffer>(
+  LIMITS,
+  (offer) => ({
+    choices: offer.parts,
+    now: { texts: own(offer)?.page?.texts ?? [], parts: offer.now },
+  }),
+  (offer) => own(offer) !== undefined,
+);
 
 export const firstPageKind = defineChangeKind({
   kind: 'declareFirstPage',
@@ -74,7 +184,7 @@ export const firstPageKind = defineChangeKind({
     code: 'CUSTOMIZE_FIRST_PAGE_INVALID',
     repairable: true,
     rules: [
-      'declareFirstPage names a listed role and listed parts, each once, at most twelve, in the order they stand on the page. It states the whole page; no parts takes it off. It is refused when it changes nothing. A list, a saved view, a report, a form or what gives the rows of a list that a page still shows cannot be taken away: take it off the page first.',
+      'declareFirstPage states a whole page: listed parts, each once, at most twelve, in the order they stand on it; no parts takes it off. With roleKey it is the first page of that role, of parts alone. Without roleKey it is a page of the company’s own: title and roles (listed role keys) are needed for a new one; page names one that stands, and then what is left out of title, roles, opensFirstFor, menu and texts stays as it is. opensFirstFor holds only roles that see the page, and a role begins with one page. menu is a listed place. At most four lists. "text 1" to "text 8" place the texts, and every text has a place. It is refused when it changes nothing. A list, a saved view, a report, a form, a page or what gives the rows of a list that a page still shows cannot be taken away: take it off the page first.',
     ],
   },
   targets: { key: 'firstPageOffers', offers: firstPageOffers },
@@ -82,7 +192,7 @@ export const firstPageKind = defineChangeKind({
   drafter: {
     input: FirstPagePatch,
     guidance:
-      'Use declareFirstPage when a role should meet something first ("the workshop starts with its open jobs"). roleKey is a listed role. parts are listed values of that role, in the order the owner wants: a number of records or a sum (card), the first rows of a list (list), a report, or a button that makes a record (create). What is late is a list of its own like any other (saveListView over a source): make it first, then show it here. State every part that should be on the page, also those there now; an empty list takes the page off and the role opens Today. A person with two such roles changes between both pages. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
+      'Use declareFirstPage for a page where people see and act: a page, screen, desk, cockpit or dashboard of the company’s own, or what a role meets first. A new page: title, roles (listed keys of who sees it), parts, and opensFirstFor for the roles that should begin with it. To change it: page, and every part it should have, also those there now; title, roles, menu and texts that you leave out stay. parts are listed values in the order the owner wants: a number of records or a sum (card), a list with its filters and buttons (list), a report with its chart, a button that makes a record (create), a button to another page (page). A tile pressed filters the list of the same name on the page, so put both there; a record opens beside the list. "text 1" places the first of texts; write a text only when asked for one. What is late, or waits, is a list of its own like any other (saveListView over a source): make it first, then show it here. With roleKey instead, and parts alone, it is the older first page of one role, which shows the first rows of a list; use it only to change a page listed so. No parts takes a page off. Each part is shown only as far as the person’s own rights go; publishing gives nobody a right and changes no record.',
     examples: [
       {
         kind: 'declareFirstPage',
@@ -93,25 +203,70 @@ export const firstPageKind = defineChangeKind({
           'create northstar.app:surface.custom_example_form',
         ],
       },
+      {
+        kind: 'declareFirstPage',
+        title: 'Counter',
+        roles: ['office'],
+        opensFirstFor: ['office'],
+        parts: [
+          'card northstar.app:surface.custom_example_list',
+          'list northstar.app:surface.custom_example_list',
+        ],
+      },
     ],
   },
   builder: {
     reviewLabel: (label) =>
-      label ? `First page of “${label}”` : 'The first page of a role',
+      label ? `Page: “${label}”` : 'A page of your own, or the first of a role',
     fields: [
       {
-        name: 'parts',
-        label: 'On the page, in this order',
-        control: 'ordered',
-        places: MAX_FIRST_PAGE_PARTS,
-        options: (offer) => (offer as FirstPageOffer).parts,
-        chosen: (offer) => (offer as FirstPageOffer).now,
+        name: 'title',
+        label: 'Name of the page',
+        control: 'text',
+        maxLength: 80,
+        now: (offer) => own(offer)?.page?.title ?? '',
+        shown: (offer) => own(offer) !== undefined,
       },
+      {
+        name: 'roles',
+        label: 'Who sees it',
+        control: 'checkboxes',
+        options: (offer) => own(offer)?.roles ?? [],
+        chosen: (offer) => own(offer)?.page?.roles ?? [],
+        shown: (offer) => own(offer) !== undefined,
+      },
+      {
+        name: 'opensFirstFor',
+        label: 'Who begins with it',
+        control: 'checkboxes',
+        options: (offer) => own(offer)?.roles ?? [],
+        chosen: (offer) => own(offer)?.page?.opensFirstFor ?? [],
+        shown: (offer) => own(offer) !== undefined,
+      },
+      {
+        name: 'menu',
+        label: 'Its place',
+        control: 'select',
+        options: (offer) => own(offer)?.menus ?? [],
+        now: (offer) => own(offer)?.page?.menu ?? TOP_OF_MENU,
+        shown: (offer) => own(offer) !== undefined,
+      },
+      texts,
+      parts,
     ],
-    offerInput: (offer) => ({ roleKey: (offer as FirstPageOffer).roleKey }),
+    offerInput: (offer) => {
+      const one = offer as FirstPageOffer;
+      return one.roleKey !== undefined
+        ? { roleKey: one.roleKey }
+        : one.page
+          ? { page: one.page.page }
+          : {};
+    },
     offerLabel: (offer) => {
-      const { roleLabel, now } = offer as FirstPageOffer;
-      return `${roleLabel}${now.length ? ' (has a page now)' : ''}`;
+      const one = offer as FirstPageOffer;
+      if (one.roleKey === undefined)
+        return one.page ? `“${one.page.title}”: change` : 'New page';
+      return `${one.roleLabel}${one.now.length ? ' (has a page now)' : ''}`;
     },
     listed: true,
   },

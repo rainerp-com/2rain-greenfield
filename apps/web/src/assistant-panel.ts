@@ -126,15 +126,24 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
 
   // A signed-in page's own token; the demo's pages have none.
   const csrf = document.querySelector('meta[name="erp-csrf"]')?.content;
+  // PAGES-1: a page of the company's own says itself what the assistant is told
+  // of it: the record beside it, or the page and its company. Its address can
+  // be longer than any the assistant takes.
+  const where = () => {
+    const own = document.querySelector('[data-assistant-page]');
+    if (!own) return location.search;
+    const shown = document.querySelector('[data-own-panel]:not([hidden])') && new URLSearchParams(location.search).get('show');
+    return shown ? '?' + shown : own.getAttribute('data-assistant-page');
+  };
   const post = (action, body, signal) => fetch('/?assistant=' + action, {
     method: 'POST',
     headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', 'x-northstar-assistant': '1' },
-    body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(location.search).get('surface') }, ...body, page: location.search }),
+    body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(where()).get('surface') }, ...body, page: where() }),
     keepalive: action === 'ask' || action === 'say',
     signal,
   });
   const screenNow = () => {
-    const params = new URLSearchParams(location.search);
+    const params = new URLSearchParams(where());
     return params.get('surface') ? { surfaceId: params.get('surface'), recordId: params.get('record') } : null;
   };
   /** The answer, or an error with the sentence that came with it. */
@@ -435,6 +444,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         open.href = '/?customize';
       }
       (event.changes || []).forEach((change) => showDid(answer, change));
+      if (event.changes?.length) document.dispatchEvent(new Event('northstar-assistant-did'));
       showSpend(event.spentUsd);
       scroll();
     } else if (event.type === 'error') {
@@ -442,6 +452,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       reply = null;
       answer.appendChild(element('p', event.message, 'assistant-error'));
       (event.changes || []).forEach((change) => showDid(answer, change));
+      if (event.changes?.length) document.dispatchEvent(new Event('northstar-assistant-did'));
       scroll();
     }
   };
@@ -958,6 +969,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     root.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     remember('-open', open ? '1' : '0');
+    if (open) document.dispatchEvent(new Event('northstar-assistant-open'));
     if (focus) (open ? input : toggle).focus();
     if (KEPT) {
       poll();
@@ -1291,7 +1303,8 @@ export function withAssistantPanel<
       )) ||
     result.download !== undefined ||
     !result.html.includes('</body>') ||
-    result.html.includes('data-assistant-panel')
+    // The panel itself: a page's own script may name it.
+    result.html.includes('<aside id="assistant-panel"')
   )
     return result;
   // In the shell the toggle is a top-bar button, so it never floats over a
