@@ -422,7 +422,11 @@ pictureTest(
         );
         await client.query('ROLLBACK');
       }
-      assert.equal(await duringARead(w, read, () => w.close()), null);
+      assert.equal(
+        (await duringARead(w, read, () => w.close())) === null,
+        true,
+        'given after the door was closed',
+      );
     } finally {
       client.release(true);
     }

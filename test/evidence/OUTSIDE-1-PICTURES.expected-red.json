@@ -70,7 +70,7 @@
         {
           "file": "test/postgres/outside-pictures.test.ts",
           "name": "the company and the tenant are those of the door, never another’s",
-          "expected": "also strayed west"
+          "expected": "strayed east"
         }
       ]
     },
@@ -106,7 +106,7 @@
         {
           "file": "test/postgres/outside-pictures.test.ts",
           "name": "a door that is closed while a picture is read gives none",
-          "expected": "actual"
+          "expected": "given after the door was closed"
         }
       ]
     },
