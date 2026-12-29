@@ -11897,7 +11897,10 @@ export function openedTotalHtml(
     value === null ? 'No value' : displayFieldValue(view, record, id, value);
   const figure = (id: string) => {
     const value = record.values[id];
-    return words(id, typeof value === 'string' ? value : null);
+    // A total that has no value says why.
+    return record.unreadTotals?.[id]
+      ? displayFieldValue(view, record, id, null)
+      : words(id, typeof value === 'string' ? value : null);
   };
   const head = `<p><a href="${h(addressOf(page, record.recordId, company))}">Back to ${h(title)}</a></p><h1>${h(label)}: ${h(title)}</h1>`;
   const section = (body: string) =>

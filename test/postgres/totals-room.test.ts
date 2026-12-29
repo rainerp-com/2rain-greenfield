@@ -251,7 +251,9 @@ test(
                 .locator('tr', { hasText: row })
                 .locator(`[data-column-label="${label}"]`)
                 .innerText()
-            ).trim(),
+            )
+              .trim()
+              .replace(/^—\s+/u, ''),
           ),
         );
       const reportAt = () => {

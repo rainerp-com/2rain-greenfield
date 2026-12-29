@@ -11263,8 +11263,9 @@ async function readStoredTotals(
         total.fieldId,
       );
     out[total.fieldId] =
-      withRollupValues(prior, [plan], row).rollupValues?.[total.fieldId] ??
-      null;
+      requireRoom(withRollupValues(prior, [plan], row)).rollupValues?.[
+        total.fieldId
+      ] ?? null;
   }
   return out;
 }
@@ -11359,12 +11360,15 @@ export async function readApprovalAmount(
     record,
     company,
   );
-  const { values } = withRollups(
+  const { values, unreadTotals = {} } = withRollups(
     { ...toDto(entity, record, query.selections), values: record.values },
     { ...record, rollupValues: read as Record<string, string | null> },
     { authorized: totals.map(({ fieldId }) => fieldId), withheld: [] },
     derived,
   );
+  // An amount nobody can read decides nothing.
+  if (unreadTotals[declared.fieldId] === 'tooLarge')
+    throw derivedTotalTooLarge(declared.fieldId);
   return { amount: text(values[declared.fieldId]), currency, ...over };
 }
 
@@ -15458,8 +15462,9 @@ async function loadValidationAggregates(
     }
     // A total that does not fit its precision is refused by name.
     out[aggregate.fieldId] =
-      withRollupValues(prior, [plan], row).rollupValues?.[aggregate.fieldId] ??
-      null;
+      requireRoom(withRollupValues(prior, [plan], row)).rollupValues?.[
+        aggregate.fieldId
+      ] ?? null;
   }
   return out;
 }
@@ -27914,7 +27919,7 @@ function withRollupValues(
   record: RawRecord,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-  timeValues?: ReadonlyMap<string, ReadTimeTotal | null>,
+  timeValues?: ReadonlyMap<string, ReadTimeTotal | 'tooLarge' | null>,
   madeValues?: ReadonlyMap<string, MadeTotal>,
   bookedValues?: ReadonlyMap<string, BookedTime>,
 ): RawRecord {
@@ -27923,6 +27928,12 @@ function withRollupValues(
   const running: Record<string, RunningTime> = {};
   // MADE-PLAN-1: the record opens, and the total says why it has no value.
   const unread: Record<string, UnreadTotal> = {};
+  // TOTALS-ROOM-1: one that does not fit says so; the record still opens.
+  const figure = (plan: RollupReadPlan, text: string) => {
+    if (fitsRollup(plan, text)) return [plan.fieldId, text] as const;
+    unread[plan.fieldId] = 'tooLarge';
+    return [plan.fieldId, null] as const;
+  };
   const totals = Object.fromEntries(
     rollups.map((plan, index) => {
       const value = row[`rollup_total_${String(index)}`];
@@ -27937,9 +27948,7 @@ function withRollupValues(
           );
         if (made === 'withheld') withheld.push(plan.fieldId);
         else if (typeof made === 'string') unread[plan.fieldId] = made;
-        else if (fitsRollup(plan, made.value))
-          return [plan.fieldId, made.value];
-        else unread[plan.fieldId] = 'tooLarge';
+        else return figure(plan, made.value);
         return [plan.fieldId, null];
       }
       if (plan.booked) {
@@ -27952,11 +27961,7 @@ function withRollupValues(
           );
         if (booked === 'withheld') withheld.push(plan.fieldId);
         else if (typeof booked === 'string') unread[plan.fieldId] = booked;
-        else
-          return [
-            plan.fieldId,
-            checkedRollupText(plan, String(booked[plan.booked.count])),
-          ];
+        else return figure(plan, String(booked[plan.booked.count]));
         return [plan.fieldId, null];
       }
       // TIME-TOTALS-1: read (or withheld whole) by resolveTimeTotals.
@@ -27972,7 +27977,11 @@ function withRollupValues(
           withheld.push(plan.fieldId);
           return [plan.fieldId, null];
         }
-        if (time.running) {
+        if (time === 'tooLarge') {
+          unread[plan.fieldId] = time;
+          return [plan.fieldId, null];
+        }
+        if (time.running && fitsRollup(plan, time.value)) {
           const { with: shown } = time.running;
           running[plan.fieldId] = Object.freeze({
             ...time.running,
@@ -27980,7 +27989,7 @@ function withRollupValues(
             with: shown !== null && fitsRollup(plan, shown) ? shown : null,
           });
         }
-        return [plan.fieldId, checkedRollupText(plan, time.value)];
+        return figure(plan, time.value);
       }
       const text = String(value);
       // B5: a child the filter compares is outside the evaluator's bound.
@@ -27990,7 +27999,7 @@ function withRollupValues(
           'a total filter compares a stored value outside the validation bound',
           plan.fieldId,
         );
-      return [plan.fieldId, checkedRollupText(plan, text)];
+      return figure(plan, text);
     }),
   );
   return Object.freeze({
@@ -28007,21 +28016,37 @@ function withRollupValues(
 }
 
 /**
- * Obligation 5: a total that does not fit its declared precision is refused
- * by name, never shown truncated.
+ * TOTALS-ROOM-1: PostgreSQL counts in a bigint, 19 digits, and one table can
+ * hold far fewer rows than that. The precision a release pins for a count is
+ * that of its line maximum, which linked records can outgrow, so a count, and
+ * a total that adds or compares counts, has this room in every release.
+ */
+const COUNT_DIGITS = 19;
+
+/**
+ * Obligation 5: a total that does not fit its declared precision is never
+ * shown truncated. A read says so in its place; a write is refused by name.
  */
 function fitsRollup(plan: RollupReadPlan, text: string): boolean {
   const whole = text.replace(/^-/u, '').split('.')[0]!.replace(/^0+/u, '');
-  return whole.length <= plan.precision - plan.scale;
+  const counts = (plan.aggregandTotal ?? plan).operator === 'count';
+  return (
+    whole.length <=
+    Math.max(plan.precision - plan.scale, counts ? COUNT_DIGITS : 0)
+  );
 }
-function checkedRollupText(plan: RollupReadPlan, text: string): string {
-  if (!fitsRollup(plan, text))
-    throw failure(
-      'MODULE_ROLLUP_VALUE_OVERFLOW',
-      'the total does not fit its declared precision',
-      plan.fieldId,
-    );
-  return text;
+
+/** What is stored or decided from totals: refused where one does not fit,
+ * for "too large" is not "none". */
+function requireRoom(record: RawRecord): RawRecord {
+  for (const [fieldId, why] of Object.entries(record.rollupUnread ?? {}))
+    if (why === 'tooLarge')
+      throw failure(
+        'MODULE_ROLLUP_VALUE_OVERFLOW',
+        'the total does not fit its declared precision',
+        fieldId,
+      );
+  return record;
 }
 
 /** A total of clocked time as it was read, with what still runs beside it. */
@@ -28073,7 +28098,8 @@ async function resolveTimeTotals(
   memoised: PoolClient,
   rollups: readonly RollupReadPlan[],
   row: QueryResultRow,
-): Promise<ReadonlyMap<string, ReadTimeTotal | null>> {
+): Promise<ReadonlyMap<string, ReadTimeTotal | 'tooLarge' | null>> {
+  const values = new Map<string, ReadTimeTotal | 'tooLarge' | null>();
   const asked = rollups.flatMap((plan, index) => {
     const time = timeTotalPlan(plan);
     const value = row[`rollup_total_${String(index)}`];
@@ -28085,15 +28111,11 @@ async function resolveTimeTotals(
         'a total filter compares a stored value outside the validation bound',
         plan.fieldId,
       );
-    if (plan.aggregandTotal && input.records.length > (plan.maximumLines ?? 0))
-      throw failure(
-        'MODULE_ROLLUP_VALUE_OVERFLOW',
-        'the total reads more records than its declared line maximum',
-        plan.fieldId,
-      );
-    return [{ plan, time, input }];
+    const over =
+      plan.aggregandTotal !== undefined &&
+      input.records.length > (plan.maximumLines ?? 0);
+    return [{ plan, time, input, over }];
   });
-  const values = new Map<string, ReadTimeTotal | null>();
   if (!asked.length) return values;
   // Never through a snapshot's statement memo: the role checks and the
   // time read reach the server (finding 1 of the TIME-TOTALS-1 review).
@@ -28101,7 +28123,7 @@ async function resolveTimeTotals(
   await MODULE_RUNTIME_READ_ROLE.restore(client, true);
   let failed = false;
   try {
-    for (const { plan, time, input } of asked) {
+    for (const { plan, time, input, over } of asked) {
       // A roll-up also asks for the totalling record itself, in its own
       // company, NOT counted: a roll-up with no records is still decided by
       // the permission, and the record never adds its own time, even when
@@ -28152,6 +28174,11 @@ async function resolveTimeTotals(
         );
       if (!whole) {
         values.set(plan.fieldId, null);
+        continue;
+      }
+      // More records than its bound: never the time of a part of them.
+      if (over) {
+        values.set(plan.fieldId, 'tooLarge');
         continue;
       }
       const counts = (plan.aggregandTotal ?? plan).operator === 'count';
@@ -28392,6 +28419,13 @@ function runningOf(
   return { runningTime: Object.freeze(running) };
 }
 
+const derivedTotalTooLarge = (fieldId: string) =>
+  failure(
+    'MODULE_DERIVED_VALUE_OVERFLOW',
+    'the derived total does not fit its declared precision',
+    fieldId,
+  );
+
 /** The get's totals: a value, absent (`null`), or withheld (named). */
 function withRollups(
   dto: SemanticRecordDto,
@@ -28431,13 +28465,11 @@ function withRollups(
         total.fieldId,
       );
     }
-    if (outcome.kind === 'overflow')
-      throw failure(
-        'MODULE_DERIVED_VALUE_OVERFLOW',
-        'the derived total does not fit its declared precision',
-        total.fieldId,
-      );
     values[total.fieldId] = outcome.kind === 'value' ? outcome.value : null;
+    if (outcome.kind === 'overflow') {
+      unread[total.fieldId] = 'tooLarge';
+      continue;
+    }
     // What is left of a total that has no value says the same.
     const [why] = [...derivedOperandIds(total.expression)].flatMap(
       (operand) => unread[operand] ?? [],

@@ -551,7 +551,13 @@ export async function shownParts(
   }
   const at: PartRecord = {
     values: record.values,
-    withheld: new Set(record.withheldFieldIds ?? []),
+    // A figure too large to show is not an empty one: nothing goes by it.
+    withheld: new Set([
+      ...(record.withheldFieldIds ?? []),
+      ...Object.entries(record.unreadTotals ?? {}).flatMap(([id, why]) =>
+        why === 'tooLarge' ? [id] : [],
+      ),
+    ]),
     kindOf,
     today,
     dayOf: (moment) => days.get(moment) ?? null,

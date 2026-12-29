@@ -250,7 +250,7 @@ export async function readGroupedSnapshot(
         : 'NULL::text';
   const measures = sums.map((f, i) =>
     f
-      ? `COALESCE(SUM(${ident(f.columnName)}),0)::numeric(38,${f.scale})::text AS v${i}, count(*) FILTER (WHERE ${ident(f.columnName)} IS NULL)::int AS missing${i}`
+      ? `round(COALESCE(SUM(${ident(f.columnName)}),0),${f.scale})::text AS v${i}, count(*) FILTER (WHERE ${ident(f.columnName)} IS NULL)::int AS missing${i}`
       : `count(*)::text AS v${i}, 0 AS missing${i}`,
   );
   await budget();
