@@ -20,11 +20,18 @@ import {
   FIRINGS,
   OUTLOOK,
 } from '../helpers/expected.js';
-import { SALE } from '../helpers/made-plan.js';
+import { enoughSteps } from '../helpers/enough-steps.js';
+import { NEEDED_ON, SALE } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
-import { companyDay, JOB, ns } from '../helpers/part-for-record-designs.js';
+import {
+  companyDay,
+  entity,
+  field,
+  JOB,
+  ns,
+} from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -51,6 +58,7 @@ test(
           const order = buyingPages(w, pool);
           const likely = buyingPages(w, pool, 'expected');
           const m = madeSteps(w);
+          const { writtenAgo } = enoughSteps(w, pool, m);
           const running = timeOf(companyDay(0), 'week');
           const week = (n: number) => timeAfter(running, 'week', n - 1);
           const vase = await w.item('VASE', { lead_time_days: '7' });
@@ -113,13 +121,13 @@ test(
 
           await t.test(
             'what a job takes comes on top, as a draft and once it is open',
-            async () => {
+            async (t) => {
               const { recordId } = await w.world.create(
                 JOB,
                 { name: 'Plates', how_many: '1', ready_by: companyDay(0) },
                 { location: w.main, makes: vase },
               );
-              await w.world.create(
+              const { recordId: plates } = await w.world.create(
                 `${JOB}_lines`,
                 { line_number: '1', description: 'Part', needed: '30' },
                 { parent: recordId, product: slip },
@@ -129,6 +137,66 @@ test(
               assert.equal(await missing('SLIP'), '40 EA');
               await w.publish({ ...EXPECTED, standsFor: 'everything' });
               assert.equal(await missing('SLIP'), '30 EA');
+              await t.test(
+                'an old job eats no new week’s number, as a draft and once it is open',
+                async () => {
+                  const { recordId: cups } = await w.world.create(
+                    JOB,
+                    { name: 'Cups', how_many: '1', ready_by: companyDay(0) },
+                    { location: w.main, makes: vase },
+                  );
+                  const line = await w.world.create(
+                    `${JOB}_lines`,
+                    { line_number: '1', description: 'Part', needed: '5' },
+                    { parent: cups, product: slip },
+                  );
+                  // Both are of this week, though they should have begun: 35.
+                  assert.equal(await missing('SLIP'), '35 EA');
+                  await writtenAgo([recordId, plates], 21);
+                  // Thirty of the old one, five of the new one and five more.
+                  assert.equal(await missing('SLIP'), '40 EA');
+                  await writtenAgo([cups, line.recordId], 21);
+                  assert.equal(await missing('SLIP'), '45 EA');
+                  await w.move(JOB, cups, 'open');
+                  assert.equal(await missing('SLIP'), '45 EA');
+                  await w.move(JOB, cups, 'cancel');
+                },
+              );
+              await t.test(
+                'closed after a part went out and written again, it eats once',
+                async () => {
+                  const glaze = await w.item('GLAZE', { lead_time_days: '0' });
+                  await expects(glaze, week(1), undefined, '40');
+                  await m.stock(glaze, '14');
+                  const job = async (name: string, needed: string) => {
+                    const made = await w.world.create(
+                      JOB,
+                      { name },
+                      { location: w.main },
+                    );
+                    const line = await w.world.create(
+                      `${JOB}_lines`,
+                      { line_number: '1', description: 'Part', needed },
+                      { parent: made.recordId, product: glaze },
+                    );
+                    await w.move(JOB, made.recordId, 'open');
+                    return { recordId: made.recordId, line: line.recordId };
+                  };
+                  const first = await job('Twenty', '14');
+                  await w.confirmTake(await w.takeSlip(first.recordId));
+                  // Of twenty, fourteen went out.
+                  const parts = w.table(entity(`${JOB}_lines`));
+                  await pool.query(
+                    `UPDATE ${parts.name} SET ${parts.column(field(`${JOB}_lines_needed`))} = 20 WHERE record_id = $1`,
+                    [first.line],
+                  );
+                  assert.equal(await missing('GLAZE'), '26 EA');
+                  await w.move(JOB, first.recordId, 'close');
+                  await job('The other six', '6');
+                  // 14 went out and 6 are still to go: 20 more are likely.
+                  assert.equal(await missing('GLAZE'), '26 EA');
+                },
+              );
               await w.publish(EXPECTED);
               assert.equal(await missing('SLIP'), '40 EA');
             },
@@ -150,6 +218,35 @@ test(
                 'northstar.expected:source.things_custom_kiln_outlook',
                 'northstar.expected:source.times_custom_kiln_outlook',
               ]);
+            },
+          );
+
+          await t.test(
+            'a hidden quantity or day of the orders tells nothing',
+            async () => {
+              const { queryGateway } = w.runtime;
+              const ask = queryGateway.previewWithheldFields.bind(queryGateway);
+              assert.equal(await missing('VASE'), '15 EA');
+              for (const hidden of [
+                `${ns}field.${SALE}_lines_sold`,
+                NEEDED_ON,
+              ]) {
+                // Answered as for who may not read this field.
+                queryGateway.previewWithheldFields = async (...asked) =>
+                  new Set([...(await ask(...asked)), hidden]);
+                try {
+                  for (const page of [await plan.open(), await order.open()]) {
+                    assert.equal(page.status, 200, page.text.slice(-600));
+                    assert.doesNotMatch(
+                      page.text,
+                      /\d+ EA/u,
+                      `it is told by who may not see ${hidden}`,
+                    );
+                  }
+                } finally {
+                  queryGateway.previewWithheldFields = ask;
+                }
+              }
             },
           );
 

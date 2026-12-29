@@ -39,8 +39,13 @@
         },
         {
           "file": "test/unit/expected-plan.test.ts",
-          "name": "a job that should have begun already uses up this week’s number, open as a draft",
-          "expected": "'40'"
+          "name": "one written this week uses up this week’s number, open as a draft",
+          "expected": "'70' !== '40'"
+        },
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a part without a number of its own keeps its day: 37 rods, not 7",
+          "expected": "'19' !== '9'"
         }
       ]
     },
@@ -221,8 +226,8 @@
       "name": "en-old-order-eats-each-week",
       "claim": "An open order without a day belongs to the week it was written in (silent harm: it eats up each new week).",
       "file": "packages/postgres-provider/src/expected-read.ts",
-      "original": "(l.${storage.id(line)} = ANY($3::uuid[]) OR h.${storage.id(host)} = ANY($3::uuid[]))",
-      "replacement": "($3::uuid[] IS NOT NULL)",
+      "original": "const mine = `(${lineId} = ANY($4::uuid[]) OR ${hostId} = ANY($4::uuid[]))`;",
+      "replacement": "const mine = `($4::uuid[] IS NOT NULL)`;",
       "test": {
         "files": ["test/postgres/expected-need.test.ts"]
       },
@@ -336,6 +341,57 @@
           "file": "test/unit/declare-expected-need-customize.test.ts",
           "name": "numbers that are only tried stay apart, whatever is done to the design",
           "expected": "\\{\"authored\""
+        }
+      ]
+    },
+    {
+      "name": "en-part-loses-its-day",
+      "claim": "Where numbers are expected, a part without one of its own goes by its own day (silent harm: ordered too late).",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
+      "original": "      more.expects);",
+      "replacement": "      fact.enough.expected !== undefined);",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "a part without a number of its own keeps its day: 37 rods, not 7",
+          "expected": "'7' !== '37'"
+        }
+      ]
+    },
+    {
+      "name": "en-old-job-eats-each-week",
+      "claim": "A record that should have begun before uses up only the week it was written in (silent harm: too little is ordered, each week again).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": ": written === null\n",
+      "replacement": ": written === ''\n",
+      "test": {
+        "files": ["test/unit/expected-plan.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-plan.test.ts",
+          "name": "an old job does not eat the number of a new week: 70, not 40",
+          "expected": "'40' !== '70'"
+        }
+      ]
+    },
+    {
+      "name": "en-split-order-eats-twice",
+      "claim": "A line finished after a part of it went out uses up that part alone (silent harm: written again for the rest, it hides a need).",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "return out > 0n && out < whole ?",
+      "replacement": "return out > 0n && out > whole ?",
+      "test": {
+        "files": ["test/postgres/expected-need-real.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "closed after a part went out and written again, it eats once",
+          "expected": "'20 EA' !== '26 EA'"
         }
       ]
     }

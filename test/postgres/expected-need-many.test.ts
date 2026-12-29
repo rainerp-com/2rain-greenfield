@@ -11,6 +11,10 @@ import {
   timeAfter,
   timeOf,
 } from '../../packages/canonical-model/src/expected-need.js';
+import {
+  EXPECTED_TIME,
+  expectedSourceIds,
+} from '../../packages/canonical-model/src/expected-source.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
 import { enoughSteps } from '../helpers/enough-steps.js';
@@ -156,6 +160,45 @@ test(
               `${String(after)} s instead of ${String(before)} s`,
             );
           });
+          await t.test(
+            'more than one list shows is refused in words, one thing opens',
+            async () => {
+              await s.again(
+                items.name,
+                `record_id = '${clay}'`,
+                `(SELECT n, ${id} AS id FROM generate_series(${String(THINGS)}, ${String(THINGS + 399)}) n) more`,
+                `jsonb_build_object('record_id', more.id, '${items.column(field('item_sku'))}', 'P' || lpad(more.n::text, 5, '0'))`,
+              );
+              await s.again(
+                past.name,
+                `${past.column(firing('fired'))} = '${week(-1)}' AND ${past.link(FIRING_THING)} = '${clay}'`,
+                `(SELECT n, ${id} AS id FROM generate_series(${String(THINGS)}, ${String(THINGS + 399)}) n) more`,
+                `jsonb_build_object('record_id', gen_random_uuid(), '${past.link(FIRING_THING)}', more.id)`,
+              );
+              // 2,400 by 52 are 124,800.
+              await open(
+                'custom_what_is_likely_by_week_list',
+                OUTLOOK,
+                /2400 things by 52 weeks are 124800 rows, and this list shows at most 120000\. Open it from one thing, or look fewer weeks ahead\./u,
+              );
+              const one = await w.runtime.entry.run(w.manager, (view) =>
+                w.runtime.rowsOfRecord(view as never, {
+                  sourceId: expectedSourceIds(entity(OUTLOOK)).times,
+                  company: COMPANY,
+                  entityId: entity('item'),
+                  recordId: clay,
+                  most: 100,
+                }),
+              );
+              assert.equal(one!.rows.length, 52);
+              const why = one!.rows.map(
+                ({ values }) => values[EXPECTED_TIME.why] ?? null,
+              );
+              assert.match(why[0]!, /The least wrong of/u);
+              // Long, and the same for all of them: once.
+              assert.deepEqual(new Set(why.slice(1)), new Set([null]));
+            },
+          );
         } finally {
           await w.close();
         }
