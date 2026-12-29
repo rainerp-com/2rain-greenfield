@@ -7,6 +7,13 @@
  * the code.
  */
 import assert from 'node:assert/strict';
+import { MADE_UP, placed, placeTypes } from '../helpers/place-plan-fixture.js';
+import {
+  bookedSet,
+  changeTimes,
+  fittedPlan,
+} from '../helpers/place-plan-bookings.js';
+
 import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -234,6 +241,13 @@ const DESIGNS = [
       codes: 'addAndMake',
       camera: 'on',
     },
+  ]),
+  // Trips of a made-up type that book, and stops that are put into them later.
+  placed(kilns, [
+    ...placeTypes(MADE_UP),
+    ...bookedSet,
+    changeTimes(true),
+    ...fittedPlan,
   ]),
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {

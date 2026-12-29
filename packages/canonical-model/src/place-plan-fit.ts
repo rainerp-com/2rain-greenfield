@@ -4,7 +4,7 @@
  * tried, and each is judged by the one check that the list and the action use
  * (`planTrip`). What is not known is no yes. Pure, as that check is.
  */
-import type { BoundPlacePlan } from './place-plan.js';
+import { numberKey, type BoundPlacePlan } from './place-plan.js';
 import {
   planTrip,
   straightMetres,
@@ -167,7 +167,13 @@ export function workGaps(
       back: null,
       start: work.place,
       carriers: new Set(plan.carriers.map(({ relationId }) => relationId)),
-      numbers: new Map(),
+      // Room for anything, so only what the work itself does not say is told.
+      numbers: new Map(
+        plan.limits.flatMap((one) => [
+          ...one.counts.map((ref) => [numberKey(ref), '0'] as const),
+          ...one.most.map((ref) => [numberKey(ref), '1000000000'] as const),
+        ]),
+      ),
     },
     [{ ...work, order: 1, from: null, until: null }],
     String,

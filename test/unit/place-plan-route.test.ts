@@ -10,6 +10,12 @@ import type {
   BoundLimit,
   BoundPlacePlan,
 } from '../../packages/canonical-model/src/place-plan.js';
+import {
+  leastDetour,
+  ordersAt,
+  placeIn,
+  workGaps,
+} from '../../packages/canonical-model/src/place-plan-fit.js';
 import { momentWords } from '../../packages/postgres-provider/src/place-plan-read.js';
 import {
   minutesWords,
@@ -600,4 +606,142 @@ test('distance and minutes, by hand', () => {
     '1 hour 30 minutes',
     '2 hours 1 minute',
   ]);
+});
+
+test('what is booked beside what the trip names and needs', () => {
+  const booked = plan({
+    books: [{ relationId: 'deck', slotId: 'deck role', label: 'Deck' }],
+  });
+  const calls = [call('a', { place: east(50), minutes: '30' })];
+  const at = (
+    named: string | null,
+    live: readonly [string, string, string] | null,
+    now = AT('00:00'),
+  ) =>
+    of(
+      booked,
+      round({
+        leaves: AT('07:00'),
+        booked: {
+          now,
+          roles: new Map([
+            [
+              'deck role',
+              {
+                named,
+                live: live && {
+                  unitId: live[0],
+                  from: AT(live[1]),
+                  until: AT(live[2]),
+                },
+              },
+            ],
+          ]),
+        },
+      }),
+      calls,
+    );
+  // Half an hour out, half an hour there, half an hour back.
+  for (const [found, holds, says] of [
+    [at('x', ['x', '07:00', '08:30']), 'yes', undefined],
+    [at(null, null), 'yes', undefined],
+    [at('x', null), 'no', '“Deck” is chosen and not booked.'],
+    [
+      at(null, ['x', '07:00', '08:30']),
+      'no',
+      '“Deck” is empty, and something is booked for it.',
+    ],
+    [
+      at('y', ['x', '07:00', '08:30']),
+      'no',
+      'Another “Deck” is booked than the one it names.',
+    ],
+    [
+      at('x', ['x', '07:00', '08:00']),
+      'no',
+      '“Deck” is booked until 08:00, and it is back at 08:30.',
+    ],
+    [
+      at('x', ['x', '07:15', '09:00']),
+      'no',
+      '“Deck” is booked from 07:15, and it leaves at 07:00.',
+    ],
+    // Booked for much longer: only said.
+    [
+      at('x', ['x', '07:00', '10:00']),
+      'yes',
+      '“Deck” is booked until 10:00, and it is back at 08:30: longer than it needs.',
+    ],
+    // It is over: nobody compares it any more.
+    [at('x', null, AT('09:00')), 'yes', undefined],
+  ] as const) {
+    assert.equal(tripHolds(found), holds, says);
+    assert.deepEqual(words(found), says ? [says] : []);
+  }
+});
+
+test('the numbers that change are as few as can be', () => {
+  const stops = [1, 2, 5].map((order, n) => ({ id: `s${String(n)}`, order }));
+  const at = (n: number) =>
+    ordersAt(stops, n, 'new').map(({ id, order }) => `${id} ${String(order)}`);
+  assert.deepEqual(at(0), ['new 1', 's0 2', 's1 3']);
+  assert.deepEqual(at(1), ['new 2', 's1 3']);
+  // A number is free there, and at the end.
+  assert.deepEqual(at(2), ['new 3']);
+  assert.deepEqual(at(3), ['new 6']);
+  assert.deepEqual(ordersAt([{ id: 's', order: 4 }], 0, 'new'), [
+    { id: 'new', order: 3 },
+  ]);
+  assert.deepEqual(ordersAt([], 0, 'new'), [{ id: 'new', order: 1 }]);
+});
+
+test('one more: every place is tried, and only what holds is one', () => {
+  const calls = [
+    call('a', { order: 1, place: east(50), weight: '6000' }),
+    call('b', {
+      order: 2,
+      place: east(100),
+      weight: '3000',
+      until: AT('08:05'),
+    }),
+  ];
+  const fresh = (more: Parameters<typeof call>[1]) =>
+    call('new', { order: null, weight: '1000', ...more });
+  const place = (one: PlanStopRow, r = tenThousand) =>
+    placeIn(deck, r, calls, one, clock);
+  // On the way: ten minutes there, but after it b would be too late; so it is
+  // done on the way back.
+  const back = place(fresh({ place: east(75), minutes: '10' }));
+  assert.ok(back.kind === 'fits');
+  assert.equal(back.place.at, 2);
+  assert.equal(back.place.added, 600);
+  assert.deepEqual(back.place.orders, [{ id: 'new', order: 3 }]);
+  // Five minutes: it fits between them, the first of the places that cost the same.
+  const between = place(fresh({ place: east(75), minutes: '5' }));
+  assert.ok(between.kind === 'fits');
+  assert.equal(between.place.at, 1);
+  // Too heavy wherever it is put, and by how much.
+  const heavy = place(fresh({ place: east(75), weight: '1500' }));
+  assert.ok(heavy.kind === 'not');
+  assert.match(heavy.why.join(' '), /10,500, 500 more than the 10,000/u);
+  // What is not known is no place.
+  assert.equal(place(fresh({ place: null })).kind, 'not');
+  assert.deepEqual(
+    [
+      workGaps(deck, fresh({ place: null })),
+      workGaps(deck, fresh({ minutes: null })),
+      workGaps(deck, fresh({ weight: null })),
+      workGaps(deck, fresh({ order: null })),
+    ].map((one) => one.length),
+    [1, 1, 1, 0],
+  );
+  // The least way more: on the line it is none, beyond it twice the way.
+  assert.equal(
+    leastDetour(deck, tenThousand, calls, fresh({ place: east(75) })),
+    0,
+  );
+  assert.equal(
+    leastDetour(deck, tenThousand, calls, fresh({ place: east(110) })),
+    20_000,
+  );
 });

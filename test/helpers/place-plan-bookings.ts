@@ -130,9 +130,9 @@ export const setNow = (authored: Row) =>
     .find(({ entityId }) => entityId === FLIM)!
     .sets.find(({ setId }) => setId === SET.setId)!;
 
-/** ROUTES-3B-2: the plan knows which link goes with which role; a stop can be
- * put into a trip later; and both acts stand behind a button. */
-export const fittedIn: readonly unknown[] = [
+/** ROUTES-3B-2: the plan knows which link goes with which role, and a stop can
+ * be put into a trip later. */
+export const fittedPlan: readonly unknown[] = [
   placePlan(MADE_UP, {
     books: [`${link('Drell')} ${DRELL}`, `${link('Quax')} ${QUAX}`],
   }),
@@ -142,6 +142,10 @@ export const fittedIn: readonly unknown[] = [
     links: [names(MADE_UP).tripLink],
     change: 'yes',
   },
+];
+/** And both acts stand behind a button of the company's own words. */
+export const fittedIn: readonly unknown[] = [
+  ...fittedPlan,
   ...(['fitIn', 'bookNewTimes'] as const).map((act) => (authored: Row) => {
     const option = allPopupOptions(
       authored as unknown as LayoutDefinition,

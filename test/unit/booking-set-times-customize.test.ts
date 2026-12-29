@@ -15,9 +15,22 @@ import {
   BookingOperationBinding,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
-import { bookingSet } from '../../packages/customization/src/change-kinds/index.js';
+import {
+  bookingSet,
+  placePlanKind,
+} from '../../packages/customization/src/change-kinds/index.js';
+import {
+  bindPlacePlans,
+  planRests,
+} from '../../packages/canonical-model/src/place-plan.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { MADE_UP, placed, placeTypes } from '../helpers/place-plan-fixture.js';
+import {
+  MADE_UP,
+  names,
+  placed,
+  placePlan,
+  placeTypes,
+} from '../helpers/place-plan-fixture.js';
 import {
   bookedSet,
   changeTimes,
@@ -241,4 +254,70 @@ test('a role joins later and what was said stays; retired, only Cancel is left',
     ),
     [],
   );
+});
+
+test('a plan says which link goes with which role, by form and assistant alike', () => {
+  const books = [`${link('Drell')} ${DRELL}`, `${link('Quax')} ${QUAX}`];
+  const wanted = placePlan(MADE_UP, { books }) as Json;
+  const planned = placed(plain, [wanted]);
+  const [plan] = bindPlacePlans(planned);
+  assert.deepEqual(
+    plan!.books!.map(({ slotId, label }) => [slotId, label]),
+    [
+      [DRELL, 'Drell'],
+      [QUAX, 'Quax'],
+    ],
+  );
+  // Until when it is booked is told to who may read its bookings.
+  assert.deepEqual(planRests(plan!).readQueryIds, [plan!.bookingsQueryId]);
+  assert.match(
+    text(plain, planned),
+    /What is booked is compared with it: “Drell”, “Quax” of the Flims\..*It books nothing by itself\./u,
+  );
+  const targets = customization.customizationTargets(plain as never);
+  const offer = targets.placePlanOffers!.find(
+    ({ trip }) => trip === names(MADE_UP).tripLink,
+  )!;
+  // Each role with each link to what it books: two links, two roles.
+  assert.equal(offer.books.length, 4);
+  const form = Object.fromEntries(
+    Object.entries(wanted).flatMap(([key, value]) =>
+      typeof value === 'string' && !['kind', 'entity', 'trip'].includes(key)
+        ? [[key, value]]
+        : [],
+    ),
+  );
+  assert.deepEqual(
+    customization
+      .changeKindMembers(
+        placePlanKind,
+        customization.changeKindFormInput(placePlanKind, offer, {
+          ...form,
+          [`leftOut:${names(MADE_UP).gone}`]: 'yes',
+          ...Object.fromEntries(books.map((one) => [`books:${one}`, 'yes'])),
+        }),
+        targets,
+      )
+      .map((one) => ({
+        ...(one as Json),
+        books: [...((one as Json).books as string[])].sort(),
+      })),
+    [wanted],
+  );
+  // A role that books something else, and one that is named twice.
+  for (const [bad, why] of [
+    [[`${link('Quax')} ${NORP}`], /Choose a role of Flims and a link/u],
+    [
+      [`${link('Quax')} ${QUAX}`, `${link('Drell')} ${QUAX}`],
+      /Name each role of Flims once/u,
+    ],
+  ] as const) {
+    const answer = customization.applyCustomizationPatches(plain, [
+      placePlan(MADE_UP, { books: bad }),
+    ] as never);
+    assert.match(JSON.stringify(answer), why);
+  }
+  // Said again without them: no longer compared.
+  const off = placed(planned, [placePlan(MADE_UP)]);
+  assert.equal(bindPlacePlans(off)[0]!.books, undefined);
 });

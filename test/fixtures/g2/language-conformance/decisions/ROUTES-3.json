@@ -6,6 +6,7 @@
   "obligationKinds": [
     "authoredLanguage:$.placePlans.$presence",
     "authoredLanguage:$.placePlans[].backFieldId.$presence",
+    "authoredLanguage:$.placePlans[].books.$presence",
     "authoredLanguage:$.placePlans[].carriers[].asideMinutes.$presence",
     "authoredLanguage:$.placePlans[].carriers[].reach",
     "authoredLanguage:$.placePlans[].carriers[].when.$presence",

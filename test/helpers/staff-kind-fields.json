@@ -42,7 +42,7 @@
   "declareChangeHistory": "entity show",
   "declareFarDates": "days entity",
   "declareLoadLimits": "amount aside brings carrier collects counts each each=piece each=together entity limit most over passing passing=refuse passing=warn reach reach=anywhere reach=end reloads remove remove=yes say say=carrier say=does say=limit ungiven ungiven=refuse ungiven=say when",
-  "declarePlacePlan": "back ends ends=lastStop ends=start entity from leaves leftOut minutes order place remove remove=yes speed start trip until within within=begin within=finish",
+  "declarePlacePlan": "back books ends ends=lastStop ends=start entity from leaves leftOut minutes order place remove remove=yes speed start trip until within within=begin within=finish",
   "declareFileImport": "across buttonText column columns entity ifSame ifSame=refuse ifSame=replace label labels months mustTotal mustTotal=yes page same take title totals",
   "declareMonthlyBooks": "entity part part=cashFlow part=paymentRun part=repeatingJournal show",
   "declareClockStages": "entity of states",
