@@ -34,7 +34,7 @@ export const LAYOUT_PARTS_SURFACE_READER = 276;
 export const LAYOUT_SAME_NAME_SURFACE_READER = 290;
 /** TOTALS-LINE-1: a part with a total of each of its rows. An older runtime
  * would draw a dash there. Provisional; renumbered at integration. */
-export const LAYOUT_TOTALS_SURFACE_READER = 292;
+export const LAYOUT_TOTALS_SURFACE_READER = 293;
 /** The two orders are in no shipped application. They stay for a stored release
  * from before, which is read and checked again with its own changes. */
 export const CUSTOMIZABLE_FIRST_PARTY_ENTITY_LOCALS = [
