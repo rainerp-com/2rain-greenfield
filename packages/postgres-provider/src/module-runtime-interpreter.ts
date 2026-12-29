@@ -1572,17 +1572,9 @@ export class PostgresModuleRuntimeInterpreter
       },
     ]);
     const page = { ...answer, resultDigest };
+    if (!input.export) return this.#toldSource(view, page, remaining, limits);
     if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)
       return { kind: 'narrow' };
-    if (!input.export) {
-      await withTrustedRequestTransaction(
-        this.pool,
-        trustedContextForRequestRuntimeView(view),
-        verifyAuthority,
-        remaining,
-      );
-      return page;
-    }
     // The file holds what the page showed; when that changed, look again.
     if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
     const bytes = sourceReportCsv(engine, page, input.company);
@@ -1593,6 +1585,25 @@ export class PostgresModuleRuntimeInterpreter
       today: page.today,
       rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
     });
+  }
+
+  /** The one step after a reading, for a page and for a question: not too much,
+   * and the person's right asked once more. Whoever lost it is told nothing. */
+  async #toldSource<T extends object>(
+    view: GroupedExecution['view'],
+    page: T,
+    remaining: () => number,
+    { bytes }: Pick<ReportLimits, 'bytes'>,
+  ): Promise<T | { readonly kind: 'narrow' }> {
+    if (Buffer.byteLength(JSON.stringify(page)) > bytes)
+      return { kind: 'narrow' };
+    await withTrustedRequestTransaction(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) => verifyReportAuthority(client, view, remaining),
+      remaining,
+    );
+    return page;
   }
 
   /** BOOKS-ASK-1: the same reading for whoever asks it in words. */
@@ -1607,20 +1618,17 @@ export class PostgresModuleRuntimeInterpreter
   }: Parameters<
     NonNullable<SemanticQueryExecutor['executeSourceAsk']>
   >[0]): Promise<SourceAskAnswer> {
-    const answer = await runSource(
-      this.#sourceRun(view, company, queries, remaining, this.#reportLimits),
-      reads,
-      parameters,
-      taking,
-    );
-    // As after a report: whoever lost the right meanwhile is told nothing.
-    await withTrustedRequestTransaction(
-      this.pool,
-      trustedContextForRequestRuntimeView(view),
-      (client) => verifyReportAuthority(client, view, remaining),
+    return this.#toldSource(
+      view,
+      await runSource(
+        this.#sourceRun(view, company, queries, remaining, this.#reportLimits),
+        reads,
+        parameters,
+        taking,
+      ),
       remaining,
+      this.#reportLimits,
     );
-    return answer;
   }
 
   /** Whether the engine shows this person anything here (menus, links). */

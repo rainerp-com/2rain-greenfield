@@ -2215,6 +2215,7 @@ export class OperationsAgentSession {
         words,
         offset: cursorOffset(cursor),
         most: limit,
+        letters: (this.#options.maximumResultCharacters ?? 16_000) - 500,
       },
     );
     if (!answer) return null;
@@ -5083,26 +5084,23 @@ export class OperationsAgentSession {
 type AskableSources = Awaited<
   ReturnType<AgentRuntime['queryGateway']['askableSources']>
 >;
-/** What the map says of reports and sources; nothing where there are none. */
-const MOST_MAP = 14_000;
+/** What the map says of reports and sources: their names alone, because it
+ * stands in every talk. Nothing where there are none. */
+const MOST_MAP = 8_000;
 function askableMap({ open, kept }: AskableSources): string {
   if (!open.length && !kept.length) return '';
   const lines = open.map(
     ({ id, label, what, words }) =>
       `- ${what === 'report' ? localName(id) : id} "${label}" [${what}]: ${words}`,
   );
-  const short = open.map(
-    ({ id, label, what }) =>
-      `- ${what === 'report' ? localName(id) : id} "${label}" [${what}]`,
-  );
-  let long = lines.length;
-  const text = () => [...lines.slice(0, long), ...short.slice(long)];
-  while (long > 0 && text().join('\n').length > MOST_MAP) long -= 1;
+  let most = lines.length;
+  while (most > 0 && lines.slice(0, most).join('\n').length > MOST_MAP)
+    most -= 1;
   return [
-    '## reports and sources (erp_query; columns by their short names)',
-    ...text(),
-    ...(long < lines.length
-      ? ['The columns of the last ones: erp_discover contracts.']
+    '## reports and sources (figures: erp_query; the columns and lines of one: erp_discover contracts)',
+    ...lines.slice(0, most),
+    ...(most < lines.length
+      ? [`- and ${String(lines.length - most)} more, by erp_discover search`]
       : []),
     ...(kept.length
       ? [

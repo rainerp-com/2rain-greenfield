@@ -6,6 +6,8 @@
  * used is refused by its name; nothing is left out without a word. It knows no
  * engine, no list and no type.
  */
+import { createHash } from 'node:crypto';
+
 import {
   bindCondition,
   type BoundCondition,
@@ -52,9 +54,14 @@ export interface SourceTaking {
 export type SourceSpan = 'month' | 'year';
 export interface SourceHolds {
   readonly columnId: string;
-  readonly how: 'holds' | 'record';
+  /** `same`: exactly the text whose mark this is (`textMark`). */
+  readonly how: 'holds' | 'record' | 'same';
   readonly value: string;
 }
+/** A name as a mark of its own: how a row is asked for again without its name,
+ * which somebody typed, standing among what the assistant is told to send. */
+export const textMark = (text: string): string =>
+  createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 24);
 /** The columns that decide which rows are taken: one kept from the person would
  * be told by the rows that stand. */
 export const takingColumns = (
@@ -201,6 +208,17 @@ function conditionOf(
         `"holds" asks a text for some of its letters; “${label}” is none, or no "value" was given`,
       );
     return { holds: { columnId, how: 'holds', value: one.value.trim() } };
+  }
+  if (one.is === 'sameAs') {
+    if (
+      value.kind !== 'text' ||
+      typeof one.value !== 'string' ||
+      !/^[0-9a-f]{24}$/u.test(one.value)
+    )
+      throw new SourceAskProblem(
+        '"sameAs" is copied from the "is" of a row; for a name use "equal" or "holds"',
+      );
+    return { holds: { columnId, how: 'same', value: one.value } };
   }
   const operator =
     typeof one.is === 'string' && Object.hasOwn(COMPARES, one.is)

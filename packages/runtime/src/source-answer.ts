@@ -10,7 +10,11 @@
  */
 import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import { workedOutWords } from '../../canonical-model/src/company-code.js';
-import { filterParameterId } from '../../canonical-model/src/declared-report.js';
+import {
+  filterParameterId,
+  effectiveMeasures,
+  reportColumnFor,
+} from '../../canonical-model/src/declared-report.js';
 import type {
   EngineColumnDeclaration,
   EngineSourceIndex,
@@ -31,6 +35,7 @@ import {
   NOT_SORTED,
   shortColumn,
   SourceAskProblem,
+  textMark,
   type SourceAsked,
 } from '../../canonical-model/src/source-ask.js';
 import {
@@ -56,7 +61,11 @@ import {
   ROWS_COLUMN,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
-import type { ReportPage, ReportResult } from './declared-report.js';
+import {
+  displayGroupKey,
+  type ReportPage,
+  type ReportResult,
+} from './declared-report.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -124,6 +133,20 @@ export interface SourceQuestion {
   readonly words: Readonly<Record<string, unknown>>;
   readonly offset: number;
   readonly most: number;
+  /** The most letters of an answer. Rows beyond go to its "others". */
+  readonly letters: number;
+}
+/** As many rows as fit: the others are added up, so nothing is cut off. */
+function fitted(
+  most: number,
+  letters: number,
+  build: (rows: number) => SourceAnswer,
+): SourceAnswer {
+  for (let rows = most; ; rows = Math.floor(rows / 2)) {
+    const answer = build(rows);
+    if (rows <= 1 || JSON.stringify(answer.content).length <= letters)
+      return answer;
+  }
 }
 /** The answer in words and figures, and what it opened. */
 export interface SourceAnswer {
@@ -245,21 +268,11 @@ export async function askable(host: SourceAnswerHost): Promise<{
       kept.push(source.label);
       continue;
     }
-    const by = (figure: boolean) =>
-      source.columns
-        .filter((c) => c.known !== 'shown' && c.value.kind !== 'page')
-        .filter((c) => (isFigureColumn(c) && c.adds === true) === figure)
-        .map((c) => {
-          const name = shortColumn(c.columnId);
-          const word = c.label.toLowerCase().replaceAll(' ', '_');
-          return `${name}${figure ? '' : `:${kindWord(c)}`}${word === name ? '' : ` "${c.label}"`}`;
-        })
-        .join(', ');
     open.push({
       id: source.sourceId,
       label: source.label,
       what: 'source',
-      words: `${source.row}; ${source.speaksOf === 'now' ? 'as it is now' : source.speaksOf === 'day' ? 'as it stood at the end of a day' : 'has a period'}; figures ${by(true) || local(ROWS_COLUMN)}; columns ${by(false)}`,
+      words: `${source.row}; ${source.speaksOf === 'now' ? 'as it is now' : source.speaksOf === 'day' ? 'as it stood at the end of a day' : 'has a period'}`,
     });
   }
   return { open, kept };
@@ -423,6 +436,21 @@ const none = (
   },
 });
 
+/** A name as an ID of the design, a day or a mark: never as the words somebody
+ * typed, which are data and stand in the row alone. */
+function nameIs(
+  column: EngineColumnDeclaration,
+  key: string,
+  recordId?: string,
+): Readonly<Record<string, ImmutableJsonValue>> {
+  if (recordId !== undefined) return { is: 'equal', value: recordId };
+  const answers = answersThereAre(column)?.filter((o) => o.label === key);
+  if (answers?.length === 1)
+    return { is: 'equal', value: answers[0]!.optionId };
+  return column.value.kind === 'text'
+    ? { is: 'sameAs', value: textMark(key) }
+    : { is: 'equal', value: key };
+}
 /** The condition that asks for one row alone; null where a name is kept. */
 function rowIs(
   {
@@ -442,14 +470,7 @@ function rowIs(
       all.push({ fieldId, is: 'empty' });
       continue;
     }
-    const answers = answersThereAre(column)?.filter((o) => o.label === key);
-    all.push({
-      fieldId,
-      is: 'equal',
-      value:
-        opens?.[i]?.recordId ??
-        (answers?.length === 1 ? answers[0]!.optionId : key),
-    });
+    all.push({ fieldId, ...nameIs(column, key, opens?.[i]?.recordId) });
   }
   return all;
 }
@@ -457,7 +478,7 @@ function rowIs(
 /** Runs one question and says what came of it. */
 export async function answerSource(
   host: SourceAnswerHost,
-  { queryId, words, offset, most }: SourceQuestion,
+  { queryId, words, offset, most, letters }: SourceQuestion,
 ): Promise<SourceAnswer | null> {
   const found = lookedUp(host, queryId);
   if (!found) return null;
@@ -465,7 +486,7 @@ export async function answerSource(
   if (report && !(await host.mayReport(report.queryId)))
     return none(report.queryId, { kind: 'hidden' }, 'a report');
   if (found.kind === 'grouped')
-    return answerGrouped(host, found.report, words, offset, most);
+    return answerGrouped(host, found.report, words, offset, most, letters);
   const { source, choices: base, label } = found;
   let asked: SourceAsked;
   try {
@@ -553,7 +574,17 @@ export async function answerSource(
     ...(asked.notUsed.length && { notUsed: asked.notUsed }),
   };
   if (answer.kind === 'rows')
-    return listedAnswer(source, choices, answer, head, tail, offset);
+    return ((listed) =>
+      fitted(most, letters, (rows) =>
+        listedAnswer(
+          source,
+          choices,
+          { ...listed, rows: listed.rows.slice(0, rows) },
+          head,
+          tail,
+          offset,
+        ),
+      ))(answer);
 
   const rows = answerRows(found, asked, answer);
   const inOrder =
@@ -561,18 +592,7 @@ export async function answerSource(
     choices.rows.columns.length > 0 &&
     sourceColumn(source, choices.rows.columns[0]!.columnId).value.kind ===
       'date';
-  const table = answerTable(rows, {
-    names,
-    figures: cells,
-    compared,
-    asItStands: asked.asItStands,
-    inOrder,
-    turned: asked.turned,
-    offset,
-    most,
-  });
   const balances = balancesOf(choices, answer);
-  const { next, ...shown } = table;
   // The dates that were read, so that the next question is about the same time.
   const period = answer.times[0];
   const again: Record<string, ImmutableJsonValue> = {
@@ -584,35 +604,50 @@ export async function answerSource(
     ...(period && { from: period.from, through: period.through }),
     rows: true,
   };
-  return {
-    records: rows.flatMap(({ opens }) => opens ?? []).slice(0, 10),
-    content: {
-      ...head,
-      outcome: rows.length ? 'exact' : 'nothing-there',
-      ...(shown as unknown as Record<string, ImmutableJsonValue>),
-      ...(balances && { balances }),
-      ...(agrees !== undefined && {
-        partsMakeTheLineOfTheReport: agrees,
-        ...(!agrees && {
-          partsNote:
-            'Somebody wrote into it while it was read. Say so, and ask again.',
+  const whole = answer;
+  return fitted(most, letters, (shownRows): SourceAnswer => {
+    const { next, ...shown } = answerTable(rows, {
+      names,
+      figures: cells,
+      compared: whole.times.length > 1,
+      asItStands: asked.asItStands,
+      inOrder,
+      turned: asked.turned,
+      offset,
+      most: shownRows,
+    });
+    return {
+      records: rows.flatMap(({ opens }) => opens ?? []).slice(0, 10),
+      content: {
+        ...head,
+        outcome: rows.some(({ kind }) => kind !== 'total')
+          ? 'exact'
+          : 'nothing-there',
+        ...(shown as unknown as Record<string, ImmutableJsonValue>),
+        ...(balances && { balances }),
+        ...(agrees !== undefined && {
+          partsMakeTheLineOfTheReport: agrees,
+          ...(!agrees && {
+            partsNote:
+              'Somebody wrote into it while it was read. Say so, and ask again.',
+          }),
         }),
-      }),
-      ...tail,
-      ...(rows.length &&
-        !(base?.rows.kind === 'lines' && base.rows.against) && {
-          behindARow: {
-            queryId: found.queryId,
-            arguments: again,
-            then:
-              choices.rows.kind === 'by'
-                ? 'the single rows of all of it; for one row add its "is" to conditions'
-                : 'the single rows of all of it; for one row take over what stands in its "is"',
-          },
-        }),
-      ...(next !== undefined && { nextCursor: String(next) }),
-    },
-  };
+        ...tail,
+        ...(rows.length &&
+          !(base?.rows.kind === 'lines' && base.rows.against) && {
+            behindARow: {
+              queryId: found.queryId,
+              arguments: again,
+              then:
+                choices.rows.kind === 'by'
+                  ? 'the single rows of all of it; for one row add its "is" to conditions'
+                  : 'the single rows of all of it; for one row take over what stands in its "is"',
+            },
+          }),
+        ...(next !== undefined && { nextCursor: String(next) }),
+      },
+    };
+  });
 }
 
 const lineCells = (
@@ -704,8 +739,10 @@ function answerRows(
             conditions: [
               {
                 fieldId: shortColumn(choices.rows.restBy),
-                is: 'equal',
-                value: row.keys[0] ?? '',
+                ...nameIs(
+                  sourceColumn(source, choices.rows.restBy),
+                  row.keys[0] ?? '',
+                ),
               },
             ],
           };
@@ -922,6 +959,7 @@ async function answerGrouped(
   words: Readonly<Record<string, unknown>>,
   offset: number,
   most: number,
+  letters: number,
 ): Promise<SourceAnswer> {
   const refused = (reason: string): SourceAnswer => ({
     records: [],
@@ -996,6 +1034,14 @@ async function answerGrouped(
   type Grouped = ReportPage['groups'][number];
   const perOf = ({ partition }: Grouped) =>
     partition.kind === 'currency' ? partition.code : null;
+  // A number of records has no currency, though a row is of one.
+  const priced = effectiveMeasures(report).map(({ operator }) =>
+    Boolean(
+      'fieldId' in operator &&
+      operator.kind !== 'distinctCount' &&
+      reportColumnFor(report, operator)?.currency,
+    ),
+  );
   const cellsOf = (row: Grouped | undefined): SourceCell[] =>
     first.measureLabels.map((_, i) => {
       const cell = row?.cells[i];
@@ -1004,7 +1050,11 @@ async function answerGrouped(
         : {
             amounts: [
               {
-                per: cell.unitId ? local(cell.unitId) : perOf(row!),
+                per: cell.unitId
+                  ? local(cell.unitId)
+                  : priced[i]
+                    ? perOf(row!)
+                    : null,
                 value: cell.value,
               },
             ],
@@ -1020,66 +1070,61 @@ async function answerGrouped(
     return [...keys].map(([key, row]): AnswerRow => ({
       kind,
       names: first.dimensionLabels.map((_, i) => {
-        const name = row.keys[i] ?? null;
+        const key = row.keys[i] ?? null;
         return kind === 'total'
           ? 'Total'
-          : typeof name === 'object' && name !== null
+          : typeof key === 'object' && key !== null
             ? NOT_SHOWN
-            : (row.keyLabels?.[i] ?? name);
+            : displayGroupKey(report, i, key, row.keyLabels?.[i]);
       }),
       cells: pages.map((page) =>
         cellsOf(page[of].find((one) => id(one) === key)),
       ),
     }));
   };
-  const { next, ...table } = answerTable(
-    [...rowsOf('group', 'groups'), ...rowsOf('total', 'totals')],
-    {
-      names: first.dimensionLabels,
-      figures: first.measureLabels,
-      compared: pages.length > 1,
-      asItStands: true,
-      inOrder: false,
-      turned: false,
-      offset,
-      most,
-    },
-  );
   const moved = Object.values(first.moved ?? {}).map(({ said }) => said);
   // An average or a largest value is not made of its parts.
-  const adds = (report.measures ?? report.revision.body.measures).every(
-    (measure) => {
-      const { operator } = measure as {
-        operator?: string | { readonly kind: string };
-      };
-      return ['count', 'sum'].includes(
-        typeof operator === 'string' ? operator : (operator?.kind ?? ''),
-      );
-    },
+  const adds = effectiveMeasures(report).every(({ operator }) =>
+    ['count', 'sum'].includes(operator.kind),
   );
-  const { others, ...without } = table;
-  return {
-    records: [],
-    content: {
-      queryId: report.queryId,
-      reads: report.label,
-      outcome: first.groups.length ? 'exact' : 'nothing-there',
-      ...(times[0] && { time: { ...times[0] } }),
-      ...(times[1] && { besideTime: { ...times[1] } }),
-      readAt: `${first.horizon.readInstant} (${first.horizon.zone})`,
-      ...(without as unknown as Record<string, ImmutableJsonValue>),
-      ...(others &&
-        (adds
-          ? { others: others as unknown as ImmutableJsonValue }
-          : { othersNotShown: others.rows })),
-      ...(first.pivot && {
-        note: 'The report also has columns; these are its rows over all of them.',
-      }),
-      ...(moved.length && { sayBesideTheFigures: moved }),
-      ...(elsewhere.length && { notUsed: elsewhere }),
-      ...(next !== undefined && { nextCursor: String(next) }),
-    },
-  };
+  return fitted(most, letters, (rows): SourceAnswer => {
+    const { next, ...table } = answerTable(
+      [...rowsOf('group', 'groups'), ...rowsOf('total', 'totals')],
+      {
+        names: first.dimensionLabels,
+        figures: first.measureLabels,
+        compared: pages.length > 1,
+        asItStands: true,
+        inOrder: false,
+        turned: false,
+        offset,
+        most: rows,
+      },
+    );
+    const { others, ...without } = table;
+    return {
+      records: [],
+      content: {
+        queryId: report.queryId,
+        reads: report.label,
+        outcome: first.groups.length ? 'exact' : 'nothing-there',
+        ...(times[0] && { time: { ...times[0] } }),
+        ...(times[1] && { besideTime: { ...times[1] } }),
+        readAt: `${first.horizon.readInstant} (${first.horizon.zone})`,
+        ...(without as unknown as Record<string, ImmutableJsonValue>),
+        ...(others &&
+          (adds
+            ? { others: others as unknown as ImmutableJsonValue }
+            : { othersNotShown: others.rows })),
+        ...(first.pivot && {
+          note: 'The report also has columns; these are its rows over all of them.',
+        }),
+        ...(moved.length && { sayBesideTheFigures: moved }),
+        ...(elsewhere.length && { notUsed: elsewhere }),
+        ...(next !== undefined && { nextCursor: String(next) }),
+      },
+    };
+  });
 }
 /** Only days, to read the words of a period by the one reader there is. */
 const DAYS_ALONE = {

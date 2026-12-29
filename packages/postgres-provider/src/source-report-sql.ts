@@ -92,6 +92,10 @@ export interface SqlInput {
   readonly taking?: SourceTaking | undefined;
 }
 
+const currencyCode = (code: string) => {
+  if (!/^[A-Z]{3}$/u.test(code)) throw new Error('A currency is no code');
+  return code;
+};
 /** The parts every statement here is made of. */
 function parts(input: SqlInput) {
   const { source, now, relation, kept, day, period, taking = {} } = input;
@@ -141,9 +145,11 @@ function parts(input: SqlInput) {
               sql: raw(operand.valueId),
               as: conditionKind(column),
               ...(value.kind === 'money' && {
+                // Written out: what only asks whether it is filled in reads no
+                // currency, and a value a statement does not use is refused.
                 currency:
                   typeof value.currency === 'string'
-                    ? `${bind(value.currency)}::text`
+                    ? `'${currencyCode(value.currency)}'::text`
                     : raw(value.currency.columnId),
               }),
             };
@@ -166,11 +172,16 @@ function parts(input: SqlInput) {
             : `coalesce(${lineSql(taking.line.lines)}=ANY(${bind(taking.line.ids)}::text[]),false)`,
         ]
       : []),
-    ...(taking.holds ?? []).map(({ columnId, how, value }) =>
-      how === 'record'
-        ? `coalesce(right(${raw(columnId)},37)=' '||${bind(value)}::text,false)`
-        : `coalesce(strpos(lower(split_part(${text(columnId)},${bind(RECORD_MARK)}::text,1)),lower(${bind(value)}::text))>0,false)`,
-    ),
+    ...(taking.holds ?? []).map(({ columnId, how, value }) => {
+      switch (how) {
+        case 'record':
+          return `coalesce(right(${raw(columnId)},37)=' '||${bind(value)}::text,false)`;
+        case 'same':
+          return `coalesce(left(encode(sha256(convert_to(${text(columnId)},'UTF8')),'hex'),24)=${bind(value)}::text,false)`;
+        case 'holds':
+          return `coalesce(strpos(lower(split_part(${text(columnId)},${bind(RECORD_MARK)}::text,1)),lower(${bind(value)}::text))>0,false)`;
+      }
+    }),
   ];
   /** The rows that count: those kept, on a day of the period. */
   const counts = (condition: BoundCondition | undefined) =>

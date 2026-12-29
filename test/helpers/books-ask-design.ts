@@ -56,14 +56,14 @@ export const withKettles = (authored: Json): Json =>
     },
   ]);
 
-/** The company's own income statement, and a report on its kettles. */
-export function withReports(authored: Json): Json {
+/** The company's own income statement, made on the form. */
+export function incomeReport(authored: Json): Json {
   const line = (i: number, name: string, column: string, answers: string) => ({
     [`line${String(i)}.label`]: name,
     [`line${String(i)}.when0.column`]: column,
     [`line${String(i)}.when0.answers`]: answers,
   });
-  const income = sourceReportPatch(authored, JOURNALS, LINES, {
+  return sourceReportPatch(authored, JOURNALS, LINES, {
     label: 'How we did',
     'keep0.column': C.group,
     'keep0.answers':
@@ -81,12 +81,15 @@ export function withReports(authored: Json): Json {
     rest: 'Not on a line',
     total: '',
   });
+}
+/** That, and a report on its kettles. */
+export function withReports(authored: Json): Json {
   const target = reportTargets(authored as never).find(
     ({ source }) => source.entityId === KETTLE,
   );
   assert.ok(target, 'kettles take no report');
   return applied(authored, [
-    income,
+    incomeReport(authored),
     draftReport(target, 'Kettles by metal', {
       dimensions: [{ kind: 'direct', fieldId: kettle('metal') }],
       filters: [{ kind: 'dateRange', fieldId: kettle('sold_on') }],
