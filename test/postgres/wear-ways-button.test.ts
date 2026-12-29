@@ -16,6 +16,7 @@ import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
+import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
@@ -47,6 +48,17 @@ test(
       'chooseWear',
       'How our machines wear',
       'Yes, so it wears',
+    );
+    await t.test(
+      'in the real sign-in the button waits, whatever kinds are opened',
+      () => {
+        assert.ok(
+          holdsClosedPart(
+            wear.button as unknown as Parameters<typeof holdsClosedPart>[0],
+          ),
+          'a signed-in person may put it on a page',
+        );
+      },
     );
     await withMonthlyBooks(
       'wear-ways-button',
