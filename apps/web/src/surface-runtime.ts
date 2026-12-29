@@ -2103,8 +2103,7 @@ async function readKnownParts(
   const live = [...formed].flatMap((source): RecordPartAnswer[] => {
     const one = served?.of(
       source,
-      at.view.engines?.sources.find(({ sourceId }) => sourceId === source)
-        ?.form,
+      at.view.engines?.sources.find(({ sourceId }) => sourceId === source),
     );
     return one ? [{ source, columns: [], rows: [], say: [], live: one }] : [];
   });
@@ -19916,11 +19915,11 @@ async function shownPart(
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(stored);
   if (stored.kind === 'known') {
-    const { label, form } =
-      view.engines?.sources.find(
-        ({ sourceId }) => sourceId === stored.source,
-      ) ?? {};
-    const live = (await gateways.live?.())?.of(stored.source, form);
+    const declared = view.engines?.sources.find(
+      ({ sourceId }) => sourceId === stored.source,
+    );
+    const label = declared?.label;
+    const live = (await gateways.live?.())?.of(stored.source, declared);
     if (!live || live.form.kind !== stored.show) return null;
     if (!company) return 'noCompany';
     // The source is gone from the design: nothing says what this would be.

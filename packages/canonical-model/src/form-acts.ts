@@ -7,7 +7,7 @@
  * through the gateway with its own review and yes.
  *
  * A source says which of these it takes (`source-forms.ts`), and the half its
- * engine registers does them. `test/architecture/form-acts.test.ts` holds that
+ * engine registers does them. `test/architecture/live-parts.test.ts` holds that
  * none can reach a record.
  */
 import type { SourceFormKind } from './source-forms.js';
@@ -20,6 +20,9 @@ export interface FormActEntry {
   readonly changes: 'talk' | 'list';
   /** What a second press does. */
   readonly again: string;
+  /** It is done to one row: the door asks for it, and that the person was
+   * given it, before the engine hears of it. */
+  readonly row: boolean;
   readonly refusals: Readonly<Record<string, string>>;
 }
 
@@ -29,11 +32,13 @@ const entry = <F extends SourceFormKind>(
   does: string,
   again: string,
   refusals: Readonly<Record<string, string>> = {},
+  row = false,
 ): FormActEntry & { readonly form: F } => ({
   form,
   does,
   changes: form === 'talk' ? 'talk' : 'list',
   again,
+  row,
   refusals: { gone: GONE, ...refusals },
 });
 
@@ -56,10 +61,13 @@ export const FORM_ACTS = {
     {
       changed: 'This was answered already, or it changed. Look at it again.',
     },
+    true,
   ),
+  /** The one act here after which a record can stand as it did before. The act
+   * only asks: the gateway puts it back, with its own rights and refusals. */
   undoLast: entry(
     'talk',
-    'The person asks that the last thing done here is undone, by the undo of the gateway.',
+    'The person asks that the last thing done here is undone. The gateway puts the record back, as its own Undo does.',
     'It is undone once.',
     { nothing: 'Nothing to undo now.' },
   ),
@@ -73,6 +81,8 @@ export const FORM_ACTS = {
     'standing',
     'It takes no further step. What was done stays.',
     'A second press finds it stopped.',
+    {},
+    true,
   ),
   stopAll: entry(
     'standing',
@@ -85,14 +95,27 @@ export const FORM_ACTS = {
     'A second press adds a second one.',
     { nothing: 'Say in a few words what has to be done.' },
   ),
-  tick: entry('ticks', 'It is done, or open again.', 'It is done once.', {
-    over: 'This was already over, or was opened again. Look at the list.',
-  }),
-  drop: entry('ticks', 'It is not to be done any more.', 'It is dropped once.'),
+  tick: entry(
+    'ticks',
+    'It is done, or open again.',
+    'It is done once.',
+    { over: 'This was already over, or was opened again. Look at the list.' },
+    true,
+  ),
+  drop: entry(
+    'ticks',
+    'It is not to be done any more.',
+    'It is dropped once.',
+    {},
+    true,
+  ),
+  /** The other one is a row the person was given too. */
   reorder: entry(
     'ticks',
     'It stands before another one.',
     'It stands where it was put last.',
+    {},
+    true,
   ),
 } as const satisfies Readonly<Record<string, FormActEntry>>;
 export type FormActKind = keyof typeof FORM_ACTS;

@@ -64,6 +64,7 @@ registerEngineSourceProvider({
     return [
       {
         ...common(RADIO, 'Harbour radio'),
+        limits: { rows: 2_000 },
         row: 'One call about a mooring.',
         columns: [
           {
@@ -115,13 +116,18 @@ registerEngineSourceProvider({
         columns: [
           text('errand', 'Errand'),
           choice('state', 'State', 'open', 'done'),
+          {
+            columnId: column('place'),
+            label: 'Place',
+            value: { kind: 'count', unit: 'errands' },
+          },
         ],
-        order: [],
+        order: [{ columnId: column('place'), direction: 'ascending' }],
         form: {
           kind: 'ticks',
           title: ref('errand'),
           state: ref('state'),
-          takes: ['add', 'tick'],
+          takes: ['add', 'tick', 'reorder'],
         },
       },
     ];
@@ -130,6 +136,8 @@ registerEngineSourceProvider({
 
 export const said: { at: string; who: string; words: string }[] = [];
 export const stopped = new Set<string>();
+/** What came through the door to the half that puts one before another. */
+export const asked: string[] = [];
 const errands = new Map<
   string,
   { id: string; title: string; done: boolean }[]
@@ -177,11 +185,12 @@ registerEngineSourceReader({
                   },
                 },
               ]
-            : errandsOf(person.principalId, company).map((one) => ({
+            : errandsOf(person.principalId, company).map((one, place) => ({
                 rowId: one.id,
                 values: {
                   [column('errand')]: one.title,
                   [column('state')]: one.done ? 'done' : 'open',
+                  [column('place')]: String(place + 1),
                 },
               })),
     });
@@ -198,7 +207,8 @@ registerFormActs(P, {
     });
     return Promise.resolve(null);
   },
-  stop: ({ view, company }) => {
+  stop: ({ view, company }, { rowId }) => {
+    asked.push(`stop ${String(rowId)}`);
     stopped.add(`${view.principalId} ${company}`);
     return Promise.resolve(null);
   },
@@ -213,6 +223,18 @@ registerFormActs(P, {
     );
     if (!one || one.done === done) return Promise.resolve({ refused: 'over' });
     one.done = done === true;
+    return Promise.resolve(null);
+  },
+  // It trusts what it is given: the door has proved both rows.
+  reorder: ({ view, company }, { rowId, before }) => {
+    asked.push(`${rowId!} before ${String(before)}`);
+    const all = errandsOf(view.principalId, company);
+    const [one] = all.splice(
+      all.findIndex(({ id }) => id === rowId),
+      1,
+    );
+    const at = all.findIndex(({ id }) => id === before);
+    all.splice(at < 0 ? all.length : at, 0, one!);
     return Promise.resolve(null);
   },
 });

@@ -54,6 +54,7 @@ import {
 import {
   assistantCompany,
   liveDoorOver,
+  servedOnPages,
   createSurfaceRuntimeServer,
   mapDisplayOrigins,
 } from '@north-star/web/app-server';
@@ -195,8 +196,14 @@ export async function startComposedApplication(
   // The Customize screen's service opens on first use (CUSTOMIZE), so a
   // server nobody customizes holds no extra connections.
   let customization: ReturnType<typeof openCustomizeService> | undefined;
+  const generalDoor = liveDoorOver(runtime);
+  const doors = () => [...(assistant ? [assistant] : []), generalDoor];
   const customize = async () => {
-    customization ??= openCustomizeService(options).catch((error: unknown) => {
+    customization ??= openCustomizeService({
+      ...options,
+      servesForm: (source) =>
+        servedOnPages(doors()).of(source.sourceId, source) !== undefined,
+    }).catch((error: unknown) => {
       customization = undefined;
       throw error;
     });
@@ -485,7 +492,7 @@ export async function startComposedApplication(
         selectedDemoActor: localDemoActor,
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
-        live: [...(assistant ? [assistant] : []), liveDoorOver(runtime)],
+        live: doors(),
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),
@@ -714,6 +721,10 @@ export async function openCustomizeService(
     | 'draftingProvider'
     | 'starters'
   > & {
+    /** CHAT-BLOCK-1: which sources this server's pages show by their form. */
+    readonly servesForm?: Parameters<
+      typeof openCustomizationService
+    >[0]['servesForm'];
     /**
      * The isolated compile's wall-clock bound. The live eval raises it on a
      * loaded host so a slow machine is not scored as a failed draft; the app
@@ -749,6 +760,7 @@ export async function openCustomizeService(
         unknown
       >);
   return openCustomizationService({
+    ...(options.servesForm && { servesForm: options.servesForm }),
     acknowledgement: servedAcknowledgement(
       authoredPath,
       String((firstPartyAuthored.package as Record<string, unknown>).packageId),

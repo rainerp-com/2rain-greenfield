@@ -197,6 +197,8 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-other{padding:8px 12px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink-2)}
 .live-other p{margin:0 0 4px}
 .live-words{white-space:pre-wrap}
+.live-before{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.live-before p{margin:0}
 .live-scope .live-row:hover{background:none}
 .live-row{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;padding:6px 8px}
 .live-on-page{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink);font:400 13px/1.45 var(--f-ui)}

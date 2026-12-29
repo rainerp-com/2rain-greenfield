@@ -1,7 +1,9 @@
 /**
  * CHAT-BLOCK-1: the engine half of `form-acts.ts`, by the provider of a source.
  * It is asked only for an act the source says it takes, by somebody who may read
- * the source in this company, and for a row they were given (`live-door.ts`).
+ * the source in this company and open the record it is about, and for rows they
+ * were given: the one it is done to, and the one it is put before
+ * (`live-door.ts` proves all of it, so no engine can forget to).
  * It changes a talk or a list of things to do, never a record: a half is handed
  * no gateway of operations.
  */

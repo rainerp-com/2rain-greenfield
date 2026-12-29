@@ -171,11 +171,14 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     clear();
     chats = [];
     tasks = [];
+    listSays = [];
+    taskSays = [];
     if (KEPT) { showList(); showTasks(); }
     showTalk();
   };
-  /** Only a page of our own; words can name no other. */
-  const page = (href) => (typeof href === 'string' && /^\/(?![\/\\])/.test(href) ? href : null);
+  /** Only a page of our own; words can name no other. A browser leaves out a tab
+   * or a new line, so what stands behind one could be another site. */
+  const page = (href) => (typeof href === 'string' && /^\/(?![\/\\])/.test(href) && !/[\x00-\x1f\x7f]/.test(href) ? href : null);
   /** The answer, or an error with the sentence that came with it. */
   const wants = async (action, body) => {
     const response = await post(action, body);
@@ -426,6 +429,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     box.setAttribute('data-live-other', '');
     box.appendChild(element('p', [event.who, Date.parse(event.at) ? new Date(event.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''].filter(Boolean).join(' · '), 'live-muted'));
     box.appendChild(element('div', event.text, 'live-words'));
+    return box;
   };
   const display = (event) => {
     if (event.type === 'other') { other(event); scroll(); return; }
@@ -498,6 +502,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     streamed = '';
     running = false;
     shown = 0;
+    firstRow = lastRow = null;
+    older = false;
     sending = [];
     state = null;
     follows = true;
@@ -617,14 +623,25 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
 
   let chats = [];
   let tasks = [];
+  /** What the door says of the rows it gave: that there are more, or that some
+   * are not this person's to see. */
+  let listSays = [];
+  let taskSays = [];
   /** What is on the screen of the open chat: how many entries, and how it is. */
   let shown = 0;
+  /** At a door that gives a window of the talk: the first and the last row that
+   * stand here, and whether there are older ones. */
+  let firstRow = null;
+  let lastRow = null;
+  let older = false;
   let state = null;
   let watching = null;
   /** Said here, and not yet read back from the chat. */
   let sending = [];
   const nameNow = (id) => chats.find((one) => one.id === id)?.name;
-  const draftOf = (id) => '-draft-' + (id || 'new');
+  /** Of the talk of a page: with the record, or else the company, it is about. */
+  const ABOUT = FIXED ? '-' + (screenNow()?.recordId || root.dataset.livePage || '') : '';
+  const draftOf = (id) => '-draft-' + (id || 'new') + ABOUT;
   const keepDraft = (id, text) => remember(draftOf(id), text || null);
 
   /** The open chat, live for as long as something is done in it. */
@@ -637,7 +654,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     const wanted = () => version === generation && watching === mineOnly;
     let there = true;
     try {
-      const response = await post('watch', { conversation: owner, after: shown }, mineOnly.signal);
+      const response = await post('watch', { conversation: owner, after: FIXED ? lastRow : shown }, mineOnly.signal);
       if (!wanted()) return;
       there = response.status !== 204;
       if (response.ok) barred = false;
@@ -668,9 +685,11 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const take = (event) => {
     if (event.type === 'again') {
       log.replaceChildren();
-      pending = null; reply = null; streamed = ''; shown = 0;
+      pending = null; reply = null; streamed = ''; shown = 0; firstRow = lastRow = null; older = false;
     } else if (event.type === 'entry') {
+      if (!shown) { firstRow = event.id; fromFirst = true; }
       shown += 1;
+      if (event.id) lastRow = event.id;
       const { entry } = event;
       if (entry.type === 'said' || entry.type === 'other') {
         const at = sending.findIndex((one) => one.text === entry.text);
@@ -682,6 +701,10 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       sending.forEach(({ node }) => log.appendChild(node));
     } else if (event.type === 'state') {
       state = event;
+      // Only the first reading knows it: what came since stands here already.
+      if (fromFirst) older = Boolean(event.older);
+      fromFirst = false;
+      before(event.say || []);
       if (pending && pending.own.planId !== event.pending?.planId) settle(pending.card);
       log.querySelectorAll('[data-live-plan]:not([data-live-settled])').forEach((card) => {
         if (card.dataset.livePlan !== event.pending?.planId) settle(card);
@@ -691,6 +714,50 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       if (event.step === null && reply) { reply.remove(); reply = null; }
       showTalk();
     } else display(event);
+  };
+
+  let fromFirst = false;
+  /** Above the first entry: what is not here, and the way to the older ones. */
+  const before = (words) => {
+    const now = JSON.stringify([older, words]);
+    const there = log.querySelector('[data-live-before]');
+    if (there?.dataset.liveBefore === now) return;
+    there?.remove();
+    if (!older && !words.length) return;
+    const box = element('div', null, 'live-before');
+    box.dataset.liveBefore = now;
+    words.forEach((one) => box.appendChild(element('p', one, 'live-muted')));
+    if (older) {
+      box.appendChild(element('p', 'There are older ones.', 'live-muted'));
+      box.appendChild(button('Show older', null, (event) => showOlder(event.currentTarget, words))).setAttribute('data-live-older', '');
+    }
+    log.prepend(box);
+    scroll();
+  };
+  const showOlder = async (pressed, words) => {
+    const version = generation;
+    const from = firstRow;
+    pressed.disabled = true;
+    let answer = null;
+    try { answer = await wants('older', { before: from }); } catch { /* The button stays. */ }
+    if (version !== generation || from !== firstRow) return;
+    if (!answer) { if (!barred) pressed.disabled = false; return; }
+    // It was the first one no more: the talk is read again from its end.
+    if (!answer.entries.length) { log.replaceChildren(); shown = 0; firstRow = lastRow = null; older = false; follow(); return; }
+    const height = log.scrollHeight;
+    const top = log.scrollTop;
+    // They are not news: nobody has them read out.
+    log.setAttribute('aria-live', 'off');
+    follows = false;
+    const first = log.querySelector('[data-live-before]').nextSibling;
+    for (const { entry } of answer.entries) log.insertBefore(entry.type === 'other' ? other(entry) : mine(entry.text), first);
+    firstRow = answer.entries[0].id;
+    shown += answer.entries.length;
+    older = answer.more;
+    before(words);
+    log.scrollTop = top + log.scrollHeight - height;
+    (log.querySelector('[data-live-older]') || log).focus({ preventScroll: true });
+    setTimeout(() => log.setAttribute('aria-live', 'polite'), 500);
   };
 
   /** Name, how it stands and whether it takes a word: of the open chat. */
@@ -829,7 +896,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const showList = () => {
     const find = part('find').value.trim().toLowerCase();
     part('find').hidden = chats.length <= SHORT;
-    const now = JSON.stringify([chats.map(({ id, name, says, group, lastAt, leadId }) => [id, name, says, group, ago(lastAt), leadId]), find, [...opened], barred]);
+    const now = JSON.stringify([listSays, chats.map(({ id, name, says, group, lastAt, leadId }) => [id, name, says, group, ago(lastAt), leadId]), find, [...opened], barred]);
     if (now === listed) { showTalk(); return; }
     listed = now;
     const rows = part('rows');
@@ -868,7 +935,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       }
       if (!rows.children.length)
         rows.appendChild(element('p', barred ? BARRED : find ? 'None has this in its name.' : 'No ' + MANY + ' yet.' + (has('talk') ? ' What you write begins the first one.' : ''), 'live-muted'));
-      if (chats.length >= 200) rows.appendChild(element('p', 'Only the newest 200 are shown.', 'live-muted'));
+      listSays.forEach((one) => rows.appendChild(element('p', one, 'live-muted')));
     });
     const needs = chats.filter(({ group }) => group === 'needsYou').length;
     const works = chats.filter(({ group }) => group === 'working').length;
@@ -897,7 +964,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const changeTask = async (what) => {
     complain('');
     try {
-      ({ ticks: tasks } = await wants('tick', what));
+      ({ ticks: tasks, ticksSay: taskSays = [] } = await wants('tick', what));
       showTasks();
       return true;
     } catch (error) {
@@ -907,7 +974,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     }
   };
   const showTasks = () => {
-    const now = JSON.stringify([barred, tasks, tasks.map(({ runId }) => runId && nameNow(runId))]);
+    const now = JSON.stringify([barred, taskSays, tasks, tasks.map(({ runId }) => runId && nameNow(runId))]);
     const open = tasks.filter(({ state: at }) => at === 'open' || at === 'taken');
     const count = part('task-count');
     count.hidden = open.length === 0;
@@ -959,6 +1026,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       const list = box.appendChild(element('ol'));
       open.forEach((task, at) => list.appendChild(row(task, at)));
       if (!open.length) list.replaceWith(element('p', barred ? BARRED : 'Nothing is open.', 'live-muted'));
+      taskSays.forEach((one) => box.appendChild(element('p', one, 'live-muted')));
       const over = tasks.filter((task) => !open.includes(task)).reverse();
       if (!over.length) return;
       const past = box.appendChild(element('details'));
@@ -985,7 +1053,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (went) {
       if (round !== polls) return;
       chats = answer.rows;
-      if (answer.ticks) { tasks = answer.ticks; showTasks(); }
+      listSays = answer.say || (chats.length >= 200 ? ['Only the newest 200 are shown.'] : []);
+      if (answer.ticks) { tasks = answer.ticks; taskSays = answer.ticksSay || []; showTasks(); }
       showList();
       const own = chats.find((one) => one.id === conversation);
       // Something happened in the open chat while nobody was looking.

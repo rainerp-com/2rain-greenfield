@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import type { ProvidedSource } from '../../../packages/canonical-model/src/engine-sources.js';
 import type { SourceForm } from '../../../packages/canonical-model/src/source-forms.js';
 import type { SidePlaceParts } from '../../../packages/canonical-model/src/side-place-defaults.js';
 import type { RecordPartAnswer } from '../../../packages/canonical-model/src/record-parts.js';
@@ -22,8 +23,9 @@ export interface LiveDoor {
   readonly name: string;
   /** The sources it answers for, each with the form the catalogue gives it. */
   readonly forms: ReadonlyMap<string, SourceForm>;
-  /** It answers for every other source that has a form. */
-  readonly everyOther?: true;
+  /** It answers for the sources no other door names, where it can: asked with
+   * the provider of the source. */
+  readonly everyOther?: (provider: string) => boolean;
   handle(
     request: IncomingMessage,
     response: ServerResponse,
@@ -50,10 +52,11 @@ export const doorNamed = (
 /** One source as it is served to the person of one request. */
 export type LiveServed = NonNullable<RecordPartAnswer['live']>;
 export interface LiveSources {
-  /** How a source is served, if it is. `form`: what the release declares of it,
+  /** How a source is served, if it is. `declared`: what the release says of it,
    * for a source no door names. */
-  of(source: string, form?: SourceForm): LiveServed | undefined;
+  of(source: string, declared?: DeclaredForm): LiveServed | undefined;
 }
+export type DeclaredForm = Pick<ProvidedSource, 'form' | 'provider'>;
 /** Every source the doors of this person serve. Without a list of talks there
  * is one talk alone, so what stands beside it is not served. */
 export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
@@ -81,20 +84,23 @@ export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
         );
     }),
   );
-  const other = doors.find(({ everyOther }) => everyOther);
   return {
-    of: (source, form) =>
-      served.get(source) ??
-      (other && form && !doors.some(({ forms }) => forms.has(source))
-        ? {
-            form,
-            door: other.name,
-            many: false,
-            fixed: true,
-            ...(form.kind === 'standing' &&
-              form.called && { called: form.called }),
-          }
-        : undefined),
+    of: (source, { form, provider = '' } = {} as DeclaredForm) => {
+      const named = served.get(source);
+      if (named || !form || doors.some(({ forms }) => forms.has(source)))
+        return named;
+      const other = doors.find(({ everyOther }) => everyOther?.(provider));
+      return (
+        other && {
+          form,
+          door: other.name,
+          many: false,
+          fixed: true,
+          ...(form.kind === 'standing' &&
+            form.called && { called: form.called }),
+        }
+      );
+    },
   };
 };
 

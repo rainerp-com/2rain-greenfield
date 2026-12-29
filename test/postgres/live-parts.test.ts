@@ -5,7 +5,8 @@
  * puts the harbour radio on a mooring's page as a talk, and takes it off again.
  * A role's page holds a person's pumps, their errands and their chats with the
  * AI. Ana and Ben open the same pages: each has their own, and the radio has the
- * calls of both, each with who made it. A second company has none of it. Ben's
+ * calls of both, each with who made it. Of 201 and of 230 calls the last ones
+ * stand there, with a way to the older. A second company has none of it. Ben's
  * right ends while his page is open: the next reading shows nothing.
  */
 import assert from 'node:assert/strict';
@@ -28,6 +29,7 @@ import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
+  asked as halves,
   callers,
   ERRANDS,
   MOORINGS,
@@ -180,6 +182,7 @@ test(
             });
           const north = await mooring('North 4');
           const south = await mooring('South 1');
+          const east = await mooring('East 2');
           const abroad = await mooring('Abroad 9', second);
 
           const faults: string[] = [];
@@ -333,6 +336,149 @@ test(
             },
           );
 
+          /** What the door answers to a person who sends this by hand. */
+          const door = async (page: Page, what: string, body: object) =>
+            page.evaluate(
+              async ([to, sent]) => {
+                const answer = await fetch('/?live=' + to, {
+                  method: 'POST',
+                  headers: {
+                    'content-type': 'application/json',
+                    'x-northstar-live': '1',
+                  },
+                  body: JSON.stringify(sent),
+                });
+                return { status: answer.status, text: await answer.text() };
+              },
+              [what, body] as const,
+            );
+          const about = (recordId: string) => ({
+            source: RADIO,
+            screen: {
+              surfaceId: `${N}surface.${MOORINGS}_detail`,
+              recordId,
+            },
+            page: `?surface=${N}surface.${MOORINGS}_detail&record=${recordId}&${N}parameter.${MOORINGS}_get_legal_entity_scope=${COMPANY}`,
+          });
+
+          await t.test(
+            'of 201 calls and of 230 the last ones stand there; the older ones are a press away; one that comes meanwhile is seen once',
+            async () => {
+              const radio = part(hers, 'Radio of this mooring');
+              const words = () => radio.locator('.live-words').allInnerTexts();
+              const older = radio.getByRole('button', { name: 'Show older' });
+              const until = async (
+                what: string,
+                holds: () => Promise<boolean>,
+              ) => {
+                const over = Date.now() + 20_000;
+                while (!(await holds())) {
+                  if (Date.now() > over)
+                    assert.fail(`${what}: ${(await words()).join(', ')}`);
+                  await new Promise((done) => setTimeout(done, 100));
+                }
+              };
+              for (const [at, many] of [
+                [south, 201],
+                [east, 230],
+              ] as const) {
+                const call = (no: number) =>
+                  calls.push({
+                    at: `${N}entity.${MOORINGS} ${at} ${COMPANY}`,
+                    who: 'Cas',
+                    words: `Call ${String(no)}.`,
+                  });
+                for (let no = 1; no <= many; no += 1) call(no);
+                const upTo = (from: number, to: number) =>
+                  Array.from(
+                    { length: to - from + 1 },
+                    (_, index) => `Call ${String(from + index)}.`,
+                  );
+                await open(hers, at);
+                await until('the last one', async () =>
+                  (await words()).includes(`Call ${String(many)}.`),
+                );
+                assert.deepEqual(await words(), upTo(many - 199, many));
+                await has(radio, /There are older ones\./u);
+                assert.ok(
+                  await radio
+                    .locator('[data-live-log]')
+                    .evaluate(
+                      (log) =>
+                        log.scrollHeight - log.scrollTop - log.clientHeight < 2,
+                    ),
+                  'the last one is not on the screen',
+                );
+                // The window moves by one, and nothing is lost or told twice.
+                call(many + 1);
+                await until('the new one', async () =>
+                  (await words()).includes(`Call ${String(many + 1)}.`),
+                );
+                assert.deepEqual(await words(), upTo(many - 199, many + 1));
+                // By the keyboard: the place stays, and the button goes.
+                await older.press('Enter');
+                await until('the older ones', async () =>
+                  (await words()).includes('Call 1.'),
+                );
+                assert.deepEqual(await words(), upTo(1, many + 1));
+                assert.equal(await older.count(), 0);
+                assert.doesNotMatch(await radio.innerText(), /older ones/u);
+                assert.ok(
+                  await radio
+                    .locator('[data-live-log]')
+                    .evaluate((log) => log === document.activeElement),
+                );
+                call(many + 2);
+                await until('one more', async () =>
+                  (await words()).includes(`Call ${String(many + 2)}.`),
+                );
+                assert.deepEqual(await words(), upTo(1, many + 2));
+              }
+              // Her own word, from entry 201 on, stands there once.
+              await radio.getByLabel('Call the harbour').fill('I am here');
+              await radio.getByRole('button', { name: 'Send' }).click();
+              await until('her own', async () =>
+                (await words()).includes('I am here'),
+              );
+              assert.equal(await radio.locator('.live-sending').count(), 0);
+            },
+          );
+
+          await t.test(
+            'what was typed at one mooring does not stand in the box of the next',
+            async () => {
+              const box = part(hers, 'Radio of this mooring').getByLabel(
+                'Call the harbour',
+              );
+              await box.fill('Only for East');
+              await open(hers, south);
+              assert.equal(await box.inputValue(), '');
+              await open(hers, east);
+              assert.equal(await box.inputValue(), 'Only for East');
+              await box.fill('');
+            },
+          );
+
+          await t.test(
+            'the door proves the record of a talk: to one that is not there nothing is said',
+            async () => {
+              const had = calls.length;
+              for (const what of ['say', 'watch', 'older'])
+                assert.equal(
+                  (
+                    await door(hers, what, {
+                      ...about(randomUUID()),
+                      text: 'Into the void',
+                      before: 'call-1',
+                    })
+                  ).status,
+                  404,
+                  what,
+                );
+              assert.equal(calls.length, had);
+            },
+          );
+
           await t.test(
             'a page of a role: pumps with Stop, errands to tick, each person their own',
             async () => {
@@ -354,6 +500,40 @@ test(
               await his.reload();
               await has(pumps(his), /Working[\s\S]*North pump[\s\S]*Pumping/u);
               await has(errands(his), /Nothing is open/u);
+            },
+          );
+
+          await t.test(
+            'the door proves each row an act names: one before another, and one that names none',
+            async () => {
+              const mine = {
+                source: ERRANDS,
+                screen: null,
+                page: `?home=${ROLE}&company=${COMPANY}`,
+              };
+              for (const title of ['Paint the post', 'Oil the winch'])
+                await door(hers, 'tick', { ...mine, do: 'add', title });
+              halves.length = 0;
+              // The engine of this list trusts what it is given.
+              for (const body of [
+                { do: 'move', task: 'e2', before: 'e9' },
+                { do: 'move', before: 'e2' },
+                { do: 'done' },
+              ]) {
+                const answer = await door(hers, 'tick', { ...mine, ...body });
+                assert.equal(answer.status, 409, JSON.stringify(body));
+                assert.match(answer.text, /This is not here any more\./u);
+              }
+              const pumps = { ...mine, source: PUMPS };
+              assert.equal((await door(his, 'stop', pumps)).status, 409);
+              assert.deepEqual(halves, []);
+              await hers.reload();
+              const errands = part(hers, 'My errands');
+              await errands
+                .getByRole('button', { name: 'Move up: Oil the winch' })
+                .click();
+              await has(errands, /Oil the winch[\s\S]*Paint the post/u);
+              assert.deepEqual(halves, ['e3 before e2']);
             },
           );
 

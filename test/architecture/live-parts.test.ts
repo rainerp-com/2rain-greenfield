@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import { LIVE_PARTS_SCRIPT } from '../../apps/web/src/live-parts-client.js';
 import {
@@ -76,6 +77,58 @@ test('no act that is done at the press can change a record', () => {
       /operationGateway|semantic-operation-gateway|commitConfirmedSteps|issueConfirmation|stepEngines/u,
       path,
     );
+  // A half has the database of the pages: what it writes there stands here by
+  // name, and is a table of a talk or of a list. Nothing that ships writes yet.
+  const OF_TALKS: readonly string[] = [];
+  const written = (text: string) =>
+    [
+      ...text.matchAll(
+        /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE(?:\s+TABLE)?|COPY)\s+(?:ONLY\s+)?([a-z_"$][\w."${}]*)/giu,
+      ),
+    ].map(([, table]) => table!.toLowerCase());
+  assert.deepEqual(
+    written(
+      'INSERT INTO platform.a(x) SELECT 1; update "erp"."b" SET x=1; DELETE FROM ${table} WHERE true',
+    ),
+    ['platform.a', '"erp"."b"', '${table}'],
+  );
+  for (const path of halves)
+    for (const table of written(code(path)))
+      assert.ok(OF_TALKS.includes(table), `${path} writes to ${table}`);
+});
+
+test('who may do what is proved by the door, so that no engine can forget it', () => {
+  // An act on one row says so, and the door asks for that row and the one it is
+  // put before. The clicks of `live-parts.test.ts` show each refusal.
+  assert.deepEqual(
+    Object.entries(FORM_ACTS)
+      .filter(([, { row }]) => row)
+      .map(([kind]) => kind),
+    ['answer', 'stop', 'tick', 'drop', 'reorder'],
+  );
+  const door = code('apps/web/src/live-door.ts');
+  // The record of a talk is asked for before any reading and any act.
+  assert.ok(door.indexOf('recordReadState(') > 0);
+  assert.ok(
+    door.lastIndexOf('recordReadState(') < door.indexOf('options.rowsOfRecord'),
+  );
+});
+
+test('an address with a control character is no link', () => {
+  const [, given] = /const page = (\(href\) => .+);\n/u.exec(
+    LIVE_PARTS_SCRIPT,
+  )!;
+  const page = runInNewContext(given!) as (href: unknown) => string | null;
+  assert.equal(page('/?surface=a&record=b'), '/?surface=a&record=b');
+  for (const other of [
+    '//x.y',
+    '/\\x.y',
+    '/\t/x.y',
+    '/\n/x.y',
+    'https://x.y',
+    1,
+  ])
+    assert.equal(page(other), null, JSON.stringify(other));
 });
 
 test('words are text and nothing else, and reading again is no activity', () => {

@@ -93,14 +93,20 @@ test('the work log of a record is a talk that is read; without the right to the 
       const text = await answer.text();
       return {
         status: answer.status,
+        state: text
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as { type: string; older?: boolean })
+          .find(({ type }) => type === 'state'),
         entries: text
           .split('\n')
           .filter(Boolean)
           .flatMap((line) => {
             const one = JSON.parse(line) as {
+              id?: string;
               entry?: { type: string; who: string; text: string };
             };
-            return one.entry ? [one.entry] : [];
+            return one.entry ? [{ ...one.entry, id: one.id }] : [];
           }),
       };
     };
@@ -123,12 +129,29 @@ test('the work log of a record is a talk that is read; without the right to the 
     assert.match(read.entries[1]!.who, new RegExp(w.ben.name, 'u'));
     // Only what is new, and only of this record.
     assert.deepEqual(
-      (await ask('manager', 'watch', order, { after: 1 })).entries.map(
-        ({ text }) => text,
-      ),
+      (
+        await ask('manager', 'watch', order, { after: read.entries[0]!.id })
+      ).entries.map(({ text }) => text),
       ['New seal is in'],
     );
     assert.deepEqual((await ask('manager', 'watch', other)).entries, []);
+    // A long log: its last words are read, and it says that there are more.
+    for (let no = 1; no <= 230; no += 1)
+      await w.add(w.ana, REPAIR, other, {
+        categoryId,
+        body:
+          no === 228
+            ? 'Do not start it, the brake is open'
+            : `No ${String(no)}`,
+      });
+    const long = await ask('manager', 'watch', other);
+    assert.equal(long.entries.length, 200);
+    assert.equal(long.entries[0]!.text, 'No 31');
+    assert.equal(long.entries.at(-1)!.text, 'No 230');
+    assert.ok(
+      long.entries.some(({ text }) => text.includes('the brake is open')),
+    );
+    assert.equal(long.state!.older, true);
     // It takes no word here: an entry has its own button and review.
     assert.equal(
       (await ask('manager', 'say', order, { text: 'By the way' })).status,

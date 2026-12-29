@@ -28,7 +28,9 @@ import {
 import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
+  customizationTargets,
   layoutCommand,
+  offeredForms,
   type LayoutTarget,
 } from '../../packages/customization/src/index.js';
 import { DRAFTER_SELECTION_SCHEMAS } from '../../packages/customization/src/ai-draft-kinds.js';
@@ -39,6 +41,7 @@ import {
   knownPartLines,
   partInWords,
 } from '../../packages/customization/src/layout-revision.js';
+import { givesRows } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
 import { readApp } from '../helpers/labour-cost-fixture.js';
 import {
@@ -246,6 +249,47 @@ test('an older program refuses such a design; one without a form keeps its bytes
   );
 });
 
+test('Customize offers what a page of this server shows, and keeps what stands there', () => {
+  const add = layoutCommand(targetIn(made()), {
+    action: 'addPart',
+    part: { label: 'Radio', entries: [RADIO_TALK] },
+  } as never);
+  const pumps = `known ${PUMPS} as standing`;
+  const definition = made(add, {
+    kind: 'declareFirstPage',
+    roleKey: 'harbour',
+    parts: [pumps],
+  });
+  const offers = (serves?: (source: { provider: string }) => boolean) => {
+    const { layouts, firstPageOffers } = offeredForms(
+      customizationTargets(definition as never),
+      definition,
+      serves,
+    );
+    const formed = (surfaceId: string) =>
+      layouts!
+        .find(
+          ({ body }) => body.surfaceId === surfaceId && body.mode === 'detail',
+        )!
+        .known!.sources.filter(({ form }) => form)
+        .map(({ sourceId }) => sourceId);
+    return {
+      here: formed(PAGE),
+      parts: firstPageOffers!
+        .find(({ roleKey }) => roleKey === 'harbour')!
+        .parts.map(({ value }) => value)
+        .filter((value) => value.startsWith('known ')),
+    };
+  };
+  // A server with no door for a page, as behind the real sign-in: only what
+  // stands there, to be moved or taken off.
+  assert.deepEqual(offers(), { here: [RADIO], parts: [pumps] });
+  const some = offers(({ provider }) => provider === 'test.harbour');
+  assert.deepEqual(some.here.toSorted(), [ERRANDS, PUMPS, RADIO].toSorted());
+  assert.deepEqual(some.parts.toSorted(), [`known ${ERRANDS} as ticks`, pumps]);
+  assert.ok(offers(() => true).here.includes(AI_TALK_SOURCE));
+});
+
 test('a source with a form that is not well formed is not there', () => {
   const columns = [
     { columnId: 'x.y:column.a', value: { kind: 'text' } },
@@ -285,7 +329,7 @@ test('what is served: the one talk alone where chats are not kept, and nothing w
     true,
   );
   assert.equal(
-    servedBy([]).of(AI_TALK_SOURCE, AI_CHAT_FORMS.get(AI_TALK_SOURCE)),
+    servedBy([]).of(AI_TALK_SOURCE, formedSources(made()).get(AI_TALK_SOURCE)),
     undefined,
   );
   // The general door serves the others, and never what another door names.
@@ -293,17 +337,14 @@ test('what is served: the one talk alone where chats are not kept, and nothing w
     ...door,
     name: 'all',
     forms: new Map(),
-    everyOther: true as const,
+    everyOther: givesRows,
   };
-  const radio = formedSources(made()).get(RADIO)!.form;
+  const radio = formedSources(made()).get(RADIO)!;
+  // Without a model no door names the AI's: the general one cannot read them.
+  const chats = formedSources(made()).get(AI_CHATS_SOURCE)!;
+  assert.equal(servedBy([general]).of(AI_CHATS_SOURCE, chats), undefined);
   assert.equal(servedBy([door, general]).of(RADIO, radio)!.door, 'all');
-  assert.equal(
-    servedBy([door, general]).of(
-      AI_CHATS_SOURCE,
-      AI_CHAT_FORMS.get(AI_CHATS_SOURCE),
-    ),
-    undefined,
-  );
+  assert.equal(servedBy([door, general]).of(AI_CHATS_SOURCE, chats), undefined);
   const drawn = renderLivePart(
     { source: RADIO, title: 'R', ...servedBy([general]).of(RADIO, radio)! },
     'r',

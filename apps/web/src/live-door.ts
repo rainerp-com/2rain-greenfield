@@ -6,7 +6,12 @@ import type {
   FormActAsk,
   FormActs,
 } from '../../../packages/postgres-provider/src/form-act-engines.js';
-import type { ProvidedSource } from '../../../packages/canonical-model/src/engine-sources.js';
+import { givesRows } from '../../../packages/postgres-provider/src/engine-source-reads.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
+import {
+  NOT_ALL_SHOWN,
+  type ProvidedSource,
+} from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   FORM_ACTS,
   type FormActKind,
@@ -16,6 +21,7 @@ import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
+import { recordReadState } from '../../../packages/runtime/src/record-read-state.js';
 import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { LiveDoor } from './side-place.js';
 
@@ -29,7 +35,8 @@ import type { LiveDoor } from './side-place.js';
  * whose news cannot wait brings a door of its own, with the same answers.
  */
 export const LIVE_DOOR = 'live';
-/** The newest of a talk or a list; a page says that there is more. */
+/** The newest of a talk, the first of a list. That there is more is said, and a
+ * talk gives the older ones when it is asked for them. */
 const MOST = 200;
 
 export interface LiveDoorOptions {
@@ -144,6 +151,28 @@ const entryOf = (
         text: at(row, form.words),
       };
 
+const told = (
+  form: Extract<SourceForm, { kind: 'talk' }>,
+  row: LiveRow,
+): Readonly<Record<string, unknown>> => ({
+  id: row.rowId,
+  entry: entryOf(form, row),
+});
+
+type Read = NonNullable<Awaited<ReturnType<SourceRowsOfRecord>>>;
+/** What a reader must know of the rows, whichever they are: the words every
+ * other block has for it. */
+const says = ({ leftOut, workedOut }: Read): readonly string[] => [
+  ...(workedOut ? [workedOutWords(workedOut)] : []),
+  ...(leftOut ? [`${NOT_ALL_SHOWN}.`] : []),
+];
+const listSays = (read: Read): readonly string[] => [
+  ...(read.more
+    ? [`Only the first ${String(MOST)} are shown. There are more.`]
+    : []),
+  ...says(read),
+];
+
 export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
   const json = (response: ServerResponse, status: number, body?: unknown) => {
     response.statusCode = status;
@@ -157,7 +186,7 @@ export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
   return {
     name: LIVE_DOOR,
     forms: new Map(),
-    everyOther: true,
+    everyOther: givesRows,
     async handle(request, response, url) {
       const what = url.searchParams.get(LIVE_DOOR) ?? '';
       if (
@@ -229,32 +258,62 @@ export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
         : entityId && recordId && UUID.test(recordId)
           ? { entityId, recordId }
           : undefined;
-    if (record === undefined) return { status: 404 };
-    const rowsOf = ({ sourceId }: ProvidedSource) =>
+    // The record itself is this person's to open: asked here, at every request,
+    // whatever the engine asks.
+    if (
+      record === undefined ||
+      (record &&
+        (await recordReadState(options.queryGateway, view, {
+          recordType: record.entityId,
+          recordId: record.recordId,
+          companyId: company.companyId,
+        })) !== 'read')
+    )
+      return { status: 404 };
+    const rowsOf = ({ sourceId, form: its }: ProvidedSource, before?: string) =>
       options.rowsOfRecord(view, {
         sourceId,
         company: company.companyId,
         ...record,
         most: MOST,
+        // Who opens a talk reads what was said last.
+        ...(its?.kind === 'talk' && {
+          last: before === undefined ? {} : { before },
+        }),
       });
+    const form = source.form!;
+    if (what === 'older') {
+      const before = text(body.before, 200);
+      if (form.kind !== 'talk' || before === undefined) return { status: 404 };
+      const older = await rowsOf(source, before);
+      return older
+        ? {
+            status: 200,
+            body: {
+              entries: older.rows.map((row) => told(form, row)),
+              more: older.more,
+            },
+          }
+        : { status: 404 };
+    }
     const read = await rowsOf(source);
     // A right that is missing, or ended while the page was open.
     if (!read) return { status: 404 };
-    const form = source.form!;
     if (what === 'watch')
       return form.kind === 'talk'
-        ? { lines: talkLines(form, read.rows, body) }
+        ? { lines: talkLines(form, read, body) }
         : { status: 404 };
     if (what === 'list') {
       const ticks = body.ticks === true ? known(body.ticksSource) : undefined;
-      const beside =
-        ticks && ticks !== source ? (await rowsOf(ticks))?.rows : read.rows;
+      const beside = ticks && ticks !== source ? await rowsOf(ticks) : read;
       return {
         status: 200,
         body: {
           rows: form.kind === 'standing' ? standingRows(form, read.rows) : [],
+          say: form.kind === 'standing' ? listSays(read) : [],
           ...(ticks?.form?.kind === 'ticks' && {
-            ticks: tickRows(ticks.form, beside ?? []),
+            ticks: tickRows(ticks.form, beside?.rows ?? []),
+            ticksSay: beside ? listSays(beside) : [],
           }),
         },
       };
@@ -277,10 +336,11 @@ export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
     if (!half) return { status: 404 };
     if (ask.text === '') return refused('nothing');
     // A row is acted on only by who was given it: by the source's own reader.
-    if (
-      ask.rowId !== undefined &&
-      !read.rows.some(({ rowId }) => rowId === ask.rowId)
-    )
+    const given = (id: string | null | undefined) =>
+      read.rows.some(({ rowId }) => rowId === id);
+    if (ask.rowId === undefined ? FORM_ACTS[act].row : !given(ask.rowId))
+      return refused('gone');
+    if (typeof ask.before === 'string' && !given(ask.before))
       return refused('gone');
     const no = await half(
       {
@@ -296,27 +356,33 @@ export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
     if (what !== 'tick') return { status: 204 };
     const now = await rowsOf(source);
     return form.kind === 'ticks'
-      ? { status: 200, body: { ticks: tickRows(form, now?.rows ?? []) } }
+      ? {
+          status: 200,
+          body: {
+            ticks: tickRows(form, now?.rows ?? []),
+            ticksSay: now ? listSays(now) : [],
+          },
+        }
       : { status: 204 };
   }
 
   function talkLines(
     form: Extract<SourceForm, { kind: 'talk' }>,
-    rows: readonly LiveRow[],
+    read: Read,
     { after }: Sent,
   ): readonly unknown[] {
-    const had =
-      typeof after === 'number' && Number.isSafeInteger(after) && after >= 0
-        ? after
-        : 0;
-    // Fewer than the page has: it is about something older. All again.
-    const again = had > rows.length;
+    const { rows } = read;
+    // By the row the page saw last, never by how many it has: the window moves.
+    const seen = text(after, 200);
+    const had = rows.findIndex(({ rowId }) => rowId === seen);
+    // That one is not among them any more: all again.
+    const again = seen !== undefined && had < 0;
     const last = rows.at(-1);
     return [
       ...(again ? [{ type: 'again' }] : []),
       ...rows
-        .slice(again ? 0 : had)
-        .map((row) => ({ type: 'entry', entry: entryOf(form, row) })),
+        .slice(had + 1)
+        .map((row) => ({ type: 'entry', ...told(form, row) })),
       {
         type: 'state',
         group: 'resting',
@@ -328,6 +394,8 @@ export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
         did: null,
         leadId: null,
         lastAt: (last && Date.parse(at(last, form.when))) || 0,
+        older: read.more,
+        say: says(read),
       },
     ];
   }

@@ -535,8 +535,7 @@ async function handleRequest(
   };
   const here = () => (liveHere ??= doorsHere());
   /** For the parts of the page itself. */
-  const served = async () =>
-    servedBy((await here()).filter(({ sideOnly }) => !sideOnly));
+  const served = async () => servedOnPages(await here());
   const gateways =
     composed && live?.length ? { ...composed, live: served } : composed;
   response.setHeader('cache-control', 'no-store');
@@ -3444,6 +3443,11 @@ import {
 } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { LiveDoor } from './side-place.js';
+
+/** CHAT-BLOCK-1: the sources the pages themselves show by their form, for whom
+ * Customize offers one: what serves the place at the side alone is not there. */
+export const servedOnPages = (doors: readonly LiveDoor[]) =>
+  servedBy(doors.filter(({ sideOnly }) => !sideOnly));
 
 /** CHAT-BLOCK-1: the general door, with what the pages themselves know. */
 export const liveDoorOver = (

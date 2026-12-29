@@ -97,6 +97,10 @@ export type SourceRowsOfRecord = (
     readonly entityId?: string;
     readonly recordId?: string;
     readonly most: number;
+    /** CHAT-BLOCK-1: the last of them in the source's own order, not the first;
+     * `before`: the last of those that stand before this row. They are given in
+     * the source's order all the same. */
+    readonly last?: { readonly before?: string };
   },
 ) => Promise<{
   readonly columns: readonly EngineColumnDeclaration[];
@@ -315,15 +319,21 @@ export function createSourceListReader(options: {
               .join('');
             // Narrowed again here, so that a reader that gives more than it was
             // asked for tells nothing of another record.
+            const told = `r.row_id${columns
+              .map(
+                (column) =>
+                  `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
+              )
+              .join('')}`;
+            const from = `FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}`;
+            const { last } = asked;
             const found = await client.query<Record<string, string | null>>(
-              `SELECT r.row_id${columns
-                .map(
-                  (column) =>
-                    `, ${columnText(`r.${columnName(column.columnId)}`, column)} AS ${columnName(column.columnId)}`,
-                )
-                .join('')}
-                 FROM (${text}) r ${only ? `WHERE r.${columnName(by!)} = ${bind(only.by.values[0])}` : ''}
-                ORDER BY ${order}r.row_id LIMIT ${bind(most + 1)}::int`,
+              last
+                ? `WITH list_all AS (SELECT ${told}, row_number() OVER (ORDER BY ${order}r.row_id) AS list_no ${from})
+                   SELECT * FROM list_all ${last.before === undefined ? '' : `WHERE list_no < (SELECT list_no FROM list_all WHERE row_id = ${bind(last.before)})`}
+                    ORDER BY list_no DESC LIMIT ${bind(most + 1)}::int`
+                : `SELECT ${told} ${from}
+                    ORDER BY ${order}r.row_id LIMIT ${bind(most + 1)}::int`,
               values,
             );
             return found.rows.map((row) => ({
@@ -340,6 +350,7 @@ export function createSourceListReader(options: {
       );
       if (!rows) return null;
       const page = rows.slice(0, most);
+      if (asked.last) page.reverse();
       const late =
         reader.shown &&
         page.length &&
