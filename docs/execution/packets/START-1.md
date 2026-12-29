@@ -1,19 +1,35 @@
 # START-1 — workflows that start by the clock, tell when they fail and go on, and can be read as a picture
 
-Status: DESIGN
+Status: DESIGN (first read: REVISE at 6adb50f58; its cures are being built, the rights part is new)
 CI tier: pull request
-Branch `packet/START-1` from `packet/BATCH-286` d13877511. Critical: rights, company separation, once only. Migration 0440, reader 440 (both provisional).
+Branch `packet/START-1` from `packet/BATCH-286` d13877511. Critical: rights, company separation, once only. Migration 0403 here (0440 at the join), reader 291 (both provisional).
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The workflow (`saveWorkflow`, one more way to begin), lists over the engines' sources with buttons on their rows (`engine-sources.ts`, `step-catalog.ts`), the views that tell somebody (`notice-source.ts`), and the platform's own drawing (`picture.ts`). Yes, on types it made itself. No page, no second scheduler, no change kind.
 
-## For the owner: grants and rights (nothing lands before your yes)
-| Function | Login | Reads or writes | What it asks inside | In plain words |
-|---|---|---|---|---|
-| `platform.workflow_standing(uuid)` | north_star_runtime | reads the clocks and owners of one company's workflows | a member of that company who may stop a run, or the owner of that clock or workflow; closed in a signed-in store | Whoever looks after the workflows sees which clocks there are, when they come next and whose they are. |
-| `platform.workflow_own(uuid,text,uuid)` | north_star_runtime | writes who looks after a workflow in one company | who may stop a run; the person named is an active member of that company | A workflow has one person who is told when it fails. |
+## Whose rights a run by the clock has (ruling: ADR-0073, the owner, 11 December 2026)
+**The rights TODAY of the person whose clock it is, cut to what was approved for the workflow.** A run that a record begins stays as it is.
+1. *Who does it:* the workflow's own robot, as today, so audit says "automation"; the change names the clock's person as who it is done for. The robot's own roles are not asked and give nothing.
+2. *The question*, for one permission in the run's one company, is yes only when all three hold: the workflow names that read or act (`grants`); whoever approved it held that permission there on the day it was approved (`approver_grants`, frozen with the release); the clock's person holds it NOW, through a live role that reaches the company. The approver's rights of today are not asked. What the person's roles are kept from (a hidden field, own records) is kept from the run.
+3. *When it is asked:* at every read and every act, in `workflow-gateway.ts`, when that step is made. Nothing is remembered from the start or from the step before, so a run that waited for weeks is asked as of the day it goes on. Between two steps it holds no lease, no lock and no rights. Before every step, also a proposal or a wait, it is asked that the person still has an active account and a live role in the company.
+4. *Between the question and the write:* the write's own transaction takes the policy epoch and compares it with the one the answer was given at (`lockedPolicyVersion`, as today); every change of a role, a right or a membership moves it. `workflow_lock_runnable_effect` then takes the run and, for a run by the clock, the person's account under a share lock and asks 3 again. Order: policy epoch, account, run. A right taken away while a step is under way either comes first and refuses it, or waits until it is committed.
+5. *A right is lost:* the run stops with the reason `clock-person-no-right`, before that step does anything. What was done stays. It is told. It never goes on by itself when the right comes back: a person presses.
+6. *Why 0245 is not used:* its holder must have the owner's seat, each change wants a new signature, and it ends with the lease of five minutes. Its three ideas are kept: live rights, cut to a list, asked again under lock. An assistant's routine asks the same question with its own list.
+7. *At each start* the database asks again whether the person may have a clock (next table). If not, the clock stops as `holder`, starts nothing, and says so.
 
-**One right becomes wider:** that owner may let a FAILED run of that workflow go on, beside whoever may stop runs today. They get no right to do what the workflow does.
-Everything else goes through functions both logins call today (`schedule_*`, `workflow_try_again`, `workflow_set_worker_status`) and through triggers, which nobody calls.
+## For the owner: grants and rights (nothing lands before your yes)
+| Function | Login | New or changed | What it asks inside | In plain words |
+|---|---|---|---|---|
+| `platform.workflow_standing(uuid)` | north_star_runtime | NEW, reads | a member of that company; all of it for who may stop a run, else only what is theirs; closed in a signed-in store | Whoever looks after the workflows sees which clocks there are, when they come next, what became of the last time and whose they are. |
+| `platform.workflow_own(uuid,text,uuid)` | north_star_runtime | NEW, writes | who may stop a run; the person named is active in that company and may open the workflow | You name one person for a workflow. They are told when it fails, may let it go on, and may set, pause and end its clock. |
+| `platform.schedule_create`, `schedule_save` | north_star_runtime | same functions; a trigger asks more for a clock that starts something | who may stop a run, or the workflow's owner; the live workflow says that a clock may start it; one clock for each company and workflow | Not everybody in the company can set a clock that starts something, only these. |
+| `platform.schedule_pause`, `schedule_end` | north_star_runtime | body changed | one's own, as today; and for a clock that starts something the same people | A clock whose person is ill or gone can be stopped by somebody else. |
+| `platform.schedule_claim_due` | north_star_workflow_worker | body changed | as today; a host that names its kinds is given only those | Two programs that share the store do not end each other's work. |
+| `platform.schedule_finish` | north_star_workflow_worker | body changed | as today; and stops a clock whose person may have none, which it looks up itself | The clock of somebody who left stops, and says so. |
+| `platform.workflow_run_rows` | north_star_runtime | answers more columns | as today | The list says by which clock a run began, whose it is and whether it can go on. |
+| `platform.workflow_try_again` | north_star_runtime | body changed | who may stop a run, or whose run it is; the same design is live | A failed run can go on from the step that failed. |
+| `platform.workflow_lock_runnable_effect`, `workflow_record_trigger_scope` | north_star_runtime, north_star_workflow_worker | bodies changed | as today; for a run by the clock point 4 | The last look before a write also asks whether the clock's person still may. |
+
+**Rights that become wider:** the workflow's owner may set, pause and end its clock and let its failed runs go on; who may stop a run may pause and end anybody's clock that starts something. **Narrower:** nobody else can make such a clock. Nobody gets a right to do what the workflow does.
 
 ## What is there already (read, 29 December)
 - The rule (`calendar-recurrence.ts`), the store and its lease (0143, 0162): once per schedule and civil day; late, skipped, paused, ended, all recorded. A person of the company makes, changes, pauses and ends a schedule by ordinary calls. It names a `kind` and a payload. No kind starts a workflow.
@@ -64,12 +80,6 @@ Drawn from the checked examples (`workflow_verification_evidence`): each call in
 - Undo: end the clock; stop the run.
 - Stored: four columns on `workflow_instances` (schedule, day, planned time, late), a table of owners. No column on runs.
 - 10,000 clocks: the claim goes by the index `schedules_due`. A view over 10,000 records is one list read, at most 500 found.
-
-## Whose rights hold when nobody is signed in (owner; nothing here settles it)
-1. *As today:* the workflow's robot within what its approver may. The clock's owner is only named.
-2. **Advised, for workflows and the assistant's runs alike:** the rights TODAY of the person whose clock it is, cut to what was approved. They lose a right: the run stops and says so.
-3. A robot with a role of its own: clear, but one more account to keep.
-Built: 1, and the clock stops when its person leaves.
 
 ## Closed, and left out
 - Closed in a signed-in store: `saveWorkflow`, `setClock`, going on. The scheduler stays off.
