@@ -344,6 +344,7 @@ const suiteDefinitions = [
       'test/unit/line-stock-customize.test.ts',
       'test/unit/line-stock-hold.test.ts',
       'test/unit/line-stock-part-returns.test.ts',
+      'test/unit/line-stock-sets.test.ts',
       'test/unit/line-totals.test.ts',
       'test/unit/linear-text.test.ts',
       'test/unit/lines-follow.test.ts',

@@ -27,11 +27,18 @@ async function openRepairWorld(
   slug: string,
   steps: readonly Step[],
   place?: Parameters<typeof initialOf>[1],
+  /** Papers can be made and read back. */
+  papers = false,
 ) {
   const made = composeSteps(steps);
+  if (papers)
+    await pool.query(
+      "ALTER DATABASE postgres SET north_star.isolated_document_demo = 'on'",
+    );
   const app = await startComposedApplication({
     compiledApplication: initialOf(made, place).compiled,
     databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
+    ...(papers && { documentDemoScanner: true }),
     port: 0,
     tenantSlug: slug,
   });
@@ -281,6 +288,7 @@ export const withRepairWorld = (
   steps: readonly Step[],
   run: (world: RepairWorld) => Promise<void>,
   place?: Parameters<typeof initialOf>[1],
+  papers = false,
 ) =>
   withEphemeralPostgres(
     slug,
@@ -290,6 +298,7 @@ export const withRepairWorld = (
         slug,
         steps,
         place,
+        papers,
       );
       try {
         await run(world);

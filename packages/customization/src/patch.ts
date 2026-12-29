@@ -431,6 +431,21 @@ const extendLifecycle = z
          * chooses its item later. Said once; it is not taken back.
          */
         itemLater: z.literal(true).optional(),
+        /**
+         * SETS-1: these lines are also made by another lines table of the same
+         * record: `thing` is the link there to a parts list, or to an item,
+         * and `quantity` how many. The link back and "how many for one" are
+         * added with it. null takes the choice off.
+         */
+        sets: z
+          .strictObject({
+            thing: canonicalId,
+            quantity: canonicalId,
+            // What the line is sold for, for a report of its margin.
+            amount: canonicalId.optional(),
+          })
+          .nullable()
+          .optional(),
       })
       .refine(
         (value) =>
@@ -439,7 +454,8 @@ const extendLifecycle = z
           value.beforeApproval !== undefined ||
           value.waitsFrom !== undefined ||
           value.linesFollow !== undefined ||
-          value.itemLater !== undefined,
+          value.itemLater !== undefined ||
+          value.sets !== undefined,
         { message: 'a stock change names moves, take steps or both' },
       )
       .optional(),

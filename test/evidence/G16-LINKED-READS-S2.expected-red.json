@@ -6,8 +6,8 @@
       "name": "header-write-rederives-lines",
       "claim": "A header edit re-derives every live line that reads it in the same commit; without the update branch every line keeps the old quantity required (C1). The move branch is its own control (fix round 3).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                    effectKind === 'updateRecordEffect' ||\n                    effectKind === 'transitionStateEffect'\n                      ? rederiveHeaderLines(",
-      "replacement": "                    false ||\n                    effectKind === 'transitionStateEffect'\n                      ? rederiveHeaderLines(",
+      "original": "                    effectKind === 'updateRecordEffect' ||\n                    effectKind === 'transitionStateEffect'\n                      ? this.#rederiveLines(",
+      "replacement": "                    false ||\n                    effectKind === 'transitionStateEffect'\n                      ? this.#rederiveLines(",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },
@@ -53,8 +53,8 @@
       "name": "move-with-patch-rederives-lines",
       "claim": "A move that carries a patch of a read header field re-derives every live line in the same commit; without the move branch the lines keep the old value (fix round 3, claim 2).",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "                    effectKind === 'updateRecordEffect' ||\n                    effectKind === 'transitionStateEffect'\n                      ? rederiveHeaderLines(",
-      "replacement": "                    effectKind === 'updateRecordEffect' ||\n                    false\n                      ? rederiveHeaderLines(",
+      "original": "                    effectKind === 'updateRecordEffect' ||\n                    effectKind === 'transitionStateEffect'\n                      ? this.#rederiveLines(",
+      "replacement": "                    effectKind === 'updateRecordEffect' ||\n                    false\n                      ? this.#rederiveLines(",
       "test": {
         "files": ["test/postgres/g16-linked-reads-s2.test.ts"]
       },

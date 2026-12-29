@@ -13,7 +13,11 @@ import { lineStockBindings } from '../../canonical-model/src/line-stock.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import type { RegisteredCapabilityOperationExecutionRequest } from '../../runtime/src/semantic-operation-gateway.js';
 import type { PostgresCapabilityOperationExecutorContext } from './capability-operation-executor-factory.js';
-import { LineStockStorage, lineStockMachines } from './line-stock-guard.js';
+import {
+  linePartsSql,
+  LineStockStorage,
+  lineStockMachines,
+} from './line-stock-guard.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 
 /**
@@ -50,10 +54,12 @@ export interface TakenSource {
     company: string,
     sourceId: string,
   ) => Promise<readonly TakenUnit[]>;
-  /** Of these items, those kept in stock, by the Take step's own rule. */
+  /** Of these lines, those whose own goods come from stock, by the Take
+   * step's own rule. */
   readonly stocked: (
     client: PoolClient,
-    itemIds: readonly string[],
+    company: string,
+    lineIds: readonly string[],
   ) => Promise<ReadonlySet<string>>;
 }
 
@@ -199,14 +205,23 @@ export function takenSource(
           : []),
       ]),
     ],
-    async stocked(client, itemIds) {
-      if (!itemIds.length) return new Set();
+    async stocked(client, company, lineIds) {
+      if (!lineIds.length) return new Set();
       const found = await withModuleRuntimeRole(client, () =>
         client.query<{ id: string }>(
-          `SELECT i.${at.id(item)}::text AS id FROM ${at.table(item)} i
-            WHERE i.${at.id(item)} = ANY($1::uuid[])
-              AND i."${policy.physicalName}" = $2`,
-          [itemIds, `${namespace}:option.item_inventory_policy_stocked`],
+          `SELECT l.${at.id(host)}::text AS id
+             FROM ${at.table(host)} l
+             JOIN ${at.table(item)} i
+               ON i.${at.id(item)} = l.${at.relation(host, binding.host.item)}
+              AND i.tenant_id = l.tenant_id AND i.environment_id = l.environment_id
+            WHERE l.${at.id(host)} = ANY($1::uuid[]) AND l.${at.company(host)} = $3::uuid
+              AND i."${policy.physicalName}" = $2
+              AND NOT ${linePartsSql(at, binding.host.lineEntity, 'l')}`,
+          [
+            lineIds,
+            `${namespace}:option.item_inventory_policy_stocked`,
+            company,
+          ],
         ),
       );
       return new Set(found.rows.map((row) => row.id));

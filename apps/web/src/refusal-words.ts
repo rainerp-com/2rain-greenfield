@@ -1570,6 +1570,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Parts of this line are out of stock already. Put them back first, then change the line.',
   LINE_STOCK_DRAFT_REFUSED:
     'No slip was prepared. Check that every line has an item, a place and a quantity that is still to take.',
+  LINE_STOCK_SET_PARTS:
+    'What this set is made of cannot be worked out. Look at its parts list and at the quantity.',
   LINE_STOCK_SLIP_WAITING:
     'A slip of these lines still waits. Take it from stock or discard it first.',
   MODULE_ARCHIVE_BOOKED:

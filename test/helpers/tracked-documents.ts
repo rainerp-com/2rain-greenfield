@@ -69,7 +69,8 @@ export async function comesIn(
         line_number: String(index + 1),
         quantity,
         unit_id: 'EA',
-        tracking_number: number,
+        // Goods that are not followed come in without one.
+        ...(number && { tracking_number: number }),
       },
       { transaction: recordId },
     );

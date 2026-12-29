@@ -9936,7 +9936,12 @@ export function lineStockEditForms(
           ? '<label><input type="checkbox" name="item_later" value="1"> A line may be written in words alone, and its item chosen later. This is not taken back.</label>'
           : `<p>A line may be written in words alone (“${escapeHtml(t.itemLater)}”), and its item chosen later.</p>`
       }</fieldset>`;
-      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}${follow}${later}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
+      // SETS-1: which other lines stand for the parts these lines take.
+      const sets =
+        t.sets.ways.length || t.sets.chosen !== null
+          ? `<fieldset><legend>One line that stands for a set</legend><input type="hidden" name="shown_sets" value="${escapeHtml(t.sets.chosen ?? '')}"><label>Its parts are taken from stock by <select name="sets"><option value="">No line stands for a set</option>${t.sets.ways.map(({ value, label }) => `<option value="${escapeHtml(value)}"${value === t.sets.chosen ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select></label><p>That line keeps its one price. Its parts are written on ${escapeHtml(t.linesLabel)} when it is saved, as its parts list says then.</p></fieldset>`
+          : '';
+      return `<form method="post" data-customize-form="editLineStock"><fieldset class="panel"><legend>How ${escapeHtml(t.label)} holds stock for its ${escapeHtml(t.linesLabel)}</legend><p>Say what each move does to the stock the record holds. A move you do not change keeps what it does now; a hold is never dropped unless you choose it. ${escapeHtml(HOLD_EDIT_SENTENCES.inFlightCard)}</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="editLineStock"><input type="hidden" name="lines" value="${escapeHtml(t.lines)}">${moveRows}<fieldset><legend>Take only while the record is</legend>${steps}</fieldset>${early}${waits}${follow}${later}${sets}<button class="primary-action">Review how stock is held</button></fieldset></form>`;
     })
     .join('');
 }
@@ -9990,6 +9995,10 @@ export function lineStockEditSubmission(
       shownLinesFollow: followTicks('shown_follow:'),
     }),
     ...(form.item_later === '1' && { itemLater: true }),
+    ...(typeof form.sets === 'string' && {
+      sets: form.sets || null,
+      shownSets: String(form.shown_sets ?? '') || null,
+    }),
     ...(form.before_shown === '1' && {
       beforeApproval: {
         take: ticked('take_early:'),

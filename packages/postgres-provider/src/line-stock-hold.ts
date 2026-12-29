@@ -39,6 +39,7 @@ import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import type { LineHoldsBefore } from '../../runtime/src/semantic-operation-gateway.js';
+import { partWrites, setWithoutParts } from './set-parts.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { itemTrackingMode } from './inventory-write-invariants.js';
 import {
@@ -69,6 +70,7 @@ import {
   cameOnOrderLineSql,
   LineStockStorage,
   lineDeliveredSql,
+  linePartsSql,
   lineStockMachines,
   slipLineBackSql,
   type LineStockMachines,
@@ -244,7 +246,11 @@ export interface HoldLine {
   readonly name: string | null;
   readonly number: string;
   readonly item: string | null;
+  /** Goods of the line itself come from stock: its item is kept, and no parts
+   * stand for it (`linePartsSql`). */
   readonly stocked: boolean;
+  /** SETS-1: its parts stand for it, on a table of their own. */
+  readonly inParts?: true;
   /** DROP-SHIP-1: the supplier delivers it: no shelf and no hold is asked. */
   readonly direct: boolean;
   readonly quantity: string | null;
@@ -256,7 +262,10 @@ export interface HoldLine {
   readonly followed: boolean;
 }
 
-function itemNames(binding: LineStockBinding) {
+/** Where an item says whether it is kept in stock, and what it is called. */
+export function stockedItemOf(binding: {
+  readonly host: Pick<LineStockBinding['host'], 'entity'>;
+}) {
   const ns = binding.host.entity.split(':')[0]!;
   return {
     entityId: `${ns}:entity.item`,
@@ -316,7 +325,7 @@ export async function readLinesOf(
 ): Promise<HoldLine[]> {
   const host = storage.entity(binding.host.entity);
   const line = storage.entity(binding.host.lineEntity);
-  const names = itemNames(binding);
+  const names = stockedItemOf(binding);
   const item = target.entities.find((e) => e.entityId === names.entityId);
   if (!item) throw new Error('line-stock hold storage is missing the item');
   const itemColumn = (fieldId: string) => {
@@ -342,6 +351,7 @@ export async function readLinesOf(
     number: string;
     item: string | null;
     stocked: boolean;
+    in_parts: boolean;
     direct: boolean;
     quantity: string | null;
     location: string | null;
@@ -357,6 +367,7 @@ export async function readLinesOf(
             i.${itemColumn(names.name)}::text AS name,
             l.${storage.relation(line, binding.host.item)}::text AS item,
             COALESCE(i.${itemColumn(names.policy)} = $3, false) AS stocked,
+            ${linePartsSql(storage, binding.host.lineEntity, 'l')} AS in_parts,
             ${lineDeliveredSql(storage, binding, 'l')} AS direct,
             trim_scale(l.${storage.column(line, binding.host.quantity)})::text AS quantity,
             ${lineLocation} AS location,
@@ -385,7 +396,8 @@ export async function readLinesOf(
     name: r.name,
     number: r.number,
     item: r.item,
-    stocked: r.stocked,
+    stocked: r.stocked && !r.in_parts,
+    ...(r.in_parts && { inParts: true as const }),
     direct: r.direct,
     quantity: r.quantity,
     location: r.location,
@@ -1186,7 +1198,13 @@ export async function lineStockHoldIdentities(
   take = true,
 ): Promise<readonly ScopedStockIdentityV1[]> {
   const identities: ScopedStockIdentityV1[] = [...units];
-  for (const write of writes) {
+  // SETS-1: a line that stands for a set holds and frees what its parts do.
+  const ofSets: (typeof writes)[number][] = [];
+  for (const write of writes)
+    ofSets.push(
+      ...((await partWrites(client, target, catalog, write)) as typeof writes),
+    );
+  for (const write of [...writes, ...ofSets]) {
     // TAKEN-LINE-1: a line that can hold more after its write.
     identities.push(
       ...(await savedLineIdentities(client, target, catalog, write, scope)),
@@ -1550,6 +1568,9 @@ export async function applyLineStockHold(
   if (!bindings.length) return [];
   const letGo: LetGoStock[] = [];
   const storage = new LineStockStorage(target);
+  // SETS-1: two lines tables of a record hold by the same moves. Whether it
+  // holds again after an approval is one question, asked before either does.
+  let reholds: boolean | undefined;
   for (const { operationId: take, binding, approvedMoves } of bindings) {
     const role = roleOf(binding, approvedMoves, write);
     if (role === null) continue;
@@ -1681,12 +1702,12 @@ export async function applyLineStockHold(
     // Rule C, read under the record's row lock: an approved move holds
     // again only when the record holds nothing and a decline released its
     // own hold, with no declared move placing or releasing since.
-    if (
-      role === 'approved' &&
-      ((await liveHolds(client, cols, scope, company, hostId)).length > 0 ||
-        !(await declinePending(client, cols, scope, company, hostId)))
-    )
-      continue;
+    if (role === 'approved') {
+      reholds ??=
+        (await liveHolds(client, cols, scope, company, hostId)).length === 0 &&
+        (await declinePending(client, cols, scope, company, hostId));
+      if (!reholds) continue;
+    }
     const { label, lines } = await readLines(
       client,
       target,
@@ -1696,6 +1717,17 @@ export async function applyLineStockHold(
       company,
     );
     await lockIdentities(client, scope, company, lines);
+    // SETS-1: a set whose parts are not here would be held as nothing.
+    const { refused } = await setWithoutParts(
+      client,
+      target,
+      catalog,
+      binding,
+      hostId,
+      company,
+    );
+    if (refused)
+      throw refuse(LINE_STOCK_HOLD_REFUSED, `${refused} Nothing was held.`);
     const machines = lineStockMachines(catalog, take, binding);
     const slipLines = await slipLinesOf(
       client,

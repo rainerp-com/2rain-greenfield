@@ -40,7 +40,12 @@ import {
   lineStockStepsOf,
   lineStockUnheldTakePath,
   linesFollowProblem,
+  lineStockSetsProblem,
   returnsByLine,
+  type LineStockBinding,
+  type SetsProblem,
+  SET_PLACES,
+  soldAmounts,
 } from '../../../canonical-model/src/line-stock.js';
 import type { LineStockMoveRole } from '../patch.js';
 import { orderedOnDerived, withOrderedOn } from './ordered-on.js';
@@ -52,9 +57,12 @@ import {
   reopenMoves,
   stockGateProblem,
 } from './line-stock.js';
+import { itemFlowsOf } from '@north-star/canonical-model';
 import { LINK_DEPENDENT_REGISTRY } from '../../../canonical-model/src/link-set-dependents.js';
 import { relationLabels } from '../relation-labels.js';
 import { lineMover } from './declare-cost-plan.js';
+import { addField } from './field.js';
+import { addLink } from './link.js';
 import {
   MOVE_KIND_SENTENCES,
   derivedHold,
@@ -91,6 +99,14 @@ export interface LineStockEdit {
       }
     | undefined;
   readonly itemLater?: true | undefined;
+  readonly sets?:
+    | {
+        readonly thing: string;
+        readonly quantity: string;
+        readonly amount?: string | undefined;
+      }
+    | null
+    | undefined;
 }
 
 export const HOLD_EDIT_SENTENCES = Object.freeze({
@@ -155,6 +171,39 @@ export const HOLD_EDIT_SENTENCES = Object.freeze({
     held: (record: string) =>
       `Something else in this design reads the item of a line of ${record} where it was made, so it cannot be chosen later.`,
   },
+  /** SETS-1: what lines that stand for a set need. */
+  sets: {
+    already: (record: string) =>
+      `The lines of ${record} stand for their parts by that link already.`,
+    none: (record: string) =>
+      `No line of ${record} stands for its parts, so there is nothing to take off.`,
+    lines: (record: string) =>
+      `Choose a link on another lines table of ${record}: the one whose lines are sold, not the one its parts are written on.`,
+    thing: () =>
+      'Choose a link to a parts list whose lines name an item, or to an Item that such a list says it makes. Say first that lines can contain another list.',
+    quantity: () => 'Choose a number on the same lines for how many.',
+    of: (record: string) =>
+      `The link from a part of ${record} to its line cannot be used.`,
+    each: (record: string) =>
+      `The number that says how many of a part of ${record} one needs cannot be used: it must be an optional decimal with at least ${String(SET_PLACES)} more places than the quantity of the part.`,
+    place: (record: string) =>
+      `The parts of ${record} come from one place, named on the record, with no most for one slip. These lines say it for each line.`,
+    required: (record: string) =>
+      `The parts of ${record} are written by themselves, so they can fill a required text with the item’s name and nothing else that is required. Choose a lines table without another required field or link.`,
+    measured: (record: string) =>
+      `The quantity of the parts of ${record} is worked out or entered in another unit. It must be a plain number.`,
+    twice: (record: string) =>
+      `Another lines table of ${record} is made of the parts of these lines already, so goods would leave twice.`,
+    amount: () =>
+      'Choose an amount in a currency on the lines that are sold, or none.',
+    counted: (record: string) =>
+      `The lines of ${record} that would name a set count as needed in Buying already, and so do their parts: everything would be bought twice. Take that off first, or let these lines take their own goods from stock.`,
+    holds: (record: string) =>
+      `Both lines tables of ${record} hold stock, and not by the same moves. Say first that they hold and release by the same ones.`,
+  } satisfies Record<
+    SetsProblem | 'already' | 'none' | 'counted' | 'holds',
+    (record: string) => string
+  >,
   lost: (record: string, path: string) =>
     `This change would drop ${path} from how the ${record} takes stock. Nothing is dropped without being named; keep a move that holds stock, or change that setting on its own first.`,
   /**
@@ -370,6 +419,111 @@ function chooseItemLater(
   return null;
 }
 
+/** SETS-1: the lines of another table stand for the parts these lines take.
+ * Adds the link and the number each part keeps, or takes the choice off: what
+ * was written stays as plain lines. Returns why it cannot be made. */
+function chooseSets(
+  authored: Json,
+  host: Json,
+  sets: NonNullable<LineStockEdit['sets']> | null,
+  recordLabel: string,
+): string | Outcome | null {
+  const said = HOLD_EDIT_SENTENCES.sets;
+  const now = isObject(host.sets) ? host.sets : undefined;
+  if (sets === null) {
+    if (!now) return said.none(recordLabel);
+    delete host.sets;
+    return null;
+  }
+  if (
+    now?.thing === sets.thing &&
+    now.quantity === sets.quantity &&
+    now.amount === sets.amount
+  )
+    return said.already(recordLabel);
+  const relations = list(authored, 'relations');
+  const from = targetOf(
+    relations.find((r) => r.relationId === sets.thing)?.sourceEntity,
+  );
+  const parent = relations.find(
+    (r) =>
+      r.ownership === 'parentScopedChild' &&
+      r.lifecycle !== 'retired' &&
+      from !== undefined &&
+      targetOf(r.sourceEntity) === from,
+  );
+  if (!from || !parent) return said.lines(recordLabel);
+  const sold =
+    sets.amount === undefined
+      ? undefined
+      : soldAmounts(authored, from, String(parent.relationId)).find(
+          ({ amount }) => amount === sets.amount,
+        );
+  if (sets.amount !== undefined && !sold) return said.amount();
+  const chosen = {
+    thing: sets.thing,
+    quantity: sets.quantity,
+    ...sold,
+    lines: String(parent.relationId),
+  };
+  const asked = host as unknown as LineStockBinding['host'];
+  // Goods of their own leave from those lines; without that, both would count.
+  const takesItself = list(authored, 'operations').some(
+    (o) =>
+      o.lifecycle !== 'retired' &&
+      isObject(o.lineStock) &&
+      isObject(o.lineStock.host) &&
+      o.lineStock.host.lines === chosen.lines,
+  );
+  if (
+    !takesItself &&
+    itemFlowsOf(authored).some(
+      (flow) =>
+        flow.direction === 'demand' && flow.parentRelationId === chosen.lines,
+    )
+  )
+    return said.counted(recordLabel);
+  const wrong = lineStockSetsProblem(
+    authored,
+    { ...asked, sets: { ...chosen, of: sets.thing, each: sets.quantity } },
+    true,
+  );
+  if (wrong) return said[wrong](recordLabel);
+  const own = String(host.lineEntity);
+  const quantity = list(authored, 'fields').find(
+    (f) => f.fieldId === host.quantity,
+  )?.fieldType as Json | undefined;
+  // As exact as a field can say it: a third for ten million is still whole.
+  const places = Math.max(9, Number(quantity?.scale ?? 0) + SET_PLACES);
+  const of = `${own.replace(':entity.', ':relation.')}_part_of`;
+  const each = `${own.replace(':entity.', ':field.')}_for_one`;
+  const link = list(authored, 'relations').find((r) => r.relationId === of);
+  if (!link) {
+    const refused = addLink(authored, {
+      kind: 'addLink',
+      entity: own,
+      target: from,
+      label: 'Part of',
+    });
+    if (refused) return refused;
+  }
+  if (!list(authored, 'fields').some((f) => f.fieldId === each)) {
+    const refused = addField(
+      authored,
+      {
+        kind: 'addField',
+        entity: own,
+        field: { label: 'For one', type: 'decimal', scale: places },
+      },
+      [],
+    );
+    if (refused) return refused;
+  }
+  host.sets = { ...chosen, of, each };
+  const still = lineStockSetsProblem(authored, asked);
+  return still ? said[still](recordLabel) : null;
+}
+
 /**
  * What this path derives, and so may leave out when a fact no longer
  * applies: the hold and each derived list in it (a hold is dropped only
@@ -396,6 +550,14 @@ const DROPPABLE = new Set([
   'linesFollow.held',
   'linesFollow.putBack',
   'linesFollow.help',
+  'sets',
+  'sets.lines',
+  'sets.thing',
+  'sets.quantity',
+  'sets.of',
+  'sets.each',
+  'sets.amount',
+  'sets.currency',
   'beforeApproval',
   ...DERIVED_BEFORE.map((k) => `beforeApproval.${k}`),
 ]);
@@ -535,12 +697,42 @@ export function redeclareLineStock(
       )?.host as Json | undefined
     )?.hold;
     const priorHold = isObject(beforeHost) ? beforeHost : oldHold;
-    let place = [...((oldHold?.placeMoves as string[] | undefined) ?? [])];
-    let release = [...((oldHold?.releaseMoves as string[] | undefined) ?? [])];
+    // SETS-1: parts of a line are held by the moves that hold that line's own
+    // goods, from the change on that lets it stand for a set.
+    const priced = edit?.sets
+      ? bindings
+          .map((o) => (o.lineStock as Json).host as Json)
+          .find(
+            (one) =>
+              one !== host &&
+              one.lineEntity ===
+                targetOf(
+                  list(authored, 'relations').find(
+                    (r) => r.relationId === edit.sets!.thing,
+                  )?.sourceEntity,
+                ),
+          )
+      : undefined;
+    const joins =
+      !oldHold && isObject(priced?.hold) ? (priced.hold as Json) : undefined;
+    const from = oldHold ?? joins;
+    let place = [...((from?.placeMoves as string[] | undefined) ?? [])];
+    let release = [...((from?.releaseMoves as string[] | undefined) ?? [])];
     // The owner's answer, move by move; whatever is not named keeps what
     // it does now (a hold is never dropped by default).
     const said = new Set<string>();
-    for (const { action, does } of edit?.moves ?? []) {
+    // Two tables that hold do it by the same moves: what is said of one is
+    // said of the other.
+    const alike =
+      from !== undefined &&
+      bindings.some(
+        (o) =>
+          ((o.lineStock as Json).host as Json).lines === stock?.lines &&
+          isObject(((o.lineStock as Json).host as Json).hold),
+      );
+    for (const { action, does } of edit?.moves ??
+      (alike ? stock?.moves : undefined) ??
+      []) {
       const m = actionId(action);
       if (m === undefined) return invalid(HOLD_EDIT_SENTENCES.noAction(action));
       if (said.has(m)) return invalid(HOLD_EDIT_SENTENCES.twice(action));
@@ -567,8 +759,8 @@ export function redeclareLineStock(
     const takeStates = edit?.takeIn
       ? edit.takeIn.map((step) => ({ step, id: stateId(step) }))
       : (
-          ((host.takeIn as Json | undefined)?.states as string[] | undefined) ??
-          []
+          (((host.takeIn ?? (joins && priced?.takeIn)) as Json | undefined)
+            ?.states as string[] | undefined) ?? []
         ).map((id) => ({ step: id, id: id as string | undefined }));
     const unknownStep = takeStates.find((st) => st.id === undefined);
     if (unknownStep)
@@ -577,7 +769,7 @@ export function redeclareLineStock(
     if (new Set(take).size !== take.length)
       return invalid(LINE_STOCK_SENTENCES.takeIn(recordLabel));
     if (holds) {
-      if (!oldHold) {
+      if (!from) {
         const held = heldLinesLabel(authored, entityId, String(host.lines));
         if (held !== undefined)
           return invalid(
@@ -798,6 +990,11 @@ export function redeclareLineStock(
       const refused = chooseItemLater(authored, next, recordLabel);
       if (refused) return invalid(refused);
     }
+    if (edit?.sets !== undefined) {
+      const refused = chooseSets(authored, next, edit.sets, recordLabel);
+      if (typeof refused === 'string') return invalid(refused);
+      if (refused) return refused;
+    }
     const cannot = linesFollowProblem(
       next as Parameters<typeof linesFollowProblem>[0],
       returnsByLine(
@@ -831,6 +1028,20 @@ export function redeclareLineStock(
     if (decidedProblem) return invalid(decidedProblem);
     written.push({ binding, host: next });
   }
+  const holdsBy = new Set(
+    written.flatMap(({ host }) =>
+      isObject(host.hold)
+        ? [
+            JSON.stringify([
+              [...(host.hold.placeMoves as string[])].sort(),
+              [...(host.hold.releaseMoves as string[])].sort(),
+            ]),
+          ]
+        : [],
+    ),
+  );
+  if (holdsBy.size > 1)
+    return invalid(HOLD_EDIT_SENTENCES.sets.holds(recordLabel));
   for (const { binding, host } of written)
     (binding.lineStock as Json).host = host;
   return null;
