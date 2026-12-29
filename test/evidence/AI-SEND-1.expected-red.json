@@ -16,6 +16,11 @@
           "file": "test/postgres/person-tell.test.ts",
           "name": "killed at each moment, one message",
           "expected": "2 !== 1"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "read, once, by whom it was sent to alone",
+          "expected": "earlier"
         }
       ]
     },
@@ -32,6 +37,11 @@
         {
           "file": "test/postgres/person-tell.test.ts",
           "name": "ten times one counts as ten",
+          "expected": "it never came"
+        },
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "the number counts records for every other deed, each once",
           "expected": "it never came"
         }
       ]
