@@ -284,12 +284,14 @@ test(
               );
               assert.match(words(worded.review.html), /Harbour desk/u);
               assert.match(worded.says, /The mailbox is changed/u);
-              await m.sendIssued('Worded', clinic);
+              const paper = await m.sendIssued('Worded', clinic);
               await pass();
               const mail = server.taken.at(-1)!;
               assert.match(mail.text, /From: "Harbour desk"/u);
               assert.match(mail.text, /Best wishes\r\nThe desk\r\n/u);
               const [row] = await rows('sent');
+              assert.equal(row!.rowId, paper.messageId);
+              assert.equal(row!.recordId, paper.recordId);
               assert.equal(row!.entityId, `${NS}:entity.custom_fee_note`);
               assert.equal(row!.text[MAIL.to], CLINIC);
               assert.match(

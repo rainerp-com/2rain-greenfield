@@ -1,11 +1,11 @@
 -- MAIL-1, slice 1: a company's own mailbox sends the papers of 0284.
 --
--- WHOSE KEYS. A small table says which login opens the sealed keys of a kind of
+-- WHOSE KEYS. A small list says which login opens the sealed keys of a kind of
 -- connection (0150); a kind that is not in it is the connector worker's, as
 -- before. So the process that hands mail over opens mailboxes and no bank, and
 -- the other one opens no mailbox. Another kind of its own adds a row.
 --
--- WHO CONNECTS. For a kind in that table every change, by whatever function, asks
+-- WHO CONNECTS. For a kind in that list every change, by whatever function, asks
 -- for the owner's seat (0245). A mailbox sends nothing before the passkey
 -- decision "connectionActivate" (0150), offered only where a store is the demo's.
 --
@@ -22,15 +22,12 @@ GRANT USAGE ON SCHEMA platform TO north_star_mail_worker;
 -- ---------------------------------------------------------------------------
 -- Whose keys, and who may change such a connection.
 -- ---------------------------------------------------------------------------
-CREATE TABLE north_star_internal.connection_key_logins (
-  connector_id text PRIMARY KEY CHECK (connector_id ~ '^[a-z][a-z0-9-]{1,47}$'),
-  key_login name NOT NULL
-);
-REVOKE ALL ON north_star_internal.connection_key_logins FROM PUBLIC;
-INSERT INTO north_star_internal.connection_key_logins VALUES ('mail-server','north_star_mail_worker');
+CREATE FUNCTION north_star_internal.connection_key_logins() RETURNS TABLE (connector_id text,key_login name)
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+  VALUES ('mail-server'::text,'north_star_mail_worker'::name) $$;
 CREATE FUNCTION north_star_internal.connection_key_login(connector text) RETURNS name
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce((SELECT k.key_login FROM north_star_internal.connection_key_logins k WHERE k.connector_id = connector),
+  SELECT coalesce((SELECT k.key_login FROM north_star_internal.connection_key_logins() k WHERE k.connector_id = connector),
     'north_star_connector_worker'::name) $$;
 
 -- 0150's reader, for each such login: the row must be of a kind that is ITS.
@@ -38,7 +35,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 CREATE OR REPLACE FUNCTION platform.connection_secret_read(scope_company uuid, scope_connection uuid, scope_slot text)
 RETURNS TABLE (version integer, kek_id text, nonce bytea, ciphertext bytea, aad text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
-  IF NOT EXISTS (SELECT FROM north_star_internal.connection_key_logins k WHERE k.key_login = session_user) THEN
+  IF NOT EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.key_login = session_user) THEN
     PERFORM north_star_internal.connection_guard(scope_company,'worker'); END IF;
   RETURN QUERY SELECT o.version,o.kek_id,o.nonce,o.ciphertext,o.aad FROM platform.connection_secret_slots o
     JOIN platform.connections oc USING (tenant_id,environment_id,company_id,connection_id)
@@ -55,10 +52,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE kind text; BEGIN
   IF TG_TABLE_NAME = 'connections' THEN kind := NEW.connector_id;
   ELSE SELECT c.connector_id INTO kind FROM platform.connections c WHERE c.connection_id = NEW.connection_id; END IF;
-  IF session_user = 'north_star_connector_worker' OR EXISTS (SELECT FROM north_star_internal.connection_key_logins k WHERE k.key_login = session_user) THEN
+  IF session_user = 'north_star_connector_worker' OR EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.key_login = session_user) THEN
     IF north_star_internal.connection_key_login(kind) <> session_user THEN
       RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501'; END IF;
-  ELSIF session_user = 'north_star_runtime' AND EXISTS (SELECT FROM north_star_internal.connection_key_logins k WHERE k.connector_id = kind)
+  ELSIF session_user = 'north_star_runtime' AND EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.connector_id = kind)
      AND NOT north_star_internal.standing_is_owner(NEW.tenant_id,NEW.environment_id,north_star_internal.connection_principal()) THEN
     RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501'; END IF;
   RETURN NEW; END $$;
@@ -221,6 +218,15 @@ CREATE OR REPLACE FUNCTION north_star_internal.document_email_state(t uuid,e uui
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE x.state WHEN 'saidSent' THEN 'sent' WHEN 'saidNotSent' THEN 'notSent' ELSE x.state END FROM platform.document_email_events x
     WHERE (x.tenant_id,x.environment_id,x.message_id)=(t,e,message) ORDER BY x.event_no DESC LIMIT 1 $$;
+-- 0284's, for papers alone: a test waits for no passkey and is no decision.
+CREATE OR REPLACE FUNCTION north_star_internal.document_email_signable(m platform.document_emails) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT north_star_internal.email_needs_signature() AND m.purpose = 'paper' AND m.approved_at > clock_timestamp() - interval '1 hour'
+    AND NOT EXISTS (SELECT FROM platform.document_email_signatures s
+      WHERE (s.tenant_id,s.environment_id,s.message_id)=(m.tenant_id,m.environment_id,m.message_id))
+    AND NOT EXISTS (SELECT FROM platform.document_emails n
+      WHERE (n.tenant_id,n.environment_id,n.entity_id,n.record_id)=(m.tenant_id,m.environment_id,m.entity_id,m.record_id)
+        AND n.email_no > m.email_no) $$;
 -- 0284's, with "later": that one can still go, so its day is used up.
 CREATE OR REPLACE FUNCTION north_star_internal.document_reminded(t uuid,e uuid,entity text,record uuid) RETURNS integer
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
@@ -432,14 +438,14 @@ ALTER FUNCTION north_star_internal.connection_staff_terms(uuid,uuid,uuid,uuid,te
 ALTER FUNCTION north_star_internal.connection_consume(platform.staff_decision_proofs,jsonb) RENAME TO connection_consume_general;
 CREATE FUNCTION north_star_internal.connection_staff_authority(t uuid,e uuid,p uuid,c uuid,kind text,answer text,ids uuid[]) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
-  SELECT CASE WHEN EXISTS (SELECT FROM platform.connections x JOIN north_star_internal.connection_key_logins k USING (connector_id)
+  SELECT CASE WHEN EXISTS (SELECT FROM platform.connections x JOIN north_star_internal.connection_key_logins() k USING (connector_id)
       WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,c) AND x.connection_id = ANY(ids))
     THEN coalesce(north_star_internal.standing_is_owner(t,e,p),false)
     ELSE north_star_internal.connection_staff_authority_general(t,e,p,c,kind,answer,ids) END $$;
 CREATE FUNCTION north_star_internal.connection_staff_terms(t uuid,e uuid,p uuid,c uuid,kind text,answer text,target uuid) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE facts jsonb := north_star_internal.connection_staff_terms_general(t,e,p,c,kind,answer,target); b platform.mailboxes; BEGIN
-  IF facts IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.connection_key_logins k WHERE k.connector_id = facts->>'connector') THEN RETURN facts; END IF;
+  IF facts IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.connector_id = facts->>'connector') THEN RETURN facts; END IF;
   SELECT * INTO b FROM platform.mailboxes x WHERE (x.tenant_id,x.environment_id,x.company_id,x.connection_id)=(t,e,c,target) AND x.ended_at IS NULL;
   -- The person who filled it in or took it over signs it, and nobody for them.
   IF b.connection_id IS NULL OR b.connected_by IS DISTINCT FROM p THEN RETURN NULL; END IF;

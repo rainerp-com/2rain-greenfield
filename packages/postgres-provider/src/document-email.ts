@@ -223,7 +223,7 @@ export const companySenderReader =
       pool,
       trustedContextForRequestRuntimeView(view),
       async (client) => {
-        const { rows } = await client.query<{
+        const answer = await client.query<{
           connection_id: string;
           revision: string;
           sender: string;
@@ -235,7 +235,7 @@ export const companySenderReader =
           day_limit: number;
           left_today: number;
         }>('SELECT * FROM platform.mail_box_of($1)', [company]);
-        const [box] = rows;
+        const [box] = answer.rows;
         const { id, nothingLeaves } = NO_MAIL_SERVICE;
         return box
           ? {
@@ -255,7 +255,13 @@ export const companySenderReader =
             }
           : { id, nothingLeaves, mailbox: null };
       },
-    );
+    ).catch((error: unknown) => {
+      // Who does not work in the company sends nothing there, and is told so by
+      // the act itself; a page they may read still opens.
+      if ((error as Error).message !== 'connection.denied') throw error;
+      const { id, nothingLeaves } = NO_MAIL_SERVICE;
+      return { id, nothingLeaves, mailbox: null };
+    });
 
 type Next =
   | {

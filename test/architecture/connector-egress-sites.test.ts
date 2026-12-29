@@ -113,6 +113,7 @@ test('MAIL-1: no product code binds a look-up or a dialler to the guarded way ou
   );
   assert.deepEqual(naming.sort(), [
     'packages/postgres-provider/src/guarded-connection.ts',
+    'packages/postgres-provider/src/mail-outbox-work.ts',
     'packages/postgres-provider/src/mail-server-transport.ts',
   ]);
 });

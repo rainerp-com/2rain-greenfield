@@ -200,6 +200,7 @@ registerEngineSourceProvider({
     if (types.length === 0) return [];
     const newest = [
       { column: MAIL.approved, direction: 'descending' as const },
+      { column: MAIL.last, direction: 'descending' as const },
     ];
     const orderOf = (sort: typeof newest) =>
       sort.map(({ column: columnId, direction }) => ({ columnId, direction }));
