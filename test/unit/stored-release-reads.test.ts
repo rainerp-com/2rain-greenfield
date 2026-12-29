@@ -4,4 +4,7 @@
  * on the application as it ships: `stored-release-reads-shipped.test.ts`.
  */
 import '../helpers/use-orders-design.js';
-import '../helpers/stored-release-cases.js';
+import test from 'node:test';
+import { STORED_RELEASE_CASES } from '../helpers/stored-release-cases.js';
+
+for (const [name, run] of STORED_RELEASE_CASES) test(name, run);

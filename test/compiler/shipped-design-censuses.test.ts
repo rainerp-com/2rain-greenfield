@@ -144,7 +144,10 @@ test('census: what the shipped application lets act at once, by the derivation a
       ])
       .filter(([, fields]) => fields!.length > 0),
   );
-  // Every field by its name: one more is one more change without a yes.
+  // Every field by its name: what the derivation ALONE would allow. On these
+  // types the assistant changes nine of them without a yes, and those are held
+  // by name in `test/agent/capability-coverage.test.ts`; for the others, such
+  // as a credit limit or a standard cost, it asks.
   assert.deepEqual(act, {
     bookkeeping_draft_line_update: [
       'bookkeeping_draft_line_account_code',
