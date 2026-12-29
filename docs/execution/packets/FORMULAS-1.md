@@ -17,6 +17,13 @@ Branch `packet/FORMULAS-1` on `packet/BATCH-286` 0d9effdda6. No migration, no ne
 
 **Small points:** 1 a paper refuses a figure that asks TODAY. 2 texts, yes/no and choices of a linked record are offered to a rule only. 3 `DAYS(end, start)`, also where it is printed. 4 said beside AVERAGE. 5 a new formula's figure that is too large leaves its place empty, "A number in it is too large."; a plain total keeps its refusal. 6 `-5%` works. 7 the sample has the company's day. 8 a design that keeps the typed text names the reader number too.
 
+## The second read (REVISE at 913eb5644a): one limit for the exact fraction
+- **The limit.** No exact number has more than about 4,000 digits above or below the line (`exact-fraction.ts`). A sum, difference, product or division sees it from the lengths, BEFORE it makes the large number; beyond it the answer is "A number in it is too large.", which IFERROR puts right as any other. What shortens away does not count: a loan over 360 months at 4.99 % is exact to the cent. A priced line adds up by the same limit.
+- **The exponent of a broken power** is cut to 36 places where it has more. One that is short as a fraction stays exact (`8 ^ (1/3)` is 2). An exponent of more than 38 digits before the point is too large.
+- **Time.** Of the first example (the sum) 16 parts took 44 seconds on the old code and 32 more than a minute; 140 parts, all that 2,000 letters hold, now take 0.3. Of the second (`2 ^ (1.0003 ^ 800)`) one took 0.35 seconds, and 96 in one formula now stay under one. The limit alone left 3 seconds, so the shortening of a fraction is worked out faster too (Lehmer's way), tried against Euclid's.
+- **Tests** in `formula-functions`: each of the two examples under a second, the four ways to work out, the loan, the shortening. `line-totals-s1-subtract`, an older control, points at the line of today.
+- **Small point 1**: under Limits. **Small point 2**: the patch for BULK-1 now refuses there what a calculated field refuses, in the same sentence.
+
 ## Grants
 None: no function, login, right or table is new. The sample's day is read by the function and login that the record page reads it with. The kinds that carry a formula are closed behind the real sign-in, as before.
 
@@ -35,7 +42,7 @@ None: no function, login, right or table is new. The sample's day is read by the
 
 ## Done when
 1. **50 names, three cases each** (`test/helpers/formula-table.ts`): in the evaluator (`test/unit/formula-functions.test.ts`); in calculated fields on eight made-up types on PostgreSQL (`test/postgres/formula-functions.test.ts`), which also shows that a hidden value is not told by a formula and that a second company has nothing; in a rule, the 41 that need no other records (`test/unit/formula-rule.test.ts`).
-2. **In a bulk change: on PostgreSQL, but not in this branch.** Tried on BULK-1 at cc67407b22 with this packet's changes laid over it: 41 names, three cases each, through the preview, the yes and the real gateway (`bulk-formulas`, 11 of 11), and BULK-1's own unit file (10 of 10). `docs/design-notes/FORMULAS-1-bulk-change.patch` now holds all of it: `bulk-change.ts`, `bulk-jobs.ts` (one day of the company for the whole job; what went wrong in words) and both tests. It applies to BULK-1 as it is.
+2. **In a bulk change: on PostgreSQL, but not in this branch.** Tried on BULK-1 at cc67407b22 with this packet's changes laid over it: 41 names, three cases each, through the preview, the yes and the real gateway (`bulk-formulas`), and BULK-1's own unit file. `docs/design-notes/FORMULAS-1-bulk-change.patch` now holds all of it: `bulk-change.ts`, `bulk-jobs.ts` (one day of the company for the whole job; what went wrong in words) and both tests. It applies to BULK-1 as it is.
 3. **By hand in Customize, in a browser**: full name from two texts, "Overdue" as yes/no, end of month plus 30 days, TODAY refused in a saved field, a text that asks TODAY, and a division by nothing on the page (`test/postgres/formula-clicks.test.ts`).
 4. **Every formula of the repository** (140 in 75 files, 40 rows each), the old evaluator against the new: the same to the last digit (`test/unit/formula-before-after.test.ts`).
 5. **10,000 records** worked out, the evaluator alone: a product of two fields 16 ms before and 25 ms now, a discount 36 and 52, an if 31 and 51 (the middle of thirteen runs); INT of a division 53, an average times a number 64. At most two thousandths of a millisecond more for each record. Far below a record's read and its save.
@@ -50,7 +57,7 @@ Six, for amounts and approvals, red and restored (`test/evidence/FORMULAS-1.expe
 
 ## Limits
 - A root, or a power whose exponent is no whole number, never ends: right under a rounding it is worked out to twenty places more than are kept, and a whole power of more than 4,000 digits likewise.
-- A bulk change does not ask the compiler's rule on roundings, so there `ROUND(SQRT(x) * 3; 2)` is worked out with the places it was given.
+- A new figure that is too large is empty. Another new formula that asks about it answers "no" and gives its other branch, without a word; only beyond 10^36.
 - A standing formula cannot be changed in Customize today, only added; so the sentence "an empty value now counts as no" has no review to stand in. The assistant is told to say it.
 - Conditions of buttons, workflows and lists, and report columns, take no formula of their own: they read a field that a formula fills.
 - The page does not say why a value is empty when the formula reads a linked record, a total or today: that needs more than the page's own read (one read more for each such record).

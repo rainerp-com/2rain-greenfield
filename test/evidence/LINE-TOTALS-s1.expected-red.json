@@ -168,8 +168,8 @@
       "name": "line-totals-s1-subtract",
       "claim": "Intermediate subtraction is exact: 1 x 10.00 x (1 - 12.5 x 0.01) = 8.75.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "          coefficient: term.operator === 'add' ? a + b : a - b,",
-      "replacement": "          coefficient: a + b,",
+      "original": "            : plus(left, term.operator === 'add' ? right : negated(right)),",
+      "replacement": "            : plus(left, right),",
       "test": {
         "files": ["test/unit/line-totals.test.ts"],
         "namePattern": "^LINE-TOTALS-s1 evaluator: 1 x 10\\.00 x \\(1 - 12\\.5 x 0\\.01\\) = 8\\.75$"

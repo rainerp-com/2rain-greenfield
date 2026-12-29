@@ -1,8 +1,8 @@
 diff --git a/packages/canonical-model/src/bulk-change.ts b/packages/canonical-model/src/bulk-change.ts
-index 9ef16a3b4..320608324 100644
+index 9ef16a3b4..eb7d379ad 100644
 --- a/packages/canonical-model/src/bulk-change.ts
 +++ b/packages/canonical-model/src/bulk-change.ts
-@@ -14,7 +14,13 @@
+@@ -14,7 +14,14 @@
  import { z } from 'zod';
  
  import { SavedDateTimeSchema } from './date-time-field.js';
@@ -11,13 +11,14 @@ index 9ef16a3b4..320608324 100644
 +import {
 +  evaluateDerivedField,
 +  parseTerm,
++  roundsAQuotientTwice,
 +  termReadsToday,
 +  TODAY_KEY,
 +} from './line-totals.js';
  import type { DerivedTerm } from './line-totals-schema.js';
  
  const id = z.string().min(5).max(180);
-@@ -57,7 +63,10 @@ export interface BulkField {
+@@ -57,7 +64,10 @@ export interface BulkField {
    readonly bounds: {
      readonly precision: number | null;
      readonly scale: number | null;
@@ -28,7 +29,7 @@ index 9ef16a3b4..320608324 100644
  }
  
  const NUMBERS: readonly string[] = [
-@@ -68,6 +77,69 @@ const NUMBERS: readonly string[] = [
+@@ -68,6 +78,69 @@ const NUMBERS: readonly string[] = [
  ];
  const MOMENTS: readonly string[] = ['dateFieldType', 'dateTimeFieldType'];
  
@@ -98,12 +99,79 @@ index 9ef16a3b4..320608324 100644
  /** The fields a value is worked out from. */
  export function bulkReads(value: BulkValue): readonly string[] {
    const found = new Set<string>();
-@@ -97,8 +169,14 @@ export function bulkValueRefusal(
- ): 'notWorkedOut' | 'readsALink' | null {
+@@ -90,15 +163,79 @@ const readsALink = (one: unknown): boolean =>
+   ((one as { kind?: unknown }).kind === 'path' ||
+     Object.values(one).some(readsALink));
+ 
+-/** Why a change cannot be meant for this field; `null`: it can. */
++const WHOLE: readonly FormulaFunction[] = [
++  'int',
++  'len',
++  'find',
++  'year',
++  'month',
++  'day',
++];
++const KEEPS_WHOLE: readonly FormulaFunction[] = [
++  'abs',
++  'mod',
++  'total',
++  'smallest',
++  'largest',
++];
++/** Whether a term is always a whole number, by what the fields hold. */
++function isWhole(
++  term: DerivedTerm,
++  fields: ReadonlyMap<string, BulkField>,
++): boolean {
++  const all = (...terms: readonly DerivedTerm[]) =>
++    terms.every((one) => isWhole(one, fields));
++  switch (term.kind) {
++    case 'decimalLiteral':
++      return !term.value.includes('.');
++    case 'field': {
++      const field = fields.get(term.fieldId);
++      return (
++        field?.fieldKind === 'integerFieldType' || field?.bounds.scale === 0
++      );
++    }
++    case 'dayCount':
++    case 'calendarCount':
++      return true;
++    case 'round':
++      return term.scale === 0;
++    case 'arithmetic':
++      return term.operator !== 'divide' && all(term.left, term.right);
++    case 'least':
++    case 'greatest':
++      return all(term.left, term.right);
++    case 'conditional':
++      return all(term.then, term.else);
++    case 'call':
++      return (
++        WHOLE.includes(term.name) ||
++        (KEEPS_WHOLE.includes(term.name) && all(...term.args))
++      );
++    default:
++      return false;
++  }
++}
++
++/** Why a change cannot be meant for this field; `null`: it can. `fields`: what
++ * the operation says of the fields that the value reads. */
+ export function bulkValueRefusal(
+   target: BulkField,
+   value: BulkValue,
+-): 'notWorkedOut' | 'readsALink' | null {
++  fields: ReadonlyMap<string, BulkField> = new Map(),
++): 'notWorkedOut' | 'readsALink' | 'roundedTwice' | null {
    if ('set' in value || value.work.kind === 'field') return null;
    if (readsALink(value.work)) return 'readsALink';
 -  return NUMBERS.includes(target.fieldKind) ||
 -    (MOMENTS.includes(target.fieldKind) && value.work.kind === 'shift')
++  // As a calculated field refuses it: a root or a division rounded twice.
++  if (roundsAQuotientTwice(value.work, (term) => isWhole(term, fields)))
++    return 'roundedTwice';
 +  const given = gives(value.work);
 +  const kind = NUMBERS.includes(target.fieldKind)
 +    ? 'number'
@@ -115,7 +183,7 @@ index 9ef16a3b4..320608324 100644
      ? null
      : 'notWorkedOut';
  }
-@@ -106,7 +184,11 @@ export function bulkValueRefusal(
+@@ -106,7 +243,11 @@ export function bulkValueRefusal(
  export type BulkWorkedOut =
    | { readonly value: unknown }
    /** This record cannot get it: a field is empty, or the result does not fit. */
@@ -128,7 +196,7 @@ index 9ef16a3b4..320608324 100644
  
  /** A day kept as a bare instant: its day, and what stands behind it. */
  const INSTANT = /^(\d{4}-\d\d-\d\d)(T[\d:.]+Z)$/u;
-@@ -119,11 +201,18 @@ export function bulkValueOf(
+@@ -119,11 +260,18 @@ export function bulkValueOf(
    target: BulkField,
    value: BulkValue,
    record: Readonly<Record<string, unknown>>,
@@ -147,7 +215,7 @@ index 9ef16a3b4..320608324 100644
    const number = NUMBERS.includes(target.fieldKind);
    // Another field as it is. A number may have more places there.
    if (value.work.kind === 'field' && !number) {
-@@ -132,22 +221,36 @@ export function bulkValueOf(
+@@ -132,22 +280,36 @@ export function bulkValueOf(
        ? { cannot: 'empty' }
        : { value: writableBulkValue(target, from) };
    }
@@ -192,7 +260,7 @@ index 9ef16a3b4..320608324 100644
        },
        first ? { ...record, [reads[0]!]: first[1] } : record,
      );
-@@ -164,7 +267,7 @@ export function bulkValueOf(
+@@ -164,7 +326,7 @@ export function bulkValueOf(
      // Copied from an empty field, a field that may be empty becomes so.
      return value.work.kind === 'field' && !target.required
        ? { value: null }
@@ -202,19 +270,22 @@ index 9ef16a3b4..320608324 100644
      // Hours on a day without a time, or text where a number is meant.
      if (error instanceof TypeError || error instanceof RangeError)
 diff --git a/packages/postgres-provider/src/bulk-jobs.ts b/packages/postgres-provider/src/bulk-jobs.ts
-index 32c34acf9..a829c70d1 100644
+index 32c34acf9..d27801ee9 100644
 --- a/packages/postgres-provider/src/bulk-jobs.ts
 +++ b/packages/postgres-provider/src/bulk-jobs.ts
-@@ -37,6 +37,8 @@ import {
+@@ -37,6 +37,11 @@ import {
    writableBulkValue,
    type BulkDescription,
  } from '../../canonical-model/src/bulk-change.js';
 +import { FORMULA_FAULT_SENTENCES } from '../../canonical-model/src/formula-functions.js';
-+import { termReadsToday } from '../../canonical-model/src/line-totals.js';
++import {
++  ROUNDED_QUOTIENT_SENTENCE,
++  termReadsToday,
++} from '../../canonical-model/src/line-totals.js';
  import { DOCUMENT_POSTING_ENGINES } from '../../canonical-model/src/document-posting-engines.js';
  import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
  import {
-@@ -255,6 +257,15 @@ export const BULK_SAYS = {
+@@ -255,6 +260,15 @@ export const BULK_SAYS = {
      'Its old value was not shown to you, so it cannot be put back from here.',
  } as const;
  
@@ -230,16 +301,24 @@ index 32c34acf9..a829c70d1 100644
  const keysOf = ({ inputContract }: RegisteredOperationDefinition) =>
    new Set<string>(inputContract?.closedArgumentKeys ?? []);
  
-@@ -543,7 +554,7 @@ export class BulkJobs {
+@@ -538,12 +552,14 @@ export class BulkJobs {
+         throw new BulkRefusal(
+           `${localName(fieldId)} is not a field it writes.`,
+         );
+-      const refused = bulkValueRefusal(target, value);
++      const refused = bulkValueRefusal(target, value, fields);
+       if (refused)
          throw new BulkRefusal(
            refused === 'readsALink'
              ? 'A new value is worked out from the record’s own fields only.'
 -            : `${localName(fieldId)} is no number and no date, so it cannot be worked out.`,
-+            : `What is worked out does not fit ${localName(fieldId)}.`,
++            : refused === 'roundedTwice'
++              ? ROUNDED_QUOTIENT_SENTENCE
++              : `What is worked out does not fit ${localName(fieldId)}.`,
          );
        if ('set' in value) {
          if (value.set === null && target.required)
-@@ -613,6 +624,20 @@ export class BulkJobs {
+@@ -613,6 +629,20 @@ export class BulkJobs {
        ? { ...description, recordIds: [...rest.keys()] }
        : description;
      const found = new Map<string, Found>();
@@ -260,7 +339,7 @@ index 32c34acf9..a829c70d1 100644
      await this.snapshot(async () => {
        for await (const page of this.#pages(view, wanted)) {
          const read = <T>(work: (client: PoolClient) => Promise<T>) =>
-@@ -664,11 +689,17 @@ export class BulkJobs {
+@@ -664,11 +694,17 @@ export class BulkJobs {
              ([fieldId, value]) =>
                [
                  fieldId,
@@ -280,7 +359,7 @@ index 32c34acf9..a829c70d1 100644
            )[0];
            const after = Object.fromEntries(
              worked.flatMap(([fieldId, one]) =>
-@@ -682,7 +713,7 @@ export class BulkJobs {
+@@ -682,7 +718,7 @@ export class BulkJobs {
              ),
            );
            const why = cannot
@@ -291,10 +370,10 @@ index 32c34acf9..a829c70d1 100644
                : evaluateRegisteredOperationPrecondition(
 diff --git a/test/postgres/bulk-formulas.test.ts b/test/postgres/bulk-formulas.test.ts
 new file mode 100644
-index 000000000..fa7e294be
+index 000000000..c53b8cdc1
 --- /dev/null
 +++ b/test/postgres/bulk-formulas.test.ts
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,175 @@
 +// postgres-suite: postgres-857 (estimate 120 s)
 +/**
 + * FORMULAS-1 with BULK-1 on PostgreSQL: the formula table as what each record
@@ -462,14 +541,20 @@ index 000000000..fa7e294be
 +      }),
 +      /What is worked out does not fit/u,
 +    );
++    await assert.rejects(
++      prepare(FIRST, {
++        [heapField(FIRST, 'Rest')]: work(FIRST, 'ROUND(SQRT([Count]) * 3; 2)'),
++      }),
++      /A rounding is applied once/u,
++    );
 +  });
 +});
 diff --git a/test/unit/bulk-formulas.test.ts b/test/unit/bulk-formulas.test.ts
 new file mode 100644
-index 000000000..fba235923
+index 000000000..074f5faf4
 --- /dev/null
 +++ b/test/unit/bulk-formulas.test.ts
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,142 @@
 +/**
 + * FORMULAS-1 with BULK-1: the formula table as what each record of a job gets,
 + * on a type a company made up. A list has the record's own values, so what
@@ -577,4 +662,38 @@ index 000000000..fba235923
 +    ),
 +    { cannot: 'empty', why: 'dividedByNothing' },
 +  );
++});
++
++test('what a calculated field refuses to round twice, a bulk change refuses too', () => {
++  const refusal = (formula: string, whole = false) =>
++    bulkValueRefusal(
++      fieldOf('number'),
++      { work: termOf(formula, 'number') },
++      new Map(
++        picker.map(({ fieldId }) => [
++          fieldId,
++          {
++            ...fieldOf('number'),
++            fieldId,
++            bounds: { precision: 18, scale: whole ? 0 : 2 },
++          },
++        ]),
++      ),
++    );
++  for (const formula of [
++    'ROUND(SQRT([Count]) * 3; 2)',
++    'INT(POWER([Count]; 0.5) + 1)',
++    'ROUND(POWER(2; [Count]) * 3; 2)',
++  ])
++    assert.equal(refusal(formula), 'roundedTwice', formula);
++  for (const formula of [
++    'ROUND(SQRT([Count]); 2)',
++    'ROUND([Count] / 3 * 3; 2)',
++    'ROUND(POWER([Count]; 2) * 3; 2)',
++    'ROUND(POWER(2; INT([Count])) * 3; 2)',
++    'SQRT([Count]) * 3',
++  ])
++    assert.equal(refusal(formula), null, formula);
++  // A field of whole numbers is a whole exponent.
++  assert.equal(refusal('ROUND(POWER(2; [Count]) * 3; 2)', true), null);
 +});
