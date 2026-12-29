@@ -498,6 +498,8 @@ test(
           await runtime.close();
         }
       },
+      // As above: the design grew past the default 256 MB (53100, batch 286).
+      LINEAGE_INSTALL_VOLUME,
     );
   },
 );

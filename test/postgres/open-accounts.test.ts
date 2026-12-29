@@ -464,10 +464,12 @@ for (const direction of ['receivable', 'payable'] as const)
                   print.html,
                   /Opening balance[\s\S]*700\.00[\s\S]*Closing balance[\s\S]*590\.00/u,
                 );
-                assert.doesNotMatch(
-                  print.html.slice(print.html.indexOf('<main')),
-                  /<form|<nav|<script/u,
-                );
+                // The paper itself. The demo's "Acting as" bar above it is a form
+                // and brings the page's one script; a signed-in person has no bar
+                // (`brought-buttons-saved.test.ts` holds a paper without a form).
+                const paper = /<main[\s\S]*<\/main>/u.exec(print.html)?.[0];
+                assert.ok(paper);
+                assert.doesNotMatch(paper, /<form|<nav|<script/u);
                 for (const [query, status] of [
                   ['ends=60,30', 422],
                   ['day=2999-01-01', 422],
