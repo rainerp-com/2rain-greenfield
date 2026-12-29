@@ -1,6 +1,6 @@
 # OUTSIDE-1-LINES — the lines of a record and the records it links to, for people outside
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 
 ## FOR THE OWNER, one sentence each, checked against migration `0397_outside_lines.sql`
@@ -37,12 +37,16 @@ CI tier: pull request
 all 24 records of a page, one after the other, 266. Lines are found by the index each link has, linked records by their key, a page by the key of its table. All under 50, so no index.
 
 ## Tests and controls
-- **On `c7bb56e08b`, the final code.** PostgreSQL: RESULTS
+- **On `c7bb56e08b`, the final code** (after it only documents, and the group in which CI runs the new comparison). **PostgreSQL, 43 files, 332 cases, all green:** `outside-lines` 16 and `outside-lines-preview` 1 (new), `outside-visitor` 24, `outside-door` 33,
+  `outside-door-clicks` 1, `outside-preview` 30, `outside-former-costs` 4, `application-grants` 4, `migrations` 10, `trust-substrate` 3; storage: the eleven `module-storage-*`, `staff-storage-refusal`, `storage-payload-family`, `inventory-storage`; agreed prices and who
+  sees them: `price-kind-`, `credit-limit-`, `lines-move-`, `refused-edit-`, `starting-values-agreed`, `line-prices-roles`, `line-prices-people`, `role-shown-prices`, `role-sends-prices`, `prices-home-own-records`, `price-lists`; the three `role-reads*`; the five `record-parts-*`.
+  `record-parts-made-up` was over its time of 15 minutes the first time, with the architecture suite and the unit files beside it on four cores; run again in full with one file beside it: 7 of 7 in 7 minutes.
 - **37 controls, each red for its own reason alone and back,** on the same commit: 13 new `outside-lines-*` (the record's own condition; company of the lines, of the linked record; right to the linked type, to the price lists, to a shared
   type, in this company, at each read; the same words; the second question after the read; archived line and linked record; lines of that record) and the 24 older ones whose lines now stand in `0397`.
-- **Unit:** UNITS
+- **Unit:** the 33 files that read what changed, all green, among them `outside-door` 10 and the one marked for the join, `outside-view-customize` 41, `outside-page` 13, `customization-upgrade` 149, `surface-data-binding` 180.
 - **Quick checks:** both parts of the types, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`; the schema snapshot is made anew, the picture of a fresh installation came out the same.
-- **Architecture:** ARCH
+- **Architecture, all 54 files:** green but for what needs a real Docker, for the orchestrator: three "matrix ..." in `dependency-boundaries`, "matrix lock and legacy-process waits" in `repository-hygiene`. `test-lock-observability` as in the visitor's record: its 8th test is
+  red and it stands still at its 15th, so its last six did not run. `test-reachability` was red for a group of tests over its time budget; the new comparison has a group of its own now, and it is green.
 
 ## What the next pieces must know
 - **Piece 6 (customers).** In `outside-door.ts` give the items of `customer` their type (`audience === 'everyone'` stands twice). Then `outside_reads_beside` must add to each link the columns by which its type names a customer (`links.whose`), and the
@@ -54,5 +58,5 @@ all 24 records of a page, one after the other, 266. Lines are found by the index
   Theirs also restates `outside_reads` and `outside_window`, which are untouched here. In `outside_picture_window` add `"lines":null,"linked":[]` beside `"fields":[]`. The controls that quote these functions follow. The words of `later` name no kind any more.
 
 ## Not checked
-- The full combination run and the pairs of blocks: GitHub's. Whether a holder's right to a view of a shared type should be asked as strictly as for a linked one: that is piece 2, and it is not changed here.
+- The full combination run and the pairs of blocks: GitHub's. The rights a view itself rests on are asked as piece 2 left them.
 - Lines or links written while the reader works are seen as they were at that one moment. The limits under many visitors at once.
