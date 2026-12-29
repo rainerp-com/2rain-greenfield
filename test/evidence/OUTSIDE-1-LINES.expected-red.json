@@ -78,7 +78,7 @@
       "name": "outside-lines-price-lists-for-a-line",
       "claim": "An amount on a line goes out only while whoever opened the pages may read the price lists.",
       "file": "packages/canonical-model/src/outside-door.ts",
-      "original": "        ...(amount && (line || to) ? priceLists : []),\n",
+      "original": "        ...(amount && (line || to) ? agreedReads : []),\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/outside-lines.test.ts"],
