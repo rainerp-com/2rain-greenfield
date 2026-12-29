@@ -145,6 +145,23 @@
           "expected": "asked is not billed"
         }
       ]
+    },
+    {
+      "name": "outside-price-cancelled-never-out",
+      "claim": "A record whose rule bills by use, that was cancelled and never went out, comes to nothing whenever its agreed start was (silent harm: 100.00 told where nothing is billed).",
+      "file": "packages/postgres-provider/src/billing-quote.ts",
+      "original": "  if (neverOut && calledOffSince(evidence) !== null)\n",
+      "replacement": "  if (neverOut && calledOffSince(evidence) === undefined)\n",
+      "test": {
+        "files": ["test/postgres/price-of-time-cancelled.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-cancelled.test.ts",
+          "name": "by its use, called off after its agreed start and never out: 0.00, as its bill",
+          "expected": "CAD 100.00"
+        }
+      ]
     }
   ]
 }
