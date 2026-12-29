@@ -23,3 +23,14 @@ THE ORCHESTRATOR'S READ OF THE DESIGN at b890d7314: go on building. Four points 
 - The ID worked out from a source must not be one that a person can press an ordinary create for beforehand (a record placed there by hand would block or fake the import). Say how, and test it.
 - The mark of the look covers the company rules and every value they read, so that a rule that changes between look and press is said, not found after the yes. 500 lines with a company rule on each: measure it.
 Then CODE FINAL LINES-AT-ONCE-1; one independent read of the code follows.
+
+
+## THE CODE READ, 29 December: REVISE at 20a91054b, five small cures (claude/review-LINES-AT-ONCE-1-code). The writer itself is sound.
+B1. Every row counts as an act of the class: a record with 30 lines is bulk wherever 30 single acts would be, so "bulk: ask" asks. Test: the recommended setting, 30 lines, no differences: a person is asked.
+B2. RULING: a host without the writer never tells the model about `lines`: the word, the example and the hint come from what the host composes. The signed-in host stays WITHOUT the writer in this packet; opening it there is the owner's yes, later. Put one paragraph "What would open" in the record. Test on both hosts.
+B3. A date and time takes exactly what the type's own create and the file import take; anything else is a doubt with line and column. No text is cut. Use their function, not a copy. Look at every other value kind of the writer for the same fault.
+B4. Every difference can be read before the yes: the card says "and 7 more" and shows them all when opened, and a difference in money or quantity is never among the ones left out. What the model gets may be shorter, but says how many it leaves out.
+B5. What the design fills in by itself, links included, stands on the card as filled in, is in the look and in the mark. Test: the customer's usual salesperson changes between look and press: nothing is made and the new look comes back.
+SMALL: "made already" names a link that differs. After a lost answer the assistant looks once more with the SAME key before it plans anew. At most one such run at a time for each host, others wait in words, so that a 500-line order never takes the connections of people who save.
+JOIN, not now: test numbers 850 to 852 are taken in BATCH-286; the batch renumbers.
+Then CODE FINAL AGAIN LINES-AT-ONCE-1; the same reader looks only at these.
