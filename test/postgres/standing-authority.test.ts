@@ -1165,6 +1165,10 @@ test('every place that asks whether somebody is a person answers no for a robot'
         "platform.outside_door_shown($1,'everyone')",
         [w.west],
       ],
+      'platform.outside_door_counts': [
+        "platform.outside_door_counts($1,'everyone')",
+        [w.west],
+      ],
     };
     for (const [name, [question, values]] of Object.entries(asked)) {
       const answer = await asOwner(w, robot, (client) =>

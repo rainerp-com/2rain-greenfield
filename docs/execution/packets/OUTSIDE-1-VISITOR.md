@@ -1,6 +1,6 @@
 # OUTSIDE-1-VISITOR — the visitor's login, and the one reader of records behind it
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 
 ## FOR THE OWNER, one sentence each, checked against migration `0396_outside_visitor.sql`
@@ -43,13 +43,29 @@ table was changed. After it, the storage check of the worker expects right and p
 - The count is for everyone's pages only: there is no reader for customers yet, and it must be the reader's own condition.
 - The job looks every 5 seconds, not with each pass of the worker, for a pass can take minutes.
 - The functions stand in the schema `platform`, as those of the contact login. Everybody may run three old functions there; they stand in the closed list.
-- The state's control needed a case of its own: a door that stops empties its plan too, so the test puts a stopped door beside a full plan.
 
 ## Times: 100,000 records of a made-up type, 200 shown
-TIMES
+In the sandbox, in milliseconds, middle and worst: a page of 24: 8 and 11; the first page right after the server started: 30; one record: 3 and 3,
+right after the start: 12; a page by stage: 7 and 10; a view with only 5 shown of 100,000, so all are looked at: 10 and 12. The plan walks the
+key of the table and leaves out what is not shown (10,600 rows for the first page); one record is found by its key. That is under 50, so no index
+is made. "After the start" means PostgreSQL's own memory was empty; the machine's file memory was not.
 
 ## Tests and controls
-TESTS
+- **PostgreSQL, green on the last migration.** `outside-visitor` 20 and `outside-door` 33 on `99fa39a9ad`; `outside-door-clicks` 1 on `c2063cce74`
+  (real browser and passkey: the owner reads the number on Decisions, and the visitor's login reads a table the installation made itself).
+- **Everything that takes advisory locks, on `97b56b86e5`:** the 64 files that name one, and with them storage and materializer, `application-grants`,
+  `migrations`, `trust-substrate`, `role-reads`, `staff-signin`, `contract-signatures`, `customer-link-browser`: 86 files, 953 cases green. One was
+  red at first: `standing-authority` asks that each new question "is this a person" is tried with a robot; now it is, 15 green on the last commit.
+  After that commit only words, tests and documents changed.
+- **The closed list caught two rights that were missing**, before it was final: the lock under which the staff application drafts a change, and the
+  two of the worker's verifier for an approval and a go-live. After that every place in the code that takes a lock was read, login by login.
+- **15 controls `outside-visitor-*`** on `e242163dd3`, each red for its own reason alone and green when restored: `-state`, `-right-asked-at-each-read`,
+  `-company-in-the-condition`, `-archived`, `-yes`, `-stage`, `-field-in-what-goes-out`, `-customers-door`, `-asked-after-the-read`, `-isolation`,
+  `-connection-left-clean`, `-policy-of-the-reader`, `-effective-rights`, `-lock-functions`, `-sessions-end`. The two on rights again on `99fa39a9ad`.
+- **Unit:** 17 files, 315 cases. **Quick checks:** both parts of the types, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`.
+  The picture of a fresh installation changed by 40 policies and 40 rights, all the reader's, and its right to the schema.
+- **Architecture, all 54 files:** green but for the six that need a real Docker or a user who is not root, for the orchestrator, the same as in the
+  door's record: three in `dependency-boundaries` ("matrix ..."), one in `repository-hygiene`, two in `test-lock-observability`.
 
 ## What the next pieces must know
 - **The site's process (slice 6) must write every record ID enciphered:** an imported record's ID is made of its whole row. The functions here give it bare.
@@ -61,5 +77,4 @@ TESTS
 - A later login that takes an advisory lock needs a grant in its migration and a line in that file, else its first lock is refused.
 
 ## Not checked
-- The full combination run: GitHub's. Whether a copy put back with other tools than `pg_dump` keeps the rights on PostgreSQL's own functions.
-- The limits with real visitors, and more than one visitor at once under load.
+- The full combination run: GitHub's. Whether a copy put back with other tools than `pg_dump` keeps the rights on PostgreSQL's own functions. The limits with real visitors and under load.
