@@ -256,6 +256,16 @@ export function createAssistantRuns(
       agentLimitsForWorker(workerPool, agentRuns.scope, companyId),
     somebodyThere: (runId) => there.in(runId),
     receipt: (_held, operationId, key) => agentRuns.receipt(operationId, key),
+    async actDid({ ownerId, companyId }, asked, key) {
+      const cookie = await cookieOf(ownerId);
+      return (
+        (await runtime.entry.run(
+          { headers: { cookie } },
+          async (view) =>
+            (await runtime.stepActs?.did(view, companyId, asked, key)) ?? null,
+        )) !== null
+      );
+    },
     async jobBegan({ ownerId, companyId }, jobId, key) {
       const { bulkJobs } = runtime;
       if (!bulkJobs) return false;

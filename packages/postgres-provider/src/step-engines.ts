@@ -70,6 +70,7 @@ import {
   type ScannedThing,
 } from '../../runtime/src/record-codes.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
+import type { ActDeed } from '../../operations-agent/src/step-acts.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -237,6 +238,11 @@ export interface StepYes {
   readonly stillAgreed: (again: unknown) => boolean;
   /** Where the part before stopped, as this engine wrote it. */
   readonly carry: Readonly<Record<string, string>> | null;
+  /** AI-SEND-1: the AI of this person does it, in that chat of theirs. */
+  readonly byAi?: StepByAi;
+}
+export interface StepByAi {
+  readonly chat: string;
 }
 export interface StepDone {
   readonly kind: 'done';
@@ -300,6 +306,12 @@ export interface StepReading {
   readonly locks: readonly StepLock[] | null;
   /** A grant for the write, where its operation wants one. */
   readonly proof?: () => string;
+  /** AI-SEND-1: what the yes to this very thing is called, where that is not
+   * what the button says: a message is only read. */
+  readonly yes?: string;
+  /** AI-SEND-1: what it is to the limits of a company, and whom it tells what.
+   * An entry that the AI may do has to say it. */
+  readonly deed?: ActDeed;
   readonly run: (yes: StepYes) => Promise<StepDone | StepRefused>;
 }
 /** Nothing is to be done here now. */
@@ -365,6 +377,7 @@ export interface StepEngine {
       /** Only at the yes: the proof its review gave, to read the same thing
        * again. It came back from a browser, so nothing in it is believed. */
       readonly proof?: string | null;
+      readonly byAi?: StepByAi;
     },
   ): Promise<
     | StepRefused
@@ -1367,7 +1380,7 @@ export function createStepButtonGateway(options: {
         open &&
         (ask.type === 'lines' || ask.required || !button.entry.button.opens),
     );
-    const filled = nothingAsked || (!editing && typed !== null);
+    let filled = nothingAsked || (!editing && typed !== null);
     // A record the company named itself is looked for by that name.
     const search: StepAnswers = {
       ...Object.fromEntries(
@@ -1409,6 +1422,20 @@ export function createStepButtonGateway(options: {
           button,
           act,
         };
+      }
+      // AI-SEND-1: of this very thing nothing is asked, so it is read at once.
+      if (
+        !filled &&
+        !linked &&
+        seen.closed &&
+        seen.problem === null &&
+        wordedAsks(button).top.every(
+          ({ ask, open }) => !open || Object.hasOwn(seen.closed!, ask.id),
+        )
+      ) {
+        filled = true;
+        closed = { ...seen.closed };
+        continue;
       }
       // What this person is not asked is no answer that is missing.
       if (problem && turn < 8 && seen.closed) {
@@ -1798,7 +1825,7 @@ export function createStepButtonGateway(options: {
       return { ...seen, button: shown(button), act: act(answers) };
     return {
       kind: 'review' as const,
-      button: shown(button),
+      button: { ...shown(button), ...(seen.yes && { yes: seen.yes }) },
       act: act(answers),
       parts: seen.parts,
       digest: digestOf(view, button, press, answers, seen.agreed),

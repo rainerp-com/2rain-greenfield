@@ -72,6 +72,7 @@ import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { answerAskEngine, personAsks } from './person-asks.js';
+import { sendEngine } from './send-step.js';
 import { workflowEngines } from './workflow-acts.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
@@ -1057,9 +1058,11 @@ export function composeServingGateways(
               one.company !== company ||
               !partIds.includes(one.record.recordTypeId),
           ).length +
-          (await personAsks(runtimePool, view).open()).rows.filter(
-            (one) => one.company !== company,
-          ).length,
+          (
+            await personAsks(runtimePool, view)
+              .open()
+              .then(({ rows, messages }) => [...rows, ...messages.rows])
+          ).filter((one) => one.company !== company).length,
       }),
       // The same worklist and right as the record's page asks.
       [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
@@ -1226,7 +1229,11 @@ export function composeServingGateways(
         recordMerges.landing(view as never, documents),
     }),
     ...workflowEngines(workflowAnswers),
-    answerAskEngine(runtimePool),
+    answerAskEngine(runtimePool, queryGateway),
+    // AI-SEND-1: the local demo only, as the list the messages stand in.
+    ...(options.localDemoIdentity
+      ? [sendEngine({ pool: runtimePool, queryGateway })]
+      : []),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),

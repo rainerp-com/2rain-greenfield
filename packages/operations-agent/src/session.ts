@@ -136,7 +136,14 @@ import {
   type AiLimit,
   type AiMay,
   type DoneDeed,
+  type LimitedKind,
 } from './run-rights.js';
+import {
+  actAsked,
+  isActIntent,
+  type ActHeard,
+  type PlannedAct,
+} from './step-acts.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
 import {
   bothConditions,
@@ -192,6 +199,7 @@ export type AgentRuntime = Pick<
       | 'partOfTypes'
       | 'ownMoney'
       | 'bulkJobs'
+      | 'stepActs'
     >
   >;
 
@@ -225,14 +233,19 @@ export interface PlanForApproval {
     readonly targetEntityId?: string;
     readonly confirmation: 'humanRequired' | 'none';
     readonly inputs: Readonly<Record<string, ImmutableJsonValue>>;
+    /** AI-SEND-1: the review of an act of the catalogue, as a person gets it. */
+    readonly facts?: PlannedAct['facts'];
+    readonly follows?: PlannedAct['follows'];
   }[];
 }
 
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
-  readonly kind: ConfirmationClass;
+  readonly kind: LimitedKind;
   /** What the design says that it is besides (`run-rights.ts`). */
   readonly also: readonly ConfirmationClass[];
+  /** How many records it is about, or people it goes to. */
+  readonly many: number;
   /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
   /** What it moves, where the operation declares an amount or a posting rule
@@ -260,7 +273,7 @@ export interface PlannedDeed extends DeedFacts {
   /** A person said yes to exactly this plan, or pressed Undo. */
   readonly byPerson: boolean;
   /** Its amounts as they were on the card; `null`: not known then. */
-  readonly shown: Pick<DeedFacts, 'amount' | 'by'>;
+  readonly shown: Pick<DeedFacts, 'amount' | 'by' | 'many'>;
 }
 
 /**
@@ -270,6 +283,14 @@ export interface PlannedDeed extends DeedFacts {
  * the host carries it out (`carryOut`). Every deed is written down first.
  */
 export interface DeedKeeper {
+  /** AI-SEND-1: the chat whose plans these are. */
+  readonly chat: string;
+  /**
+   * AI-SEND-1: whether this may be told to that person: what they may not see is
+   * looked for in it. `null`: nothing is in the way; else the words for the AI.
+   * `again`: right before it goes, when only what is found counts.
+   */
+  hears(told: ActHeard, again: boolean): Promise<string | null>;
   /** The limits that hold now: which amounts of a record have to be read. */
   limits(): Promise<readonly AiLimit[]>;
   /** What the company's limits say to a plan with these steps, read now. */
@@ -562,6 +583,9 @@ interface PlanStep {
   readonly partOf?: number;
   /** BULK-1: a job over many records; `recordId` is then the job's. */
   readonly bulk?: PlannedBulk;
+  /** AI-SEND-1: an entry of the step catalogue. `operation` then only names it
+   * (`actOperation`); nothing of the design is meant. */
+  readonly act?: PlannedAct;
 }
 
 interface ChildSnapshot {
@@ -1597,6 +1621,21 @@ export class OperationsAgentSession {
     step: PlanStep,
     partOf: PartOfTypes,
   ): DeedFacts {
+    if (step.act) {
+      const [kind, ...also] = step.act.deed.kinds;
+      return {
+        kind: kind!,
+        also: also.filter((one) => one !== 'askPerson'),
+        many: step.act.deed.many,
+        amount: null,
+        by: null,
+        steps: [step.operation.operationId],
+        stepTypes: [step.entity],
+        // It is about that record and changes nothing of it.
+        recordId: null,
+        recordTypeIds: step.entity ? [step.entity, ...partOf(step.entity)] : [],
+      };
+    }
     const types = [
       step.entity,
       ...(step.opening ? [step.opening.entityId] : []),
@@ -1605,6 +1644,7 @@ export class OperationsAgentSession {
     const opened = step.opening?.moves ?? [];
     return {
       ...amountsOf(step),
+      many: manyOf(step),
       steps: [step.operation.operationId, ...opened],
       stepTypes: [
         catalog.operationEntity(step.operation),
@@ -2822,6 +2862,9 @@ export class OperationsAgentSession {
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const steps: PlanStep[] = [];
+      /** All but the acts of the catalogue, which their engine has read. */
+      const ofTheDesign = () =>
+        [...steps.entries()].filter(([, step]) => !step.act);
       const checks: ImmutableJsonValue[] = [];
       for (const [index, intent] of intents.entries()) {
         const step = index + 1;
@@ -2829,6 +2872,11 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             `step ${String(step)}: intent must be an object`,
           );
+        if (isActIntent(intent)) {
+          steps.push(await this.#actStep(view, catalog, intent, step));
+          checks.push('it is read again right before it is done');
+          continue;
+        }
         const operationId = requiredText(
           'job' in intent
             ? (
@@ -2886,24 +2934,36 @@ export class OperationsAgentSession {
       }
       const unsupported = personsUndo
         ? null
-        : await this.#unsupportedValue(view, steps);
+        : await this.#unsupportedValue(
+            view,
+            ofTheDesign().map(([, step]) => step),
+          );
       if (unsupported)
         return {
           outcome: 'refused',
           reason: unsupported,
           note: 'nothing was written; the plan was not created',
         };
+      // What a colleague may not see is looked for before anything is planned,
+      // for all of them at once.
+      const held: string[] = [];
+      for (const { act } of steps)
+        for (const told of act?.deed.hears ?? []) {
+          const why = await this.#options.keeper!.hears(told, false);
+          if (why !== null) held.push(why);
+        }
+      if (held.length > 0) throw new ToolInputError(held.join('. '));
       const planId = this.#mint();
       // The person's words for each record (X16): presentation only.
       const words = businessWords(view, catalog);
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         steps[index] = {
           ...step,
           ...(step.bulk
             ? { noun: words.typeLabel(step.entity) }
             : await this.#noun(view, catalog, words, step)),
         };
-      for (const [index, step] of steps.entries()) {
+      for (const [index, step] of ofTheDesign()) {
         const templateRequest = await this.#templateRequest(
           view,
           step,
@@ -2912,11 +2972,11 @@ export class OperationsAgentSession {
         );
         if (templateRequest) steps[index] = { ...step, templateRequest };
       }
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         if (returnedUnitBooking(step.operation))
           steps[index] = await this.#returnStep(view, catalog, words, step);
       // GREEN-TAG-1: the record a step opens is named before the yes.
-      for (const [index, step] of steps.entries()) {
+      for (const [index, step] of ofTheDesign()) {
         const { opens, operationId } = step.operation;
         const sentence =
           opens &&
@@ -2929,7 +2989,7 @@ export class OperationsAgentSession {
             opening: { ...openingOf(opens), sentence },
           };
       }
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         if (
           'documentSend' in step.operation &&
           step.operation.documentSend?.action === 'notSent'
@@ -2937,7 +2997,7 @@ export class OperationsAgentSession {
           steps[index] = await this.#takeBackStep(view, step);
       // COUNT-BOOKS-1: a yes to money nobody was shown is no yes, and the card
       // has no place for these figures: the document's own page has.
-      for (const step of steps)
+      for (const [, step] of ofTheDesign())
         if (
           postsStockDifference(step.operation) &&
           (await this.#options.runtime.operationGateway.showsFiguresFirst(
@@ -2953,7 +3013,7 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             'This company keeps its stock in the books, so posting this books money. A person reads what it books and says yes on the document itself: open the document and press Post there. Everything before that can still be planned here.',
           );
-      for (const [index, step] of steps.entries()) {
+      for (const [index, step] of ofTheDesign()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
         // BULK-1: each of its records is read and compared at its own turn.
         if (step.bulk) continue;
@@ -3001,7 +3061,7 @@ export class OperationsAgentSession {
       // AI-BASE-1: a key that lets something be booked is never kept.
       if (keeper || limits) {
         const holding = await (keeper ? keeper.limits() : limits!.read());
-        for (const [index, step] of steps.entries()) {
+        for (const [index, step] of ofTheDesign()) {
           if (step.issue && keeper)
             steps[index] = { ...step, issue: { review: step.issue.review } };
           if (
@@ -3012,8 +3072,9 @@ export class OperationsAgentSession {
               .slice(0, index)
               .some(
                 (earlier) =>
-                  earlier.recordId === step.recordId ||
-                  partOf(earlier.entity).includes(step.entity),
+                  !earlier.act &&
+                  (earlier.recordId === step.recordId ||
+                    partOf(earlier.entity).includes(step.entity)),
               )
           )
             steps[index] = {
@@ -3025,7 +3086,7 @@ export class OperationsAgentSession {
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
-      for (const [index, step] of steps.entries())
+      for (const [index, step] of ofTheDesign())
         // BULK-1: a record with a warning is left out of a job, with the words.
         if (!step.bulk && warnsBeforeMove(catalog.operations, step.operation))
           steps[index] = {
@@ -3110,6 +3171,10 @@ export class OperationsAgentSession {
         steps: steps.map((step) => ({
           step: step.step,
           operationId: step.operation.operationId,
+          ...(step.act && {
+            facts: step.act.facts,
+            follows: step.act.follows,
+          }),
           operationLabel:
             effectKind(step.operation) === 'registeredCapabilityEffect'
               ? actionLabel(step.operation)
@@ -3134,6 +3199,7 @@ export class OperationsAgentSession {
             : {}),
           ...(step.bulk ? { review: bulkReview(step.bulk) } : {}),
           effect:
+            (step.act && actSentence(step.act)) ??
             (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
             step.issue?.review.summary ??
             step.lineFillReview ??
@@ -3170,7 +3236,10 @@ export class OperationsAgentSession {
       // panel) turns it on; anywhere else a reversible plan asks too.
       const ai = this.#options.aiEmployee;
       const stepClasses = ai
-        ? facts.flatMap(({ kind, also }) => [kind, ...also])
+        ? facts.flatMap(({ kind, also }) =>
+            // An AI employee does no act of the catalogue.
+            kind === 'askPerson' ? [] : [kind, ...also],
+          )
         : [];
       const confirmationClass = ai
         ? planConfirmationClass(stepClasses, steps.length)
@@ -3284,6 +3353,71 @@ export class OperationsAgentSession {
           : { next: 'do not execute; ask the person what to change' }),
       };
     });
+  }
+
+  /** AI-SEND-1: an act of the catalogue, read by its own engine. */
+  async #actStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    intent: Record<string, ImmutableJsonValue>,
+    step: number,
+  ): Promise<PlanStep> {
+    const { runtime, companyId, keeper } = this.#options;
+    const wrong = (says: string) =>
+      new ToolInputError(`step ${String(step)}: ${says}`);
+    // Only a chat that is kept has a key for it that outlives this process.
+    if (!runtime.stepActs || !keeper || this.#options.aiEmployee)
+      throw wrong('an act of the program cannot be planned here.');
+    const types = new Set(
+      catalog.queries.map(({ sourceEntityId }) => sourceEntityId),
+    );
+    const asked = actAsked(intent, (name) => matchId(name, types));
+    if (typeof asked === 'string') throw wrong(asked);
+    const read = await runtime.stepActs.read(
+      view,
+      companyId,
+      asked,
+      keeper.chat,
+    );
+    if (read.kind === 'refused') throw wrong(read.says);
+    const { kind: _kind, ...act } = read;
+    void _kind;
+    return {
+      step,
+      operation: actOperation(act),
+      entity: act.asked.on?.entityId ?? '',
+      recordId: '',
+      pinnedRevision: null,
+      risk: { riskClass: 'needsYes', reason: act.follows.join(' ') },
+      targetLabel: null,
+      act,
+    };
+  }
+
+  /** Reads it again, does it under its key, and says how it ended. */
+  async #runAct(
+    plan: StoredPlan,
+    { act, step, operation }: PlanStep,
+    key: string,
+  ): Promise<StepResult> {
+    const { runtime, companyId, keeper } = this.#options;
+    const { done, says } = await this.#run(
+      (view) =>
+        runtime.stepActs!.run(view, companyId, act!.asked, {
+          key,
+          agreed: act!.agreed,
+          chat: keeper!.chat,
+        }),
+      plan.approvedByPerson,
+    );
+    return {
+      step,
+      operationId: operation.operationId,
+      outcome: done ? 'succeeded' : 'failed',
+      recordId: null,
+      revision: null,
+      ...(done ? { notes: says } : { error: says.join(' ') }),
+    };
   }
 
   async #planStep(
@@ -4006,7 +4140,7 @@ export class OperationsAgentSession {
       /** Asks the limits of a session without a keeper, and counts the deed. */
       const asked = async (
         facts: DeedFacts,
-        shown: Pick<DeedFacts, 'amount' | 'by'>,
+        shown: PlannedDeed['shown'],
       ): Promise<string | null> => {
         const { limits } = this.#options;
         if (!limits || keeper || this.#undoPlans.has(planId)) return null;
@@ -4047,7 +4181,7 @@ export class OperationsAgentSession {
           const about = await this.#run(async (view) =>
             this.#factsOf(view, step, await this.#partOf(view)),
           );
-          const shown = amountsOf(step);
+          const shown = { ...amountsOf(step), many: manyOf(step) };
           const facts = {
             ...about,
             shown,
@@ -4081,6 +4215,47 @@ export class OperationsAgentSession {
           }
           begun = keeper !== undefined;
           results.push(await this.#runJob(plan, step, written, signal));
+          await settle();
+          continue;
+        }
+        if (step.act) {
+          const { act } = step;
+          let notNow: string | null = null;
+          for (const told of act.deed.hears)
+            notNow ??= await kept(() => keeper!.hears(told, true));
+          const facts = await this.#run(async (view) =>
+            this.#factsOf(view, step, await this.#partOf(view)),
+          );
+          const written =
+            notNow !== null
+              ? { refused: notNow }
+              : await kept(() =>
+                  keeper!.begin({
+                    ...facts,
+                    planId,
+                    step: step.step,
+                    operationId: step.operation.operationId,
+                    input: act.asked as unknown as PlannedDeed['input'],
+                    byPerson: plan.approvedByPerson,
+                    shown: { amount: null, by: null, many: facts.many },
+                  }),
+                );
+          if ('refused' in written) {
+            stopped = true;
+            results.push({
+              step: step.step,
+              operationId: step.operation.operationId,
+              outcome: 'not-run',
+              recordId: null,
+              revision: null,
+              error: written.refused,
+            });
+            continue;
+          }
+          begun = true;
+          const result = await this.#runAct(plan, step, written.key);
+          results.push(result);
+          if (result.outcome !== 'succeeded') stopped = true;
           await settle();
           continue;
         }
@@ -4187,7 +4362,7 @@ export class OperationsAgentSession {
                   await (keeper ? keeper.limits() : limits!.read()),
                 )
               : null;
-          const shown = amountsOf(step);
+          const shown = { ...amountsOf(step), many: manyOf(step) };
           if (facts) notBegun = await asked(facts, shown);
           if (notBegun !== null) return null;
           if (keeper) {
@@ -4670,6 +4845,7 @@ export class OperationsAgentSession {
         steps,
         stepTypes,
         amount: step.amount ?? null,
+        many: manyOf(step),
         byPerson: plan.approvedByPerson,
         showed,
       });
@@ -4772,6 +4948,11 @@ export class OperationsAgentSession {
         const result = execution.results.find(
           (entry) => entry.step === step.step,
         )!;
+        // Its engine said that it was done; there is no record to read back.
+        if (step.act && result.outcome === 'succeeded') {
+          checks.push({ step: step.step, verified: true });
+          continue;
+        }
         if (result.outcome !== 'succeeded' || !result.recordId) {
           checks.push({
             step: step.step,
@@ -5198,6 +5379,9 @@ function executionReport(
       ...(result.recordId ? { recordId: result.recordId } : {}),
       ...(result.error ? { error: result.error } : {}),
       ...(result.bulk === undefined ? {} : { bulk: result.bulk }),
+      ...(plan.steps[result.step - 1]?.act && result.notes
+        ? { says: result.notes }
+        : {}),
       ...(fresh
         ? fresh.has(result.step)
           ? { values: fresh.get(result.step)! }
@@ -5216,6 +5400,26 @@ function executionReport(
 /** What the operation says that its approval goes by. */
 const declaredAmountOf = ({ effect }: RegisteredOperationDefinition) =>
   'approval' in effect ? effect.approval?.amount : undefined;
+
+/** How many records a step is about; all of them for a job. */
+const manyOf = ({ bulk, act }: PlanStep): number =>
+  act?.deed.many ?? (bulk ? bulk.job.total - bulk.job.skipped : 1);
+
+/** What stands for an operation where the step is an act of the catalogue. */
+const actOperation = ({ asked, label }: PlannedAct) =>
+  ({
+    operationId: `northstar.steps:act.${asked.act}`,
+    label,
+    lifecycle: 'active',
+    confirmation: 'none',
+    effect: { kind: 'catalogueAct' },
+    readBackQueryId: '',
+  }) as unknown as RegisteredOperationDefinition;
+/** Whom it goes to, or what it is about, for the head of its card. */
+const actSentence = ({ deed, facts }: PlannedAct): string =>
+  deed.hears.length > 0
+    ? `to ${deed.hears.map(({ name }) => name).join(', ')}`
+    : (facts[0]?.value ?? '');
 
 /** Its own amount, and those of its record where the step names none itself. */
 const amountsOf = ({
@@ -5604,6 +5808,7 @@ function planDigest(
           arguments: step.arguments ?? null,
           children: step.children ?? null,
           ...(step.bulk ? { bulk: step.bulk } : {}),
+          ...(step.act ? { act: step.act } : {}),
         })),
       }),
     )

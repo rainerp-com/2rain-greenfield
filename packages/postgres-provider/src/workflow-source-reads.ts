@@ -8,8 +8,10 @@ import {
   WORKFLOW_ASKS_PART,
   WORKFLOW_COLUMN,
   WORKFLOW_OPEN_SOURCE,
+  WORKFLOW_SORTS,
   WORKFLOW_SOURCE_PROVIDER,
   WORKFLOW_STANDS,
+  WORKFLOW_TELLS_PART,
 } from '../../canonical-model/src/workflow-sources.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
@@ -65,26 +67,41 @@ async function openRows(
   const rows: { rowId: string; version: string; values: EngineRow }[] = [];
   // One kind never hides the other: what is too many to read is said by name.
   const unread: string[] = [];
-  const types = partIds.filter((one) => one !== WORKFLOW_ASKS_PART);
-  // Questions to this very person; they are about no record.
-  if (ask.pool && partIds.includes(WORKFLOW_ASKS_PART) && !records) {
+  const toViewer: readonly string[] = [WORKFLOW_ASKS_PART, WORKFLOW_TELLS_PART];
+  const types = partIds.filter((one) => !toViewer.includes(one));
+  // Questions and messages to this very person; they are rows about no record.
+  if (ask.pool && types.length < partIds.length && !records) {
     const asked = await personAsks(ask.pool, view).open(company);
-    if (asked.more) unread.push(WORKFLOW_ASKS_PART);
-    for (const one of asked.more ? [] : asked.rows)
-      if (!only?.rowIds || only.rowIds.includes(one.askId))
+    // Too many of one kind hide none of the other.
+    for (const [part, own] of [
+      [WORKFLOW_ASKS_PART, asked],
+      [WORKFLOW_TELLS_PART, asked.messages],
+    ] as const) {
+      if (!partIds.includes(part)) continue;
+      if (own.more) unread.push(part);
+      const message = part === WORKFLOW_TELLS_PART;
+      for (const one of own.more ? [] : own.rows) {
+        if (only?.rowIds && !only.rowIds.includes(one.askId)) continue;
         rows.push({
           rowId: one.askId,
           version: 'open',
           values: {
             [WORKFLOW_COLUMN.record]: null,
             [WORKFLOW_COLUMN.title]: null,
-            [WORKFLOW_COLUMN.act]: 'Answer a question',
+            [WORKFLOW_COLUMN.act]: message
+              ? 'Read a message'
+              : 'Answer a question',
+            [WORKFLOW_COLUMN.sort]: message
+              ? WORKFLOW_SORTS.message
+              : WORKFLOW_SORTS.question,
             [WORKFLOW_COLUMN.says]: one.question,
             [WORKFLOW_COLUMN.asker]: one.askedBy,
             [WORKFLOW_COLUMN.workflow]: null,
             [WORKFLOW_COLUMN.since]: one.askedAt,
           },
         });
+      }
+    }
   }
   for (const record of types.length ? (records ?? [undefined]) : []) {
     const found = await answers.open(view, {
@@ -110,6 +127,7 @@ async function openRows(
           [WORKFLOW_COLUMN.record]: `${one.record.recordTypeId} ${one.record.recordId}`,
           [WORKFLOW_COLUMN.title]: await title(one.record),
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
+          [WORKFLOW_COLUMN.sort]: WORKFLOW_SORTS.act,
           [WORKFLOW_COLUMN.says]: one.nobody
             ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
             : one.says,

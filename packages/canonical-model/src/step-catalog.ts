@@ -20,6 +20,11 @@
  * posts or sends says so in `onlyByYes`: it runs under a person's yes that
  * showed its figures, be it the yes of its button, of a reviewed list of steps
  * or of an import; never by a company rule, and never with nobody there.
+ *
+ * AI-SEND-1: an entry with `aiMay` the AI of a person may do as well, by its
+ * name, for that person and under the limits of the company (`run-rights.ts`):
+ * its plan is the very review that a person gets, and the same engine does it.
+ * Never by a company rule, and never by code of a company's own.
  */
 import {
   DOCUMENT_SEND_REASON_MAXIMUM,
@@ -49,6 +54,7 @@ import {
   WORKFLOW_RUNS_SOURCE,
 } from './workflow-sources.js';
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
+import { wayFor } from './send-ways.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
 
@@ -118,7 +124,8 @@ export type StepEngineKind =
   | 'openLabels'
   | 'goTo'
   | 'countLine'
-  | 'openCamera';
+  | 'openCamera'
+  | 'send';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -246,6 +253,12 @@ export interface StepCatalogEntry {
    * the mark that it was done, has it.
    */
   readonly workflowMayPrepare?: true;
+  /**
+   * AI-SEND-1: the AI may plan it by its name. Absent means never. Its engine
+   * alone says who may, and says what it is to the limits of the company
+   * (`StepReading.deed`).
+   */
+  readonly aiMay?: true;
 }
 
 const EFFECTS = {
@@ -293,7 +306,7 @@ export type StepOn =
 export type StepAskType =
   /** One of what the engine offers. */
   | 'choice'
-  /** A record, looked for by its name. */
+  /** A record, or a person of the company, looked for by its name. */
   | 'record'
   /** A company this person works in. */
   | 'company'
@@ -843,8 +856,6 @@ const listsRecords = (surface: Row): boolean => {
   );
 };
 const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const queries = new Map(
     part('queries').map((one) => [String(one.queryId), one]),
   );
@@ -876,8 +887,6 @@ const linkedLists = ({ part }: DesignIndex): readonly StepOffer[] => {
 /** The types whose saved records are filled in with lines, on a form of theirs,
  * where a line links to another record. */
 const countedLines = ({ part, operationsOf }: DesignIndex) => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
   const relations = new Map(
     part('relations').map((one) => [String(one.relationId), one]),
   );
@@ -898,24 +907,15 @@ const countedLines = ({ part, operationsOf }: DesignIndex) => {
       : [];
   });
 };
-/** SCAN-1: every type and every source of rows that has a page, once the camera
- * may read codes. The query it names is that of the type the camera is for. */
-const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
-  const idOf = (value: unknown) =>
-    String((value as Row | undefined)?.targetId ?? '');
-  const queries = part('queries');
-  const coded = part('recordCodes').find(({ camera }) => camera === true);
-  const read = queries.find(
-    (one) =>
-      one.queryType === 'get' &&
-      one.lifecycle !== 'retired' &&
-      !one.readModel &&
-      idOf(one.sourceEntity) === coded?.entityId,
-  );
-  if (!coded || !read) return [];
-  const operationIds = [String(read.queryId)];
+const idOf = (value: unknown) =>
+  String((value as Row | undefined)?.targetId ?? '');
+/** Every type and every source of rows that has a page. */
+const everyPage = (
+  { part }: DesignIndex,
+  offer: Pick<StepOffer, 'operationIds' | 'needs'>,
+): readonly StepOffer[] => {
   const typeOf = new Map(
-    queries.map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
+    part('queries').map((one) => [String(one.queryId), idOf(one.sourceEntity)]),
   );
   return part('surfaces').flatMap((surface): StepOffer[] => {
     if (
@@ -926,11 +926,27 @@ const cameraPages = ({ part }: DesignIndex): readonly StepOffer[] => {
     const entityId = typeOf.get(idOf(surface.dataSource));
     const sourceId = (surface.list as Row | undefined)?.sourceId;
     return entityId
-      ? [{ entityId, operationIds }]
+      ? [{ ...offer, entityId }]
       : typeof sourceId === 'string'
-        ? [{ sourceId, operationIds }]
+        ? [{ ...offer, sourceId }]
         : [];
   });
+};
+/** SCAN-1: all of them, once the camera may read codes. The query it names is
+ * that of the type the camera is for. */
+const cameraPages = (index: DesignIndex): readonly StepOffer[] => {
+  const { part } = index;
+  const queries = part('queries');
+  const coded = part('recordCodes').find(({ camera }) => camera === true);
+  const read = queries.find(
+    (one) =>
+      one.queryType === 'get' &&
+      one.lifecycle !== 'retired' &&
+      !one.readModel &&
+      idOf(one.sourceEntity) === coded?.entityId,
+  );
+  if (!coded || !read) return [];
+  return everyPage(index, { operationIds: [String(read.queryId)] });
 };
 const CODE_REFUSALS = {
   ...BUTTON_REFUSALS,
@@ -2110,7 +2126,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       version: 1,
       on: { row: WORKFLOW_OPEN_SOURCE },
       label: 'Answer',
-      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned.',
+      does: 'It gives the answer to a question that the assistant of somebody asked this person. The assistant goes on with it. It is never a yes to anything that the assistant has planned. Of a message it only says that this person has read it.',
       asks: [
         {
           id: 'how',
@@ -3348,6 +3364,15 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           required: false,
           starts: 'now',
         },
+        // AI-SEND-1: in place of an amount, never beside one.
+        {
+          id: 'many',
+          label:
+            'Only above so many in one chat: records, or people who are told something (empty: any number)',
+          type: 'quantity',
+          required: false,
+          starts: 'empty',
+        },
         {
           id: 'goesBy',
           label:
@@ -3396,6 +3421,64 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'form',
     },
   }),
+  // AI-SEND-1: a message, by the first way that fits who receives it
+  // (`send-ways.ts`). Today that is a person of the company, in the program.
+  send: {
+    ...engine('send', ['record', 'person', 'value'], {
+      notAStep: 'a person writes the words and reads them before they go',
+      button: {
+        version: 1,
+        on: 'page',
+        label: 'Send a message',
+        does: 'It puts a message into the list of what is asked of one person of this company. That person marks it as read; nothing else follows from it. On the page of a record the message names that record, and only who may open the record can open it from there.',
+        asks: [
+          {
+            id: 'to',
+            label: 'To',
+            type: 'record',
+            required: true,
+            starts: 'empty',
+          },
+          {
+            id: 'words',
+            label: 'Message',
+            type: 'text',
+            required: true,
+            starts: 'empty',
+            maximumLength: wayFor('colleague', 'words')!.longest,
+          },
+        ],
+        anywhere: true,
+        offered: {
+          byDesign: (index) =>
+            everyPage(index, { operationIds: [], needs: 'any' }),
+        },
+        whoMay: 'a person who works in this company',
+        reads: [
+          'who gets it and from whom',
+          'the words',
+          'the record it names',
+        ],
+        refusals: {
+          ...BUTTON_REFUSALS,
+          notAllowed:
+            'Only somebody who works in this company can send a message here.',
+          notFound: 'The record is not here, or you cannot open it.',
+          gone: 'This person cannot be sent anything in this company now. Nothing was sent.',
+          closed: 'Messages are not open in this company yet.',
+        },
+        again:
+          'The same form sends one message. Another form sends another one.',
+        undo: 'A message that went cannot be taken back.',
+        compared: {
+          before:
+            'Who gets it, the words and the record are compared. Whether that person still works here is asked again when it is sent.',
+        },
+        keys: 'derived',
+      },
+    }),
+    aiMay: true,
+  },
   // BULK-1: an owner sees what runs in the company, and may stop it.
   stopBulkJob: engine('stopBulkJob', ['record', 'value'], {
     notAStep: BY_AN_OWNER,

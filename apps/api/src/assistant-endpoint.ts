@@ -1214,6 +1214,8 @@ export function planCard(
           : {}),
         ...(step.review ? { review: step.review } : {}),
         inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
+        // AI-SEND-1: an act of the catalogue, with the review of its engine.
+        ...(step.facts ? { facts: step.facts, follows: step.follows } : {}),
       };
     }),
   };

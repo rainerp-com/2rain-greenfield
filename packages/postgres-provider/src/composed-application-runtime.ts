@@ -228,6 +228,8 @@ import {
 } from './stock-tracking-screens.js';
 import { ratePrices } from './rate-prices.js';
 import { createTaskJournal, type TaskJournalStore } from './task-journal.js';
+import type { StepActs } from '../../operations-agent/src/step-acts.js';
+import { stepActs } from './step-acts.js';
 import { localDemoActor } from '../../runtime/src/local-demo-actor.js';
 import { TAX_CATALOG_BINDINGS } from './tax-catalog.js';
 import {
@@ -422,6 +424,9 @@ export interface ComposedApplicationRuntime {
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
   /** AI-BASE-1: the amounts of money of a type, as its release has them. */
   ownMoney: ReturnType<typeof composeServingGateways>['ownMoney'];
+  /** AI-SEND-1: the entries of the step catalogue that the AI may do; null
+   * where no chats are kept. */
+  readonly stepActs: StepActs | null;
   /** AI-BASE-1: the types that a type of lines is part of, up to the top. */
   partOfTypes(
     view: RequestRuntimeView,
@@ -851,6 +856,8 @@ export async function createComposedApplicationRuntime(
       ownCompanyBills,
       workflowAnswers,
       engines,
+      // AI-SEND-1: the same engines for the AI of a person, where chats are kept.
+      stepActs: options.localDemoIdentity ? stepActs(engines) : null,
       stepButtons,
       figuresOfRecord,
       rowsOfRecord,
