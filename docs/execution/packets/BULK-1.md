@@ -108,7 +108,7 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - Mine, mended: the list of who signs an ordinary confirmation did not know the job.
 - **Cannot run here.** No Docker: `dependency-boundaries` (the three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"). The sandbox is root: `test-lock-observability` ("cannot record its lease", two tests).
 
-**What ran on the merged tree:** the three PostgreSQL files; all of `test/agent` (8 files, 111 tests) and `test/unit/agent-*` (4 files), green; all 54 files of architecture and the 111 unit and integration files that touch what I changed, green but for the above; `current-policy`, `record-import`, `file-import-rights`, `ticked-rows-clicks`, `shared-list-names`, `role-reads`, `ai-limits-button`, `agent-run-store`, `agent-run-worker` on PostgreSQL, green, before the last merge. The other unit files were not run to their end: that is CI's.
+**What ran on the merged tree:** the three PostgreSQL files; all of `test/agent` (8 files, 111 tests) and `test/unit/agent-*` (4 files), green; all 54 files of architecture and the 103 unit and integration files that touch what I changed, green but for the above; `current-policy`, `record-import`, `file-import-rights`, `ticked-rows-clicks`, `shared-list-names`, `role-reads`, `ai-limits-button`, `agent-run-store`, `agent-run-worker` on PostgreSQL, green, before the last merge. The other unit files were not run to their end: that is CI's.
 
 ## Not proven, and what is left
 
