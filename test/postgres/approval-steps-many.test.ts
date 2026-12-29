@@ -111,7 +111,12 @@ test(
         },
       );
       assert.equal(whole.answer, 'succeeded');
-      for (const { took } of [mine, others, seat])
+      // Each of the 10,000 now asks which of the two steps this person gives.
+      await w.alsoHolds('sam', 'books');
+      const both = await timed('the same for a person with two roles', () =>
+        listOf(sam, 'Mine to decide'),
+      );
+      for (const { took } of [mine, others, seat, both])
         assert.ok(took < 5_000, `a page took ${String(took)} ms`);
       assert.ok(whole.took < 15_000);
     });
