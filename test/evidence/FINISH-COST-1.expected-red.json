@@ -110,7 +110,7 @@
     {
       "name": "finish-cost-finish-told",
       "claim": "After a rollback, finishing goods and undoing a finish show their cost only to who could read the type that is gone.",
-      "file": "db/migrations/0405_finish_cost.sql",
+      "file": "db/migrations/0406_first_stock.sql",
       "original": "WHERE need.permission IS NULL OR NOT north_star_internal.ledger_may(c,need.permission,need.resource)) THEN RETURN NULL;",
       "replacement": "WHERE false) THEN RETURN NULL;",
       "test": {

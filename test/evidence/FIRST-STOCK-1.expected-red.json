@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "packet": "FIRST-STOCK-1",
+  "entries": [
+    {
+      "name": "first-stock-already-moved",
+      "claim": "A company whose stock has moved never comes into the books by the accounts alone: its pieces have no cost.",
+      "file": "db/migrations/0406_first_stock.sql",
+      "original": "    IF used THEN RAISE EXCEPTION 'stockAccounting.nonEmpty'; END IF; END LOOP;",
+      "replacement": "    END LOOP;",
+      "test": {
+        "files": ["test/postgres/first-stock-moved.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-stock-moved.test.ts",
+          "name": "and the accounts come too late",
+          "expected": "stock without a cost came into the books"
+        },
+        {
+          "file": "test/postgres/first-stock-moved.test.ts",
+          "name": "counting goes on",
+          "expected": "false"
+        }
+      ]
+    },
+    {
+      "name": "first-stock-day-before",
+      "claim": "After the rollback of a type by which nothing came in, with another type still live, no average is told to who could not read the one taken out.",
+      "file": "db/migrations/0406_first_stock.sql",
+      "original": "  UNION SELECT r.permission,r.resource FROM north_star_internal.stock_cost_rolled_back() r WHERE NOT coalesce(r.resource=ANY(known),false)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/first-stock-day-before.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/first-stock-day-before.test.ts",
+          "name": "who did not see it does not see it now",
+          "expected": "an average is told after a rollback"
+        },
+        {
+          "file": "test/postgres/first-stock-day-before.test.ts",
+          "name": "their work goes on, and shows no cost",
+          "expected": "not shown to you"
+        }
+      ]
+    }
+  ]
+}

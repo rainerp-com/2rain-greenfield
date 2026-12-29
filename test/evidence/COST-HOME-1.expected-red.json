@@ -93,7 +93,7 @@
     },
     {
       "name": "cost-home-gone-type-told",
-      "file": "db/migrations/0405_finish_cost.sql",
+      "file": "db/migrations/0406_first_stock.sql",
       "claim": "A cost made partly of goods from a record type that was rolled back is told, on no slip, to who could not read that type before.",
       "original": "WHERE need.permission IS NULL OR NOT north_star_internal.ledger_may(c,need.permission,need.resource)) THEN RETURN NULL;",
       "replacement": "WHERE false) THEN RETURN NULL;",
@@ -116,7 +116,7 @@
     },
     {
       "name": "cost-home-gone-type-freight",
-      "file": "db/migrations/0405_finish_cost.sql",
+      "file": "db/migrations/0406_first_stock.sql",
       "claim": "The same for freight, finished goods and the plan, which ask the second rule.",
       "original": "WHERE NOT EXISTS (SELECT FROM live WHERE name='goods_receipt')),",
       "replacement": "WHERE false),",

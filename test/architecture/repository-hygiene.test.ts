@@ -281,6 +281,7 @@ const suiteDefinitions = [
       'test/unit/finish-cost-live-bodies.test.ts',
       'test/unit/finished-goods.test.ts',
       'test/unit/first-page-customize.test.ts',
+      'test/unit/first-stock-live-bodies.test.ts',
       'test/unit/fixed-asset-depreciation.test.ts',
       'test/unit/fixed-asset-review.test.ts',
       'test/unit/fixture-process.test.ts',

@@ -48,6 +48,7 @@ function withoutArrivals(): Json {
     JSON.stringify(withPurchases(finishDesign(withoutOrders()))),
   ) as Json & {
     operations: Json[];
+    openItemPostings: (Json & { counterRole: Json })[];
     surfaces: { list?: { figures?: { sums: Json[] } } }[];
   };
   design.operations = design.operations.filter(
@@ -60,6 +61,12 @@ function withoutArrivals(): Json {
         delete sum.settledStock;
         sum.sum = 'rows';
       }
+  // Nor is a supplier's bill compared with it.
+  for (const posting of design.openItemPostings)
+    if (posting.receiptComparison) {
+      delete posting.receiptComparison;
+      delete posting.counterRole.stockLines;
+    }
   return design;
 }
 
