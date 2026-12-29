@@ -98,21 +98,31 @@ const DESIGN = [
     },
   }),
   limit('plan', 'used', 'agreed'),
-  // A box gives to the lines of orders: count times the factor of the order.
+  // A box gives to the lines of orders, ten for each they count; what the lines
+  // cost goes by the factor of their order, which has a budget.
   type('Box', [decimal('Holds'), decimal('Sends')]),
-  type('Order', [
-    decimal('Factor', true),
-    { label: 'Wrong pairs allowed', type: 'number' },
-  ]),
+  type('Order', [decimal('Factor', true), decimal('Budget')]),
   lines('order', [
+    { label: 'What', type: 'text' },
     decimal('Count'),
     decimal('Amount'),
+    decimal('Cost'),
     { label: 'Wrong', type: 'yesNo' },
   ]),
   link('order_lines', 'box', 'Box'),
   value('order_lines', {
     kind: 'derived',
     fieldId: id('field.custom_order_lines_amount'),
+    expression: {
+      kind: 'arithmetic',
+      operator: 'multiply',
+      left: field('order_lines_count'),
+      right: { kind: 'decimalLiteral', value: '10' },
+    },
+  }),
+  value('order_lines', {
+    kind: 'derived',
+    fieldId: id('field.custom_order_lines_cost'),
     expression: {
       kind: 'arithmetic',
       operator: 'multiply',
@@ -126,6 +136,8 @@ const DESIGN = [
   }),
   total('box', 'Taken', 'order_lines_box', 'order_lines_amount'),
   limit('box', 'taken', 'holds'),
+  total('order', 'Spent', 'order_lines_parent', 'order_lines_cost'),
+  limit('order', 'spent', 'budget'),
   // A trip takes from one box and is counted at another.
   type('Trip', [decimal('Load', true)]),
   link('trip', 'box', 'Leaves'),
@@ -334,8 +346,12 @@ test(
           await t.test(
             'one press that changes several lines is judged by what it leaves',
             async () => {
-              const of = await box('100');
-              const order = await made('order', { name: 'B', factor: '40' });
+              const of = await box('1000');
+              const order = await made('order', {
+                name: 'B',
+                factor: '40',
+                budget: '100',
+              });
               // Added in this order, so that no step between is over: 80.
               assert.equal(
                 (await line(order, of, { count: '-8' })).said,
@@ -345,18 +361,18 @@ test(
                 (await line(order, of, { count: '10' })).said,
                 'done',
               );
-              assert.equal(await shown('box', of, 'taken'), '80.00');
+              assert.equal(await shown('order', order, 'spent'), '80.00');
               // 500 less 400: line by line one of them would be far over.
               assert.equal(
                 await edit('order', order, { factor: '50' }),
                 'done',
               );
-              assert.equal(await shown('box', of, 'taken'), '100.00');
-              assert.match(
+              assert.equal(await shown('order', order, 'spent'), '100.00');
+              assert.equal(
                 await edit('order', order, { factor: '51' }),
-                /nothing is left/u,
+                'Too much of the order. B: “Spent” would be 102, and “Budget” is 100.',
               );
-              assert.equal(await shown('box', of, 'taken'), '100.00');
+              assert.equal(await shown('order', order, 'spent'), '100.00');
             },
           );
 
@@ -365,7 +381,7 @@ test(
             async () => {
               const of = await made('box', { name: 'Late', sends: '1000' });
               const order = await made('order', { name: 'C', factor: '1' });
-              const one = await line(order, of, { count: '520' });
+              const one = await line(order, of, { count: '52' });
               assert.equal(one.said, 'done', 'no number, no limit');
               assert.match(
                 await edit('box', of, { holds: '500' }),
@@ -374,11 +390,11 @@ test(
               assert.equal(await edit('box', of, { holds: '520' }), 'done');
               assert.equal(await edit('box', of, { name: 'Later' }), 'done');
               assert.match(
-                await edit('order_lines', one.recordId, { count: '525' }),
+                await edit('order_lines', one.recordId, { count: '52.5' }),
                 /nothing is left/u,
               );
               assert.equal(
-                await edit('order_lines', one.recordId, { count: '510' }),
+                await edit('order_lines', one.recordId, { count: '51' }),
                 'done',
               );
             },

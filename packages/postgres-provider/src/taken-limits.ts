@@ -397,7 +397,9 @@ async function judge(
     const { limit: most, total } = limit.names;
     const figures =
       side === 'takenFrom'
-        ? `“${total}” is ${figure(now.total)} already, more than “${most}” would then allow.`
+        ? now.total === before.total
+          ? `“${total}” is ${figure(now.total)} already, more than “${most}” would then allow.`
+          : `“${total}” would be ${figure(now.total)}, and “${most}” is ${figure(now.limit!)}.`
         : `${was !== null && was > 0n ? `${figure(was)} is left` : 'Nothing is left'}: “${most}” is ${figure(now.limit!)} and “${total}” is ${figure(before.total)} already.`;
     said = `${said}${/[.!?]$/u.test(said) ? '' : '.'} ${title ? `${title}: ` : ''}${title && figures.startsWith('N') ? `n${figures.slice(1)}` : figures}`;
   }
