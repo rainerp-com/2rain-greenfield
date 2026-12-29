@@ -17,11 +17,14 @@ import {
   MAKER,
   of,
   sheet,
+  VOYAGE,
+  voyagePage,
   withFileJobs,
   type Page,
 } from '../helpers/file-jobs-world.js';
 import { workbook, type Cell } from '../helpers/workbook.js';
 
+const BUILDER = of(VOYAGE, 'relation', 'builder');
 const LIST = 'custom_lantern';
 const HEAD: Cell[] = ['Code', 'Name', 'Price', 'Maker'];
 const CAD = { 'currency-3': 'CAD' };
@@ -31,7 +34,11 @@ const column = (entity: string, name: string) =>
 test('what others do between the check and the yes', async (t) => {
   await withFileJobs(
     async (w) => {
-      const add = async (entity: string, values: Record<string, string>) => {
+      const add = async (
+        entity: string,
+        values: Record<string, string>,
+        relations: Record<string, string> = {},
+      ) => {
         const recordId = randomUUID();
         const made = await w.f.invoke(
           `${entity.split('.').at(-1)!}_create`,
@@ -44,6 +51,7 @@ test('what others do between the check and the yes', async (t) => {
                 value,
               ]),
             ),
+            ...(Object.keys(relations).length && { relations }),
           },
           randomUUID(),
           'buyer',
@@ -135,6 +143,29 @@ test('what others do between the check and the yes', async (t) => {
       );
 
       await t.test(
+        'a voyage added by hand is known by its number and its builder',
+        async () => {
+          const theirs = await add(MAKER, { name: 'Tern Yard' });
+          await add(MAKER, { name: 'Heron Yard' });
+          await add(VOYAGE, { number: 'V-1' }, { [BUILDER]: theirs });
+          const list = 'custom_voyage';
+          const page = await w.review(
+            list,
+            sheet([
+              ['Number', 'Builder', 'Harbour'],
+              ['V-1', 'Tern Yard', 'Northpoint'],
+              ['V-1', 'Heron Yard', 'Northpoint'],
+            ]),
+          );
+          assert.match(said(page.html), /New 1 record with 1 line/u);
+          assert.match(
+            said(page.html),
+            /2 A record with this Number and Builder is there already/u,
+          );
+        },
+      );
+
+      await t.test(
         'rows that are given back run nothing in a spreadsheet, and come in as they were',
         async () => {
           const link = '=HYPERLINK("http://example.test/?"&A2,"open")';
@@ -201,7 +232,14 @@ test('what others do between the check and the yes', async (t) => {
         ifSame: 'replace',
         makeMissing: [of(LANTERN, 'relation', 'maker')],
       }),
-      { kind: 'declareFileImport', entity: MAKER, take: true },
+      {
+        kind: 'addLink',
+        entity: VOYAGE,
+        label: 'Builder',
+        target: MAKER,
+        required: false,
+      },
+      voyagePage({ same: [of(VOYAGE, 'field', 'number'), BUILDER] }),
     ]),
   );
 });
