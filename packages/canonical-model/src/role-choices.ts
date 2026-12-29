@@ -22,6 +22,7 @@ import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
 import {
   APP_ROLE_GRANT,
+  programAskPermissionId,
   programSharedReadPermissionId,
 } from './program-rights.js';
 import { sharedReads } from './shared-names.js';
@@ -33,6 +34,7 @@ export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
   'app',
+  'appAlone',
   'appShared',
   'customers',
   'items',
@@ -582,7 +584,21 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
-  if (has('app')) grants.push(APP_ROLE_GRANT);
+  if (has('app')) {
+    grants.push(APP_ROLE_GRANT);
+    // DOOR-2: an act the role names is asked for. Its own right the app holds
+    // only for what it may do alone; that the release says (`app-alone.ts`).
+    const chosen = new Set(applicationPermissions);
+    for (const permission of rows(definition, 'permissions').filter(live))
+      if (
+        permission.action !== 'read' &&
+        chosen.has(String(permission.permissionId))
+      )
+        grants.push([
+          programAskPermissionId(String(permission.permissionId)),
+          target(permission.resource),
+        ]);
+  }
   if (has('appShared'))
     for (const { entityId } of sharedReads(definition, applicationPermissions))
       if (reads.has(entityId))

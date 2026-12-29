@@ -11,6 +11,7 @@
  * when it goes live, the holders of an older version lose what it removes
  * (narrowing ruling, migration 0195).
  */
+import { askableActs } from '../../../canonical-model/src/app-alone.js';
 import { compareCodeUnits } from '../../../canonical-model/src/diagnostics.js';
 import type { CustomizationPatch, SingleCustomizationPatch } from '../patch.js';
 import { type Json, type Outcome, list, refusal } from './shared.js';
@@ -166,20 +167,31 @@ export function saveStaffRole(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `Choose permissions this application declares; ${undeclared} is not one of them.`,
     );
-  // DOOR-1: a role for an app reads and does nothing else, until acts of an app
-  // are built.
+  // DOOR-2: a role for an app reads, and names acts that one yes of a person
+  // does whole on a record of one company.
   if (role.choices?.includes('app')) {
+    if (role.sharedNames)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        '“Names only” is for people, not for an app.',
+      );
+    const permissions = list(authored, 'permissions');
     const reads = new Set(
-      list(authored, 'permissions').flatMap((permission) =>
+      permissions.flatMap((permission) =>
         permission.action === 'read' ? [String(permission.permissionId)] : [],
       ),
     );
-    const other = role.applicationPermissions.find((id) => !reads.has(id));
-    if (other !== undefined || role.sharedNames)
+    const acts = role.applicationPermissions.filter((id) => !reads.has(id));
+    const askable = acts.length ? askableActs(authored) : new Set<string>();
+    const other = acts.find((id) => !askable.has(id));
+    if (other !== undefined) {
+      const { label = other } =
+        permissions.find(({ permissionId }) => permissionId === other) ?? {};
       return refusal(
         'CUSTOMIZE_TARGET_NOT_FOUND',
-        `A role for an app may only read${other === undefined ? ', and “names only” is for people' : `; ${other} does more`}.`,
+        `An app cannot be given “${String(label)}”. It can make a record, change its fields or move it to another stage, of a list that belongs to one company; everything else a person does in 2rain.`,
       );
+    }
   }
   const existing = roles.find((entry) => entry.roleKey === role.roleKey);
   if (

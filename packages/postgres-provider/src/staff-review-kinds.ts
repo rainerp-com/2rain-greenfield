@@ -477,6 +477,7 @@ export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
     app: 'roleForApps',
+    appAlone: 'roleForApps',
     appShared: 'roleForApps',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',

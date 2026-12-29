@@ -65,10 +65,8 @@ const rendered = (from: unknown, to: unknown) =>
     storage: [],
   } as never).text;
 
-/** DOOR-1: two of them are of a role for an app, which has no other. */
-const FOR_PEOPLE = ROLE_CHOICES.filter(
-  (tick) => tick !== 'app' && tick !== 'appShared',
-);
+/** DOOR-1: three of them are of a role for an app, which has no other. */
+const FOR_PEOPLE = ROLE_CHOICES.filter((tick) => !tick.startsWith('app'));
 
 test('a role for an app reads, and has nothing that is for a person', () => {
   const role = (choices: readonly RoleChoice[], permissions: string[]) => ({
@@ -110,16 +108,40 @@ test('a role for an app reads, and has nothing that is for a person', () => {
   const text = rendered(definition, normalizeApplicationPackage(made.authored));
   assert.match(text, /for an app of your company, never for a person/u);
   assert.match(text, /every field, also those your company added/u);
+  // DOOR-2: an act it names it asks for; the right to it comes from the release.
+  const names = [read('sales_order'), `${ns}permission.sales_order_create`];
   const does = applyCustomizationPatches(authored, [
+    CustomizationPatchSchema.parse(role(['app', 'appAlone'], names)),
+  ]);
+  assert.ok(does.status === 'applied', JSON.stringify(does));
+  const live = normalizeApplicationPackage(does.authored);
+  assert.deepEqual(
+    roleChoiceGrants(live, {
+      applicationPermissions: names,
+      choices: ['app', 'appAlone'],
+    }),
+    [
+      [
+        'northstar.programs:permission.app_role',
+        'northstar.programs:scope.app_role',
+      ],
+      [
+        'northstar.programs:permission.ask_sales_order_create',
+        `${ns}entity.sales_order`,
+      ],
+    ],
+  );
+  assert.match(
+    rendered(definition, live),
+    /The app does without asking: “[^”]*” \([^)]*Notes[^)]*\), while it is in its first stage\./u,
+  );
+  // Of a list that all companies share it is given nothing.
+  const shared = applyCustomizationPatches(authored, [
     CustomizationPatchSchema.parse(
-      role(
-        ['app'],
-        [read('sales_order'), `${ns}permission.sales_order_create`],
-      ),
+      role(['app'], [read('item'), `${ns}permission.item_update`]),
     ),
   ]);
-  assert.equal(does.status, 'refused');
-  assert.match(JSON.stringify(does), /A role for an app may only read/u);
+  assert.match(JSON.stringify(shared), /An app cannot be given/u);
   const named = role(['app'], [read('sales_order')]);
   assert.equal(
     applyCustomizationPatches(authored, [

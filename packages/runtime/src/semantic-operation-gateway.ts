@@ -1,3 +1,7 @@
+import {
+  AloneActSchema,
+  type AloneAct,
+} from '../../canonical-model/src/app-alone.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
@@ -383,6 +387,8 @@ interface RegisteredOperationDefinitionBase {
   readonly readBackQueryId: string;
   /** GREEN-TAG-1: the record this confirmed step also opens. */
   readonly opens?: OpenedRecordDefinition;
+  /** DOOR-2: what an app of the company may do of it by itself. */
+  readonly alone?: AloneAct;
   readonly tier: 'o0' | 'o1';
 }
 
@@ -9951,6 +9957,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'workLog') ? ['workLog'] : []),
       ...(Object.hasOwn(value, 'stockCost') ? ['stockCost'] : []),
       ...(Object.hasOwn(value, 'opens') ? ['opens'] : []),
+      ...(Object.hasOwn(value, 'alone') ? ['alone'] : []),
       ...(Object.hasOwn(value, 'changeApproval') ? ['changeApproval'] : []),
       ...(hasExcludedRoles ? ['excludedRoleKeys'] : []),
       ...(Object.hasOwn(value, 'ownRoleKeys') ? ['ownRoleKeys'] : []),
@@ -10163,6 +10170,19 @@ export function assertPinnedOperationDefinition(
       !OpenedRecordDefinition.safeParse(value.opens).success)
   )
     throw invalid('an opened record is malformed');
+  // DOOR-2: it rides only a plain act, or an app would do more than it says.
+  if (Object.hasOwn(value, 'alone')) {
+    const alone = AloneActSchema.safeParse(value.alone);
+    if (
+      !alone.success ||
+      alone.data.operationId !== value.operationId ||
+      value.tier !== 'o0' ||
+      value.confirmation !== 'none' ||
+      value.effect.kind !==
+        (alone.data.makes ? 'createRecordEffect' : 'updateRecordEffect')
+    )
+      throw invalid('what an app may do alone is malformed');
+  }
   if (Object.hasOwn(value, 'documentPosting')) {
     // DOCUMENT-POSTING: a block rides only its engine's confirmation-class
     // capability operation.

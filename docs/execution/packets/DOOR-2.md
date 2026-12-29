@@ -1,12 +1,12 @@
 # DOOR-2: a company's own app makes drafts itself, and asks a person for the rest
 
-Status: DESIGN READY, nothing built. Branch `packet/DOOR-1`, on 1c (CODE FINAL, being read). Critical: rights, company separation, once only. CI tier: pull request.
-Built in two parts, each closed and read by itself: **2a Do**, **2b Ask**. Rules of DOOR-1 section 3 hold; here stands how the database holds them.
+Status: BUILDING. Branch `packet/DOOR-1`, on 1c (accepted at ee8ecdcf1). The design was read (`claude/review-DOOR-2-design`, 29 points; no second read) and is built with them. Critical: rights, company separation, once only. CI tier: pull request.
+In slices, each closed and read by itself: **1 what an app may do alone, and the yes to it** (`DOOR-2-SLICE-1.md`); **2 Do**; **3 the stop, what this app did, the word on a draft**; **4 Ask**.
 
 ## For the owner: what would be new (nothing lands before your yes)
 | New or changed | Who | In plain words |
 |---|---|---|
-| ticks "Does" and "Asks" beside each act of a role for an app | a role you make in Customize | "Does": only where you may allow it at all (section 1). "Asks": a person of yours says yes each time. |
+| acts in a role for an app, and one more tick, `appAlone` | a role you make in Customize | The app asks a person of yours for each act the role names. With the tick it does alone what needs no person (section 1), and asks for the rest, as you said on 28 December. |
 | `program_act_begin` (2a) | the part that answers | It opens one act of the app that is calling, on one record. Without it the database takes no change from this login. |
 | it may write the record tables, and six tables beside them (section 2) (2a) | the same | Only inside such an act, only that one record, only the fields of that act. |
 | `connection_ask_open`, `_state`, `_withdraw` (2b) | the same | An app puts a request in your list, sees how its own stand, takes one back. |
@@ -15,11 +15,11 @@ Built in two parts, each closed and read by itself: **2a Do**, **2b Ask**. Rules
 No new login. The part that answers still can say no yes, book nothing, give no right. Money, stock, bookings, moves and sending always ask.
 
 ## RULE ZERO: which blocks make this, and can a company build the same without us?
-The role block with two more answers for each act, the one list that waits for a yes, the acts the design has. No type is named. A company makes, moves and takes off each in Customize.
+The role block with one more tick, the one list that waits for a yes, the acts the design has. No type is named. A company makes, moves and takes off each in Customize.
 
 ## 1. What an app may do alone, decided once and by the design
 - The compiler writes one line beside each act of the operation catalogue: `alone: { fields, whileFirstStage }`, or nothing. It is there only when every question of DOOR-1 section 3 has a yes: makes or changes one record; no approval, confirmation, booking, move, link or second record; can be undone; no amount or quantity on a record that exists; no field that a gate or a rule reads. **Nothing written means Ask.** Modules get no exception by name.
-- The role block shows "Does" only for such an act. The gateway and the database read that same line of the running design, at each call. A change of the design can take it away: the app reads "This needs a person's yes. Ask for it instead."
+- The approver of the role, and the owner in the yes, read which acts these are, each with its fields. The gateway and the database read that same line of the running design, at each call. A change of the design can take it away: the app reads "This needs a person's yes. Ask for it instead."
 - **The yes of 1c covers acts as it covers reads:** kept are the pairs and, for each act, its fields. An act or a field that came later waits for a new yes. Never on a type that all companies share.
 
 ## 2. How the database holds Do (the four additions of the read)

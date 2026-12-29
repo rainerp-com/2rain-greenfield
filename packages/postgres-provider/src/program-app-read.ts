@@ -50,7 +50,7 @@ registerEngineSourceReader({
             kind: 'statement',
             versioned: true,
             text: `SELECT a.connection_id::text AS row_id, a.revision::text AS version, a.name, ${sqlOptions('a.stands', byKey(APP_STANDS, appState))} AS stands,
-                          a.since, a.key_made_at, a.key_used_at, a.old_key_ends_at, a.made_by, a.data_goes, a.reads, a.waits
+                          a.since, a.key_made_at, a.key_used_at, a.old_key_ends_at, a.made_by, a.data_goes, a.reads, a.does, a.asks, a.waits
                      FROM north_star_internal.program_apps_read($1::uuid) a WHERE $2::text[] IS NULL OR a.connection_id::text = ANY($2::text[])`,
             values,
             columns: {
@@ -63,6 +63,8 @@ registerEngineSourceReader({
               made_by: APP.madeBy,
               data_goes: APP.dataGoes,
               reads: APP.reads,
+              does: APP.does,
+              asks: APP.asks,
               waits: APP.waits,
             },
           }

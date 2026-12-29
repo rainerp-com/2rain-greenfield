@@ -4348,10 +4348,13 @@ export const RoleChoicesSchema = z
   .refine((ticks) => !ticks.includes('appShared') || ticks.includes('app'), {
     message: 'Only a role for an app reads what all companies share as one',
   })
+  .refine((ticks) => !ticks.includes('appAlone') || ticks.includes('app'), {
+    message: 'Only a role for an app says what it does by itself',
+  })
   .refine(
     (ticks) =>
       !ticks.includes('app') ||
-      ticks.every((tick) => tick === 'app' || tick === 'appShared'),
+      ticks.every((tick) => ['app', 'appAlone', 'appShared'].includes(tick)),
     { message: 'A role for an app has no tick that is for a person' },
   );
 

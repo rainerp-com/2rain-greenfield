@@ -1,0 +1,438 @@
+/**
+ * DOOR-2: which acts an app of the company may do by itself, once its owner
+ * ticked and signed them. Worked out from the design alone, for every type
+ * alike; what cannot be shown to be harmless is absent, and absent means that a
+ * person is asked. The compiler writes the answer beside the act, and the
+ * gateway and the database read that one line.
+ *
+ * Alone is: it makes one record, or changes some of its fields, and nothing
+ * else. It can be undone, books nothing, needs no yes and sets nothing off that
+ * would. Two kinds of type differ. One with stages is judged while it is in the
+ * first: a person takes it further, and what works with it works from there. One
+ * without stages counts at once, so only a field that nothing reads is left.
+ */
+import { z } from 'zod';
+
+import {
+  fieldIsWorkedWith,
+  linkIsMoreThanAName,
+  linkUses,
+} from './link-start.js';
+import { allSettableFields } from './linked-step.js';
+import { proposalProblem } from './workflow-rests.js';
+
+type Row = Readonly<Record<string, unknown>>;
+const isRow = (value: unknown): value is Row =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const rowsOf = (design: unknown, section: string): readonly Row[] => {
+  const rows = isRow(design) ? design[section] : undefined;
+  return Array.isArray(rows)
+    ? rows.filter(isRow).filter(({ lifecycle }) => lifecycle !== 'retired')
+    : [];
+};
+const target = (value: unknown): string =>
+  isRow(value) && typeof value.targetId === 'string' ? value.targetId : '';
+
+export interface FirstStage {
+  readonly stateFieldId: string;
+  readonly stateId: string;
+}
+export interface AloneAct {
+  readonly operationId: string;
+  readonly entityId: string;
+  /** It makes a record; otherwise it changes one. */
+  readonly makes: boolean;
+  /** The only fields it may write. */
+  readonly fields: readonly string[];
+  /** The only links a new record may name. */
+  readonly links: readonly string[];
+  /** Only while the record is in this stage. */
+  readonly while?: FirstStage;
+  /** And only while the record above it is. */
+  readonly parents?: readonly (FirstStage & { readonly relationId: string })[];
+  /** Workflows that start by it; each does by itself only what is here too. */
+  readonly setsOff?: readonly string[];
+}
+
+/** What an act may say of itself and still be no more than its effect. Any
+ * other key is an engine, an approval or a second record. */
+const PLAIN_ACT: ReadonlySet<string> = new Set([
+  'confirmation',
+  'effect',
+  // What another act may fill in when it makes such a record: nothing of this one.
+  'generationTarget',
+  'kind',
+  'label',
+  'lifecycle',
+  'module',
+  'operationId',
+  'permission',
+  'precondition',
+  'readBack',
+  'schemaVersion',
+  'tier',
+]);
+/** Sections that define, store, show or find a record and act on none. Any
+ * other that names a type works with its records. */
+const SHOWS_ONLY: ReadonlySet<string> = new Set([
+  'assertions',
+  'changeHistories',
+  'createOnlyFields',
+  'dateTimeFields',
+  'derivedTotals',
+  'documentCategories',
+  'documentFields',
+  'documentTemplatePointers',
+  'documentTemplateRevisions',
+  'entities',
+  'fields',
+  'fileImports',
+  'firstPages',
+  'logicalFields',
+  'mapPlacements',
+  'modules',
+  'operations',
+  'permissions',
+  'queries',
+  'recordCodes',
+  'relations',
+  'roleReads',
+  'rollups',
+  'staffRoles',
+  'stateMachines',
+  'storageMappings',
+  'surfaces',
+  // Judged by what they set off, below.
+  'workflows',
+]);
+/** What works with a draft only when a person presses it, or while a person
+ * fills in another record: harmless for a record in its first stage. */
+const AFTER_A_PRESS: ReadonlySet<string> = new Set([
+  'calculatedDisplayFields',
+  'derivedDecimals',
+  'documentGenerations',
+  'formulaRules',
+  'resolvedValues',
+]);
+
+/** The permissions of the acts an app may ask a person for: what one yes does
+ * whole, on a record of one company. The same acts as a workflow may prepare,
+ * and making a record. */
+export function askableActs(design: unknown): ReadonlySet<string> {
+  const queries = rowsOf(design, 'queries');
+  const types = (shared: boolean) =>
+    new Set(
+      queries.flatMap(({ legalEntityScope, sourceEntity }) =>
+        (legalEntityScope === undefined) === shared
+          ? [target(sourceEntity)]
+          : [],
+      ),
+    );
+  const [shared, scoped] = [types(true), types(false)];
+  const readBack = new Map(
+    queries.map(({ queryId, sourceEntity }) => [
+      String(queryId),
+      target(sourceEntity),
+    ]),
+  );
+  return new Set(
+    rowsOf(design, 'operations').flatMap((operation) => {
+      const effect = isRow(operation.effect) ? operation.effect : {};
+      const type =
+        target(effect.entity) || readBack.get(target(operation.readBack));
+      const may =
+        effect.kind === 'createRecordEffect'
+          ? Object.keys(operation).every((key) => PLAIN_ACT.has(key))
+          : effect.kind !== 'archiveRecordEffect' &&
+            effect.kind !== 'restoreRecordEffect' &&
+            // A change of a value that a person has to confirm (closing a month) is
+            // theirs from the start.
+            (effect.kind !== 'updateRecordEffect' ||
+              operation.confirmation === 'none') &&
+            proposalProblem(design, String(operation.operationId)) === null;
+      return may && type && scoped.has(type) && !shared.has(type)
+        ? [target(operation.permission)]
+        : [];
+    }),
+  );
+}
+
+const STARTS_BY_A_RECORD: ReadonlySet<string> = new Set([
+  'conditionOnRecord',
+  'recordCreated',
+  'scheduledOnField',
+]);
+
+/** Where a rule that fills in a value names what a person types. Whatever else
+ * it names is its proof (who chose another price, from which list), and only the
+ * platform writes that. */
+const TYPED_FOR_A_VALUE: ReadonlySet<string> = new Set([
+  'fieldId',
+  'headerDateFieldId',
+  'headerFieldId',
+  'quantityFieldId',
+  'referenceFieldId',
+]);
+function proofFields(design: unknown): ReadonlySet<string> {
+  const found = new Set<string>();
+  const walk = (value: unknown, key: string): void => {
+    if (typeof value === 'string') {
+      if (!TYPED_FOR_A_VALUE.has(key)) found.add(value);
+    } else if (Array.isArray(value)) for (const one of value) walk(one, key);
+    else if (isRow(value))
+      for (const [below, one] of Object.entries(value)) walk(one, below);
+  };
+  walk(rowsOf(design, 'resolvedValues'), '');
+  return found;
+}
+
+/** What the release says beside each act: of those that a role for an app names
+ * and that the company lets it do by itself. A design without one is as it was. */
+export function releasedAloneActs(
+  design: unknown,
+): ReadonlyMap<string, AloneAct> {
+  const named = new Set(
+    rowsOf(design, 'staffRoles').flatMap(
+      ({ applicationPermissions, choices }) =>
+        Array.isArray(choices) &&
+        choices.includes('appAlone') &&
+        Array.isArray(applicationPermissions)
+          ? applicationPermissions.map(String)
+          : [],
+    ),
+  );
+  if (!named.size) return new Map();
+  const permission = new Map(
+    rowsOf(design, 'operations').map((one) => [
+      String(one.operationId),
+      target(one.permission),
+    ]),
+  );
+  return new Map(
+    [...aloneActs(design)].filter(([id]) =>
+      named.has(permission.get(id) ?? ''),
+    ),
+  );
+}
+
+const canonicalId = z.string().regex(/^[a-z][a-z0-9.]*:[a-z][a-z0-9._-]*$/u);
+const stage = { stateFieldId: canonicalId, stateId: canonicalId };
+export const AloneActSchema = z.strictObject({
+  operationId: canonicalId,
+  entityId: canonicalId,
+  makes: z.boolean(),
+  fields: z.array(canonicalId),
+  links: z.array(canonicalId),
+  while: z.strictObject(stage).optional(),
+  parents: z
+    .array(z.strictObject({ relationId: canonicalId, ...stage }))
+    .min(1)
+    .optional(),
+  setsOff: z.array(z.string()).min(1).optional(),
+});
+
+export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
+  const operations = rowsOf(design, 'operations');
+  const fields = rowsOf(design, 'fields');
+  const relations = rowsOf(design, 'relations');
+  const queries = rowsOf(design, 'queries');
+  const settable = new Map(
+    allSettableFields(design).map(({ entityId, field }) => [
+      field.fieldId,
+      entityId,
+    ]),
+  );
+  const stages = new Map(
+    rowsOf(design, 'stateMachines').flatMap(
+      ({ entity, initialState, stateField }) => {
+        const stateFieldId = isRow(stateField) ? stateField.fieldId : undefined;
+        return typeof stateFieldId === 'string'
+          ? [
+              [
+                target(entity),
+                { stateFieldId, stateId: target(initialState) },
+              ] as const,
+            ]
+          : [];
+      },
+    ),
+  );
+  const uses = linkUses(design);
+  const proofs = proofFields(design);
+  const sections = Object.keys(isRow(design) ? design : {});
+  /** The sections that name this ID, but for those that only show it. */
+  const worksWith = (() => {
+    const text = new Map(
+      sections
+        .filter((section) => !SHOWS_ONLY.has(section))
+        .map((section) => [
+          section,
+          JSON.stringify(rowsOf(design, section)) ?? '',
+        ]),
+    );
+    return (id: string) =>
+      [...text].flatMap(([section, all]) =>
+        all.includes(`"${id}"`) ? [section] : [],
+      );
+  })();
+  const gates = JSON.stringify(
+    operations.map(({ precondition }) => precondition),
+  );
+  const ownBuilt = (id: string) => /:(?:field|entity)\.custom_/u.test(id);
+
+  const judged = (operation: Row): AloneAct | null => {
+    const effect = isRow(operation.effect) ? operation.effect : {};
+    const makes = effect.kind === 'createRecordEffect';
+    const entityId = target(effect.entity);
+    const operationId = String(operation.operationId);
+    if (
+      (!makes && effect.kind !== 'updateRecordEffect') ||
+      operation.tier !== 'o0' ||
+      operation.confirmation !== 'none' ||
+      Object.keys(operation).some((key) => !PLAIN_ACT.has(key)) ||
+      Object.keys(effect).some(
+        (key) => !['entity', 'kind', 'schemaVersion'].includes(key),
+      )
+    )
+      return null;
+    // A type that all companies share is nobody's to change from outside.
+    const lists = queries.filter(
+      ({ sourceEntity }) => target(sourceEntity) === entityId,
+    );
+    if (
+      !lists.length ||
+      lists.some(({ legalEntityScope }) => legalEntityScope === undefined)
+    )
+      return null;
+    // A new record can be put away again.
+    if (
+      makes &&
+      !operations.some(
+        (one) =>
+          isRow(one.effect) &&
+          one.effect.kind === 'archiveRecordEffect' &&
+          target(one.effect.entity) === entityId,
+      )
+    )
+      return null;
+    const own = stages.get(entityId);
+    const above = relations.filter(
+      ({ ownership, sourceEntity }) =>
+        ownership === 'parentScopedChild' && target(sourceEntity) === entityId,
+    );
+    const parents = above.flatMap(({ relationId, targetEntity }) => {
+      const stage = stages.get(target(targetEntity));
+      return stage ? [{ relationId: String(relationId), ...stage }] : [];
+    });
+    // A line under a record without stages is as binding as that record.
+    if (above.length !== parents.length) return null;
+    const draft = own !== undefined || parents.length > 0;
+    const harmless = (section: string) => draft && AFTER_A_PRESS.has(section);
+    if (!worksWith(entityId).every(harmless)) return null;
+
+    const mayWrite = (field: Row): boolean => {
+      const id = String(field.fieldId);
+      if (
+        field.numbering !== undefined ||
+        id === own?.stateFieldId ||
+        proofs.has(id)
+      )
+        return false;
+      if (!worksWith(id).every(harmless)) return false;
+      if (draft && makes) return true;
+      if (settable.get(id) !== entityId) return false;
+      if (draft) return fieldIsWorkedWith(design, id) === null;
+      return (
+        // Of a type of ours without stages, code of ours may read any field that
+        // the design does not say so of; one the company added it does not know.
+        ownBuilt(id) &&
+        !gates.includes(`"${id}"`) &&
+        fieldIsWorkedWith(design, id) === null
+      );
+    };
+    const of = fields.filter(({ entity }) => target(entity) === entityId);
+    const may = of.filter(mayWrite).map(({ fieldId }) => String(fieldId));
+    const links = relations
+      .filter(({ sourceEntity }) => target(sourceEntity) === entityId)
+      .map(({ relationId }) => String(relationId));
+    const mayLink = makes
+      ? links.filter(
+          (id) =>
+            above.some(({ relationId }) => relationId === id) ||
+            linkIsMoreThanAName(design, id, uses) === null,
+        )
+      : [];
+    const must = (one: Row) =>
+      one.presence === 'required' || one.required === true;
+    if (
+      makes
+        ? of.some(
+            (field) =>
+              must(field) &&
+              field.numbering === undefined &&
+              field.fieldId !== own?.stateFieldId &&
+              !may.includes(String(field.fieldId)),
+          ) ||
+          relations.some(
+            (one) =>
+              target(one.sourceEntity) === entityId &&
+              must(one) &&
+              !mayLink.includes(String(one.relationId)),
+          )
+        : !may.length
+    )
+      return null;
+    return {
+      operationId,
+      entityId,
+      makes,
+      fields: may.sort(),
+      links: mayLink.sort(),
+      ...(own && { while: own }),
+      ...(parents.length && { parents }),
+    };
+  };
+
+  const found = new Map(
+    operations.flatMap((operation) => {
+      const act = judged(operation);
+      return act ? [[act.operationId, act] as const] : [];
+    }),
+  );
+  // What a record sets off counts as done by who made it. An act stays only
+  // while every workflow it starts does no more by itself than acts that stay.
+  const starts = rowsOf(design, 'workflows').flatMap(
+    ({ workflowId, trigger, grants }) =>
+      isRow(trigger) && STARTS_BY_A_RECORD.has(String(trigger.kind))
+        ? [
+            {
+              workflowId: String(workflowId),
+              entityId: String(trigger.recordTypeId),
+              onlyNew: trigger.kind === 'recordCreated',
+              does:
+                isRow(grants) && Array.isArray(grants.operations)
+                  ? grants.operations.map(String)
+                  : [],
+            },
+          ]
+        : [],
+  );
+  const startedBy = ({ entityId, makes }: AloneAct) =>
+    starts.filter(
+      (one) => one.entityId === entityId && (makes || !one.onlyNew),
+    );
+  for (let before = -1; before !== found.size;) {
+    before = found.size;
+    for (const [id, act] of found)
+      if (
+        startedBy(act).some(({ does }) => does.some((one) => !found.has(one)))
+      )
+        found.delete(id);
+  }
+  return new Map(
+    [...found].map(([id, act]) => {
+      const setsOff = startedBy(act).map(({ workflowId }) => workflowId);
+      return [id, setsOff.length ? { ...act, setsOff: setsOff.sort() } : act];
+    }),
+  );
+}

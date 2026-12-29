@@ -885,8 +885,8 @@
       "name": "door-1c-hidden-leaves-the-yes",
       "claim": "A field that is hidden after the yes, or is gone with a design that is brought back, waits when it is there again.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": " AND (NOT q.fields->'hidden' @> one.hidden OR NOT one.told @> (q.fields->'told'));",
-      "replacement": " AND false;",
+      "original": "     AND (NOT q.fields->'hidden' @> one.hidden OR NOT one.told @> (q.fields->'told') OR NOT one.does @> (q.fields->'does'));",
+      "replacement": "     AND NOT one.does @> (q.fields->'does');",
       "test": {
         "files": ["test/postgres/program-app-fields.test.ts"]
       },
@@ -939,6 +939,142 @@
           "file": "test/postgres/program-app-fields.test.ts",
           "name": "a yes, and a choice that holds at once, wait for a go-live under way",
           "expected": "the choice"
+        }
+      ]
+    },
+    {
+      "name": "door-2-no-line-means-asks",
+      "claim": "An app has the right to an act only where the release says that it is harmless.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "EXISTS (SELECT FROM north_star_internal.program_alone(t, e, release) a WHERE a.act_right = chosen)",
+      "replacement": "true",
+      "test": {
+        "files": ["test/postgres/program-app-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-acts.test.ts",
+          "name": "more than its effect: it asks from then on",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-2-wider-act-waits",
+      "claim": "An act that is harmless again waits for a new yes.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "\n     OR NOT last.fields->'does' @> (y.fields->'does')",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-app-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-acts.test.ts",
+          "name": "more than its effect: it asks from then on",
+          "expected": "it came back by itself"
+        }
+      ]
+    },
+    {
+      "name": "door-2-lost-act-leaves-the-yes",
+      "claim": "What an app may no longer write alone leaves the yes at that go-live.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": " OR NOT one.does @> (q.fields->'does'));",
+      "replacement": ");",
+      "test": {
+        "files": ["test/postgres/program-app-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-acts.test.ts",
+          "name": "more than its effect: it asks from then on",
+          "expected": "it came back by itself"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-engine-asks",
+      "claim": "An act that is more than its effect is never done alone.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "      Object.keys(operation).some((key) => !PLAIN_ACT.has(key)) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "a part of the design that nobody has ruled on closes it",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-2-unruled-part-asks",
+      "claim": "A part of the design that works with the type closes it.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "    if (!worksWith(entityId).every(harmless)) return null;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "a part of the design that nobody has ruled on closes it",
+          "expected": "recordFollowers"
+        }
+      ]
+    },
+    {
+      "name": "door-2-sets-off-counts",
+      "claim": "What a record sets off counts as done by the app.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "        found.delete(id);",
+      "replacement": "        void id;",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "what a record sets off counts as done by the app",
+          "expected": "it moved it without a yes"
+        }
+      ]
+    },
+    {
+      "name": "door-2-ours-without-stages-asks",
+      "claim": "A field of ours that counts at once is never written alone.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "        ownBuilt(id) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "of the application as we ship it: drafts, and nothing that counts at once",
+          "expected": "Expected values to be strictly"
+        }
+      ]
+    },
+    {
+      "name": "door-2-proof-is-ours",
+      "claim": "Who chose another price is never said by an app.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "        proofs.has(id)\n",
+      "replacement": "        false\n",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "of the application as we ship it: drafts, and nothing that counts at once",
+          "expected": "the platform writes it"
         }
       ]
     }

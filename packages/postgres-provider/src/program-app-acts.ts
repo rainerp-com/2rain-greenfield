@@ -81,6 +81,8 @@ interface App {
   readonly key_used_at: string | null;
   readonly old_key_ends_at: string | null;
   readonly reads: string;
+  readonly does: string | null;
+  readonly asks: string | null;
   readonly waits: string | null;
 }
 
@@ -123,7 +125,7 @@ export function programAppEngines({
       ? ((
           await reading<App>(
             view,
-            `SELECT connection_id::text, revision::text, name, made_by, data_goes, stands, reads, waits, ${['since', 'key_made_at', 'key_used_at', 'old_key_ends_at'].map(moment).join(', ')}
+            `SELECT connection_id::text, revision::text, name, made_by, data_goes, stands, reads, does, asks, waits, ${['since', 'key_made_at', 'key_used_at', 'old_key_ends_at'].map(moment).join(', ')}
                FROM north_star_internal.program_apps_read($1) WHERE connection_id = $2`,
             [company, rowId],
           )
@@ -179,6 +181,8 @@ export function programAppEngines({
       ['What it reads goes to', app.data_goes],
       ['How it stands', APP_STANDS[app.stands]],
       ['It may read', app.reads],
+      ['It does by itself', app.does],
+      ['It asks a person for', app.asks],
       ['It waits for', app.waits],
       ['Since', utc(app.since)],
       ['Key last used', utc(app.key_used_at) ?? 'Never'],

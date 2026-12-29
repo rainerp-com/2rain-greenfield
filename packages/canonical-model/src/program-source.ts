@@ -30,6 +30,8 @@ export const APP = {
   madeBy: `${P}:column.made_by`,
   dataGoes: `${P}:column.data_goes`,
   reads: `${P}:column.reads`,
+  does: `${P}:column.does`,
+  asks: `${P}:column.asks`,
   waits: `${P}:column.waits`,
 } as const;
 export const REFUSED_CALL = {
@@ -152,6 +154,8 @@ registerEngineSourceProvider({
           column(APP.madeBy, 'Made by', TEXT),
           column(APP.dataGoes, 'What it reads goes to', TEXT),
           column(APP.reads, 'It may read', TEXT),
+          column(APP.does, 'It does by itself', TEXT, true),
+          column(APP.asks, 'It asks a person for', TEXT, true),
           column(APP.waits, 'It waits for', TEXT, true),
         ],
         limits: { rows: 1_000 },

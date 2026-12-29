@@ -4,6 +4,7 @@ import {
   surfacesWriteFiles,
 } from '../../canonical-model/src/list-file.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
+import { releasedAloneActs } from '../../canonical-model/src/app-alone.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
 import {
@@ -2250,6 +2251,7 @@ function operationCatalogPayload(
     (restriction) => restriction.operationId,
   );
   const ownLines = ownLineRoles(original);
+  const alone = releasedAloneActs(original);
   return {
     kind: 'operationCatalogPayload',
     operations: packageRevision.operations.map((operation) => {
@@ -2305,6 +2307,10 @@ function operationCatalogPayload(
         ...('opens' in operation && operation.opens
           ? { opens: operation.opens }
           : {}),
+        // DOOR-2: an app of the company may do this one by itself.
+        ...(alone.has(operation.operationId) && {
+          alone: alone.get(operation.operationId)!,
+        }),
         // X30-APPROVAL-BLOCK: a declared move approval travels in the compiled
         // effect, with the decider's resource resolved here so the runtime
         // never walks permissions; a change approval on the operation itself.

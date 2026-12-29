@@ -230,9 +230,10 @@ test('the words say what each tick does, and what it never does', () => {
   assert.ok(text.includes(month));
   // Adding contacts is offered last of what a person may, and is known to a later
   // reader only.
-  assert.deepEqual(ROLE_CHOICE_ORDER.slice(-3), [
+  assert.deepEqual(ROLE_CHOICE_ORDER.slice(-4), [
     'addParties',
     'app',
+    'appAlone',
     'appShared',
   ]);
   assert.ok(RoleChoicesSchema.safeParse(['addParties', 'customers']).success);

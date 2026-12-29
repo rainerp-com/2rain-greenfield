@@ -6,6 +6,7 @@ import {
   tickedFieldsOf,
   type RoleChoice,
 } from '@north-star/canonical-model';
+import { aloneActs } from '../../canonical-model/src/app-alone.js';
 import { relationLabels } from './relation-labels.js';
 
 /**
@@ -28,6 +29,8 @@ export const ROLE_CHOICE_LABELS: Readonly<Record<RoleChoice, string>> =
     addParties: 'May add customers and suppliers',
     prepareMonth: 'May book the month’s due costs and prepare the bank',
     app: 'Is for an app, not for a person',
+    appAlone:
+      'The app does by itself what needs no person; without this box it always asks',
     appShared: 'The app reads the whole of lists that all companies share',
   });
 
@@ -46,6 +49,7 @@ export const ROLE_CHOICE_ORDER: readonly RoleChoice[] = Object.freeze([
   'prepareMonth',
   'addParties',
   'app',
+  'appAlone',
   'appShared',
 ]);
 
@@ -243,7 +247,8 @@ export function roleChoiceOpens(
       'Sends a paper this person can open to the customer of that record: by email, also as a reminder of an unpaid document, or by a link to read or to sign, and withdraws such a link. Each time the person reads who it goes to and which paper, and says yes; nothing goes by itself. An email goes only to the address on the customer’s record, never to a typed one, with that paper and nothing else; who may not see the address is told so and is not shown it. At most five a person in 15 minutes. The history names who sent what to whom. A link needs a customer whose passkey was registered before, and registering or replacing one stays with who has that right today. Not a customer’s statement, not a link that asks for files or for a yes or no, not signing for your company, and not one mail to many. When this box is taken off, or a person no longer has this role, what they sent this way and what still waits stops as well: their open links, one that waits for a signature included, and an email that has not left yet. The role has to be given again after each new record type.',
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
-    app: 'This role is for an app of your company, never for a person: it only reads. It gives nothing by itself. The owner chooses it for an app in the list of connected apps and signs what it reads with the passkey; a wider version of this role gives the app nothing before the owner signs again, and a narrower one holds at once.',
+    app: 'This role is for an app of your company, never for a person. It gives nothing by itself. The owner chooses it for an app in the list of connected apps and signs with the passkey what the app reads and does; a wider version of this role gives the app nothing before the owner signs again, and a narrower one holds at once. For each act above that changes something the app asks, and a person of your company who may do it says yes or no in the list of what waits.',
+    appAlone: `The app does without asking: ${aloneWords(definition, permissionIds)} Money, stock, bookings, a move to another stage and anything sent still wait for the yes of a person. When a change of your design makes one of these count at once, the app asks for that one from then on.`,
     appShared:
       'The app reads the lists above that all companies share as a whole: every record, also those of your other companies, and every field, also those your company added. Never what an item costs. Without this box the app is told that such a list is not there for it.',
     addParties:
@@ -251,6 +256,43 @@ export function roleChoiceOpens(
     prepareMonth:
       'On the page of the company where the person holds the role, and of no other: books the months of prepaid costs that are due (costs spread over months), after reading each amount; brings in the lines of a bank statement; matches them with the entries it is shown, and takes back a match it made itself. The person then sees the lines and balances of the bank statement, the entries of the bank account of this company, and the amounts and accounts of the costs it books. It does not end a cost early, take back a booked month, book revenue or depreciate equipment (that is a run of its own). It does not complete, reopen or discard a reconciliation, book a fee or interest, close or reopen a month, write a journal or change an account: those are not on its page. When revenue is due in the same run, the owner books that run.',
   }[choice];
+}
+
+/** DOOR-2: the acts of these an app does by itself, with their fields. */
+function aloneWords(
+  definition: unknown,
+  permissionIds: readonly string[],
+): string {
+  const chosen = new Set(permissionIds);
+  const alone = aloneActs(definition);
+  const labels = new Map(
+    ['fields', 'permissions'].flatMap((section) =>
+      rows(definition, section).map((row) => [
+        String(row.fieldId ?? row.permissionId),
+        String(row.label),
+      ]),
+    ),
+  );
+  const link = relationLabels(definition);
+  const acts = rows(definition, 'operations').flatMap((operation) => {
+    const permission = String(
+      (operation.permission as { targetId?: unknown } | undefined)?.targetId,
+    );
+    const act = alone.get(String(operation.operationId));
+    return act && chosen.has(permission)
+      ? [
+          `“${labels.get(permission) ?? permission}” (${[
+            ...act.fields.map((id) => labels.get(id) ?? id),
+            ...act.links.map((id) => link(id)),
+          ].join(
+            ', ',
+          )})${act.while || act.parents ? ', while it is in its first stage' : ''}${act.setsOff ? `; it starts the workflow ${act.setsOff.join(', ')}` : ''}`,
+        ]
+      : [];
+  });
+  return acts.length
+    ? `${acts.join('; ')}.`
+    : 'nothing of what is ticked above, because each of it counts at once.';
 }
 
 function ownResultOpens(definition: unknown): string {

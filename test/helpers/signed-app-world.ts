@@ -92,9 +92,16 @@ async function open(
   };
   await goLive(TYPES);
   const all = await world.reads(['custom_quillon', 'custom_zibbet']);
-  await world.member(world.owner, await world.role(all), null);
+  // Whoever gives a role an act holds it.
+  const mayGive = [
+    ...all,
+    ...['create', 'update'].map(
+      (act) => [`${NS}permission.custom_zibbet_${act}`, ZIBBET] as const,
+    ),
+  ];
+  await world.member(world.owner, await world.role(mayGive), null);
   const priya = randomUUID();
-  await world.member(priya, await world.role(all), null);
+  await world.member(priya, await world.role(mayGive), null);
   assert.match(
     JSON.stringify(
       await draft(design[0], priya).catch(({ message }) => message),
