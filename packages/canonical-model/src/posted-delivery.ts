@@ -146,8 +146,9 @@ export const loneDeliveries = (
         ),
       ].flatMap((line) => loneDeliveryPath(revision, line) ?? []);
 
-/** The links of such an arrival that can say who supplied it. One added later
- * is optional; an arrival that leaves it empty has no bill (0407). */
+/** The links of an order or an arrival that can say who supplies it. On an
+ * arrival without an order one added later is optional; an arrival that leaves
+ * it empty has no bill (0407). */
 export const deliveryAccounts = (
   model: VersionedNormalizedApplicationPackage,
   deliveryEntityId: string,
@@ -199,15 +200,8 @@ export function receiptOrderFields(
     !receiptOrderCurrency(model, path.orderEntityId)
   )
     return { accounts: [], rates: [] };
-  const accounts = model.relations.filter(
-    (r) =>
-      r.sourceEntity.targetId === path.orderEntityId &&
-      r.targetEntity.targetId !==
-        model.package.namespace + ':entity.location' &&
-      r.lifecycle === 'active' &&
-      r.required &&
-      r.ownership === 'reference' &&
-      r.cardinality === 'manyToOne',
+  const accounts = deliveryAccounts(model, path.orderEntityId).filter(
+    (r) => r.required,
   );
   const rates = model.fields.filter(
     (f) =>
