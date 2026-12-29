@@ -2,7 +2,7 @@
 
 Status: DESIGN
 CI tier: pull request
-Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288). Critical: money. First read: REVISE at 5765668ae0; its four musts and its shoulds stand in the text below. On the branch: the finder and the company's rule (`packages/domain/src/matching`, 22 unit tests). Nothing of the database yet.
+Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288). Critical: money. First read: REVISE at 5765668ae0; its four musts and its shoulds stand in the text below. On the branch: the finder and the company's rule (`packages/domain/src/matching`, 26 unit tests). Nothing of the database yet.
 
 **A company adds this by** adding the bank part and saying how sure a match must be, **sees then** a proposal beside each line and what was matched by itself, **and without it** nothing proposes or matches.
 **RULE ZERO.** Blocks: the list over a source, the button block, saved designs. A company places, words and takes off each itself. The finder knows amounts, days, names and numbers; it does not know a bank, a paper or a trade.
@@ -15,12 +15,13 @@ Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288). Critical: money. First 
 
 **The row's grain.** One row = one source, one target, **one due part of the target**, one amount in the one currency of both papers. It stays a record of the company's design with source, target and amount: no design changes. A row is never edited; taken back, it is archived.
 
-**What settling meant for the books** stands beside it in ONE platform table, `platform.open_item_settlements`, one row per application (same key), append-only, written in the same act. A bank difference belongs to the match, so BANK-MATCH-1 needs no column and does **not** make the table. CURRENCY-1 makes it, the others add columns:
+**What settling meant for the books** stands beside it in ONE platform table, `platform.open_item_settlements`, one row per application (same key), written in the same act; only its undo is filled in later. A bank difference belongs to the match, so BANK-MATCH-1 needs no column and does **not** make the table. CURRENCY-1 makes it, the others add columns:
 
 | Column | Lane | What it holds |
 |---|---|---|
 | `source_home`, `target_home` | CURRENCY-1 | home cents this row lets go of on each paper, worked out on the whole paper. The use that brings a balance to 0.00 takes all that is left. Gain or loss = their difference, never stored as a third figure |
 | `consequence_entry` | CURRENCY-1 | the entry that booked that difference |
+| `undo_entry` | CURRENCY-1 | the entry that took it back; set once, so a row is undone once |
 | `target_part` | DUE-PARTS-1 | which due part it pays; "a target once in a press" becomes "a target and part once" |
 | `tax_share` | TAX-ENDS-1 | cents of `amount` that are tax; the split by tax code stands in the tax's own table under the same key |
 
@@ -30,7 +31,7 @@ Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288). Critical: money. First 
 
 | Class | Is accepted only when | Rows it locks | Made by |
 |---|---|---|---|
-| **a. A customer's payment** (`openItem.issue`) | exactly two lines, cash debit and receivable credit, its number from a series in the plan. The payment to a supplier is there since 0310 | number series, books row | slice 1 |
+| **a. A customer's payment** (`openItem.issue`) | exactly two lines, debit cash or undeposited funds and credit receivable, its number from a series in the plan. The payment to a supplier is there since 0310 | number series, books row | slice 1 |
 | **b. The consequence** | its reason is on the closed list, `bank.difference` or `settlement.exchange`; its provenance names a match, or a paying paper whose uses were written or taken back in this very transaction. **One for each act, reason and paying paper** (for `bank.difference`: for each match) | none beyond the books row | slice 1; CURRENCY-1 |
 | **c. The undo of a payment, either side** (`openItem.void`) | as 0273 for a customer's invoice: named in the plan, undone once | the payment, its party's key, books row | slice 1 |
 | **d. The undo of a consequence** | the plan names it. `bank.difference`: the whole opposite, because a match is undone whole. `settlement.exchange`: **not** the whole opposite, but an entry from the stored cents of the rows taken back, which it names | the entry, books row | slice 1; CURRENCY-1 |
@@ -38,9 +39,10 @@ Branch `packet/BANK-MATCH-1` from 8533dff33 (BATCH-288). Critical: money. First 
 - **Checked at commit for every consequence, planned or alone:** its match, or its uses, stand and name it back; and a match with a difference has exactly that one entry. A fee booked on a payment that was there already is one entry without a plan, and is held to the same.
 - **The day.** A payment and a difference are of the day of the bank line. An exchange entry is as CURRENCY-1 says. **Every undo is of the day of the press,** payment and consequence alike, as 0273 asks of all undos in one plan. So an undo never meets a closed month, and one press never writes two days. (A fee booked by "Post bank fee or interest" keeps its own act and its own rule.)
 - **Accounts.** `bank.difference` touches the line's account and the account the company named, no control account. `settlement.exchange` may touch the one control account of the papers it settles.
-- **Order of locks,** as BANK-LINES-1 has it: company; the account's row (two by ID for own money); the reconciliation; the parties' keys; papers by ID; the plan (series, entries, books row); the entries; the totals of section 2, last.
+- **Order of locks,** as BANK-LINES-1 has it: company; the account's row (two by ID for own money); the reconciliation; the parties' keys; papers by ID; the plan (series, entries, books row); the entries; `bank_receipt_lock`, and then it is asked again whether the entry is dead; the totals of section 2, last.
 
 **DUE-PARTS-1:** a use writes no entry for a part, because a part can be paid only once it stands on the paper's own control account: what makes it due books that move, before the use.
+**Used in the same press:** a credit or write-off takes its home cents from what the paper lets go, not from a rate.
 **TAX-ENDS-1:** no third reason. The share of tax of a write-off, of money that comes later (420.00 gives 400.00 and 20.00) and of money taken in advance are legs of a paper's own issue, never of the use.
 **CURRENCY-1 (its four asks at fb55395e5f):** (a), (b) and (c) stand above as asked. (d) A line finds papers and entries of its own currency only; the allowed difference is in that currency and is booked at the day's rate. One thing back: the undo of an exchange entry takes the day of the press, not the day of the first entry.
 
