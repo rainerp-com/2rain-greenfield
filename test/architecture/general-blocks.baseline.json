@@ -123,7 +123,7 @@
     "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
-    "apps/web/src/total-opens.ts | ${h(label)}: ${h(title)} | 1": "test/postgres/totals-line.test.ts"
+    "apps/web/src/surface-composition.ts | ${h(label)}: ${h(title)} | 1": "test/postgres/totals-line.test.ts"
   },
   "handMadePages": {
     "BOOKS": {

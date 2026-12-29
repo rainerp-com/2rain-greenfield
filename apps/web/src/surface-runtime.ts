@@ -2,14 +2,14 @@ import { PAPERS_SOURCE } from '../../../packages/canonical-model/src/paper-sourc
 import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import {
+  isTotal,
   openedTotalHtml,
   openedTotalOf,
   totalLinks,
   totalsOfRecords,
   typeOfTotal,
   TOTAL_RECORDS_PER_PAGE,
-} from './total-opens.js';
-import { isTotal } from './field-value-format.js';
+} from './surface-composition.js';
 import { totalOpens } from '../../../packages/runtime/src/total-records.js';
 import { linesOverHtml } from './surface-composition.js';
 import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';

@@ -37,7 +37,7 @@ export type OpenedTotal =
   /** A right is missing: no figure, no name and no count. */
   | { readonly kind: 'withheld' }
   /** More than can be listed, or several companies at once. */
-  | { readonly kind: 'narrow' };
+  | { readonly kind: 'narrow'; readonly ownOnly: boolean };
 
 type Totals = Pick<RegisteredQueryDefinition, 'rollups' | 'derivedTotals'>;
 

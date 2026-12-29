@@ -11,7 +11,7 @@ import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
-import { totalsOfRecords } from '../../apps/web/src/total-opens.js';
+import { totalsOfRecords } from '../../apps/web/src/surface-composition.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {

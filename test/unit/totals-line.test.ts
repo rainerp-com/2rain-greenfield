@@ -280,7 +280,7 @@ test('a report counts over a period the reader picks, with no block of its own',
   assert.equal(kinds[field(`${REPAIR}_in_time`)], 'decimal');
   assert.ok(
     offer.links.some(({ link }) =>
-      link.via.includes(relation(`${REPAIR}_raft`)),
+      link.via.map(String).includes(relation(`${REPAIR}_raft`)),
     ),
   );
 });

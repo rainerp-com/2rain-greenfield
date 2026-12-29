@@ -27651,7 +27651,7 @@ async function openTotal(
       one.columnNames.includes(read[0]!.parentColumn),
   );
   if (!index || (lines.legalEntity && companies.length !== 1))
-    return { kind: 'narrow' };
+    return { kind: 'narrow', ownOnly };
   const [only] = read.length === 1 ? read : [];
   const added =
     only?.aggregandColumn &&
@@ -27774,7 +27774,7 @@ async function openTotal(
         recordCount: answer.recordCount,
         readInstant: answer.horizon.readInstant,
       }
-    : { kind: 'narrow' };
+    : { kind: 'narrow', ownOnly };
 }
 
 /**

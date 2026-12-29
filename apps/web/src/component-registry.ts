@@ -1,7 +1,7 @@
 import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { isLabel } from '../../../packages/canonical-model/src/label-paper.js';
 import { isAddressTyped } from './address-field.js';
-import { totalLink, totalLinks } from './total-opens.js';
+import { totalLink, totalLinks } from './surface-composition.js';
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
 import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import type {

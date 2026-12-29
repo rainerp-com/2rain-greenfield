@@ -583,6 +583,7 @@
     "test/unit/time-corrections.test.ts": 14,
     "test/unit/time-totals.test.ts": 19,
     "test/unit/totals-kept.test.ts": 13,
+    "test/unit/totals-line.test.ts": 2,
     "test/unit/totals-shown.test.ts": 26,
     "test/unit/ui-gaps-1.test.ts": 7,
     "test/unit/unique-scope.test.ts": 16,
