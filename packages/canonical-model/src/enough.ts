@@ -3,6 +3,7 @@ import {
   exactDecimal,
   exactUnits,
 } from './buying-orders.js';
+import type { ExpectedOfItem } from './expected-need.js';
 import { madePlanDeclared } from './made-plan.js';
 
 /**
@@ -73,7 +74,16 @@ export interface ItemEnough {
   /** The company's own day. */
   readonly today: string;
   readonly sizesOf: (supplierId: string | null) => Sizes;
+  /** DEMAND-1: the numbers that say what is likely to come; past use counts for
+   * the days none of them covers. */
+  readonly expected?: ExpectedOfItem | undefined;
 }
+/** The day lies in a week or month with an expected number. */
+export const coveredBy = (
+  expected: ExpectedOfItem | undefined,
+  day: string,
+): boolean =>
+  expected?.times.some((one) => one.from <= day && day < one.to) ?? false;
 /** So many that come on a day; no day: they count as there. */
 export interface Coming {
   readonly quantity: string;
@@ -142,18 +152,26 @@ export interface EnoughNeed {
    * it takes. */
   readonly by: string | null;
   readonly used: bigint;
+  /** Over so many of the days until then use counts: all but those an expected
+   * number covers. */
+  readonly usedDays: number;
   readonly spare: bigint;
 }
 export function enoughNeed(
   enough: ItemEnough,
   leadDays: number | null,
 ): EnoughNeed {
-  const { used } = enough;
+  const { used, expected } = enough;
+  let usedDays = leadDays ?? 0;
+  if (expected)
+    for (let day = (leadDays ?? 0) - 1; day >= 0; day -= 1)
+      if (coveredBy(expected, dayAfter(enough.today, day))) usedDays -= 1;
   return {
+    usedDays,
     by: leadDays === null ? null : dayAfter(enough.today, leadDays),
     used:
       used && 'quantity' in used && leadDays !== null
-        ? up(positive(used.quantity) * BigInt(leadDays), BigInt(used.days))
+        ? up(positive(used.quantity) * BigInt(usedDays), BigInt(used.days))
         : 0n,
     spare: positive(enough.spare),
   };
@@ -174,6 +192,16 @@ export interface EnoughSum {
   readonly used: string;
   readonly spare: string;
   readonly drafted: string;
+  /** DEMAND-1: what is likely beyond what really came or is ordered, by that
+   * day; where the item has expected numbers. */
+  readonly expected?: {
+    /** So many weeks or months, all their numbers and all that is real. */
+    readonly times: number;
+    readonly likely: string;
+    readonly more: string;
+    /** Days until then that use counts for, for no number covers them. */
+    readonly usedDays: number;
+  };
   /** Missing on that day; and what is missing only later. */
   readonly missing: string;
   readonly later: string;
@@ -215,7 +243,8 @@ export function sumLines(
     ...(sum.parts === '0'
       ? []
       : [`Needed for made parts: ${count(sum.parts)}.`]),
-    ...(used === null
+    ...expectedLines(sum, enough, unit),
+    ...(used === null || sum.expected?.usedDays === 0
       ? []
       : 'short' in used
         ? [
@@ -243,6 +272,27 @@ export function sumLines(
     ...(sizes.unclear
       ? [`${sizes.unclear}, so nothing is rounded by them.`]
       : []),
+  ];
+}
+/** What is likely, beside what is real: never both for the same time. */
+function expectedLines(
+  { expected, by }: EnoughSum,
+  enough: ItemEnough,
+  unit: string,
+): string[] {
+  if (!expected || !enough.expected) return [];
+  const { every } = enough.expected;
+  const { times, likely, more, usedDays } = expected;
+  if (times === 0) return [];
+  return [
+    `Expected ${by === null ? `in this ${every}; nobody said how many days it takes, so no later ${every} counts` : `by ${by}`}: ${withUnit(likely, unit)} in ${String(times)} ${every}${times === 1 ? '' : 's'}. In each the larger of expected and real counts, never both: ${withUnit(more, unit)} more than what is real.`,
+    ...(enough.used === null
+      ? []
+      : [
+          usedDays === 0
+            ? 'Past use does not count: an expected number covers every one of these days.'
+            : `Past use counts for ${String(usedDays)} of these days only, those no expected number covers.`,
+        ]),
   ];
 }
 const MOST_NAMED = 5;
