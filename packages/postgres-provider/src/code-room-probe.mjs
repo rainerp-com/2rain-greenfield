@@ -86,10 +86,10 @@ await mustFail('network', () =>
     .flat()
     .some((one) => one && !one.internal),
 );
-for (const path of outside.sockets)
-  await mustFail('sockets', () => connects({ path }));
 for (const port of outside.ports)
   await mustFail('network', () => connects({ port, host: '127.0.0.1' }));
+for (const path of outside.sockets)
+  await mustFail('sockets', () => connects({ path }));
 await mustFail('network', () => connects({ port: 53, host: '192.0.2.1' }));
 await mustFail('network', () =>
   within((resolve, reject) => {

@@ -568,6 +568,7 @@ nodeTest(
   async () => {
     const service = await shippedService();
     try {
+      assert.equal(await service.enabled(), 'enabled');
       let said = '';
       for (let at = 0; at < 30 && !said.startsWith('CODE_ROOM_WELL'); at += 1) {
         await sleep(1_000);

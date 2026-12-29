@@ -43,3 +43,7 @@ PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
 LimitCORE=1
+
+# So that `systemctl enable` starts it with the server.
+[Install]
+WantedBy=multi-user.target

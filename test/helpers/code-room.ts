@@ -217,7 +217,9 @@ const TREE = '/sys/fs/cgroup';
 const older = () => existsSync(`${TREE}/memory`);
 const groupFolders = (group: string): string[] =>
   (byUnit
-    ? [`${TREE}/system.slice/${group}.service`]
+    ? ['', '/memory', '/pids'].map(
+        (kind) => `${TREE}${kind}/system.slice/${group}.service`,
+      )
     : older()
       ? [`${TREE}/memory/${group}`, `${TREE}/pids/${group}`]
       : [`${TREE}/${group}`]
@@ -378,10 +380,20 @@ export async function shippedService() {
     );
     undo.unshift(['rm', '-f', INSTALLED]);
     await asRoot('systemctl', 'daemon-reload');
-    await step(['systemctl', 'stop', SERVICE], 'systemctl', 'start', SERVICE);
+    await step(
+      ['systemctl', 'disable', '--now', SERVICE],
+      ...['systemctl', 'enable', '--now', SERVICE],
+    );
   } catch (error) {
     await stop();
     throw error;
   }
-  return { check, log, stop };
+  /** Whether it comes up again with the server. */
+  const enabled = async () =>
+    (
+      await asRoot('systemctl', 'is-enabled', SERVICE).catch(
+        (error: unknown) => error as { stdout: string },
+      )
+    ).stdout.trim();
+  return { check, enabled, log, stop };
 }

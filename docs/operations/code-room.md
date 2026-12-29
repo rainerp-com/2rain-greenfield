@@ -12,6 +12,8 @@ company are refused in words. Why: [ADR-0073](../decisions/ADR-0073-workflow-iso
 ## What the server needs
 
 - Linux 5.14 or later with systemd and `util-linux` (every server distribution has it). Nothing is installed.
+  From 6.9 on each room switches the old kind of shared memory off for itself. An older one lets only the server's own
+  root do that; there the service's limit on memory holds it, and the start line says so.
 - Programs of an ordinary account may make their own namespaces. This is **off** in two cases, and
   then the service says so and does not start: inside a standard container, and where the server has
   switched it off (`user.max_user_namespaces=0`). On Ubuntu 23.10 and later it is on for programs
@@ -24,7 +26,8 @@ company are refused in words. Why: [ADR-0073](../decisions/ADR-0073-workflow-iso
 2. The group that may use the socket: `groupadd --system erp-code-room`, then
    `usermod -aG erp-code-room <account of the ERP>` and the same for the account of the staff worker. Nobody else.
 3. Copy [the unit file](code-room/erp-code-room.service) to `/etc/systemd/system/` and put this server's paths in.
-   Its limits are part of the walls: the service does not start without `MemoryMax` and `TasksMax`.
+   Its limits are part of the walls: the service does not start without `MemoryMax` and `TasksMax`, nor, on a server
+   with swap, without `MemorySwapMax`.
 4. Ubuntu only: copy [the profile](code-room/erp-code-room.apparmor) to `/etc/apparmor.d/erp-code-room` and run
    `apparmor_parser -r /etc/apparmor.d/erp-code-room`. It hangs on no path, so no other program gets it. On a
    server without AppArmor take the line `AppArmorProfile=` out of the unit file.
@@ -33,9 +36,11 @@ company are refused in words. Why: [ADR-0073](../decisions/ADR-0073-workflow-iso
 
 At each start the service runs a program that tries every wall from the inside: environment, files, writing,
 `/proc`, other processes, open handles, network, sockets, names, further namespaces, rights, memory, many
-processes. It says `CODE_ROOM_STARTED`, or one sentence that names the wall that is missing, and does not listen.
+processes. It says `CODE_ROOM_STARTED` and how shared memory is held (`off in each room`, or `held by the memory limit
+of the service`), or one sentence that names the wall that is missing, and does not listen.
 
-`staff services` can run it too (`STAFF_SERVICES=room`, alone under its own account), but then something
+`staff services` can run it too (`STAFF_SERVICES=room`, alone under its own account: no setting lets it stand beside
+another service), but then something
 else must set the limits of its control group.
 
 ## Watch it
@@ -56,7 +61,7 @@ the service and remove `CODE_ROOM_SOCKET`. Nothing is stored in it: its folder h
 ## Limits
 
 8 runs at once, 3 for one company; 2 places are kept for saves and presses, and one of each company's. 2 compiles at
-once. A run may wait 5 seconds for its place. About 70 MB for each room, 5 of them standing ready.
+once. 64 callers at once. A run may wait 5 seconds for its place. About 70 MB for each room, 5 of them standing ready.
 More at once would need more memory: `ROOM_LIMITS` in `code-room.ts` and `MemoryMax` go together.
 
 ## What stays open
@@ -65,7 +70,8 @@ More at once would need more memory: `ROOM_LIMITS` in `code-room.ts` and `Memory
   Node cannot set one for a room. `SystemCallFilter=` in the unit file would cover the rooms too, but must leave
   open what the service needs to build them, so it would close only rarely used calls.
 - One room that takes all memory of the service can end the others of that moment; those runs are refused or stopped, and nothing
-  outside the service is touched. A limit for each room (`Delegate=yes`) can come later.
+  outside the service is touched. A run that ended so while its room kept within its own limit is told "no room", never as the fault
+  of its program. A limit for each room (`Delegate=yes`) can come later.
 - Whoever takes over the service itself sees the runs of that moment, but holds no login.
 - Faults in the engine: a named owner and deputy watch them
   ([engine patch policy](engine-patch-policy.md)). Both names are still empty, and must be there before the first real workflow.
