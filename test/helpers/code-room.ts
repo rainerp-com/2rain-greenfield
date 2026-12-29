@@ -44,6 +44,8 @@ export interface KeeperOptions {
   readonly tasks?: number | null;
   readonly environment?: Readonly<Record<string, string>>;
   readonly asRoot?: boolean;
+  /** Only where the server asks for one (`profileNeeded`). */
+  readonly withoutProfile?: boolean;
   /** An earlier keeper whose group, folder and socket this one takes over. */
   readonly after?: Keeper;
 }
@@ -64,6 +66,13 @@ export interface Keeper {
 
 const asRootHere = process.getuid?.() === 0;
 const byUnit = process.env.CODE_ROOM_TEST === 'unit';
+/** Whether this machine keeps rooms from programs without a profile. */
+export const profileNeeded =
+  byUnit &&
+  readFileSync(
+    '/proc/sys/kernel/apparmor_restrict_unprivileged_userns',
+    'utf8',
+  ).trim() === '1';
 let count = 0;
 /** Those that a failed test left: `stopKeepers` ends them. */
 const standing = new Set<Keeper>();
@@ -96,7 +105,14 @@ export async function startKeeper(
   };
   const child = asRootHere
     ? inOwnGroup(group, memory, tasks, command, environment, options.asRoot)
-    : byOwnUnit(group, memory, tasks, command, environment);
+    : byOwnUnit(
+        group,
+        memory,
+        tasks,
+        command,
+        environment,
+        options.withoutProfile,
+      );
   let heard = '';
   const said = await new Promise<string>((settle) => {
     const look = (part: Buffer) => {
@@ -234,10 +250,12 @@ function byOwnUnit(
   tasks: number | null,
   command: readonly string[],
   environment: Readonly<Record<string, string>>,
+  withoutProfile = false,
 ): ChildProcess {
   const properties = [
     ...unitSays([
-      ...['MemorySwapMax', 'KillMode', 'OOMPolicy', 'AppArmorProfile'],
+      ...['MemorySwapMax', 'KillMode', 'OOMPolicy'],
+      ...(withoutProfile ? [] : ['AppArmorProfile']),
       ...['NoNewPrivileges', 'LimitCORE'],
     ]),
     `MemoryMax=${memory ?? 'infinity'}`,

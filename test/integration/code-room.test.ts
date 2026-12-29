@@ -26,7 +26,12 @@ import { compileLogicBlock } from '../../packages/postgres-provider/src/logic-bl
 import { verifyLogicBlockInSandbox } from '../../packages/postgres-provider/src/logic-block-verification.js';
 import { runWorkflowIsolate } from '../../packages/postgres-provider/src/workflow-isolate.js';
 import { LogicBlockDefinitionSchema } from '../../packages/canonical-model/src/index.js';
-import { startKeeper, stopKeepers, type Keeper } from '../helpers/code-room.js';
+import {
+  profileNeeded,
+  startKeeper,
+  stopKeepers,
+  type Keeper,
+} from '../helpers/code-room.js';
 
 const asker = (company: string, rank: RoomRank = 'save', leftMs = 5_000) => ({
   company,
@@ -438,6 +443,9 @@ test('a keeper without one of its walls, limits or its own bare account does not
     [without({ drop: ['--data='] }), 'a room reaches memory'],
     [without({ drop: ['--nproc='] }), 'a room reaches many processes'],
     [without({ drop: ['--pid'] }), 'a room cannot be made here'],
+    ...(profileNeeded
+      ? [[{ withoutProfile: true }, 'a room cannot be made here'] as const]
+      : []),
     [{ memoryBytes: null }, 'the service has no limit on its memory'],
     [{ tasks: null }, 'the service has no limit on its processes'],
     [
