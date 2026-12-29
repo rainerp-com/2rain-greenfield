@@ -231,6 +231,7 @@ const suiteDefinitions = [
       'test/unit/derived-chains.test.ts',
       'test/unit/derived-value-member.test.ts',
       'test/unit/design-words.test.ts',
+      'test/unit/design-writes.test.ts',
       'test/unit/dev-environment.test.ts',
       'test/unit/direct-delivery.test.ts',
       'test/unit/discovery-step.test.ts',
