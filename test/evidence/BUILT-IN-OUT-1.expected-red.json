@@ -95,6 +95,11 @@
           "file": "test/postgres/cost-reason-own.test.ts",
           "name": "goods that come back",
           "expected": "you may not see costs"
+        },
+        {
+          "file": "test/postgres/cost-reason-own.test.ts",
+          "name": "goods that go out",
+          "expected": "local-demo-manager"
         }
       ]
     },
@@ -111,6 +116,11 @@
         {
           "file": "test/postgres/cost-home-first-arrival.test.ts",
           "name": "a new shop: the owner reads what was typed",
+          "expected": "standard: true"
+        },
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "taken out again, what its goods cost is told to nobody",
           "expected": "standard: true"
         }
       ]
