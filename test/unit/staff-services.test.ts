@@ -447,3 +447,42 @@ test('sessions from outside are looked at by a clock of their own, one look at a
     'STAFF_OUTSIDE_SESSIONS_ENDED 2\n',
   ]);
 });
+
+test('small copies of pictures are made one after the other, a failure is said once, and closing calls the work off', async () => {
+  const { watchOutsidePictures } =
+    await import('../../apps/api/src/staff-sweeps.js');
+  const lines: string[] = [];
+  let looks = 0;
+  let inside = 0;
+  let calledOff = false;
+  const watch = watchOutsidePictures(
+    {} as never,
+    (line) => lines.push(line),
+    5,
+    async (_pool, signal) => {
+      inside += 1;
+      assert.equal(inside, 1);
+      looks += 1;
+      try {
+        if (looks < 3) throw new Error('database unreachable');
+        if (looks < 6) return looks < 5;
+        // One that takes long, until the worker is told to end.
+        await new Promise<void>((resolve) =>
+          signal!.addEventListener('abort', () => resolve(), { once: true }),
+        );
+        calledOff = true;
+        throw new Error('called off');
+      } finally {
+        inside -= 1;
+      }
+    },
+  );
+  while (looks < 6) await new Promise((resolve) => setTimeout(resolve, 5));
+  await watch.close();
+  assert.equal(calledOff, true);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.deepEqual([looks, inside], [6, 0]);
+  assert.deepEqual(lines, [
+    'STAFF_OUTSIDE_PICTURES_FAILED {"reason":"database unreachable"}\n',
+  ]);
+});

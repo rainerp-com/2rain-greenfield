@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1-PICTURES",
+  "entries": [
+    {
+      "name": "outside-pictures-this-view-shows-this-field",
+      "claim": "A visitor gets a picture only by a view that shows that very field.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "SELECT p INTO picture FROM jsonb_array_elements(place->'pictures') p WHERE",
+      "replacement": "SELECT p INTO picture FROM (SELECT q AS p FROM jsonb_each(kept) v, jsonb_array_elements(v.value->'pictures') q) x WHERE",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:whatever is not shown is answered with the same: nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "whatever is not shown is answered with the same: nothing",
+          "expected": "a view of that record without it"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-record-is-shown",
+      "claim": "A visitor gets no picture of a record that is not shown, also if a copy were kept.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "NULL, one, false) #> '{records,0}' IS NULL",
+      "replacement": "NULL, one, false) IS NULL",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:whatever is not shown is answered with the same: nothing)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "whatever is not shown is answered with the same: nothing",
+          "expected": "a record that is not shown"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-record-of-the-company",
+      "claim": "A visitor gets no picture of a record of another company.",
+      "file": "db/migrations/0396_outside_visitor.sql",
+      "original": "format(' AND r.%I = $3', place->>'company')",
+      "replacement": "''",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:the company and the tenant are those of the door, never another’s)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "the company and the tenant are those of the door, never another’s",
+          "expected": "strayed west"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-file-of-the-company",
+      "claim": "A visitor gets no file that belongs to another company.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "     AND v.owner_scope = CASE WHEN place->>'company' IS NULL THEN 'shared' ELSE company::text END\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:the company and the tenant are those of the door, never another’s)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "the company and the tenant are those of the door, never another’s",
+          "expected": "also strayed west"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-worker-company",
+      "claim": "The worker makes no copy for one company of a record of another.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": " ELSE format(' AND r.%I = $3', place->>'company') END",
+      "replacement": " ELSE '' END",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:the company and the tenant are those of the door, never another’s)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "the company and the tenant are those of the door, never another’s",
+          "expected": "5 !== 4"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-asked-after-the-read",
+      "claim": "A door that is closed while a picture is read gives none.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS (SELECT FROM platform.outside_plans x\n      WHERE (x.tenant_id, x.environment_id, x.door_id, x.reads) = (d.tenant_id, d.environment_id, d.door_id, kept)) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\nCREATE FUNCTION platform.outside_picture(door",
+      "replacement": "  RETURN answer; END $$;\nCREATE FUNCTION platform.outside_picture(door",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:a door that is closed while a picture is read gives none)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "a door that is closed while a picture is read gives none",
+          "expected": "actual"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-isolation",
+      "claim": "A read of a picture that could not see a door being closed is refused.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "picture jsonb; answer bytea; BEGIN\n  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;\n",
+      "replacement": "picture jsonb; answer bytea; BEGIN\n",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:a door that is closed while a picture is read gives none)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "a door that is closed while a picture is read gives none",
+          "expected": "requiresReadCommitted"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-digest-of-the-original",
+      "claim": "The copy of a picture that was changed goes out no more.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": " AND p.original = o.original\n",
+      "replacement": "\n",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:a picture that changes goes out no more from that commit on, also before the new one is made)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "a picture that changes goes out no more from that commit on, also before the new one is made",
+          "expected": "the old one still goes out"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-copies-are-taken-away",
+      "claim": "A copy that nobody may see any more is deleted.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "DELETE FROM platform.outside_pictures p WHERE NOT EXISTS",
+      "replacement": "DELETE FROM platform.outside_pictures p WHERE false AND NOT EXISTS",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:a record that is archived, merged, not shown any more or out of its stage gives none, and its copy goes)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "a record that is archived, merged, not shown any more or out of its stage gives none, and its copy goes",
+          "expected": "why: null"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-no-login-more",
+      "claim": "No other login may ask for a small copy or keep one.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "bytea, text) TO north_star_workflow_worker;",
+      "replacement": "bytea, text) TO north_star_workflow_worker, north_star_runtime;",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:no login reads or writes the copies itself, and the worker can keep only what is due)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "no login reads or writes the copies itself, and the worker can keep only what is due",
+          "expected": "north_star_runtime outside_picture_keep"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-limit-before-unpacking",
+      "claim": "A file that states more points than are allowed is refused before it is unpacked.",
+      "file": "packages/postgres-provider/src/small-picture-worker.mjs",
+      "original": "  if (width * height > MAX_POINTS) refuse('large');\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/small-picture.test.ts"],
+        "namePattern": "^(?:a file that asks for too much is refused before it is unpacked, and one that lies gives no copy)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/small-picture.test.ts",
+          "name": "a file that asks for too much is refused before it is unpacked, and one that lies gives no copy",
+          "expected": "a few bytes, very many points"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-points-alone",
+      "claim": "Nothing but the points of a picture goes into its small copy.",
+      "file": "packages/postgres-provider/src/small-picture-worker.mjs",
+      "original": "  return small.turned(turn ?? 1);\n",
+      "replacement": "  return { ...small.turned(turn ?? 1), exifBuffer: jpeg.decode(bytes, { maxResolutionInMP: 17, maxMemoryUsageInMB: MAX_JPEG_MEGABYTES }).exifBuffer };\n",
+      "test": {
+        "files": ["test/unit/small-picture.test.ts"],
+        "namePattern": "^(?:the points alone go along: no place, device, time, comment, profile or preview)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/small-picture.test.ts",
+          "name": "the points alone go along: no place, device, time, comment, profile or preview",
+          "expected": "MadeUp Phone 7 went along"
+        }
+      ]
+    }
+  ]
+}

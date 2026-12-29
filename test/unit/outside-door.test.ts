@@ -26,6 +26,7 @@ import {
   SIZE,
   type Json,
 } from '../helpers/outside-door-world.js';
+import { PICTURES, pictureShop } from '../helpers/outside-pictures-world.js';
 import { entity, field, MACHINE } from '../helpers/role-reads-fixture.js';
 
 const note = (change?: (of: Json) => void) =>
@@ -125,6 +126,54 @@ test('a change makes the items different that people would read differently, and
     ],
   ] as const)
     assert.deepEqual(changed(change as (of: Json) => void), items, what);
+});
+
+test('a picture is signed with the files its field takes, and rests on the right to files', () => {
+  const { fieldId } = PICTURES.machine;
+  const pictureOf = (change?: (of: Json) => void) => {
+    const of = structuredClone(pictureShop.design);
+    change?.(of);
+    return Object.values(outsideNoteOf(of, new Map()).everyone).find(
+      (one) => one.fieldId === fieldId,
+    )!;
+  };
+  const signed = pictureOf();
+  assert.equal(signed.kind, 'picture');
+  assert.deepEqual(
+    [signed.files!.fields, signed.files!.categories].map((of) => of.length),
+    [1, 1],
+  );
+  assert.deepEqual(signed.needs, [
+    [
+      'northstar.documents:permission.view',
+      'northstar.documents:resource.attachments',
+    ],
+    [
+      'northstar.documents:permission.download',
+      'northstar.documents:resource.attachments',
+    ],
+  ]);
+  const ofField =
+    (section: string, change: (one: Json) => void) => (of: Json) =>
+      change((of[section] as Json[]).find((one) => one.fieldId === fieldId)!);
+  for (const other of [
+    ofField('documentFields', (one) => {
+      one.label = 'Front';
+    }),
+    ofField('documentCategories', (one) => {
+      one.contentTypes = ['image/png'];
+    }),
+  ])
+    assert.notEqual(pictureOf(other).digest, signed.digest);
+  // Of another files field nothing here changes.
+  assert.equal(
+    pictureOf((of) => {
+      (of.documentFields as Json[]).find(
+        (one) => one.fieldId === PICTURES.inside.fieldId,
+      )!.label = 'Behind';
+    }).digest,
+    signed.digest,
+  );
 });
 
 test('a quantity is signed with the name of its unit, never with our ID', () => {

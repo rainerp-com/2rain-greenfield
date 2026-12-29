@@ -95,7 +95,7 @@
     {
       "name": "outside-door-signed-for-its-company",
       "claim": "A door is signed only for the company it was written down for.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "(x.tenant_id, x.environment_id, x.company_id, x.door_id, x.holder_principal_id, x.state) = (t, e, company, target, p, 'prepared')",
       "replacement": "(x.tenant_id, x.environment_id, x.door_id, x.holder_principal_id, x.state) = (t, e, target, p, 'prepared')",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "outside-door-digest",
       "claim": "An item that is not the same as signed waits for a new yes.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "OR p.now->>'digest' IS DISTINCT FROM wanted #>> ARRAY[p.key, 'digest']",
       "replacement": "OR NOT wanted ? p.key",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "outside-door-added-choice",
       "claim": "A choice that was not signed makes its field wait.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "AND c.now->>'kind' IN ('stage','choice') AND c.why = 'waits'",
       "replacement": "AND c.now->>'kind' = 'stage' AND c.why = 'waits'",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "outside-door-struck",
       "claim": "What a design dropped does not come back without a new yes.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "p.key = ANY(struck) OR ",
       "replacement": "",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "outside-door-terms-of-the-live-design",
       "claim": "A yes that was given for one design opens nothing under another.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "\n    OR NOT EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)\n      = (t, e, d.release_id, d.fence)) THEN RETURN NULL",
       "replacement": " THEN RETURN NULL",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "outside-door-former-cost",
       "claim": "What ever held a cost never goes out, whatever was signed.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "        WHEN costs ?| ARRAY(SELECT jsonb_array_elements_text(coalesce(p.now->'shows', '[]'))) THEN 'cost'\n",
       "replacement": "",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "outside-door-restore-number-of-the-yes",
       "claim": "A yes from before a restored backup opens nothing.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "    OR generation IS DISTINCT FROM d.restore_generation OR NOT",
       "replacement": "    OR NOT",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "outside-door-word-of-the-yes",
       "claim": "Without the installer’s word a yes opens nothing.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "d.door_id IS NULL OR NOT north_star_internal.outside_word(t, e) OR",
       "replacement": "d.door_id IS NULL OR",
       "test": {
@@ -437,7 +437,7 @@
     {
       "name": "outside-door-view-by-its-page",
       "claim": "A view goes out only while a page that shows it goes out.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "          WHERE r.now->>'opens' = o.key AND r.why IS NULL AND g.why IS NULL)\n",
       "replacement": "          WHERE r.now->>'opens' = o.key)\n",
       "test": {
@@ -455,7 +455,7 @@
     {
       "name": "outside-door-button-by-its-page",
       "claim": "A button goes out only while the page it leads to does.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "\n        OR o.now->>'kind' = 'button' AND NOT o.now ? 'through' AND NOT EXISTS (SELECT FROM own g\n          WHERE g.key = o.now->>'opens' AND g.why IS NULL)) THEN",
       "replacement": ") THEN",
       "test": {
@@ -509,9 +509,9 @@
     {
       "name": "outside-door-named-kinds",
       "claim": "A kind of item that nobody named stays in.",
-      "file": "db/migrations/0395_outside_door.sql",
-      "original": "WHEN coalesce(p.now->>'kind', '') NOT IN ('page','words','button','records','view','stage','field','choice') THEN",
-      "replacement": "WHEN p.now->>'kind' IN ('picture','linked','lines') THEN",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "WHEN coalesce(p.now->>'kind', '') NOT IN ('page','words','button','records','view','stage','field','choice','picture') THEN",
+      "replacement": "WHEN p.now->>'kind' IN ('linked','lines') THEN",
       "test": {
         "files": ["test/postgres/outside-door.test.ts"],
         "namePattern": "^(?:a kind of item that nobody named stays in)$"
@@ -527,7 +527,7 @@
     {
       "name": "outside-door-digests-of-the-yes",
       "claim": "The yes stands over the digest of each item, not over its words alone.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "encode(sha256(convert_to(d.signed::text, 'UTF8')), 'hex')",
       "replacement": "''",
       "test": {
@@ -545,7 +545,7 @@
     {
       "name": "outside-door-added-stage",
       "claim": "A stage that was not signed makes its view wait.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "AND c.now->>'kind' IN ('stage','choice') AND c.why = 'waits'",
       "replacement": "AND c.now->>'kind' = 'choice' AND c.why = 'waits'",
       "test": {
@@ -599,7 +599,7 @@
     {
       "name": "outside-door-archived-at-the-yes",
       "claim": "A yes opens nothing for an archived company.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": " OR NOT north_star_internal.outside_company_live(\n      north_star_internal.outside_company(platform.document_storage(t, e)), t, e, company, true)\n",
       "replacement": "\n",
       "test": {
@@ -689,7 +689,7 @@
     {
       "name": "outside-door-signed-by-who-wrote-it",
       "claim": "Nobody signs what another owner wrote down.",
-      "file": "db/migrations/0395_outside_door.sql",
+      "file": "db/migrations/0397_outside_pictures.sql",
       "original": "x.door_id, x.holder_principal_id, x.state) = (t, e, company, target, p, 'prepared')",
       "replacement": "x.door_id, x.state) = (t, e, company, target, 'prepared')",
       "test": {
