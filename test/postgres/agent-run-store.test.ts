@@ -905,7 +905,7 @@ test('the runs of the AI in the database', async (t) => {
             // Between two words it rests: then it can be erased, and goes on.
             // Not while a chat that it opened is at work.
             const rests = await begin(mine, 'Rests');
-            let resting = (await by.claim())!;
+            let resting: HeldRun = (await by.claim())!;
             const beside = randomUUID();
             resting = await by.beginHelper(
               resting,
@@ -1035,7 +1035,7 @@ test('the runs of the AI in the database', async (t) => {
             const mine = await as(ann);
             const by = worker();
             const lead = await begin(mine);
-            let held = (await by.claim())!;
+            let held: HeldRun = (await by.claim())!;
             assert.equal(held.run.runId, lead);
             const helpers = [randomUUID(), randomUUID()];
             for (const runId of helpers)

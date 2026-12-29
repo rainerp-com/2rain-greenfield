@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { createAssistantRuns } from '../../apps/api/src/assistant-runs.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
@@ -34,6 +35,7 @@ import {
   NS,
   withAgentWorlds,
 } from '../agent/agent-world.js';
+import { COMPANY_PAGE } from '../helpers/not-an-owner.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 
 type Row = Record<string, unknown>;
@@ -719,6 +721,61 @@ test('a limit above an amount, on a type that a company made', async (t) => {
           assert.equal(await does(d), 2, 'nobody was asked about 5,001.00');
         });
       });
+
+      await t.test(
+        'the server hands the limits to a chat with an AI employee',
+        async () => {
+          const { aiEmployees } = runtime;
+          const rae = await aiEmployees.create(manager, 'Ray');
+          await aiEmployees.assignRole(
+            manager,
+            rae,
+            'local-demo-full-release',
+            null,
+          );
+          const app = await startComposedApplication({
+            compiledApplication: release,
+            databaseUrl: world.databaseUrl,
+            tenantSlug: world.tenantSlug,
+            port: 0,
+            assistantModel: () => Promise.resolve(model),
+          });
+          try {
+            const { recordId } = await errand('1');
+            const page = `?${new URLSearchParams({ surface: COMPANY_PAGE, record: COMPANY }).toString()}`;
+            const asks = async () => {
+              const response = await fetch(
+                new URL('/?assistant=ask', app.baseUrl),
+                {
+                  method: 'POST',
+                  headers: {
+                    ...manager.headers,
+                    'content-type': 'application/json',
+                    'x-northstar-assistant': '1',
+                    origin: new URL(app.baseUrl).origin,
+                  },
+                  body: JSON.stringify({
+                    text: asText(agreeAll(recordId)),
+                    page,
+                    screen: null,
+                    employee: rae,
+                  }),
+                },
+              );
+              return response.text();
+            };
+            await limited({ how: 'never', above: null }, async () => {
+              assert.match(
+                await asks(),
+                /"text":"Your company does not let the AI do this/u,
+              );
+            });
+            assert.match(await asks(), /runs at once: the owner's setting/u);
+          } finally {
+            await app.close();
+          }
+        },
+      );
 
       await t.test('a limit on a type covers its lines', async () => {
         const { recordId } = await errand('100');
