@@ -403,7 +403,7 @@ export async function clickBillDesign(
   await o.tick(design.product, form());
   await o.fill('Bill prefix (optional)', design.prefix, form());
   await o.fill(
-    'Original request · supplier link · unit price (optional)',
+    'What a bill is compared with: the order, its supplier link and unit price, or the arrival alone (optional)',
     design.comparison,
     form(),
   );

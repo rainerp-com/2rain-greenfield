@@ -1240,7 +1240,8 @@ const NOT_A_PERSONS_YES: ReadonlySet<string> = new Set([
   'bank_reconciliation_events.principal_id',
   'boundary_lock_events.principal_id',
   'connections_history.principal_id',
-  // Who pressed; the yes to the amounts stands in the page's own confirmation.
+  // MADE-COST-1: who pressed when costs were set to wait, as for a run of
+  // depreciation; the press uses up the person's signed yes (`cost_head`).
   'cost_waits.principal_id',
   'custody_events.principal_id',
   'dated_factors.recorded_by',
