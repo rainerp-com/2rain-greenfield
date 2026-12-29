@@ -131,7 +131,10 @@ test('a workbook goes in as a job, comes out again in one press, and is never in
       'after that the same file says that they went, and makes them anew',
       async () => {
         const page = await w.review('custom_lantern', file, CAD);
-        assert.match(said(page.html), /126 records of this file came in before and went when that import was taken back/u);
+        assert.match(
+          said(page.html),
+          /126 records of this file came in before and went when that import was taken back/u,
+        );
         assert.match(page.html, /name="press" value="begin"/u);
         const done = await w.settle(
           'custom_lantern',

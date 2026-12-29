@@ -109,6 +109,96 @@
           "expected": "data-assistant-plan"
         }
       ]
+    },
+    {
+      "name": "file-archived-by-hand-stays",
+      "claim": "A record with lines that a person archived is named, and its row makes no second one.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "const byHand = archived.find(({ id }) => !went.has(id));",
+      "replacement": "const byHand = archived.find(() => went.size < 0);",
+      "test": {
+        "files": ["test/postgres/file-jobs-again.test.ts"],
+        "namePattern": "taken back, corrected"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-jobs-again.test.ts",
+          "name": "a voyage has the fee and the stops of the file as it is now",
+          "expected": "is archived, and not because an import was taken back"
+        }
+      ]
+    },
+    {
+      "name": "file-missing-name-asked-again",
+      "claim": "A name that somebody added between the check and the yes is used, and never made a second time.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "const found = anew ? await find() : null;",
+      "replacement": "const found = null as Name | null;",
+      "test": {
+        "files": ["test/postgres/file-jobs-names.test.ts"],
+        "namePattern": "what others do"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-jobs-names.test.ts",
+          "name": "a maker that a colleague added meanwhile is used, and stays",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "file-takes-back-its-own-names",
+      "claim": "Taking a file back archives only the names that this very file made.",
+      "file": "packages/postgres-provider/src/file-import-jobs.ts",
+      "original": "return rowCount ? id : null;",
+      "replacement": "return rowCount !== null ? id : null;",
+      "test": {
+        "files": ["test/postgres/file-jobs-names.test.ts"],
+        "namePattern": "what others do"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/file-jobs-names.test.ts",
+          "name": "a maker that another file made does not hold up taking this one back",
+          "expected": "Taken back: 1"
+        }
+      ]
+    },
+    {
+      "name": "file-jobs-keep-the-order-of-posting",
+      "claim": "The functions said anew for files still store by which moment a record is posted.",
+      "file": "db/migrations/0407_file_jobs.sql",
+      "original": "first+o::integer-1,(r->>'wave')::integer,",
+      "replacement": "first+o::integer-1,NULL::integer,",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "one by one: in the order of the day that it is booked by",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "file-jobs-pause-who-left",
+      "claim": "The worker’s function, said anew for files, still pauses the job of somebody who left the company.",
+      "file": "db/migrations/0407_file_jobs.sql",
+      "original": "x.state)=(t,e,'running') AND north_star_internal.bulk_job_left(x)",
+      "replacement": "x.state)=(t,e,'running') AND false",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "a job of somebody who left the company waits, and its days run",
+          "expected": "."
+        }
+      ]
     }
   ]
 }
