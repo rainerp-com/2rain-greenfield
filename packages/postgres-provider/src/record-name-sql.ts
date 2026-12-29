@@ -19,6 +19,8 @@ export interface RecordNameSql {
   readonly sql: string;
   /** The code alone; null for a type that has none. */
   readonly code: string | null;
+  /** The name alone, without the code; null for a type that has none. */
+  readonly name: string | null;
   /** Joins the record whose ID the expression is; `company` is its `$n`. */
   on(id: string, company: string): string;
 }
@@ -49,6 +51,7 @@ export function recordNameSql(
     entity,
     id: `${id}::text`,
     code,
+    name: title,
     sql: `CASE WHEN ${id} IS NOT NULL THEN coalesce(${said},'${UNTITLED_RECORD}') END`,
     on: (of, company) =>
       `LEFT JOIN north_star_module.${q(entity.physicalTableName)} ${alias}

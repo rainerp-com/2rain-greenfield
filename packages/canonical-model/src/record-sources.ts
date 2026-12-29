@@ -12,12 +12,15 @@ import {
   type EngineSourceName,
   type EngineValue,
 } from './engine-sources.js';
+import { logicalUnitId } from './logical-field.js';
 import { reportOfferV2 } from './declared-report-v2.js';
 import {
   baseReportOffer,
   type ReportCatalogSource,
 } from './declared-report.js';
 import { active, rows } from './record-fact.js';
+import { nameFieldsOf } from './record-name-fields.js';
+import { titlesOf } from './step-deadline.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
 const LIST = ':surface.';
@@ -51,10 +54,33 @@ export function recordColumnPath(columnId: string): {
   return { via: parts.slice(0, -1), fieldId: parts.at(-1)! };
 }
 
+/** REPORT-TWO-1: a record itself as one column: that of the row, or the one a
+ * link of it leads to. Two lists meet by it, whatever the record is called. */
+const ITSELF = ':itself.';
+const LED_TO = ':led_to.';
+const itselfId = (entityId: string) =>
+  `${entityId.split(':')[0]!}${ITSELF}${local(entityId)}`;
+const ledToId = (via: readonly string[]) =>
+  `${via[0]!.split(':')[0]!}${LED_TO}${via.map(local).join(TO)}`;
+/** The links a column of a record goes by; null for every other column. */
+export function recordColumnLinks(columnId: string): readonly string[] | null {
+  if (columnId.includes(ITSELF)) return [];
+  const at = columnId.indexOf(LED_TO);
+  return at < 0
+    ? null
+    : columnId
+        .slice(at + LED_TO.length)
+        .split(TO)
+        .map((one) => `${columnId.slice(0, at)}:${one}`);
+}
+
 type Offer = NonNullable<ReturnType<typeof reportOfferV2>>;
 type Field = Offer['fields'][number];
 
-function columnOf(field: Field): EngineColumnDeclaration | null {
+function columnOf(
+  definition: unknown,
+  field: Field,
+): EngineColumnDeclaration | null {
   const { operand } = field;
   const via = operand.via ?? [];
   const id = (fieldId: string, path: readonly string[]) =>
@@ -92,7 +118,7 @@ function columnOf(field: Field): EngineColumnDeclaration | null {
             : operand.type === 'quantity' ||
                 operand.type === 'integer' ||
                 operand.type === 'decimal'
-              ? { kind: 'quantity', unit: unitWord(operand.unitId) }
+              ? { kind: 'quantity', unit: unitWord(definition, operand.unitId) }
               : null;
   if (!value) return null;
   return {
@@ -106,8 +132,18 @@ function columnOf(field: Field): EngineColumnDeclaration | null {
       (currency || operand.type === 'quantity') && { adds: true as const }),
   };
 }
-const unitWord = (unitId: string | undefined) =>
-  unitId === undefined ? '' : (unitId.split('.').at(-1)?.toUpperCase() ?? '');
+/** A unit as the company wrote it, and one of ours by the end of its ID. */
+const unitWord = (definition: unknown, unitId: string | undefined): string => {
+  if (unitId === undefined) return '';
+  const written = rows(definition, 'logicalFields').find(
+    ({ logicalType, unitLabel }) =>
+      logicalType === 'quantity' &&
+      logicalUnitId(unitId.split(':')[0]!, String(unitLabel)) === unitId,
+  );
+  return written
+    ? String(written.unitLabel).trim()
+    : (unitId.split('.').at(-1)?.toUpperCase() ?? '');
+};
 
 /** The columns of one list, worked out when the list is chosen. */
 export function recordSource(
@@ -120,7 +156,7 @@ export function recordSource(
   if (!offer) return null;
   const parent = offer.links.find((l) => l.parent);
   const direct = offer.fields.flatMap((field) => {
-    const column = columnOf(field);
+    const column = columnOf(definition, field);
     return column
       ? [
           {
@@ -150,7 +186,7 @@ export function recordSource(
       // A link nobody lists cannot be asked for, so nothing beyond it is told.
       if (lists.length < link.via.length) return [];
       return fields.flatMap((field) => {
-        const column = columnOf(field);
+        const column = columnOf(definition, field);
         return column
           ? [
               {
@@ -168,7 +204,72 @@ export function recordSource(
           : [];
       });
     });
-  const columns = [...direct, ...linked];
+  /** A record is told with its name: what may not be named is not told. */
+  const recordOf = (
+    columnId: string,
+    label: string,
+    entityId: string,
+    queryId: string,
+    via: readonly string[],
+  ): EngineColumnDeclaration[] => {
+    const title = titlesOf(definition, entityId, queryId)
+      .map((id) => (via.length ? linkedColumnId(via, id) : id))
+      .flatMap((id) =>
+        [...direct, ...linked].filter(
+          (c) => c.columnId === id && c.value.kind === 'text',
+        ),
+      )[0];
+    const called = (fieldId: string | undefined) => {
+      const id =
+        fieldId !== undefined && via.length
+          ? linkedColumnId(via, fieldId)
+          : fieldId;
+      return [...direct, ...linked].find(
+        (c) => c.columnId === id && c.value.kind === 'text',
+      )?.columnId;
+    };
+    const code = called(nameFieldsOf(definition, entityId).code);
+    return title && columnId.length <= 180
+      ? [
+          {
+            columnId,
+            label,
+            value: {
+              kind: 'record',
+              typeIds: [entityId],
+              title: { columnId: title.columnId },
+              ...(code !== undefined &&
+                code !== title.columnId && { code: { columnId: code } }),
+            },
+            ...(via.length > 0 && { empty: true as const }),
+            rests: title.rests,
+          },
+        ]
+      : [];
+  };
+  const itself = recordOf(
+    itselfId(offer.source.entityId),
+    'The record itself',
+    offer.source.entityId,
+    offer.source.queryId,
+    [],
+  );
+  const columns = [
+    ...direct,
+    ...linked,
+    ...itself,
+    ...offer.links
+      .filter(({ link }) => !link.raised && !link.booked)
+      .flatMap(({ link, label }) =>
+        recordOf(
+          ledToId(link.via),
+          `${label}, the record`,
+          link.entityId,
+          link.queryId,
+          link.via,
+        ),
+      ),
+  ];
   const known = new Set(columns.map((c) => c.columnId));
   const typeLabel = String(
     rows(definition, 'entities').find(
@@ -199,6 +300,7 @@ export function recordSource(
         ]),
       },
     ],
+    ...(itself[0] && { standsFor: { columnId: itself[0].columnId } }),
     companies: 'one',
     speaksOf: 'now',
     order: [],

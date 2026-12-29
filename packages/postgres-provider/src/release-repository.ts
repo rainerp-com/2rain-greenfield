@@ -1,4 +1,8 @@
 import {
+  BESIDE_SURFACE_READER,
+  usesTwoSides,
+} from '../../canonical-model/src/source-beside.js';
+import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
   SOURCE_REPORT_SURFACE_READER,
@@ -1075,6 +1079,23 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Reports over what an engine lists and the surface reader floor disagree.',
+    );
+  const twoSides = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === SOURCE_REPORT_VERSION &&
+      usesTwoSides(s.report.body.engine),
+  );
+  if (
+    twoSides
+      ? surfaceFloor < BESIDE_SURFACE_READER
+      : surfaceFloor === BESIDE_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports with two sides and the surface reader floor disagree.',
     );
   if (
     declaredSurfaces.some(

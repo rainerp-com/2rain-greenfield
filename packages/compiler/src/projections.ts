@@ -1,4 +1,8 @@
 import {
+  BESIDE_SURFACE_READER,
+  usesTwoSides,
+} from '../../canonical-model/src/source-beside.js';
+import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
   SOURCE_REPORT_SURFACE_READER,
@@ -1014,6 +1018,14 @@ export function lowerBaseProjectionPayloads(
         : 0,
       surfaces.some((s) => makesSourceChoice(s.report?.body))
         ? SOURCE_CHOICE_SURFACE_READER
+        : 0,
+      // REPORT-TWO-1: an older reader strict-parses the choices of a report.
+      surfaces.some(
+        (s) =>
+          s.report?.body.version === SOURCE_REPORT_VERSION &&
+          usesTwoSides(s.report.body.engine),
+      )
+        ? BESIDE_SURFACE_READER
         : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER

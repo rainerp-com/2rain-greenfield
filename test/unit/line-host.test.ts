@@ -126,6 +126,7 @@ import {
   ROLE_HOLDS_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
+import { BESIDE_SURFACE_READER } from '../../packages/canonical-model/src/source-beside.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
@@ -515,6 +516,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     RECORD_CODE_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
     PAPER_CODE_SURFACE_READER,
+    // REPORT-TWO-1: a report with a second side.
+    BESIDE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
     // LOT-TRACE-1, in the family of operations.

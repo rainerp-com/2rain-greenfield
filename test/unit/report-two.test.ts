@@ -1,0 +1,313 @@
+/**
+ * REPORT-TWO-1, without a database, on record types made up for it: the form
+ * gives back what was saved, the assistant drafts the same member, what does
+ * not go together is refused in words, a report on one side keeps its bytes,
+ * and a figure of a statement stands on one of the two sides.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  sourceReportChoices,
+  sourceReportEditor,
+  sourceReportSubmission,
+} from '../../apps/web/src/customize-source-report.js';
+import { ACCOUNT_KINDS } from '../../packages/canonical-model/src/books-sources.js';
+import { reportDigest } from '../../packages/canonical-model/src/declared-report.js';
+import {
+  BESIDE_SURFACE_READER,
+  usesTwoSides,
+} from '../../packages/canonical-model/src/source-beside.js';
+import {
+  lessThat,
+  percentOf,
+} from '../../packages/canonical-model/src/source-beside-read.js';
+import {
+  sourceReportProblem,
+  type SourceReportChoices,
+} from '../../packages/canonical-model/src/source-report.js';
+import { sourceReportWords } from '../../packages/canonical-model/src/source-report-words.js';
+import type { ReportBody } from '../../packages/canonical-model/src/schemas.js';
+import {
+  customizationTargets,
+  DRAFT_CUSTOMIZATION_TOOL,
+  draftPatchFromRequest,
+  READY_SOURCE_REPORTS,
+  sourceReportTargets,
+  type DraftingModel,
+} from '../../packages/customization/src/index.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { historyRelease } from '../helpers/change-history-fixture.js';
+import { groupOf } from '../../packages/postgres-provider/src/ledger-groups.js';
+import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
+import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
+import { booksChain, type Json } from '../helpers/monthly-books-designs.js';
+import {
+  sentForm,
+  sourceReportPatch,
+} from '../helpers/source-report-designs.js';
+import {
+  AUTHORED,
+  COUNTED,
+  field,
+  itself,
+  ledTo,
+  list,
+  PLANNED,
+  records,
+  TYPES,
+} from '../helpers/two-sides-design.js';
+
+/** The ready reports as they were stored before a second side was known. */
+const BEFORE: readonly string[] = [
+  'b1a1d4b179c07b171a6fc6a3e7fc54391a23379003aaf228bb721162f06d5c39',
+  'a0d4bd616f5eb8258e66bf360613cad2e9f06ac26fde593e61ead6a1a30f28b8',
+  '40413a12e38eeb095f025864edb76262b509bf1d32f25cdf8d21fbbb3541155d',
+];
+const targets = () => sourceReportTargets(AUTHORED as never);
+const bodyOf = (report: Json) =>
+  report.body as { engine: SourceReportChoices } & ReportBody;
+const problem = (choices: SourceReportChoices) =>
+  sourceReportProblem(choices, (id) => targets().sources.of(id));
+
+void test('what was saved is what the form shows and sends again', () => {
+  for (const [report, local] of [
+    [COUNTED, 'own_tally'],
+    [PLANNED, 'voyage'],
+  ] as const) {
+    const { sources, hosts } = targets();
+    const host = hosts.find((one) => one.source.listSurfaceId === list(local))!;
+    const { engine } = bodyOf(report);
+    const [source, beside] = [
+      sources.of(engine.sourceId)!,
+      sources.of(engine.beside!.sourceId)!,
+    ];
+    const form = sentForm(
+      sourceReportEditor(host, source, {
+        label: 'Again',
+        choices: engine,
+        beside,
+      }),
+    );
+    assert.deepEqual(sourceReportChoices(source, form, beside), engine);
+    assert.equal(problem(engine), null);
+  }
+});
+
+void test('a second side is chosen on the form and can be taken off again', () => {
+  const { sources, hosts } = targets();
+  const host = hosts.find(
+    (one) => one.source.listSurfaceId === list('voyage'),
+  )!;
+  const source = sources.of(records('voyage'))!;
+  const { engine } = bodyOf(PLANNED);
+  const offer = sourceReportEditor(
+    host,
+    source,
+    { label: '', choices: undefined },
+    sources.names,
+  );
+  assert.match(offer, /Set another list beside it/u);
+  assert.ok(offer.includes(encodeURIComponent(records('voyage_cost'))));
+  // Without the second side the form is that of a report on one list.
+  const alone = sentForm(
+    sourceReportEditor(host, source, { label: 'One', choices: engine }),
+  );
+  const drafted = sourceReportSubmission(targets(), alone);
+  assert.equal(bodyOf(drafted as never).engine.beside, undefined);
+});
+
+void test('the assistant drafts the same member as the form', async () => {
+  const definition = AUTHORED;
+  const options = customizationTargets(definition as never);
+  const { engine } = bodyOf(COUNTED);
+  let system = '';
+  const toolInput = {
+    kind: 'addReportRevision',
+    report: {
+      listSurfaceId: list('own_tally'),
+      label: 'Ropes, ours and the loft',
+      status: 'active',
+      engine,
+    },
+  };
+  const model: DraftingModel = {
+    modelId: 'scripted',
+    next(request) {
+      if (choosesKinds(request))
+        return Promise.resolve(kindChoice([toolInput]));
+      system = request.system;
+      return Promise.resolve({
+        text: '',
+        toolCalls: [
+          { id: 'call-1', input: toolInput, name: DRAFT_CUSTOMIZATION_TOOL },
+        ],
+      });
+    },
+  };
+  const result = await draftPatchFromRequest(
+    model,
+    'Compare our ropes with what the loft counted.',
+    options,
+  );
+  assert.ok(result.status === 'parsed', JSON.stringify(result));
+  const member = (patch: unknown) => ({
+    ...(patch as Json),
+    reportId: null,
+    revisionId: null,
+  });
+  assert.deepEqual(member(result.patch), member(COUNTED));
+  assert.ok(system.includes(ledTo('own_tally_rope')));
+  assert.equal(
+    booksChain([...TYPES, result.patch as unknown as Json]).status,
+    'applied',
+  );
+});
+
+void test('what does not go together is refused in words', () => {
+  const { engine } = bodyOf(COUNTED);
+  const beside = engine.beside!;
+  const other = (
+    change: Partial<typeof beside>,
+    more: Partial<SourceReportChoices> = {},
+  ) => problem({ ...engine, ...more, beside: { ...beside, ...change } });
+  const [first, second] = beside.on;
+  assert.match(
+    other({ on: [{ columnId: first!.columnId }, second!] })!,
+    /Say whether “Rope, the record” meets by its name or by its code\. The code is safer/u,
+  );
+  assert.match(
+    other({ on: [{ columnId: first!.columnId, by: 'code' }, second!] })!,
+    /“Rope, the record” has no code to meet by/u,
+  );
+  assert.match(
+    other({ on: [first!] })!,
+    /each column of the rows what it meets/u,
+  );
+  assert.match(
+    other({ pairs: [...beside.pairs, ...beside.pairs] })!,
+    /Each figure needs one/u,
+  );
+  assert.match(other({ theirs: beside.ours })!, /two names/u);
+  assert.match(
+    other({}, { compare: 'before' })!,
+    /a second period are for a report on one list/u,
+  );
+  assert.match(
+    other({
+      turns: [
+        { from: 'BOX', is: '12', to: 'coil' },
+        { from: 'coil', is: '2', to: 'm' },
+      ],
+    })!,
+    /Turn each unit once/u,
+  );
+  const plan = bodyOf(PLANNED).engine;
+  const paid = plan.beside!;
+  assert.match(
+    problem({
+      ...plan,
+      beside: { ...paid, on: [{ columnId: field('voyage_cost_day') }] },
+    })!,
+    /“Day” is a day and “The record itself” is not, so they cannot meet/u,
+  );
+  assert.match(
+    problem({
+      ...plan,
+      beside: { ...paid, on: [{ columnId: itself('voyage_cost') }] },
+    })!,
+    /name records of two kinds, so they cannot meet by the record/u,
+  );
+  // A turned figure is for two sides; a line of a statement turns by itself.
+  const one = { ...engine };
+  delete one.beside;
+  assert.match(
+    problem({ ...one, figures: [{ ...one.figures[0]!, turned: true }] })!,
+    /only beside another list/u,
+  );
+});
+
+void test('who approves reads both sides, how they meet and what is worked out', () => {
+  const { sources } = targets();
+  const { engine } = bodyOf(COUNTED);
+  const said = sourceReportWords(
+    sources.of(engine.sourceId),
+    engine,
+    sources.of(engine.beside!.sourceId),
+  ).join(' ');
+  for (const words of [
+    /“Our tally” reads “Own tally”/u,
+    /Beside it stands “The loft”: “Loft slip”/u,
+    /Rope, the record is What, by the name and Quay is Where, whatever its capitals/u,
+    /“Difference” is “We have” less “They counted”/u,
+    /What is only on one side is shown as not there/u,
+    /Totals are worked out from the totals/u,
+  ])
+    assert.match(said, words);
+});
+
+void test('a percent is of the size, exact, and of nothing there is none', () => {
+  assert.equal(percentOf('-120.00', '-100.00'), '-120.0');
+  assert.equal(percentOf('-40.00', '-100.00'), '-40.0');
+  assert.equal(percentOf('1', '3'), '33.3');
+  assert.equal(percentOf('1', '800'), '0.1');
+  assert.equal(percentOf('-1', '100000'), '0.0');
+  assert.equal(percentOf('5', '0.00'), null);
+  assert.equal(lessThat('100.10', '0.2'), '99.90');
+});
+
+void test('a report on one list keeps its bytes and its reader', () => {
+  // As they were before a second side was known.
+  const digests = READY_SOURCE_REPORTS.map(({ choices }) =>
+    reportDigest({
+      version: 'source-report/v1',
+      source: { queryId: 'a.b:query.c' },
+      engine: choices,
+    } as never),
+  );
+  assert.deepEqual(digests, BEFORE);
+  for (const { choices } of READY_SOURCE_REPORTS)
+    assert.equal(usesTwoSides(choices), false);
+  assert.equal(usesTwoSides(bodyOf(COUNTED).engine), true);
+  assert.ok(BESIDE_SURFACE_READER > 275);
+});
+
+void test('every kind of income and of cost stands on one of the two sides', () => {
+  const groups = { income: new Set<string>(), expense: new Set<string>() };
+  for (const kind of Object.keys(ACCOUNT_KINDS))
+    for (const of of ['income', 'expense'] as const)
+      groups[of].add(
+        groupOf({ class: of, group: `northstar.ledger:role.${kind}` }),
+      );
+  const sold = new Set(['income', 'otherIncome']);
+  const cost = new Set(['costOfSales', 'operating', 'otherCosts']);
+  const balance = new Set(['fixedAssets', 'loans']);
+  for (const group of [...groups.income, ...groups.expense])
+    assert.ok(
+      sold.has(group) || cost.has(group) || balance.has(group),
+      `${group} is in no side`,
+    );
+});
+
+void test('it is closed in the real sign-in, by what already closes a source', () => {
+  for (const report of [COUNTED, PLANNED])
+    assert.equal(holdsClosedPart(report as never), true);
+});
+
+void test('a release with a second side asks for its own reader, one without does not', () => {
+  const floor = (...reports: readonly Json[]) =>
+    parseCompiledApplication(
+      historyRelease([...TYPES, ...reports]),
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!.requiredRuntimeCapability.minimumVersion;
+  const alone = sourceReportPatch(
+    AUTHORED,
+    list('voyage'),
+    { reads: records('voyage') },
+    { label: 'Plans', 'by0.column': field('voyage_name') },
+  );
+  assert.ok(floor(COUNTED) >= BESIDE_SURFACE_READER);
+  assert.ok(floor(alone) < BESIDE_SURFACE_READER);
+});

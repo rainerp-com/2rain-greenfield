@@ -535,6 +535,7 @@ export const reachabilityProducers = [
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/starter-bill-first.test.ts',
+    'test/unit/report-two.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',
@@ -717,6 +718,7 @@ export const reachabilityProducers = [
     'test/unit/take-quantity.test.ts',
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/workflow-happened.test.ts',
+    'test/unit/books-names-kept.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

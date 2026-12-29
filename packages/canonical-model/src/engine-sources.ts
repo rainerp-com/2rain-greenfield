@@ -81,6 +81,10 @@ export type EngineValue =
       readonly kind: 'record';
       readonly typeIds: readonly string[];
       readonly title?: EngineColumnRef;
+      /** REPORT-TWO-1: where the title says both, the columns that hold its
+       * name alone and its code: another list may know it by either. */
+      readonly name?: EngineColumnRef;
+      readonly code?: EngineColumnRef;
     }
   /** The page of the staff sign-in where a person confirms an act on this row:
    * its path, `/page#values`. A reader draws it as a link that says `label`;
@@ -568,6 +572,13 @@ function columnsProblem(
       byId.get(beside.columnId)?.value.kind !== 'text'
     )
       return `${columnId} goes with a text column that is not there`;
+    if (
+      value.kind === 'record' &&
+      [value.name, value.code].some(
+        (one) => one && byId.get(one.columnId)?.value.kind !== 'text',
+      )
+    )
+      return `${columnId} is called by a text column that is not there`;
     if (
       value.kind === 'choice' &&
       !distinct(value.options.map(({ optionId }) => optionId))
