@@ -22,6 +22,7 @@ import {
   companyMoveSentence,
   NO_NAMES,
 } from '../../../packages/postgres-provider/src/company-move-words.js';
+import { mailRefusalSentence } from '../../../packages/postgres-provider/src/mail-refusals.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
 import { recordCodeSentence } from '../../../packages/runtime/src/record-codes.js';
@@ -105,6 +106,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'documentChanged previewChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
     lineFill: 'claimMismatch stalePreview',
     link: 'revisionConflict staleRevision',
+    mail: 'mailboxChanged signInGone',
     openItem:
       'dueDateChanged lineSourceChanged linesChanged policyChanged recordChanged staleRelease supplyTargetChanged supplyWithdrawRefused totalChanged',
     openItemPost: 'previewChanged recordChanged sourceChanged',
@@ -141,6 +143,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
       'accountUnavailable approvalDelegation companyUnavailable readUnavailable unavailable',
     lineFill: 'sourceUnavailable stateRefused',
     link: 'recordOtherCompany recordUnknown',
+    mail: 'companyUnknown denied ownerOnly',
     linkedStep: 'unavailable',
     openItem: 'recordMissing unavailable',
     openItemPost: 'sourceUnavailable',
@@ -177,6 +180,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     daily: 'listInvalid',
     delivery: 'invalid',
     inbox: 'invalidAction',
+    mail: 'input',
     ledger: 'instantWithoutOffset invalidOperation invalidPeriod pageSize',
     openItem: 'invalidOperation',
     schedule: 'invalid stepPastInvalid',
@@ -237,7 +241,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     daily:
       'claimInvalid dueOutOfOrder dueWithoutCause finishInvalid itemDeadline itemFinal itemFixed otherRecord stepNotListed',
     docgen: 'raisedImmutable raisedUnbound releaseRefused',
-    email: 'answer answerSeconds',
+    email: 'answer answerSeconds order',
     fixedAsset:
       'belowResidual calendarRefused immutable invalidAmounts invalidLife invalidMode periodOutOfLife totalMismatch',
     import: 'kept rehearsalCannotCommit reservationIsolation',
@@ -1746,6 +1750,8 @@ function elsewhere(error: Error): string | null {
     }
     case 'recordCode':
       return recordCodeSentence(message);
+    case 'mail':
+      return mailRefusalSentence(message);
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':

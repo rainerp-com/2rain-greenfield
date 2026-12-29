@@ -394,6 +394,7 @@ export * from './notice-source.js';
 export * from './ready-source.js';
 export * from './time-source.js';
 export * from './paper-source.js';
+export * from './mail-source.js';
 export * from './approval-source.js';
 export * from './open-document-source.js';
 export * from './standing-open-sources.js';

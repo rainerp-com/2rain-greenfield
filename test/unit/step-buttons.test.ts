@@ -16,6 +16,7 @@ import {
   readStepSubmission,
   stepPage,
 } from '../../apps/web/src/step-button.js';
+import { cameBackPage } from '../../apps/web/src/surface-runtime.js';
 import {
   allPopupOptions,
   buttonContract,
@@ -86,6 +87,7 @@ import { levyOver250 } from '../helpers/workflow-flow-text.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
+import { mailedAuthored } from '../helpers/mailbox-lists.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
 
 type Row = Record<string, unknown>;
@@ -255,6 +257,7 @@ const DESIGNS = [
       camera: 'on',
     },
   ]),
+  mailedAuthored() as Row,
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
   for (const [authored, source, wanted] of [
@@ -490,6 +493,7 @@ const GOOD: Readonly<Record<string, string>> = {
   choice: 'gate',
   record: RECORD,
   company: COMPANY,
+  secret: 'sealed.made-up',
 };
 const goodAnswers = ({ button }: StepButtonEntry) =>
   Object.fromEntries(
@@ -722,6 +726,60 @@ for (const entry of entries)
     assert.ok(later?.kind === 'refused' && later.reason === 'changed');
     assert.equal(did.filter((one) => one === 'run').length, 1);
   });
+
+test('MAIL-1: a secret is sealed before anything is done with it, and no page draws it', async () => {
+  const entry = buttonEntry('connectMailbox')!;
+  const { authored, option } = placeOf(entry);
+  const made = popupCommand([option], command(option));
+  const { kind: _kind, ...revision } = made;
+  void _kind;
+  const view = viewOf(applied(authored, made));
+  const press = pressOf(option, revision);
+  const typed = { ...goodAnswers(entry), password: 'made up words' };
+  for (const [seal, kept] of [
+    [
+      (_view: unknown, _thing: unknown, ask: string) =>
+        Promise.resolve(`sealed.${ask}`),
+      'sealed.password',
+    ],
+    // An engine without a seal gets nothing of it.
+    [undefined, 'x'],
+  ] as const) {
+    const gateway = gatewayOf(
+      engineOf(entry, [], {
+        did: () => Promise.resolve(null),
+        ...(seal && { seal }),
+      }),
+    );
+    const answers = await gateway.sealed(view, press, typed);
+    assert.deepEqual(answers, { ...typed, password: kept });
+    const wrong = await gateway.read(view, press, {
+      answers: { ...answers, address: '' },
+      search: {},
+    });
+    assert.equal(wrong?.kind, 'ask');
+    assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
+  }
+});
+
+test('MAIL-1: what an act came to at an outside service stands on the page of any act', () => {
+  const told = { title: 'Fetch a <kiln>', ok: true, says: 'The kiln is here.' };
+  const done = cameBackPage(told);
+  assert.equal(done.statusCode, 200);
+  assert.match(done.html!, /<h1>Fetch a &lt;kiln&gt;<\/h1>/u);
+  assert.match(done.html!, /data-step-done>The kiln is here\./u);
+  const not = cameBackPage({ ...told, ok: false, says: 'Not yours.' });
+  assert.equal(not.statusCode, 403);
+  assert.match(not.html!, /data-step-refused="notAllowed">Not yours\./u);
+  // Nothing to press again, and nobody is told more than that it was not done.
+  assert.doesNotMatch(not.html!, /<form/u);
+  assert.match(cameBackPage(null).html!, /Nothing was changed/u);
+  // Only what is not known yet is asked again, and by a link too.
+  assert.doesNotMatch(done.html!, /http-equiv/u);
+  const asks = cameBackPage({ ...told, lookAgain: '?state=a&b' }).html!;
+  assert.match(asks, /http-equiv="refresh" content="5;url=\?state=a&amp;b"/u);
+  assert.match(asks, /data-step-look-again href="\?state=a&amp;b"/u);
+});
 
 /** Every kind of ask, lines, and a right in a second company. */
 const SOUTH = randomUUID();

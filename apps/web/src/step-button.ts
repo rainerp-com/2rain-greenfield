@@ -179,6 +179,9 @@ function control(ask: StepAskShown, search: string, called = ''): string {
     case 'quantity':
     case 'amount':
       return plain('', 'inputmode="decimal" ');
+    case 'secret':
+      // Never with what was typed.
+      return `<input type="password" autocomplete="new-password" ${ask.maximumLength ? `maxlength="${String(ask.maximumLength)}" ` : ''}${name}>`;
     case 'text': {
       // A longer text is written on several lines.
       if ((ask.maximumLength ?? 0) > 240)
@@ -195,6 +198,36 @@ function control(ask: StepAskShown, search: string, called = ''): string {
  * on the button and on the yes may say anything. */
 const acts = ({ label, does, effects, fixed }: StepActShown): string =>
   `<section data-step-act><p>This is “${h(label)}”. ${h(does)}${effects.length ? ` <strong data-step-effects>${h(effects.join(' '))}</strong>` : ''}</p>${fixed.length ? `<p>Filled in on this button:</p><dl class="record-fields" data-step-fixed>${fixed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.value)}</dd></div>`).join('')}</dl>` : ''}</section>`;
+
+/** MAIL-1: what an act came to outside, for the person who was sent there. */
+export interface StepCameBack {
+  /** The act's own label. */
+  readonly title: string;
+  readonly ok: boolean;
+  readonly says: string;
+  /** Not known yet: the page asks again by itself, at this query. */
+  readonly lookAgain?: string;
+}
+/** It is said on the page of any act: done, or why it was not. */
+export const cameBackAnswer = (told: StepCameBack | null): StepAnswer => {
+  const button = { title: told?.title ?? 'Not done', actionId: '', yes: '' };
+  return told?.ok
+    ? {
+        kind: 'done',
+        button: button as StepAnswer['button'],
+        says: [told.says],
+        goesOn: null,
+        digest: '',
+      }
+    : {
+        kind: 'refused',
+        button: button as StepAnswer['button'],
+        reason: 'notAllowed',
+        sentence:
+          told?.says ??
+          'This could not be done now. Nothing was changed. Begin again where you came from.',
+      };
+};
 
 export function stepPage(
   answer: StepAnswer,
@@ -331,7 +364,7 @@ export function stepPage(
       );
     case 'done':
       return whole(
-        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
+        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.away?.href.startsWith('https://') ? `<p><a class="primary-action" data-step-away rel="noreferrer" href="${h(answer.away.href)}">${h(answer.away.label)}</a></p>` : ''}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
           answer.goesOn
             ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${answer.act ? acts(answer.act) : ''}${form(
                 'confirm',

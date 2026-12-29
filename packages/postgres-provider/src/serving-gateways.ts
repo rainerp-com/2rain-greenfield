@@ -25,7 +25,8 @@ import { statementIssuePermission } from '../../canonical-model/src/customer-sta
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { postgresConfirmationGrantStore } from './confirmation-grant-store.js';
 import type { CompanyCivilDays } from '../../runtime/src/civil-date.js';
-import { NO_MAIL_SERVICE } from '../../runtime/src/mail-sender.js';
+import { companySenderReader } from './document-email.js';
+import { mailboxEngines, type OutlookAppName } from './mailbox-acts.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { STATED_TOTAL_CAPABILITY } from '../../canonical-model/src/stated-total.js';
 import { recordImportPermission } from '../../canonical-model/src/record-import.js';
@@ -309,6 +310,9 @@ export function composeServingGateways(
      * shares. A test names a type of its own with it, in the database as well;
      * production never passes it and has the contacts' list, and nothing else. */
     readonly sharedPressList?: SharedPressList;
+    /** MAIL-1: the app registered at Microsoft. A test hands one in; production
+     * never does, so Outlook is closed. */
+    readonly outlookApp?: OutlookAppName;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -1188,7 +1192,7 @@ export function composeServingGateways(
     pool: runtimePool,
     queryGateway,
     documents,
-    sender: NO_MAIL_SERVICE,
+    senderOf: companySenderReader(runtimePool),
   };
   const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
   const engines = stepEngines([
@@ -1256,6 +1260,11 @@ export function composeServingGateways(
     ),
     emailEngine('emailPaper', emailing),
     emailEngine('sendReminder', emailing),
+    ...mailboxEngines({
+      pool: runtimePool,
+      queryGateway,
+      ...(options.outlookApp && { outlook: options.outlookApp }),
+    }),
     ...buyingNeeds(
       runtimePool,
       buyingOrders(

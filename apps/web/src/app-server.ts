@@ -76,6 +76,7 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
+  cameBackPage,
   returnShown,
   withLandingNotice,
   openAccountsCompanies,
@@ -1492,6 +1493,28 @@ async function handleRequest(
     }
     return;
   }
+  if (
+    gateways?.cameBack &&
+    request.method === 'GET' &&
+    url.pathname === '/steps/back'
+  ) {
+    // The state in it is this person's own, for one use, so a link somebody else
+    // made does nothing here. The address holds a code: it goes nowhere on.
+    const { html, statusCode } = cameBackPage(
+      await entry
+        .run({ headers: request.headers }, (view) =>
+          gateways.cameBack!(view, url.searchParams),
+        )
+        .catch(() => null),
+    );
+    response.writeHead(statusCode, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+    });
+    response.end(html);
+    return;
+  }
   if (documents && url.pathname === '/documents') {
     await documents(request, response, url, sameOriginRequest(request));
     return;
@@ -2175,9 +2198,13 @@ async function handleRequest(
         writeHtml(response, { statusCode: 403, html: '' });
         return;
       }
+      // MAIL-1: who comes back from an outside service comes from another site,
+      // where a browser keeps a strict cookie to itself. Only the fixture's
+      // person is in it, and only a demo that has such a way back is looser: the
+      // cookie of a real sign-in is another one, made elsewhere.
       response.setHeader(
         'set-cookie',
-        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=Strict`,
+        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=${gateways?.cameBack ? 'Lax' : 'Strict'}`,
       );
       // Return to the page, dropping any prepared Task owned by the prior actor.
       for (const name of [...url.searchParams.keys()])

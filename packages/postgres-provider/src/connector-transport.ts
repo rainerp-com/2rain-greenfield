@@ -34,6 +34,7 @@ import { createHash } from 'node:crypto';
 
 import {
   ConnectorSecretError,
+  endingSecrets,
   type ConnectorSecretErrorCode,
   looksLikeCredential,
   type SecretResolver,
@@ -56,6 +57,8 @@ export type ConnectorTransportErrorCode =
   | 'connector.unrecordedRequest'
   | 'connector.fixtureRefused'
   | 'connector.secretWithoutResolver'
+  | 'connector.keysNotKept'
+  | 'connector.answerWithoutKeys'
   | ConnectorSecretErrorCode;
 
 export class ConnectorTransportError extends Error {
@@ -92,8 +95,19 @@ export interface ConnectorOperation {
   /**
    * `json` (default): `body` is sent as is. `form`: `form` and the
    * connection's `formSecrets` are sent `application/x-www-form-urlencoded`.
+   * `text` (MAIL-1): `body` is sent as is, as `text/plain`: a whole email.
    */
-  readonly encoding?: 'json' | 'form';
+  readonly encoding?: 'json' | 'form' | 'text';
+  /**
+   * MAIL-1: the answer IS a key (a token call). These string members of its JSON
+   * body go to the caller's `keep` and nowhere else: the caller is given the
+   * rest, and `[secret]` in their place. An answer with a success status that is
+   * no JSON object, or lacks one that is `required`, is refused.
+   */
+  readonly answersWithKeys?: readonly {
+    readonly member: string;
+    readonly required: boolean;
+  }[];
   /** The accept header; default `application/json`. */
   readonly accept?: string;
 }
@@ -130,6 +144,14 @@ export interface ConnectorRequest {
   /** The plain fields of a `form` operation. */
   readonly form?: Readonly<Record<string, string>>;
   readonly connection?: ConnectorConnection;
+  /**
+   * MAIL-1: what is done with the keys an operation answers with
+   * (`answersWithKeys`), while they are in clear: sealed, or used at once. Without
+   * it such an operation is refused before anything is sent.
+   */
+  readonly keep?: (
+    keys: Readonly<Record<string, SecretValue>>,
+  ) => Promise<void> | void;
 }
 
 export interface ConnectorResponse {
@@ -263,11 +285,14 @@ export function buildConnectorRequest(
   const formSecrets = Object.keys(connection?.formSecrets ?? {});
   let contentType: string | null = null;
   let liveBody: BuiltRequest['liveBody'] = () => null;
-  if (encoding === 'json') {
+  if (!!operation.answersWithKeys !== !!request.keep)
+    throw refuse('connector.keysNotKept');
+  if (encoding !== 'form') {
     if (request.form !== undefined || formSecrets.length > 0)
       throw refuse('connector.parameterRefused');
     const body = request.body ?? null;
-    if (body !== null) contentType = 'application/json';
+    if (body !== null)
+      contentType = encoding === 'text' ? 'text/plain' : 'application/json';
     liveBody = () => body;
   } else {
     if (request.body !== undefined) throw refuse('connector.parameterRefused');
@@ -294,6 +319,47 @@ export function buildConnectorRequest(
   )
     throw refuse('connector.requestTooLarge');
   return { operation, auth, url, contentType, body, liveBody };
+}
+
+/**
+ * MAIL-1: hands the keys of an answer to whoever keeps them, and takes them out
+ * of what the caller is given. An answer that is no success has none.
+ */
+async function withoutKeys(
+  { operation }: BuiltRequest,
+  request: ConnectorRequest,
+  response: ConnectorResponse,
+): Promise<ConnectorResponse> {
+  const { answersWithKeys } = operation;
+  if (!answersWithKeys) return response;
+  const success = response.status >= 200 && response.status < 300;
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(response.body);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      throw new Error('no object');
+    body = parsed as Record<string, unknown>;
+  } catch {
+    // Its text could hold a key, so nothing of it is told.
+    if (!success) return { ...response, body: '' };
+    throw new ConnectorTransportError(
+      'connector.answerWithoutKeys',
+      request.correlationId,
+    );
+  }
+  const keys: Record<string, string> = {};
+  for (const { member, required } of answersWithKeys) {
+    const value = body[member];
+    if (typeof value === 'string' && value !== '') keys[member] = value;
+    else if (required && success)
+      throw new ConnectorTransportError(
+        'connector.answerWithoutKeys',
+        request.correlationId,
+      );
+    if (Object.hasOwn(body, member)) body[member] = RECORDED_SECRET_FIELD;
+  }
+  if (success) await endingSecrets(keys, (values) => request.keep!(values));
+  return { ...response, body: JSON.stringify(body) };
 }
 
 /** Every header name the definition sends a secret in (`auth.scheme: 'header'`). */
@@ -500,11 +566,11 @@ function liveConnectorTransport(
             chunks.push(next.value);
           }
         }
-        return {
+        return withoutKeys(built, request, {
           status: response.status,
           headers: pickHeaders(definition, response.headers),
           body: Buffer.concat(chunks).toString('utf8'),
-        };
+        });
       };
       return withConnectionSecrets(
         options.resolver,
@@ -634,12 +700,18 @@ export function fixtureCarriesSecret(exchange: RecordedExchange): boolean {
 
 export interface RecordedTransportOptions {
   readonly resolver?: SecretResolver;
+  /**
+   * MAIL-1: what stands in an answer in place of `{{name}}`, made up while the
+   * test runs: a recorded answer itself holds no key and nothing like one.
+   */
+  readonly fills?: Readonly<Record<string, () => string>>;
 }
 
 export class RecordedTransport implements ConnectorTransport {
   readonly kind = 'recorded' as const;
   readonly #exchanges = new Map<string, ConnectorResponse>();
   readonly #resolver: SecretResolver | undefined;
+  readonly #fills: Readonly<Record<string, () => string>>;
   /** Digests answered, in order: what the code under test sent. */
   readonly sent: string[] = [];
 
@@ -659,6 +731,7 @@ export class RecordedTransport implements ConnectorTransport {
       );
     }
     this.#resolver = options.resolver;
+    this.#fills = options.fills ?? {};
   }
 
   async send(
@@ -686,10 +759,14 @@ export class RecordedTransport implements ConnectorTransport {
             request.correlationId,
           );
         this.sent.push(digest);
-        return Promise.resolve({
+        return withoutKeys(built, request, {
           status: response.status,
           headers: pickHeaders(definition, Object.entries(response.headers)),
-          body: response.body,
+          body: response.body.replaceAll(
+            /\{\{([a-zA-Z]+)\}\}/gu,
+            (whole, name: string) =>
+              Object.hasOwn(this.#fills, name) ? this.#fills[name]!() : whole,
+          ),
         });
       },
     );

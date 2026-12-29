@@ -853,7 +853,7 @@ process.stdout.write(JSON.stringify(applicationBeforeStockCountWorkflow().releas
           const waiting = () =>
             runtime.entry.run({ headers }, async (view) =>
               (await runtime.workflowAnswers.open(view)).rows.map(
-                ({ says, asked, record }) => [says, asked, record.recordId],
+                ({ says, asked, record }) => [says, asked, record?.recordId],
               ),
             );
           expect(await waiting()).toEqual([]);

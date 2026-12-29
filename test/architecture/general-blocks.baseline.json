@@ -122,7 +122,8 @@
     "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
     "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
-    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days"
+    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "'/steps/back'": "the act block: the one way back from an outside service that any act led to; what it came to stands on the page of any act"
   },
   "handMadePages": {
     "BOOKS": {

@@ -8,7 +8,7 @@ import {
   type DocumentEmailBinding,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
-import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
+import type { CompanySender } from '../../../packages/runtime/src/mail-sender.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 
 export interface DocumentEmailGateway {
@@ -22,7 +22,11 @@ export interface DocumentEmailGateway {
     companies: readonly string[],
     recordIds: readonly string[],
   ) => Promise<ReadonlyMap<string, readonly DocumentEmailRecord[]>>;
-  readonly sender: Pick<MailSender, 'id' | 'nothingLeaves'>;
+  /** How a company sends (MAIL-1). */
+  readonly senderOf: (
+    view: RequestRuntimeView,
+    company: string,
+  ) => Promise<CompanySender>;
 }
 
 /** An email being written, with the file the person reads. */
@@ -93,7 +97,7 @@ export function readEmailForm(
   )
     return null;
   if (action === 'confirm') {
-    if (!only(...fields, 'toFieldId', 'sender', 'confirmationGrant'))
+    if (!only(...fields, 'toFieldId', 'sender', 'mailbox', 'confirmationGrant'))
       return null;
     const said = DocumentEmailArguments.safeParse({
       to: to || null,
@@ -108,6 +112,13 @@ export function readEmailForm(
       reminder: null,
       owed,
       sender: submission.sender,
+      // Without one the yes names none; anything else is refused by its shape.
+      ...(submission.mailbox !== undefined && {
+        mailbox: {
+          connectionId: submission.mailbox.split(' ')[0],
+          revision: Number(submission.mailbox.split(' ')[1]),
+        },
+      }),
     });
     return said.success
       ? {
