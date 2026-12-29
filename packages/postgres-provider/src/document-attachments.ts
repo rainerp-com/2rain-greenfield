@@ -779,6 +779,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         );
         return { files: result.rows.map((row) => row.metadata), papers };
       },
+      { noTotals: page.files === true },
     );
     if (!papers) return files;
     // ROLE-PDF-1: a paper that shows something this person may not see is not
@@ -965,6 +966,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
         if (!row) throw notFound();
         return row.why === null ? { copy: row.copy } : { why: row.why };
       },
+      { noTotals: true },
     );
   }
 
@@ -2184,7 +2186,13 @@ export class PostgresDocumentGateway implements DocumentGateway {
     permissions: readonly string[],
     deadline: DocumentDeadline,
     work: (client: PoolClient, record: GoverningRecord) => Promise<T>,
-    options: { onCommitStart?: () => void; lockSources?: boolean } = {},
+    options: {
+      onCommitStart?: () => void;
+      lockSources?: boolean;
+      /** OUTSIDE-1: `work` looks at no value of the record, so its totals are
+       * not worked out: they read other tables, and wait where one is held. */
+      noTotals?: boolean;
+    } = {},
   ): Promise<T> {
     const context = trustedContextForRequestRuntimeView(view);
     deadline.remainingMilliseconds();
@@ -2269,21 +2277,25 @@ export class PostgresDocumentGateway implements DocumentGateway {
     const scopeParam = query.legalEntityScope?.operand.parameterId;
     if (Boolean(scopeParam) !== Boolean(target.companyId)) throw notFound();
     const readBack = await this.queryGateway
-      .invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          recordId: target.recordId,
-          ...(scopeParam && target.companyId
-            ? {
-                [scopeParam]:
-                  query.legalEntityScope?.cardinality === 'exactlyOne'
-                    ? target.companyId
-                    : [target.companyId],
-              }
-            : {}),
+      .invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: query.queryId,
+          arguments: {
+            recordId: target.recordId,
+            ...(scopeParam && target.companyId
+              ? {
+                  [scopeParam]:
+                    query.legalEntityScope?.cardinality === 'exactlyOne'
+                      ? target.companyId
+                      : [target.companyId],
+                }
+              : {}),
+          },
         },
-      })
+        options.noTotals ? { onlyTotals: new Set<string>() } : undefined,
+      )
       .catch(() => {
         throw notFound();
       });

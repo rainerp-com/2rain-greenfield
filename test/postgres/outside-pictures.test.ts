@@ -97,12 +97,11 @@ const pictureTest = (name: string, run: (w: PicturesWorld) => Promise<void>) =>
       await w.end();
     }
   });
-const COLOURS = [RED, GREEN, BLUE, GREY] as const;
 const plain = (red: number) =>
   photo(80, 60, {
     points: fields(80, 60, [[red, 0, 0], GREEN, BLUE, GREY]),
   });
-const marks = [{ field: PICTURES.machine.fieldId, label: 'Site picture' }];
+const marks = [{ field: PICTURES.machine.name, label: 'Site picture' }];
 const place = (local: string) => field(`${PLACE}_${local}`);
 const job = (w: PicturesWorld, stage: string) =>
   w.add(JOB, { [field(`${JOB}_name`)]: 'Roof', [STAGE]: stage });
@@ -142,7 +141,7 @@ pictureTest(
     assert.deepEqual(await seen(id), marks);
     assert.doesNotMatch(
       JSON.stringify(answer),
-      /IMG_|workshop|image\/|[0-9a-f]{64}|nsm_/u,
+      /IMG_|workshop|image\/|[0-9a-f]{64}|nsm_|northstar/u,
     );
     // By a stage, and of a type that all companies share.
     const done = await job(w, DONE);
@@ -157,20 +156,14 @@ pictureTest(
       png({ width: 1, height: 1, rows: Buffer.from([0, 9, 9, 9]) }),
     );
     await w.make();
-    assert.ok(await w.small(door, done, WITH.jobs, PICTURES.job.fieldId));
-    assert.ok(await w.small(door, yard, WITH.places, PICTURES.place.fieldId));
+    assert.ok(await w.small(door, done, WITH.jobs, PICTURES.job.name));
+    assert.ok(await w.small(door, yard, WITH.places, PICTURES.place.name));
     // One transaction that writes nothing is enough.
     const client = await w.visitor.connect();
     try {
       await client.query('BEGIN READ ONLY');
       assert.ok(
-        await w.small(
-          door,
-          id,
-          WITH.machines,
-          PICTURES.machine.fieldId,
-          client,
-        ),
+        await w.small(door, id, WITH.machines, PICTURES.machine.name, client),
       );
       await client.query('ROLLBACK');
     } finally {
@@ -198,36 +191,25 @@ pictureTest(
       `INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, copy)
        SELECT v.tenant_id, v.environment_id, $1, v.record_id, v.field_id, v.digest, (SELECT copy FROM platform.outside_pictures WHERE record_id = $2)
          FROM platform.document_versions v WHERE v.record_id = ANY($3) AND (v.record_id <> $2 OR v.field_id = $4)`,
-      [w.west, id, [id, hidden], PICTURES.inside.fieldId],
+      [w.west, id, [id, hidden], PICTURES.inside.name],
     );
     const { machine, inside } = PICTURES;
     for (const [what, ...[of, record, view, wanted]] of [
-      ['a field that no view shows', door, id, WITH.machines, inside.fieldId],
-      [
-        'a view of that record without it',
-        door,
-        id,
-        WITH.bare,
-        machine.fieldId,
-      ],
+      ['a field that no view shows', door, id, WITH.machines, inside.name],
+      ['a view of that record without it', door, id, WITH.bare, machine.name],
       ['a field that is no picture', door, id, WITH.machines, NAME],
+      ['its ID in the design', door, id, WITH.machines, machine.fieldId],
       ['a field nobody made', door, id, WITH.machines, 'none'],
       ['no field', door, id, WITH.machines, null],
-      [
-        'a record that is not shown',
-        door,
-        hidden,
-        WITH.machines,
-        machine.fieldId,
-      ],
-      ['one of another company', door, other, WITH.machines, machine.fieldId],
-      ['a guessed record', door, randomUUID(), WITH.machines, machine.fieldId],
-      ['no record', door, null, WITH.machines, machine.fieldId],
-      ['a guessed door', randomUUID(), id, WITH.machines, machine.fieldId],
-      ['no door', null, id, WITH.machines, machine.fieldId],
-      ['a view nobody made', door, id, 'none', machine.fieldId],
-      ['no view', door, id, null, machine.fieldId],
-      ['a door nobody signed', prepared, other, WITH.machines, machine.fieldId],
+      ['a record that is not shown', door, hidden, WITH.machines, machine.name],
+      ['one of another company', door, other, WITH.machines, machine.name],
+      ['a guessed record', door, randomUUID(), WITH.machines, machine.name],
+      ['no record', door, null, WITH.machines, machine.name],
+      ['a guessed door', randomUUID(), id, WITH.machines, machine.name],
+      ['no door', null, id, WITH.machines, machine.name],
+      ['a view nobody made', door, id, 'none', machine.name],
+      ['no view', door, id, null, machine.name],
+      ['a door nobody signed', prepared, other, WITH.machines, machine.name],
     ] as const)
       assert.equal(await w.small(of, record, view, wanted), null, what);
     // The view without it does not say that there is one.
@@ -286,7 +268,7 @@ pictureTest(
     await w.put('job', never, plain(4));
     await w.make();
     const ofJob = (id: string) =>
-      w.small(door, id, WITH.jobs, PICTURES.job.fieldId);
+      w.small(door, id, WITH.jobs, PICTURES.job.name);
     assert.ok(await w.small(door, archived));
     assert.ok(await w.small(door, without));
     assert.ok(await ofJob(done));
@@ -343,12 +325,8 @@ pictureTest(
         await Promise.all(
           [west, east, theirs].map(
             async (door) =>
-              (await w.small(
-                door,
-                yard,
-                WITH.places,
-                PICTURES.place.fieldId,
-              )) !== null,
+              (await w.small(door, yard, WITH.places, PICTURES.place.name)) !==
+              null,
           ),
         ),
         [true, true, false],
@@ -430,7 +408,7 @@ pictureTest(
     await w.make();
     const client = await w.visitor.connect();
     const read = () =>
-      w.small(door, id, WITH.machines, PICTURES.machine.fieldId, client);
+      w.small(door, id, WITH.machines, PICTURES.machine.name, client);
     try {
       await client.query("SET lock_timeout='20s'; SET statement_timeout='20s'");
       // The same wait, and nobody closes.

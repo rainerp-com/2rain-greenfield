@@ -12,7 +12,6 @@ import {
 import {
   alike,
   BLUE,
-  fields,
   GREEN,
   GREY,
   looked,

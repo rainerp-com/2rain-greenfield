@@ -14,10 +14,20 @@ import pg from 'pg';
 import {
   CHANGES,
   NAME,
+  PRICE,
+  SIZE,
   storageOf,
   type Json,
 } from '../helpers/outside-door-world.js';
-import { jobStage, SITE, viewIdOf } from '../helpers/outside-fixture.js';
+import {
+  jobStage,
+  machinesView,
+  SITE,
+  viewIdOf,
+} from '../helpers/outside-fixture.js';
+import { looked, photo } from '../helpers/made-pictures.js';
+import { PICTURES, putPicture } from '../helpers/outside-pictures-world.js';
+import { makeOutsidePicture } from '../../packages/postgres-provider/src/outside-pictures.js';
 import {
   entity,
   field,
@@ -37,8 +47,17 @@ import {
 import { setStaffPart } from '../helpers/staff-parts.js';
 
 /** And a page that shows jobs, so that not all a door shows is on one page. */
+/** The machines as in the other tests, with one picture of each. */
+const { machine: PICTURE } = PICTURES;
 const SHOWN: Parameters<typeof shop> = [
-  ...CHANGES,
+  ...CHANGES.flatMap((one) =>
+    'title' in one && one.title === machinesView.title
+      ? [
+          { kind: 'changeSet', patches: PICTURE.members },
+          { ...one, fields: [NAME, PRICE, SIZE, PICTURE.fieldId] },
+        ]
+      : [one],
+  ),
   (now: Json) => ({
     kind: 'declareOutsideView',
     entity: entity(JOB),
@@ -94,11 +113,25 @@ test('one owner opens the pages with a passkey, another closes them with one pre
             machines.columns.find((c) => c.canonicalFieldId === id)!
               .physicalName,
         );
-        await pool.query(
+        const digger = await pool.query<{ id: string }>(
           `INSERT INTO north_star_module."${machines.physicalTableName}" (tenant_id,environment_id,legal_entity_id,record_id,"${name!}","${site!}")
-           VALUES ($1,$2,$3,gen_random_uuid(),'Digger',true),($1,$2,$3,gen_random_uuid(),'Not shown',false)`,
+           VALUES ($1,$2,$3,gen_random_uuid(),'Digger',true),($1,$2,$3,gen_random_uuid(),'Not shown',false) RETURNING record_id AS id`,
           [tenantId, environmentId, f.company],
         );
+        await putPicture(pool, f.realm, PICTURE, {
+          record: digger.rows[0]!.id,
+          bytes: photo(1200, 900, { turn: 6 }),
+          scope: f.company,
+          by: f.company,
+        });
+        /** The worker's own look, on its own login. */
+        const cleaner = new pg.Pool({
+          connectionString: review.databaseUrl('north_star_workflow_worker'),
+          max: 1,
+        });
+        const makeSmall = async () => {
+          while (await makeOutsidePicture(cleaner));
+        };
 
         const jobs = (storageOf().entities as Json[]).find(
           ({ entityId }) => entityId === entity(JOB),
@@ -124,6 +157,9 @@ test('one owner opens the pages with a passkey, another closes them with one pre
         await setStaffPart(f, 'open-kinds', 'outsideDoor');
         await look(page);
         await says(page, 'Closed. Nobody outside was ever shown these pages.');
+        await makeSmall();
+        await look(page);
+        await page.getByText('Not made yet').waitFor();
         await press(page, 'Open for everyone');
         await says(page, 'must first give it the number that is changed');
         await pool.query(
@@ -153,6 +189,7 @@ test('one owner opens the pages with a passkey, another closes them with one pre
           '“Our machines”',
           'Size (Large, Small)',
           'Sell price in “What we rent”',
+          'Site picture (the picture, as a small copy without place and device)',
         ])
           assert.ok(terms.includes(words), `${words}: ${terms}`);
         // Beside what is signed, and no part of it.
@@ -182,8 +219,18 @@ test('one owner opens the pages with a passkey, another closes them with one pre
           .locator('p[role=status]')
           .filter({ hasText: /^Confirmed\. Decision reference/u })
           .waitFor();
-        // Signed, and not yet applied.
+        // Signed, and not yet applied: the owner sees what will go out.
+        await makeSmall();
         await look(page);
+        const image = page.getByRole('img', { name: 'Digger' });
+        assert.deepEqual(
+          await image.evaluate(async (one: HTMLImageElement) => {
+            one.loading = 'eager';
+            await one.decode();
+            return [one.naturalWidth, one.naturalHeight];
+          }),
+          [600, 800],
+        );
         await says(page, 'Closed.');
         await review.activations();
         await look(page);
@@ -221,7 +268,18 @@ test('one owner opens the pages with a passkey, another closes them with one pre
             rows[0]!.seen.records.map(({ fields }) => fields[0]!.value),
             ['Digger'],
           );
+          const { rows: small } = await visitor.query<{ copy: Buffer }>(
+            'SELECT platform.outside_picture($1,$2,$3,$4) AS copy',
+            [
+              doors[0]!.id,
+              viewIdOf(authored, 'What we rent'),
+              digger.rows[0]!.id,
+              PICTURE.name,
+            ],
+          );
+          assert.deepEqual(looked(small[0]!.copy).height, 800);
         } finally {
+          await cleaner.end();
           await visitor.end();
         }
         await page.goto(identityOrigin + '/staff');

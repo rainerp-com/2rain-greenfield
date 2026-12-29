@@ -77,9 +77,10 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       'company', p.entity #> '{legalEntity,column}', 'only', p.only_column, 'state', p.state_column,
       'stages', (SELECT coalesce(jsonb_agg(jsonb_build_object('item', s.key, 'of', s.value->'of') ORDER BY s.key), '[]')
         FROM jsonb_each(items) s WHERE s.value->>'above' = p.item AND s.value->>'kind' = 'stage'),
-      -- By its field, with the files the design takes there.
+      -- With the files the design takes there, and by a name that is no ID of
+      -- the design: such an ID keeps words a field had before.
       'pictures', (SELECT coalesce(jsonb_agg(jsonb_build_object('item', f.key, 'label', f.value->'label', 'field', f.value->'fieldId',
-            'files', f.value->'files') ORDER BY (f.value->>'at')::integer, f.key), '[]')
+            'name', left(encode(sha256(convert_to(f.value->>'fieldId', 'UTF8')), 'hex'), 32), 'files', f.value->'files') ORDER BY (f.value->>'at')::integer, f.key), '[]')
         FROM jsonb_each(items) f WHERE f.value->>'above' = p.item AND f.value->>'kind' = 'picture' AND f.value ? 'files'),
       'fields', (SELECT coalesce(jsonb_agg(jsonb_build_object('item', f.key, 'label', f.value->'label', 'unit', f.value->'unit',
             'unitColumn', CASE WHEN f.value ? 'unitField' THEN coalesce(p.columns #>> ARRAY[f.value->>'unitField', 'column'], '') END,
@@ -148,12 +149,13 @@ RETURNS TABLE (record uuid, copy bytea) LANGUAGE sql STABLE SET search_path = pg
 $$;
 
 -- 4. What a visitor may ask. Beside the fields of a record stands which of its
--- pictures are there to be asked for: the field, and what it is called.
+-- pictures are there to be asked for: what people read over it, and the name of
+-- the field to ask with, which tells no word (outside_reads).
 CREATE FUNCTION north_star_internal.outside_picture_marks(t uuid, e uuid, company uuid, place jsonb, answer jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN answer IS NULL OR place->'pictures' = '[]' THEN answer ELSE (
     WITH there AS MATERIALIZED (
-      SELECT c.record, p.ordinality AS n, jsonb_build_object('field', p.value->'field', 'label', p.value->'label') AS said
+      SELECT c.record, p.ordinality AS n, jsonb_build_object('field', p.value->'name', 'label', p.value->'label') AS said
         FROM jsonb_array_elements(place->'pictures') WITH ORDINALITY p CROSS JOIN LATERAL north_star_internal.outside_copies(t, e, company, place, p.value,
           ARRAY(SELECT (r->>'id')::uuid FROM jsonb_array_elements(answer->'records') r)) c)
     SELECT answer || jsonb_build_object('records', coalesce(jsonb_agg(r.value || jsonb_build_object('pictures',
@@ -194,7 +196,7 @@ DECLARE d platform.outside_doors; goes jsonb; kept jsonb; place jsonb; picture j
   goes := north_star_internal.outside_out(d);
   SELECT x.reads INTO kept FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);
   place := north_star_internal.outside_place(goes, kept, 'view ' || view);
-  SELECT p INTO picture FROM jsonb_array_elements(place->'pictures') p WHERE p->>'field' = wanted;
+  SELECT p INTO picture FROM jsonb_array_elements(place->'pictures') p WHERE p->>'name' = wanted;
   IF picture IS NULL THEN RETURN NULL; END IF; BEGIN
     IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, place || '{"fields":[]}', NULL, one, false) #> '{records,0}' IS NULL
       THEN RETURN NULL; END IF;

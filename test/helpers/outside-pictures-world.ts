@@ -35,6 +35,11 @@ const files = (local: string, label: string) => {
     members,
     local,
     fieldId: members[0]!.fieldId,
+    /** What a visitor asks for it by. */
+    name: createHash('sha256')
+      .update(members[0]!.fieldId)
+      .digest('hex')
+      .slice(0, 32),
     categoryId: members[1]!.categoryId!,
   };
 };
@@ -101,6 +106,58 @@ export interface Marked extends SeenRecord {
   readonly pictures?: readonly { readonly field: string; label: string }[];
 }
 
+/** A picture on a record, as an upload that passed its checks leaves it. */
+export async function putPicture(
+  admin: pg.Pool,
+  { tenantId, environmentId }: { tenantId: string; environmentId: string },
+  {
+    local,
+    fieldId,
+    categoryId,
+  }: Pick<(typeof PICTURES)[PictureField], 'categoryId' | 'fieldId' | 'local'>,
+  {
+    record,
+    bytes,
+    scope,
+    by,
+  }: { record: string; bytes: Buffer; scope: string; by: string },
+): Promise<string> {
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const link = randomUUID();
+  await admin.query(
+    `INSERT INTO platform.document_blobs (tenant_id, environment_id, owner_scope, digest, content_type, bytes)
+     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+    [
+      tenantId,
+      environmentId,
+      scope,
+      digest,
+      bytes[0] === 137 ? 'image/png' : 'image/jpeg',
+      bytes,
+    ],
+  );
+  await admin.query(
+    `INSERT INTO platform.document_versions (tenant_id, environment_id, link_id, version_id, upload_id, owner_scope, digest, entity_id,
+       record_id, record_revision, field_id, category_id, retention_class, file_name, actor_id, release_id, scan_policy_version)
+     SELECT $1, $2, $3, gen_random_uuid(), gen_random_uuid(), $4, $5, $6, $7, 1, $8, $9, 'northstar.documents:retention.manual',
+       'IMG_0007 workshop.jpg', $10, p.release_id, 'fixture/v1'
+       FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = ($1, $2)`,
+    [
+      tenantId,
+      environmentId,
+      link,
+      scope,
+      digest,
+      entity(local),
+      record,
+      fieldId,
+      categoryId,
+      by,
+    ],
+  );
+  return link;
+}
+
 export async function picturesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
   const w = await visitorWorld(admin, connection, pictureShop);
   const cleaner = new pg.Pool({
@@ -118,44 +175,18 @@ export async function picturesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     [...at, [DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download]],
   );
   /** A picture stands on a record; answers its link. */
-  const put = async (
+  const put = (
     where: PictureField,
     record: string,
     bytes: Buffer,
-    {
-      scope = where === 'place' ? 'shared' : w.west,
-      type = bytes[0] === 137 ? 'image/png' : 'image/jpeg',
-      name = 'IMG_0007 workshop.jpg',
-    } = {},
-  ) => {
-    const { local, fieldId, categoryId } = PICTURES[where];
-    const digest = createHash('sha256').update(bytes).digest('hex');
-    const link = randomUUID();
-    await admin.query(
-      `INSERT INTO platform.document_blobs (tenant_id, environment_id, owner_scope, digest, content_type, bytes)
-       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-      [...at, scope, digest, type, bytes],
-    );
-    await admin.query(
-      `INSERT INTO platform.document_versions (tenant_id, environment_id, link_id, version_id, upload_id, owner_scope, digest, entity_id,
-         record_id, record_revision, field_id, category_id, retention_class, file_name, actor_id, release_id, scan_policy_version)
-       SELECT $1, $2, $3, gen_random_uuid(), gen_random_uuid(), $4, $5, $6, $7, 1, $8, $9, 'northstar.documents:retention.manual', $10, $11,
-         p.release_id, 'fixture/v1' FROM platform.active_release_pointers p WHERE (p.tenant_id, p.environment_id) = ($1, $2)`,
-      [
-        ...at,
-        link,
-        scope,
-        digest,
-        entity(local),
-        record,
-        fieldId,
-        categoryId,
-        name,
-        w.ana.principalId,
-      ],
-    );
-    return link;
-  };
+    { scope = where === 'place' ? 'shared' : w.west } = {},
+  ) =>
+    putPicture(admin, w.scope, PICTURES[where], {
+      record,
+      bytes,
+      scope,
+      by: w.ana.principalId,
+    });
   /** The row that a person's press leaves (0370). */
   const takeOff = async (link: string, off = true) => {
     const { rowCount } = await admin.query(
@@ -174,7 +205,7 @@ export async function picturesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     door: string | null,
     record: string | null,
     view: string | null = WITH.machines,
-    wanted: string | null = PICTURES.machine.fieldId,
+    wanted: string | null = PICTURES.machine.name,
     on: pg.Pool | pg.PoolClient = w.visitor,
   ) =>
     (
