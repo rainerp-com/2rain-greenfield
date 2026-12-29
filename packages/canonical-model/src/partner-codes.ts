@@ -73,10 +73,7 @@ const IGNORED = new RegExp(`[${PARTNER_CODE_IGNORED}]+`, 'gu');
  * every code that is scanned is. Every other sign counts: "HX-9" is not "HX9".
  */
 export const partnerCodeKey = (code: string): string =>
-  code
-    .normalize('NFKC')
-    .replace(IGNORED, '')
-    .toLowerCase();
+  code.normalize('NFKC').replace(IGNORED, '').toLowerCase();
 
 const typeOf = (def: unknown, entityId: string) =>
   rows(def, 'entities').find((one) => one.entityId === entityId && active(one));
@@ -246,7 +243,8 @@ function namesOf(def: unknown, entityId: string): BoundPartnerCodes['names'] {
         )
           fields.add(String(one.fieldId));
     for (const one of rows(surface.form, 'references'))
-      if (lists.has(target(one.query))) fields.add(target(one.field) || String(one.field));
+      if (lists.has(target(one.query)))
+        fields.add(target(one.field) || String(one.field));
   }
   return [
     ...rows(def, 'relations')

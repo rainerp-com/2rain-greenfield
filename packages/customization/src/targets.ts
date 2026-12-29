@@ -1148,9 +1148,11 @@ export function documentOffers(
   const names = (
     query: Json,
     company: boolean,
+    /** The type of the paper's own record. */
+    header: string,
   ): { readonly names?: readonly DocumentTemplateLinkedChoice[] } => {
     const entityId = String((query.sourceEntity as Json).targetId);
-    const key = `${entityId} ${String(company)}`;
+    const key = `${entityId} ${String(company)} ${header}`;
     let found = placesOf.get(key);
     if (!found)
       placesOf.set(
@@ -1160,6 +1162,7 @@ export function documentOffers(
           entityId,
           company,
           linkName,
+          header,
         ).map((one) => ({
           fieldId: placeToken(one),
           label: one.label,
@@ -1198,6 +1201,7 @@ export function documentOffers(
   const listsOf = (
     relation: Json,
     company: boolean | null,
+    header: string,
     name: (childId: string) => string,
   ): DocumentTemplateTable[] => {
     const childId = String((relation.sourceEntity as Json).targetId);
@@ -1216,7 +1220,7 @@ export function documentOffers(
       )
       .map((query) => ({
         ...queryChoices(query),
-        ...names(query, Boolean(query.legalEntityScope)),
+        ...names(query, Boolean(query.legalEntityScope), header),
         relationId: String(relation.relationId),
         label: name(childId),
         ...(stages && { stages }),
@@ -1244,6 +1248,7 @@ export function documentOffers(
       listsOf(
         relation,
         company,
+        entityId,
         (childId) =>
           `${entityLabel.get(childId) ?? childId} (${relationLinkLabel(definition, String(relation.relationId))})`,
       ).map((table) => ({
@@ -1255,6 +1260,7 @@ export function documentOffers(
           listsOf(
             under,
             company,
+            entityId,
             (childId) => entityLabel.get(childId) ?? childId,
           ),
         ),
@@ -1289,7 +1295,7 @@ export function documentOffers(
               const worked = workedChoices(query);
               return {
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 ...(worked.length && { worked }),
               };
             })
@@ -1317,7 +1323,7 @@ export function documentOffers(
               )
               .map((query) => ({
                 ...queryChoices(query),
-                ...names(query, Boolean(query.legalEntityScope)),
+                ...names(query, Boolean(query.legalEntityScope), entityId),
                 relationId: String(relation.relationId),
                 label: entityLabel.get(childId) ?? childId,
               }))

@@ -201,15 +201,16 @@ export async function partnersOf(
   record: LinkedRecord,
 ): Promise<readonly LinkedRecord[]> {
   const found: LinkedRecord[] = [];
-  for (const type of pinnedPartnerCodes(
-    ask.view.projections.surface.payload,
-  )) {
+  for (const type of pinnedPartnerCodes(ask.view.projections.surface.payload)) {
     const names = type.names.filter(
       ({ entityId }) => entityId === record.entityId,
     );
-    const read = names.length && pinnedRecordReadQuery(ask.view, record.entityId);
+    const read =
+      names.length && pinnedRecordReadQuery(ask.view, record.entityId);
     if (!read) continue;
-    const links = names.flatMap(({ id, kind }) => (kind === 'link' ? [id] : []));
+    const links = names.flatMap(({ id, kind }) =>
+      kind === 'link' ? [id] : [],
+    );
     const scope = read.legalEntityScope;
     if (scope && !ask.company) continue;
     const result = await ask.queries
@@ -267,7 +268,9 @@ export async function partnerCodesNamed(
   const found: { code: PartnerCode; exact: boolean }[] = [];
   let more = false;
   if (key && said.length <= PARTNER_CODE_MAXIMUM_LENGTH)
-    for (const type of pinnedPartnerCodes(ask.view.projections.surface.payload)) {
+    for (const type of pinnedPartnerCodes(
+      ask.view.projections.surface.payload,
+    )) {
       if (ask.thingType && type.thing.entityId !== ask.thingType) continue;
       const partners = partnersNamed(type, ask.named);
       const looks = partners.length
@@ -375,7 +378,10 @@ export async function partnerName(
 export function thingsOf(
   codes: readonly PartnerCode[],
 ): readonly { readonly thing: PartnerCode['thing']; readonly said: string }[] {
-  const things = new Map<string, { thing: PartnerCode['thing']; said: string[] }>();
+  const things = new Map<
+    string,
+    { thing: PartnerCode['thing']; said: string[] }
+  >();
   for (const { thing, code, partner } of codes) {
     const key = `${thing.entityId} ${thing.recordId}`;
     const one = things.get(key) ?? { thing, said: [] };

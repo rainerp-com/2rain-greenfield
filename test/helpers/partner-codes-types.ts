@@ -14,7 +14,12 @@ const type = (label: string, fields: readonly object[] = []) => ({
   companyOwnership: 'entityOwned',
   fields: [{ label: 'Name', type: 'text', required: true }, ...fields],
 });
-const names = (of: string, target: string, label: string, required = false) => ({
+const names = (
+  of: string,
+  target: string,
+  label: string,
+  required = false,
+) => ({
   kind: 'addLink',
   entity: entity(of),
   target: entity(target),

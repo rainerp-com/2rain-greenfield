@@ -112,6 +112,7 @@ import {
 } from './document-template-sources.js';
 import { leftOutSentence, PAPER_PARENT } from './document-linked-sources.js';
 import {
+  addedOrderReader,
   asIssuedReader,
   linkedRecordReads,
   mayReadLinkedNames,
@@ -1593,6 +1594,7 @@ export class PostgresDocumentGateway implements DocumentGateway {
                   ...(origin !== undefined && { origin }),
                 };
           },
+          addedOrderReader(this.pool, view),
         ),
         brand: await this.companyBrand.resolve(
           view,

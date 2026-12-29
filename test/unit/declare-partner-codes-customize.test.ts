@@ -168,8 +168,12 @@ test('the form and the drafter give the same change', async () => {
   const offer = customization
     .changeKindOffers(partnerCodesKind, targets)
     .find((one) => (one as { entityId: string }).entityId === TAG);
-  const { kind: _kind, entity: _entity, codes: _codes, ...chosen } =
-    TAGS_ARE_CODES;
+  const {
+    kind: _kind,
+    entity: _entity,
+    codes: _codes,
+    ...chosen
+  } = TAGS_ARE_CODES;
   void [_kind, _entity, _codes];
   const input = customization.changeKindFormInput(
     partnerCodesKind,

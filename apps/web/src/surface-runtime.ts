@@ -8304,6 +8304,12 @@ export async function renderFileImport(
     const currencies = choices.map(
       (_, i) => form?.['currency-' + String(i + 1)] || null,
     );
+    const whose = choices.map(
+      (_, i) =>
+        (['theirs', 'ours'] as const).find(
+          (one) => one === form?.['whose-' + String(i + 1)],
+        ) ?? null,
+    );
     const kinds = Object.keys(form ?? {})
       .filter((key) => key.startsWith('kind:') && form?.[key] === 'yes')
       .map((key) => key.slice('kind:'.length));
@@ -8313,7 +8319,7 @@ export async function renderFileImport(
     const file = {
       bytes,
       name,
-      ...(choices.length ? { choices, currencies } : {}),
+      ...(choices.length ? { choices, currencies, whose } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
       ...(style ? { style } : {}),
@@ -8325,6 +8331,7 @@ export async function renderFileImport(
       name,
       choices,
       currencies,
+      whose,
       kinds,
       typed,
       saidCurrency,

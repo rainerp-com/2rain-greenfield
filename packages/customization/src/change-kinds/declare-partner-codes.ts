@@ -118,13 +118,13 @@ export function partnerCodesSentences(
   const after = new Map(partnerCodesOf(to).map((o) => [o.entityId, o]));
   return [
     ...[...after]
-      .filter(([id, one]) =>
-        JSON.stringify(before.get(id)) !== JSON.stringify(one),
+      .filter(
+        ([id, one]) => JSON.stringify(before.get(id)) !== JSON.stringify(one),
       )
       .map(([id, one]) => {
         const partner = linkName(to, one.partnerRelationId, id);
         const thing = linkName(to, one.thingRelationId, id);
-        return `Each record of “${typeLabel(to, id)}” is a code: “${field(to, one.codeFieldId)}” is what the record at “${partner}” calls the one at “${thing}”${one.wordsFieldId ? `, and “${field(to, one.wordsFieldId)}” its words for it` : ''}. Where a record already names that ${partner}, its codes find the ${thing}, exactly that code first; elsewhere a code that several have shows them all, each with its ${partner}. The search, a scan, an import of a file and the assistant find by them too. One code of one ${partner} stands for one ${thing}: a second is refused. Codes that stand twice already are kept, and people are asked which is meant until one is taken away. Who may not open the ${partner} or the ${thing} learns of neither by a code. Nobody gets a new right, and no record is changed.`;
+        return `Each record of “${typeLabel(to, id)}” is a code: “${field(to, one.codeFieldId)}” is what the record at “${partner}” calls the one at “${thing}”${one.wordsFieldId ? `, and “${field(to, one.wordsFieldId)}” its words for it` : ''}. One ${thing} may have several codes at one ${partner}: all of them find it, and a paper prints the one that was added last. Where a record already names that ${partner}, its codes find the ${thing}, exactly that code first; elsewhere a code that several have shows them all, each with its ${partner}. The search, a scan, an import of a file and the assistant find by them too. One code of one ${partner} stands for one ${thing}: a second is refused, capitals and spaces aside. Codes that stand twice already are kept, and people are asked which is meant until one is taken away. Who may not open the ${partner} or the ${thing} learns of neither by a code. Nobody gets a new right, and no record is changed.`;
       }),
     ...[...before.keys()]
       .filter((id) => !after.has(id))
@@ -141,8 +141,9 @@ const pick = (from: 'links' | 'texts') => (offer: unknown) =>
     label,
   }));
 const asked = (offer: unknown) => (offer as PartnerCodesOffer).codes === 'on';
-const stands = (key: keyof Omit<PartnerCodeType, 'entityId'>) =>
-  (offer: unknown) => (offer as PartnerCodesOffer).now?.[key] ?? '';
+const stands =
+  (key: keyof Omit<PartnerCodeType, 'entityId'>) => (offer: unknown) =>
+    (offer as PartnerCodesOffer).now?.[key] ?? '';
 
 /** PARTNER-CODES-1 descriptor: one schema for the form and the drafter. */
 export const partnerCodesKind = defineChangeKind({

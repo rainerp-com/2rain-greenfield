@@ -17498,15 +17498,17 @@ async function requireOwnCode(
   entity: StorageEntity,
   recordId: string,
 ): Promise<void> {
-  const sentence = await partnerCodeTaken(
+  const taken = await partnerCodeTaken(
     client,
     storage,
     view.projections.surface.payload,
     entity,
     recordId,
   );
-  if (sentence)
-    throw failure(PARTNER_CODE_TAKEN, sentence, entity.entityId, { sentence });
+  if (taken)
+    throw failure(PARTNER_CODE_TAKEN, taken.sentence, entity.entityId, {
+      ...taken,
+    });
 }
 
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,

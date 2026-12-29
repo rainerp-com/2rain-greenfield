@@ -18,7 +18,16 @@ const field = z.strictObject({ fieldId: id, label });
 // PAPER-NAMES-1: with `via`, a field of the record one or two links away.
 const place = field.extend({
   via: z
-    .array(z.strictObject({ relationId: id, queryId: id }))
+    .array(
+      z.strictObject({
+        relationId: id,
+        queryId: id,
+        // PARTNER-CODES-1: this step goes to the rows of codes that name the
+        // record before it, by their link to it: those of the partner that this
+        // link of the printed row, or of the paper's own record, names.
+        partner: id.optional(),
+      }),
+    )
     .min(1)
     .max(2)
     .optional(),

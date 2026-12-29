@@ -24,8 +24,16 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { keyReads } from './search-key-predicate.js';
 
 export const PARTNER_CODE_TAKEN = 'MODULE_PARTNER_CODE_TAKEN';
-export const partnerCodeTakenSentence = (code: string) =>
-  `“${code}” stands for something else at the same partner already. One code of one partner stands for one thing: use another code, or change the one that is there.`;
+export const partnerCodeTakenSentence = (code: string, name?: string) =>
+  `“${code}” is in use at this partner already${name ? `: it stands for ${name}` : ', for something else'}. One code of one partner stands for one thing. Use another code, or change the one that is there.`;
+/** What the row says, for who may be told more (`partner-code-refusal.ts`). */
+export interface PartnerCodeTaken {
+  readonly sentence: string;
+  readonly code: string;
+  readonly partner: string;
+  readonly thing: string;
+  readonly company: string;
+}
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
 const q = (identifier: string) => {
@@ -40,14 +48,14 @@ const keyOf = (text: string) =>
 const OWN = `tenant_id = north_star_internal.trusted_tenant_id()
       AND environment_id = north_star_internal.trusted_environment_id()`;
 
-/** The sentence of the refusal, or null. */
+/** The refusal, or null. */
 export async function partnerCodeTaken(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   surfacePayload: unknown,
   entity: StorageEntity,
   recordId: string,
-): Promise<string | null> {
+): Promise<PartnerCodeTaken | null> {
   const type = pinnedPartnerCodes(surfacePayload).find(
     ({ entityId }) => entityId === entity.entityId,
   );
@@ -116,5 +124,13 @@ export async function partnerCodeTaken(
       LIMIT 1`,
     values,
   );
-  return other.rows.length ? partnerCodeTakenSentence(row.code) : null;
+  return other.rows.length
+    ? {
+        sentence: partnerCodeTakenSentence(row.code),
+        code: row.code,
+        partner: row.partner,
+        thing: row.thing,
+        company: row.company ?? '',
+      }
+    : null;
 }

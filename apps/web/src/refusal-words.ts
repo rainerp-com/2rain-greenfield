@@ -1573,7 +1573,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   MODULE_NAMED_RECORD_MERGED:
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PARTNER_CODE_TAKEN:
-    'This code stands for something else at the same partner already. Use another code, or change the one that is there.',
+    'This code is in use at this partner already, for something else. Use another code, or change the one that is there.',
   MODULE_PIECE_STAYS:
     'What was finished here is used or booked already, so this cannot be taken back. Free it first.',
   MODULE_POSTED_VALUE_FROZEN:
