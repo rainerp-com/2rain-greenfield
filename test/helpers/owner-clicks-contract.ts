@@ -309,6 +309,14 @@ export async function visitCompany(
     readonly initial?: Installed;
     /** What the journey needs beside the hosting company's two steps. */
     readonly debts?: Readonly<Partial<Record<FromBlankDebt, number>>>;
+    /** What a service adds before anybody can sign in; it counts its debt. */
+    readonly afterInstall?: (
+      debts: DebtLedger,
+      installed: {
+        readonly compiled: unknown;
+        readonly databaseUrl: (user: string) => string;
+      },
+    ) => Promise<void>;
     /** The pages refused on purpose, by who read them; none otherwise. */
     readonly refused?: Readonly<Record<string, number>>;
     /** And those that somebody else's press overtook. */
@@ -408,6 +416,9 @@ export async function visitCompany(
         // The owner's own rights send the document (DOC-GRANTS-1).
         ...(choice.signing && { signing: [] }),
         ...(choice.initial && { initial: choice.initial }),
+        ...(choice.afterInstall && {
+          afterInstall: (installed) => choice.afterInstall!(debts, installed),
+        }),
         onErpRequest: ({ method, path }) => {
           requests.push({ method, path });
         },

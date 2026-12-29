@@ -42,7 +42,7 @@ import { chargesOf } from '../helpers/owner-clicks-rental-reads.js';
 // (EARLY-OUT-1), are said before they are recorded; Close
 // says what is not billed; and once the contract is taken back for a change,
 // charges are refused until it is approved and contracted again. What is done
-// by a fixture: test/helpers/owner-clicks-contract.ts, and at the very end the
+// by a fixture: test/helpers/owner-clicks-contract.ts, and before the start the
 // list "Issued papers" (test/helpers/issued-papers-clicks.ts).
 test(
   'an owner alone bills a contracted record once, and never while it is a quote again',
@@ -53,6 +53,7 @@ test(
       {
         designs: [VISIT_MONEY_DESIGN, VISIT_DAILY_RULE, VISIT_FEE_RULE],
         debts: { servicePublishesPapersList: 1 },
+        afterInstall: publishPapersList,
       },
       async ({ f, o, mark }) => {
         await clickBooks(o);
@@ -175,7 +176,6 @@ test(
         // ---- BATCH-258 (MARK-SENT-1): the invoice of a closed record, which
         // nobody can edit, is still marked as sent. It bills nothing anew.
         // SOURCES-MORE-1: it waits on "Issued, not sent" of "Issued papers".
-        await publishPapersList(f);
         assert.equal((await papersNotSent(o)).length, 1);
         await o.openRow('Rental invoice', 'Not sent yet');
         assert.equal(o.record(), invoice, 'another paper waits to be sent');

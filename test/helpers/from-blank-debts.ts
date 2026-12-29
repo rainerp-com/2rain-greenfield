@@ -265,7 +265,8 @@ export const servicePublishesSigningDesign = via(
 
 // SOURCES-MORE-1. Which papers were not sent is told by a list of the company's
 // own, and a signed-in owner cannot make a list over an engine yet, so the
-// installer's Customize service adds the ready one. Goes when that part opens.
+// installer's Customize service adds the ready one before the staff realm
+// exists. Goes when that part opens.
 export const servicePublishesPapersList = via('servicePublishesPapersList');
 
 // SIGN-HOSTED-PROOF-1. On an installed company nobody, the owner included,
