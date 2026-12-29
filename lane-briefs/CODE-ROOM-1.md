@@ -14,3 +14,5 @@ BUILD: company code runs in a separate process (or container of the same image) 
 - How it is started, watched and updated on a real server, in the way our other processes are (compose files, health); no new software.
 It stays closed: the switch `companyCodeHere` is not turned on for a real company by this lane. The account it needs on a server goes on the list for the owner.
 DESIGN first with the threats line by line: who can reach what, before and after.
+
+THE OWNER, 28 December 2026 (evening): asked "May one locked account run all the code a company writes?", answered "Yes, all of it". So ONE locked-down account on each server, without logins and without a way to the database, runs a company's rules, lookups, calculations, drawings and workflows. Write it into ADR-0073 (A6) and ADR-0096 (point 10) with this date. It is a yes to the account, not to opening: `companyCodeHere` and the closed kinds stay as they are until the owner has seen the one list of what opens.
