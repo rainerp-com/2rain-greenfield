@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "packet": "DEMAND-1",
+  "entries": [
+    {
+      "name": "declare-expected-need-first-party-refused",
+      "claim": "declareExpectedNeed never writes onto a record type the owner did not build.",
+      "file": "packages/customization/src/apply/declare-expected-need.ts",
+      "original": "    !isTenantId(String(entity.entityId))\n  )",
+      "replacement": "    (!isTenantId(String(entity.entityId)) && false)\n  )",
+      "test": {
+        "files": ["test/unit/declare-expected-need-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-expected-need-customize.test.ts",
+          "name": "declareExpectedNeed refuses a record type the owner did not build",
+          "expected": "\\+ 'applied'"
+        }
+      ]
+    }
+  ]
+}

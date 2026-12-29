@@ -1,0 +1,404 @@
+import {
+  expectedNumbersOf,
+  parentOf,
+  stagesOfType,
+  type ExpectedDeclaration,
+} from '../../../canonical-model/src/expected-design.js';
+import { TIMES_A_YEAR } from '../../../canonical-model/src/expected-need.js';
+import { plannedNumbersOf } from '../../../canonical-model/src/expected-design.js';
+import type { SingleCustomizationPatch } from '../patch.js';
+import { relationLabels } from '../relation-labels.js';
+import { type BuyingOrderChoice, writable } from './declare-buying-orders.js';
+import {
+  type Json,
+  type Outcome,
+  isTenantId,
+  list,
+  refusal,
+} from './shared.js';
+
+/**
+ * DEMAND-1: one key on the list of a record type an owner built, `expected`: it
+ * holds the expected numbers of a kind of thing, and says where the past is
+ * read. It adds no action and no permission: a number is kept with the right to
+ * create that record type, as when a person types it.
+ */
+export interface ExpectedNeedHost {
+  readonly entityId: string;
+  readonly label: string;
+  /** It holds expected numbers already. */
+  readonly expecting: boolean;
+  readonly things: readonly BuyingOrderChoice[];
+  readonly days: readonly BuyingOrderChoice[];
+  readonly numbers: readonly BuyingOrderChoice[];
+  readonly texts: readonly BuyingOrderChoice[];
+  /** Links of other record types to the same kinds of thing. */
+  readonly pasts: readonly BuyingOrderChoice[];
+  readonly pastAmounts: readonly BuyingOrderChoice[];
+  readonly pastDays: readonly BuyingOrderChoice[];
+  readonly pastStages: readonly BuyingOrderChoice[];
+}
+
+type Row = Readonly<Json>;
+const target = (value: unknown) =>
+  String((value as { targetId?: unknown } | undefined)?.targetId);
+const rows = (def: Row, key: string) =>
+  ((def[key] ?? []) as readonly Row[]).filter((r) => r.lifecycle !== 'retired');
+const kindOf = (field: Row) => String((field.fieldType as Row).kind);
+const NUMBERS = ['exactDecimalFieldType', 'integerFieldType'];
+const single = (r: Row) =>
+  r.cardinality === 'manyToOne' && r.ownership === 'reference';
+const uniqueChoices = (all: readonly BuyingOrderChoice[]) => [
+  ...new Map(all.map((one) => [one.value, one])).values(),
+];
+
+/** Every record type an owner built that can hold expected numbers. */
+export function expectedNeedHosts(def: Row): ExpectedNeedHost[] {
+  const relations = rows(def, 'relations');
+  const entities = new Map(
+    rows(def, 'entities').map((e) => [String(e.entityId), e]),
+  );
+  const links = relations.filter(single);
+  const scoped = new Set(
+    rows(def, 'queries')
+      .filter((q) => q.legalEntityScope)
+      .map((q) => String(q.queryId)),
+  );
+  const ofCompany = (id: string) =>
+    scoped.has(`${id.replace(':entity.', ':query.')}_list`);
+  const holding = expectedNumbersOf(def);
+  const label = (id: string) => String(entities.get(id)?.label);
+  let names: ReturnType<typeof relationLabels> | null = null;
+  const fields = Map.groupBy(rows(def, 'fields'), (f) => target(f.entity));
+  return [...entities.keys()].flatMap((entityId): ExpectedNeedHost[] => {
+    if (!isTenantId(entityId) || !ofCompany(entityId)) return [];
+    const own = links.filter((r) => target(r.sourceEntity) === entityId);
+    if (!own.length || parentOf(def, entityId)) return [];
+    const mine = (fields.get(entityId) ?? []).length
+      ? writable(def, entityId)
+      : [];
+    const of = (...kinds: string[]) =>
+      mine
+        .filter((f) => kinds.includes(kindOf(f)))
+        .map((f) => ({ value: String(f.fieldId), label: String(f.label) }));
+    const [days, numbers, texts] = [
+      of('dateFieldType'),
+      of(...NUMBERS),
+      of('textFieldType'),
+    ];
+    if (!days.length || !numbers.length || texts.length < 2) return [];
+    names ??= relationLabels(def);
+    const kinds = new Set(own.map((r) => target(r.targetEntity)));
+    const pasts = links.flatMap((r) => {
+      const from = target(r.sourceEntity);
+      const amounts = (fields.get(from) ?? []).filter((f) =>
+        NUMBERS.includes(kindOf(f)),
+      );
+      const parent = parentOf(def, from);
+      const on = parent ? [from, target(parent.targetEntity)] : [from];
+      const dates = on.flatMap((id) =>
+        (fields.get(id) ?? []).filter((f) => kindOf(f) === 'dateFieldType'),
+      );
+      return from !== entityId &&
+        kinds.has(target(r.targetEntity)) &&
+        entities.has(from) &&
+        ofCompany(from) &&
+        amounts.length &&
+        dates.length
+        ? [{ relation: r, from, on, amounts, dates }]
+        : [];
+    });
+    const named = (f: Row) => ({
+      value: String(f.fieldId),
+      label: `${String(f.label)} of ${label(target(f.entity))}`,
+    });
+    return pasts.length
+      ? [
+          {
+            entityId,
+            label: label(entityId),
+            expecting: holding.some((one) => one.entityId === entityId),
+            things: own.map((r) => ({
+              value: String(r.relationId),
+              label: names!(String(r.relationId)),
+            })),
+            days,
+            numbers,
+            texts,
+            pasts: pasts.map(({ relation, from, on }) => ({
+              value: String(relation.relationId),
+              label: `${label(from)}${on[1] ? ` of ${label(on[1])}` : ''}, by “${names!(String(relation.relationId))}”`,
+            })),
+            pastAmounts: uniqueChoices(
+              pasts.flatMap(({ amounts }) => amounts.map(named)),
+            ),
+            pastDays: uniqueChoices(
+              pasts.flatMap(({ dates }) => dates.map(named)),
+            ),
+            pastStages: uniqueChoices(
+              pasts.flatMap(({ on }) =>
+                on.flatMap((id) =>
+                  (stagesOfType(def, id)?.states ?? []).map((state) => ({
+                    value: state.stateId,
+                    label: `${state.label} of ${label(id)}`,
+                  })),
+                ),
+              ),
+            ),
+          },
+        ]
+      : [];
+  });
+}
+
+const fail = (sentence: string) =>
+  refusal('CUSTOMIZE_EXPECTED_NEED_INVALID', sentence);
+
+export function applyExpectedNeed(
+  authored: Json,
+  patch: Extract<SingleCustomizationPatch, { kind: 'declareExpectedNeed' }>,
+): Outcome | null {
+  const host = expectedNeedHosts(authored).find(
+    (h) => h.entityId === patch.entity,
+  );
+  if (!host)
+    return fail(
+      `Choose a record type you built that links to a thing and has a day, a number and a text beside its name, while another list links to the same kind of thing with a number and a day (${patch.entity}).`,
+    );
+  const surfaceId = `${host.entityId.replace(':entity.', ':surface.')}_list`;
+  const surfaces = list(authored, 'surfaces');
+  if (!surfaces.some((one) => one.surfaceId === surfaceId && one.list))
+    return fail(`${host.label} has no list to keep this on.`);
+  const write = (expected: ExpectedDeclaration | undefined) => {
+    authored.surfaces = surfaces.map((surface) => {
+      if (surface.surfaceId !== surfaceId) return surface;
+      const next = { ...(surface.list as Json) };
+      delete next.expected;
+      return { ...surface, list: { ...next, ...(expected && { expected }) } };
+    });
+    return null;
+  };
+  const before = expectedNumbersOf(authored);
+  const standing = before.find((one) => one.entityId === host.entityId);
+  if (patch.expecting === 'no')
+    return standing
+      ? write(undefined)
+      : fail(
+          `${host.label} holds no expected numbers, so there is nothing to take off.`,
+        );
+  const among = (
+    choices: readonly BuyingOrderChoice[],
+    value: string | undefined,
+  ) => value === undefined || choices.some((c) => c.value === value);
+  if (patch.thing === undefined || !among(host.things, patch.thing))
+    return fail(`Choose the link of ${host.label} to the thing it is about.`);
+  if (
+    patch.day === undefined ||
+    !among(host.days, patch.day) ||
+    !among(host.days, patch.until)
+  )
+    return fail(
+      `Choose a date of ${host.label} for the day an expected number begins, and another for its last day, or none.`,
+    );
+  if (
+    patch.likely === undefined ||
+    ![patch.likely, patch.low, patch.high].every((id) =>
+      among(host.numbers, id),
+    )
+  )
+    return fail(
+      `Choose a number of ${host.label} for what is likely, and others for low and high, or none.`,
+    );
+  if (
+    patch.madeBy === undefined ||
+    ![patch.madeBy, patch.reason].every((id) => among(host.texts, id))
+  )
+    return fail(
+      `Choose a text of ${host.label} that says how a number was made, and another for the reason, or none.`,
+    );
+  const name = `${host.entityId.replace(':entity.', ':field.')}_name`;
+  const kept = [
+    patch.day,
+    patch.until,
+    patch.likely,
+    patch.low,
+    patch.high,
+    patch.madeBy,
+    patch.reason,
+    name,
+  ].filter((id) => id !== undefined);
+  if (new Set(kept).size !== kept.length)
+    return fail(
+      'Each of these stands in a field of its own, and none of them in the name.',
+    );
+  const { every } = patch;
+  if (every === undefined)
+    return fail('Choose whether the numbers are for a week or for a month.');
+  if (standing && standing.every !== every)
+    return fail(
+      `The numbers of ${host.label} are for a ${standing.every} each. Read as numbers for a ${every} they would mean something else: make another record type for those.`,
+    );
+  const ahead = Number(
+    patch.ahead ?? TIMES_A_YEAR[every] / (every === 'week' ? 4 : 1),
+  );
+  if (ahead < 1 || ahead > TIMES_A_YEAR[every])
+    return fail(
+      `Say how many ${every}s ahead, from 1 to ${String(TIMES_A_YEAR[every])}.`,
+    );
+  const relation = (id: string | undefined) =>
+    rows(authored, 'relations').find((r) => r.relationId === id);
+  const thing = target(relation(patch.thing)?.targetEntity);
+  const other = before.find(
+    (one) => one.entityId !== host.entityId && one.thingEntityId === thing,
+  );
+  const labelOf = (id: string) =>
+    String(rows(authored, 'entities').find((e) => e.entityId === id)?.label);
+  if (other)
+    return fail(
+      `${labelOf(other.entityId)} holds the expected numbers of the same kind of thing already. Take that off first: with two, nobody knows which one counts.`,
+    );
+  const from = relation(patch.past);
+  if (
+    !from ||
+    !among(host.pasts, patch.past) ||
+    target(from.targetEntity) !== thing
+  )
+    return fail(
+      `Choose a listed record type for the past: one that links to ${labelOf(thing)} and has a number and a day.`,
+    );
+  const pastId = target(from.sourceEntity);
+  const parent = parentOf(authored, pastId) as Row | undefined;
+  const on = parent ? [pastId, target(parent.targetEntity)] : [pastId];
+  const standsOn = (fieldId: string | undefined, where: readonly string[]) =>
+    rows(authored, 'fields').some(
+      (f) => f.fieldId === fieldId && where.includes(target(f.entity)),
+    );
+  if (
+    !among(host.pastAmounts, patch.pastAmount) ||
+    !standsOn(patch.pastAmount, [pastId])
+  )
+    return fail(`Choose the number of ${labelOf(pastId)} that says how many.`);
+  if (!among(host.pastDays, patch.pastDay) || !standsOn(patch.pastDay, on))
+    return fail(
+      `Choose a date of ${on.map(labelOf).join(' or ')} for the day it counts on.`,
+    );
+  const not = [...new Set(patch.pastNot ?? [])];
+  const stages = on
+    .map((id) => stagesOfType(authored, id))
+    .find((one) => one?.states.some(({ stateId }) => not.includes(stateId)));
+  if (
+    not.length &&
+    !not.every((id) => stages?.states.some(({ stateId }) => stateId === id))
+  )
+    return fail(
+      `The stages that do not count are all stages of ${on.map(labelOf).join(', or all of ')}.`,
+    );
+  if (stages && stages.states.every(({ stateId }) => not.includes(stateId)))
+    return fail('Leave at least one stage that counts.');
+  const named = writable(authored, host.entityId).some(
+    (f) => f.fieldId === name && kindOf(f) === 'textFieldType',
+  );
+  const expected: ExpectedDeclaration = {
+    every,
+    ahead,
+    thing: patch.thing,
+    day: patch.day,
+    likely: patch.likely,
+    ...(patch.low && { low: patch.low }),
+    ...(patch.high && { high: patch.high }),
+    ...(patch.reason && { reason: patch.reason }),
+    ...(patch.until && { until: patch.until }),
+    madeBy: patch.madeBy,
+    ...(named && { name }),
+    past: {
+      thing: String(from.relationId),
+      amount: patch.pastAmount!,
+      day: patch.pastDay!,
+      ...(parent && { parent: String(parent.relationId) }),
+      ...(stages && { stage: { field: stages.field, not } }),
+    },
+    ...(patch.pastHolds === 'everything' && { everything: true as const }),
+  };
+  // What must be filled and the button would not fill: said now.
+  const filled = new Set<unknown>([
+    ...Object.values(expected),
+    stagesOfType(authored, host.entityId)?.field,
+  ]);
+  for (const id of [patch.reason, patch.until]) filled.delete(id);
+  const empty = [
+    ...writable(authored, host.entityId)
+      .filter(
+        (f) => f.presence === 'required' && !filled.has(String(f.fieldId)),
+      )
+      .map((f) => String(f.label)),
+    ...rows(authored, 'relations')
+      .filter(
+        (r) =>
+          target(r.sourceEntity) === host.entityId &&
+          r.required === true &&
+          !filled.has(String(r.relationId)),
+      )
+      .map((r) => relationLabels(authored)(String(r.relationId))),
+  ];
+  if (empty.length)
+    return fail(
+      `${host.label} cannot be kept by the button: ${empty.map((one) => `“${one}”`).join(', ')} must be filled in and nothing gives it. Make it optional first.`,
+    );
+  const now = (
+    surfaces.find((one) => one.surfaceId === surfaceId)!.list as {
+      expected?: unknown;
+    }
+  ).expected;
+  if (JSON.stringify(now) === JSON.stringify(expected))
+    return fail(`${host.label} holds expected numbers in this way already.`);
+  return write(expected);
+}
+
+/** What the approver reads when it is added, changed or taken off. */
+export function expectedNeedSentences(from: Row, to: Row): string[] {
+  const [before, after] = [expectedNumbersOf(from), expectedNumbersOf(to)];
+  const labelIn = (def: Row, id: string) =>
+    String(rows(def, 'entities').find((e) => e.entityId === id)?.label);
+  const gone = before
+    .filter((one) => !after.some((two) => two.entityId === one.entityId))
+    .map(
+      (one) =>
+        `“${labelIn(from, one.entityId)}” no longer holds what is likely to come. Its records stay, and no plan counts them.`,
+    );
+  const plan = plannedNumbersOf(to);
+  return [
+    ...gone,
+    ...after.flatMap((one) => {
+      if (
+        before.some((two) => JSON.stringify(two) === JSON.stringify(one)) &&
+        plannedNumbersOf(from)?.entityId === plan?.entityId
+      )
+        return [];
+      const field = (id: string) => {
+        const found = rows(to, 'fields').find((f) => f.fieldId === id);
+        return `“${String(found?.label)}” of ${labelIn(to, target(found?.entity))}`;
+      };
+      const holder = `“${labelIn(to, one.entityId)}”`;
+      const { past } = one;
+      const stages = past.stage
+        ? [one.pastEntityId, one.pastParentId ?? '']
+            .flatMap((id) => stagesOfType(to, id)?.states ?? [])
+            .filter(({ stateId }) => past.stage!.not.includes(stateId))
+            .map(({ label }) => `“${label}”`)
+        : [];
+      return [
+        `${holder} holds what is likely to come of each “${labelIn(to, one.thingEntityId)}”, one number for a ${one.every}. Customize then offers the lists “What is likely to come” with low, likely and high for the next ${String(one.ahead)} ${one.every}s and why, and the button “Keep as expected”: a person ticks rows, reads the numbers and confirms, and they become ordinary records of ${holder}.`,
+        `The past is read from ${field(past.amount)} by ${field(past.day)}. ${stages.length ? `Records in the stage ${stages.join(', ')} do not count; all others do.` : 'Records in every stage count, drafts and cancelled ones too where there are any.'} The numbers are taken in the thing’s own unit unless the design knows the unit of those rows.`,
+        `A number a person typed or changed stands above a calculated one, and no press changes it. A new calculated number never changes an old record: the newest counts and the old one stays.`,
+        ...(one.entityId === plan?.entityId
+          ? [
+              `“What to order”${(to.surfaces as Row[]).some((s) => (s.list as Row | undefined)?.madePlan) ? ' and the plan for made parts' : ''} then also count what is expected until goods ordered today can be here. In each ${one.every} the larger of expected and really ordered counts, never both, and past use counts only for days without an expected number. ${one.everything ? 'The past also holds what goes into made parts, so their needs are not added.' : 'The past is what customers order, so what made parts need is added.'} Whoever may not read all of ${holder} and of “${labelIn(to, one.pastEntityId)}” loses these lists, also if they had them before.`,
+            ]
+          : [
+              'No plan counts them: orders from the buying list are not made of this kind of thing.',
+            ]),
+        `It needs the right to create ${holder}, which some roles have already. No permission is added, and nothing happens by itself.`,
+      ];
+    }),
+  ];
+}

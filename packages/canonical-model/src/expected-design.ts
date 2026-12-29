@@ -1,0 +1,235 @@
+/**
+ * DEMAND-1: what a company said of its expected numbers, on the list of the
+ * record type that holds them, and its one reader. No type, field or trade is
+ * named here: every ID comes from the company's own choice. Where the thing is
+ * what its orders are made of, the numbers feed the one plan (`made-plan.ts`).
+ */
+import { buyingOrdersOf } from './buying-orders.js';
+import { TIMES_A_YEAR, type ExpectedEvery } from './expected-need.js';
+import {
+  active,
+  rows,
+  stateFieldIdOf,
+  target,
+  type Json,
+} from './record-fact.js';
+
+export const EXPECTED_SURFACE_READER = 292;
+
+/** Where the past is read: a list with a thing, a number and a day. */
+export interface ExpectedPast {
+  /** Its link to the thing; the record type it starts at is the past. */
+  readonly thing: string;
+  readonly amount: string;
+  /** On the row, or on the record its lines belong to. */
+  readonly day: string;
+  /** Its link to that record, for lines. */
+  readonly parent?: string | undefined;
+  /** The stages in which it does not count, and the field that holds them. */
+  readonly stage?:
+    { readonly field: string; readonly not: readonly string[] } | undefined;
+}
+export interface ExpectedDeclaration {
+  readonly every: ExpectedEvery;
+  readonly ahead: number;
+  readonly thing: string;
+  readonly day: string;
+  readonly likely: string;
+  readonly low?: string | undefined;
+  readonly high?: string | undefined;
+  readonly reason?: string | undefined;
+  readonly until?: string | undefined;
+  /** The text the button fills with its method; empty on a person's number. */
+  readonly madeBy: string;
+  readonly name?: string | undefined;
+  readonly past: ExpectedPast;
+  /** The past also holds what goes into made parts. */
+  readonly everything?: true | undefined;
+}
+export interface ExpectedNumbers extends ExpectedDeclaration {
+  readonly entityId: string;
+  readonly thingEntityId: string;
+  readonly pastEntityId: string;
+  readonly pastParentId: string | null;
+}
+
+const relationOf = (def: unknown, id: string | undefined) =>
+  rows(def, 'relations').find((one) => active(one) && one.relationId === id);
+/** Every kind of expected numbers of a design. */
+export function expectedNumbersOf(def: unknown): readonly ExpectedNumbers[] {
+  return rows(def, 'surfaces').flatMap((surface) => {
+    const { expected } = (surface.list ?? {}) as {
+      expected?: ExpectedDeclaration;
+    };
+    if (!expected || !active(surface)) return [];
+    const thing = relationOf(def, expected.thing);
+    const past = relationOf(def, expected.past.thing);
+    const parent = relationOf(def, expected.past.parent);
+    return thing && past
+      ? [
+          {
+            ...expected,
+            entityId: target(thing.sourceEntity),
+            thingEntityId: target(thing.targetEntity),
+            pastEntityId: target(past.sourceEntity),
+            pastParentId: parent ? target(parent.targetEntity) : null,
+          },
+        ]
+      : [];
+  });
+}
+/** Those that count in the plan of what is bought and made, or null. */
+export function plannedNumbersOf(def: unknown): ExpectedNumbers | null {
+  const orders = buyingOrdersOf(def);
+  const item =
+    orders && relationOf(def, orders.flow.itemRelationId)?.targetEntity;
+  return item
+    ? (expectedNumbersOf(def).find(
+        (one) => one.thingEntityId === target(item),
+      ) ?? null)
+    : null;
+}
+export const createOperationOf = (def: unknown, entityId: string) =>
+  rows(def, 'operations').find(
+    (operation) =>
+      active(operation) &&
+      (operation.effect as Json | undefined)?.kind === 'createRecordEffect' &&
+      target((operation.effect as Json).entity) === entityId &&
+      operation.operationId ===
+        `${entityId.replace(':entity.', ':operation.')}_create`,
+  )?.operationId as string | undefined;
+
+/** The record the rows of a type are lines of. */
+export const parentOf = (def: unknown, entityId: string) =>
+  rows(def, 'relations').find(
+    (one) =>
+      active(one) &&
+      one.ownership === 'parentScopedChild' &&
+      target(one.sourceEntity) === entityId,
+  );
+/** The stages of a type, and the field that holds them. */
+export function stagesOfType(def: unknown, entityId: string) {
+  const machine = rows(def, 'stateMachines').find(
+    (one) => active(one) && target(one.entity) === entityId,
+  );
+  return machine
+    ? {
+        field: stateFieldIdOf(machine),
+        states: rows(machine, 'states').map((state) => ({
+          stateId: String(state.stateId),
+          label: String(state.label),
+        })),
+      }
+    : null;
+}
+/** Why these numbers cannot hold, or null. */
+export function expectedProblem(
+  def: unknown,
+  surfaceId: string,
+  declared: ExpectedDeclaration,
+): string | null {
+  const entities = new Map(
+    rows(def, 'entities')
+      .filter(active)
+      .map((one) => [String(one.entityId), one]),
+  );
+  const link = (id: string | undefined) => {
+    const found = relationOf(def, id);
+    return found?.cardinality === 'manyToOne' && found.ownership === 'reference'
+      ? found
+      : undefined;
+  };
+  const kindOf = (id: string, ...on: readonly string[]) => {
+    const field = rows(def, 'fields').find(
+      (one) =>
+        active(one) && one.fieldId === id && on.includes(target(one.entity)),
+    );
+    return field ? String((field.fieldType as Json).kind) : null;
+  };
+  const isNumber = (kind: string | null) =>
+    kind === 'exactDecimalFieldType' || kind === 'integerFieldType';
+  const own = link(declared.thing);
+  const entityId = target(own?.sourceEntity);
+  if (!own || surfaceId !== `${entityId.replace(':entity.', ':surface.')}_list`)
+    return 'expected numbers stand on the list of the record type that holds them, which links to one thing';
+  /** Its records belong to one company each. */
+  const ofCompany = (id: string) =>
+    entities.has(id) &&
+    rows(def, 'queries').some(
+      (one) =>
+        active(one) &&
+        one.queryId === `${id.replace(':entity.', ':query.')}_list` &&
+        Boolean(one.legalEntityScope),
+    );
+  const { past } = declared;
+  const from = link(past.thing);
+  const pastId = target(from?.sourceEntity);
+  const parent = past.parent ? relationOf(def, past.parent) : undefined;
+  const parentId = target(parent?.targetEntity);
+  if (
+    !from ||
+    target(from.targetEntity) !== target(own.targetEntity) ||
+    pastId === entityId ||
+    !ofCompany(pastId) ||
+    !ofCompany(entityId)
+  )
+    return 'the past of expected numbers is a list whose records belong to a company, that links to the same kind of thing, and is not the expected numbers themselves';
+  if (
+    past.parent !== undefined &&
+    (parent?.ownership !== 'parentScopedChild' ||
+      target(parent.sourceEntity) !== pastId)
+  )
+    return 'the past of expected numbers names the record its lines belong to';
+  const on = parent ? [pastId, parentId] : [pastId];
+  if (
+    !isNumber(kindOf(past.amount, pastId)) ||
+    kindOf(past.day, ...on) !== 'dateFieldType'
+  )
+    return 'the past of expected numbers has a number on each row and a day on it or on its record';
+  if (past.stage) {
+    const stages = on.map((id) => stagesOfType(def, id));
+    if (
+      !stages.some(
+        (one) =>
+          one?.field === past.stage!.field &&
+          past.stage!.not.every((id) =>
+            one.states.some(({ stateId }) => stateId === id),
+          ),
+      )
+    )
+      return 'the stages that do not count are those of the past itself';
+  }
+  const kept = [
+    declared.day,
+    declared.likely,
+    declared.low,
+    declared.high,
+    declared.reason,
+    declared.until,
+    declared.madeBy,
+    declared.name,
+  ].filter((id) => id !== undefined);
+  if (new Set(kept).size !== kept.length)
+    return 'each part of an expected number stands in a field of its own';
+  const kind = (id: string | undefined) =>
+    id === undefined ? undefined : kindOf(id, entityId);
+  if (
+    ![declared.day, declared.until].every((id) =>
+      ['dateFieldType', undefined].includes(kind(id) as string | undefined),
+    ) ||
+    ![declared.likely, declared.low, declared.high].every(
+      (id) => id === undefined || isNumber(kind(id)!),
+    ) ||
+    ![declared.reason, declared.madeBy, declared.name].every((id) =>
+      ['textFieldType', undefined].includes(kind(id) as string | undefined),
+    )
+  )
+    return 'an expected number has a day, numbers and texts of its own record type';
+  if (declared.ahead > TIMES_A_YEAR[declared.every])
+    return 'expected numbers go at most a year ahead';
+  return expectedNumbersOf(def).filter(
+    (one) => one.thingEntityId === target(own.targetEntity),
+  ).length > 1
+    ? 'one kind of thing has one kind of expected numbers'
+    : null;
+}

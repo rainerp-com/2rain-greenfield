@@ -352,6 +352,7 @@ export * from './item-flow.js';
 export * from './buying-orders.js';
 export * from './enough.js';
 export * from './expected-need.js';
+export * from './expected-design.js';
 export * from './monthly-books.js';
 export * from './own-company-bills.js';
 export * from './source-report.js';

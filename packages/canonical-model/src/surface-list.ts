@@ -1677,6 +1677,10 @@ export function validateSurfaceLists(
       const problem = madePlanProblem(model, id, list.madePlan);
       if (problem) fail(id, problem);
     }
+    if (list.expected) {
+      const problem = expectedProblem(model, id, list.expected);
+      if (problem) fail(id, problem);
+    }
     // CATALOG-EXTRAS: a search that also finds a row through its children,
     // each through its own relation once.
     if (list.searchChildren) {

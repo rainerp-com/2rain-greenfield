@@ -114,6 +114,7 @@ import { roleReadsSchema } from './role-reads-schema.js';
 import { documentGenerationSchemas } from './document-generation-schema.js';
 import { ROLE_CHOICES } from './role-choices.js';
 import { MOST_USED_DAYS } from './enough.js';
+import { TIMES_A_YEAR } from './expected-need.js';
 import { LEGAL_ENTITY_SCOPE_CONTRACT_V1 } from './legal-entity-scope-kernel.js';
 
 const nodeVersion = z.enum(SUPPORTED_LANGUAGE_VERSIONS);
@@ -2359,6 +2360,37 @@ const listMadePlan = z.strictObject({
   draft: CanonicalIdSchema.optional(),
   neededOn: CanonicalIdSchema.optional(),
 });
+/**
+ * DEMAND-1: what is likely to come, on the list of the record type that holds
+ * the expected numbers (`expected-design.ts`): its fields, where the past is
+ * read and how far ahead they go. Optional v6 key; absence preserves bytes.
+ */
+const listExpected = z.strictObject({
+  every: z.enum(['week', 'month']),
+  ahead: z.int().min(1).max(TIMES_A_YEAR.week),
+  thing: CanonicalIdSchema,
+  day: CanonicalIdSchema,
+  likely: CanonicalIdSchema,
+  low: CanonicalIdSchema.optional(),
+  high: CanonicalIdSchema.optional(),
+  reason: CanonicalIdSchema.optional(),
+  until: CanonicalIdSchema.optional(),
+  madeBy: CanonicalIdSchema,
+  name: CanonicalIdSchema.optional(),
+  past: z.strictObject({
+    thing: CanonicalIdSchema,
+    amount: CanonicalIdSchema,
+    day: CanonicalIdSchema,
+    parent: CanonicalIdSchema.optional(),
+    stage: z
+      .strictObject({
+        field: CanonicalIdSchema,
+        not: z.array(CanonicalIdSchema).min(1).max(50),
+      })
+      .optional(),
+  }),
+  everything: z.literal(true).optional(),
+});
 const conditionScalars = {
   canonicalId: CanonicalIdSchema,
   currencyCode: CurrencyCodeSchema,
@@ -2489,6 +2521,7 @@ export const SurfaceListSchema = z.strictObject({
   figures: listFigures.optional(),
   ordersInto: listOrdersInto.optional(),
   madePlan: listMadePlan.optional(),
+  expected: listExpected.optional(),
   /**
    * At compact width the List stays a table that scrolls sideways in its
    * panel, its first columns first, rather than one card per row -- for a

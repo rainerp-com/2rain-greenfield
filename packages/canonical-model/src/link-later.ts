@@ -137,6 +137,9 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'operations[].booking.asks.record.outRelationId': NEVER_OF_EXCHANGE,
   'surfaces[].list.madePlan.makes': emit('worked out at each read'),
   'surfaces[].list.madePlan.place': emit('worked out at each read'),
+  'surfaces[].list.expected.thing': emit('worked out at each read'),
+  'surfaces[].list.expected.past.thing': emit('worked out at each read'),
+  'surfaces[].list.expected.past.parent': emit('worked out at each read'),
   'surfaces[].list.figures.sums[].rows.match': emit('list figure, read live'),
   'surfaces[].calendarResourceRows.body.sources[].relationId': emit(
     'where work is shown, read live',
