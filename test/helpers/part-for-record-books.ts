@@ -21,7 +21,11 @@ export * from './part-for-record-bills.js';
 
 type DraftedLine = [values: Json, links: Record<string, string>, total: string];
 /** Enrols the company's books, then what a person does with them. */
-export async function partForRecordBooks(w: PartForRecordWorld, pool: Pool) {
+export async function partForRecordBooks(
+  w: PartForRecordWorld,
+  pool: Pool,
+  first?: readonly string[],
+) {
   const books = await enrolBuilderBooks(pool, [...w.scope], false, 'receive');
   for (const [code, role] of [
     ['2000', 'payable'],
@@ -34,8 +38,11 @@ export async function partForRecordBooks(w: PartForRecordWorld, pool: Pool) {
       [...w.scope, code, 'northstar.ledger:role.' + role],
     );
   const stock = deriveLineStockIds(entity(`${JOB}_lines`));
-  await books.enable(`${ns}operation.${ARRIVAL}_action_receive_stock`);
-  await books.enable(stock.issueOperationId);
+  for (const operation of first ?? [
+    `${ns}operation.${ARRIVAL}_action_receive_stock`,
+    stock.issueOperationId,
+  ])
+    await books.enable(operation);
   /** What each account holds, debit less credit. */
   const ledger = async () =>
     Object.fromEntries(

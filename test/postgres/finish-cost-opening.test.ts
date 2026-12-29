@@ -178,7 +178,7 @@ test(
               assert.equal(shown.asks, undefined);
               assert.match(
                 shown.message,
-                /No record type brings goods in at a cost yet, so only the owner can state one\./u,
+                /No record type brings goods in at a cost now, so only the owner can state one, and after such a type was taken out only an owner who could read it\./u,
               );
               assert.doesNotMatch(shown.message, /ask somebody|4\.00/iu);
               // The owner's seat of another company is no seat here.

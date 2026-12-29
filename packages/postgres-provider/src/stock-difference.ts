@@ -94,7 +94,7 @@ const SENTENCES: Readonly<Record<string, string>> = {
   'stockDifference.currencies':
     'The products on this document are kept in different currencies, and one entry has one currency. Nothing was posted and stock did not change. Use one document for each currency.',
   'stockDifference.costRight':
-    'Something was found that has no known cost, and only a person who may see what items cost can state one. Nothing was posted and stock did not change. Ask somebody with that right to post this. While no record type brings goods in at a cost yet, only the owner can.',
+    'Something was found that has no known cost, and only a person who may see what items cost can state one. Nothing was posted and stock did not change. Ask somebody with that right to post this. While no record type brings goods in at a cost, only the owner can, and after such a type was taken out only an owner who could read it.',
   'stockDifference.leftSince':
     'Stock that was found on this count has left since, so the count cannot be reversed. Nothing was changed. Count these products again instead.',
   'stockOpening.notOpen':
@@ -444,7 +444,7 @@ export async function previewDifference(
           kind: 'refused',
           message: `${asked.map((l) => `Line ${l.number}, ${label(l)}, ${wants}.`).join(' ')} ${
             nothingSaysCosts(request.view)
-              ? 'No record type brings goods in at a cost yet, so only the owner can state one. Until the owner posts this, or such a record type is live,'
+              ? 'No record type brings goods in at a cost now, so only the owner can state one, and after such a type was taken out only an owner who could read it. Until then'
               : 'Only a person who may see what items cost can state one: ask somebody with that right to post this. Until then'
           } it waits. Nothing was posted and stock did not change.`,
         };

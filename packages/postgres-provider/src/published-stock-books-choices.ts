@@ -180,7 +180,18 @@ export interface StockBooksSource {
   chosen?(): Promise<readonly ChosenAccount[]>;
   /** The label of each document a released operation posts, by entity. */
   documents?(): Promise<Readonly<Record<string, string>>>;
+  /** FIRST-STOCK-1: whether stock moved, and what may be posted by hand here. */
+  firstStock?(): Promise<FirstStock>;
 }
+
+export interface FirstStock {
+  readonly moved: boolean;
+  readonly open: readonly string[];
+}
+const firstStockRow = z.strictObject({
+  moved: z.boolean(),
+  open: z.array(z.string()),
+});
 
 export interface ChosenAccount {
   readonly accountId: string;
@@ -233,7 +244,15 @@ export function authorisedStockBooksSource(
         return interpretStockBooksFacts([], ask.companyId, ask.releaseId);
       const found = await read();
       if (!found) return interpretStockBooksFacts([], companyId, releaseId);
-      const { operations, candidates, chosen, documents, ...facts } = found;
+      const {
+        operations,
+        candidates,
+        chosen,
+        documents,
+        first_stock: firstStock,
+        ...facts
+      } = found;
+      void firstStock;
       void operations;
       void candidates;
       void chosen;
@@ -266,6 +285,7 @@ export function authorisedStockBooksSource(
         .safeParse((await read())?.documents);
       return parsed.success ? parsed.data : {};
     },
+    firstStock: async () => firstStockRow.parse((await read())?.first_stock),
   };
 }
 

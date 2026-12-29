@@ -927,7 +927,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'stockDifference.costNeeded':
     'Nobody knows yet what this item costs. Type what one unit costs.',
   'stockDifference.costRight':
-    'A cost has to be typed here, and you may not see costs. Ask somebody who may. While no record type brings goods in at a cost yet, only the owner may.',
+    'A cost has to be typed here, and you may not see costs. Ask somebody who may. While no record type brings goods in at a cost, only the owner may, and after such a type was taken out only an owner who could read it.',
   'stockDifference.costUnknown':
     'What this item costs is not known, so the difference cannot be booked. Release the entries that still wait for it first.',
   'stockDifference.currencies':
@@ -992,6 +992,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The application has no step that takes goods out of stock, so no account for their cost is needed. Leave it empty.',
   'stockSetup.notConfirmed': 'Look at the accounts and confirm them first.',
   'stockSetup.notNeeded': 'There is nothing to set up here.',
+  'stockSetup.openingNotOpen':
+    'Bringing in opening stock is not switched on here, so the accounts cannot be chosen before a stock action is live. Ask whoever looks after the application.',
   'stockSetup.permanenceNotConfirmed':
     'This cannot be undone later. Confirm that you know that first.',
   'stockSetup.personOnly': 'Only a person can set up stock in the books.',

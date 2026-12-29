@@ -95,7 +95,7 @@ test(
             assert.equal(rollbackAvailable, true);
             assert.match(
               String(rollbackHides),
-              /^This takes out “Deliveries” and “.+”\. If goods came in by them at a cost, average costs and stock values are then shown only to who may read them today:/u,
+              /^This takes out “Deliveries” and “.+”\. Average costs and stock values are then shown only to who may read them today:/u,
             );
           });
           // Everything the owner has, but the read of the type that goes.

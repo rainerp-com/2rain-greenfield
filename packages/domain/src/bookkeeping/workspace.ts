@@ -50,7 +50,7 @@ export function bookkeepingCompanyWorkspace(
       context: {
         label: 'Books',
         description:
-          'Books start is the first day this company keeps its books here. Each change is confirmed before it changes anything.',
+          'Books start is the first day this company keeps its books here. Each change is confirmed first. To keep stock in the books: books start, chart, stock accounts, then what you have. Choose the stock accounts before you enter what you have.',
       },
       recordActions: 'progressive',
       technicalDetails: 'progressive',
@@ -294,7 +294,7 @@ function stockSetupAction(id: (kind: string, name: string) => string) {
     actionId: id('action', 'bookkeeping_stock_setup'),
     label: 'Set up stock accounting',
     description:
-      'Choose the accounts stock posts to and enable one published stock action. The review shows each account by code, name and kind. The accounts are permanent once chosen. An enabled action stays enabled until a design changes how it works.',
+      'Choose the stock accounts before you enter what you have. Enable one stock action, or none yet. The review shows each account by code and kind. The accounts are permanent. An enabled action stays enabled until a design changes how it works.',
     orderKey: 35,
     conditions: [],
     inputs: inputs.map(([name, , label, required], index) => ({

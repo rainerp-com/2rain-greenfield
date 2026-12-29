@@ -87,7 +87,13 @@ export async function countBooks(
   /** A count of these items alone, started and counted. */
   const counting = async (
     lines: readonly Counted[],
-    options: { kind?: string; supersedes?: string; location?: string } = {},
+    options: {
+      kind?: string;
+      supersedes?: string;
+      location?: string;
+      /** Unless opening: `correction` lists nothing by itself either. */
+      type?: string;
+    } = {},
   ) => {
     const id = randomUUID();
     await world.create(
@@ -100,7 +106,7 @@ export async function countBooks(
         reason_code: 'PHYSICAL_COUNT',
         reason_narrative: 'Monthly count',
         // Lists nothing by itself: only what this count names.
-        count_type: `${ns}option.stock_count_count_type_opening`,
+        count_type: `${ns}option.stock_count_count_type_${options.type ?? 'opening'}`,
         counting_mode: `${ns}option.stock_count_counting_mode_open`,
       },
       options.supersedes ? { supersedes: options.supersedes } : {},
