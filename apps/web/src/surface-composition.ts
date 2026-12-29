@@ -11767,8 +11767,8 @@ export async function totalsOfRecords(
   };
   try {
     keep(await read(ids));
-  } catch (error) {
-    if (error instanceof SemanticQueryPolicyDeniedError) return 'withheld';
+  } catch (refused) {
+    if (refused instanceof SemanticQueryPolicyDeniedError) return 'withheld';
     for (const id of ids)
       await read([id]).then(keep, () => {
         // This one says that it could not be read; the others stand.
