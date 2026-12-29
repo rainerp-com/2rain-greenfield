@@ -16,3 +16,5 @@ DESIGN, at most 200 lines:
 8. Threats line by line: stolen key, replay, a flood, one company's app at another company's door, an app that shows 100.00 and books 1,000.00, a message that steers an AI.
 9. The slices, smallest useful first, what each opens, all new logins and grants with one plain sentence each.
 Push "DESIGN READY DOOR-1" and stop there: the read comes before code. Everything in tests and the local demo only.
+
+Names: do not call tables `outside_doors`, `outside_notes` or `outside_plans`; packet/OUTSIDE-1 has them for its door for people.
