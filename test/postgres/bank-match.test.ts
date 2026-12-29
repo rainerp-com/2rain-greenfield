@@ -1,0 +1,423 @@
+// postgres-suite: postgres-365 (estimate 40 s)
+/**
+ * BANK-MATCH-1, slice 1: a match is a set of parts. Asked of the database: what adds up,
+ * the wall for a line and for an entry with two people at once, a difference with its one
+ * entry, the undo of the whole, and an entry that was undone or is matched.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import type { PoolClient } from 'pg';
+
+import {
+  withBankMatchWorld,
+  type BankMatchWorld,
+  type Books,
+} from '../helpers/bank-match-world.js';
+
+const DAY = '2026-03-10';
+const FEE = {
+  account: null,
+  before: 5,
+  after: 5,
+  difference: { most: '2.50', account: '6100' },
+};
+
+/** A match written straight into the store, past every function. */
+const raw = (
+  w: BankMatchWorld,
+  client: PoolClient,
+  books: Books,
+  line: string,
+  entry: string,
+  amount: number,
+) =>
+  client.query(
+    `WITH made AS (INSERT INTO platform.bank_match_sets (tenant_id,environment_id,company_id,match_set,account_id,currency_code,principal_id,invocation_id)
+         VALUES ($1,$2,$3,gen_random_uuid(),$4,'CAD',gen_random_uuid(),gen_random_uuid()) RETURNING match_set)
+     INSERT INTO platform.bank_reconciliation_matches (tenant_id,environment_id,company_id,match_set,line_id,entry_id,entry_line,amount,invocation_id)
+       SELECT $1,$2,$3,match_set,$5,$6,1,$7,gen_random_uuid() FROM made`,
+    [w.tenant, w.environment, books.id, books.bank, line, entry, amount],
+  );
+const told = (pending: Promise<unknown>) =>
+  pending.then(
+    () => 'admitted',
+    (error: unknown) => (error as Error).message,
+  );
+
+test(
+  'a match of the bank is a set of parts',
+  { timeout: 600_000 },
+  async (t) => {
+    await withBankMatchWorld('bank-match', async (w) => {
+      const a = await w.company();
+      const b = await w.company();
+
+      await t.test(
+        '1,043.00 is matched with 500.00, 300.00 and 243.00, and undone at once',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 104300]]);
+          const sizes = [50000, 30000, 24300];
+          const entries: string[] = [];
+          for (const size of sizes) entries.push(await w.entry(a, DAY, size));
+          await w.flow(async (client) => {
+            const parts = entries.map((entryId, i) => ({
+              lineId: line!,
+              entryId,
+              lineNumber: 1,
+              amount: sizes[i]!,
+            }));
+            const short = await w.match(client, a, parts.slice(0, 2));
+            assert.match(
+              short.outcome,
+              /bank\.partsDoNotAddUp: 243\.00 0\.00/u,
+            );
+            const done = await w.match(client, a, parts);
+            assert.equal(done.outcome, 'admitted');
+            for (const entryId of entries)
+              assert.equal(await w.left(client, a, entryId), 0);
+            assert.match(
+              (await w.match(client, a, parts)).outcome,
+              /bank\.lineTaken/u,
+            );
+            assert.equal(
+              (await w.undo(client, a, done.made.matchSet)).outcome,
+              'admitted',
+            );
+            for (const [i, entryId] of entries.entries())
+              assert.equal(await w.left(client, a, entryId), sizes[i]);
+            assert.match(
+              (await w.undo(client, a, done.made.matchSet)).outcome,
+              /bank\.matchUndone/u,
+            );
+            assert.equal((await w.match(client, a, parts)).outcome, 'admitted');
+          });
+        },
+      );
+
+      await t.test(
+        'one entry comes in two lines, and never for more than it is',
+        async () => {
+          const [first, second, third] = await w.lines(a, [
+            [DAY, 20000],
+            [DAY, 30000],
+            [DAY, 100],
+          ]);
+          const entryId = await w.entry(a, DAY, 50000);
+          const part = (lineId: string, amount: string) => [
+            { lineId, entryId, lineNumber: 1, amount },
+          ];
+          await w.flow(async (client) => {
+            assert.equal(
+              (await w.match(client, a, part(first!, '200.00'))).outcome,
+              'admitted',
+            );
+            assert.equal(await w.left(client, a, entryId), 30000);
+            assert.equal(
+              (await w.match(client, a, part(second!, '300.00'))).outcome,
+              'admitted',
+            );
+            assert.match(
+              (await w.match(client, a, part(third!, '1.00'))).outcome,
+              /bank\.entryAlreadyMatched/u,
+            );
+          });
+          await w.flow(async (client) => {
+            await w.match(client, a, part(second!, '300.00'));
+            const [big] = await w.lines(a, [[DAY, 25000]]);
+            assert.match(
+              (await w.match(client, a, part(big!, '250.00'))).outcome,
+              /bank\.entryLeft: \d+ 200\.00 250\.00/u,
+            );
+          });
+        },
+      );
+
+      await t.test(
+        'a difference is one entry with the match, on the account the company named',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 49750]]);
+          const entryId = await w.entry(a, DAY, 50000);
+          const parts = [
+            { lineId: line!, entryId, lineNumber: 1, amount: '500.00' },
+          ];
+          await w.flow(async (client) => {
+            assert.match(
+              (await w.match(client, a, parts)).outcome,
+              /bank\.partsDoNotAddUp: 2\.50 0\.00/u,
+            );
+            await w.rule(client, {
+              ...FEE,
+              difference: { ...FEE.difference, most: '2.49' },
+            });
+            assert.match(
+              (await w.match(client, a, parts)).outcome,
+              /bank\.partsDoNotAddUp: 2\.50 2\.49/u,
+            );
+            for (const account of ['1200', '1010', '9999']) {
+              await w.rule(client, {
+                ...FEE,
+                difference: { most: '2.50', account },
+              });
+              assert.match(
+                (await w.match(client, a, parts)).outcome,
+                new RegExp(`bank\\.differenceAccount: ${account}`, 'u'),
+              );
+            }
+            await w.rule(client, FEE);
+            const done = await w.match(client, a, parts);
+            assert.equal(done.outcome, 'admitted');
+            assert.equal(done.made.difference, -250);
+            assert.deepEqual(await w.written(client, done.made.entryId), [
+              { line: '1000 C 250', day: DAY },
+              { line: '6100 D 250', day: DAY },
+            ]);
+            assert.equal(await w.left(client, a, entryId), 0);
+            const undone = await w.undo(client, a, done.made.matchSet);
+            assert.equal(undone.outcome, 'admitted');
+            const today = (
+              await client.query<{ day: string }>(
+                'SELECT north_star_internal.ledger_business_day($1, now())::text AS day',
+                [a.id],
+              )
+            ).rows[0]!.day;
+            assert.deepEqual(await w.written(client, undone.made.entryId), [
+              { line: '1000 D 250', day: today },
+              { line: '6100 C 250', day: today },
+            ]);
+            assert.equal(await w.left(client, a, entryId), 50000);
+          });
+          // More came than was owed: the other side.
+          const [more] = await w.lines(a, [[DAY, 50100]]);
+          await w.flow(async (client) => {
+            await w.rule(client, FEE);
+            const done = await w.match(client, a, [
+              { ...parts[0]!, lineId: more! },
+            ]);
+            assert.deepEqual(
+              (await w.written(client, done.made.entryId)).map(
+                ({ line: one }) => one,
+              ),
+              ['1000 D 100', '6100 C 100'],
+            );
+          });
+        },
+      );
+
+      await t.test(
+        'an entry for a difference without its match does not stay',
+        async () => {
+          const alone = w.flow(async (client) => {
+            const { release } = (
+              await client.query<{ release: string }>(
+                'SELECT release_id AS release FROM platform.active_release_pointers',
+              )
+            ).rows[0]!;
+            await client.query(
+              'SELECT north_star_internal.ledger_write_entry($1,$2,$3,$4,$5,$6,$7,NULL)',
+              [
+                release,
+                a.id,
+                'manual',
+                JSON.stringify({ civil: DAY }),
+                'CAD',
+                JSON.stringify([
+                  { accountId: a.bank, side: 'C', amount: 250 },
+                  { accountId: a.fees, side: 'D', amount: 250 },
+                ]),
+                JSON.stringify({
+                  operationReceiptId: randomUUID(),
+                  entryOrdinal: 1,
+                  reasonCode: 'bank.difference',
+                }),
+              ],
+            );
+          }, 'COMMIT');
+          assert.match(await told(alone), /bank\.differenceWithoutMatch/u);
+        },
+      );
+
+      await t.test(
+        'a match that does not tell its line whole does not stay',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 700]]);
+          const entryId = await w.entry(a, DAY, 700);
+          assert.match(
+            await told(
+              w.flow(
+                (client) => raw(w, client, a, line!, entryId, 600),
+                'COMMIT',
+              ),
+            ),
+            /bank\.matchNotWhole/u,
+          );
+        },
+      );
+
+      await t.test(
+        'two people at once: one line and one entry are matched once',
+        async () => {
+          const [one, two] = await w.lines(a, [
+            [DAY, 900],
+            [DAY, 900],
+          ]);
+          const [first, second] = [
+            await w.entry(a, DAY, 900),
+            await w.entry(a, DAY, 900),
+          ];
+          const race = async (
+            left: [string, string],
+            right: [string, string],
+          ) => {
+            let go = () => {};
+            const written = new Promise<void>((resolve) => (go = resolve));
+            const winner = w.flow(async (client) => {
+              await raw(w, client, a, ...left, 900);
+              go();
+              // The other one waits on the kept total before this one commits.
+              for (let i = 0; i < 200; i += 1) {
+                const { rows } = await w.pool.query(
+                  "SELECT FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%bank_match_sets%'",
+                );
+                if (rows.length > 0) return;
+                await new Promise((resolve) => setTimeout(resolve, 25));
+              }
+              assert.fail('the second one did not wait');
+            }, 'COMMIT');
+            await written;
+            const loser = await told(
+              w.flow((client) => raw(w, client, a, ...right, 900), 'COMMIT'),
+            );
+            await winner;
+            return loser;
+          };
+          assert.match(
+            await race([one!, first], [one!, second]),
+            /bank_line_totals_wall/u,
+          );
+          assert.match(
+            await race(
+              [two!, second],
+              [(await w.lines(a, [[DAY, 900]]))[0]!, second],
+            ),
+            /bank_entry_totals_wall/u,
+          );
+        },
+      );
+
+      await t.test(
+        'nothing of another company, another account or a line that went is matched',
+        async () => {
+          const [line] = await w.lines(a, [[DAY, 1100]]);
+          const [other] = await w.lines(b, [[DAY, 1100]]);
+          const [mine, theirs] = [
+            await w.entry(a, DAY, 1100),
+            await w.entry(b, DAY, 1100),
+          ];
+          const part = (lineId: string, entryId: string) => [
+            { lineId, entryId, lineNumber: 1, amount: '11.00' },
+          ];
+          await w.flow(async (client) => {
+            assert.match(
+              (await w.match(client, a, part(line!, theirs))).outcome,
+              /bank\.entryUnavailable/u,
+            );
+            assert.match(
+              (await w.match(client, a, part(other!, mine))).outcome,
+              /bank\.lineUnavailable/u,
+            );
+            const made = await w.match(client, b, part(other!, theirs));
+            assert.equal(made.outcome, 'admitted');
+            assert.match(
+              (await w.undo(client, a, made.made.matchSet)).outcome,
+              /bank\.matchUnavailable/u,
+            );
+            assert.match(
+              (await w.match(client, a, part(line!, mine), randomUUID()))
+                .outcome,
+              /ledger\.unavailable/u,
+            );
+          });
+          assert.match(
+            await told(
+              w.flow((client) => raw(w, client, a, line!, theirs, 1100)),
+            ),
+            /bank\.partCrosses/u,
+          );
+          assert.match(
+            await told(
+              w.flow((client) => raw(w, client, a, other!, mine, 1100)),
+            ),
+            /bank\.partCrosses/u,
+          );
+        },
+      );
+
+      await t.test(
+        'a payment that was undone is no candidate, and a matched one is not undone',
+        async () => {
+          const recordId = randomUUID();
+          const entryId = await w.entry(a, DAY, 1300, recordId);
+          const [line, back] = await w.lines(a, [
+            [DAY, 1300],
+            [DAY, -1300],
+          ]);
+          const paper = { recordId, reasonCode: 'openItem.void', sourceHeaderRevision: 2 };
+          const part = (lineId: string, entry: string, amount: number) => ({
+            lineId,
+            entryId: entry,
+            lineNumber: 1,
+            amount,
+          });
+          await w.flow(async (client) => {
+            const made = await w.match(client, a, [part(line!, entryId, 1300)]);
+            await client.query('SAVEPOINT matched');
+            assert.match(
+              await told(w.writeEntry(client, a, DAY, 0, paper, entryId)),
+              /bank\.entryMatched/u,
+            );
+            await client.query('ROLLBACK TO SAVEPOINT matched');
+            assert.equal(
+              (await w.undo(client, a, made.made.matchSet)).outcome,
+              'admitted',
+            );
+            const undo = await w.writeEntry(client, a, DAY, 0, paper, entryId);
+            assert.match(
+              (await w.match(client, a, [part(line!, entryId, 1300)])).outcome,
+              /bank\.entryReversed/u,
+            );
+            // The bank shows the money and its return: both together.
+            assert.equal(
+              (
+                await w.match(client, a, [
+                  part(line!, entryId, 1300),
+                  part(back!, undo, -1300),
+                ])
+              ).outcome,
+              'admitted',
+            );
+          });
+        },
+      );
+
+      await t.test('what is kept is changed by the parts alone', async () => {
+        await w.flow(async (client) => {
+          for (const sql of [
+            'UPDATE platform.bank_line_totals SET matched = 0',
+            'DELETE FROM platform.bank_entry_totals',
+            'UPDATE platform.bank_match_sets SET difference = 1',
+            'DELETE FROM platform.bank_match_sets',
+          ]) {
+            await client.query('SAVEPOINT one');
+            assert.match(
+              await told(client.query(sql)),
+              /bank\.appendOnly/u,
+              sql,
+            );
+            await client.query('ROLLBACK TO SAVEPOINT one');
+          }
+        });
+      });
+    });
+  },
+);
