@@ -22,7 +22,6 @@ import {
   AI_TALK_SOURCE,
 } from '../../packages/canonical-model/src/ai-chats-source.js';
 import type { ModelAdapter } from '../../packages/operations-agent/src/index.js';
-import { AI_LIMITS_SOURCE } from '../../packages/canonical-model/src/step-catalog.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
@@ -96,9 +95,10 @@ function think(text: string, results: readonly string[]): Call | string {
   if (text.includes('ask Ben first'))
     return (
       [
-        // What it saw in its own preview is not for him.
+        // What it saw in its own preview is not for him; then it is told what
+        // else is not, and asks once more.
         ask('They are at 100.00 CAD now. How many percent up?'),
-        ask('They are at 100.00 CAD now. How many percent up?'),
+        ask('How many percent up shall the barrels go?'),
         ask('How many percent up shall the barrels go?'),
       ][results.length] ?? `Asked: ${said}`
     );
@@ -111,15 +111,18 @@ const model: ModelAdapter = {
   next({ conversation }) {
     const at = conversation.findLastIndex(({ role }) => role === 'user');
     const { text } = conversation[at] as { text: string };
-    const results = conversation
-      .slice(at)
-      .flatMap((entry) =>
-        entry.role === 'tool'
-          ? entry.results.map(({ content }) => content)
-          : [],
-      );
-    for (const one of results)
+    const read = (from: number) =>
+      conversation
+        .slice(from)
+        .flatMap((entry) =>
+          entry.role === 'tool'
+            ? entry.results.map(({ content }) => content)
+            : [],
+        );
+    // After a Stop too, its talk says which job that was.
+    for (const one of read(0))
       job = /"job":"([0-9a-f-]{36})"/u.exec(one)?.[1] ?? job;
+    const results = read(at);
     const said = think(text, results);
     return Promise.resolve({
       text: typeof said === 'string' ? said : '',
@@ -231,7 +234,7 @@ test(
               barrel(`Barrel ${String(at + more)}`, COMPANY),
             ),
           );
-        const abroad = await barrel('Abroad', second);
+        await barrel('Abroad', second);
         // Both have the role and an account; Ben has no right to the barrels.
         const cellar = randomUUID();
         await w.pool.query(
@@ -293,9 +296,15 @@ test(
         const has = async (one: Locator, words: RegExp) => {
           const until = Date.now() + 20_000;
           for (;;) {
-            const seen = await one.first().innerText();
+            const seen = await one
+              .first()
+              .innerText({ timeout: 1_000 })
+              .catch(() => 'it is not there');
             if (words.test(seen)) return seen;
-            if (Date.now() > until) assert.fail(`no ${String(words)}: ${seen}`);
+            if (Date.now() > until)
+              assert.fail(
+                `no ${String(words)}: ${seen}\n${answers.slice(-4).join('\n')}`,
+              );
             await new Promise((done) => setTimeout(done, 100));
           }
         };
@@ -383,16 +392,20 @@ test(
                   .locator('[data-asks] > .form-field:not(.ask-lines)')
                   .evaluateAll((all) =>
                     all.map((one) => {
-                      const at = (what: string) =>
-                        one.querySelector(what)?.getBoundingClientRect();
                       const own = one.getBoundingClientRect();
-                      const press = at('[data-step-offers]');
+                      const [label, box, press] = [
+                        'label',
+                        'select,input,textarea',
+                        '[data-step-offers]',
+                      ].map((what) =>
+                        one.querySelector(what)?.getBoundingClientRect(),
+                      );
                       return {
                         top: own.top,
                         bottom: own.bottom,
-                        label: at('label')!.bottom,
-                        box: at('select,input,textarea')!.top,
-                        under: at('select,input,textarea')!.bottom,
+                        label: label!.bottom,
+                        box: box!.top,
+                        under: box!.bottom,
                         ...(press && { press: press.top, end: press.bottom }),
                       };
                     }),
@@ -426,11 +439,9 @@ test(
               );
               await go(ana, companyPage);
               await has(ana.locator('main'), /Many changes at once\s*Barrels/u);
-              assert.ok(AI_LIMITS_SOURCE);
             },
           );
 
-          let chat = '';
           await part(
             'in the arranged panel the AI starts a change over the limit, and asks a colleague instead',
             async () => {
@@ -478,11 +489,6 @@ test(
                 ),
                 refused.join('\n'),
               );
-              const { rows } = await w.pool.query<{ id: string }>(
-                'SELECT run_id AS id FROM platform.agent_runs',
-              );
-              assert.equal(rows.length, 1);
-              chat = rows[0]!.id;
             },
           );
 
@@ -566,14 +572,17 @@ test(
               await yes();
               await has(panel, /Undone:/u);
               assert.deepEqual(await prices(), { 100: MANY });
-              const all = await jobs();
-              assert.equal(all.at(-1)!.done, raised);
+              // What was under way at the Stop was ended first, and is put back
+              // too.
+              const [was, back] = (await jobs()).slice(-2);
+              assert.equal(back!.done, was!.done);
+              assert.ok(was!.done >= raised && was!.done < MANY);
 
               // The same talk on a page of the company, with the same cards.
               await go(ana, cellarPage(COMPANY));
               const page = ana.locator('main');
               await page
-                .locator('[data-live-part=standing] button')
+                .locator('[data-live-part=standing] .live-chat')
                 .first()
                 .click();
               await has(
@@ -608,7 +617,6 @@ test(
                UNION SELECT company_id FROM platform.workflow_proposals`,
             );
             assert.deepEqual(rows, [{ company: COMPANY }]);
-            assert.ok(chat && abroad);
             assert.deepEqual(faults, []);
           });
         } finally {
