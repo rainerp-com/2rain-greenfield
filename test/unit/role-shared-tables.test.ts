@@ -22,7 +22,7 @@ const HANGS_ON_A_RECORD = `address_geocodes bill_clearing_claims booking_owner_c
 const NO_COMPANYS_USE = `capability_engine_grants communication_record confirmation_grants current_policy_permission_grants
   document_upload_staging document_versions file_import_changes file_import_records file_import_returns personal_inbox staff_authentication_audit
   task_journal_dismissals task_journals workflow_condition_gaps workflow_condition_states workflow_date_registrations
-  workflow_instances`;
+  workflow_instances workflow_record_waits`;
 /** Somebody who took part is linked to the record by the message's own link. */
 const LINKED_BESIDE = 'communication_participants';
 
