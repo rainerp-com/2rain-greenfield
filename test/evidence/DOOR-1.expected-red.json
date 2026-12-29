@@ -122,6 +122,23 @@
       ]
     },
     {
+      "name": "door-1-no-yes-on-that-login",
+      "claim": "That login writes and spends no confirmation and no approval, with any function's rights.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  IF session_user = 'north_star_program' THEN RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END IF;\n  RETURN NULL; END $$;",
+      "replacement": "  RETURN NULL; END $$;",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "an approval in confirmation_grants"
+        }
+      ]
+    },
+    {
       "name": "door-1-trail-needs-its-call",
       "claim": "A row of a program needs its live call.",
       "file": "db/migrations/0403_program_door.sql",

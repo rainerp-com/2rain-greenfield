@@ -655,7 +655,32 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               /permission denied|program\.needsAPerson/u,
               act,
             );
-        // A definer's rights do not help it: the guard is on the table.
+        // Nor with the rights of a function that may, as the posting engines spend
+        // an approval: the guard is on the table and looks at who is connected.
+        await pool.query(`CREATE FUNCTION public.door_probe(tab regclass) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS
+          $$ BEGIN EXECUTE format('UPDATE %s SET tenant_id=tenant_id WHERE false', tab); END $$`);
+        const spend = (login: pg.Pool, table: string) =>
+          world.as(login, owner, (client) =>
+            client.query('SELECT public.door_probe($1::regclass)', [
+              `platform.${table}`,
+            ]),
+          );
+        for (const table of [
+          'confirmation_grants',
+          'ledger_approval_grants',
+          'open_item_approval_grants',
+          'booking_approval_grants',
+          'inventory_document_grants',
+          'custody_grants',
+        ]) {
+          await denied(
+            spend(pools.program, table),
+            /program\.needsAPerson/u,
+            `an approval in ${table}`,
+          );
+          await spend(pools.runtime, table);
+        }
+        await pool.query('DROP FUNCTION public.door_probe(regclass)');
         const { rows: guarded } = await pool.query<{ tab: string }>(
           `SELECT g.tgrelid::regclass::text AS tab FROM pg_trigger g WHERE g.tgname='standing_never_a_person'
              AND NOT EXISTS (SELECT FROM pg_trigger x WHERE x.tgrelid=g.tgrelid AND x.tgname='program_never_decides')`,
