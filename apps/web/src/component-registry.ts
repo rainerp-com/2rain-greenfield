@@ -2021,9 +2021,13 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           },
         )
       : '';
+    // What a list of an engine's rows can hold at most stands in its own words.
+    const explains =
+      data.code === 'LIST_TOO_MUCH' &&
+      sourceOfList(context.view, context.surface.list)?.explains;
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${withheld}${dataDiagnostic(data.code)}`,
+      `${feedbackHtml(context.feedback)}${withheld}${dataDiagnostic(data.code)}${explains ? `<p data-list-explains>${escapeHtml(explains)}</p>` : ''}`,
       'data-grid-slot',
     );
   }

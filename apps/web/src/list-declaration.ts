@@ -745,7 +745,8 @@ export function declaredListArguments(
       ...(list.source ? { source: list.source.sourceId } : {}),
       ...(list.source?.days ? { sourceDays: list.source.days } : {}),
       ...(engine.length ? { engine } : {}),
-      ...(view?.totals && options.mode === 'page'
+      // None is left where each totalled column is kept from this person.
+      ...(view?.totals?.length && options.mode === 'page'
         ? { totals: view.totals }
         : {}),
       matchMode: 'substring',

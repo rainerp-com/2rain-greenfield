@@ -23,6 +23,7 @@ import {
   BESIDE_SOURCE,
   BUYING_PROVIDER,
   MADE_PLAN_SOURCE,
+  MOST_TRIED,
   TO_MAKE,
   TO_MAKE_ACTS,
   TO_ORDER,
@@ -129,7 +130,15 @@ interface Needs {
   readonly expecting: (
     expected: ReadonlyMap<string, ExpectedOfItem>,
   ) => ReadonlyMap<string, BuyingRow> | { readonly refused: string };
+  /** DEMAND-1: items of which no quantity is known, and why: not counted in
+   * their own unit, or expected and not kept in stock. `rows` and `expected`
+   * are those of one plan; without `expected`, the real numbers. */
+  readonly unknown: (
+    rows: ReadonlyMap<string, BuyingRow>,
+    expected?: ReadonlyMap<string, ExpectedOfItem>,
+  ) => ReadonlyMap<string, { readonly item: Named; readonly why: string }>;
 }
+type Named = Pick<BuyingItem, 'sku' | 'name' | 'unit'>;
 type NeedsRead = Needs | { readonly refused: string } | 'withheld' | null;
 
 type StockItem = BuyingItem & {
@@ -144,12 +153,18 @@ const QUANTITY = /^\d{1,20}(?:\.\d{1,9})?$/u;
 const PRICE = /^\d{1,15}(?:\.\d{1,18})?$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
-/** Plans that are looked at side by side at once. */
-const MOST_TRIED = 20;
 /** Drafts of one kind that one press can make: one for each ticked row. */
 const MOST_DRAFTS = 50;
 const WITHHELD =
   'You may not read all of the orders and records this is worked out from, so it would leave something out. Ask an owner of the business.';
+const titleOf = ({ sku, name }: Pick<Named, 'sku' | 'name'>) =>
+  sku ? `${sku} · ${name}` : name;
+/** DEMAND-1: of what is not kept in stock nothing is ordered, and nothing of
+ * what it is made of: somebody who expects it is told so. */
+const notKeptWords = (name: string) =>
+  `${name} is expected but not kept in stock, so nothing is ordered for it here, nor for what it is made of. Keep it in stock, or say what is expected of its parts.`;
+const isExpected = (expected: ExpectedOfItem | undefined) =>
+  expected?.times.some((one) => exactUnits(one.likely) > 0n) === true;
 const days = (day: string, more: number) =>
   new Date(Date.parse(day) + more * 86_400_000).toISOString().slice(0, 10);
 const counted = (row: Pick<BuyingItem, 'unit'>, quantity: string) =>
@@ -336,8 +351,6 @@ export function buyingNeeds(
           item,
           why: `Not looked at here, though it may have to be ordered: ${uncountedWords(lines)} cannot be counted in its own unit.`,
         }));
-    // DEMAND-1: of what is not kept in stock nothing is ordered, and nothing of
-    // what it is made of: somebody who expects it is told so.
     const leftOut = [
       ...uncounted,
       ...(planning || !enough
@@ -347,21 +360,42 @@ export function buyingNeeds(
             ...[...items.values()].filter(
               ({ itemId, stocked }) => !stocked && !listed.has(itemId),
             ),
-          ].flatMap(({ itemId, sku, name }) =>
-            enough
-              .of(itemId)
-              .expected?.times.some((one) => exactUnits(one.likely) > 0n) &&
-            !uncounted.some((one) => one.itemId === itemId)
+          ].flatMap((one) =>
+            isExpected(enough.of(one.itemId).expected) &&
+            !uncounted.some(({ itemId }) => itemId === one.itemId)
               ? [
                   {
-                    itemId,
-                    item: sku ? `${sku} · ${name}` : name,
-                    why: `${name} is expected but not kept in stock, so nothing is ordered for it here, nor for what it is made of. Keep it in stock, or say what is expected of its parts.`,
+                    itemId: one.itemId,
+                    item: titleOf(one),
+                    why: notKeptWords(one.name),
                   },
                 ]
               : [],
           )),
     ];
+    const unknown: Needs['unknown'] = (rows, expected) => {
+      const found = new Map<string, { item: Named; why: string }>();
+      for (const item of [...items.values(), ...notKept]) {
+        const { itemId } = item;
+        const row = rows.get(itemId);
+        const one = facts.facts.get(itemId);
+        const { unclear = null, missing = '0' } = row?.enough ?? {};
+        const why = !item.stocked
+          ? isExpected(
+              expected ? expected.get(itemId) : enough?.of(itemId).expected,
+            )
+            ? notKeptWords(item.name)
+            : null
+          : ((row ?? one) && notProposed(row ?? buyingRow(item, one!))) ||
+            (unclear?.kind === 'lists' && missing !== '0'
+              ? unclearWords({ plan: row!.enough!, item })
+              : null);
+        if (why) found.set(itemId, { item, why });
+      }
+      for (const { itemId, item, why } of uncounted)
+        found.set(itemId, { item: { sku: '', name: item, unit: '' }, why });
+      return found;
+    };
     const expectingIn = (
       expected: ReadonlyMap<string, ExpectedOfItem>,
     ): typeof facts.facts =>
@@ -394,6 +428,7 @@ export function buyingNeeds(
         rows,
         leftOut,
         expecting,
+        unknown,
       }));
     let made: MadePage | null = null;
     let making: Needs['making'] = [];
@@ -762,7 +797,7 @@ export function buyingNeeds(
             rowId: row.itemId,
             values: {
               [TO_ORDER.item]: `${needs.itemType} ${row.itemId}`,
-              [TO_ORDER.title]: row.sku ? `${row.sku} · ${row.name}` : row.name,
+              [TO_ORDER.title]: titleOf(row),
               [TO_ORDER.unit]: row.unit || null,
               [TO_ORDER.need]: notProposed(row) ? null : row.proposed,
               [TO_ORDER.there]: row.projected,
@@ -1421,11 +1456,22 @@ export function buyingNeeds(
       );
     const real = askedIn(needs.rows);
     const each: (readonly [TriedPlan, ReadonlyMap<string, BuyingRow>])[] = [];
+    /** What the list has no quantity of, by plan, as “What to order” names it. */
+    const unknown: ReturnType<Needs['unknown']>[] = [];
     for (const plan of plans) {
       const other = needs.expecting(plan.expected);
       if ('refused' in other)
         return { kind: 'refused', why: String(other.refused) };
-      each.push([plan, askedIn(other)]);
+      const tried = askedIn(other);
+      each.push([plan, tried]);
+      unknown.push(
+        new Map(
+          [
+            ...needs.unknown(needs.rows),
+            ...needs.unknown(other, plan.expected),
+          ].filter(([itemId]) => !real.has(itemId) && !tried.has(itemId)),
+        ),
+      );
     }
     /** What rows would cost where they are bought: the price each starts with,
      * asked once for each quantity, whichever plans order it. */
@@ -1472,7 +1518,18 @@ export function buyingNeeds(
       row && costs.get(costKey(row));
     const found: { rowId: string; values: Record<string, string | null> }[] =
       [];
-    for (const [plan, tried] of each) {
+    for (const [index, [plan, tried]] of each.entries()) {
+      for (const [itemId, { item, why }] of unknown[index]!)
+        found.push({
+          rowId: `${plan.planId}.${itemId}`,
+          values: {
+            [WHAT_IF.plan]: `${plan.entityId} ${plan.planId}`,
+            [WHAT_IF.name]: plan.name,
+            [WHAT_IF.title]: titleOf(item),
+            [WHAT_IF.unit]: item.unit || null,
+            [WHAT_IF.why]: why,
+          },
+        });
       for (const itemId of new Set([...real.keys(), ...tried.keys()])) {
         const [now, then] = [real.get(itemId), tried.get(itemId)];
         const row = (then ?? now)!;
@@ -1492,7 +1549,7 @@ export function buyingNeeds(
           values: {
             [WHAT_IF.plan]: `${plan.entityId} ${plan.planId}`,
             [WHAT_IF.name]: plan.name,
-            [WHAT_IF.title]: row.sku ? `${row.sku} · ${row.name}` : row.name,
+            [WHAT_IF.title]: titleOf(row),
             [WHAT_IF.unit]: row.unit || null,
             [WHAT_IF.act]:
               TO_MAKE_ACTS[
@@ -1553,7 +1610,8 @@ export function buyingNeeds(
           })),
       };
     },
-    /** The rows of one of the two lists; null where something is withheld. */
+    /** The rows of one of the two lists. What refuses it refuses it whole: a row
+     * that said so would be gone as soon as somebody searches. */
     async list(
       view: RequestRuntimeView,
       company: string,
@@ -1561,32 +1619,8 @@ export function buyingNeeds(
     ): Promise<EngineRelation> {
       const needs = await readOnce(view, company, planning);
       if (needs === null) return { kind: 'rows', rows: [] };
-      // One row that says so: an empty list would say that nothing is needed.
-      const refused =
-        needs === 'withheld'
-          ? WITHHELD
-          : 'refused' in needs
-            ? needs.refused
-            : null;
-      if (refused !== null || needs === 'withheld' || 'refused' in needs) {
-        const columns = planning ? TO_MAKE : TO_ORDER;
-        return {
-          kind: 'rows',
-          ownTime: true,
-          rows: [
-            {
-              rowId: 'refused',
-              values: {
-                [columns.title]: planning
-                  ? 'There is no plan now'
-                  : 'What must be ordered is not known now',
-                [columns.why]: refused,
-                [columns.can]: 'false',
-              },
-            },
-          ],
-        };
-      }
+      if (needs === 'withheld') return { kind: 'rows', rows: [], partly: true };
+      if ('refused' in needs) return { kind: 'refused', why: needs.refused };
       return { kind: 'rows', rows: listOf(needs), ownTime: true };
     },
     engines: (): readonly StepEngine[] => [

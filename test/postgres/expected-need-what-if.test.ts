@@ -27,8 +27,10 @@ import {
 } from '../helpers/expected.js';
 import { enoughSteps } from '../helpers/enough-steps.js';
 import { SUPPLIER_PRICES } from '../helpers/line-prices-fixture.js';
+import { LIST, SALE } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
+import { onlyRole } from '../helpers/only-role.js';
 import {
   changed,
   companyDay,
@@ -44,6 +46,9 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { pageText } from '../helpers/visible-text.js';
+
+/** A role the shipped design has, from which a field may be kept. */
+const DRIVER = 'mechanic-driver';
 
 test(
   'DEMAND-1: a plan beside the real one, and a plan that comes true',
@@ -79,7 +84,7 @@ test(
             { name: 'Asked', currency: 'CAD', price: '2', from_quantity: '1' },
             { item: vase, supplier: w.supplier },
           );
-          const expects = (maybe: string, dream?: string) =>
+          const expects = (maybe: string, dream?: string, what = vase) =>
             w.world.create(
               OUTLOOK,
               {
@@ -89,7 +94,7 @@ test(
                 maybe,
                 because: dream ? 'the fair' : 'as ever',
               },
-              { what: vase, ...(dream && { dream }) },
+              { what, ...(dream && { dream }) },
             );
           await expects('10');
           const fair = await w.world.create(
@@ -102,6 +107,7 @@ test(
             surface: string,
             over: string = ORDER,
             company: string = COMPANY,
+            { actor = 'manager', search = '' } = {},
           ) => {
             const url = new URL('/', w.origin);
             url.searchParams.set('surface', `${ns}surface.${surface}`);
@@ -109,8 +115,9 @@ test(
               `${ns}parameter.${over}_list_legal_entity_scope`,
               company,
             );
+            if (search) url.searchParams.set('q', search);
             const response = await fetch(url, {
-              headers: { cookie: 'northstar-demo-actor=manager' },
+              headers: { cookie: `northstar-demo-actor=${actor}` },
             });
             const html = await response.text();
             assert.equal(response.status, 200, pageText(html).slice(-700));
@@ -192,6 +199,164 @@ test(
                     assert.match(page.text, /Last CAD 3\.00/u);
                   },
                 );
+            },
+          );
+
+          await t.test(
+            'a role that a price is hidden from is told no cost',
+            async () => {
+              const hides = (hiddenFields: readonly string[]) =>
+                w.publish({
+                  kind: 'declareRoleReads',
+                  roleKey: DRIVER,
+                  entity: entity(SUPPLIER_PRICES),
+                  hiddenFields,
+                });
+              // Another person, who may do all that the manager may.
+              const [manager, buyer] = await Promise.all(
+                ['manager', 'buyer'].map((actor) =>
+                  w.runtime.entry.run(
+                    { headers: { cookie: `northstar-demo-actor=${actor}` } },
+                    async ({ tenantId, environmentId, principalId }) => ({
+                      tenantId,
+                      environmentId,
+                      principalId,
+                    }),
+                  ),
+                ),
+              );
+              const alone = () => onlyRole(pool, buyer!, manager!, DRIVER);
+              await alone();
+              const theirs = () =>
+                list('custom_what_if_list', ORDER, COMPANY, { actor: 'buyer' });
+              const told =
+                /20 EA .{0,40}40\.00 CAD 80 EA .{0,40}160\.00 CAD 60 EA 120\.00 CAD/u;
+              assert.match(await theirs(), told);
+              // What the price is asked in: without it no price is known.
+              await hides([field(`${SUPPLIER_PRICES}_currency`)]);
+              // What goes live gives the example people their own role again.
+              await alone();
+              const text = await theirs();
+              assert.match(
+                text,
+                /VASE · Sample VASE Buy 20 EA .{0,40}80 EA .{0,40}60 EA/u,
+                text.slice(-900),
+              );
+              assert.doesNotMatch(
+                text,
+                /[1-9]\d*\.\d\d|CAD/u,
+                'a cost is told to a role it is hidden from',
+              );
+              assert.match(await list('custom_what_if_list'), told);
+              await hides([]);
+              await alone();
+              assert.match(await theirs(), told);
+            },
+          );
+
+          await t.test(
+            'what cannot be counted or is not kept in stock is named',
+            async () => {
+              const loaf = await w.item('LOAF');
+              const visit = await w.item('VISIT', {
+                inventory_policy: `${ns}option.item_inventory_policy_non_stocked`,
+              });
+              const { recordId: crumbs } = await w.world.create(
+                ORDER,
+                { name: 'Crumbs', currency: 'CAD' },
+                { supplier: w.supplier, location: w.main },
+              );
+              await w.world.create(
+                `${ORDER}_lines`,
+                {
+                  line_number: '1',
+                  description: 'Entry',
+                  requested: '6',
+                  unit: 'CRUMB',
+                  unit_rate: '1',
+                  amount: '6',
+                },
+                { parent: crumbs, product: loaf },
+              );
+              await w.move(ORDER, crumbs, 'open');
+              const cafe = await w.world.create(
+                DREAMS,
+                { name: 'We open a cafe' },
+                {},
+              );
+              await expects('5', cafe.recordId, visit);
+              const text = await list('custom_what_if_list');
+              for (const name of ['We open a cafe', 'We win the fair'])
+                assert.match(
+                  text,
+                  new RegExp(
+                    `${name} LOAF · Sample LOAF[^·]*6 CRUMB on Crumbs cannot be counted in EA`,
+                    'u',
+                  ),
+                  text.slice(-1500),
+                );
+              assert.match(
+                text,
+                /We open a cafe VISIT · Sample VISIT[^·]*VISIT is expected but not kept in stock/u,
+              );
+              // Only that plan expects it.
+              assert.doesNotMatch(text, /We win the fair VISIT/u);
+              const now = await order.open();
+              assert.match(now.text, /6 CRUMB on Crumbs cannot be counted/u);
+              assert.doesNotMatch(now.text, /VISIT/u);
+              await w.move(ORDER, crumbs, 'close');
+              await pool.query(
+                `UPDATE ${w.table(entity(DREAMS)).name} SET archived_at = now() WHERE record_id = $1`,
+                [cafe.recordId],
+              );
+              await pool.query(
+                `UPDATE ${numbers.name} SET archived_at = now() WHERE ${numbers.link(OUTLOOK_THING)} = $1`,
+                [visit],
+              );
+              assert.doesNotMatch(
+                await list('custom_what_if_list'),
+                /LOAF|VISIT/u,
+              );
+            },
+          );
+
+          await t.test(
+            'what refuses one list refuses it whole, whatever is typed',
+            async () => {
+              const m = madeSteps(w);
+              const cup = await w.item('CUP');
+              const saucer = await w.item('SAUCER');
+              const usual = { usual_one: true };
+              const lists = [
+                await m.partsList('Cup', cup, [[saucer, '1']], usual),
+                await m.partsList('Saucer', saucer, [[vase, '1']], usual),
+              ];
+              // Each is made of the other: no page saves that, but it can stand
+              // there from before.
+              const parts = w.table(entity(`${LIST}_lines`));
+              const part = parts.link(relation(`${LIST}_lines_item`));
+              await pool.query(
+                `UPDATE ${parts.name} SET ${part} = $1 WHERE ${part} = $2`,
+                [cup, vase],
+              );
+              const sale = await m.sale('Cups', [[cup, '1']], week(2));
+              for (const surface of [
+                'custom_what_if_list',
+                'custom_what_to_order_list',
+                'custom_plan_for_made_parts_list',
+              ])
+                for (const search of ['', 'VASE', 'nothing of the kind']) {
+                  const text = await list(surface, ORDER, COMPANY, { search });
+                  assert.match(text, /Access denied/u, `${surface} ${search}`);
+                  assert.doesNotMatch(text, /matching record|VASE · |\d EA/u);
+                }
+              const { name } = w.table(entity(LIST));
+              await pool.query(
+                `UPDATE ${name} SET archived_at = now() WHERE record_id = ANY($1::uuid[])`,
+                [lists],
+              );
+              await w.move(SALE, sale, 'cancel');
+              assert.equal(await missing(), '20 EA');
             },
           );
 
@@ -336,6 +501,10 @@ test(
             await plans(4, 21);
             const many = await timed('What if, 5,000 items, 21 plans');
             assert.match(many.text, /Too much to work out at once/u);
+            assert.match(
+              many.text,
+              /At most 20 plans stand side by side.*one plan still opens by itself/u,
+            );
             assert.ok(
               many.took < three.took / 2,
               `${String(many.took)} s to refuse`,

@@ -408,7 +408,10 @@ export function latestWords({ plan, item }: MadeRow, today: string): string {
     ? `Not known: ${item.name} has no lead time. Needed by ${plan.neededBy!}${part}`
     : 'Not known: no day is given';
 }
-export const unclearWords = ({ plan, item }: MadeRow): string =>
+export const unclearWords = ({
+  plan,
+  item,
+}: Pick<MadeRow, 'plan' | 'item'>): string =>
   plan.unclear === null
     ? ''
     : plan.unclear.kind === 'lists'
