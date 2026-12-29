@@ -294,6 +294,7 @@ export function plainRefusalSentence(error: unknown): string | null {
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_MOVE_APPROVAL_NOT_NEEDED' ||
       code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN' ||
+      code === 'MODULE_MOVE_APPROVAL_ASKED_BY_GIVER' ||
       code === 'MODULE_MOVE_APPROVAL_REASON_REQUIRED')
   )
     return message;

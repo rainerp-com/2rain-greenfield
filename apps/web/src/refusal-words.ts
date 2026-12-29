@@ -1566,10 +1566,12 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The reading is lower than the one before it. Correct it.',
   MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN:
     'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
+  MODULE_MOVE_APPROVAL_ASKED_BY_GIVER:
+    'You already approved a step of this, so you cannot be the one who asks for the others. Let somebody else ask.',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'This amount needs no approval. Do it directly.',
   MODULE_MOVE_APPROVAL_REASON_REQUIRED:
-    'A line of this record is above what it may be. Say why it goes through; the reason stays in the history.',
+    'Say why this goes through; the reason stays in the history.',
   MODULE_NAMED_RECORD_MERGED:
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PIECE_STAYS:
