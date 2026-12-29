@@ -94,6 +94,29 @@ export const BOOKS_COLUMNS = {
   undoneAt: `${NS}undone_at`,
   thisYear: `${NS}this_fiscal_year`,
 } as const;
+/**
+ * REPORT-TWO-1: what a company marks its income and its costs with ("Result
+ * by"): the record a line names, and what it is called. The kind is the
+ * company's own; the ledger knows it by its ID alone.
+ */
+const snake = (dimensionId: string) =>
+  dimensionId.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`);
+export const markColumns = (dimensionId: string) => ({
+  record: `${NS}mark.${snake(dimensionId)}`,
+  name: `${NS}mark.${snake(dimensionId)}.name`,
+});
+export const markKinds = (
+  definition: unknown,
+): readonly {
+  readonly dimensionId: string;
+  readonly entityId: string;
+  readonly label: string;
+}[] =>
+  rows(definition, 'ledgerDimensions').map((kind) => ({
+    dimensionId: String(kind.dimensionId),
+    entityId: String(kind.entityId),
+    label: String(kind.label ?? kind.dimensionId),
+  }));
 export const OTHER_RECORD = 'other';
 /** BOOKS-GAPS-1: where an entry is taken back, if it can be. */
 const UNDONE_AT = {
@@ -300,6 +323,35 @@ export const booksSources = (
               },
             ]
           : []),
+        ...markKinds(definition).flatMap(
+          ({ dimensionId, entityId, label }): EngineColumnDeclaration[] => {
+            const lists = listsOf(definition, [entityId]);
+            // Without a list there is no right to ask for the name.
+            if (!lists.length) return [];
+            const { record, name } = markColumns(dimensionId);
+            const rests = wholeLists(lists);
+            return [
+              {
+                columnId: record,
+                label,
+                empty: true,
+                value: {
+                  kind: 'record',
+                  typeIds: [entityId],
+                  title: { columnId: name },
+                },
+                rests,
+              },
+              {
+                columnId: name,
+                label: `${label}, by name`,
+                empty: true,
+                value: { kind: 'text' },
+                rests,
+              },
+            ];
+          },
+        ),
         {
           columnId: BOOKS_COLUMNS.takesBack,
           label: 'Takes an earlier entry back',

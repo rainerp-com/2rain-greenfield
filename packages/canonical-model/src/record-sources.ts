@@ -18,6 +18,7 @@ import {
   type ReportCatalogSource,
 } from './declared-report.js';
 import { active, rows } from './record-fact.js';
+import { titlesOf } from './step-deadline.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
 const LIST = ':surface.';
@@ -49,6 +50,26 @@ export function recordColumnPath(columnId: string): {
     .split(TO)
     .map((one) => `${namespace}:${one}`);
   return { via: parts.slice(0, -1), fieldId: parts.at(-1)! };
+}
+
+/** REPORT-TWO-1: a record itself as one column: that of the row, or the one a
+ * link of it leads to. Two lists meet by it, whatever the record is called. */
+const ITSELF = ':itself.';
+const LED_TO = ':led_to.';
+const itselfId = (entityId: string) =>
+  `${entityId.split(':')[0]!}${ITSELF}${local(entityId)}`;
+const ledToId = (via: readonly string[]) =>
+  `${via[0]!.split(':')[0]!}${LED_TO}${via.map(local).join(TO)}`;
+/** The links a column of a record goes by; null for every other column. */
+export function recordColumnLinks(columnId: string): readonly string[] | null {
+  if (columnId.includes(ITSELF)) return [];
+  const at = columnId.indexOf(LED_TO);
+  return at < 0
+    ? null
+    : columnId
+        .slice(at + LED_TO.length)
+        .split(TO)
+        .map((one) => `${columnId.slice(0, at)}:${one}`);
 }
 
 type Offer = NonNullable<ReturnType<typeof reportOfferV2>>;
@@ -168,7 +189,60 @@ export function recordSource(
           : [];
       });
     });
-  const columns = [...direct, ...linked];
+  /** A record is told with its name: what may not be named is not told. */
+  const recordOf = (
+    columnId: string,
+    label: string,
+    entityId: string,
+    queryId: string,
+    via: readonly string[],
+  ): EngineColumnDeclaration[] => {
+    const title = titlesOf(definition, entityId, queryId)
+      .map((id) => (via.length ? linkedColumnId(via, id) : id))
+      .flatMap((id) =>
+        [...direct, ...linked].filter(
+          (c) => c.columnId === id && c.value.kind === 'text',
+        ),
+      )[0];
+    return title && columnId.length <= 180
+      ? [
+          {
+            columnId,
+            label,
+            value: {
+              kind: 'record',
+              typeIds: [entityId],
+              title: { columnId: title.columnId },
+            },
+            ...(via.length > 0 && { empty: true as const }),
+            rests: title.rests,
+          },
+        ]
+      : [];
+  };
+  const itself = recordOf(
+    itselfId(offer.source.entityId),
+    'The record itself',
+    offer.source.entityId,
+    offer.source.queryId,
+    [],
+  );
+  const columns = [
+    ...direct,
+    ...linked,
+    ...itself,
+    ...offer.links
+      .filter(({ link }) => !link.raised && !link.booked)
+      .flatMap(({ link, label }) =>
+        recordOf(
+          ledToId(link.via),
+          `${label}, the record`,
+          link.entityId,
+          link.queryId,
+          link.via,
+        ),
+      ),
+  ];
   const known = new Set(columns.map((c) => c.columnId));
   const typeLabel = String(
     rows(definition, 'entities').find(
@@ -199,6 +273,7 @@ export function recordSource(
         ]),
       },
     ],
+    ...(itself[0] && { standsFor: { columnId: itself[0].columnId } }),
     companies: 'one',
     speaksOf: 'now',
     order: [],

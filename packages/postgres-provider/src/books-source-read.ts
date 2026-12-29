@@ -9,6 +9,7 @@ import {
   BOOKS_COLUMNS as C,
   BOOKS_LINES_SOURCE,
   BOOKS_PROVIDER,
+  markColumns,
   OTHER_RECORD,
 } from '../../canonical-model/src/books-sources.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
@@ -122,6 +123,16 @@ function jobJoins(at: EngineReadAt) {
   return { joins, cases, values };
 }
 
+/** The kinds of mark this release declares, as its catalogue holds them. */
+const marksOf = (at: EngineReadAt) =>
+  (
+    at.view.projections.query.payload as {
+      ledgerDimensions?: {
+        kinds?: readonly { dimensionId: string; entityId: string }[];
+      };
+    }
+  ).ledgerDimensions?.kinds ?? [];
+
 /** The types whose documents are journals a person wrote. */
 const journalTypes = (at: EngineReadAt): readonly string[] =>
   parsePinnedOperationCatalog(at.view.projections.operation.payload).flatMap(
@@ -196,6 +207,34 @@ registerEngineSourceReader({
     };
     const party = named(C.party, () => partyJoins(at));
     const job = named(C.job, () => jobJoins(at));
+    const marks = marksOf(at).flatMap(({ dimensionId, entityId }, i) => {
+      const { record, name } = markColumns(dimensionId);
+      if (!wanted(record) && !wanted(name)) return [];
+      const named = recordNameSql(
+        at.view,
+        at.storage,
+        entityId,
+        `m${String(i)}`,
+      );
+      if (!named) return [];
+      const [kind, type] = [bind(dimensionId), bind(entityId)];
+      const id = `(b.marks->>${kind}::text)`;
+      // Who is told this column may read the list, so none is `hidden` here;
+      // one that is all the same is never told as if the line had no mark.
+      return [
+        {
+          join: named.on(`nullif(${id},'hidden')`, '$1'),
+          columns: [
+            [`mark_${String(i)}`, record, `${type}::text||' '||${id}`],
+            [
+              `mark_${String(i)}_name`,
+              name,
+              `CASE WHEN ${id}='hidden' THEN 'One that is not shown to you' ELSE ${named.sql} END`,
+            ],
+          ] as const,
+        },
+      ];
+    });
     const papers = at.declared?.columns.find(
       (c) => c.columnId === C.from,
     )?.value;
@@ -208,9 +247,13 @@ registerEngineSourceReader({
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
-          ${party.sql} AS party,${job.sql} AS job
+          ${party.sql} AS party,${job.sql} AS job${marks
+            .flatMap(({ columns }) =>
+              columns.map(([as, , sql]) => `,${sql} AS ${as}`),
+            )
+            .join('')}
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
-        ${[...party.joins, ...job.joins].join(' ')}`,
+        ${[...party.joins, ...job.joins, ...marks.map(({ join }) => join)].join(' ')}`,
       values,
       columns: {
         ...account,
@@ -222,6 +265,11 @@ registerEngineSourceReader({
         came_from: C.from,
         party: C.party,
         job: C.job,
+        ...Object.fromEntries(
+          marks.flatMap(({ columns }) =>
+            columns.map(([as, columnId]) => [as, columnId]),
+          ),
+        ),
       },
       said,
     };

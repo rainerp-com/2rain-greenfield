@@ -1,9 +1,6 @@
 import { z } from 'zod';
 
-import type {
-  EngineColumnDeclaration,
-  EngineSourceDeclaration,
-} from './engine-sources.js';
+import type { EngineSourceDeclaration } from './engine-sources.js';
 import {
   bindCondition,
   boundConditionSchema,
@@ -15,6 +12,19 @@ import {
   sourceConditionProblem,
   sourceValues,
 } from './source-condition.js';
+import {
+  besideProblem,
+  besideSchema,
+  besideSide,
+  sidesProblem,
+} from './source-beside.js';
+import {
+  isFigureColumn,
+  perOf,
+  reportColumns,
+} from './source-report-columns.js';
+
+export * from './source-report-columns.js';
 
 /**
  * BOOKS-REPORT-1: a report over a source of the shared catalogue
@@ -63,7 +73,14 @@ export const SourceReportChoicesSchema = z.strictObject({
     z.strictObject({
       kind: z.literal('by'),
       columns: z
-        .array(z.strictObject({ columnId, label: label.optional() }))
+        .array(
+          z.strictObject({
+            columnId,
+            label: label.optional(),
+            /** REPORT-TWO-1: what a row without an answer here is called. */
+            none: label.optional(),
+          }),
+        )
         .min(1)
         .max(8),
       /** A sum after the rows that are alike up to this column. */
@@ -94,6 +111,8 @@ export const SourceReportChoicesSchema = z.strictObject({
         label,
         /** All of it, or only what came in, or only what went out. */
         show: z.enum(['net', 'in', 'out']),
+        /** REPORT-TWO-1: with the other sign, as income is in the books. */
+        turned,
       }),
     )
     .min(1)
@@ -113,6 +132,8 @@ export const SourceReportChoicesSchema = z.strictObject({
   /** The time that is shown first; absent: this month up to today. */
   opens: z.enum(['today', 'thisYear']).optional(),
   csv: z.boolean(),
+  /** REPORT-TWO-1: a second source set against the rows, row by row. */
+  beside: besideSchema({ canonicalId, label, condition }).optional(),
 });
 export type SourceReportChoices = z.infer<typeof SourceReportChoicesSchema>;
 
@@ -120,9 +141,20 @@ export type SourceReportChoices = z.infer<typeof SourceReportChoicesSchema>;
  * the column of its currency. */
 export const boundSourceReport = (
   source: EngineSourceDeclaration,
-  { keep, rows, ...choices }: SourceReportChoices,
+  { keep, rows, beside, ...choices }: SourceReportChoices,
+  /** The source of the second side, where there is one. */
+  theirs?: EngineSourceDeclaration,
 ): SourceReportChoices => ({
   ...choices,
+  ...(beside && {
+    beside:
+      beside.keep && theirs
+        ? {
+            ...beside,
+            keep: bindCondition(beside.keep.where, sourceValues(theirs)),
+          }
+        : beside,
+  }),
   ...(keep && { keep: bindCondition(keep.where, sourceValues(source)) }),
   rows:
     rows.kind === 'by'
@@ -140,41 +172,62 @@ export const boundSourceReport = (
         },
 });
 
-export const isFigureColumn = ({ value }: EngineColumnDeclaration): boolean =>
-  value.kind === 'money' || value.kind === 'quantity' || value.kind === 'count';
-/** The currency or unit of a figure: one word, or the column that says it. */
-export const perOf = ({
-  value,
-}: EngineColumnDeclaration): string | { readonly columnId: string } | null =>
-  value.kind === 'money'
-    ? value.currency
-    : value.kind === 'quantity' || value.kind === 'count'
-      ? value.unit
-      : null;
-/** Every source can be counted: one for each of its rows. */
-export const ROWS_COLUMN = 'northstar.report:column.rows';
-const ROWS: EngineColumnDeclaration = {
-  columnId: ROWS_COLUMN,
-  label: 'How many',
-  value: { kind: 'count', unit: '' },
-  adds: true,
-};
-/** The columns a report can use: the source's own, and how many rows. */
-export const reportColumns = (
-  source: EngineSourceDeclaration,
-): readonly EngineColumnDeclaration[] => [
-  ...source.columns.filter(({ known }) => known !== 'shown'),
-  ROWS,
-];
 /** Whether a report of these choices is asked for a time. */
 export const hasPeriod = (
   source: EngineSourceDeclaration,
   choices: Pick<SourceReportChoices, 'day'>,
 ): boolean => source.speaksOf !== 'now' || choices.day !== undefined;
+/** The same of a report that may have two sides: one of them is enough. */
+export const asksTime = ({
+  source,
+  choices,
+  theirs,
+}: {
+  readonly source: EngineSourceDeclaration;
+  readonly choices: SourceReportChoices;
+  readonly theirs?: EngineSourceDeclaration | undefined;
+}): boolean =>
+  hasPeriod(source, choices) ||
+  (theirs !== undefined &&
+    choices.beside !== undefined &&
+    hasPeriod(theirs, choices.beside));
+
+/** The second side alone, as the choices of a report on it. */
+export const theirChoices = (
+  choices: SourceReportChoices,
+): SourceReportChoices | undefined =>
+  choices.beside && besideSide(choices.beside);
+
+type SourceOf = (sourceId: string) => EngineSourceDeclaration | undefined;
 /** What does not hold together, in words a person can act on, or null. */
 export function sourceReportProblem(
   choices: SourceReportChoices,
-  sourceOf: (sourceId: string) => EngineSourceDeclaration | undefined,
+  sourceOf: SourceOf,
+): string | null {
+  const own = oneSideProblem(choices, sourceOf);
+  const theirs = theirChoices(choices);
+  if (own !== null || !theirs) {
+    return (
+      own ??
+      (choices.figures.some((one) => one.turned)
+        ? 'A figure is shown with the other sign only beside another list; a named line can be turned by itself.'
+        : null)
+    );
+  }
+  return (
+    besideProblem(choices) ??
+    oneSideProblem(theirs, sourceOf) ??
+    sidesProblem(
+      choices,
+      sourceOf(choices.sourceId)!,
+      sourceOf(theirs.sourceId)!,
+    )
+  );
+}
+/** The same of one side, whatever stands beside it. */
+export function oneSideProblem(
+  choices: SourceReportChoices,
+  sourceOf: SourceOf,
 ): string | null {
   const source = sourceOf(choices.sourceId);
   if (!source) return 'What this report reads is not offered here.';

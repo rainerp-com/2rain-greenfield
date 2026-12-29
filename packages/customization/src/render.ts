@@ -2152,6 +2152,7 @@ export function renderReleaseDiff(input: {
           `${s.lifecycle === 'retired' ? 'Retires' : 'Publishes'} report “${String(s.label)}”, beside the list “${String(to.surfaces.find((list) => list.surfaceId === body.source.listSurfaceId)?.label)}”. ${sourceReportWords(
             sources.of(body.engine.sourceId),
             body.engine,
+            body.engine.beside && sources.of(body.engine.beside.sourceId),
           ).join(' ')}`,
         );
         continue;

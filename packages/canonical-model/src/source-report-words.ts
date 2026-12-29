@@ -42,8 +42,11 @@ const SHOWS = {
 export function sourceReportWords(
   source: EngineSource | undefined,
   choices: SourceReportChoices,
+  /** What the second side reads, where there is one. */
+  theirs?: EngineSource,
 ): string[] {
-  if (!source) return ['What it reads is not offered here any more.'];
+  if (!source || (choices.beside && !theirs))
+    return ['What it reads is not offered here any more.'];
   const conditions = (one: BoundCondition) => sourceConditionWords(source, one);
   const { rows, figures, balance, compare } = choices;
   const label = (id: string) =>
@@ -95,7 +98,7 @@ export function sourceReportWords(
       ? rows.lines.filter((line) => line.turned).map((l) => quoted(l.label))
       : [];
   return [
-    `Reads ${quoted(source.label)} of one company at a time: one row is ${source.row}. Who may not read that there sees no figure of it.`,
+    `${choices.beside ? `${quoted(choices.beside.ours)} reads` : 'Reads'} ${quoted(source.label)} of one company at a time: one row is ${source.row}. Who may not read that there sees no figure of it.`,
     choices.keep
       ? `Counts rows where ${conditions(choices.keep)}.`
       : 'Counts every row.',
@@ -116,10 +119,11 @@ export function sourceReportWords(
     `Shows ${listed(
       figures.map(
         (f) =>
-          `${quoted(f.label)} (${sourceColumnLabel(source, f.columnId)}, ${SHOWS[f.show]})`,
+          `${quoted(f.label)} (${sourceColumnLabel(source, f.columnId)}, ${SHOWS[f.show]}${f.turned ? ', with the other sign' : ''})`,
       ),
       'and',
     )}.`,
+    ...(theirs ? besideWords(source, theirs, choices) : []),
     ...(balance
       ? [
           `Shows ${quoted(balance.opening)}, ${quoted(balance.movement)} and ${quoted(balance.closing)}${
@@ -149,5 +153,72 @@ export function sourceReportWords(
     choices.csv
       ? 'Can be downloaded by who may download reports.'
       : 'Cannot be downloaded.',
+  ];
+}
+
+/** The second side, how the two meet, and what is worked out between them. */
+function besideWords(
+  source: EngineSource,
+  theirs: EngineSource,
+  { rows, figures, beside }: SourceReportChoices,
+): string[] {
+  if (!beside || rows.kind !== 'by') return [];
+  const other = (id: string) => sourceColumnLabel(theirs, id);
+  const nothing = [
+    ...(beside.missingIsNothing?.ours ? [beside.ours] : []),
+    ...(beside.missingIsNothing?.theirs ? [beside.theirs] : []),
+  ];
+  const percent = beside.differs && beside.differs.by !== 'amount';
+  return [
+    `Beside it stands ${quoted(beside.theirs)}: ${quoted(theirs.label)}, one row is ${theirs.row}. ${beside.keep ? `It counts rows where ${sourceConditionWords(theirs, beside.keep)}` : 'It counts every row'}${beside.day === undefined ? '' : `, in the period of its ${other(beside.day)}`}. It is asked by itself: who may read only one of the two has no such report.`,
+    `A row of the two is the same where ${listed(
+      rows.columns.map(
+        ({ columnId }, i) =>
+          `${sourceColumnLabel(source, columnId)} is ${other(beside.on[i]!.columnId)}${
+            { month: ' by month', loose: ', whatever its capitals' }[
+              beside.on[i]!.by as string
+            ] ?? ''
+          }`,
+      ),
+      'and',
+    )}.`,
+    ...figures.map(({ label }, i) => {
+      const pair = beside.pairs[i]!;
+      const worked = [
+        ...(pair.difference === undefined
+          ? []
+          : [
+              `${quoted(pair.difference)} is ${quoted(label)} less ${quoted(pair.label)}`,
+            ]),
+        ...(pair.ofOurs === undefined
+          ? []
+          : [
+              `${quoted(pair.ofOurs)} is that difference as a percent of ${quoted(label)}`,
+            ]),
+        ...(pair.ofTheirs === undefined
+          ? []
+          : [
+              `${quoted(pair.ofTheirs)} is it as a percent of ${quoted(pair.label)}`,
+            ]),
+      ];
+      return `Against ${quoted(label)} stands ${quoted(pair.label)} (${other(pair.columnId)}, ${SHOWS[pair.show]}${pair.turned ? ', with the other sign' : ''}).${worked.length ? ` ${worked.join('; ')}.` : ''}`;
+    }),
+    'Totals are worked out from the totals, never from the rows.',
+    nothing.length
+      ? `What is missing in ${listed(nothing.map(quoted), 'and')} counts as nothing: 0.`
+      : 'What is only on one side is shown as not there on the other, and has no difference.',
+    ...(beside.turns?.map(
+      ({ from, is, to }) => `1 ${from} counts as ${is} ${to}.`,
+    ) ?? []),
+    ...(beside.differs
+      ? [
+          `Opens with what differs by more than ${beside.differs.more}${percent ? ' percent' : ''}; the reader may ask for more, less or all of it.`,
+        ]
+      : []),
+    ...(beside.chart
+      ? [
+          `Draws ${beside.chart === 'difference' ? 'the difference' : quoted(beside[beside.chart])} as bars.`,
+        ]
+      : []),
   ];
 }
