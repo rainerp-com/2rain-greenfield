@@ -46,6 +46,7 @@ import {
   type ImmutableJsonValue,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { withoutBookDigests } from '../../runtime/src/paired-press.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -159,6 +160,9 @@ export interface BulkPreview {
   readonly left: readonly BulkReason[];
   /** What the operation moves, added up; `null`: it cannot be told. */
   readonly amounts: Readonly<Record<string, string>> | null;
+  /** Of a rest: how many the jobs before it left as they are. They were not
+   * done, and they are not in it. */
+  readonly stays: number;
 }
 interface Taken {
   readonly ordinal: number;
@@ -215,6 +219,9 @@ const ALONE = { beside: 3, most: 12, holdSeconds: 120 } as const;
 /** So many in a row that the person has no right to: the right is gone, and
  * trying the rest would only fill the log. */
 const NO_RIGHT_AFTER = 10;
+/** So often a record is looked at anew because something else was booked
+ * between its review and its write. */
+const REVIEWED_ANEW = 10;
 const EXAMPLES = 5;
 /** Reviews that a preview reads beside each other. */
 const REVIEWS_BESIDE = 3;
@@ -227,6 +234,7 @@ export const BULK_SAYS = {
   notInState: 'It is not in a state in which this can be done.',
   changed:
     'It was changed after the preview was made, so it was left as it is.',
+  busy: 'Other goods kept being booked just when it was its turn, so nothing was done to it. Do it again.',
   noRight: 'You may not do this to this record.',
   needsAPerson: 'A person has to read a warning first, on its own page.',
   notInList:
@@ -261,8 +269,10 @@ const mayGoTogether = (operation: RegisteredOperationDefinition): boolean => {
 /**
  * All that a yes was given to and that the revision of the record does not
  * tell: the amount the operation names, the lines, and the whole of what its
- * review would book. `null`: there is no such thing here. A review that could
- * not be read is `refused`: if it can be read later, something changed.
+ * review would book, but for the digests of the company's whole book, which
+ * every other movement changes. `null`: there is no such thing here. A review
+ * that could not be read is `refused`: if it can be read later, something
+ * changed.
  */
 interface Seen {
   readonly about: string | null;
@@ -711,7 +721,13 @@ export class BulkJobs {
       companyId,
       jobId,
     ]);
-    return this.#shown(view, job, amounts);
+    let stays = 0;
+    for (let before = restOf; before !== null;) {
+      const one = await this.look(view, companyId, before);
+      stays += one.skipped;
+      before = one.restOf;
+    }
+    return this.#shown(view, job, amounts, stays);
   }
 
   /**
@@ -742,7 +758,7 @@ export class BulkJobs {
             one.why = BULK_SAYS.changed;
             continue;
           }
-          review = issue.review.input;
+          review = withoutBookDigests(issue.review.input);
           moves.push(issue.review.money ?? null);
         } catch (error) {
           if (connectionLost(error) || releaseMoved(error)) throw error;
@@ -759,12 +775,13 @@ export class BulkJobs {
     view: RequestRuntimeView,
     job: BulkJob,
     amounts: BulkPreview['amounts'],
+    stays = 0,
   ): Promise<BulkPreview> {
     const [examples, left] = await Promise.all([
       this.records(view, job.companyId, job.jobId, ['open'], 0, EXAMPLES),
       this.reasons(view, job.companyId, job.jobId),
     ]);
-    return { job, examples, left, amounts };
+    return { job, examples, left, amounts, stays };
   }
 
   /** The list page by page, or the ticked rows of it. */
@@ -1022,8 +1039,9 @@ export class BulkJobs {
   }
 
   /**
-   * A new job of exactly the records that a stopped one did not do, looked at
-   * as they are now, with a preview and a yes of its own. So nothing is done
+   * A new job of the records of a stopped one whose turn never came or that
+   * were refused, looked at as they are now, with a preview and a yes of its
+   * own. Those that it left as they are stay so. So nothing is done
    * twice, which choosing the records again would do: those that were done
    * match as before. It is taken up once.
    */
@@ -1330,12 +1348,26 @@ export class BulkJobs {
     const count = taken.length;
     let denied = 0;
     let moved = false;
+    let beside: number = ALONE.beside;
+    const anew = new Map<number, number>();
     const next = async (): Promise<void> => {
       for (let one = taken.shift(); one; one = taken.shift()) {
         const { ordinal } = one;
-        const mark: Mark | null = moved
+        let mark: Mark | 'anew' | null = moved
           ? { ordinal, state: 'alone' }
           : await this.#one(view, job, operation, one);
+        if (mark === 'anew') {
+          const times = (anew.get(ordinal) ?? 0) + 1;
+          anew.set(ordinal, times);
+          if (times < REVIEWED_ANEW) {
+            taken.push(one);
+            // Those beside it are in each other's way: one fewer from here on.
+            // Whoever is left takes it.
+            if (beside === 1) continue;
+            break;
+          }
+          mark = { ordinal, state: 'failed', why: BULK_SAYS.busy };
+        }
         if (mark === null) continue;
         if (mark.state === 'alone') moved = true;
         if (mark.why === BULK_SAYS.noRight) denied += 1;
@@ -1345,6 +1377,7 @@ export class BulkJobs {
           JSON.stringify([mark]),
         ]);
       }
+      beside -= 1;
     };
     await Promise.all(Array.from({ length: ALONE.beside }, next));
     return { taken: count, denied, moved };
@@ -1373,13 +1406,14 @@ export class BulkJobs {
 
   /** One record through its ordinary door; `null`: how it ended is not known,
    * and the receipt is asked when its time is over. `alone`: the application was
-   * published in between, so it waits for the next turn. */
+   * published in between, so it waits for the next turn. `anew`: something else
+   * was booked between its review and its write, so its review is read again. */
   async #one(
     view: RequestRuntimeView,
     job: BulkJob,
     operation: RegisteredOperationDefinition,
     one: Taken,
-  ): Promise<Mark | null> {
+  ): Promise<Mark | 'anew' | null> {
     const { ordinal } = one;
     const { operationId } = operation;
     const key = recordWriterRequestKey('commit', job.jobId, 1, ordinal, 2);
@@ -1435,7 +1469,7 @@ export class BulkJobs {
         );
         if (issue.review.input.expectedRevision !== one.revision)
           return { ordinal, state: 'skipped', why: BULK_SAYS.changed };
-        review = issue.review.input;
+        review = withoutBookDigests(issue.review.input);
         input = { ...issue.review.input } as typeof input;
         grant = issue.grant;
       } else if (operation.confirmation === 'humanRequired')
@@ -1488,6 +1522,7 @@ export class BulkJobs {
       if (done) return { ordinal, state: 'done', revision: done.revision };
       if (changed) return { ordinal, state: 'skipped', why: BULK_SAYS.changed };
       if (releaseMoved(error)) return { ordinal, state: 'alone' };
+      if (reviewMoved(error)) return 'anew';
       return { ordinal, ...refusalOf(error) };
     }
   }
@@ -1554,6 +1589,11 @@ const codesOf = (error: unknown): readonly string[] => {
 /** Another release went live while it was being saved: nothing was saved. */
 const releaseMoved = (error: unknown): boolean =>
   codesOf(error).includes(WRITE_FENCE_REFUSAL_CODE);
+/** The review that this very turn had read did not hold any more when it was to
+ * be written: nothing was saved. Whether the record itself changed is told by
+ * what the yes was given to, when it is looked at anew. */
+const reviewMoved = (error: unknown): boolean =>
+  codesOf(error).some((code) => code.endsWith('_REVIEW_CHANGED'));
 /** The server went away, or was told to: the answer is not known. */
 const connectionLost = (error: unknown): boolean =>
   codesOf(error).some((code) =>

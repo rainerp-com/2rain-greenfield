@@ -1,3 +1,4 @@
+import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
@@ -4824,6 +4825,7 @@ const previewOf = (preview: PlannedBulk): ImmutableJsonValue => ({
   leftAsTheyAre: preview.job.skipped,
   examples: bulkExamples(preview.examples),
   ...(preview.left.length > 0 ? { reasons: bulkLeft(preview.left) } : {}),
+  ...(preview.stays > 0 ? { ofTheJobBefore: bulkStays(preview.stays) } : {}),
   ...(preview.amounts && Object.keys(preview.amounts).length > 0
     ? { together: preview.amounts }
     : {}),

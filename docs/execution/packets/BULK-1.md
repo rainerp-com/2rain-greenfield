@@ -1,6 +1,6 @@
 # BULK-1: one change to many records, said once
 
-Status: CODE FINAL, 29 December 2026: the read is cured. In the local demo only; behind the real sign-in it is closed.
+Status: CODE FINAL, 29 December 2026: both reads are cured. In the local demo only; behind the real sign-in it is closed.
 CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** One general job for any record type. The AI and a company's own button on a list describe it in the same words; it names an operation of the design, so it works on a type that was made this morning. The button is the one that exists (`tickedRows`): Customize adds, changes and takes it off.
@@ -16,11 +16,24 @@ CI tier: pull request
 | **S2** begun, told as failed | after the yes a fault is "it runs on"; after a restart the job is looked up by its key | a broken wait; an answer that was lost |
 | **S3** words where jobs are closed | the AI is told only where they are open; there a plan has at most twelve steps again, as before | the words, both ways |
 
-**The two rulings.** An owner sees which jobs run on the page of the company (whose, what kind of record, how many, how far, no value) and stops one: a part and a button from the general blocks, as the limits of the AI. Values are kept as long as a job can be put back, 90 days at the most: one day after it was put back whole or when nothing of it can be put back, seven days for one that was only looked at. Then they go, a day's page of reasons with them; the counts stay.
+**The two rulings.** An owner sees which jobs run on the page of the company (whose, what kind of record, how many, how far, no value) and stops one: a part and a button from the general blocks, as the limits of the AI. Values are kept as long as a job can be put back, at most 90 days after it ended: one day after it was put back whole or when nothing of it can be put back, seven days for one that was only looked at. Then they go, a day's page of reasons with them; the counts stay.
 
 **What I chose.** The rest leaves out what was *left as it is*: somebody else changed it, perhaps to the same end. It takes along what was refused, because nothing was done to it. A record that is no longer in the list is named, not dropped. An undo job compares no lines: it puts back fields of the record, at the revision that the job left. An invoice whose review refuses already at the preview stays in the job, and its turn says why, as before.
 
 **The notes for the lane** (after the cures, in a merge commit of its own): AI-BASE-1 at `056a7c1d44`. One job is one deed of the sum, whole, before it starts, stopped or not; the card says "began", and that a rest counts again. A yes answers only the limits its card showed, also while the job runs. Tests in `agent-limits-amount`. Its two open faults (F1, F2) are not cured here. The brief of this run said not to merge another packet; the later notes asked for it.
+
+## The second read (REVISE at 6792cf46cc), and what became of each point
+
+| | Cure | Test |
+|---|---|---|
+| **N1** ten slips over one part: the first one posted, the others told "it was changed" | the two digests of the company's whole book of costs are left out of what is compared; all else is compared as before, in the transaction that writes. A slip that the kernel refuses because its neighbour was posted in between is reviewed again, and from then on one fewer goes beside it. After ten times it says that other goods kept being booked | `document-stock-valued`: ten slips done, an eleventh that got a line left and named; a neighbour posted between review and write |
+| **N2** the rest did not say what it leaves out | the page and the AI say it with the number: "3 that were left as they are stay so and are not in it" | `bulk-rest`, `bulk-change` |
+| **N3** a paused job kept its values for ever | the worker's function stops a job that was paused for 90 days without a break; then its time runs. The page of a paused job says so | `bulk-rest`: not on day 89, on day 90, a new pause counts anew |
+| Small: a writer that tries again after a deadlock | both ask `whileItStillRests` again; the stock slip also when it goes again because a linked record changed | `document-stock-valued`, both writers; a control |
+| Small: the owner's table | the chat and the history of a record are named | |
+| Small: a line that belongs to a line | **nothing was built, because there is none.** No release can hold one: `normalize.ts` refuses it (`CANON_RELATION_PARENT_TOPOLOGY_INVALID`), and Customize says "A line table cannot have its own line table". A lock for it could never run or be tested. Whoever allows such lines one day lets their writer hold the record too | |
+
+**Seen on the way, older than this packet:** the stock engine refuses a slip that is dated before one that was already posted, because its cost is fixed. A job goes by record id, not by date. So slips of one part with different moments are partly refused, each named with that reason. To do them in the order of their dates is a step of its own.
 
 ## For the owner: everything new in the database (migration `0400_bulk_jobs.sql`)
 
@@ -29,7 +42,9 @@ Two new tables. No login can read or write them directly. No new login, role, pe
 | Table | What is really in it |
 |---|---|
 | `bulk_jobs` | one row for each job: whose, which company, the operation, the search and filters, the ticked records, the new values or the sum they come from, how far it is, why it waits, and what an AI said when it began |
-| `bulk_job_records` | one row for each record: its name, the revision seen, old values, new values, a digest of its lines and amount, what became of it and why. Nobody but that person can read it, the owner neither. **The values go when the job can no longer be put back, after 90 days at the most** |
+| `bulk_job_records` | one row for each record: its name, the revision seen, old values, new values, a digest of its lines and amount, what became of it and why. Nobody but that person can read it, the owner neither. **The values go when the job can no longer be put back, at most 90 days after it ended.** A job that stays paused is stopped after 90 days, and then its time begins to run |
+
+**Two other places keep values as they always do:** a chat with the AI keeps its five examples, with old and new values, as long as the chat is there; and the history of each record keeps the old and the new value of every change.
 
 Fourteen functions can be called, thirteen by the pages and one by the worker. An AI employee, an automation and a robot are refused in all of them:
 
@@ -42,9 +57,9 @@ Fourteen functions can be called, thirteen by the pages and one by the worker. A
 | `bulk_job_look`, `bulk_jobs_mine`, `bulk_job_rows`, `bulk_job_reasons` | how far it is, my jobs, examples and what was not done, counted reasons |
 | **new:** `bulk_jobs_company` | for an owner of the business alone: which jobs run in the company, whose, with what operation, how many and how far. No value, no search, no record |
 | **new:** `bulk_job_company_stop` | for an owner of the business alone: stops one of them. What was done stays done |
-| `bulk_jobs_due` (worker only) | which jobs run, whose, in which company; not what they do. Each time it also empties one job whose time is over |
+| `bulk_jobs_due` (worker only) | which jobs run, whose, in which company; not what they do. **Changed after the second read:** each time it also stops one job that was paused for 90 days, and empties one job whose time is over |
 
-They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Three more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over). The number 0400 is provisional.
+They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Three more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over; **changed after the second read:** it also sets the 90 days when a job is paused). The number 0400 is provisional.
 
 ## WHAT OTHERS MAY USE
 
@@ -114,7 +129,7 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - `test/postgres/bulk-list.test.ts`: the button by clicking, in a browser.
 - `test/unit/bulk-change.test.ts`: the values and the AI's words.
 - `test/postgres/bulk-rest.test.ts` (new): the cures B1 to B3 and S1, the two rulings, on the running application with a bill and two more types a company made; the owner's list and button by their pages.
-- **Controls** (`test/evidence/BULK-1.expected-red.json`), nine. Four are new: lines changed since the yes; the rest holds only what was not done; undo beside a piece; an owner alone. Two were pointed at the new code: a limit after the start, an amount changed by a line. The six new or changed ones, and "what was sent is not sent again", were seen red for their own reason and put back by the official runner; the other two stand on lines that did not change.
+- **Controls** (`test/evidence/BULK-1.expected-red.json`), ten. The tenth is of the second read: a slip written again after a deadlock is asked again. Of the nine, four are new: lines changed since the yes; the rest holds only what was not done; undo beside a piece; an owner alone. Two were pointed at the new code: a limit after the start, an amount changed by a line. The six new or changed ones, and "what was sent is not sent again", were seen red for their own reason and put back by the official runner; the other two stand on lines that did not change.
 
 **What ran on the merged tree.** Types of the whole project; eslint and prettier on touched files; `regen-shared --check`; `check-expected-red`; the database picture made anew. PostgreSQL: `bulk-rest` 11, `bulk-agent` 11, `agent-limits-amount` 18, `agent-run-worker` 25, `agent-run-store` 11, `ai-limits-button` 4, `bulk-jobs` 15 (there with 300 records in place of 3,000). On the cures before the merge: `bulk-jobs` with 3,000 and `bulk-list` 3. `test/agent` 111; all 54 files of architecture; the 327 unit, integration and compiler files that touch what changed. Not run: the other unit files and the browser specs.
 

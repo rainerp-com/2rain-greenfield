@@ -11,6 +11,7 @@ import {
 } from '../../packages/canonical-model/src/bulk-change.js';
 import {
   bulkConditions,
+  bulkSentence,
   bulkStanding,
   bulkTerm,
   BulkWordsError,
@@ -260,8 +261,25 @@ test('of a job that ended early the AI hears two ways on, and that choosing agai
     assert.equal(one.notDoneYet, 59);
     assert.match(String(one.ways), /"turn": "rest".*"turn": "undo"/u);
     assert.match(String(one.ways), /changed a second time/u);
+    assert.match(
+      String(one.ways),
+      /1 that was left as it is stays so and is not in it/u,
+    );
+    assert.doesNotMatch(String(one.ways), /exactly the records/u);
     assert.doesNotMatch(JSON.stringify(one), /plan (?:it|the rest) again/u);
   }
+  assert.match(
+    bulkSentence(
+      {
+        job: { ...job, restOf: 'before' },
+        left: [],
+        amounts: {},
+        stays: 3,
+      } as never,
+      'price',
+    ),
+    /3 that were left as they are stay so and are not in it\.$/u,
+  );
   // A person paused it, or its rest was taken up: there is nothing to choose.
   assert.equal(said({ why: null }).ways, undefined);
   assert.equal(said({ state: 'stopped', why: null }).ways, undefined);

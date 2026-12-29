@@ -216,3 +216,12 @@ export const sameBulkValue = (
   );
   return a === b;
 };
+
+/** Of the rest of a job: how many of it are not in it, because they were left as
+ * they are. The same words on the page and from the AI; empty for none. */
+export const bulkStays = (count: number): string =>
+  count === 0
+    ? ''
+    : count === 1
+      ? '1 that was left as it is stays so and is not in it.'
+      : `${count.toLocaleString('en-US')} that were left as they are stay so and are not in it.`;

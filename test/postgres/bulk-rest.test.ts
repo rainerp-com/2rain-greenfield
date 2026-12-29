@@ -644,7 +644,15 @@ test(
 
       await t.test('the two ways on, by the buttons of the list', async () => {
         await crates('Bay', 130);
-        const some = await stopped('Bay');
+        // Three are somebody else's by their turn: left as they are.
+        const { job } = await prepare(describe(CRATE, 'update', 'Bay ', tenUp));
+        for (const one of (await rows(job.jobId, 'open')).slice(0, 3))
+          await change(CRATE, one.recordId, { price: '70' });
+        await begin(job.jobId);
+        const some = await advance(job.jobId, 0);
+        assert.ok(some.done > 0 && some.done + 3 < 130);
+        assert.equal(some.skipped, 3);
+        await turn(job.jobId, 'stop');
         const page = w.listUrl(CRATE, { q: 'Bay' });
         const press = (step: string, jobId = some.jobId, more = {}) =>
           w.visit(page, { bulkJob: jobId, bulkStep: step, ...more });
@@ -652,19 +660,23 @@ test(
         assert.match(standing.html, /value="rest">Go on with the rest</u);
         assert.match(standing.html, /value="undo">Put back what was done</u);
         const read = await press('rest');
-        const count = String(130 - some.done);
+        const count = String(127 - some.done);
         assert.match(
           read.text,
           new RegExp(`${count} records of ${count} will change`, 'u'),
         );
         assert.match(read.text, /is not done a second time/u);
+        assert.match(
+          read.text,
+          /3 that were left as they are stay so and are not in it\./u,
+        );
         const jobId = /name="bulkJob"[^>]*value="([^"]+)"/u.exec(
           read.html,
         )![1]!;
         assert.notEqual(jobId, some.jobId);
         await press('begin', jobId, { bulkKey: randomUUID() });
         await advance(jobId);
-        assert.deepEqual(await prices('Bay'), { 110: 130 });
+        assert.deepEqual(await prices('Bay'), { 110: 127, 70: 3 });
         const now = await press('look');
         assert.doesNotMatch(now.html, /Go on with the rest/u);
         assert.match(now.html, /value="undo">Put it back</u);
@@ -824,6 +836,53 @@ test(
                 [{}, {}, null],
               );
             await assert.rejects(undo(raised.job.jobId), /not kept any more/u);
+            // One that is paused waits 90 days, and not a day more.
+            await crates('Gum', 130);
+            const gums = await prepare(
+              describe(CRATE, 'update', 'Gum ', tenUp),
+            );
+            await begin(gums.job.jobId);
+            await advance(gums.job.jobId, 0);
+            await turn(gums.job.jobId, 'pause');
+            const seen = async () =>
+              (
+                await w.visit(w.listUrl(CRATE, { q: 'Gum' }), {
+                  bulkJob: gums.job.jobId,
+                  bulkStep: 'look',
+                })
+              ).text;
+            assert.match(await seen(), /paused for 90 days at the most/u);
+            await due();
+            assert.equal((await look(gums.job.jobId)).state, 'paused');
+            const waits = async (days: number) =>
+              setBack(
+                'UPDATE platform.bulk_jobs SET keep_until = keep_until - make_interval(days => $2) WHERE job_id = $1',
+                [gums.job.jobId, days],
+              );
+            await waits(89);
+            await due();
+            assert.equal((await look(gums.job.jobId)).state, 'paused');
+            // Whoever goes on and pauses again has the whole time again.
+            await turn(gums.job.jobId, 'goOn');
+            await turn(gums.job.jobId, 'pause');
+            await waits(89);
+            await due();
+            assert.equal((await look(gums.job.jobId)).state, 'paused');
+            await waits(1);
+            await due();
+            const ended = await look(gums.job.jobId);
+            assert.deepEqual([ended.state, ended.why], ['stopped', 'waited']);
+            assert.match(
+              await seen(),
+              /It was paused for 90 days, so it was stopped/u,
+            );
+            assert.deepEqual(await kept(gums.job.jobId), {
+              days: 90,
+              emptied: false,
+            });
+            await waits(90);
+            await due();
+            assert.equal((await kept(gums.job.jobId)).emptied, true);
             // Put back whole: its values are of no more use.
             await crates('Nut', 3);
             const nuts = await prepare(

@@ -10,7 +10,8 @@
 -- (north_star_runtime), each only for the signed-in person's own jobs in one company they work in; two by the same login
 -- for an owner of the business alone, who sees which jobs run in the company, without a value, and may stop one; and
 -- `bulk_jobs_due` by the worker's (north_star_workflow_worker), which says which jobs wait and nothing else.
--- Values are kept as long as a job can be put back, 90 days at the most. Then they go, and the counts stay.
+-- Values are kept as long as a job can be put back, at most 90 days after it ended. Then they go, and the counts stay.
+-- A job that was paused for 90 days is stopped, so that its time begins to run.
 
 CREATE TABLE platform.bulk_jobs (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, job_id uuid NOT NULL,
@@ -33,7 +34,8 @@ CREATE TABLE platform.bulk_jobs (
   deed jsonb CHECK (deed IS NULL OR (jsonb_typeof(deed)='object' AND octet_length(deed::text)<=20000)),
   total integer NOT NULL DEFAULT 0, done integer NOT NULL DEFAULT 0, skipped integer NOT NULL DEFAULT 0, failed integer NOT NULL DEFAULT 0,
   made_at timestamptz NOT NULL DEFAULT clock_timestamp(), began_at timestamptz, ended_at timestamptz,
-  -- Until when its values are kept (`bulk_job_kept` sets it when a job ends), and when they went.
+  -- Until when its values are kept (`bulk_job_kept` sets it when a job ends), and when they went. Of a paused job: until
+  -- when it waits.
   keep_until timestamptz NOT NULL DEFAULT clock_timestamp()+interval '7 days', emptied_at timestamptz,
   PRIMARY KEY (tenant_id,environment_id,job_id),
   UNIQUE (tenant_id,environment_id,start_key),
@@ -49,7 +51,7 @@ CREATE TABLE platform.bulk_jobs (
 );
 CREATE INDEX bulk_jobs_of_person ON platform.bulk_jobs(tenant_id,environment_id,owner_principal_id,company_id,made_at DESC);
 CREATE INDEX bulk_jobs_running ON platform.bulk_jobs(tenant_id,environment_id,began_at) WHERE state='running';
-CREATE INDEX bulk_jobs_kept_until ON platform.bulk_jobs(tenant_id,environment_id,keep_until) WHERE emptied_at IS NULL AND state NOT IN ('running','paused');
+CREATE INDEX bulk_jobs_kept_until ON platform.bulk_jobs(tenant_id,environment_id,keep_until) WHERE emptied_at IS NULL AND state<>'running';
 -- One undo of a job at a time. A later one takes what the earlier did not (`bulk_job_undo`).
 CREATE UNIQUE INDEX bulk_jobs_one_undo ON platform.bulk_jobs(tenant_id,environment_id,undo_of) WHERE state IN ('running','paused');
 -- The rest of a job is taken up once: a second time would do the same records again. What is left of it then is the
@@ -90,6 +92,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ DECLARE was jsonb; bec
           AND (OLD.state='shown' OR becomes->'deed' IS NOT DISTINCT FROM was->'deed'))
         -- A job that was stopped still takes in what was already sent.
         OR (OLD.state='stopped' AND OLD.emptied_at IS NULL AND becomes-ARRAY['done','skipped','failed']=was-ARRAY['done','skipped','failed']) THEN
+        IF NEW.state='paused' AND OLD.state<>'paused' THEN NEW.keep_until:=clock_timestamp()+interval '90 days'; END IF;
         -- What changed a field can be put back; nothing else can, and an undo is not itself undone.
         IF NEW.ended_at IS NOT NULL THEN NEW.keep_until:=NEW.ended_at+CASE WHEN NEW.undo_of IS NULL AND NEW.done>0 AND NEW.description->'change'<>'{}'
           THEN interval '90 days' ELSE interval '1 day' END; END IF;
@@ -343,11 +346,15 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
   RETURN FOUND; END $$;
 
 -- For the worker of this installation: jobs that run, and whose they are. No word of what they do. Each time it is asked,
--- the values of one job whose time is over go; what was counted stays, and which records they were.
+-- one job that was paused for 90 days is stopped, and the values of one job whose time is over go; what was counted stays,
+-- and which records they were.
 CREATE FUNCTION platform.bulk_jobs_due() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); old uuid; BEGIN
   IF session_user<>'north_star_workflow_worker' THEN RAISE EXCEPTION 'bulk.unavailable' USING ERRCODE='42501'; END IF;
+  UPDATE platform.bulk_jobs b SET state='stopped',why='waited',ended_at=clock_timestamp() WHERE (b.tenant_id,b.environment_id,b.job_id)=(t,e,
+    (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'paused') AND x.emptied_at IS NULL
+      AND x.keep_until<=clock_timestamp() ORDER BY x.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED));
   SELECT b.job_id INTO old FROM platform.bulk_jobs b WHERE (b.tenant_id,b.environment_id)=(t,e) AND b.emptied_at IS NULL
     AND b.state NOT IN ('running','paused') AND b.keep_until<=clock_timestamp() ORDER BY b.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED;
   IF old IS NOT NULL THEN

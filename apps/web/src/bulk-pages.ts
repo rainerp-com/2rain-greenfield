@@ -11,7 +11,10 @@ import type {
   CompiledTickAction,
   CompiledTickAsk,
 } from '../../../packages/canonical-model/src/tick-actions.js';
-import type { BulkDescription } from '../../../packages/canonical-model/src/bulk-change.js';
+import {
+  bulkStays,
+  type BulkDescription,
+} from '../../../packages/canonical-model/src/bulk-change.js';
 import {
   BulkNotNow,
   BulkRefusal,
@@ -397,7 +400,7 @@ const reasonLines = (left: readonly BulkReason[]) =>
 /** How many, a few of them with old and new values, what is left out: one yes. */
 function preview(
   host: BulkPageHost,
-  { job, examples, left }: BulkPreview,
+  { job, examples, left, stays }: BulkPreview,
   action: CompiledTickAction | null,
 ): TickPage {
   const title =
@@ -406,9 +409,12 @@ function preview(
   const out = left.length
     ? panel('Left as they are', listed(reasonLines(left)), 'alert')
     : '';
+  const before = job.restOf
+    ? `<p>${h(`Only the records of the job before whose turn did not come, or that could not be changed then. What it did is not done a second time. ${bulkStays(stays)}`.trim())}</p>`
+    : '';
   if (change === 0)
     return host.shell(
-      `${heading(title)}${out}<p>${
+      `${heading(title)}${before}${out}<p>${
         job.total > 0
           ? 'No record is left that would change.'
           : job.undoOf
@@ -418,7 +424,7 @@ function preview(
       422,
     );
   return host.shell(
-    `${heading(title)}${action ? does(action) : ''}${job.restOf ? '<p>Only the records that the job before did not do. What it did is not done a second time.</p>' : ''}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${records(change)} of ${count(job.total)} will change`)}</h2><p>For example:</p>${host.draw.table(
+    `${heading(title)}${action ? does(action) : ''}${before}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${records(change)} of ${count(job.total)} will change`)}</h2><p>For example:</p>${host.draw.table(
       ['Record', 'Now', 'Then'],
       examples.map((one) => [
         one.label ?? 'A record',
@@ -489,7 +495,7 @@ async function standing(host: BulkPageHost, job: BulkJob): Promise<TickPage> {
   return host.shell(
     `${heading(wordsOf(job, host.labelOf))}${panel(
       farWords(job),
-      `<p data-bulk-progress>${h(`Changed: ${count(job.done)}. Left as they are: ${count(job.skipped)}. Not possible: ${count(job.failed)}.`)}</p>${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? '<p>It goes on when you leave this page.</p>' : ''}${buttons.length ? `<form method="post">${hidden(BULK_JOB, job.jobId)}<p>${buttons.join(' ')}</p></form>` : ''}`,
+      `<p data-bulk-progress>${h(`Changed: ${count(job.done)}. Left as they are: ${count(job.skipped)}. Not possible: ${count(job.failed)}.`)}</p>${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${ended && job.why === 'waited' ? '<p role="alert">It was paused for 90 days, so it was stopped. What was done stays done.</p>' : ''}${job.state === 'paused' ? '<p>It is kept paused for 90 days at the most; then it is stopped. What was done stays done.</p>' : ''}${job.state === 'running' ? '<p>It goes on when you leave this page.</p>' : ''}${buttons.length ? `<form method="post">${hidden(BULK_JOB, job.jobId)}<p>${buttons.join(' ')}</p></form>` : ''}`,
       'status',
     )}${some ? panel('Not changed, and why', `${listed(reasonLines(left))}<h3>Which</h3>${listed([...notDone.map(line), ...(rest > 0 ? [h(`and ${count(rest)} more`)] : [])])}`) : ''}${backTo(host)}`,
   );

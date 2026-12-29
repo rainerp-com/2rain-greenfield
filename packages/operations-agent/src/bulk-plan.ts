@@ -7,6 +7,7 @@
  * thousand. The shorter words here are spellings of the languages that a list
  * and a calculated field have; they add nothing to them.
  */
+import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import type {
   BoundCondition,
   Condition,
@@ -245,7 +246,7 @@ const count = (n: number) => n.toLocaleString('en-US');
 
 /** What the one yes covers, in a sentence. */
 export function bulkSentence(
-  { job, left, amounts }: PlannedBulk,
+  { job, left, amounts, stays }: PlannedBulk,
   noun: string,
 ): string {
   const change = job.total - job.skipped;
@@ -259,6 +260,7 @@ export function bulkSentence(
           `Left out: ${left.map(({ count: n, why }) => `${count(n)} (${why ?? 'no reason given'})`).join(' ')}`,
         ]
       : []),
+    ...(stays > 0 ? [`Of the job before, ${bulkStays(stays)}`] : []),
   ].join('. ');
 }
 
@@ -287,7 +289,9 @@ export function bulkStanding(
                   ? 'the company has set the AI a limit since; do not try another way round: an owner lifts it and it goes on, or the person says yes to the rest'
                   : job.why === 'owner'
                     ? 'an owner of the business stopped it'
-                    : job.why,
+                    : job.why === 'waited'
+                      ? 'it was paused for 90 days, so it was stopped'
+                      : job.why,
         }
       : {}),
     // What was done matches the same words as before.
@@ -295,7 +299,7 @@ export function bulkStanding(
     (job.state === 'paused' && job.why !== null)
       ? {
           notDoneYet: job.total - job.done - job.skipped,
-          ways: `Two ways on, and the person chooses: {"job": "${job.jobId}", "turn": "rest"} plans exactly the records it did not do, with a preview and a yes of its own; {"job": "${job.jobId}", "turn": "undo"} plans to put back what it did. Never select its records again: what was done would be changed a second time.`,
+          ways: `Two ways on, and the person chooses: {"job": "${job.jobId}", "turn": "rest"} plans the records whose turn did not come or that could not be changed, with a preview and a yes of its own${job.skipped > 0 ? ` (${bulkStays(job.skipped)} Say so)` : ''}; {"job": "${job.jobId}", "turn": "undo"} plans to put back what it did. Never select its records again: what was done would be changed a second time.`,
         }
       : {}),
     ...(left.length > 0 ? { reasons: bulkLeft(left) } : {}),
