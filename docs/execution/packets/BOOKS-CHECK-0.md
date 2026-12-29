@@ -26,6 +26,15 @@ Read at 450f1bc32e (packet/BATCH-288). No program file changed. **Proven** = a n
 | LOCK-PARTS-1 | missing | judged | One closed day for the books and one for stock; no day per kind of entry, no sign-off of an account. |
 | LOOK-ONLY-1 | blocks can do most; a ready role is missing | judged | The right to read the books can be ticked alone; nobody has walked every page with such a login. |
 | COST-RATE-1 | missing | judged | An hour costs by person and day only. |
+| ACCRUE-1 | missing | judged | Entries that repeat or turn back on a day are there; nothing says "expected and not here". |
+| EXPLAIN-1 | missing; two periods beside each other are there | report proven, rest judged | No limit in money and percent, no largest causes, no list of odd entries. |
+| BOOKS-RUN-1 | on its way (BATCH-291, AI-JOIN-1) | judged | Workflows by the clock and an AI that runs on are there on those branches; a mail by the AI is only designed. |
+| TOGETHER-1 | missing: a source and shared lines | sums proven, rest judged | Two companies are added up and what is between them taken out; no block can show it. |
+| BOOKS-IN-1 | missing | judged | Files bring in records, on EXCEL-IN-1 with lines, but never a type that posts to the books. |
+| DUE-PARTS-1 | missing | judged | A paper has one due day and one account of what is owed. |
+| TAX-ENDS-1 | missing | judged | A write-off on another cost account exists, but any paper with tax is refused. |
+| TAX-BOXES-1 | missing; tax tied to the accounts is there | tie proven, rest judged | No boxes, no tax a company owes itself; the wear table is arithmetic nobody can open, and it gives 40.00, not 60.00. |
+| WEAR-1 | missing: only the wiring | arithmetic proven, wiring judged | The falling way without a jump is worked out and tested; the register offers the straight way only. |
 
 ## The claims of the order
 
@@ -175,6 +184,60 @@ BANK-MATCH-1, CURRENCY-1, DUE-PARTS-1 and TAX-ENDS-1 meet at 1. A row there has 
 - **Missing block:** a rate by any field of the hour, the closest match wins. Widen `declareLabourCost` and `labour_rate_in_force`; look at the price list first, which chooses by several fields already (PRICE-LIST-ANY-1).
 - **Others:** made goods take hours into their cost (0406): the same function must answer both. The design settles: ties, hours without a match (counted as missing today, never zero), hours costed already.
 - **Needs:** migration; the rights "by name only" stay.
+
+## Wave 3, for the builders
+
+### ACCRUE-1
+- **There:** a journal that turns itself back on a day (0154), one that repeats (0310), goods received and not billed (0169 to 0182: leave goods out).
+- **Missing block:** a source "expected and not here" with the reason and an amount, and a press that drafts the entry. Three providers, one shape: what repeats (posted lines by party and account), what happened (hours, outside work without a bill), what a paper says of its period.
+- **Widen:** `engine-sources.ts` by a new provider; `step-catalog.ts` by one act on a row. **The design settles:** the average (how many months, what counts as regular); the real bill coming in the closed month.
+- **Needs:** one reading function. Uses the ordinary journal, so no new writer.
+
+### EXPLAIN-1
+- **There, proven:** two periods, groups, sums by any column (`source-report-books.test.ts`, `source-report-clicks.test.ts`). BATCH-291 adds two lists in one report with difference and percent.
+- **Missing block:** "lines over a limit, each taken apart into its largest causes" as an option of the report block; and a source of odd entries.
+- **Widen:** `source-report-run.ts`, `source-report-read.ts` (`comparedPeriod`). The causes are the same read, grouped by another column. Start after BATCH-291 is joined: same files.
+- **The design settles:** what "unusual" is, in fixed rules a company sets; that causes a person may not see are said to be left out. No migration for the first half.
+
+### BOOKS-RUN-1
+- **On its way:** the clock, its owner, start and hold (BATCH-291); chats that run on, limits, many records, undo of many (AI-JOIN-1); telling a colleague (AI-SEND-1).
+- **Missing:** a mail by the AI (designed in AI-SEND-1, not built); a saved report sent by a workflow; the four designs themselves. Cash for 13 weeks also needs a source of what is due by day over papers, repeats and pay runs.
+- **Needs:** the owner's yes for sending. No new engine.
+
+### TOGETHER-1
+- **There, proven** (`companies-together.test.ts`, `-rights`): both statements added up, what is between them out, what cannot be taken out named, other currencies refused.
+- **Missing block:** a source with `companies: 'several'`, and accounts placed on shared lines. `engine-sources.ts` has the word for several companies, but no source uses it.
+- **Widen:** `companies-together.ts` as a provider; `source-report-run.ts` for several companies; named lines of a report already put accounts on lines, so the shared lines may need no table.
+- **One bill split over companies:** `own-company-bills.ts` (0385) makes one bill for one invoice and refuses tax; the split is missing. **Needs:** no new right; every company asked apart.
+
+### BOOKS-IN-1
+- **There:** open papers of the old system (`declareOpenItemCarryIn`, pasted opening bills), an opening entry by the ledger.
+- **Missing block:** a file of entries with lines. `refusalIn` in `file-import.ts` refuses every type that posts. A file of journal **drafts** needs no new writer; a second press posts them (each its own entry, 1,000 in a row).
+- **Widen:** EXCEL-IN-1's import for the journal type with its lines, its job for the posting press, and its "take back": archive for drafts, `turnBack` for posted ones.
+- **The design settles:** history before the start of the books (the start day refuses it today): move the start, or balances by month as opening entries. **Needs:** perhaps a migration for the second.
+
+### DUE-PARTS-1
+- **Missing block:** the amount of a paper falls due in parts, each with share, day or event, and account.
+- **Widen:** `due-terms.ts` (one day today), `open-item.ts` and its schema (one balance, one control account), `open_item_post_*`, the open accounts, reminders, `ledger_cash_*`. Of the quarry nothing helps.
+- **The design settles:** a payment is put on a part or on the paper (place 1 of BANK-MATCH-1); the event that makes a part due; a credit over parts; the tax day (accountant). A company's own contract can bill by stage today (STAGE-BILLS-1), which is another thing: it bills later, it does not hold back.
+- **Needs:** migration, two accounts by kind (held back by us, from us: ADR-0093). The largest change of stream D.
+
+### TAX-ENDS-1
+- **There, proven:** writing off without tax, on Other expense, taken back by hand (`books-gaps-write-off.test.ts`). Tax on any paper refuses (`WRITE_OFF_REFUSALS.taxed`), and so does a taxed bill between own companies (`own-company-bills.ts`).
+- **Missing blocks:** a share of the paper's kept tax on the write-off; the same turned back when money comes; money in advance with tax in it; the election of own companies with its date.
+- **Widen:** `write-off.ts`, `write-off-step.ts`, `open_item_write_off_refusal` (0402), `held-money-role.ts`, `own-company-bill-step.ts`, and the tax report 0318, which must show each.
+- **Needs:** migration; the accountant's answers first (BOOKS-GAPS-1 and INTERCO-BILL-1 list the same questions). Meets the others at place 1.
+
+### TAX-BOXES-1
+- **There, proven** (`tax-report*.test.ts`): per tax, sales, collected, claimed, not claimed, and a tie to every tax account; not in the real sign-in.
+- **Missing blocks:** the tax report as a source, so a report's named lines are the boxes; tax a company owes itself on a purchase (a code with two sides); a page for the wear table (`cca.ts` is used by its test alone).
+- **A figure to settle:** class 8, 200.00 acquired in 2025, one full tax year: `ccaPoolYear` gives **40.00** (run for this check). The catalogue has factor 1 from 2024 to 2027 and is marked "accountant to confirm"; the order's 60.00 needs 1.5. Ask the accountant, then change the row, not the arithmetic.
+- **Widen:** `tax-report.ts`, `cca-catalog.ts`, the tax codes (`tax_catalog_codes`). **Needs:** a migration for the two-sided code.
+
+### WEAR-1
+- **There:** `spreadDecliningBalance` in `spread.ts`, with the change to equal months where that is larger, so no jump at the end (`schedule-spread.test.ts`).
+- **Missing:** the register knows `straightLine` only (`FIXED_ASSET_METHODS`, 0191, 0206), and SQL works out the amounts itself: the falling way has to be stated there too, equal to the cent. Half a year first is in neither.
+- **Widen:** `fixed-asset-depreciation.ts`, the schedule function of 0191 and 0206, `fixed-assets.ts`, `becomeEquipment`. **Needs:** migration (rate and way on an asset). An asset in use keeps its way.
 
 ## The four old branches (quarries only)
 
