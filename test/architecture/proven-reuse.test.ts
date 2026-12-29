@@ -547,8 +547,10 @@ test('a night run hours late leaves the day alone when the queue ran everything'
     changes: object = {},
     jobs: Job[] = [gate, rollUp('success')],
     env: Record<string, string> = {},
+    nights: object[] = [{ id: 60, run_attempt: 1, conclusion: null }],
   ) =>
     decide({
+      nights,
       now: at(time),
       env: {
         GITHUB_EVENT_NAME: 'schedule',
@@ -582,6 +584,17 @@ test('a night run hours late leaves the day alone when the queue ran everything'
     (await night('17:57:35', {}, [gate, rollUp('skipped')])).proven,
     false,
   );
+  // An earlier night run of this commit that was red or stopped asks for full.
+  for (const conclusion of ['failure', 'cancelled'])
+    assert.equal(
+      (
+        await night('17:57:35', {}, undefined, {}, [
+          { id: 70, run_attempt: 1, conclusion },
+        ])
+      ).proven,
+      false,
+      conclusion,
+    );
   // By hand: a red night run that is repeated in the day runs full.
   assert.equal(
     (await night('17:57:35', {}, undefined, { GITHUB_RUN_ATTEMPT: '2' }))

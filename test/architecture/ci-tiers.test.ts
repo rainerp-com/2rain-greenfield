@@ -798,7 +798,9 @@ esac
         timeout: 5000,
       });
       assert.equal(result.status, 0, result.stderr);
-      return readFileSync(join(dir, 'calls'), 'utf8').includes('POST');
+      const posted = readFileSync(join(dir, 'calls'), 'utf8').includes('POST');
+      if (posted) assert.ok(result.stdout.includes(`at ${newer} now`));
+      return posted;
     };
     assert.equal(stops([run(11, newer), run(10, mine)], 7), true);
     assert.equal(stops([run(10, mine), run(11, newer)], 29), true);

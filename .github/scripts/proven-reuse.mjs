@@ -287,8 +287,12 @@ export function minutesLate(cron, now) {
   return minutes % 1440;
 }
 
-async function lookupLateNight({ git, get, sha }) {
+async function lookupLateNight({ git, get, sha, runId }) {
   const { listed } = runReader({ git, get, baseSha: sha });
+  // A red night of this commit is not covered by a quick green one.
+  for (const run of await listed(`head_sha=${sha}&event=schedule`))
+    if (run?.id !== runId && !greenAtOnce(run))
+      return no(`late, but night run ${run?.id} of this commit was not green`);
   for (const run of await listed(`head_sha=${sha}&event=merge_group`))
     if (
       run?.head_sha === sha &&
@@ -344,7 +348,12 @@ export async function decideProven({
         env.GITHUB_RUN_ATTEMPT !== '1' ||
         minutesLate(env.NIGHT_CRON, now) <= LATE_MINUTES
         ? before
-        : await lookupLateNight({ git, get, sha });
+        : await lookupLateNight({
+            git,
+            get,
+            sha,
+            runId: Number(env.GITHUB_RUN_ID),
+          });
     }
     return queue
       ? await lookupQueue({
