@@ -34,7 +34,7 @@ import {
   workflowTriggerReaderFloor,
 } from '../../packages/canonical-model/src/workflow-trigger-events.js';
 import {
-  CLOCK_TRIGGER_READER,
+  CLOCK_TRIGGER_SURFACE_READER,
   ENGINE_FACT_TRIGGER_READER,
   ENGINE_TRANSITION_TRIGGER_READER,
   RECORD_CREATED_TRIGGER_READER,
@@ -550,7 +550,7 @@ test('each member raises the reader floor to its own rung', () => {
       parse(recordCreated),
       parse({ kind: 'clock', triggerVersion: 'v1' }),
     ]),
-    CLOCK_TRIGGER_READER,
+    CLOCK_TRIGGER_SURFACE_READER,
   );
   assert.equal(
     workflowTriggerReaderFloor([

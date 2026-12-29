@@ -7,7 +7,7 @@ import {
   type WorkflowTriggerMember,
 } from './schemas.js';
 import {
-  CLOCK_TRIGGER_READER,
+  CLOCK_TRIGGER_SURFACE_READER,
   CONDITION_TRIGGER_READER,
   ENGINE_FACT_TRIGGER_READER,
   ENGINE_HAPPENED_TRIGGER_READER,
@@ -105,7 +105,7 @@ export const WORKFLOW_TRIGGER_READER = Object.freeze({
   engineFactChanged: ENGINE_FACT_TRIGGER_READER,
   scheduledOnField: SCHEDULED_FIELD_TRIGGER_READER,
   conditionOnRecord: CONDITION_TRIGGER_READER,
-  clock: CLOCK_TRIGGER_READER,
+  clock: CLOCK_TRIGGER_SURFACE_READER,
 } satisfies Record<Exclude<WorkflowTrigger, string>['kind'], number>);
 
 /** The highest member rung a set of workflow triggers needs. */
