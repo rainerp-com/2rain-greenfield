@@ -295,6 +295,8 @@ export interface RentalOptions {
    * count within the contract's allowed lines (`allowed_lines >= line_count`).
    */
   readonly lineCount?: boolean;
+  /** COPY-RECORD-1: the count is held above them instead (`<=`). */
+  readonly atLeast?: boolean;
   /**
    * For a record-template test: template columns carry no decimal, so the
    * amount's operands default when blank (one day at 40.00) and a member line
@@ -375,7 +377,17 @@ export function rentalContractAuthored(options: RentalOptions = {}): Authored {
     ];
     authored.formulaRules = [
       ...((authored.formulaRules as unknown[] | undefined) ?? []),
-      lineCountRule,
+      options.atLeast
+        ? {
+            ...lineCountRule,
+            message: 'This contract holds fewer lines than it needs.',
+            predicate: comparison(
+              field(ALLOWED_LINES),
+              'lessThanOrEqual',
+              field(LINE_COUNT),
+            ),
+          }
+        : lineCountRule,
     ];
   }
   if (options.validations !== false)

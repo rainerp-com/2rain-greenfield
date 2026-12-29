@@ -139,7 +139,7 @@ export const teaSteps = (): readonly Step[] =>
         { label: 'Usual price', ...cad },
         { label: 'Most grams', type: 'decimal', scale: 2 },
       ]),
-      type('Taster', []),
+      type('Taster', [{ label: 'Usual note', type: 'text' }]),
       type('Guest', []),
       linkTo(GUEST, 'Taster', TASTER),
       type('Tea blend', [
@@ -147,6 +147,7 @@ export const teaSteps = (): readonly Step[] =>
         { label: 'Mixed on', type: 'date' },
         { label: 'Served on', type: 'date', required: true },
         { label: 'Notes', type: 'text' },
+        { label: 'Table note', type: 'text' },
       ]),
       {
         kind: 'addLineTable',
@@ -173,6 +174,11 @@ export const teaSteps = (): readonly Step[] =>
         BLEND,
         link(BLEND, 'taster'),
         `${link(BLEND, 'guest')} ${link(GUEST, 'taster')}`,
+      ),
+      start(
+        BLEND,
+        field(BLEND, 'table_note'),
+        `${link(BLEND, 'taster')} ${field(TASTER, 'usual_note')}`,
       ),
       start(
         LEAVES,

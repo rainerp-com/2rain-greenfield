@@ -94,7 +94,9 @@ import {
   recordLabelFields,
 } from './record-labels.js';
 import {
+  askPutOffTotals,
   commitGivenRecord,
+  letRecordComeWithLines,
   rehearseGivenRecord,
   rehearseRecordWrites,
   withConfirmedStepRequest,
@@ -316,7 +318,18 @@ const civilOf = (value: unknown): string | null => {
 };
 const sameValue = (kind: string, a: unknown, b: unknown): boolean => {
   const [one, other] = [civilOf(a), civilOf(b)];
-  if (one !== null && other !== null) return one === other;
+  // The same time on two clocks is two moments. What was given may leave the
+  // zone to the place; then only what both say is compared.
+  if (one !== null && other !== null)
+    return (
+      one === other &&
+      (['zone', 'offsetSeconds'] as const).every((key) => {
+        const [x, y] = [a, b].map(
+          (value) => (value as Readonly<Record<string, unknown>>)[key],
+        );
+        return x === undefined || y === undefined || x === y;
+      })
+    );
   const plain = (value: unknown) =>
     isFigure(kind)
       ? (canonicalDecimal(String(value ?? '')) ?? String(value ?? ''))
@@ -1066,6 +1079,8 @@ export function recordWithLines(
     if (now.createKey !== as.createKey) throw new CameOutOtherwise();
     const { value: stored, digest: read } = await hearRuleReads(async () => {
       const rows = new Map<Planned, SemanticRecordDto>();
+      const [header] = records;
+      if (records.length > 1) letRecordComeWithLines(header!.recordId);
       for (const record of records)
         try {
           rows.set(
@@ -1080,6 +1095,13 @@ export function recordWithLines(
           );
         } catch (error) {
           throw new RefusedAt(record, error);
+        }
+      // A rule over the whole: it is asked when all of it stands.
+      if (records.length > 1)
+        try {
+          await askPutOffTotals(header!.recordId);
+        } catch (error) {
+          throw new RefusedAt(header!, error);
         }
       return rows;
     });
@@ -1119,6 +1141,8 @@ export function recordWithLines(
         trustedContextForRequestRuntimeView(view),
         randomUUID(),
         async () => {
+          // What a rule says of the whole is told by the run of the whole.
+          if (records.length > 1) letRecordComeWithLines(records[0]!.recordId);
           for (const record of records)
             try {
               await withRecordWriterChildRequest(view, (child) =>
@@ -1451,19 +1475,36 @@ export function recordWithLines(
   /** A given text, date, choice or link keeps no second value beside it, so
    * what the design would have written is found by leaving it out once. */
   const askedAnew = async (
+    ...asked: Parameters<typeof withoutOnce>
+  ): Promise<ReadonlyMap<string, readonly GivenDifference[]>> => {
+    // Each by itself: a text may start from a link that was given, and with
+    // that link left out it would be read through another one.
+    const [links, values] = [
+      await withoutOnce(...asked, 'links'),
+      await withoutOnce(...asked, 'values'),
+    ];
+    return new Map(
+      asked[2].map(({ recordId }) => [
+        recordId,
+        [...(links.get(recordId) ?? []), ...(values.get(recordId) ?? [])],
+      ]),
+    );
+  };
+  const withoutOnce = async (
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
     records: readonly Planned[],
     as: Identity,
+    which: 'links' | 'values' = 'values',
   ): Promise<ReadonlyMap<string, readonly GivenDifference[]>> => {
     const typed = ({ kind, values, links }: Planned) =>
       startingValues(kind.create.inputContract.resolvedValues)
         .filter(
           (rule) =>
             rule.referenceValueFieldId === undefined &&
-            (rule.linkTo === undefined
-              ? values[rule.fieldId] != null
-              : links[rule.fieldId] !== undefined),
+            (which === 'values'
+              ? rule.linkTo === undefined && values[rule.fieldId] != null
+              : rule.linkTo !== undefined && links[rule.fieldId] !== undefined),
         )
         .map(({ fieldId }) => fieldId as string);
     if (!records.some((record) => typed(record).length)) return new Map();
@@ -1499,6 +1540,7 @@ export function recordWithLines(
         context,
         randomUUID(),
         async () => {
+          if (records.length > 1) letRecordComeWithLines(records[0]!.recordId);
           for (const [index, record] of without.entries()) {
             const make = (one: Planned) =>
               withRecordWriterChildRequest(view, (child) =>
@@ -2093,6 +2135,17 @@ const anchorsOf = (text: string | undefined): readonly unknown[] => {
   }
 };
 
+/** Whose clock it is, where each record says that itself. */
+const ownZone = (value: object): string => {
+  const { zone, zoneSource } = value as {
+    readonly zone?: unknown;
+    readonly zoneSource?: { readonly kind?: unknown };
+  };
+  return typeof zone === 'string' &&
+    (zoneSource === undefined || zoneSource.kind === 'perRecordIana')
+    ? ` (${zone})`
+    : '';
+};
 const said = (
   words: ReturnType<typeof designWords>,
   { create, form }: Pick<Kind, 'create' | 'form'>,
@@ -2103,7 +2156,7 @@ const said = (
     ? 'civil' in value
       ? String(value.civil)
           .replace(/(:\d{2})(?::00(?:\.0+)?|(:\d{2})\.0+)$/u, '$1$2')
-          .replace('T', ' ')
+          .replace('T', ' ') + ownZone(value)
       : JSON.stringify(value)
     : isFigure(
           create.inputContract.fields.find((one) => one.fieldId === fieldId)

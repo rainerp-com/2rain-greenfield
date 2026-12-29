@@ -418,6 +418,7 @@ import {
   actionLineOwner,
   letActionTakeNumber,
   letActionWriteLine,
+  putOffTotals,
   recordWriterAttempt,
   withConfirmedStepRequest,
   withRecordRead,
@@ -14305,7 +14306,30 @@ async function prepareMutationBody(
     }
   }
   const formula = request.view.projections.formulaRule;
-  const bindings = validationBindingsFor(request, input);
+  const rules = validationBindingsFor(request, input);
+  // COPY-RECORD-1: of a record that comes with its lines, a rule that reads a
+  // total is asked once they all stand, never on a total of none.
+  const later =
+    kind === 'createRecordEffect' &&
+    authorizeAggregate !== undefined &&
+    rules.some((binding) => binding.aggregates?.length) &&
+    putOffTotals(input.recordId, request.context, (writer) =>
+      withModuleRuntimeRole(writer, () =>
+        requireCreatedTotalsValidation(
+          writer,
+          request,
+          storage,
+          entity,
+          input,
+          verifying,
+          authorizedValidationReads,
+          authorizeAggregate,
+        ),
+      ),
+    );
+  const bindings = later
+    ? rules.filter((binding) => !binding.aggregates?.length)
+    : rules;
   const guards =
     kind === 'transitionStateEffect'
       ? bindings.filter((binding) =>

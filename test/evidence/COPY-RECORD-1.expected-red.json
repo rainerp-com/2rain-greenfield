@@ -91,6 +91,28 @@
           "expected": "notAllowed"
         }
       ]
+    },
+    {
+      "name": "given-record-rule-over-its-lines",
+      "claim": "A record that comes with its lines never passes a rule over them because they did not stand yet.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "  if (!put) return;\n  const { client } = parent;",
+      "replacement": "  if (!put || recordId) return;\n  const { client } = parent;",
+      "test": {
+        "files": ["test/postgres/record-with-lines-totals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-totals.test.ts",
+          "name": "at most so many lines: too many are refused in the look, and nothing is made",
+          "expected": "ready"
+        },
+        {
+          "file": "test/postgres/record-with-lines-totals.test.ts",
+          "name": "at least so many lines: a record that brings them is made",
+          "expected": "ready"
+        }
+      ]
     }
   ]
 }

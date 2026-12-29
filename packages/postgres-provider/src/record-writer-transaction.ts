@@ -501,6 +501,77 @@ export function actionLineOwner(recordId: string): string | undefined {
   return attempt && actionLines.get(attempt)?.get(recordId);
 }
 
+/**
+ * COPY-RECORD-1: a record that is made together with its lines, each by its own
+ * create. A rule of it that reads a total is not asked at its create, where it
+ * has no line yet, but once, after its last one (`askPutOffTotals`), as for a
+ * create that inserts its lines itself.
+ */
+interface PutOffTotals {
+  /** The request that made the record: its rights are asked again. */
+  readonly context: TrustedRequestContext;
+  readonly ask: Write<void>;
+}
+const comesWithLines = new WeakMap<
+  RecordWriterAttempt,
+  Map<string, PutOffTotals | null>
+>();
+export function letRecordComeWithLines(recordId: string): void {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt) throw new Error('Only a whole record comes with its lines');
+  const all = comesWithLines.get(attempt) ?? new Map();
+  comesWithLines.set(attempt, all.set(recordId, null));
+}
+/** Keeps the question for the end; false: this record comes by itself. */
+export function putOffTotals(
+  recordId: string,
+  context: TrustedRequestContext,
+  ask: Write<void>,
+): boolean {
+  const attempt = held.getStore()?.attempt;
+  const all = attempt && comesWithLines.get(attempt);
+  if (!all?.has(recordId)) return false;
+  all.set(recordId, { context, ask });
+  return true;
+}
+/** Asks what was put off, once, under the request that made the record. */
+export async function askPutOffTotals(recordId: string): Promise<void> {
+  const parent = held.getStore();
+  if (!parent?.active || parent.pending || !parent.attempt)
+    throw new Error('The totals of a record are asked by its own host');
+  const all = comesWithLines.get(parent.attempt);
+  const put = all?.get(recordId);
+  all?.delete(recordId);
+  if (!put) return;
+  const { client } = parent;
+  const child: HeldWriter = {
+    pool: parent.pool,
+    client,
+    attempt: parent.attempt,
+    active: true,
+    context: put.context,
+  };
+  const work = async () => {
+    try {
+      await enterChildRequest(client, parent.context, child.context);
+      await held.run(child, () => put.ask(client));
+      await client.query("SELECT set_config('north_star.request_id',$1,true)", [
+        parent.context.requestId,
+      ]);
+    } finally {
+      child.active = false;
+      await child.pending;
+    }
+  };
+  const pending = work();
+  parent.pending = pending;
+  try {
+    await pending;
+  } finally {
+    delete parent.pending;
+  }
+}
+
 /** STEPS-2: whether what is written now belongs to a rehearsal, which the
  * database never lets commit (0105). */
 const rehearsing = (): boolean =>

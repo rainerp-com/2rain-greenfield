@@ -95,6 +95,15 @@ const steps = composeSteps(
         required: true,
         zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
       },
+      {
+        kind: 'addDateTimeField',
+        schemaVersion: 'northstar.date-time-field/v1',
+        target: { kind: 'tenantRecordType', recordTypeId: entity(EVENING) },
+        fieldId: f(EVENING, 'called_at'),
+        label: 'Called at',
+        required: false,
+        zoneSource: { kind: 'perRecordIana', version: 'v1' },
+      },
       everything(EVENING, 'Again', { starts: 'asToday' }),
       named('Rack plan'),
       slots(PLAN),
@@ -495,6 +504,51 @@ test(
             );
           },
         );
+
+        await t.test('one time on two clocks is two moments', async () => {
+          const at = (zone: string) => ({
+            schemaVersion: 'northstar.date-time-value/v1',
+            civil: '2026-12-10T15:00',
+            zone,
+          });
+          const ask = (zone: string, key: string) => ({
+            entityId: entity(EVENING),
+            company: COMPANY,
+            key,
+            channel: 'UI' as const,
+            values: {
+              [f(EVENING, 'name')]: 'A call',
+              [f(EVENING, 'opens_at')]: '2026-12-10T19:30',
+              [f(EVENING, 'called_at')]: at(zone),
+            },
+            lines: [],
+          });
+          const { recordWithLines } = w.app.runtime;
+          const key = randomUUID();
+          const found = await as('manager', async (view) => {
+            const first = ask('America/Toronto', key);
+            const seen = await recordWithLines.look(view, first);
+            assert.ok(seen.status === 'ready', J(seen));
+            const made = await recordWithLines.make(view, first, seen.seen);
+            assert.equal(made.status, 'made', J(made));
+            return recordWithLines.look(view, ask('America/Vancouver', key));
+          });
+          assert.ok(found.status === 'there', J(found));
+          assert.deepEqual(
+            found.other?.differs.map(({ column, given, ours }) => [
+              column,
+              given,
+              ours,
+            ]),
+            [
+              [
+                'Called at',
+                '2026-12-10 15:00 (America/Vancouver)',
+                '2026-12-10 15:00 (America/Toronto)',
+              ],
+            ],
+          );
+        });
 
         await t.test(
           'a fill that leaves out what a line needs says so on the page',

@@ -11,14 +11,51 @@ import {
   field,
   FOR_GUEST,
   GROWER,
+  GUEST,
   LEAVES,
   link,
   N,
+  TASTER,
   withTeaHouse,
 } from '../helpers/record-copy-world.js';
 import { placedButton } from '../helpers/engine-press.js';
 
 const J = (value: unknown) => JSON.stringify(value).slice(0, 2000);
+
+test(
+  'a text that starts from a given link is asked with that link',
+  { timeout: 300_000 },
+  async () => {
+    await withTeaHouse('record-copy-text', async (w) => {
+      const ann = await w.make(TASTER, { name: 'Ann', usual_note: 'Gate 4' });
+      const bo = await w.make(TASTER, { name: 'Bo', usual_note: 'Gate 9' });
+      const guest = await w.make(GUEST, { name: 'Inn' }, { taster: ann });
+      const seen = await w.as('manager', (view) =>
+        w.app.runtime.recordWithLines.look(view, {
+          entityId: `${N}entity.${BLEND}`,
+          company: COMPANY,
+          key: randomUUID(),
+          channel: 'UI',
+          values: {
+            [field(BLEND, 'name')]: 'By the gate',
+            [field(BLEND, 'served_on')]: '2026-03-04',
+            [field(BLEND, 'table_note')]: 'Gate 4',
+          },
+          links: { [link(BLEND, 'guest')]: guest, [link(BLEND, 'taster')]: bo },
+          lines: [],
+        }),
+      );
+      assert.ok(seen.status === 'ready', J(seen));
+      assert.deepEqual(
+        seen.differs.map(({ column, given, ours }) => [column, given, ours]),
+        [
+          ['Taster', 'Bo', 'Ann'],
+          ['Table note', 'Gate 4', 'Gate 9'],
+        ],
+      );
+    });
+  },
+);
 
 test(
   'five hundred lines, and one more is refused',

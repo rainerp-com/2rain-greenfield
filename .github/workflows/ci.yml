@@ -1125,8 +1125,8 @@ jobs:
             822,
             761,
             820,
-            806,
-            826,
+            862,
+            817,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1405,7 +1405,8 @@ jobs:
             748,
             763,
             831,
-            807,
+            806,
+            826,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1681,7 +1682,7 @@ jobs:
             757,
             798,
             832,
-            794,
+            807,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1957,7 +1958,7 @@ jobs:
             760,
             818,
             860,
-            817,
+            794,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
