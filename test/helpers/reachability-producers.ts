@@ -543,6 +543,7 @@ export const reachabilityProducers = [
     'test/unit/report-period.test.ts',
     'test/unit/page-look.test.ts',
     'test/unit/company-query-screen.test.ts',
+    'test/unit/design-writes.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

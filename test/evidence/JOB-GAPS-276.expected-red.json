@@ -56,9 +56,9 @@
     },
     {
       "name": "jg-cost-price-followed-onto-lines",
-      "file": "packages/runtime/src/agreed-prices.ts",
+      "file": "packages/canonical-model/src/design-writes.ts",
       "claim": "A price made of an item's cost, copied by a fill, stays withheld on the new line from a person who may not read costs.",
-      "original": "    ...operations.map(filledOf),\n",
+      "original": "  to.pairs(rows(fill, 'amounts'));\n",
       "replacement": "",
       "test": {
         "files": ["test/unit/job-gaps-276.test.ts"]

@@ -15,6 +15,8 @@ import {
   draftBookableResource,
   draftBookingSlot,
   draftReport,
+  draftSlotLosses,
+  slotLossesTargets,
 } from '../../packages/customization/src/index.js';
 import { reportTargets } from '../../packages/customization/src/report-revision.js';
 import { documentOffers } from '../../packages/customization/src/targets.js';
@@ -131,13 +133,20 @@ const booksKiln = (authored: Row) => {
           role: 'kiln',
           roleLabel: 'Kiln',
           writePermission: `${N}permission.${FIRING}_update`,
-          fulfilment: 'scheduled',
+          fulfilment: 'tracked',
+          maxBackdateDays: 31,
         },
       } as never,
       [kiln] as never,
     ),
   ]);
 };
+/** Only then a step of the firing may ask which kiln it has booked. */
+const asksKiln = (authored: Row) =>
+  draftSlotLosses(slotLossesTargets(authored), {
+    action: 'allowLosses',
+    slotId: SLOT,
+  });
 const addsLine = {
   kind: 'addLinkedStep',
   entity: entity(FIRING),
@@ -206,7 +215,14 @@ const paper = (authored: Row) =>
 
 /** The design, with the step that adds the line. */
 export const kilnDesign = () => {
-  const { authored, said } = shopOf(TYPES, booksKiln, addsLine, report, paper);
+  const { authored, said } = shopOf(
+    TYPES,
+    booksKiln,
+    asksKiln,
+    addsLine,
+    report,
+    paper,
+  );
   if (said) throw new Error(said);
   return authored;
 };

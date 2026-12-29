@@ -76,22 +76,35 @@ test('an amount a step adds to a line stays with who may read what it came from'
     name: 'Keeper One',
     [OWN_RATE]: '88.25',
   });
-  const kiln = await w.made(KILN, { name: 'North kiln' }, { item, keeper });
-  let day = 1;
+  /** Minutes from now, as a clock on the company's wall says it. */
+  const wall = (minutes: number) =>
+    new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'America/Edmonton',
+      dateStyle: 'short',
+      timeStyle: 'short',
+    })
+      .format(new Date(Date.now() + minutes * 60_000))
+      .replace(' ', 'T');
   const booked = async (name: string) => {
     const firing = await w.made(FIRING, { name, currency: 'CAD' });
-    const on = `2027-03-${String((day += 1)).padStart(2, '0')}`;
+    const kiln = await w.made(KILN, { name: 'North kiln' }, { item, keeper });
     const press = async (verb: string, args: Record<string, unknown>) =>
       (await w.act(ana, FIRING, `kiln_${verb}`, firing, { arguments: args }))
         .capabilityResult as { bookingId: string; revision: number };
     const held = await press('hold', {
       resourceId: kiln,
       quantity: '1',
-      interval: { kind: 'time', start: `${on}T09:00`, end: `${on}T17:00` },
+      interval: { kind: 'time', start: wall(5), end: wall(1445) },
     });
-    await press('confirm', {
+    const confirmed = await press('confirm', {
       bookingId: held.bookingId,
       bookingRevision: held.revision,
+    });
+    // It is in use from now on: only then a step asks which one it is.
+    await press('start', {
+      bookingId: confirmed.bookingId,
+      bookingRevision: confirmed.revision,
+      reason: null,
     });
     return firing;
   };
