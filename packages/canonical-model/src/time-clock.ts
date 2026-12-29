@@ -178,6 +178,29 @@ const setRateBinding = z.strictObject({
   rateReadPermission: id,
   /** The record type a rate's person is (the worker their sign-in links to). */
   workerEntityId: id,
+  /** MADE-COST-1: a rate may also stand for work: what it can be for, beside
+   * the person, who may then be left out (`rate-asks.ts`). Absent: only a
+   * person has a rate. */
+  by: z
+    .array(
+      z.strictObject({
+        /** A choice of the type, or a link from it. */
+        fieldId: id,
+        kind: z.enum(['choice', 'link']),
+        /** Of a link: as its Task calls it. Of a choice: written by the
+         * compiler with its options, never by an author. */
+        label: z.string().min(1).max(200).optional(),
+        options: z
+          .array(z.strictObject({ id, label: z.string().min(1).max(200) }))
+          .max(500)
+          .optional(),
+        /** Written by the compiler: it leads to a record that stands for a
+         * person, so a rate that names one is that person's. */
+        person: z.literal(true).optional(),
+      }),
+    )
+    .max(3)
+    .optional(),
 });
 /**
  * CLOCK-FIX-1: "Correct time" of one time block: corrects, adds or removes an

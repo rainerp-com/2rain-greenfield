@@ -27,10 +27,12 @@ test('hold, change and over the limit fit together in every order they are taken
   const three = ['hold-stock', 'approve-changes', 'over-limit'];
   const facts = (order: readonly string[]) => {
     const shop = company(SHOP);
-    const base = shop.draft(ask(SHOP, 'purchase-orders', 'sales-orders'));
-    assert.ok('change' in base);
-    shop.put(base.change);
-    for (const id of order) {
+    for (const id of [
+      'purchase-orders',
+      'goods-receipts',
+      'sales-orders',
+      ...order,
+    ]) {
       const set = shop.draft(ask(SHOP, id));
       assert.ok('change' in set, `${order.join()} ${id}: ${refusal(set)}`);
       shop.put(set.change);

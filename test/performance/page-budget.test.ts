@@ -1,4 +1,5 @@
 // postgres-suite: postgres-commercial
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -116,7 +117,7 @@ function hiddenValue(html: string, name: string): string | null {
 }
 
 test(
-  'SPEED-1 page budget: each page and task step stays within its database work ceilings',
+  'SPEED-1 page budget, frozen design: each page and task step stays within its database work ceilings',
   { timeout: 900_000 },
   async () => {
     await withOrderEntryFixture(async (fixture) => {

@@ -91,6 +91,8 @@ const ADMITTED: readonly {
       'docgen-time.ts': 1,
       'document-stock-custody.ts': 2,
       'going-out.ts': 1,
+      // The lot or serial number of the goods on a count's line.
+      'later-count.ts': 1,
       'line-put-back.ts': 2,
       'line-stock-draft.ts': 7,
       'line-stock-guard.ts': 1,

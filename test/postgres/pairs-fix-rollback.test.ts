@@ -5,6 +5,7 @@
  * change is rolled back and made again. A slip that was prepared before the
  * stages existed is neither lost nor taken twice, whichever design is live.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -85,9 +85,11 @@ export async function readStepPostings(
     /** The record a step's own receipt names, or null when it has none. */
     const madeBy = async (step: CompiledLinkedStep): Promise<string | null> => {
       const { rows } = await client.query<{ made: string | null }>(
+        // A button's receipt is that of the record it creates, under its key.
         `SELECT coalesce(mutation_result->>'slipId',mutation_result->>'documentId',mutation_result->>'recordId') AS made
            FROM platform.semantic_operation_receipts
-          WHERE (tenant_id,environment_id,principal_id,action_id,idempotency_key)=($1,$2,$3,$4,$5)`,
+          WHERE (tenant_id,environment_id,principal_id,idempotency_key)=($1,$2,$3,$5)
+          ORDER BY (action_id=$4) DESC, 1 NULLS LAST LIMIT 1`,
         [
           view.tenantId,
           view.environmentId,
@@ -125,6 +127,12 @@ export async function readStepPostings(
         ({ operationId }) => operationId === step.operationId,
       );
       if (!recordId || !operation) continue;
+      // BILL-FIRST-1: goods a document moved stay where they are until a
+      // document of their own moves them back.
+      if (step.acts === 'moveGoods') {
+        done.push({ kind: 'moved', entityId: step.targetEntityId, recordId });
+        continue;
+      }
       const stands = await withModuleRole(() =>
         step.tells
           ? invoiceStands(client, storage, operation, step, recordId)

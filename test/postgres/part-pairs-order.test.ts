@@ -6,6 +6,7 @@
  * it when it is made (kept-records.test.ts of test/unit), and an app that has
  * one from before keeps it and is told.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

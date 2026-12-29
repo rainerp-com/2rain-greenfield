@@ -12,6 +12,7 @@
  *   recorded step by the digest of its inputs, and the worker compiles only
  *   the new one from the last recorded release.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

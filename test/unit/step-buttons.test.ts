@@ -7,6 +7,7 @@
  * the code.
  */
 import assert from 'node:assert/strict';
+import { madeCostDesign } from '../helpers/made-cost-designs.js';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -317,6 +318,8 @@ DESIGNS.push(
     )!.ofSource!.ready![0]!.patches,
   ),
 );
+// MADE-COST-1: jobs that gather hours and other costs for what they make.
+DESIGNS.push(madeCostDesign() as Row);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -481,22 +484,20 @@ const GOOD: Readonly<Record<string, string>> = {
   record: RECORD,
   company: COMPANY,
 };
-const goodAnswers = ({ button }: StepButtonEntry) =>
-  Object.fromEntries(
+const goodAnswers = ({ button }: StepButtonEntry) => {
+  // As many letters as it takes, for a currency or a short name.
+  const good = (ask: { type: string; maximumLength?: number }) =>
+    ask.type === 'text' && ask.maximumLength
+      ? GOOD.text!.slice(0, ask.maximumLength)
+      : GOOD[ask.type]!;
+  return Object.fromEntries(
     button.asks.flatMap((ask) =>
       ask.type === 'lines'
-        ? ask.asks.map((one) => [`${ask.id}.0.${one.id}`, GOOD[one.type]!])
-        : [
-            [
-              ask.id,
-              // As many letters as it takes, for a currency or a short name.
-              ask.type === 'text' && ask.maximumLength
-                ? GOOD.text!.slice(0, ask.maximumLength)
-                : GOOD[ask.type]!,
-            ],
-          ],
+        ? ask.asks.map((one) => [`${ask.id}.0.${one.id}`, good(one)])
+        : [[ask.id, good(ask)]],
     ),
   );
+};
 
 test('every entry says all a button needs, or in words why it stands behind none', () => {
   for (const [kind, entry] of Object.entries(STEP_CATALOG) as [

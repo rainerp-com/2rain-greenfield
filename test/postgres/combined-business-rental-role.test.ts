@@ -8,6 +8,7 @@
  * it as the approver (together the two go-lives ran up to the limit of one
  * test on GitHub).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

@@ -1,10 +1,9 @@
 /**
- * HOLDS-HOME-1: what still leans on the built-in sales and purchase orders.
- * The two modules, and all that names them, are taken out of the shipped
- * application; the holds stay. Then the steps of the three-in-one company are
- * tried on what is left. EVERY list below MAY ONLY BECOME SHORTER: a packet
- * that cuts a wire takes its line off, and nothing may be added. The modules
- * can be removed when all are empty.
+ * BUILT-IN-OUT-1: the application ships no sales order, purchase order,
+ * shipment, receipt, invoice, bill, payment or credit of its own. A company
+ * makes them from blocks, or takes a ready-made set made of the same blocks.
+ * This test keeps them out, and proves that every step of a company works on
+ * the application as it ships.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,77 +13,67 @@ import {
   applyCustomizationPatches,
   CustomizationPatchSchema,
   customPermissionBindings,
+  type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
+import { workflowStartWords } from '../../packages/customization/src/workflow-start-words.js';
+import {
+  givesOldStart,
+  workflowTriggerDrafterLines,
+} from '../../packages/canonical-model/src/workflow-trigger-events.js';
+import { workflowAuthoringRules } from '../../packages/postgres-provider/src/workflow-compile.js';
+import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
+import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { frozenDesignUsers } from '../helpers/frozen-design-users.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { tryStepsOn } from '../helpers/three-in-one-setup.js';
-import { withoutBuiltInOrders } from '../helpers/without-built-in-orders.js';
 
-const NS = 'northstar.app:';
-
-/** Pages and reads of other modules that go with the orders. */
-const GOES_WITH_THEM: readonly string[] = [];
-
-/** Parts of the holds themselves that name orders, mended by the experiment. */
-const HOLDS_NAME_ORDERS = [
-  // The list adds what was shipped of each hold.
-  'query.reservation_list',
-  // The holds' own pages stand under Sales orders.
-  'surface.reservation_balance_detail',
-  'surface.reservation_balance_list',
-  'surface.reservation_detail',
-  'surface.reservation_form',
-  'surface.reservation_list',
-];
-
-/** What an owner asks for that no step above uses. Each of them once failed
- * without the orders and works now, so none may come to lean on them again. */
-const CHANGES_THAT_WORK: Readonly<Record<string, unknown>> = {
-  // PRICES-HOME-1: the finder and its pickers are the catalog's.
-  'Lines priced from the price lists': {
-    kind: 'addRecordType',
-    label: 'Priced sheets',
-    companyOwnership: 'entityOwned',
-    fields: [{ label: 'Name', type: 'text', required: true }],
-    pricedLines: { label: 'Entries', quantityLabel: 'Count' },
-  },
-};
-
+type Row = Record<string, unknown>;
 const shipped = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
-) as Record<string, unknown>;
-const without = withoutBuiltInOrders(shipped);
+) as Row;
 
-/** Exactly the written list: a line that is no longer true comes off. */
-function exactly(found: readonly string[], written: readonly string[]) {
-  const wrote = new Set(written);
-  assert.deepEqual(
-    found.filter((one) => !wrote.has(one)),
-    [],
-    'something new leans on the built-in orders: cut that wire, do not add a line',
-  );
-  const still = new Set(found);
-  assert.deepEqual(
-    written.filter((one) => !still.has(one)),
-    [],
-    'this no longer leans on the built-in orders: take the line off the list',
-  );
-}
+/** What the application ships: shared lists, stock and the books. */
+const SHIPPED_RECORDS = [
+  'bookkeeping_draft',
+  'bookkeeping_draft_line',
+  'inventory_movement',
+  'inventory_period_lock',
+  'inventory_transaction',
+  'inventory_transaction_line',
+  'item',
+  'item_alias',
+  'legal_entity',
+  'location',
+  'party',
+  'party_address',
+  'party_role',
+  'posted_stock_balance',
+  'price_list',
+  'price_list_assignment',
+  'price_list_entry',
+  'reservation',
+  'reservation_balance',
+  'stock_count',
+  'stock_count_line',
+  'tax_code',
+];
 
-test('HOLDS-HOME-1: what goes with the built-in orders is on the written list', () => {
-  exactly(
-    without.cut,
-    GOES_WITH_THEM.map((id) => NS + id),
+test('BUILT-IN-OUT-1: the application ships no order, slip, invoice, bill or payment', () => {
+  const records = (shipped.entities as Row[]).map((one) =>
+    String(one.entityId).replace('northstar.app:entity.', ''),
   );
-  exactly(
-    without.mended,
-    HOLDS_NAME_ORDERS.map((id) => NS + id),
+  // This list MAY ONLY BECOME SHORTER: a new record type is made of blocks.
+  assert.deepEqual(records.sort(), SHIPPED_RECORDS);
+  assert.doesNotMatch(
+    JSON.stringify(shipped),
+    /northstar\.app:(?!metric)[a-z_]+\.(?:sales_order|purchase_order|shipment|goods_receipt|customer_(?:invoice|payment|credit)|vendor_)/u,
   );
 });
 
-test('HOLDS-HOME-1: every step of a company works without the built-in orders, and it compiles', () => {
-  const { authored, failed } = tryStepsOn(without.authored);
-  // COST-HOME-1 took the last wire of the steps off this list.
-  assert.deepEqual(failed, [], 'a step leans on the built-in orders again');
+test('BUILT-IN-OUT-1: every step of a company works on the application as it ships, and it compiles', () => {
+  const { authored, failed } = tryStepsOn(shipped);
+  assert.deepEqual(failed, []);
   const compiled = compileRental(
     authored as never,
     customPermissionBindings(authored),
@@ -96,37 +85,184 @@ test('HOLDS-HOME-1: every step of a company works without the built-in orders, a
   );
 });
 
-test('HOLDS-HOME-1: a change that no longer needs the orders works with and without them', () => {
-  const change = Object.values(CHANGES_THAT_WORK).map((one) =>
-    CustomizationPatchSchema.parse(one),
+test('BUILT-IN-OUT-1: lines are priced from the price lists of the catalog', () => {
+  const tried = applyCustomizationPatches(
+    shipped,
+    [
+      CustomizationPatchSchema.parse({
+        kind: 'addRecordType',
+        label: 'Priced sheets',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text', required: true }],
+        pricedLines: { label: 'Entries', quantityLabel: 'Count' },
+      }),
+    ],
+    undefined,
+    true,
   );
-  for (const app of [shipped, without.authored]) {
-    const tried = applyCustomizationPatches(app, change, undefined, true);
-    assert.equal(tried.status, 'applied', JSON.stringify(tried));
-    const { authored } = tried as unknown as { authored: typeof shipped };
-    assert.equal(
-      compileRental(authored as never, customPermissionBindings(authored))
-        .status,
-      'compiled',
-    );
-  }
+  assert.equal(tried.status, 'applied', JSON.stringify(tried));
 });
 
-for (const module of ['sales', 'purchasing'] as const)
-  test(`HOLDS-HOME-1: without the ${module} module alone every step works and the company compiles`, () => {
-    const { authored, failed } = tryStepsOn(
-      withoutBuiltInOrders(shipped, [module]).authored,
+test('BUILT-IN-OUT-1: every right the shipped application declares is bound by its exact action, id and resource', () => {
+  type Right = { action: string; permissionId: string };
+  const declared = shipped.permissions as (Right & {
+    resource: { targetId: string };
+  })[];
+  const ids = new Set(declared.map(({ permissionId }) => permissionId));
+  const { entries, evaluatorBindings } =
+    readUnboundPermissionAcknowledgementFor(
+      'apps/web/release/app.authored.json',
+      'northstar.app:package.application',
     );
-    assert.deepEqual(failed, [], `a step leans on the ${module} module again`);
-    const compiled = compileRental(
-      authored as never,
-      customPermissionBindings(authored),
+  assert.deepEqual(entries, []);
+  const told = (one: Right, resource: string) =>
+    `${one.permissionId} ${one.action} ${resource}`;
+  assert.deepEqual(
+    evaluatorBindings!
+      .filter(
+        (one) =>
+          one.availability !== 'compatibleExtension' ||
+          ids.has(one.permissionId),
+      )
+      .map((one) => told(one, one.resource))
+      .sort(),
+    declared.map((one) => told(one, one.resource.targetId)).sort(),
+    'a binding differs from the right the application declares',
+  );
+});
+
+test('BUILT-IN-OUT-1: a workflow cannot start on a goods receipt the application does not have', () => {
+  const starting = (trigger: unknown, workflowId = 'after-receipt') =>
+    CustomizationPatchSchema.parse({
+      kind: 'saveWorkflow',
+      workflow: {
+        schemaVersion: 'v6',
+        workflowId,
+        trigger,
+        bodyDigest: 'a'.repeat(64),
+        grants: { queries: [], operations: [] },
+      },
+    });
+  const apply = (changes: CustomizationPatch[], recorded = false) =>
+    applyCustomizationPatches(
+      shipped,
+      changes,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      recorded,
     );
-    assert.equal(
-      compiled.status,
-      'compiled',
-      compiled.status === 'compiled'
-        ? ''
-        : JSON.stringify(compiled.diagnostics),
-    );
-  });
+  const old = starting('goodsReceiptPosted');
+  const own = starting(
+    {
+      kind: 'recordCreated',
+      triggerVersion: 'v1',
+      recordTypeId: 'northstar.app:entity.item',
+    },
+    'after-item',
+  );
+  const refused = apply([old]);
+  assert.equal(refused.status, 'refused', 'it is accepted and never starts');
+  assert.match(
+    JSON.stringify(refused),
+    /Start it on one of your own record types/u,
+  );
+  assert.equal(apply([own]).status, 'applied');
+  // A company that has one keeps it, idle: its history is read again, its next
+  // change is saved, and it moves to the new version.
+  assert.equal(apply([old], true).status, 'applied');
+  assert.equal(apply([old, own]).status, 'applied');
+  assert.equal(replayCustomizationPatches(shipped, [old]).status, 'applied');
+  assert.match(
+    workflowStartWords('goodsReceiptPosted', shipped),
+    /^Nothing here starts it/u,
+  );
+  // The assistant is not told of it either, in the events or in the rules.
+  assert.equal(givesOldStart(shipped), false);
+  const told = [
+    ...workflowTriggerDrafterLines([]),
+    ...workflowAuthoringRules(),
+  ];
+  assert.doesNotMatch(told.join('\n'), /goodsReceiptPosted|ReceiptEvent/u);
+});
+
+test('BUILT-IN-OUT-1: the prices of the catalog do not take Undo from a rename', () => {
+  // A price follows from a customer's currency, never from their name.
+  const { application } = readCompiledRelease(
+    'apps/web/release/app.compiled',
+  ) as unknown as {
+    application: { artifacts: { canonicalBytesBase64: string }[] };
+  };
+  const undo = application.artifacts
+    .map(
+      ({ canonicalBytesBase64 }) =>
+        JSON.parse(Buffer.from(canonicalBytesBase64, 'base64').toString()) as {
+          reversibility?: {
+            operations: { fields?: { fieldId: string; because: string[] }[] }[];
+          };
+        },
+    )
+    .flatMap(({ reversibility }) => reversibility?.operations ?? [])
+    .flatMap(({ fields }) => fields ?? []);
+  const because = (field: string) =>
+    undo.find(({ fieldId }) => fieldId === 'northstar.app:field.' + field)
+      ?.because;
+  for (const name of ['party_name', 'party_contact_summary', 'item_name'])
+    assert.deepEqual(because(name), [], name + ' asks before it is changed');
+  assert.deepEqual(because('party_default_currency'), ['readByConsumer']);
+});
+
+/** Tests, by themselves or through a helper or a server they start, of posting
+ * code that still recognises the old records. */
+const STILL_ON_THE_OLD_DESIGN = 'test/architecture/frozen-design-users.json';
+
+test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
+  const told = JSON.parse(readFileSync(STILL_ON_THE_OLD_DESIGN, 'utf8')) as {
+    readonly tests: readonly string[];
+  };
+  const found = frozenDesignUsers();
+  // MAY ONLY LOSE LINES: a new test runs on the application as it ships.
+  assert.deepEqual(
+    found.filter((file) => !told.tests.includes(file)),
+    [],
+    `${STILL_ON_THE_OLD_DESIGN} may only lose lines: make this test run on a company's own records`,
+  );
+  assert.deepEqual(
+    told.tests.filter((file) => !found.includes(file)),
+    [],
+    `take these lines out of ${STILL_ON_THE_OLD_DESIGN}: they no longer need the frozen design`,
+  );
+  assert.deepEqual(told.tests, [...new Set(told.tests)].sort());
+});
+
+test('BUILT-IN-OUT-1: a test is found through its helpers and the servers it starts', () => {
+  // Not written out, or this very test would be found.
+  const design = ['use', 'orders', 'design.js'].join('-');
+  const files: Record<string, string> = {
+    'test/helpers/a-suite.ts': `import './${design}';`,
+    'test/helpers/a-server.ts': "import * as suite from './a-suite.js';",
+    'test/helpers/a-later.ts': "await import('./a-suite.js');",
+    'test/unit/by-itself.test.ts': `import { x } from '../helpers/${design}';`,
+    'test/unit/by-helper.test.ts': "export * from '../helpers/a-suite.js';",
+    'test/unit/by-later.test.ts': "import '../helpers/a-later.js';",
+    'apps/web/test/browser/by-server.spec.ts':
+      "spawn('node', [\n  'test/helpers/a-server.ts',\n]);",
+    'test/unit/by-type.test.ts':
+      "import type { x } from '../helpers/a-suite.js';",
+    'test/unit/by-word.test.ts': '// see use-orders-design\nconst x = 1;',
+  };
+  assert.deepEqual(
+    frozenDesignUsers(
+      (file) => files[file] ?? null,
+      Object.keys(files).filter((file) => /\.(?:test|spec)\.ts$/u.test(file)),
+    ),
+    [
+      'apps/web/test/browser/by-server.spec.ts',
+      'test/unit/by-helper.test.ts',
+      'test/unit/by-itself.test.ts',
+      'test/unit/by-later.test.ts',
+    ],
+  );
+});

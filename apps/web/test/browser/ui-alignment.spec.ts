@@ -99,7 +99,7 @@ async function fixture(run: (url: string) => Promise<void>) {
     [
       '--import',
       'tsx',
-      'test/helpers/order-entry-fixture.ts',
+      'test/helpers/order-entry-server.ts',
       '--serve',
       '--distributor',
       '--order-volume=12',

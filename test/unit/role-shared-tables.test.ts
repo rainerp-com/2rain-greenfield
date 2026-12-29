@@ -10,12 +10,12 @@ import test from 'node:test';
 /** Rows about a record of a company, or a paper of one: that record names the
  * contact itself, by a link or by its stored id, and is asked. */
 const HANGS_ON_A_RECORD = `address_geocodes bill_clearing_claims booking_owner_cursors booking_resources
-  contact_access_events contact_decisions contact_enrollments contact_grants cost_plans custody_events daily_items
+  contact_access_events contact_decisions contact_enrollments contact_grants cost_hours cost_plans cost_waits custody_events daily_items
   docgen_raised_records document_match_evaluations document_tax_assessments fixed_assets inventory_document_grants
   intercompany_bills inventory_movement_facts ledger_entries ledger_journal_repeat_drafts ledger_journal_repeats ledger_recognition_credits
   ledger_recognition_reductions ledger_recognition_runs line_fill_claims open_item_carry_ins open_item_issued_numbers
   open_item_post_dispositions open_item_send_withdrawals open_item_sends open_item_target_sources open_item_void_undos
-  open_item_voids record_codes record_creation_occurrences record_holds record_move_approvals signature_obligations
+  open_item_voids own_equipment_moves record_codes record_creation_occurrences record_holds record_move_approvals signature_obligations
   stock_clearing_entitlements stock_cost_additions stock_expired_taken stock_finishes supplier_credit_claims
   time_entry_heads time_entry_revisions work_log_entries work_log_records`;
 /** Files, work in progress and the running of the platform: no company's use. */

@@ -34,7 +34,11 @@ export interface TimeClockMineView {
 /** LABOUR-COST-2: one pay-rate line, as the server sends it to a holder. */
 export interface PayRateRowView {
   readonly lineId: string;
-  readonly workerRecordId: string;
+  /** MADE-COST-1: null, whoever does the work. */
+  readonly workerRecordId: string | null;
+  readonly matches?: Readonly<Record<string, string>>;
+  /** What it is for, in words; the page writes it from `matches`. */
+  readonly about?: string;
   readonly personName: string | null;
   readonly effectiveFrom: string;
   readonly rate: string;

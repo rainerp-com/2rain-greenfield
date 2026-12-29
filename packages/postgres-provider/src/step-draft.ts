@@ -34,18 +34,26 @@ import {
 } from './fulfillment.js';
 import { lineStockMachines } from './line-stock-guard.js';
 import { readActionTarget } from './linked-step-runner.js';
-import { actionLineIds } from './record-writer-transaction.js';
+import {
+  actionLineIds,
+  madeInList,
+  nameMadeInList,
+} from './record-writer-transaction.js';
 
 const NOTHING = 'nothing drafted';
-/** A line the list itself added has a new ID at every press. */
+/** A line the list itself added has a new ID at every press. BILL-FIRST-1: so
+ * has each record it made, and each line of one. */
+const withoutNewIds = (text: string) =>
+  [...madeInList()].reduce(
+    (said, [id, name]) => said.replaceAll(id, name),
+    actionLineIds().reduce(
+      (said, id, at) => said.replaceAll(id, `line ${String(at)}`),
+      text,
+    ),
+  );
 const digestOf = (value: unknown) =>
   createHash('sha256')
-    .update(
-      actionLineIds().reduce(
-        (text, id, at) => text.replaceAll(id, `line ${String(at)}`),
-        canonicalize(value as never),
-      ),
-    )
+    .update(withoutNewIds(canonicalize(value as never)))
     .digest('hex');
 
 const GenerationsSchema =
@@ -60,6 +68,8 @@ export function draftedType(
 ): { readonly entityId: string; readonly header: readonly string[] } | null {
   if (kind === 'clockIn' || kind === 'clockOut' || kind === 'setField')
     return null;
+  // BILL-FIRST-1: the move is the design's own; the day is bound by itself.
+  if (kind === 'moveMade' || kind === 'copyDay') return null;
   const catalog = view.projections.operation.payload;
   if (stepPosts(kind)) return null;
   // LOST-UNIT-1B: what these wrote is told and bound by `pressStep` itself.
@@ -137,7 +147,7 @@ function numberFieldOf(
 }
 
 /** STEPS-2: the company of a record a step made, and the day it is there. */
-async function companyDayOf(
+export async function companyDayOf(
   client: PoolClient,
   entity: StorageTargetPayloadV1['entities'][number],
   recordId: string,
@@ -158,6 +168,21 @@ async function companyDayOf(
   );
   return rows[0] ?? {};
 }
+
+/** Numbers that a create gives anew each time, by its type's own series. */
+const numbersOf = (
+  view: RequestRuntimeView,
+  entityId: string,
+): ReadonlySet<string> =>
+  new Set(
+    parsePinnedOperationCatalog(view.projections.operation.payload).flatMap(
+      ({ effect, inputContract }) =>
+        effect.kind === 'createRecordEffect' &&
+        effect.entity.targetId === entityId
+          ? (inputContract?.assignedFields ?? []).map(({ fieldId }) => fieldId)
+          : [],
+    ),
+  );
 
 /** Kinds of field that name a moment or a number given at the press. */
 const GIVEN_ANEW = new Set(['instantFieldType', 'dateTimeFieldType']);
@@ -223,6 +248,7 @@ export async function readStepDraft(
           (!only || only.includes(column.canonicalFieldId)) &&
           !GIVEN_ANEW.has(column.fieldContract.fieldKind) &&
           column.canonicalFieldId !== given &&
+          !numbersOf(view, of.entityId).has(column.canonicalFieldId) &&
           !column.canonicalFieldId.endsWith('_line_number'),
       )
       .map((column) => [column.canonicalFieldId, column.physicalName] as const),
@@ -245,22 +271,39 @@ export async function readStepDraft(
   ) => {
     const shown = cells(of, only);
     if (!shown.length) return [];
-    const rows = await client.query<{ cells: (string | null)[] }>(
-      `SELECT ARRAY[${shown.map(([, column]) => `${identifier(column)}::text`).join(',')}]::text[] AS cells
+    const rows = await client.query<{
+      id: string;
+      cells: (string | null)[];
+    }>(
+      `SELECT ${identifier(of.recordIdentity.column)}::text AS id, ARRAY[${shown.map(([, column]) => `${identifier(column)}::text`).join(',')}]::text[] AS cells
          FROM ${fulfillmentTable(of)}
         WHERE tenant_id=north_star_internal.trusted_tenant_id()
           AND environment_id=north_star_internal.trusted_environment_id()
           AND ${identifier(key)}=ANY($1::uuid[]) AND archived_at IS NULL`,
       [recordIds],
     );
-    return rows.rows
-      .map(({ cells }) =>
-        canonicalize(
-          Object.fromEntries(shown.map(([id], at) => [id, cells[at] ?? null])),
+    const told = rows.rows
+      .map(({ id, cells }) => ({
+        id,
+        text: withoutNewIds(
+          canonicalize(
+            Object.fromEntries(
+              shown.map(([id], at) => [id, cells[at] ?? null]),
+            ),
+          ),
         ),
-      )
-      .sort();
+      }))
+      .sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+    // What a later step makes of these names them again. Two that read the same
+    // are the same for it.
+    if (!posted)
+      for (const [at, { id }] of told.entries())
+        nameMadeInList(id, `${stepId} ${key} ${String(at)}`);
+    return told.map(({ text }) => text);
   };
+  if (!posted)
+    for (const [at, id] of recordIds.entries())
+      nameMadeInList(id, `${stepId} ${String(at)}`);
   const drafted = await withModuleRole(async () => {
     const lines: Record<string, readonly string[]> = {};
     for (const relation of storage.relations)

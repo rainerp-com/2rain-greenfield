@@ -21,6 +21,7 @@ import { model, MONEY, PROFIT } from '../helpers/when-paid-model.js';
 import {
   anotherCompany,
   asked,
+  BEING_BUILT,
   booksOf,
   CLEARING,
   CREDIT,
@@ -949,6 +950,96 @@ export async function figures(
     );
 
   await t.test(
+    'hours that wait, goods made of them, and a piece kept as own equipment count once',
+    async () => {
+      const b = await fresh();
+      const engine = (reason: string) => ({ kind: 'posting', reason });
+      // Parts for 653.00, billed at once and paid in February.
+      b.entry(
+        '2027-01-05',
+        lines(['1200', -653], [CLEARING, 653]),
+        engine('stock.receipt'),
+      );
+      const parts = b.paper(
+        SUPPLIED,
+        '2027-01-06',
+        lines([CLEARING, -653], ['2000', 653]),
+      );
+      b.use(payout(b, '2027-02-10', 653), parts, 65300, noon('2027-02-10'));
+      b.entry(
+        '2027-01-10',
+        lines(['5000', -653], ['1200', 653]),
+        engine('stock.shipment'),
+      );
+      // Wages of 247.00 are paid, and wait at the end of the month.
+      b.entry('2027-01-25', lines(['6000', -247], ['1010', 247]));
+      b.entry(
+        '2027-01-31',
+        lines([BEING_BUILT, -247], ['6000', 247]),
+        engine('stock.costWaits'),
+      );
+      b.entry(
+        '2027-02-20',
+        lines(['1200', -900], [BEING_BUILT, 247], ['5000', 653]),
+        engine('stock.finished'),
+      );
+      // One of the two is kept, wears 60.00, comes back, and both are sold.
+      b.entry(
+        '2027-03-05',
+        lines(['1500', -450], ['1200', 450]),
+        engine('stock.ownUse'),
+      );
+      b.entry(
+        '2027-04-30',
+        lines(['6010', -60], ['1550', 60]),
+        engine('fixedAsset.depreciation'),
+      );
+      b.entry(
+        '2027-05-10',
+        lines(['1200', -390], ['1550', -60], ['1500', 450]),
+        engine('stock.fromOwnUse'),
+      );
+      b.entry(
+        '2027-06-01',
+        lines(['5000', -840], ['1200', 840]),
+        engine('stock.shipment'),
+      );
+      await b.write();
+      const told = async (goods: Goods) => {
+        const rows = [];
+        for (const month of ['01', '02', '03', '04', '05', '06'])
+          rows.push((await b.month(`2027-${month}`, goods)).rows);
+        return rows;
+      };
+      // Both ways come to 900.00 of cost, as the books do.
+      assert.deepEqual(
+        await told('paid'),
+        [
+          { 'cost 6000': -247 },
+          { 'goods 2250': -653 },
+          { 'goods 1200': 450 },
+          { 'hand 6010': -60 },
+          { 'goods 1200': -390 },
+          {},
+        ],
+        'a wage that waits counts twice, or a piece never',
+      );
+      assert.deepEqual(
+        await told('sold'),
+        [
+          { 'cost 6000': -247, 'goods 5000': -653, 'moved 6000': 247 },
+          { 'goods 5000': 653, 'stock 2250': -653 },
+          {},
+          { 'hand 6010': -60 },
+          {},
+          { 'goods 5000': -840 },
+        ],
+        'a cost that waits is told as owed',
+      );
+    },
+  );
+
+  await t.test(
     'what nobody can explain stands there with its amount',
     async () => {
       const b = await fresh();
@@ -1107,7 +1198,8 @@ export async function drawn(
     'when all is paid, matched, turned back or sold in the end, both profits are the same to the cent',
     async () => {
       const company = await anotherCompany(first);
-      const { rows, said } = drawnBooks(300, 'settled');
+      // More of them, now that MADE-COST-1 gives an entry eight ways more.
+      const { rows, said } = drawnBooks(380, 'settled');
       await writeBooks(company, rows);
       // Money that nobody can sort is in no profit: whoever drew it says which.
       const unsorted = new Set(

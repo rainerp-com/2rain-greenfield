@@ -107,3 +107,30 @@ export function assertSameBothWays(
   );
   return chain.length;
 }
+
+/**
+ * BUILT-IN-OUT-1: of a chain that was recorded when the application still had
+ * orders and bills of its own, the changes that the application as it ships
+ * takes, each on top of those before it. Whoever asks says how many there are.
+ */
+export function takenBy(
+  source: Json,
+  chain: readonly CustomizationPatch[],
+): readonly CustomizationPatch[] {
+  const applier = createChainApplier();
+  const taken: CustomizationPatch[] = [];
+  for (const change of chain) {
+    const { status } = applyCustomizationPatches(
+      source,
+      [...taken, change],
+      undefined,
+      true,
+      unasked,
+      applier,
+      undefined,
+      true,
+    );
+    if (status === 'applied') taken.push(change);
+  }
+  return taken;
+}

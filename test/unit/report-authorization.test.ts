@@ -3,6 +3,7 @@
 // authorization (`authorizeReportBody`) is driven here through issued views
 // with a scripted live policy and a recording executor: a withheld report
 // never reaches the executor, so no row, field or file can leave.
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

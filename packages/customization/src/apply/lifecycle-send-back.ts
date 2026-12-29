@@ -39,6 +39,31 @@ export const FINISH_UNDO_WORDS = {
   action: 'Take out of stock again',
 } as const;
 
+/** Whether the arrival these goods came in with counts on no order. */
+function cameAlone(authored: Json, block: DocumentPostingBinding): boolean {
+  const posting = (id: string) => {
+    const parsed = DocumentPostingBinding.safeParse(
+      list(authored, 'operations').find((o) => o.operationId === id)
+        ?.documentPosting,
+    );
+    return parsed.success ? parsed.data : undefined;
+  };
+  const arrival =
+    'receiveOperation' in block ? posting(block.receiveOperation) : block;
+  if (!arrival || !('lines' in arrival)) return false;
+  const line = (
+    list(authored, 'relations').find(
+      (r) => r.relationId === arrival.lines.relation,
+    )?.sourceEntity as Json | undefined
+  )?.targetId;
+  return (
+    line !== undefined &&
+    !((authored.progressLinks ?? []) as Json[]).some(
+      (one) => one.targetLineType === line,
+    )
+  );
+}
+
 export function sendLifecycleStockBack(
   authored: Json,
   patch: Lifecycle,
@@ -63,6 +88,9 @@ export function sendLifecycleStockBack(
     : GOODS_BACK_WORDS[choice.direction];
   const [ready, reopen] = patch.transitions;
   const { progress } = patch;
+  // BILL-FIRST-1: goods that came without an order go back, and come again,
+  // without one: told by the arrival itself, never by who writes the change.
+  const alone = block.success && !finished && cameAlone(authored, block.data);
   if (
     patch.initial !== 'Draft' ||
     patch.states.map((s) => s.label).join('|') !==
@@ -74,7 +102,7 @@ export function sendLifecycleStockBack(
     reopen?.label !== 'Reopen' ||
     reopen.from !== 'Ready' ||
     reopen.to !== 'Draft' ||
-    (finished
+    (finished || alone
       ? progress !== undefined
       : progress?.apply !== 'Mark ready' ||
         progress.undo !== 'Reopen' ||
@@ -83,7 +111,9 @@ export function sendLifecycleStockBack(
         progress.cap.kind !== (choice.direction === 'out' ? 'reduce' : 'again'))
   )
     return invalid(
-      'Count the lines on the order when the document is marked ready. Only sending the goods can finish it.',
+      alone
+        ? 'These goods came without an order, so nothing is counted on one. Only sending the goods can finish the document.'
+        : 'Count the lines on the order when the document is marked ready. Only sending the goods can finish it.',
     );
   if (
     !block.success ||
@@ -115,7 +145,7 @@ export function sendLifecycleStockBack(
     schemaVersion: version,
   });
   // No order line is counted here, so nothing else keeps its lines as read.
-  if (finished && !editOnlyDrafts(authored, header, stateField))
+  if ((finished || alone) && !editOnlyDrafts(authored, header, stateField))
     return invalid('Choose a document with standard draft editing.');
   const permissionId = id('permission', 'action_move_goods');
   push(authored, 'permissions', {

@@ -1,9 +1,11 @@
 import {
+  ADDED_COST_SOURCE,
   divide,
   exact,
   fraction,
   multiply,
   neg,
+  type CostMovement,
   type Fraction,
 } from './inventory-valuation.js';
 import type { FrozenCost } from './document-stock-cost.js';
@@ -92,6 +94,50 @@ export function backCost(
       minorDelta: String(out ? -cents : cents),
     })),
   };
+}
+
+/** The most cents one return puts on Price difference as rounding, over all its
+ * items and however often they moved (`stock_return_last` holds the same). */
+export const ROUNDING_OF_ONE_RETURN = 5n;
+
+/** One billed line that goes back, of an item. */
+export interface LastLine {
+  readonly line: string;
+  /** The arrival it goes back from: when it was, and when it was written. */
+  readonly effectiveAt: string;
+  readonly recordedAt: string;
+}
+
+/**
+ * What is taken from stock is rounded at its average, what goes back at its
+ * bill's share: when the last of an item goes back, cents could stay on no
+ * goods. One line then takes them along, and its credit puts them on Price
+ * difference. Only rounding: at most one cent for each movement of the item
+ * since that line's arrival (a transfer moves no cost), and never more than
+ * `ROUNDING_OF_ONE_RETURN` in all, so anything more is refused as before.
+ * `left` are the cents that would stay. The database works out the same and
+ * refuses a document that differs (`stock_return_last`).
+ */
+export function lastOfItem(
+  billed: readonly LastLine[],
+  left: bigint,
+  history: readonly Pick<
+    CostMovement,
+    'effectiveAt' | 'recordedAt' | 'role' | 'sourceType'
+  >[],
+): string | undefined {
+  const key = (l: LastLine) => `${l.effectiveAt} ${l.recordedAt} ${l.line}`;
+  const [first] = [...billed].sort((a, b) => (key(a) < key(b) ? -1 : 1));
+  if (!first || left === 0n) return undefined;
+  const moves = history.filter(
+    (m) =>
+      m.role !== 'transfer' &&
+      m.sourceType !== ADDED_COST_SOURCE &&
+      (m.effectiveAt > first.effectiveAt ||
+        (m.effectiveAt === first.effectiveAt &&
+          m.recordedAt > first.recordedAt)),
+  ).length;
+  return (left < 0n ? -left : left) <= BigInt(moves) ? first.line : undefined;
 }
 
 /** Goods used at an average leave the rest at another value than a return takes. */

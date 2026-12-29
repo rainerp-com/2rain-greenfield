@@ -658,15 +658,16 @@ export class PostgresMoveApprovalService {
       readonly recordId: string;
       readonly companyId?: string | null;
     } | null = null,
-    /** Requests that somebody else tells: nothing of them is read. */
-    except: ReadonlySet<string> = new Set(),
+    /** Requests that somebody else tells: nothing more of them is read. Waited
+     * for only once this read holds no connection any more. */
+    except: ReadonlySet<string> | Promise<ReadonlySet<string>> = new Set(),
   ): Promise<readonly RecordApprovalRequest[]> {
     const operations = parsePinnedOperationCatalog(
       view.projections.operation.payload,
     );
     const bindings = approvalBindings(view, record?.entityId);
     if (bindings.length === 0) return [];
-    const found = await this.#begin(
+    const all = await this.#begin(
       view,
       context,
       false,
@@ -713,12 +714,12 @@ export class PostgresMoveApprovalService {
             view.pointer.fence,
           ],
         );
-        const asked = result.rows.filter(
-          ({ approval_id }) => !except.has(approval_id),
-        );
-        const companyIds = asked.flatMap((row) =>
-          row.company_id ? [row.company_id] : [],
-        );
+        const asked = result.rows;
+        const companyIds = [
+          ...new Set(
+            asked.flatMap((row) => (row.company_id ? [row.company_id] : [])),
+          ),
+        ];
         const master = storage.entities.find(
           (entity) => entity.legalEntityMaster,
         );
@@ -796,6 +797,8 @@ export class PostgresMoveApprovalService {
         });
       },
     );
+    const elsewhere = await except;
+    const found = all.filter(({ approvalId }) => !elsewhere.has(approvalId));
     // READ-SCOPE-1: a request on a record that is not this person's own is no
     // request to them, in the list, in the history and where they decide.
     const mine = new Map<string, boolean>();

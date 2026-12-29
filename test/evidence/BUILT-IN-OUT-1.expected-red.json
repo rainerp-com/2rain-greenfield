@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "packet": "BUILT-IN-OUT-1",
+  "entries": [
+    {
+      "name": "bio1-value-kept-is-said",
+      "claim": "What a lot is worth is kept by name from somebody who may not read what its arrival was bought on. The mutant rests it on the arrivals alone, so the amount goes and nobody is told.",
+      "file": "packages/canonical-model/src/stock-sources.ts",
+      "original": "    readQueryIds: costedBy(definition),",
+      "replacement": "    readQueryIds: costedBy(definition).slice(0, 0),",
+      "test": {
+        "files": ["test/postgres/source-rights-everywhere.test.ts"],
+        "namePattern": "no right that goes changes a figure of stock without a word"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-rights-everywhere.test.ts",
+          "name": "no right that goes changes a figure of stock without a word",
+          "expected": "was \"58.80\" and is null"
+        }
+      ]
+    },
+    {
+      "name": "bio1-own-arrivals-are-received",
+      "claim": "Goods that came on a company's own arrival are told as received. The mutant knows only the roles of the retired slips, so the report counts none of them there.",
+      "file": "packages/canonical-model/src/stock-sources.ts",
+      "original": "  receipt: ['Received', 'receive'],",
+      "replacement": "  receipt: ['Received'],",
+      "test": {
+        "files": ["test/unit/stock-source-own-documents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-source-own-documents.test.ts",
+          "name": "every role under which a company’s own documents move goods has a word",
+          "expected": "goods move under a role that “What for” does not name"
+        }
+      ]
+    },
+    {
+      "name": "bio1-a-hold-stops-every-record",
+      "claim": "A customer on credit hold stops every record of a type that the company made stop at the credit limit. The mutant never looks at the hold, as main did for a company's own types.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (onHold) return { ...stop(SAYS.onHold(subject)), onHold: true };",
+      "replacement": "  if (onHold && within) return { ...stop(SAYS.onHold(subject)), onHold: true };",
+      "test": {
+        "files": ["test/postgres/credit-hold-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-hold-own.test.ts",
+          "name": "stops with a limit and without one",
+          "expected": "null"
+        },
+        {
+          "file": "test/postgres/credit-hold-own.test.ts",
+          "name": "agreed work stays, and cannot become worth more",
+          "expected": "operation precondition does not hold"
+        },
+        {
+          "file": "test/postgres/credit-hold-own.test.ts",
+          "name": "it counts in every company of the business",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "bio1-no-yes-passes-a-hold",
+      "claim": "The action that lets one record through although the limit is reached lets none through while the customer is on hold. The mutant asks the hold no more at that yes.",
+      "file": "packages/postgres-provider/src/credit-limit-fact.ts",
+      "original": "  if (answer?.onHold) return answer.fact.sentence;",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/credit-hold-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-hold-own.test.ts",
+          "name": "the yes that passes a limit does not pass it",
+          "expected": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "bio1-costs-are-the-reason",
+      "claim": "Who may not read a company's own arrivals is told that costs are the reason when goods come back. The mutant knows only the retired receipts, and says a general refusal.",
+      "file": "packages/canonical-model/src/role-choices.ts",
+      "original": "  (read.costSource === true || isStockCostSource(read.resourceId));",
+      "replacement": "  isStockCostSource(read.resourceId);",
+      "test": {
+        "files": ["test/postgres/cost-reason-own.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-reason-own.test.ts",
+          "name": "goods that come back",
+          "expected": "you may not see costs"
+        },
+        {
+          "file": "test/postgres/cost-reason-own.test.ts",
+          "name": "goods that go out",
+          "expected": "local-demo-manager"
+        }
+      ]
+    },
+    {
+      "name": "bio1-typed-cost-is-the-owners",
+      "claim": "Before a company has a type that brings goods in at a cost, only the owner reads the standard cost that was typed on an item. The mutant tells it to whoever may read items and stock movements.",
+      "file": "packages/runtime/src/item-costs.ts",
+      "original": "    (!costs.unsourced || (await isOwner(policy, view, costs.reads)))",
+      "replacement": "    (!costs.unsourced || costs.reads.size > 0)",
+      "test": {
+        "files": ["test/postgres/cost-home-first-arrival.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "a new shop: the owner reads what was typed",
+          "expected": "standard: true"
+        },
+        {
+          "file": "test/postgres/cost-home-first-arrival.test.ts",
+          "name": "taken out again, what its goods cost is told to nobody",
+          "expected": "standard: true"
+        }
+      ]
+    }
+  ]
+}

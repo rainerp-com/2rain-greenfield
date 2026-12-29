@@ -1,6 +1,7 @@
 import { sourceOfOneRecord, toldColumns } from './engine-source-shape.js';
 import { registerEngineSourceProvider } from './engine-sources.js';
 import { active, rows, target, type Json } from './record-fact.js';
+import { heldTypes } from './stock-sources.js';
 
 /** PART-FOR-JOB-1 and TAKEN-LINE-1 as others may list them: what is ordered
  * for a record's lines, and what its lines hold less of than they need. */
@@ -131,11 +132,7 @@ registerEngineSourceProvider({
           ? [
               ...arrivals(revision),
               // A hold that was let go tells who has the goods now.
-              ...rows(revision, 'entities').flatMap((one) =>
-                String(one.entityId).endsWith(':entity.reservation')
-                  ? [String(one.entityId)]
-                  : [],
-              ),
+              ...heldTypes(revision),
             ]
           : [],
       }),

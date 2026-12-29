@@ -4,7 +4,7 @@
  * the limit on the customer, the amount of the record and the stages in which a
  * record counts as agreed work. This module holds what can be chosen, what it
  * compiles to and what a person reads; the figures come from the database
- * (`credit-exposure.ts`), and the built-in order asks the same ones.
+ * (`credit-exposure.ts`).
  *
  * Every type with this rule and one customer type counts for the others, so a
  * compiled rule carries them all.
@@ -125,6 +125,12 @@ export function creditLimitFieldsOf(
 }
 export const isBuiltInLimit = (fieldId: string) =>
   fieldId.endsWith(PARTY_LIMIT);
+/** The credit hold that stands beside this limit on the customer. A rule that
+ * reads the limit reads the hold too, whether or not a limit is filled in. */
+export const creditHoldBeside = (limitFieldId: string): string | null =>
+  isBuiltInLimit(limitFieldId)
+    ? limitFieldId.replace(/_limit$/u, '_hold')
+    : null;
 
 export interface CreditAmountOffer extends CreditAmount {
   readonly label: string;
@@ -499,6 +505,43 @@ export function builtInCreditReads(
   return [...new Set([...rule.builtIn.readQueryIds, ...declared])];
 }
 
+/**
+ * What the page of the customer says of its limit and its hold. Both count only
+ * where the company set the rule on a type of its own, so the types that have it
+ * are named, and without one it says that nothing reads them. A description holds
+ * 240 characters, so long names are cut and more than two types are counted.
+ */
+export function creditPageWords(types: readonly string[]) {
+  const nothing =
+    'Nothing reads this yet. In Customize, “Rule on an action” makes a record type of your own stop at the credit limit.';
+  const short = types.map((one) =>
+    one.length > 24 ? `${one.slice(0, 23).trimEnd()}…` : one,
+  );
+  const named =
+    short.length > 2
+      ? `${short[0]!} and ${String(short.length - 1)} more types`
+      : short.join(' and ');
+  return named === ''
+    ? {
+        set_credit_limit: `${nothing} 0 sets none.`,
+        hold_credit: `${nothing} A hold then stops it too.`,
+        release_credit: `Takes the hold off. ${nothing}`,
+      }
+    : {
+        set_credit_limit: `Counts for ${named}: open invoices, agreed work not yet invoiced and the new record together stay within it. 0 is nothing on credit; empty is no limit.`,
+        hold_credit: `Stops ${named} for this customer, with a limit or without one, and nobody can let one through until the hold is released. What is agreed stays, but cannot become worth more.`,
+        release_credit: `${named} can go on for this customer again, within its credit limit.`,
+      };
+}
+/** The types of a design with the rule on the built-in customer's limit. */
+export const typesAtCustomerLimit = (revision: unknown): string[] => [
+  ...new Set(
+    creditLimitsIn(revision)
+      .filter(({ condition }) => isBuiltInLimit(condition.limitFieldId))
+      .map(({ entityId }) => labelOf(revision, entityId)),
+  ),
+];
+
 /** An amount that is not converted: which paper, and how much. */
 export interface CreditElsewhere {
   readonly name: string;
@@ -561,6 +604,9 @@ export const CREDIT_LIMIT_SENTENCES = Object.freeze({
   /** To a person who may not read everything that counts. */
   hidden: (subject: string) =>
     `${subject} goes over the credit limit of its customer. You cannot see the figures. Ask somebody who may.`,
+  /** Said to everybody: no figure and no name is in it. No yes passes it. */
+  onHold: (subject: string) =>
+    `The customer of ${subject} is on credit hold, and nobody can let it through while the hold stands. Somebody who may change the customer takes it off with “Release credit hold” on the page of the customer.`,
   noCustomer: (subject: string, customer: string) =>
     `${subject} names no ${customer}, so there is no credit limit to look at. Choose the ${customer} first.`,
   otherCurrency: (subject: string, own: string | null, limit: string | null) =>

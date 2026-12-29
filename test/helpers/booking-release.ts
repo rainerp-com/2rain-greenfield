@@ -17,10 +17,7 @@ import {
   BOOKING_RESOURCE_BLOCK_OPERATION_READER,
   parseAuthoredApplicationPackageJson,
 } from '../../packages/canonical-model/src/index.js';
-import {
-  narrowAcknowledgementToDeclared,
-  readUnboundPermissionAcknowledgementFor,
-} from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { acknowledgementFor } from './acknowledgement-for.js';
 import {
   compileApplicationRelease,
   expectedActiveReleaseFrom,
@@ -30,7 +27,6 @@ import {
 import { serializeRelease } from '../../packages/customization/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { compilerInput, normalizedBytes } from '../compiler/helpers.js';
-import { authoredPath } from './customization-fixture.js';
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import {
   withEphemeralPostgres,
@@ -286,12 +282,9 @@ export function bookingRelease(
     expectedActiveReleaseFrom(prior.application.compiled),
   );
   // Narrowed to the fixture's permissions, which leave out Books.
-  const ack = narrowAcknowledgementToDeclared(
-    readUnboundPermissionAcknowledgementFor(
-      authoredPath,
-      source.package.packageId,
-    ),
-    new Set(source.permissions.map((p) => p.permissionId)),
+  const ack = acknowledgementFor(
+    source.permissions.map((p) => p.permissionId),
+    source.package.packageId,
   );
   const compiled = compileApplicationRelease(
     {

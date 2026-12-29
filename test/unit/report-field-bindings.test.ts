@@ -4,6 +4,7 @@
 // A binding is not a grant. The bindings of already-bound fields are unchanged,
 // staff roles (granted only application permissions) gain nothing, and a field
 // the offers exclude (confidential, not reportable, not selected) is never bound.
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

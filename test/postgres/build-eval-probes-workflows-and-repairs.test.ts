@@ -117,7 +117,7 @@ test(
           const good = receiptWorkflow();
           const wrapped = {
             ...good,
-            body: `export default function run(sdk: WorkflowSdk, event: ReceiptEvent): void {\n${good.body}\n}`,
+            body: `export default function run(sdk: WorkflowSdk, event: TriggerEvent): void {\n${good.body}\n}`,
           };
           const result = await run('W01', [draft(wrapped), draft(good)]);
           assert.deepEqual(result.reasons, []);

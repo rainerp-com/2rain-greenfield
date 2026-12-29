@@ -5,6 +5,7 @@
  * are readable in one company only, an undo of goods that are held, a lot past
  * its date and a place for damaged goods. The amounts are this file's own.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

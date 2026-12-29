@@ -13,6 +13,7 @@
  *  (L)  ruling A2: as the pilot runtime login, which has no UPDATE on the
  *       pointer, an ordinary create and a posting both commit.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';

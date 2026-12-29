@@ -385,6 +385,18 @@ export async function automationDesk(
     ).rows.map((r) => [r.record_id, r.company_id]);
 
   return {
+    /** For a test that drives the worker, or its rights, itself. */
+    parts: {
+      bindings,
+      consumer,
+      create,
+      execution,
+      gateways,
+      operator,
+      scope,
+      worker,
+      runtimePool,
+    },
     automate,
     work,
     runs,

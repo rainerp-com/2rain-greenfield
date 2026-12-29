@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { liveAdmission } from '../../../../test/helpers/posting-admission.js';
 import { reviewTask, returnToRecord } from './complete-task.js';
 import assert from 'node:assert/strict';

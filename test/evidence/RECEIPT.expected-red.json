@@ -191,24 +191,6 @@
       ]
     },
     {
-      "name": "receipt-authored-projection-fence-absent",
-      "claim": "ADR-0065 claim 6: every authored operation tier is refused against received quantity.",
-      "file": "packages/compiler/src/conformance.ts",
-      "original": "if (providerWrittenReadModelRule && authoredEntityOperations.length > 0) {",
-      "replacement": "if (providerWrittenReadModelRule && authoredEntityOperations.length > 0 && !entity.entityId.endsWith(':entity.purchase_order_received')) {",
-      "test": {
-        "files": ["test/unit/purchasing-definition.test.ts"],
-        "namePattern": "RECEIPT received projection refuses"
-      },
-      "kills": [
-        {
-          "file": "test/unit/purchasing-definition.test.ts",
-          "name": "RECEIPT received projection refuses authored o0, o1 and transition write paths",
-          "expected": "provider-written quantity refuses every authored write tier"
-        }
-      ]
-    },
-    {
       "name": "receipt-rebuild-identity-drift",
       "claim": "ADR-0065 claim 7: rebuilding keeps the original deterministic identity.",
       "file": "packages/postgres-provider/src/received-quantity-projection.ts",

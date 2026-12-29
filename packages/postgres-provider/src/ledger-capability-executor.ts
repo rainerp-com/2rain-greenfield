@@ -30,6 +30,11 @@ import {
   STOCK_COST_CAPABILITIES,
   stockCostSentence,
 } from '../../canonical-model/src/stock-cost.js';
+import {
+  GATHERED_COST_ACTS,
+  GATHERED_COST_ARGUMENTS,
+  GATHERED_COST_CAPABILITIES,
+} from '../../canonical-model/src/gathered-cost.js';
 
 import {
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -263,6 +268,8 @@ interface LedgerAction {
   readonly target: 'company' | 'document';
   /** The ledger's read of a document's company, when not a staged post's. */
   readonly companyOf?: string;
+  /** Where that read answers more than the company: under which name it is. */
+  readonly companyIn?: string;
   /** A role must name this operation's permission itself. */
   readonly explicitRoleOnly?: boolean;
   /**
@@ -440,6 +447,28 @@ const STOCK_COST_ACTIONS: readonly LedgerAction[] = Object.freeze(
       engineGrants: Object.freeze([]),
       target: 'document' as const,
       companyOf: 'platform.stock_cost_company',
+    }),
+  ),
+);
+
+/**
+ * MADE-COST-1: which costs go into what a record type makes, and what waits
+ * meanwhile. The ledger asks every right itself (`cost_target`), so no engine
+ * grant rides along; whoever has none reads that it is not here.
+ */
+const GATHERED_COST_ACTIONS: readonly LedgerAction[] = Object.freeze(
+  GATHERED_COST_ACTS.map((act) =>
+    Object.freeze({
+      capabilityId: GATHERED_COST_CAPABILITIES[act],
+      apply:
+        act === 'choose'
+          ? 'platform.cost_ways_apply'
+          : 'platform.cost_wait_apply',
+      argumentKeys: GATHERED_COST_ARGUMENTS[act],
+      engineGrants: Object.freeze([]),
+      target: 'document' as const,
+      companyOf: 'platform.cost_ways_read',
+      companyIn: 'company',
     }),
   ),
 );
@@ -1220,7 +1249,7 @@ class LedgerCapabilityExecutor implements RegisteredCapabilityOperationExecutor 
       async (client) =>
         (
           await client.query<{ company: string | null }>(
-            `SELECT ${this.action.companyOf ?? 'platform.ledger_document_company'}($1,$2,$3)::text AS company`,
+            `SELECT (${this.action.companyOf ?? 'platform.ledger_document_company'}($1,$2,$3)${this.action.companyIn ? `->>'${this.action.companyIn}'` : ''})::text AS company`,
             [
               request.view.release.releaseId,
               request.definition.operationId,
@@ -1637,4 +1666,5 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(INTERCOMPANY_REVERSE),
     ...FIXED_ASSET_ACTIONS.map(ledgerFactory),
     ...STOCK_COST_ACTIONS.map(ledgerFactory),
+    ...GATHERED_COST_ACTIONS.map(ledgerFactory),
   ]);

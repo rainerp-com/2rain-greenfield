@@ -3,6 +3,7 @@
  * stock action stops, exactly for the changes the go-live switch stops it for
  * (the same cases run in `test/postgres/stock-routes-carry.test.ts`).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {

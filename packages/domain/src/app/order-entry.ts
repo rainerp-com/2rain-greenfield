@@ -1,43 +1,13 @@
-import { catalogPickers } from '../catalog/price-source.js';
-import { salesPriceSources } from '../sales/definition.js';
 import { isWorklist, worklistPlacement } from './list-declarations.js';
 
 /** Each document List's own name; any other editor's List keeps its label. */
 const DOCUMENT_LIST_LABELS: Readonly<Record<string, string>> = {
-  sales_order: 'Sales orders',
-  purchase_order: 'Purchase orders',
   inventory_transaction: 'Inventory transactions',
   stock_count: 'Stock counts',
   bookkeeping_draft: 'Journal drafts',
 };
 
 /** Product declarations for the shared draft document renderer. */
-
-/** The order fields a person fills first; every other header field is behind "More details". */
-const FIRST_PURCHASE_FIELDS = Object.freeze([
-  'supplier_party_id',
-  'order_date',
-  'receiving_location_id',
-  'currency',
-]);
-const FIRST_SALES_FIELDS = Object.freeze([
-  'customer_party_id',
-  'order_date',
-  'currency',
-  'ship_to_address_id',
-]);
-
-/** Marks the header fields not named first as behind "More details" (LOOK-1). */
-function withMoreDetails<T extends { fieldId: string }>(
-  first: readonly string[],
-  fields: readonly T[],
-): T[] {
-  return fields.map((value) =>
-    first.some((local) => value.fieldId.endsWith(`_${local}`))
-      ? value
-      : { ...value, disclosure: 'more' as const },
-  );
-}
 
 export function orderEntrySurfaces(
   namespace: string,
@@ -90,499 +60,6 @@ export function orderEntrySurfaces(
     companyStateFieldId: id('field', 'legal_entity_status'),
     activeStateId: id('option', 'legal_entity_status_active'),
     policy: 'authorizedSingleOrPreference',
-  };
-  const document = (
-    local: string,
-    party: string,
-    date: string,
-    sales: boolean,
-  ) => {
-    const field = (
-      name: string,
-      label: string,
-      declared: Record<string, unknown> = {},
-    ) => ({ fieldId: id('field', name), label, ...declared });
-    // Counterparty and product pickers search the authorized list query and can
-    // create the missing master in context. A customer or vendor is a Party plus
-    // an active role, so its flow chains the two existing governed creates.
-    const pickers = catalogPickers(namespace);
-    const counterparty = (role: 'customer' | 'supplier') => ({
-      reference: {
-        ...pickers.party(role),
-        create: {
-          label: role === 'customer' ? 'New customer' : 'New vendor',
-          explanation:
-            role === 'customer'
-              ? 'Creates the customer now as its own record. Saving or discarding this order does not undo it.'
-              : 'Creates the vendor now as its own record. Saving or discarding this order does not undo it.',
-          fields: [
-            {
-              fieldId: id('field', 'party_number'),
-              label: role === 'customer' ? 'Customer number' : 'Vendor number',
-            },
-            { fieldId: id('field', 'party_name'), label: 'Name' },
-            {
-              fieldId: id('field', 'party_contact_summary'),
-              label: 'Contact',
-              presentation: { kind: 'multiline' },
-            },
-          ],
-          steps: [
-            { operationId: id('operation', 'party_create') },
-            {
-              operationId: id('operation', 'party_role_create'),
-              fixed: [
-                {
-                  fieldId: id('field', 'party_role_kind'),
-                  value: id('option', role),
-                },
-                {
-                  fieldId: id('field', 'party_role_status'),
-                  value: id('option', 'active'),
-                },
-              ],
-              relations: [
-                { relationId: id('relation', 'party_role_party'), step: 0 },
-              ],
-            },
-          ],
-          selectStep: 0,
-        },
-      },
-    });
-    const product = {
-      reference: {
-        ...pickers.item,
-        details: {
-          listSurfaceId: id('surface', 'item_stock_list'),
-          values: [
-            ...(['cad', 'usd', 'eur'] as const).map((code) => ({
-              fieldId: id('field', `item_price_${code}`),
-              label: `Price (${code.toUpperCase()})`,
-            })),
-            {
-              fieldId: id('list_figure', 'item_stock_list_available'),
-              label: 'Available',
-            },
-          ],
-        },
-        ...aliasSearch,
-        create: {
-          label: 'New product',
-          explanation:
-            'Creates the product now as its own record. Saving or discarding this order does not undo it.',
-          fields: [
-            { fieldId: id('field', 'item_sku'), label: 'SKU' },
-            { fieldId: id('field', 'item_name'), label: 'Name' },
-            // The unit codes the catalog is configured with, offered rather than
-            // typed. A code list only: no unit master or conversion exists.
-            {
-              fieldId: id('field', 'item_base_unit'),
-              label: 'Base unit',
-              presentation: {
-                kind: 'choice',
-                options: [
-                  { value: 'EA', label: 'EA · Each' },
-                  { value: 'BOX', label: 'BOX · Box' },
-                  { value: 'CASE', label: 'CASE · Case' },
-                  { value: 'PACK', label: 'PACK · Pack' },
-                  { value: 'PAIR', label: 'PAIR · Pair' },
-                  { value: 'ROLL', label: 'ROLL · Roll' },
-                ],
-                defaultValue: 'EA',
-              },
-            },
-            {
-              fieldId: id('field', 'item_description'),
-              label: 'Description',
-              presentation: { kind: 'multiline' },
-            },
-          ],
-          steps: [{ operationId: id('operation', 'item_create') }],
-          selectStep: 0,
-        },
-      },
-    };
-    // Editor choice policy for the document currency. The stored field stays
-    // text; these are the offered codes, and CAD is the declared default.
-    const currency = { presentation: pickers.currency };
-    const fromCustomer = (source: string) => ({
-      defaultFrom: {
-        referenceFieldId: id('field', `${local}_customer_party_id`),
-        sourceFieldId: id('field', source),
-      },
-    });
-    // A purchase order's supplier sets its currency, terms and tax code the
-    // same way (ruling B extended to purchasing): a Party's defaults serve
-    // whichever role it plays.
-    const fromVendor = (source: string) => ({
-      defaultFrom: {
-        referenceFieldId: id('field', `${local}_supplier_party_id`),
-        sourceFieldId: id('field', source),
-      },
-    });
-    const fromAddress = (source: string) => ({
-      defaultFrom: {
-        referenceFieldId: id('field', `${local}_ship_to_address_id`),
-        sourceFieldId: id('field', `party_address_${source}`),
-      },
-    });
-    // A salesperson is a Party with an active salesperson role (ruling E).
-    const salesperson = {
-      reference: {
-        queryId: id('query', 'party_list'),
-        getQueryId: id('query', 'party_get'),
-        labelFieldIds: [id('field', 'party_name')],
-        detailFieldIds: [id('field', 'party_number')],
-        eligibility: {
-          queryId: id('query', 'party_role_list'),
-          relationId: id('relation', 'party_role_party'),
-          filters: [
-            {
-              fieldId: id('field', 'party_role_kind'),
-              value: id('option', 'salesperson'),
-            },
-            {
-              fieldId: id('field', 'party_role_status'),
-              value: id('option', 'active'),
-            },
-          ],
-        },
-      },
-    };
-    const taxCode = {
-      reference: {
-        queryId: id('query', 'tax_code_list'),
-        getQueryId: id('query', 'tax_code_get'),
-        labelFieldIds: [id('field', 'tax_code_code')],
-        detailFieldIds: [id('field', 'tax_code_name')],
-      },
-    };
-    // Where a purchase order's goods are received; receipts start from it.
-    const location = {
-      reference: {
-        queryId: id('query', 'location_list'),
-        getQueryId: id('query', 'location_get'),
-        labelFieldIds: [id('field', 'location_name')],
-        detailFieldIds: [id('field', 'location_code')],
-      },
-    };
-    // A rate is frozen from its tax code when the code is chosen (ruling B).
-    const rateOf = (taxCodeField: string) => ({
-      presentation: {
-        kind: 'derived',
-        referenceFieldId: id('field', taxCodeField),
-        sourceFieldId: id('field', 'tax_code_rate_percent'),
-      },
-    });
-    // A charge's tax code follows the order's whenever that changes.
-    const fromOrderTaxCode = {
-      defaultFrom: {
-        referenceFieldId: id('field', `${local}_tax_code_id`),
-        headerFieldId: id('field', `${local}_tax_code_id`),
-      },
-    };
-    const prices = salesPriceSources(namespace);
-    // A purchase line's unit cost starts from the item's standard cost in
-    // the order currency (ruling PC), as a sales line's price does from its
-    // price; a cost that differs from it is the buyer's to keep.
-    const costInCurrency = {
-      headerFieldId: id('field', `${local}_currency`),
-      cases: (['cad', 'usd', 'eur'] as const).map((code) => ({
-        value: code.toUpperCase(),
-        sourceFieldId: id('field', `item_standard_cost_${code}`),
-      })),
-    };
-    const standardCosts = (['cad', 'usd', 'eur'] as const).every((code) =>
-      itemReads(`item_standard_cost_${code}`),
-    );
-    const shipTo = {
-      reference: {
-        queryId: id('query', 'party_address_list'),
-        getQueryId: id('query', 'party_address_get'),
-        labelFieldIds: [id('field', 'party_address_label')],
-        detailFieldIds: [
-          id('field', 'party_address_street'),
-          id('field', 'party_address_city'),
-        ],
-        within: {
-          referenceFieldId: id('field', `${local}_customer_party_id`),
-          relationId: id('relation', 'party_address_party'),
-        },
-      },
-    };
-    return {
-      kind: 'draftDocumentEditor',
-      headerLabel: 'Order details',
-      linesLabel: 'Order lines',
-      saveDescription: sales
-        ? 'Save draft keeps the order editable without changing stock. Place the order when it is ready for fulfillment.'
-        : 'Save draft keeps the order editable without changing stock. Place the order when it is ready for receiving.',
-      saveMode: 'sequential',
-      saveThen: {
-        operationId: id('operation', `${local}_release`),
-        label: 'Save and place',
-        ...(!sales
-          ? {
-              arguments: [
-                {
-                  name: 'supplierReference',
-                  fieldId: id('field', 'purchase_order_supplier_reference'),
-                },
-              ],
-            }
-          : {}),
-      },
-      headerFormSurfaceId: id('surface', `${local}_form`),
-      recordSurfaceId: id('surface', `${local}_detail`),
-      lineFormSurfaceId: id('surface', `${local}_line_form`),
-      lineQueryId: id('query', `${local}_line_list`),
-      parentRelationId: id('relation', `${local}_line_order`),
-      stateFieldId: id('derived_state_field', `machine.${local}_lifecycle`),
-      editableStateIds: [id('state', `${local}_draft`)],
-      lineNumberFieldId: id('field', `${local}_line_line_number`),
-      // The order number is assigned by the server on first save.
-      // LOOK-1 round 2: the fields the job needs first; the rest behind
-      // "More details" (never a field the save requires).
-      headerFields: withMoreDetails(
-        sales ? FIRST_SALES_FIELDS : FIRST_PURCHASE_FIELDS,
-        sales
-          ? [
-              field(
-                `${local}_customer_party_id`,
-                'Customer',
-                counterparty('customer'),
-              ),
-              // Today (LOOP-1): a date, read as such; the user may change it.
-              field(`${local}_order_date`, 'Order date', {
-                defaultDaysFromToday: 0,
-                dateOnly: true,
-              }),
-              // A new order asks for delivery three weeks out, as the reference
-              // does; the user changes it before saving.
-              field(`${local}_requested_date`, 'Requested date', {
-                defaultDaysFromToday: 21,
-                dateOnly: true,
-              }),
-              // The order's currency, from the customer, before the ship-to.
-              field(`${local}_currency`, 'Currency', {
-                ...currency,
-                ...fromCustomer('party_default_currency'),
-              }),
-              // The ship-to address is chosen from that customer's own book; the
-              // order keeps its own copy of the lines, filled from the choice.
-              field(`${local}_ship_to_address_id`, 'Ship-to address', {
-                ...shipTo,
-                ...fromCustomer('party_default_ship_to_address_id'),
-              }),
-              field(
-                `${local}_ship_to_name`,
-                'Recipient',
-                fromAddress('recipient'),
-              ),
-              field(`${local}_ship_to_street`, 'Street', {
-                presentation: { kind: 'multiline' },
-                ...fromAddress('street'),
-              }),
-              field(`${local}_ship_to_city`, 'City', fromAddress('city')),
-              field(
-                `${local}_ship_to_region`,
-                'Province or state',
-                fromAddress('region'),
-              ),
-              field(
-                `${local}_ship_to_postal_code`,
-                'Postal code',
-                fromAddress('postal_code'),
-              ),
-              field(
-                `${local}_ship_to_country`,
-                'Country',
-                fromAddress('country'),
-              ),
-              // The fields the job needs lead (LOOP-1): customer, dates and
-              // where it goes; then who sells it, the money terms and charges.
-              // Customer defaults (owner ruling E): choosing a customer resets
-              // each of these to that customer's value, then they are the
-              // order's to change.
-              field(`${local}_salesperson_party_id`, 'Salesperson', {
-                ...salesperson,
-                ...fromCustomer('party_default_salesperson_party_id'),
-              }),
-              field(
-                `${local}_payment_terms`,
-                'Payment terms',
-                fromCustomer('party_payment_terms'),
-              ),
-              // The order's tax code (ruling B): the customer's, then each new
-              // line and charge starts from it.
-              field(`${local}_tax_code_id`, 'Tax code', {
-                ...taxCode,
-                ...fromCustomer('party_default_tax_code_id'),
-              }),
-              // Two charges, each taxed by its own code (ruling B).
-              field(`${local}_freight_amount`, 'Freight'),
-              field(`${local}_freight_tax_code_id`, 'Freight tax code', {
-                ...taxCode,
-                ...fromOrderTaxCode,
-              }),
-              field(
-                `${local}_freight_tax_rate_percent`,
-                'Freight tax rate %',
-                rateOf(`${local}_freight_tax_code_id`),
-              ),
-              field(`${local}_other_fee_amount`, 'Other fee'),
-              field(`${local}_other_fee_tax_code_id`, 'Other fee tax code', {
-                ...taxCode,
-                ...fromOrderTaxCode,
-              }),
-              field(
-                `${local}_other_fee_tax_rate_percent`,
-                'Other fee tax rate %',
-                rateOf(`${local}_other_fee_tax_code_id`),
-              ),
-              field(`${local}_notes`, 'Notes', {
-                presentation: { kind: 'multiline' },
-              }),
-            ]
-          : [
-              field(
-                `${local}_${party}_party_id`,
-                'Vendor',
-                counterparty('supplier'),
-              ),
-              // Today (LOOP-1): a date, read as such; the user may change it.
-              field(`${local}_order_date`, 'Order date', {
-                defaultDaysFromToday: 0,
-                dateOnly: true,
-              }),
-              // The fields the job needs lead (LOOP-1): vendor, order date,
-              // where the goods arrive; then the dates, terms and charges.
-              field(`${local}_receiving_location_id`, 'Receive into', location),
-              // Two weeks out, as the reference defaults it.
-              field(`${local}_${date}`, 'Expected date', {
-                defaultDaysFromToday: 14,
-              }),
-              field(`${local}_currency`, 'Currency', {
-                ...currency,
-                ...fromVendor('party_default_currency'),
-              }),
-              field(
-                `${local}_payment_terms`,
-                'Payment terms',
-                fromVendor('party_payment_terms'),
-              ),
-              field(`${local}_tax_code_id`, 'Tax code', {
-                ...taxCode,
-                ...fromVendor('party_default_tax_code_id'),
-              }),
-              field(`${local}_freight_amount`, 'Freight'),
-              field(`${local}_freight_tax_code_id`, 'Freight tax code', {
-                ...taxCode,
-                ...fromOrderTaxCode,
-              }),
-              field(
-                `${local}_freight_tax_rate_percent`,
-                'Freight tax rate %',
-                rateOf(`${local}_freight_tax_code_id`),
-              ),
-              field(`${local}_other_fee_amount`, 'Other fee'),
-              field(`${local}_other_fee_tax_code_id`, 'Other fee tax code', {
-                ...taxCode,
-                ...fromOrderTaxCode,
-              }),
-              field(
-                `${local}_other_fee_tax_rate_percent`,
-                'Other fee tax rate %',
-                rateOf(`${local}_other_fee_tax_code_id`),
-              ),
-              field(`${local}_notes`, 'Notes', {
-                presentation: { kind: 'multiline' },
-              }),
-            ],
-      ),
-      lineFields: [
-        field(`${local}_line_item_id`, 'Product', product),
-        field(`${local}_line_ordered_quantity`, 'Quantity'),
-        // The model has one unit per product, so the line shows that product's
-        // base unit rather than inviting free text that could disagree with it.
-        ...(sales
-          ? [
-              field(`${local}_line_unit_id`, 'Unit', {
-                presentation: {
-                  kind: 'derived',
-                  referenceFieldId: id('field', `${local}_line_item_id`),
-                  sourceFieldId: id('field', 'item_base_unit'),
-                },
-              }),
-            ]
-          : []),
-        ...(sales
-          ? [
-              // The item's price in the order currency, taken when the
-              // product is chosen and kept: a unit price that differs from
-              // it reads as a manual override (ruling B).
-              field(`${local}_line_unit_price`, 'Unit price', {
-                defaultFrom: prices.priceDefault,
-              }),
-              field(`${local}_line_list_price`, 'List price', {
-                presentation: prices.listPrice,
-              }),
-              // The price list that set the price, if one did.
-              field(`${local}_line_price_list_id`, 'Price list', {
-                presentation: prices.pickedList,
-              }),
-              // A line's discount and tax wait behind its own More (LOOK-1
-              // round 3): the row reads product, quantity and price.
-              field(`${local}_line_discount_percent`, 'Discount %', {
-                disclosure: 'more',
-              }),
-              field(`${local}_line_tax_code_id`, 'Tax code', {
-                ...taxCode,
-                disclosure: 'more',
-                defaultFrom: {
-                  referenceFieldId: id('field', `${local}_line_item_id`),
-                  headerFieldId: id('field', `${local}_tax_code_id`),
-                },
-              }),
-              field(`${local}_line_tax_rate_percent`, 'Tax rate %', {
-                ...rateOf(`${local}_line_tax_code_id`),
-                disclosure: 'more',
-              }),
-            ]
-          : [
-              field(
-                `${local}_line_unit_price`,
-                'Unit cost',
-                standardCosts
-                  ? {
-                      defaultFrom: {
-                        referenceFieldId: id('field', `${local}_line_item_id`),
-                        sourceByHeader: costInCurrency,
-                      },
-                    }
-                  : {},
-              ),
-              // A line's discount and tax wait behind its own More (LOOK-1
-              // round 3): the row reads product, quantity and price.
-              field(`${local}_line_discount_percent`, 'Discount %', {
-                disclosure: 'more',
-              }),
-              field(`${local}_line_tax_code_id`, 'Tax code', {
-                ...taxCode,
-                disclosure: 'more',
-                defaultFrom: {
-                  referenceFieldId: id('field', `${local}_line_item_id`),
-                  headerFieldId: id('field', `${local}_tax_code_id`),
-                },
-              }),
-              field(`${local}_line_tax_rate_percent`, 'Tax rate %', {
-                ...rateOf(`${local}_line_tax_code_id`),
-                disclosure: 'more',
-              }),
-            ]),
-      ],
-    };
   };
   /**
    * A stock document (INVENTORY-PARITY): an adjustment or a transfer, entered
@@ -972,14 +449,6 @@ export function orderEntrySurfaces(
     ['inventory_transaction', stockDocument()],
     ['bookkeeping_draft', journalDraft()],
     ['stock_count', stockCount()],
-    [
-      'sales_order',
-      document('sales_order', 'customer', 'requested_date', true),
-    ],
-    [
-      'purchase_order',
-      document('purchase_order', 'supplier', 'expected_date', false),
-    ],
   ]);
   // A List whose declared query is scoped to exactly one company enters with
   // the caller's authorized company, like the document workspaces do.
@@ -999,14 +468,9 @@ export function orderEntrySurfaces(
     stock_count_line: 'stock_count',
     // A journal's lines belong to its draft (DOCUMENT-POSTING).
     bookkeeping_draft_line: 'bookkeeping_draft',
-    // An invoice's lines, payments and credits belong to its workspace.
-    customer_invoice_line: 'customer_invoice',
-    customer_payment: 'customer_invoice',
-    customer_credit: 'customer_invoice',
-    // A vendor bill's the same way (PAYABLES).
-    vendor_bill_line: 'vendor_bill',
-    vendor_payment: 'vendor_bill',
-    vendor_credit: 'vendor_bill',
+    // Goods held for a record stand with the stock documents.
+    reservation: 'inventory_transaction',
+    reservation_balance: 'inventory_transaction',
   };
   // A tenant-level child belongs to its master's workspace, such as a
   // customer's ship-to addresses or an item's aliases (CATALOG-EXTRAS); it
@@ -1023,22 +487,11 @@ export function orderEntrySurfaces(
     const role = surface.surfaceRole;
     const local = name.replace(/_(list|detail|form)$/, '');
     const editor = documents.get(local);
-    const owner =
-      local.startsWith('purchase_order') || local.startsWith('goods_receipt')
-        ? 'purchase_order'
-        : local.startsWith('sales_order') ||
-            [
-              'reservation',
-              'reservation_balance',
-              'shipment',
-              'shipment_line',
-            ].includes(local)
-          ? 'sales_order'
-          : (lineOwners[local] ?? null);
+    const owner = lineOwners[local] ?? null;
     const master = masterOwners[local] ?? null;
-    // A worklist beside a document's List (Expected receipts beside Purchase
-    // orders) is a business destination of its own, entered with the caller's
-    // company and authorized by its own query.
+    // A worklist beside another List (the Buying worklist beside Items) is a
+    // business destination of its own, entered with the caller's company and
+    // authorized by its own query.
     const worklist = role === 'list' && isWorklist(name);
     // An item is shared by every company; its page shows one company's stock
     // and movements, entered like the Posted stock List and authorized by
@@ -1071,9 +524,7 @@ export function orderEntrySurfaces(
             ? editor ||
               worklist ||
               local === 'posted_stock_balance' ||
-              local === 'inventory_value' ||
-              local === 'customer_invoice' ||
-              local === 'vendor_bill'
+              local === 'inventory_value'
               ? 'operational'
               : owner || master
                 ? 'contextual'
@@ -1146,10 +597,6 @@ export function orderEntrySurfaces(
       ...(editor && role === 'list' && DOCUMENT_LIST_LABELS[local]
         ? { label: DOCUMENT_LIST_LABELS[local] }
         : {}),
-      ...(local === 'customer_invoice' && role === 'list'
-        ? { label: 'Invoices' }
-        : {}),
-      ...(local === 'vendor_bill' && role === 'list' ? { label: 'Bills' } : {}),
     };
   });
 }

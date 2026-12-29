@@ -6,6 +6,7 @@
  * them: not on the record, in a list, by a search or in the answer of its own
  * save. Orders and buying are a test case only.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

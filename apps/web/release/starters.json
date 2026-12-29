@@ -1022,6 +1022,1804 @@
             ]
           }
         ]
+      },
+      {
+        "id": "supplier-papers",
+        "kind": "parts",
+        "named": true,
+        "choice": true,
+        "name": "Supplier papers",
+        "about": "For a company in which a paper of the supplier comes first. Enter what was sent, with its number, its date, the day the goods came and its lines, and “Check” it; it is then not changed any more, and “Correct” opens it again. By itself it orders, receives and owes nothing: the two steps after it say what one press does with it. “Go by hand” is for a paper you deal with yourself. After its bill was made void, “Take back” says so on the paper; the goods still stand, and their arrival makes the next bill.",
+        "needs": [],
+        "parts": [
+          {
+            "form": "change",
+            "change": {
+              "kind": "changeSet",
+              "patches": [
+                {
+                  "kind": "addRecordType",
+                  "label": {
+                    "ref": "given",
+                    "name": "name"
+                  },
+                  "companyOwnership": "entityOwned",
+                  "companyAccessIndex": "scopeRecordId/v1",
+                  "fields": [
+                    {
+                      "label": "Name",
+                      "type": "text",
+                      "required": true
+                    },
+                    {
+                      "label": "Currency",
+                      "type": "currency",
+                      "required": true
+                    },
+                    {
+                      "label": "Number",
+                      "type": "text",
+                      "required": true
+                    },
+                    {
+                      "label": "Dated",
+                      "type": "date",
+                      "required": true
+                    },
+                    {
+                      "label": "Came on",
+                      "type": "date",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "kind": "addLink",
+                  "entity": {
+                    "ref": "type",
+                    "own": "name"
+                  },
+                  "label": "Location",
+                  "target": {
+                    "ref": "type",
+                    "type": "location"
+                  },
+                  "required": true
+                },
+                {
+                  "kind": "addLink",
+                  "entity": {
+                    "ref": "type",
+                    "own": "name"
+                  },
+                  "label": "Supplier",
+                  "target": {
+                    "ref": "type",
+                    "type": "party"
+                  },
+                  "required": true
+                },
+                {
+                  "kind": "addLineTable",
+                  "entity": {
+                    "ref": "type",
+                    "own": "name"
+                  },
+                  "label": "Lines",
+                  "fields": [
+                    {
+                      "label": "Description",
+                      "type": "text",
+                      "required": true
+                    },
+                    {
+                      "label": "Quantity",
+                      "type": "exactDecimal",
+                      "precision": 29,
+                      "scale": 9,
+                      "required": true
+                    },
+                    {
+                      "label": "Unit",
+                      "type": "code",
+                      "maximumLength": 32,
+                      "required": true
+                    },
+                    {
+                      "label": "Unit price",
+                      "type": "exactDecimal",
+                      "precision": 38,
+                      "scale": 18,
+                      "required": true
+                    },
+                    {
+                      "label": "Amount",
+                      "type": "money",
+                      "currency": {
+                        "kind": "stored",
+                        "fieldLabel": "Currency"
+                      },
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "kind": "addLink",
+                  "entity": {
+                    "ref": "type",
+                    "own": "name",
+                    "lines": true
+                  },
+                  "label": "Product",
+                  "target": {
+                    "ref": "type",
+                    "type": "item"
+                  },
+                  "required": true
+                },
+                {
+                  "kind": "addLink",
+                  "entity": {
+                    "ref": "type",
+                    "own": "name",
+                    "lines": true
+                  },
+                  "label": "Place",
+                  "target": {
+                    "ref": "type",
+                    "type": "location"
+                  },
+                  "required": true
+                },
+                {
+                  "kind": "declareLifecycle",
+                  "entity": {
+                    "ref": "type",
+                    "own": "name"
+                  },
+                  "initial": "Entered",
+                  "states": [
+                    {
+                      "label": "Entered"
+                    },
+                    {
+                      "label": "Checked",
+                      "locked": true
+                    },
+                    {
+                      "label": "Booked",
+                      "role": "success",
+                      "locked": true
+                    },
+                    {
+                      "label": "By hand",
+                      "role": "success",
+                      "locked": true
+                    },
+                    {
+                      "label": "Bill void",
+                      "role": "blocked",
+                      "locked": true
+                    }
+                  ],
+                  "transitions": [
+                    {
+                      "label": "Check",
+                      "from": "Entered",
+                      "to": "Checked"
+                    },
+                    {
+                      "label": "Correct",
+                      "from": "Checked",
+                      "to": "Entered"
+                    },
+                    {
+                      "label": "Go by hand",
+                      "from": "Checked",
+                      "to": "By hand"
+                    },
+                    {
+                      "label": "Take back",
+                      "from": "Booked",
+                      "to": "Bill void"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "paper-once",
+        "kind": "parts",
+        "alone": true,
+        "name": "The same paper is never taken twice",
+        "about": "“Check” is refused while another of Supplier papers with the same supplier and number is checked, booked, dealt with by hand, or stands with its bill made void. It names the other one.",
+        "needs": ["supplier-papers"],
+        "parts": [
+          {
+            "form": "change",
+            "change": {
+              "kind": "guardMove",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Check",
+              "requires": {
+                "kind": "noOther",
+                "same": [
+                  {
+                    "ref": "field",
+                    "name": "Number",
+                    "step": "supplier-papers"
+                  },
+                  {
+                    "ref": "link",
+                    "name": "Supplier",
+                    "step": "supplier-papers"
+                  }
+                ],
+                "states": ["Checked", "Booked", "By hand", "Bill void"]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "bill-first",
+        "kind": "parts",
+        "choice": true,
+        "name": "The bill comes first",
+        "about": "“Book it” on a checked paper makes all that belongs to it in one press: the record of Purchase orders, the one of Goods receipts on the day the goods came, and the one of Supplier bills on the date of the paper. One review shows every record, every movement and every entry before you say yes; if one of them cannot be, nothing is done. If the bill needs somebody’s approval, take its last step off: it then stops at the drafted bill, which is issued by its own button.",
+        "needs": [
+          "supplier-papers",
+          "purchase-orders",
+          "goods-receipts",
+          "supplier-bills"
+        ],
+        "parts": [
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLink",
+              "entity": {
+                "ref": "type",
+                "step": "purchase-orders"
+              },
+              "label": "Paper",
+              "target": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "required": false
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLink",
+              "entity": {
+                "ref": "type",
+                "step": "purchase-orders",
+                "lines": true
+              },
+              "label": "Place",
+              "target": {
+                "ref": "type",
+                "type": "location"
+              },
+              "required": false
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLink",
+              "entity": {
+                "ref": "type",
+                "step": "goods-receipts"
+              },
+              "label": "Supplier",
+              "target": {
+                "ref": "type",
+                "type": "party"
+              },
+              "required": false
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addField",
+              "entity": {
+                "ref": "type",
+                "step": "goods-receipts",
+                "lines": true
+              },
+              "field": {
+                "label": "Amount",
+                "type": "money",
+                "currency": {
+                  "kind": "stored",
+                  "fieldLabel": "Currency"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLink",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-bills"
+              },
+              "label": "Arrival",
+              "target": {
+                "ref": "type",
+                "step": "goods-receipts"
+              },
+              "required": false
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "declareDocumentGeneration",
+              "schemaVersion": "v6",
+              "label": "Make the order",
+              "source": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "target": {
+                "kind": "create",
+                "entity": {
+                  "ref": "type",
+                  "step": "purchase-orders"
+                },
+                "backLink": {
+                  "ref": "link",
+                  "name": "Paper",
+                  "step": "purchase-orders"
+                },
+                "header": [
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "purchase-orders"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "purchase-orders"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Location",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Location",
+                      "step": "purchase-orders"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "step": "purchase-orders"
+                    }
+                  }
+                ],
+                "lines": {
+                  "from": {
+                    "ref": "parent",
+                    "step": "supplier-papers",
+                    "lines": true
+                  },
+                  "to": {
+                    "ref": "parent",
+                    "step": "purchase-orders",
+                    "lines": true
+                  },
+                  "map": [
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Description",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Description",
+                        "step": "purchase-orders",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Quantity",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Ordered",
+                        "step": "purchase-orders",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "step": "purchase-orders",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit price",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit price",
+                        "step": "purchase-orders",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "step": "purchase-orders",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Product",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Product",
+                        "step": "purchase-orders",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Place",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Place",
+                        "step": "purchase-orders",
+                        "lines": true
+                      }
+                    }
+                  ]
+                },
+                "repeat": "once"
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "declareDocumentGeneration",
+              "schemaVersion": "v6",
+              "label": "Make the arrival",
+              "source": {
+                "ref": "type",
+                "step": "purchase-orders"
+              },
+              "target": {
+                "kind": "create",
+                "entity": {
+                  "ref": "type",
+                  "step": "goods-receipts"
+                },
+                "backLink": {
+                  "ref": "link",
+                  "name": "Purchase order",
+                  "step": "goods-receipts"
+                },
+                "stamp": {
+                  "ref": "field",
+                  "name": "Received at",
+                  "step": "goods-receipts"
+                },
+                "header": [
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "purchase-orders"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "goods-receipts"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "purchase-orders"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "goods-receipts"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Location",
+                      "step": "purchase-orders"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Location",
+                      "step": "goods-receipts"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "step": "purchase-orders"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "step": "goods-receipts"
+                    }
+                  }
+                ],
+                "lines": {
+                  "from": {
+                    "ref": "parent",
+                    "step": "purchase-orders",
+                    "lines": true
+                  },
+                  "to": {
+                    "ref": "parent",
+                    "step": "goods-receipts",
+                    "lines": true
+                  },
+                  "backLink": {
+                    "ref": "link",
+                    "name": "Origin",
+                    "step": "goods-receipts",
+                    "lines": true
+                  },
+                  "map": [
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Description",
+                        "step": "purchase-orders",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Description",
+                        "step": "goods-receipts",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Ordered",
+                        "step": "purchase-orders",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Received",
+                        "step": "goods-receipts",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "step": "purchase-orders",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "step": "goods-receipts",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit price",
+                        "step": "purchase-orders",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit cost",
+                        "step": "goods-receipts",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "step": "purchase-orders",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "step": "goods-receipts",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Product",
+                        "step": "purchase-orders",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Product",
+                        "step": "goods-receipts",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Place",
+                        "step": "purchase-orders",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Stock location",
+                        "step": "goods-receipts",
+                        "lines": true
+                      }
+                    }
+                  ]
+                },
+                "repeat": "once"
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "declareDocumentGeneration",
+              "schemaVersion": "v6",
+              "label": "Make the bill",
+              "source": {
+                "ref": "type",
+                "step": "goods-receipts"
+              },
+              "target": {
+                "kind": "create",
+                "entity": {
+                  "ref": "type",
+                  "step": "supplier-bills"
+                },
+                "backLink": {
+                  "ref": "link",
+                  "name": "Arrival",
+                  "step": "supplier-bills"
+                },
+                "header": [
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "goods-receipts"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "supplier-bills"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "goods-receipts"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "supplier-bills"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "step": "goods-receipts"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "step": "supplier-bills"
+                    }
+                  }
+                ],
+                "lines": {
+                  "from": {
+                    "ref": "parent",
+                    "step": "goods-receipts",
+                    "lines": true
+                  },
+                  "to": {
+                    "ref": "parent",
+                    "step": "supplier-bills",
+                    "lines": true
+                  },
+                  "backLink": {
+                    "ref": "link",
+                    "name": "Delivery",
+                    "step": "supplier-bills",
+                    "lines": true
+                  },
+                  "map": [
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Received",
+                        "step": "goods-receipts",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Billed",
+                        "step": "supplier-bills",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "step": "goods-receipts",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "step": "supplier-bills",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit cost",
+                        "step": "goods-receipts",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Price",
+                        "step": "supplier-bills",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "step": "goods-receipts",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "step": "supplier-bills",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Product",
+                        "step": "goods-receipts",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Product",
+                        "step": "supplier-bills",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Origin",
+                        "step": "goods-receipts",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Request",
+                        "step": "supplier-bills",
+                        "lines": true
+                      }
+                    }
+                  ]
+                },
+                "repeat": "eachPress"
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "extendLifecycle",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "states": [],
+              "transitions": [
+                {
+                  "label": "Book it",
+                  "from": "Checked",
+                  "to": "Booked"
+                }
+              ]
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "step": "purchase-orders"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "action",
+                "name": "Open",
+                "step": "purchase-orders"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "step": "purchase-orders"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "makes",
+                "step": "purchase-orders",
+                "to": {
+                  "step": "goods-receipts"
+                }
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "step": "purchase-orders"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "edit",
+                "step": "goods-receipts"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "purchase-orders",
+                "to": {
+                  "step": "goods-receipts"
+                }
+              },
+              "setField": {
+                "fieldId": {
+                  "ref": "field",
+                  "name": "Received at",
+                  "step": "goods-receipts"
+                },
+                "value": {
+                  "kind": "field",
+                  "fieldId": {
+                    "ref": "field",
+                    "name": "Came on",
+                    "step": "supplier-papers"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "action",
+                "name": "Mark ready",
+                "step": "goods-receipts"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "purchase-orders",
+                "to": {
+                  "step": "goods-receipts"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "action",
+                "name": "Receive stock",
+                "step": "goods-receipts"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "purchase-orders",
+                "to": {
+                  "step": "goods-receipts"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "makes",
+                "step": "goods-receipts",
+                "to": {
+                  "step": "supplier-bills"
+                }
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "purchase-orders",
+                "to": {
+                  "step": "goods-receipts"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "edit",
+                "step": "supplier-bills"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "goods-receipts",
+                "to": {
+                  "step": "supplier-bills"
+                }
+              },
+              "setField": {
+                "fieldId": {
+                  "ref": "field",
+                  "name": "Document date",
+                  "step": "supplier-bills"
+                },
+                "value": {
+                  "kind": "field",
+                  "fieldId": {
+                    "ref": "field",
+                    "name": "Dated",
+                    "step": "supplier-papers"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book it",
+              "operation": {
+                "ref": "action",
+                "name": "Issue",
+                "step": "supplier-bills"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "goods-receipts",
+                "to": {
+                  "step": "supplier-bills"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "no-orders",
+        "kind": "parts",
+        "named": true,
+        "choice": true,
+        "name": "Arrivals without an order",
+        "second": "Bills without an order",
+        "secondLabel": "Name of the bills",
+        "prefix": "NOB",
+        "about": "No orders. The goods of a checked paper come in at its prices, and their bill is compared with that arrival alone: the supplier, the item, the quantity and the price. “Book without an order” does both in one press. One review shows every record, every movement and every entry before you say yes; if one of them cannot be, nothing is done. Where the bill comes later, “Make the arrival” takes the goods in first, and “Make the bill” on the arrival drafts the bill when it is there. More than came is never billed.",
+        "needs": ["supplier-papers"],
+        "parts": [
+          {
+            "form": "document",
+            "on": {
+              "type": "location"
+            },
+            "document": {
+              "linesLabel": "Lines",
+              "valueLabel": "Received",
+              "columns": [
+                {
+                  "label": "Amount",
+                  "format": "money"
+                }
+              ],
+              "headerReference": {
+                "target": {
+                  "ref": "type",
+                  "step": "supplier-papers"
+                },
+                "label": "Paper"
+              },
+              "reference": {
+                "target": {
+                  "ref": "type",
+                  "type": "item"
+                },
+                "label": "Product"
+              },
+              "stock": "receiveWithCost"
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLink",
+              "entity": {
+                "ref": "type",
+                "own": "name"
+              },
+              "label": "Supplier",
+              "target": {
+                "ref": "type",
+                "type": "party"
+              },
+              "required": false
+            }
+          },
+          {
+            "form": "receiptBill",
+            "charge": {
+              "target": {
+                "ref": "type",
+                "own": "name",
+                "lines": true
+              },
+              "account": {
+                "ref": "type",
+                "type": "party"
+              },
+              "product": {
+                "ref": "type",
+                "type": "item"
+              },
+              "comparison": {
+                "arrivalAccountRelationId": {
+                  "ref": "link",
+                  "name": "Supplier",
+                  "own": "name"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLink",
+              "entity": {
+                "ref": "type",
+                "own": "second"
+              },
+              "label": "Arrival",
+              "target": {
+                "ref": "type",
+                "own": "name"
+              },
+              "required": false
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "declareDocumentGeneration",
+              "schemaVersion": "v6",
+              "label": "Make the arrival",
+              "source": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "target": {
+                "kind": "create",
+                "entity": {
+                  "ref": "type",
+                  "own": "name"
+                },
+                "backLink": {
+                  "ref": "link",
+                  "name": "Paper",
+                  "own": "name"
+                },
+                "stamp": {
+                  "ref": "field",
+                  "name": "Received at",
+                  "own": "name"
+                },
+                "header": [
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Name",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Name",
+                      "own": "name"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "own": "name"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Location",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Location",
+                      "own": "name"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "step": "supplier-papers"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "own": "name"
+                    }
+                  }
+                ],
+                "lines": {
+                  "from": {
+                    "ref": "parent",
+                    "step": "supplier-papers",
+                    "lines": true
+                  },
+                  "to": {
+                    "ref": "parent",
+                    "own": "name",
+                    "lines": true
+                  },
+                  "map": [
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Description",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Description",
+                        "own": "name",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Quantity",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Received",
+                        "own": "name",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "own": "name",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit price",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit cost",
+                        "own": "name",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "own": "name",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Product",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Product",
+                        "own": "name",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Place",
+                        "step": "supplier-papers",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Stock location",
+                        "own": "name",
+                        "lines": true
+                      }
+                    }
+                  ]
+                },
+                "repeat": "once"
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "declareDocumentGeneration",
+              "schemaVersion": "v6",
+              "label": "Make the bill",
+              "source": {
+                "ref": "type",
+                "own": "name"
+              },
+              "target": {
+                "kind": "create",
+                "entity": {
+                  "ref": "type",
+                  "own": "second"
+                },
+                "backLink": {
+                  "ref": "link",
+                  "name": "Arrival",
+                  "own": "second"
+                },
+                "header": [
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Name",
+                      "own": "name"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Name",
+                      "own": "second"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "own": "name"
+                    },
+                    "to": {
+                      "ref": "field",
+                      "name": "Currency",
+                      "own": "second"
+                    }
+                  },
+                  {
+                    "from": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "own": "name"
+                    },
+                    "to": {
+                      "ref": "link",
+                      "name": "Supplier",
+                      "own": "second"
+                    }
+                  }
+                ],
+                "lines": {
+                  "from": {
+                    "ref": "parent",
+                    "own": "name",
+                    "lines": true
+                  },
+                  "to": {
+                    "ref": "parent",
+                    "own": "second",
+                    "lines": true
+                  },
+                  "backLink": {
+                    "ref": "link",
+                    "name": "Delivery",
+                    "own": "second",
+                    "lines": true
+                  },
+                  "map": [
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Received",
+                        "own": "name",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Billed",
+                        "own": "second",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "own": "name",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Unit",
+                        "own": "second",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Unit cost",
+                        "own": "name",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Price",
+                        "own": "second",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "own": "name",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "field",
+                        "name": "Amount",
+                        "own": "second",
+                        "lines": true
+                      }
+                    },
+                    {
+                      "from": {
+                        "ref": "link",
+                        "name": "Product",
+                        "own": "name",
+                        "lines": true
+                      },
+                      "to": {
+                        "ref": "link",
+                        "name": "Product",
+                        "own": "second",
+                        "lines": true
+                      }
+                    }
+                  ]
+                },
+                "repeat": "eachPress"
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "extendLifecycle",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "states": [],
+              "transitions": [
+                {
+                  "label": "Book without an order",
+                  "from": "Checked",
+                  "to": "Booked"
+                }
+              ]
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book without an order",
+              "operation": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "own": "name"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book without an order",
+              "operation": {
+                "ref": "edit",
+                "own": "name"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "own": "name"
+                }
+              },
+              "setField": {
+                "fieldId": {
+                  "ref": "field",
+                  "name": "Received at",
+                  "own": "name"
+                },
+                "value": {
+                  "kind": "field",
+                  "fieldId": {
+                    "ref": "field",
+                    "name": "Came on",
+                    "step": "supplier-papers"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book without an order",
+              "operation": {
+                "ref": "action",
+                "name": "Mark ready",
+                "own": "name"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "own": "name"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book without an order",
+              "operation": {
+                "ref": "action",
+                "name": "Receive stock",
+                "own": "name"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "own": "name"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book without an order",
+              "operation": {
+                "ref": "makes",
+                "own": "name",
+                "to": {
+                  "own": "second"
+                }
+              },
+              "madeBy": {
+                "ref": "makes",
+                "step": "supplier-papers",
+                "to": {
+                  "own": "name"
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book without an order",
+              "operation": {
+                "ref": "edit",
+                "own": "second"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "own": "name",
+                "to": {
+                  "own": "second"
+                }
+              },
+              "setField": {
+                "fieldId": {
+                  "ref": "field",
+                  "name": "Document date",
+                  "own": "second"
+                },
+                "value": {
+                  "kind": "field",
+                  "fieldId": {
+                    "ref": "field",
+                    "name": "Dated",
+                    "step": "supplier-papers"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "form": "change",
+            "change": {
+              "kind": "addLinkedStep",
+              "entity": {
+                "ref": "type",
+                "step": "supplier-papers"
+              },
+              "action": "Book without an order",
+              "operation": {
+                "ref": "action",
+                "name": "Issue",
+                "own": "second"
+              },
+              "madeBy": {
+                "ref": "makes",
+                "own": "name",
+                "to": {
+                  "own": "second"
+                }
+              }
+            }
+          }
+        ]
       }
     ]
   }

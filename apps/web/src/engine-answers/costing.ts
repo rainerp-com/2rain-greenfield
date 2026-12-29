@@ -290,6 +290,7 @@ function postedAnswers(
   ];
 }
 
+const bookedHours = (seconds: number) => (seconds / 3600).toFixed(2);
 /** LABOUR-COST-2: figures only where the server sent them, which it does only
  * for who may read the rate of every entry on the record. */
 function labourAnswer(
@@ -305,6 +306,16 @@ function labourAnswer(
     [
       ...(!labour.totals.length && labour.entries === 0
         ? ['Labour (not posted): no ended time entries.']
+        : []),
+      ...(labour.booked?.waiting
+        ? [
+            `${bookedHours(labour.booked.waiting)} hours wait on an account in the books with the rest of its cost: they are not counted here again.`,
+          ]
+        : []),
+      ...(labour.booked?.goods
+        ? [
+            `${bookedHours(labour.booked.goods)} hours are in finished goods: they are not counted here again.`,
+          ]
         : []),
       ...(labour.missing === 0
         ? []

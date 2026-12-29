@@ -11,7 +11,10 @@ import {
 import { SHARED_LIST_QUERY_VERSION } from '../../runtime/src/list-behavior/index.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import { display, exact, multiply } from './inventory-valuation.js';
-import { itemValueListQuery } from './inventory-valuation-read-model.js';
+import {
+  itemValueListQuery,
+  NOT_TOLD,
+} from './inventory-valuation-read-model.js';
 
 export interface ItemWorth {
   readonly average: string | null;
@@ -19,6 +22,8 @@ export interface ItemWorth {
   readonly whole: string;
   /** How many of it have no known cost; '0' when every one has. */
   readonly unvalued: string;
+  /** Its cost is there and not this person's to see: never told as none. */
+  readonly kept?: true;
 }
 
 /** What so many of an item are worth: all of it is exactly the item's value,
@@ -80,6 +85,7 @@ export async function itemWorths(
           onHand: String(figure('on_hand') ?? ''),
           whole: String(figure('inventory_value') ?? ''),
           unvalued: String(figure('unvalued_quantity') ?? ''),
+          ...(figure('unvalued_quantity') === NOT_TOLD && { kept: true }),
         });
       }
       cursor =

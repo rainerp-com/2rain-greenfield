@@ -5,6 +5,7 @@
  * new one. Things with a number are kept like things without; and a sale takes
  * its turn with every booking of the kind, the very first one too.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

@@ -181,8 +181,6 @@ export const laterCostStays = (amount: string, units: string) =>
 const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   noStockBooks:
     'This company does not keep its stock in the books, so a cost cannot be added to stock here. Set up stock accounting first.',
-  taxed:
-    'This bill has sales tax. Whether tax on such a cost belongs in the value of stock is a question for your accountant, so a bill with tax cannot be added to stock yet. Nothing was changed.',
   nothingCharged:
     'Nothing on this bill can be added to stock. The bill must be issued, not void, and have charged an expense account.',
   chargeNeeded:
@@ -211,7 +209,7 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'Goods of these items went back to the supplier after this cost was added. Without the cost, what was left of them would be worth less than nothing, now or on a day since. Leave the cost as it is, or take those goods in again first where that is possible.',
   sourceInUse:
     'A cost of this bill was added to stock. Undo that first, then void the bill. If that is refused, leave this bill as it is and enter what the supplier gives back as an ordinary credit note.',
-  returnLeavesCost: `A cost added later, such as freight, stands on goods of this item. Sending this quantity back at the cost of its receipt would leave that cost on goods that are no longer there. Send back fewer, or ${USED_GOODS}. Or, if no stock left since that cost was added, undo it on its bill first and then send the goods back.`,
+  returnLeavesCost: `A cost added later, such as freight, or tax that is not claimed back, stands on goods of this item. Sending this quantity back at the cost of its receipt would leave that cost on goods that are no longer there. Send back fewer, or ${USED_GOODS}. For the tax that is the way out, and its bill stays as it is. Or, if no stock left since that cost was added, undo it on its bill first and then send the goods back.`,
   voidLeavesCost: `A cost was added later to goods of this item, such as freight. Taking this arrival back would leave a value, or leave that cost on goods that are no longer there. ${USED_GOODS[0]!.toUpperCase()}${USED_GOODS.slice(1)}. If you may not do that, ask a person who may. Or, if no stock left since that cost was added, undo it on its bill first, then take the arrival back.`,
   receiptHasCost: `A later cost was added to these goods, so this arrival cannot be taken back as it is. ${USED_GOODS[0]!.toUpperCase()}${USED_GOODS.slice(1)}. Or, if no stock left since that cost was added, undo it on its bill first, then take the arrival back.`,
 });
@@ -219,21 +217,21 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
 /** BILL-PRICE-1: a bill at another price than its goods came in at. */
 const PRICE_SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   notBooked:
-    'An item on this bill has stock movements that are not valued in the books yet, so where the difference in price belongs cannot be stated. Release the waiting postings first. Nothing was changed.',
+    'An item on this bill has stock movements that are not valued in the books yet, so where the difference in price, or its tax that is not claimed back, belongs cannot be stated. Release the waiting postings first. Nothing was changed.',
   goodsBack:
     'Some goods of an arrival on this bill went back to the supplier before it was billed, so a difference in price cannot follow the rest of them. Bill that arrival at the price it came in at, and enter the difference as an ordinary bill or credit note. Nothing was posted.',
   noCostOfSales:
-    'Some of these goods are already gone, so a part of the difference in price belongs to cost of sales, and this company has no cost of sales account for stock. Name it in Set up stock accounting first.',
+    'Some of these goods are already gone, so a part of the difference in price, or of the tax that is not claimed back, belongs to cost of sales, and this company has no cost of sales account for stock. Name it in Set up stock accounting first.',
   recordUnavailable:
     'Some of these goods were taken for a record that is archived, that you may not read, or that no longer collects costs, and a part of the difference in price belongs on it. Restore the record, or ask for access to it, then issue the bill. Nothing was posted.',
   finishedSince:
     'Some of these goods were taken for a record whose finished goods have already taken its cost into stock, so a lower price can take nothing off it any more. Bill these goods at the price they came in at, and enter the difference as a credit note. Or take the finished goods back first, issue the bill, and finish them again. Nothing was posted.',
   stockLeftSince:
-    'Goods of an item on this bill left stock after it was issued and took their part of the difference in price with them, so the bill cannot be voided. Take those goods back first. Or leave the bill as it is, and enter what the supplier gives back as a credit note.',
+    'Goods of an item on this bill left stock after it was issued and took their part of the difference in price, or of the tax that is not claimed back, with them, so the bill cannot be voided. Take those goods back first. Or leave the bill as it is, and enter what the supplier gives back as a credit note.',
   mergedSince:
-    'Stock of an item on this bill was merged into another item after it was issued, and the difference in price went with it, so the bill cannot be voided. Leave it as it is, and enter what the supplier gives back as a credit note.',
+    'Stock of an item on this bill was merged into another item after it was issued, and the difference in price, or the tax that is not claimed back, went with it, so the bill cannot be voided. Leave it as it is, and enter what the supplier gives back as a credit note.',
   voidLeavesLess:
-    'Without the difference in price of this bill, what is in stock of one of its items would be worth less than nothing, now or on a later day. Leave the bill as it is, and enter what the supplier gives back as a credit note.',
+    'Without the difference in price of this bill, or its tax that is not claimed back, what is in stock of one of its items would be worth less than nothing, now or on a later day. Leave the bill as it is, and enter what the supplier gives back as a credit note.',
 });
 
 /**

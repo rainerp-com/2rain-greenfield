@@ -6,6 +6,7 @@
  * never called a refusal: the item stays claimed, and the next attempt looks for the
  * receipt before it does anything.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';

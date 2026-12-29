@@ -385,6 +385,8 @@ test('no step of another press agrees a price; the one that generates charges ta
   // Such a step would hold records before it takes the coverage rows, which
   // Generate takes first: `billTime` has them taken in `lockStepKeys`, and in
   // `lockFollows` (LOST-UNIT-2; `lost-of-several-locks` on PostgreSQL).
+  // Of BILL-FIRST-1's three one writes a day, one moves a record that the same
+  // press made and one moves its goods: no price is agreed, nothing covered.
   // The acts of engines behind a button of their own are never a step.
   const steps = Object.values(STEP_CATALOG).filter(
     ({ family }) => family !== 'engine',
@@ -396,6 +398,7 @@ test('no step of another press agrees a price; the one that generates charges ta
     'clockIn',
     'clockOut',
     'collect',
+    'copyDay',
     'endLost',
     'handOver',
     'issueBill',
@@ -403,6 +406,8 @@ test('no step of another press agrees a price; the one that generates charges ta
     'makeSlip',
     'move',
     'moveBooked',
+    'moveGoods',
+    'moveMade',
     'return',
     'setField',
     'takeBack',

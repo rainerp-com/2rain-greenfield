@@ -38,8 +38,10 @@ export interface RecordedApprover {
     readonly releaseRoot: string;
   }[];
 }
-export const recordedApprover = (): RecordedApprover =>
-  JSON.parse(readFileSync(RECORDED_APPROVER_PATH, 'utf8')) as RecordedApprover;
+export const recordedApprover = (
+  path = RECORDED_APPROVER_PATH,
+): RecordedApprover =>
+  JSON.parse(readFileSync(path, 'utf8')) as RecordedApprover;
 
 /** A role that approves the edits of the Visit's lines. */
 export const approverRole = (

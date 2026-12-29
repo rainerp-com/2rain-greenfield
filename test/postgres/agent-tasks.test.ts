@@ -6,6 +6,8 @@
  * guards around writes -- a declined plan cannot run, planning writes nothing,
  * and the model cannot supply what the host owns.
  */
+import '../helpers/use-orders-design.js';
+import '../helpers/orders-design-assistant.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -95,7 +97,7 @@ test(
           assert.equal(
             run.stop,
             'answered',
-            `task ${String(task.id)}: ${run.answer}`,
+            `task ${String(task.id)}: ${run.answer} ${run.error ?? ''}`,
           );
           assert.ok(
             agent.toolCalls.every((entry) => !entry.isError),

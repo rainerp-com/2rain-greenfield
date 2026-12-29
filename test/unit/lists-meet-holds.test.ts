@@ -4,6 +4,7 @@
  * hold (BOOKING-EDGES-1), a stage in which nothing is billed
  * (BILL-LINES-STAGE-1) and lines that were taken (BILL-TAKEN-1) exist.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

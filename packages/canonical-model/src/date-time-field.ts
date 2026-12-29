@@ -527,6 +527,9 @@ const ADMITTED = new Set([
   'documentGenerations.target.header.to',
   'recordFollowers.date.from',
   'recordFollowers.date.to',
+  // BILL-FIRST-1: a step sets it from a day of the pressed record, as a whole
+  // typed value; its own rule checks both ends by type (`copiedDayProblem`).
+  'stateMachines.transitions.linkedSteps.setField.fieldId',
   // MADE-UNIT-1: a finished piece's record takes the civil day of the saved
   // capture; `openedRecordProblem` admits it into a date and nothing else.
   'operations.opens.header.from',

@@ -19,14 +19,15 @@ function ids(namespace: string) {
     },
     fieldIds: {
       contactSummary: `${namespace}:field.party_contact_summary`,
-      // Customer defaults a sales order takes when this party is chosen
-      // (owner ruling E): currency, payment terms, salesperson, ship-to.
+      // What a company's own record type may start from when this party is
+      // chosen (owner ruling E): currency, payment terms, salesperson, ship-to.
       defaultCurrency: `${namespace}:field.party_default_currency`,
       defaultSalespersonPartyId: `${namespace}:field.party_default_salesperson_party_id`,
       defaultShipToAddressId: `${namespace}:field.party_default_ship_to_address_id`,
       defaultTaxCodeId: `${namespace}:field.party_default_tax_code_id`,
       // Credit control (SALES-EXTRAS): a limit in the customer's currency and
-      // a manual hold, read when one of its orders is confirmed.
+      // a manual hold, read by the rule "stops at the credit limit" that a
+      // company sets on its own record types.
       creditLimit: `${namespace}:field.party_credit_limit`,
       creditHold: `${namespace}:field.party_credit_hold`,
       name: `${namespace}:field.party_name`,
@@ -307,7 +308,7 @@ export function partyModuleDefinition(
           presence: 'optional',
           searchable: false,
         }),
-        // The tax code a customer's orders are taxed by (ruling B).
+        // The tax code a company's own types may start from (ruling B).
         textField({
           entityId: entityIds.party,
           fieldId: fieldIds.defaultTaxCodeId,
@@ -318,9 +319,9 @@ export function partyModuleDefinition(
           searchable: false,
         }),
         // Credit control (SALES-EXTRAS): the most a customer may owe on open
-        // invoices and confirmed orders not yet invoiced, in its own currency;
-        // empty or zero sets no limit. A customer on hold has no order
-        // confirmed until the hold is released.
+        // invoices and agreed work not yet invoiced, in its own currency; empty
+        // sets no limit. Both this and the hold count for the record types that
+        // the company made stop at the credit limit, and for nothing else.
         {
           classification: 'internal',
           collation: 'binary',
@@ -354,8 +355,9 @@ export function partyModuleDefinition(
           orderKey: 170,
           presence: 'optional',
           reportable: true,
-          // A gate: a hold stops this customer's orders from being confirmed,
-          // and an order confirmed while released stays confirmed after Undo.
+          // A gate: a hold stops this customer's records where the company made
+          // them stop at the credit limit, and one that was agreed while it was
+          // released stays agreed after Undo.
           // So the assistant asks before putting on or releasing a hold.
           requiresAssistantConfirmation: true,
           schemaVersion: version,

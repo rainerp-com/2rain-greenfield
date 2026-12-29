@@ -2,7 +2,7 @@
 
 Status: CODE FINAL (slice 1; the three faults of the code's read, REVISE at 2f0396e32, are cured; joined with AI-BASE-1 at 555236cce)
 CI tier: pull request
-Branch `packet/ASK-PERSON-1` from `packet/AI-BASE-1` f49789b48, with `packet/BATCH-286` 067b1f1af and `packet/AI-BASE-1` 555236cce merged; the list where workflows ask lives in the first. Critical: rights, company separation, once only. Migration 0405 here; 0407 since AI-JOIN-1. Design read: `reviews/ASK-PERSON-1-design.md` on `claude/review-ASK-PERSON-1-design`, REVISE at ff9a39e1d, no second read; its cures 1 to 11 and "take along" are in.
+Branch `packet/ASK-PERSON-1` from `packet/AI-BASE-1` f49789b48, with `packet/BATCH-286` 067b1f1af and `packet/AI-BASE-1` 555236cce merged; the list where workflows ask lives in the first. Critical: rights, company separation, once only. Migration 0405 here; 0410 since AI-JOIN-1. Design read: `reviews/ASK-PERSON-1-design.md` on `claude/review-ASK-PERSON-1-design`, REVISE at ff9a39e1d, no second read; its cures 1 to 11 and "take along" are in.
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** One block, the question with an answer: a row of the one list there is (`northstar.workflow:source.open`) and an entry of the step catalogue ("Answer") beside it. A company puts both on a page in Customize, by hand or by the assistant, renames, moves and takes off both. No page, no second list, no second table, no kind of change; no type or trade is named.
 

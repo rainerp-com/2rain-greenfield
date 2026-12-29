@@ -6,6 +6,7 @@
  * built-in lines stay refused. The shared item and location also take an
  * optional link to a shared record type the owner built.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

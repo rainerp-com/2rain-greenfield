@@ -150,8 +150,8 @@
       "name": "builder-charge-line-queries",
       "claim": "Check both order line and receipt line get and list queries.",
       "file": "packages/customization/src/linked-document-draft.ts",
-      "original": "for (const type of [path.orderLineEntityId, path.deliveryLineEntityId])",
-      "replacement": "for (const type of [path.deliveryLineEntityId])",
+      "original": "lineQueries([\n      path.orderLineEntityId,\n      path.deliveryLineEntityId,\n    ])",
+      "replacement": "lineQueries([path.deliveryLineEntityId])",
       "test": {
         "files": ["test/unit/document-match-customize.test.ts"],
         "namePattern": "a charge draft requires both source headers and reconstructs all five members"

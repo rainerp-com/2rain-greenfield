@@ -3,6 +3,7 @@
  * INTERCO-STOCK-1: a piece that is booked never leaves for another company, and
  * a person reads that before the yes. Free again, it goes.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import pg from 'pg';

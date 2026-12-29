@@ -134,6 +134,8 @@ const stockReceipts = [
   'receiveAgainstLines',
   'receiveAgainstSupply',
   'receiveAgainstSupplyWithCost',
+  // BILL-FIRST-1: at its own price, and against no order.
+  'receiveWithCost',
 ] as const;
 export function isStaffStockReceipt(
   value: unknown,
@@ -422,7 +424,7 @@ export const addField = z
     pickFrom: canonicalId
       .optional()
       .describe(
-        'Only for a text field on the header of a built-in order (Sales order, Purchase order): the listed record type whose ID it holds, such as northstar.app:entity.party for a supplier. People then choose the record by name with the ordinary picker instead of typing its ID.',
+        'Only for a text field on the header of a record type that is entered with its lines in a document editor: the listed record type whose ID it holds, such as northstar.app:entity.party for a supplier. People then choose the record by name with the ordinary picker instead of typing its ID.',
       ),
   })
   .superRefine((patch, context) => {
@@ -477,6 +479,12 @@ export const STAFF_CREDIT_ROLES = {
       role: 'northstar.openitem:credit.written_off',
       label: 'Written off: what the customer never pays',
     },
+    // MADE-COST-1: the same, where a company keeps such a loss among its other
+    // costs too. Each credit names its account, and the account says the kind.
+    {
+      role: 'northstar.openitem:credit.written_off_any_cost',
+      label: 'Written off, on any cost account you name',
+    },
     // CREDIT-PART-1: not one account but the invoice's own, line by line.
     {
       role: 'northstar.openitem:credit.invoice_lines',
@@ -493,6 +501,13 @@ export const CREDIT_INVOICE_LINES =
 export const CREDIT_WRITTEN_OFF =
   'northstar.openitem:credit.written_off' as const;
 export const WRITTEN_OFF_ROLE = 'northstar.ledger:role.other_expense' as const;
+/** MADE-COST-1: the choice whose credit may name an account of either kind. */
+export const CREDIT_WRITTEN_OFF_ANY_COST =
+  'northstar.openitem:credit.written_off_any_cost' as const;
+export const WRITTEN_OFF_ROLES = [
+  'northstar.ledger:role.expense',
+  WRITTEN_OFF_ROLE,
+] as const;
 
 /** The account's words when `role` may be used in that direction. */
 export function staffCreditRoleLabel(

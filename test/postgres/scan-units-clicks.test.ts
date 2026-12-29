@@ -1,4 +1,4 @@
-// postgres-suite: postgres-700 (estimate 200 s)
+// postgres-suite: postgres-725 (estimate 200 s)
 /**
  * SCAN-1 in Chromium: the code of one unit is that unit. Its number goes along
  * to the line: into the box a line has for it, and where there is none that is

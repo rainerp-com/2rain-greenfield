@@ -15,12 +15,14 @@ import {
   linkableAction,
   LINKED_STEP_LIMIT,
   madeTypes,
+  dateFields,
   settableFields,
   belongsTo,
   reachesRecordAbove,
   stepTargetOf,
   actionWritesEntry,
   stepEntryPlanned,
+  undoneOnItsRecords,
   stepWritesEntry,
   stepFieldProblem,
   StepFieldValue,
@@ -117,8 +119,9 @@ export interface LinkedStepMove {
     readonly madeBy?: string;
     /** STEPS-2: it writes a journal entry where the company keeps books. */
     readonly writesEntry?: true;
-    /** LEDGER-ENTRIES-1: an entry that never stands beside another one. */
-    readonly entryAlone?: true;
+    /** LEDGER-ENTRIES-1: an entry that never stands beside another one;
+     * BILL-FIRST-1: or only beside the goods it is for. */
+    readonly entryAlone?: true | 'butItsGoods';
     /** The owner said that the action goes on without it. */
     readonly mayStayUndone?: true;
     readonly press?: StepPress;
@@ -162,9 +165,17 @@ export interface LinkedStepChoice {
   /** STEPS-2: it writes a journal entry where the company keeps books. */
   readonly writesEntry?: true;
   /** LEDGER-ENTRIES-1: an entry that never stands beside another one. */
-  readonly entryAlone?: true;
+  readonly entryAlone?: true | 'butItsGoods';
   /** STEPS-2 (a): the fields the step may set, one for each step. */
   readonly fields?: readonly SettableField[];
+  /** BILL-FIRST-1: the dates of the new record that a day of the record the
+   * action is on can be copied into, and the dates it can be copied from. */
+  readonly days?: {
+    readonly into: readonly SettableField[];
+    readonly from: readonly SettableField[];
+  };
+  /** BILL-FIRST-1: it posts a record that is there: said in the change. */
+  readonly posts?: true;
   /** STEPS-2, B2: the date the books need on what it issues, and the Edit that
    * sets it: offered with the step, and missed in words without it. */
   readonly dates?: {
@@ -474,9 +485,17 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
     link: string | undefined,
     field?: string,
     press?: StepPress,
+    /** BILL-FIRST-1: on what an earlier step makes, and what is written there. */
+    made?: {
+      readonly madeBy?: string | undefined;
+      readonly setField?: StepFieldValue | undefined;
+    },
   ): ListedStepFacts => {
-    const act = linkableAction(source, operation, on, press);
-    const move = act ? null : linkableMove(source, operation, on);
+    const act = linkableAction(source, operation, on, { ...press, ...made });
+    const move =
+      act && act.kind !== 'moveMade'
+        ? null
+        : linkableMove(source, operation, on);
     return {
       ...(link ? { link } : {}),
       operation,
@@ -562,6 +581,11 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
                           (step.setField as StepFieldValue | undefined)
                             ?.fieldId,
                           pressOf(step),
+                          {
+                            madeBy: step.madeBy as string | undefined,
+                            setField: step.setField as
+                              StepFieldValue | undefined,
+                          },
                         ),
                         // Only of a step that makes what another may post.
                         ...(madeTypes(source).some(
@@ -572,8 +596,7 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
                         ...(step.madeBy ? { madeBy: String(step.madeBy) } : {}),
                       },
                       ...makerOf(step, already),
-                      ...(step.madeBy &&
-                      !step.setField &&
+                      ...(!step.setField &&
                       stepWritesEntry(source, String(step.operationId))
                         ? {
                             writesEntry: true as const,
@@ -636,7 +659,8 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
           !act?.kind ||
           act.kind === 'endLost' ||
           !active(op) ||
-          stepPosts(act.kind) ||
+          // A slip is taken only by the list that makes it.
+          act.kind === 'takeStock' ||
           (above
             ? !reachesRecordAbove(act.kind)
             : act.kind === 'billTime' && through)
@@ -671,6 +695,18 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
               : String(op.label ?? op.operationId),
             ...(fields ? { fields } : {}),
             acts: act.kind,
+            // BILL-FIRST-1: it posts a record that is there already.
+            ...(stepPosts(act.kind)
+              ? {
+                  posts: true as const,
+                  ...(stepWritesEntry(source, String(op.operationId))
+                    ? {
+                        writesEntry: true as const,
+                        ...entryAlone(source, String(op.operationId)),
+                      }
+                    : {}),
+                }
+              : {}),
             ...((!through || above) &&
             ['makeSlip', 'billLines', 'billTime'].includes(act.kind)
               ? { mayFindNothing: true as const }
@@ -850,13 +886,21 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
             madeTypes(source).find(
               ({ operationId }) => operationId === maker.operation,
             ) ?? {};
-          if (!made || maker.madeBy) return [];
+          if (!made) return [];
           // A slip's fields are the stock engine's.
           const fields = takes ? [] : settableFields(source, made);
+          const days = {
+            into: takes ? [] : dateFields(source, made, true),
+            from: dateFields(source, entityId),
+          };
+          const copies = days.into.length > 0 && days.from.length > 0;
+          // BILL-FIRST-1: its link is the one of the record that is there.
+          const through = maker.madeBy ? undefined : maker.link;
+          const byStep = { madeBy: maker.operation };
           const edits = operations.filter(
             (op) =>
               active(op) &&
-              fields.length &&
+              (fields.length || copies) &&
               factsOf(String(op.operationId), made, undefined).acts ===
                 'setField',
           );
@@ -875,7 +919,19 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
                 }
               : {};
           };
-          return [...posting(made), ...edits].map((op) => ({
+          // BILL-FIRST-1: its own moves, and the buttons that make the next
+          // record of it.
+          const goesOn = takes
+            ? []
+            : operations.filter((op) => {
+                if (!active(op)) return false;
+                const id = String(op.operationId);
+                const act = linkableAction(source, id, made, byStep);
+                return act?.kind === 'moveMade'
+                  ? linkableMove(source, id, made)?.problem === null
+                  : act?.kind === 'makeRecord';
+              });
+          return [...posting(made), ...goesOn, ...edits].map((op) => ({
             ...(edits.includes(op) ? {} : datesOf(String(op.operationId))),
             ...(!edits.includes(op) &&
             stepWritesEntry(source, String(op.operationId))
@@ -884,24 +940,42 @@ export function linkedStepTargets(design: unknown): LinkedStepTarget[] {
                   ...entryAlone(source, String(op.operationId)),
                 }
               : {}),
-            ...(maker.link ? { link: maker.link } : {}),
-            linkLabel: maker.link ? linkLabel(maker.link) : '',
-            ...(belongsTo(source, entityId, maker.link)
+            ...(through ? { link: through } : {}),
+            linkLabel: through ? linkLabel(through) : '',
+            ...(belongsTo(source, entityId, through)
               ? { above: true as const }
               : {}),
             targetEntityId: made,
             targetLabel: label(made),
             operation: String(op.operationId),
             ...(edits.includes(op)
-              ? { operationLabel: 'Set a field', fields }
+              ? {
+                  operationLabel: 'Set a field',
+                  fields,
+                  ...(copies ? { days } : {}),
+                }
               : { operationLabel: String(op.label ?? op.operationId) }),
-            acts: factsOf(String(op.operationId), made, undefined).acts!,
+            acts: factsOf(
+              String(op.operationId),
+              made,
+              undefined,
+              undefined,
+              undefined,
+              byStep,
+            ).acts!,
             madeBy: maker.operation,
             makerLabel: String(
               operations.find((one) => one.operationId === maker.operation)
                 ?.label ?? maker.operation,
             ),
-            facts: factsOf(String(op.operationId), made, undefined),
+            facts: factsOf(
+              String(op.operationId),
+              made,
+              undefined,
+              undefined,
+              undefined,
+              byStep,
+            ),
           }));
         }),
       )
@@ -1235,6 +1309,11 @@ function pressChoices(
         op &&
         stepsOfMove(source, t).length &&
         !stepsOfMove(source, t).some(({ undoes }) => undoes) &&
+        !undoneOnItsRecords(
+          source as never,
+          entityId,
+          stepsOfMove(source, t),
+        ) &&
         targetOf(back.fromState) === targetOf(t.toState) &&
         targetOf(back.toState) === targetOf(t.fromState)
       )
@@ -1448,6 +1527,7 @@ export function draftLinkedStep(
   readonly whenRefused?: 'goOn';
   readonly setField?: StepFieldValue;
   readonly madeBy?: string;
+  readonly posts?: true;
   readonly whenNothing?: 'goOn';
 } & StepPress {
   const choice = LinkedStepDraft.parse(input);
@@ -1479,8 +1559,13 @@ export function draftLinkedStep(
       `${step.operationLabel} always has something to do, or stops the action.`,
     );
   if (step.fields) {
+    const { value } = choice.setField ?? {};
     const wrong = choice.setField
-      ? stepFieldProblem(step.fields, choice.setField)
+      ? value?.kind === 'field'
+        ? step.days?.from.some(({ fieldId }) => fieldId === value.fieldId)
+          ? stepFieldProblem(step.days.into, choice.setField)
+          : 'Choose a listed date of the record the action is on, for a new record that the list makes.'
+        : stepFieldProblem(step.fields, choice.setField)
       : `Say which field the step sets, and to what: ${step.fields.map((f) => f.label).join(', ')}.`;
     if (wrong) throw new Error(wrong);
     if (!step.link && !step.madeBy && move.needsApproval)
@@ -1504,7 +1589,8 @@ export function draftLinkedStep(
     );
   const maker = move.does?.find(
     (done) =>
-      done.operation === step.madeBy && done.link === step.link && !done.madeBy,
+      done.operation === step.madeBy &&
+      (done.madeBy ? undefined : done.link) === step.link,
   );
   if (step.madeBy && !maker)
     throw new Error(
@@ -1515,6 +1601,9 @@ export function draftLinkedStep(
   list.splice(at, 0, {
     ...step.facts,
     ...(choice.setField ? { field: choice.setField.fieldId } : {}),
+    ...(choice.setField?.value.kind === 'field'
+      ? { acts: 'copyDay' as const }
+      : {}),
     ...(maker ? { madeBy: maker.facts.stepId } : {}),
   });
   const problem = stepListProblem(list, move.leadsTo);
@@ -1540,6 +1629,7 @@ export function draftLinkedStep(
     ...(choice.whenRefused ? { whenRefused: choice.whenRefused } : {}),
     ...(choice.setField ? { setField: choice.setField } : {}),
     ...(step.madeBy ? { madeBy: step.madeBy } : {}),
+    ...(step.posts ? { posts: true as const } : {}),
     ...step.press,
     ...(choice.whenNothing || step.goesOn
       ? { whenNothing: 'goOn' as const }
@@ -1711,8 +1801,36 @@ export function linkedStepRemovalSentence(removal: LinkedStepRemoval): string {
 const entryAlone = (
   source: unknown,
   operationId: string,
-): { readonly entryAlone?: true } =>
-  stepEntryPlanned(source, operationId) ? {} : { entryAlone: true };
+): { readonly entryAlone?: true | 'butItsGoods' } =>
+  stepEntryPlanned(source, operationId)
+    ? {}
+    : {
+        entryAlone: stepEntryPlanned(source, operationId, true)
+          ? 'butItsGoods'
+          : true,
+      };
+
+/** BILL-FIRST-1: this entry has none beside it that it cannot stand beside: it
+ * is a bill, and the list also moves the goods it was made from. */
+const besideItsGoods = (
+  one: {
+    readonly entryAlone?: true | 'butItsGoods';
+    readonly madeBy?: string | undefined;
+  },
+  does: NonNullable<LinkedStepMove['does']>,
+): boolean => {
+  const goods =
+    one.entryAlone === 'butItsGoods'
+      ? does.find(({ operation }) => operation === one.madeBy)?.madeBy
+      : undefined;
+  return (
+    goods !== undefined &&
+    does.some(
+      ({ writesEntry, entryAlone: alone, madeBy }) =>
+        writesEntry && !alone && madeBy === goods,
+    )
+  );
+};
 
 /** DELIVER-UNIT-1: what the owner and the approver read of its stock. */
 export const stepStockSentence = (operationLabel: string): string =>
@@ -1731,7 +1849,14 @@ export function linkedStepSentence(
 ): string {
   const does = move.does ?? [];
   const stepWords = setField
-    ? setFieldWords(step.fields ?? [], setField)
+    ? setFieldWords(
+        setField.value.kind === 'field'
+          ? (step.days?.into ?? [])
+          : (step.fields ?? []),
+        setField,
+        (id) =>
+          step.days?.from.find(({ fieldId }) => fieldId === id)?.label ?? id,
+      )
     : step.operationLabel;
   const added = {
     words: `${stepWords} on the ${step.targetLabel}`,
@@ -1759,8 +1884,16 @@ export function linkedStepSentence(
               step.targetLabel,
               step.link ? step.linkLabel : null,
             ),
-      step.acts,
+      setField?.value.kind === 'field' ? 'copyDay' : step.acts,
       step.madeBy !== undefined,
-    )}${step.link && !step.above ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${step.writesEntry && does.some(({ writesEntry }) => writesEntry) && [step, ...does].some((one) => one.entryAlone) ? ` ${twoEntriesWarning(move.action)}` : ''}${step.writesEntry && move.writesEntry ? ` ${ownRuleEntryWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
+    )}${step.link && !step.above ? ' If the link is empty, the move stops.' : ''}${list}${!dated && undated(move, step) ? ` ${undatedIssueWarning(move.action, step.targetLabel, step.makerLabel!, step.dates!.label)}` : ''}${dated && step.dates ? ` This change also sets ${step.dates.label} of the ${step.targetLabel} to the day the person confirms, before it is issued.` : ''}${
+      step.writesEntry &&
+      does.some(({ writesEntry }) => writesEntry) &&
+      [step, ...does].some(
+        (one) => one.entryAlone && !besideItsGoods(one, does),
+      )
+        ? ` ${twoEntriesWarning(move.action)}`
+        : ''
+    }${step.writesEntry && move.writesEntry ? ` ${ownRuleEntryWarning(move.action)}` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}`;
   return `When a person moves a ${target.label} by ${move.action} (${move.from} to ${move.to}), the same confirmation also does ${step.operationLabel} on the ${step.targetLabel} its ${step.linkLabel} link names, recorded when they confirm. If the link is empty, the move stops.${step.movesStock ? ` ${stepStockSentence(step.operationLabel)}` : ''}${list}${whenRefused ? ` ${goesOnSentence(target.label, step.targetLabel, step.operationLabel)}` : ''}${step.needsApproval && !whenRefused ? ` ${step.operationLabel} needs its own approval: without one that covers the ${step.targetLabel} as it is, neither record moves.` : ''}${move.needsApproval ? ` ${approvedStepSentence(target.label, move.action, step.targetLabel)}` : ''}${step.asksKeeps ? ` ${keepsSentence(target.label, step.targetLabel, keeps)}` : ''}`;
 }

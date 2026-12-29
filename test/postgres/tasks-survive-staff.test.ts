@@ -1,4 +1,5 @@
 // postgres-suite: postgres-sales-tasks
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:https';

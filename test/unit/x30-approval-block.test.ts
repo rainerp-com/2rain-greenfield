@@ -5,6 +5,7 @@
  * refuses it on a lifecycle another writer moves; the catalog parser refuses a
  * malformed one.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

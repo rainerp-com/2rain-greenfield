@@ -17,9 +17,9 @@ type Row = Record<string, unknown> & {
 
 function shippedCatalog(): Record<string, unknown> & { operations: Row[] } {
   const release = readCompiledRelease('apps/web/release/app.compiled') as {
-    applications: { artifacts: { canonicalBytesBase64: string }[] }[];
+    application: { artifacts: { canonicalBytesBase64: string }[] };
   };
-  for (const artifact of release.applications.at(-1)!.artifacts) {
+  for (const artifact of release.application.artifacts) {
     const text = Buffer.from(artifact.canonicalBytesBase64, 'base64').toString(
       'utf8',
     );

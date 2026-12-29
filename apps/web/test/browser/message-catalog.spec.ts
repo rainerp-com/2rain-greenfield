@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -635,7 +636,7 @@ test.beforeAll(async () => {
     [
       '--import',
       'tsx',
-      'test/helpers/order-entry-fixture.ts',
+      'test/helpers/order-entry-server.ts',
       '--serve',
       '--verify',
     ],

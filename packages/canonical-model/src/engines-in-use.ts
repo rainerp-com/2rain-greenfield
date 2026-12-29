@@ -20,6 +20,7 @@ import { formSourcesOnPages } from './first-page.js';
 import { hasCondition } from './list-conditions.js';
 import { isPageEntry, PAGE_FIGURES } from './page-entries.js';
 import type { RecordPart } from './record-parts.js';
+import { recordSourceList } from './record-sources.js';
 import type { SurfaceList } from './schemas.js';
 import { conditionValuesOf } from './source-list.js';
 import {
@@ -60,6 +61,9 @@ interface Design {
     readonly layouts?: readonly {
       readonly body: { readonly parts?: readonly RecordPart[] };
     }[];
+    readonly report?: {
+      readonly body: { readonly engine?: { readonly sourceId: string } };
+    };
   }[];
   readonly queries?: readonly {
     readonly queryId: string;
@@ -70,8 +74,8 @@ interface Design {
   }[];
 }
 
-/** Null for a release none of whose lists uses an engine, a condition or a button
- * over ticked rows, none of whose record pages shows a part, and none of whose
+/** Null for a release none of whose lists or reports uses an engine, a condition
+ * or a button over ticked rows, none of whose record pages shows a part, and none of whose
  * workflows reads an engine. */
 export function enginesInUse(definition: unknown): EnginesInUse | null {
   const {
@@ -117,6 +121,12 @@ export function enginesInUse(definition: unknown): EnginesInUse | null {
       sources.add(id);
       figures.add(id);
     }
+  // BOOKS-REPORT-1: so does a report; the lists of the company are no engine's.
+  for (const { lifecycle, report } of surfaces) {
+    const read = report?.body.engine?.sourceId;
+    if (read && lifecycle !== 'retired' && recordSourceList(read) === null)
+      sources.add(read);
+  }
   const compared = lists.filter(({ list }) => list.views.some(hasCondition));
   const tickActions = bindTickActions(definition);
   if (!sources.size && !figures.size && !compared.length && !tickActions.length)
