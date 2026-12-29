@@ -3138,6 +3138,8 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
             'You cannot write this off. You need the rights to make, issue and use such a credit note, and the right to post journals here. Nothing was written off.',
           refused: 'The books refused it. Nothing was posted.',
           notOpen: 'Nothing is left to pay of this invoice.',
+          needsApproval:
+            'Your company asks for an approval before a credit note like this is issued, so one press cannot do it. Nothing was written off. Make the credit note on its own page, ask for its approval there, issue it once it is approved, and use it on this invoice.',
           taxed:
             'There is sales tax on this invoice. What becomes of that tax when a customer never pays is for your accountant to decide, so it is not written off here. Nothing was written off.',
           account:

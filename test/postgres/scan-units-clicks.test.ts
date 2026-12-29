@@ -186,6 +186,13 @@ test(
                 .locator('[data-scan-did]', { hasText: 'taken back' })
                 .waitFor();
               await scan('LABEL-8', /D-8: line 1, How many 2/u);
+              // One taken off by hand: which one, nobody said, so either may
+              // come back. One more by hand takes none off.
+              const many = page.locator('input[name$="_how_many"]').first();
+              await many.fill('1');
+              await scan('LABEL-7', /D-7: line 1, How many 2/u);
+              await many.fill('3');
+              await scan('LABEL-7', /D-7 is on this list already/u);
             },
           );
 
