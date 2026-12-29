@@ -128,6 +128,8 @@ export function readListAsked(body: Uint8Array): ListAsked | null {
 export function createProgramAnswer(options: ProgramAnswerOptions): Server {
   const { pool, evidencePool } = options;
   const metrics = new ObservabilityMetrics();
+  /** One for the process: it keeps the releases it has read. */
+  const views = new PostgresRequestRuntimeViewService(pool);
   /** Whose call this is, for a release that has to be read for it. */
   const calling = new AsyncLocalStorage<TrustedRequestContext>();
   const load = (releaseId: Parameters<typeof loadServingRelease>[2]) =>
@@ -183,7 +185,7 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         return withReadSnapshot(pool, () =>
           new AuthenticatedRequestRuntimeEntryAdapter(
             entry,
-            new PostgresRequestRuntimeViewService(pool),
+            views,
             policy,
           ).run({}, async (view) => {
             const definition = listOf(view, asked.list);
