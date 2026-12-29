@@ -3,6 +3,9 @@
  * the ones there are, and one new list for each source of the design. It knows
  * no engine; the form and the assistant draft the same member from it.
  */
+import { createHash } from 'node:crypto';
+
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import {
   listable,
   type EngineCatalogue,
@@ -54,6 +57,28 @@ export function savedViewTargets(surface: Surface): {
     }));
   return views.length ? { views } : {};
 }
+
+/** A form gives a new button a random number. These offers are read once and
+ * shared by everybody, and the same design offers the same: here the number
+ * comes from the button and from how many its page has had. */
+const offeredButton = <
+  B extends { readonly actionId: string; readonly revisionId: string },
+>(
+  button: B,
+  had: number,
+): B => {
+  const content = { ...button, actionId: '', revisionId: '' };
+  const number = (of: string) =>
+    createHash('sha256')
+      .update(canonicalize([of, content, had]))
+      .digest('hex')
+      .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/u, '$1-$2-$3-$4-$5');
+  return {
+    ...button,
+    actionId: button.actionId.slice(0, -36) + number('button'),
+    revisionId: number('revision'),
+  };
+};
 
 const viewOver = (
   source: ProvidedSource,
@@ -155,6 +180,11 @@ export function sourceListTargets(
             sourceId: source.sourceId,
           })
         : undefined;
+    const had = definition.surfaces.flatMap((one) =>
+      one.surfaceId === surface && Array.isArray(one.popupActions)
+        ? (one.popupActions as unknown[])
+        : [],
+    ).length;
     return buttons.flatMap(
       ({ label: button, does, together, asksOnce, asksInRow }) => {
         if (together === undefined) {
@@ -177,37 +207,43 @@ export function sourceListTargets(
           ).find(({ engine }) => engine?.kind === does);
           return option
             ? [
-                popupCommand([option], {
-                  option: popupOptionId(option),
-                  label: button,
-                  inputs: option.fields.map(({ id }) => ({
-                    binding: id,
-                    source: 'entry',
-                  })),
-                }),
+                offeredButton(
+                  popupCommand([option], {
+                    option: popupOptionId(option),
+                    label: button,
+                    inputs: option.fields.map(({ id }) => ({
+                      binding: id,
+                      source: 'entry',
+                    })),
+                  }),
+                  had,
+                ),
               ]
             : [];
         }
         const entry = type?.entries.find(({ kind }) => kind === does);
         return type && entry?.ticked.together.includes(together)
           ? [
-              tickedButtonMember(
-                {
-                  surface,
-                  page: label,
-                  slot: slotOf('bulk_actions'),
-                  type,
-                  existing: [],
-                },
-                {
-                  label: button,
-                  ticked: {
-                    action: entry.operationId,
-                    together,
-                    askOnce: [...(asksOnce ?? [])],
-                    askInRow: [...(asksInRow ?? [])],
+              offeredButton(
+                tickedButtonMember(
+                  {
+                    surface,
+                    page: label,
+                    slot: slotOf('bulk_actions'),
+                    type,
+                    existing: [],
                   },
-                },
+                  {
+                    label: button,
+                    ticked: {
+                      action: entry.operationId,
+                      together,
+                      askOnce: [...(asksOnce ?? [])],
+                      askInRow: [...(asksInRow ?? [])],
+                    },
+                  },
+                ),
+                had,
               ),
             ]
           : [];

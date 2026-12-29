@@ -15,7 +15,12 @@
         {
           "file": "test/postgres/mailbox-reading.test.ts",
           "name": "a server that counts anew, or a message moved out and back, brings nothing twice",
-          "expected": "x"
+          "expected": "\\d+ !== 4"
+        },
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "words are taken away by a press or by their time, and do not come back",
+          "expected": "2 !== 0"
         }
       ]
     },
@@ -66,7 +71,7 @@
         {
           "file": "test/postgres/mailbox-reading.test.ts",
           "name": "an answer stands with its record by our own ID alone",
-          "expected": "x"
+          "expected": "\\+ +'[0-9a-f-]{36}'"
         }
       ]
     },
@@ -83,7 +88,7 @@
         {
           "file": "test/postgres/mailbox-reading.test.ts",
           "name": "an answer stands with its record by our own ID alone",
-          "expected": "x"
+          "expected": "\\+ +'[0-9a-f-]{36}'"
         }
       ]
     },
@@ -100,16 +105,21 @@
         {
           "file": "test/postgres/mailbox-reading.test.ts",
           "name": "who may not read it is told nothing; whoever connected it names who does",
-          "expected": "x"
+          "expected": "from_address: 'ada@clinic.example'"
+        },
+        {
+          "file": "test/postgres/mailbox-reading.test.ts",
+          "name": "words are taken away by a press or by their time, and do not come back",
+          "expected": "mail\\.denied"
         }
       ]
     },
     {
       "name": "mail2-keys-of-one-process",
-      "claim": "The process that reads mail opens the key of its mailboxes and the one that sends opens none of them.",
-      "file": "db/migrations/0407_mail_received.sql",
-      "original": "('mail-reads','north_star_mail_reader')",
-      "replacement": "('mail-reads','north_star_mail_worker')",
+      "claim": "The process that reads mail opens no key of a mailbox that sends, and the one that sends no key of one that is read.",
+      "file": "db/migrations/0405_mailboxes.sql",
+      "original": "     AND north_star_internal.connection_key_login(oc.connector_id) = session_user\n",
+      "replacement": "\n",
       "test": {
         "files": ["test/postgres/mailbox-reading.test.ts"]
       },
@@ -117,7 +127,7 @@
         {
           "file": "test/postgres/mailbox-reading.test.ts",
           "name": "each process opens only its own keys, and the reading one reads nothing back",
-          "expected": "x"
+          "expected": "1 !== 0"
         }
       ]
     },
