@@ -126,6 +126,9 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
   const column = (name: string) =>
     q(fulfillmentColumn(movement, `inventory_movement_${name}`));
   const m = (name: string) => `m.${column(name)}`;
+  // The day each movement keeps: worked out again for each of them, it would be
+  // most of what a long trace costs.
+  const day = q(movement.factStorage!.businessPeriod.column);
   const papers: Readonly<Record<string, string>> = {
     goodsReceipt: 'goods_receipt',
     shipment: 'shipment',
@@ -164,7 +167,7 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
             ${after ? `AND (${m('effective_at')},m.record_id)>($${String(from)}::timestamptz,$${String(from + 1)}::uuid)` : ''}
           ORDER BY ${m('effective_at')},m.record_id LIMIT ${String(PORTION + 1)}
        ), back AS MATERIALIZED (
-         SELECT ${m('reversal_of_movement_id')}::text AS of,sum(${m('quantity_delta')}) AS back,max(${m('effective_at')}) AS back_on
+         SELECT ${m('reversal_of_movement_id')}::text AS of,sum(${m('quantity_delta')}) AS back,max(m.${day}) AS back_on
            FROM ${fulfillmentTable(movement)} m
           WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
             AND m.environment_id=north_star_internal.trusted_environment_id()
@@ -174,10 +177,10 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
           GROUP BY 1)
        SELECT m.record_id::text AS id,${m('item_id')}::text AS item,m.${q(tracking)} AS number,
               trim_scale(${m('quantity_delta')})::text AS quantity,trim_scale(coalesce(back.back,0))::text AS back,
-              north_star_internal.inventory_business_period(m.tenant_id,back.back_on)::text AS back_on,
+              back.back_on::text AS back_on,
               ${m('reversal_of_movement_id')} IS NOT NULL AS undoes,
               to_char(${m('effective_at')} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS at,
-              north_star_internal.inventory_business_period(m.tenant_id,${m('effective_at')})::text AS day,
+              m.${day}::text AS day,
               ${m('posting_role')}::text AS role,${m('source_type')}::text AS source_type,${m('source_id')}::text AS source_id
          FROM found m LEFT JOIN back ON back.of=m.record_id::text
         ORDER BY ${m('effective_at')},m.record_id`,
