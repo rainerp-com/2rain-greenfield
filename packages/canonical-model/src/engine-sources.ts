@@ -359,6 +359,9 @@ export interface EngineSourceDeclaration {
    * to the first list over such a source that this person may open.
    */
   readonly answersText?: true;
+  /** LOT-TRACE-1: of such a source: it answers one kind of word only (a number),
+   * so the search on every page is not led to it. */
+  readonly ownWords?: true;
   /** FIND-AND-NOTICE-1: its rows call for the person looking, so every page says
    * how many there are and leads to the first list over it. */
   readonly calls?: true;

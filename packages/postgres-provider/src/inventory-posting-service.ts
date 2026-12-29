@@ -52,6 +52,7 @@ import {
   type CustodySubject,
 } from './document-stock-custody.js';
 import type { UnitTransferHost } from './unit-stock-transfer.js';
+import { heldStockRefusal, refuseHeldStock } from './held-stock.js';
 import { expiredLotRefusal, takeExpiredLots } from './stock-lot-expiry.js';
 import { bookedStockRefusal } from './booked-stock-refusal.js';
 import { currentPolicyVersionOf } from './current-policy.js';
@@ -3098,6 +3099,15 @@ export class PostgresInventoryPostingService {
         parsed.legalEntityId,
         judged,
         trackingModes,
+      );
+      // LOT-TRACE-1: nothing that is held leaves, by whatever posting. Every
+      // family is asked, also one that comes later: there is no list of them.
+      await refuseHeldStock(
+        client,
+        this.registration.storageTarget,
+        parsed.legalEntityId,
+        ordered,
+        sendsBack || posting.postingRole === 'sendBack',
       );
       // SHOP-STOCK-1: a lot past its date leaves only on this person's yes.
       if (
@@ -13993,6 +14003,8 @@ export function translateInventoryPostingError(error: unknown): unknown {
   if (booked) return booked;
   const expired = expiredLotRefusal(error);
   if (expired) return expired;
+  const kept = heldStockRefusal(error);
+  if (kept) return kept;
   if (
     code === 'P0001' &&
     postgresErrorProperty(error, 'message') === 'stockAccounting.incomplete'

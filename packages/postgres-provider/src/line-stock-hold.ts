@@ -59,6 +59,7 @@ import {
   stockHoldBinding,
   type StockHoldBinding,
 } from './fulfillment.js';
+import { heldOffFree } from './held-stock.js';
 import {
   freeAtIdentities,
   reservedAtIdentity,
@@ -1052,7 +1053,15 @@ export async function freeAt(
     item,
     location,
   );
-  return fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved;
+  // LOT-TRACE-1: held stock is there, and not free.
+  const unheld = await heldOffFree(client, cols.binding, company, [
+    { item, location },
+  ]);
+  return unheld(
+    item,
+    location,
+    fulfillmentQuantity(onHand.rows[0]!.quantity) - reserved,
+  );
 }
 
 function identitiesOf(

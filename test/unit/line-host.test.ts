@@ -113,6 +113,7 @@ import {
 } from '../../packages/canonical-model/src/file-import.js';
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_HOLDS_OPERATION_READER,
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import {
@@ -494,6 +495,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
+    // LOT-TRACE-1, in the family of operations.
+    ROLE_HOLDS_OPERATION_READER,
     // ROLE-SHARED-2, in the family of pages and of operations.
     LAYOUT_SAME_NAME_SURFACE_READER,
     ROLE_PARTIES_OPERATION_READER,

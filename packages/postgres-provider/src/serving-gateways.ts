@@ -111,6 +111,7 @@ import { documentMarkEngine } from './document-mark-action.js';
 import { documentSendReader } from './document-send.js';
 import { clockInNamedEngine } from './clock-named-action.js';
 import { lotEngine } from './lot-expiry-action.js';
+import { stockHoldEngines } from './stock-hold-action.js';
 import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
 import { changeLinkEngine } from './link-change-action.js';
@@ -247,6 +248,7 @@ import { withOwnCredit } from './own-credit-read.js';
 import { withAccountLinkState } from './account-link-read-model.js';
 import { COMMERCIAL_CAPABILITY_ID } from '../../domain/src/sales/definition.js';
 import { fulfillmentReadModel } from './fulfillment-read-model.js';
+import { unheldAtPlace } from './stock-numbers-read.js';
 import { receivingReadModel } from './receiving-read-model.js';
 import { inventoryCountReadModel } from './inventory-count-read-model.js';
 import { INVENTORY_POSTING_CAPABILITY_ID } from './inventory-posting-service.js';
@@ -416,7 +418,9 @@ export function composeServingGateways(
     [BOOKING_AVAILABILITY_CAPABILITY]:
       bookingAvailabilityReadModel(runtimePool),
     [BILLING_QUOTE_CAPABILITY]: billingQuoteReadModel(runtimePool),
-    [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel,
+    [FULFILLMENT_CAPABILITY_ID]: fulfillmentReadModel(
+      unheldAtPlace(runtimePool),
+    ),
     [STATED_TOTAL_CAPABILITY]: (
       request: Parameters<SemanticQueryReadModelExecutor>[0],
     ) => {
@@ -1175,6 +1179,7 @@ export function composeServingGateways(
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),
     lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    ...stockHoldEngines({ pool: runtimePool, queryGateway }),
     customerAccessEngine(documents),
     documentMarkEngine('markSent', marking),
     documentMarkEngine('takeBackSent', marking),

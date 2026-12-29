@@ -37,6 +37,7 @@ import type { LinkedStepRefusal } from './linked-step.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
+import { STOCK_HOLDS_SOURCE, STOCK_TRACE_SOURCE } from './stock-source-ids.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
@@ -82,6 +83,9 @@ export type StepEngineKind =
   | 'takeBackSent'
   | 'dateLot'
   | 'allowExpiredLot'
+  | 'holdStock'
+  | 'holdTraced'
+  | 'releaseStock'
   | 'moveToCompany'
   | 'takeMoveBack'
   | 'makeBillThere'
@@ -786,6 +790,33 @@ const LOT: StepAsk = {
   required: true,
   starts: 'empty',
   after: 'company',
+};
+/** LOT-TRACE-1: what every act on held stock asks and may answer. */
+const HOLD_REASON: StepAsk = { ...REASON, label: 'Why', maximumLength: 300 };
+const HOLD_SUPPLIER: StepAsk = {
+  id: 'supplier',
+  label: 'May it go back to the supplier',
+  type: 'yesNo',
+  required: false,
+  starts: 'now',
+};
+const HOLD_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed:
+    'You may not hold stock in this company, or not see its stock. Nothing was held. The owner can tick it on a role: “May hold stock”.',
+  notOpen: 'Holding stock is not open here yet. Nothing was held.',
+  unknown: 'This number was never in stock in this company. Nothing was held.',
+  already: 'It is held already. Nothing was changed.',
+  changed: 'Something changed since you looked. Nothing was held.',
+  said: 'Nothing was held.',
+} as const;
+const HOLD_UNDO = { entry: 'releaseStock' } as const;
+/** Where there is stock at all: its movements say what was ever here. */
+const whereStockIs = ({ part }: DesignIndex): readonly string[] => {
+  const types = part('entities').flatMap(({ entityId, lifecycle }) =>
+    lifecycle === 'retired' ? [] : [String(entityId)],
+  );
+  return types.some(isMovementEntity) ? types : [];
 };
 const LOT_REFUSALS = {
   ...BUTTON_REFUSALS,
@@ -1765,6 +1796,150 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       },
       again: 'The same form gives one yes, however often it is sent.',
       undo: 'A yes that is not used ends after a day by itself.',
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  }),
+  // LOT-TRACE-1: from any record a company puts it on, as goods are moved to
+  // another company; the item or the place of the page is filled in.
+  holdStock: engine('holdStock', ['record', 'value'], {
+    notAStep: 'a person says what is wrong with the goods',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Hold stock',
+      does: 'It holds a lot or serial number of a company wherever it lies, or a place with all that lies in it, with a reason. Nothing of it can leave by any way until somebody releases it. It moves nothing.',
+      asks: [
+        LOT_COMPANY,
+        {
+          id: 'item',
+          label: 'Item',
+          type: 'record',
+          required: false,
+          starts: 'now',
+        },
+        {
+          id: 'number',
+          label: 'Lot or serial number',
+          type: 'text',
+          required: false,
+          starts: 'empty',
+          maximumLength: 160,
+        },
+        {
+          id: 'place',
+          label: 'Or a whole place',
+          type: 'record',
+          required: false,
+          starts: 'now',
+        },
+        HOLD_REASON,
+        HOLD_SUPPLIER,
+      ],
+      anywhere: true,
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).map((entityId) => ({
+            entityId,
+            operationIds: [],
+            needs: 'any' as const,
+          })),
+      },
+      company: { ask: 'company' },
+      whoMay:
+        'a person with a role on which the company ticked “May hold stock”',
+      reads: [
+        'what is held, how much of it lies where, and what is reserved of it',
+        'that nothing of it can leave until it is released',
+      ],
+      refusals: HOLD_REFUSALS,
+      again: 'What is held already stays held as it is.',
+      undo: HOLD_UNDO,
+      compared: {
+        before:
+          'What is held is decided under the lock of the holds; how much lies where is read before the yes and does not change what is held.',
+      },
+      keys: 'form',
+    },
+  }),
+  holdTraced: engine('holdTraced', ['record', 'value'], {
+    notAStep: 'a person looks at what was found before it is stopped',
+    button: {
+      version: 1,
+      on: { row: STOCK_TRACE_SOURCE },
+      label: 'Hold',
+      does: 'It holds the lot or number of a row of “Follow a number”, or every number that was found on that side of it, all in one press, with a reason. Nothing of them can leave by any way until somebody releases them.',
+      asks: [
+        {
+          id: 'which',
+          label: 'What to hold',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        HOLD_REASON,
+        HOLD_SUPPLIER,
+      ],
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).length ? [answers(STOCK_TRACE_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May hold stock”',
+      reads: [
+        'every lot and number that is held, how much of it lies where',
+        'which of them are held already',
+      ],
+      refusals: {
+        ...HOLD_REFUSALS,
+        notFollowed:
+          'These goods have no lot or serial number, so they cannot be held by it. Hold the place where they lie.',
+        cut: 'Not all of it was found, because there is too much of it, so it cannot be held in one press. Nothing was held. Hold the numbers one by one, or follow one of them from there.',
+      },
+      again: 'What is held already stays held as it is.',
+      undo: HOLD_UNDO,
+      compared: {
+        before:
+          'It is followed again when the yes is given and compared with what was read. What is held is decided under the lock of the holds.',
+      },
+      keys: 'form',
+    },
+  }),
+  releaseStock: engine('releaseStock', ['record', 'value'], {
+    notAStep: 'a person says why the goods are good again',
+    button: {
+      version: 1,
+      on: { row: STOCK_HOLDS_SOURCE },
+      label: 'Release',
+      does: 'It lets go of a hold, or of all that one press held, with a reason. The stock can leave again. Who held it, who released it and why stay to be read.',
+      asks: [
+        {
+          id: 'which',
+          label: 'What to release',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        { ...REASON, label: 'Why', maximumLength: 300 },
+      ],
+      offered: {
+        byDesign: (index) =>
+          whereStockIs(index).length ? [answers(STOCK_HOLDS_SOURCE)] : [],
+      },
+      whoMay:
+        'a person with a role on which the company ticked “May release held stock”',
+      reads: ['what is released, since when it is held, by whom and why'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You may not release stock in this company, or not see its stock. Nothing was released. The owner can tick it on a role: “May release held stock”.',
+        changed:
+          'It is not held any more, or not as you read it. Nothing was released.',
+        already: 'It is not held any more. Nothing was released.',
+        said: 'Nothing was released.',
+      },
+      again: 'A second press finds it released and changes nothing.',
+      undo: { entry: 'holdStock' },
       compared: 'underLocks',
       keys: 'form',
     },

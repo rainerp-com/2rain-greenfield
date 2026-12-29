@@ -160,6 +160,9 @@ export function companyMoveStockSentence(
           : `${company} does not have that much of ${thing} at ${place}.`;
       case 'FULFILLMENT_RESERVATION_SHORTAGE':
         return `${thing} at ${place} in ${company} is held for somebody. Take less, or release it first.`;
+      // LOT-TRACE-1: told apart from what is kept for somebody.
+      case 'INVENTORY_STOCK_HELD':
+        return `${thing} at ${place} in ${company} was stopped with “Hold stock” and is held, so it cannot leave until somebody releases it.`;
       case 'INVENTORY_TRACKING_NUMBER_REQUIRED':
         return `${thing} is followed by lot or serial number. Enter the number on its line.`;
       case 'INVENTORY_TRACKING_NUMBER_NOT_TRACKED':

@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolConfig } from 'pg';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  STOCK_COLUMNS as C,
+  STOCK_HOLDS_SOURCE,
+  STOCK_TRACE_SOURCE,
+} from '../../packages/canonical-model/src/stock-sources.js';
+import {
+  customPermissionBindings,
+  deriveLineStockIds,
+} from '../../packages/customization/src/index.js';
+import type { StepPress } from '../../packages/postgres-provider/src/step-engines.js';
+import { COMPANY, type DemoActor } from '../agent/agent-world.js';
+import { placeButtons } from './as-saved.js';
+import { openDailyStock } from './daily-stock-world.js';
+import { engineGateway, N, placedButton } from './engine-press.js';
+import { finishDesign, finishSteps } from './finish-world.js';
+import { rentalApplication } from './line-totals-fixture.js';
+import { numbersManySteps } from './numbers-many-world.js';
+import {
+  ARRIVAL,
+  changed,
+  companyDay,
+  entity,
+  JOB,
+  SENT,
+  withGoodsBack,
+  type Json,
+} from './part-for-record-designs.js';
+import { partForRecordStepsOf } from './part-for-record-world.js';
+import { readSourceView, readyList } from './source-lists.js';
+
+/**
+ * LOT-TRACE-1: a business whose own record types take numbered goods, finish
+ * numbered goods and are for customers. No code names one of them. Its two
+ * lists and its buttons are what Customize drafts.
+ */
+const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
+export const TRACE_LIST = `${N}surface.custom_follow_a_number_list`;
+export const HOLDS_LIST = `${N}surface.custom_held_stock_list`;
+
+export const holdDesign = (): Json => {
+  const authored = [STOCK_TRACE_SOURCE, STOCK_HOLDS_SOURCE].reduce<Json>(
+    (design, source) => changed(design, readyList(source)(design) as never),
+    withGoodsBack(finishDesign()),
+  );
+  placeButtons(
+    ['item', 'holdStock'],
+    ['location', 'holdStock'],
+    [JOB, 'holdStock'],
+  )(authored as never);
+  return authored;
+};
+
+export const MARKS = {
+  hold: 'holds_stock',
+  release: 'releases_stock',
+} as const;
+/** A role of the company with these ticks alone, given to somebody. */
+export async function tickHolds(
+  pool: Pool,
+  [tenant, environment]: readonly string[],
+  principal: string,
+  company: string,
+  ...ticks: readonly (keyof typeof MARKS)[]
+): Promise<string> {
+  const role = randomUUID();
+  await pool.query(
+    'INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3::uuid,$4)',
+    [tenant, environment, role, `holds-${role.slice(0, 8)}`],
+  );
+  for (const tick of ticks)
+    await pool.query(
+      `INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+       VALUES ($1,$2,$3,'northstar.roles:permission.'||$4::text,'northstar.roles:scope.'||$4::text)`,
+      [tenant, environment, role, MARKS[tick]],
+    );
+  await pool.query(
+    'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+    [tenant, environment, principal, role, company],
+  );
+  return role;
+}
+
+export async function holdWorld(
+  slug: string,
+  connection: PoolConfig,
+  pool: Pool,
+) {
+  const authored = holdDesign();
+  const app = await startComposedApplication({
+    databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+    tenantSlug: slug,
+    port: 0,
+    compiledApplication: rentalApplication(
+      authored as never,
+      customPermissionBindings(authored),
+    ),
+  });
+  const w = await numbersManySteps(
+    await finishSteps(
+      await partForRecordStepsOf(app.runtime as never, connection, pool),
+      pool,
+    ),
+    pool,
+  );
+  await w.books.enable(`${N}operation.${SENT}_action_move_goods`);
+  const as = (actor: DemoActor) => ({
+    headers: { cookie: `northstar-demo-actor=${actor}` },
+  });
+  const principalOf = (actor: DemoActor) =>
+    app.runtime.entry.run(as(actor), (view) =>
+      Promise.resolve(view.principalId),
+    );
+  /** Goods from the supplier, each line with its number; the arrival. */
+  const bought = async (
+    entries: readonly {
+      readonly item: string;
+      readonly quantity: string;
+      readonly cost: string;
+      readonly number?: string;
+      readonly at?: string;
+    }[],
+  ) => {
+    const order = await w.order(
+      'Shelf',
+      entries.map(({ item, quantity, cost }) => ({
+        item,
+        quantity,
+        rate: cost,
+      })),
+    );
+    const { recordId } = await w.world.create(
+      ARRIVAL,
+      {
+        name: 'Truck',
+        currency: 'CAD',
+        received_at: {
+          schemaVersion: 'northstar.date-time-value/v1',
+          civil: `${companyDay(-1)}T12:00`,
+        },
+      },
+      { source: order.recordId, location: w.main },
+    );
+    for (const [k, entry] of entries.entries())
+      await w.world.create(
+        `${ARRIVAL}_lines`,
+        {
+          line_number: String(k + 1),
+          description: 'Entry',
+          arrived: entry.quantity,
+          unit: 'EA',
+          unit_cost: entry.cost,
+          ...(entry.number && { lot_or_serial: entry.number }),
+        },
+        {
+          parent: recordId,
+          product: entry.item,
+          origin: order.lines[k]!,
+          stock_location: entry.at ?? w.main,
+        },
+      );
+    await w.move(ARRIVAL, recordId, 'mark_ready');
+    await w.receive(recordId);
+    return { recordId, orderLines: order.lines };
+  };
+  /** An open job, for a customer, that needs these goods and makes others. */
+  const wanted = async (
+    name: string,
+    customer: string,
+    parts: readonly (readonly [string, string])[],
+    makes?: readonly [item: string, count: string],
+  ) => {
+    const { recordId } = await w.world.create(
+      JOB,
+      { name, ...(makes && { how_many: makes[1] }) },
+      { customer, location: w.main, ...(makes && { makes: makes[0] }) },
+    );
+    const lines: string[] = [];
+    for (const [k, [product, needed]] of parts.entries())
+      lines.push(
+        (
+          await w.world.create(
+            `${JOB}_lines`,
+            { line_number: String(k + 1), description: 'Part', needed },
+            { parent: recordId, product },
+          )
+        ).recordId,
+      );
+    await w.move(JOB, recordId, 'open');
+    return { recordId, lines };
+  };
+  /** A slip for exactly these numbers, not yet confirmed. */
+  const slipOf = async (
+    { recordId, lines }: Awaited<ReturnType<typeof wanted>>,
+    ...taken: readonly (readonly [
+      line: number,
+      quantity: string,
+      number?: string,
+    ])[]
+  ) =>
+    w.succeeded(
+      await w.press(STOCK.takeOperationId, {
+        recordId,
+        quantities: taken.map(([line, quantity, trackingNumber]) => ({
+          lineId: lines[line]!,
+          quantity,
+          ...(trackingNumber && { trackingNumber }),
+        })),
+      }),
+    ).recordId;
+  const partner = (number: string, name: string) =>
+    w.made('party', { number, name, contact_summary: 'Agreed terms' });
+
+  const list = (
+    surface: string,
+    label: string,
+    typed = '',
+    actor: DemoActor = 'manager',
+    company: string = COMPANY,
+  ) =>
+    app.runtime.entry.run(as(actor), (view) =>
+      readSourceView(
+        app.runtime.queryGateway,
+        view as never,
+        surface,
+        label,
+        company,
+        100,
+        typed,
+      ),
+    );
+  /** The trace of a number, a line each: "forward 1 went 3 CAN C-1 → Kay". */
+  const follow = async (number: string, actor?: DemoActor) => {
+    const { rows, ...rest } = await list(
+      TRACE_LIST,
+      'Everything',
+      number,
+      actor,
+    );
+    return {
+      ...rest,
+      rows,
+      said: rows.map(({ values: v }) =>
+        [
+          v[C.way],
+          v[C.step],
+          v[C.happened],
+          v[C.quantity] ?? '-',
+          v[C.itemName],
+          v[C.number] ?? '-',
+          v[C.forName] ?? '-',
+          v[C.partnerName] ?? '-',
+        ].join(' | '),
+      ),
+    };
+  };
+  const gateway = engineGateway(app.runtime);
+  /** A button as a person presses it: filled in, read, and the yes. */
+  const pressing = async (
+    press: StepPress,
+    answers: Readonly<Record<string, string>>,
+    actor: DemoActor = 'manager',
+    key: string = randomUUID(),
+  ) =>
+    app.runtime.entry.run(as(actor), async (view) => {
+      const seen = await gateway.read(view, press, answers);
+      return {
+        seen,
+        yes: () =>
+          seen?.kind === 'review'
+            ? app.runtime.entry.run(as(actor), (again) =>
+                gateway.agree(again, press, answers, seen, key),
+              )
+            : Promise.resolve(seen),
+      };
+    });
+  const onRow = (
+    act: 'holdTraced' | 'releaseStock',
+    rowId: string,
+    company: string = COMPANY,
+  ): StepPress => ({
+    surfaceId: act === 'holdTraced' ? TRACE_LIST : HOLDS_LIST,
+    actionId: rowButton(act),
+    company,
+    recordId: null,
+    rowId,
+  });
+  const rowButton = (act: string) => {
+    const surface = (
+      authored.surfaces as {
+        surfaceId: string;
+        popupActions?: { actionId: string; target: { action?: string } }[];
+      }[]
+    ).find(({ popupActions }) =>
+      popupActions?.some(({ target }) => target.action === act),
+    );
+    return surface!.popupActions!.find(({ target }) => target.action === act)!
+      .actionId;
+  };
+  const onRecord = (type: string, recordId: string): StepPress => ({
+    surfaceId: `${N}surface.${type}_detail`,
+    actionId: placedButton('holdStock', type, 'detail'),
+    company: COMPANY,
+    recordId,
+    rowId: null,
+  });
+  const done = async (
+    press: StepPress,
+    answers: Readonly<Record<string, string>>,
+    actor?: DemoActor,
+    key?: string,
+  ) => {
+    const { yes } = await pressing(press, answers, actor, key);
+    const answer = await yes();
+    assert.equal(answer?.kind, 'done', JSON.stringify(answer));
+    return answer;
+  };
+  return {
+    ...w,
+    app,
+    as,
+    principalOf,
+    bought,
+    wanted,
+    slipOf,
+    partner,
+    list,
+    follow,
+    pressing,
+    done,
+    onRow,
+    onRecord,
+    openHolds: (opened = true) =>
+      openDailyStock(
+        pool,
+        { tenantId: w.scope[0]!, environmentId: w.scope[1]! },
+        ['stockHold'],
+        opened,
+      ),
+    close: () => app.close(),
+  };
+}
+export type HoldWorld = Awaited<ReturnType<typeof holdWorld>>;

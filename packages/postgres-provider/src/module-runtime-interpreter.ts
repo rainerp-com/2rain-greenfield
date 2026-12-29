@@ -4,6 +4,7 @@ import {
   engineTotals,
   type EngineFigurePlan,
 } from './engine-figures.js';
+import { isStockBalance, unheldBalanceSql } from './held-stock.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import { takenUpWords } from './taken-up-words.js';
@@ -23269,6 +23270,12 @@ interface FigureSumPlan {
   readonly related: FigureRelatedPlan | null;
   /** BOM-5: the rows' own settled number, subtracted in place of related rows. */
   readonly settledColumn: string | null;
+  /** LOT-TRACE-1: it adds up stock at usable places, so held stock is none. */
+  readonly unheld?: (
+    alias: string,
+    quantity: string,
+    companies: string,
+  ) => string;
   readonly sum: 'related' | 'remaining' | 'rows';
 }
 
@@ -23746,6 +23753,13 @@ function figurePartsPlanner(
               ['exactDecimalFieldType', 'integerFieldType'],
               'a figure subtracts a compiled number column of its rows',
             ).physicalName,
+      // LOT-TRACE-1: what stands at a place of a kind that counts is there to be
+      // used; all that stands (no such kind) counts held stock too.
+      ...(within &&
+        isStockBalance(rows.entity) && {
+          unheld: (alias: string, quantity: string, companies: string) =>
+            unheldBalanceSql(storage, rows.entity, alias, quantity, companies),
+        }),
       sum: sum.sum,
     });
   };
@@ -24134,11 +24148,19 @@ function figureSumSql(
 ): string {
   // BOM-5: a line built in Customize counts never below zero, and what it
   // records as done never adds to what remains.
-  const quantity = sum.rows.quantityColumn
+  const stated = sum.rows.quantityColumn
     ? sum.rows.floored
       ? `greatest(${qualified(aliases.rows, sum.rows.quantityColumn)}, 0)`
       : qualified(aliases.rows, sum.rows.quantityColumn)
     : null;
+  const quantity =
+    sum.unheld && stated && readScope
+      ? sum.unheld(
+          aliases.rows,
+          stated,
+          parameter(values, [...readScope.legalEntityIds]),
+        )
+      : stated;
   const related = sum.related
     ? figureRelatedTotalSql(
         sum.related,

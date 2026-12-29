@@ -13724,7 +13724,9 @@ test('INVENTORY-PARITY: the item page lists the stock and movements of one compa
   );
   // The fulfillment read model the product registers, over this storage.
   const readModels = {
-    'northstar.sales:capability.fulfillment': fulfillmentReadModel,
+    'northstar.sales:capability.fulfillment': fulfillmentReadModel(() =>
+      Promise.resolve((free) => free),
+    ),
     'northstar.sales:capability.commercial': async ({
       result,
     }: {
@@ -15359,7 +15361,9 @@ test('LOCATIONS: a location changes its status with a reason in one update, its 
   // only, so the archived bay's balance leaves first: filed.)
   f.executor.rows.delete(closedStock);
   const readModels = {
-    'northstar.sales:capability.fulfillment': fulfillmentReadModel,
+    'northstar.sales:capability.fulfillment': fulfillmentReadModel(() =>
+      Promise.resolve((free) => free),
+    ),
     'northstar.sales:capability.commercial': async ({
       result,
     }: {
@@ -15796,7 +15800,9 @@ test('CATALOG-EXTRAS: an alias finds its item in the Items List and a product pi
       undefined,
       undefined,
       {
-        'northstar.sales:capability.fulfillment': fulfillmentReadModel,
+        'northstar.sales:capability.fulfillment': fulfillmentReadModel(() =>
+          Promise.resolve((free) => free),
+        ),
         'northstar.sales:capability.commercial': async ({
           result,
         }: {

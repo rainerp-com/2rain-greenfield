@@ -1535,6 +1535,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   INVENTORY_ITEM_MERGED:
     'An item on it was merged into another one. Choose the item that stayed.',
   INVENTORY_LOT_EXPIRED: 'A lot is past its last day. Take another one.',
+  INVENTORY_STOCK_HELD:
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
   INVENTORY_RETURN_NOT_CARRIED:
     'These goods went out as an item that was merged into another one, and they cannot come back as that one. Enter a count instead.',
   INVENTORY_STOCK_ACCOUNTING_INCOMPLETE:

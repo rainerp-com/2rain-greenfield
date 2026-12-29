@@ -20314,6 +20314,7 @@ function renderShellSearch(
     (surface) =>
       surface.lifecycle !== 'retired' &&
       sourceOfList(view, surface.list)?.answersText &&
+      !sourceOfList(view, surface.list)?.ownWords &&
       !loadedShellMenus.get(view)?.closedLists.has(surface.surfaceId),
   );
   const scan = answers ? { label: answers.label } : launcher?.launcher?.scan;

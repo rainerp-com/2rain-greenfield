@@ -343,59 +343,82 @@ async function linksOf(
 }
 
 /** The records one stored record names: a party, and what it belongs to. */
-async function targetsOf(
+interface Targets {
+  readonly party: Found | null;
+  readonly about: readonly Found[];
+}
+const NOTHING: Targets = { party: null, about: [] };
+const targetsOf = async (
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   record: Found,
   company: string,
-): Promise<{ readonly party: Found | null; readonly about: readonly Found[] }> {
-  const entity = storage.entities.find((e) => e.entityId === record.entityId);
-  if (!entity) return { party: null, about: [] };
-  const ns = entity.entityId.split(':')[0]!;
-  const party = `${ns}:entity.party`;
-  // Item, place, company and a record of the same kind say nothing about whom
-  // or what the document is for.
-  const plain = new Set([
-    ...['item', 'location', 'legal_entity', 'inventory_transaction'].map(
-      (local) => `${ns}:entity.${local}`,
-    ),
-    entity.entityId,
-  ]);
-  const named = [
-    ...storage.relations
-      .filter(
-        (r) =>
-          r.sourceEntityId === entity.entityId && !plain.has(r.targetEntityId),
-      )
-      .map((r) => ({
-        column: r.relationColumn.physicalName,
-        entityId: r.targetEntityId,
-      })),
-    // The supplied orders name their supplier or customer in a field.
-    ...entity.columns
-      .filter((c) =>
-        /_(?:supplier|customer)_party_id$/u.test(c.canonicalFieldId ?? ''),
-      )
-      .map((c) => ({ column: c.physicalName, entityId: party })),
-  ];
-  if (!named.length) return { party: null, about: [] };
-  const { rows } = await client.query<Record<string, string | null>>(
-    `SELECT ${named.map((n, index) => `${q(n.column)}::text AS "c${String(index)}"`).join(', ')}
-       FROM ${fulfillmentTable(entity)}
-      WHERE tenant_id = north_star_internal.trusted_tenant_id()
-        AND environment_id = north_star_internal.trusted_environment_id()
-        AND ${q(entity.recordIdentity.column)} = $1::uuid
-        ${entity.legalEntity ? `AND ${q(entity.legalEntity.column)} = $2::uuid` : 'AND $2::text IS NOT NULL'}`,
-    [record.recordId, company],
-  );
-  const targets = named.flatMap(({ entityId }, index) => {
-    const recordId = rows[0]?.[`c${String(index)}`];
-    return recordId ? [{ entityId, recordId }] : [];
-  });
-  return {
-    party: targets.find((t) => t.entityId === party) ?? null,
-    about: targets.filter((t) => t.entityId !== party),
-  };
+): Promise<Targets> =>
+  (await targetsOfRecords(client, storage, [record], company)).get(
+    `${record.entityId} ${record.recordId}`,
+  ) ?? NOTHING;
+
+/** The same for many, with one question for each type, by `type id`. */
+export async function targetsOfRecords(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  records: readonly Found[],
+  company: string,
+): Promise<ReadonlyMap<string, Targets>> {
+  const found = new Map<string, Targets>();
+  for (const [entityId, of] of Map.groupBy(records, (one) => one.entityId)) {
+    const entity = storage.entities.find((e) => e.entityId === entityId);
+    if (!entity) continue;
+    const ns = entity.entityId.split(':')[0]!;
+    const party = `${ns}:entity.party`;
+    // Item, place, company and a record of the same kind say nothing about whom
+    // or what the document is for.
+    const plain = new Set([
+      ...['item', 'location', 'legal_entity', 'inventory_transaction'].map(
+        (local) => `${ns}:entity.${local}`,
+      ),
+      entity.entityId,
+    ]);
+    const named = [
+      ...storage.relations
+        .filter(
+          (r) =>
+            r.sourceEntityId === entity.entityId &&
+            !plain.has(r.targetEntityId),
+        )
+        .map((r) => ({
+          column: r.relationColumn.physicalName,
+          entityId: r.targetEntityId,
+        })),
+      // The supplied orders name their supplier or customer in a field.
+      ...entity.columns
+        .filter((c) =>
+          /_(?:supplier|customer)_party_id$/u.test(c.canonicalFieldId ?? ''),
+        )
+        .map((c) => ({ column: c.physicalName, entityId: party })),
+    ];
+    if (!named.length) continue;
+    const { rows } = await client.query<Record<string, string | null>>(
+      `SELECT ${q(entity.recordIdentity.column)}::text AS id, ${named.map((n, index) => `${q(n.column)}::text AS "c${String(index)}"`).join(', ')}
+         FROM ${fulfillmentTable(entity)}
+        WHERE tenant_id = north_star_internal.trusted_tenant_id()
+          AND environment_id = north_star_internal.trusted_environment_id()
+          AND ${q(entity.recordIdentity.column)} = ANY($1::uuid[])
+          ${entity.legalEntity ? `AND ${q(entity.legalEntity.column)} = $2::uuid` : 'AND $2::text IS NOT NULL'}`,
+      [of.map(({ recordId }) => recordId), company],
+    );
+    for (const row of rows) {
+      const targets = named.flatMap((one, index) => {
+        const recordId = row[`c${String(index)}`];
+        return recordId ? [{ entityId: one.entityId, recordId }] : [];
+      });
+      found.set(`${entityId} ${row.id!}`, {
+        party: targets.find((t) => t.entityId === party) ?? null,
+        about: targets.filter((t) => t.entityId !== party),
+      });
+    }
+  }
+  return found;
 }
 
 function scaled(value: string): bigint {

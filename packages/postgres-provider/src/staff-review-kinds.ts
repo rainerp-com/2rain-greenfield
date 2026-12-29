@@ -454,6 +454,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'pickList',
   'directDelivery',
   'takeOffFiles',
+  'stockHold',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
@@ -462,15 +463,21 @@ export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    holdStock: 'stockHold',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    releaseStock: 'stockHold',
     sendPapers: 'roleSends',
   });
 const tickParts = (change: unknown): readonly StaffPart[] => {
   const choices = (change as { role?: { choices?: unknown } }).role?.choices;
   return Array.isArray(choices)
-    ? choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? [])
+    ? [
+        ...new Set(
+          choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? []),
+        ),
+      ]
     : [];
 };
 

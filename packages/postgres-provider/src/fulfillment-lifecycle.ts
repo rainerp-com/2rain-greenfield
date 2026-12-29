@@ -34,6 +34,7 @@ import {
   PROJECTION_FAMILY_IDS,
   type StorageTargetPayloadV1,
 } from '../../compiler/src/index.js';
+import { heldOffFree, refuseHeldStock } from './held-stock.js';
 import { lineStockHoldLetGo } from './line-stock-hold.js';
 import { recordTransitions } from './record-creation-occurrences.js';
 import { passOn } from './waiting-stock.js';
@@ -428,12 +429,31 @@ async function reserve(
       ],
     ),
   );
-  if (onHand - identityReserved < quantity)
+  // LOT-TRACE-1: what is held is not there to be reserved.
+  await refuseHeldStock(
+    client,
+    binding.target,
+    prepared.legalEntityId,
+    [
+      {
+        itemId,
+        locationId,
+        quantityDelta: `-${fulfillmentDecimal(quantity)}`,
+        trackingNumber: held,
+      },
+    ],
+    false,
+  );
+  const unheld = await heldOffFree(client, binding, prepared.legalEntityId, [
+    { item: itemId, location: locationId },
+  ]);
+  const freeHere = unheld(itemId, locationId, onHand - identityReserved);
+  if (freeHere < quantity)
     throw fulfillmentError(
       'FULFILLMENT_RESERVATION_SHORTAGE',
       'The requested quantity is not fully available at this location',
       {
-        available: fulfillmentDecimal(onHand - identityReserved),
+        available: fulfillmentDecimal(freeHere),
         requested: fulfillmentDecimal(quantity),
       },
     );
@@ -1306,7 +1326,13 @@ export async function freeAtIdentities(
       'FULFILLMENT_RESERVATION_STATE_CONFLICT',
       'Reservation history reconstructs a negative remaining quantity',
     );
-  return rows;
+  // LOT-TRACE-1: held stock is there, and not free.
+  const unheld = await heldOffFree(client, binding, legalEntityId, identities);
+  return rows.map(({ item, location, free }) => ({
+    item,
+    location,
+    free: fulfillmentDecimal(unheld(item, location, fulfillmentQuantity(free))),
+  }));
 }
 
 /** CUSTOM-RESERVATION-SOURCE-1: the one coverage writer, for a hold too. */

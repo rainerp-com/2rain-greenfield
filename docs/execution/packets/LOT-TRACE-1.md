@@ -2,7 +2,7 @@
 
 Status: DESIGN
 CI tier: pull request
-Branch `packet/LOT-TRACE-1` from `packet/BATCH-286` d13877511. Critical: stock, rights, company separation. Migration 0455 (provisional).
+Branch `packet/LOT-TRACE-1` from `packet/BATCH-286` d13877511. Critical: stock, rights, company separation. Migration 0403 on this branch, because the stream has to be without a gap (the brief gives 0455); whoever joins it renumbers.
 **RULE ZERO.** Which blocks make this? The List over a source of `engine-sources.ts` (columns, views, filter, print, file) and buttons of `step-catalog.ts`. Can a company build the same in Customize without us? Yes: it makes the list, words it, puts the buttons on it and on its own pages, and takes all of it off. No engine names a page, type or trade; no page is made by hand.
 
 ## FOR THE OWNER: two rights and seven database functions, all new, all off
