@@ -10,7 +10,11 @@ import { isRecord } from './catalog.js';
 import type { SpendMeter } from './metering.js';
 import { goesRound, RUN_LIMITS } from './run-state.js';
 import type { AgentScreen, OperationsAgentSession } from './session.js';
-import { OPERATIONS_AGENT_SYSTEM_PROMPT } from './tools.js';
+import {
+  MANY_AT_ONCE_PROMPT,
+  OPERATIONS_AGENT_SYSTEM_PROMPT,
+  operationsAgentTools,
+} from './tools.js';
 import {
   askModel,
   fitConversation,
@@ -76,6 +80,8 @@ export interface AgentRunOptions {
 export interface AgentPreamble {
   readonly businessMap: string;
   readonly turnContext: string;
+  /** BULK-1: jobs over many records are open here, so the model is told. */
+  readonly manyAtOnce?: boolean;
 }
 
 /**
@@ -90,14 +96,17 @@ export async function agentPreamble(
     session.businessMap(),
     session.turnContext(screen),
   ]);
-  return { businessMap, turnContext };
+  return { businessMap, turnContext, manyAtOnce: session.manyAtOnce };
 }
 
 /** The system prompt the model is given, with the map when there is one. */
 export function systemPrompt(preamble?: AgentPreamble): string {
-  return preamble?.businessMap
-    ? `${OPERATIONS_AGENT_SYSTEM_PROMPT}\n\n# Business map (what you may read and do; ! = the person must confirm)\n${BUSINESS_MAP_LEGEND}\n${preamble.businessMap}`
+  const how = preamble?.manyAtOnce
+    ? `${OPERATIONS_AGENT_SYSTEM_PROMPT}\n\n${MANY_AT_ONCE_PROMPT}`
     : OPERATIONS_AGENT_SYSTEM_PROMPT;
+  return preamble?.businessMap
+    ? `${how}\n\n# Business map (what you may read and do; ! = the person must confirm)\n${BUSINESS_MAP_LEGEND}\n${preamble.businessMap}`
+    : how;
 }
 
 const BUSINESS_MAP_LEGEND =
@@ -114,6 +123,7 @@ export async function runOperationsAgent(
         ]
       : []),
   ].join('\n');
+  const tools = operationsAgentTools(options.preamble?.manyAtOnce);
   // A replayed reasoning block is bound to the exact system prompt and
   // history it was produced after (AI-RELY-1 task 0: the provider then
   // serves it stale, or rejects the request where the check is enforced).
@@ -136,7 +146,7 @@ export async function runOperationsAgent(
   conversation.splice(
     0,
     conversation.length,
-    ...fitConversation(conversation, system, options.meter),
+    ...fitConversation(conversation, system, options.meter, tools),
   );
   const historyLength = conversation.length - 1;
   const started = performance.now();
@@ -192,6 +202,7 @@ export async function runOperationsAgent(
       model: options.model,
       meter: options.meter,
       system,
+      tools,
       conversation,
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.onEvent ? { onEvent: options.onEvent } : {}),

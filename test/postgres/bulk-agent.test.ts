@@ -12,6 +12,10 @@ import { startBulkWorker } from '../../apps/api/src/bulk-worker.js';
 import { derivedStateFieldId } from '../../packages/canonical-model/src/board.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import type { ModelAdapter } from '../../packages/operations-agent/src/index.js';
+import {
+  BULK_SAYS,
+  BulkJobs,
+} from '../../packages/postgres-provider/src/bulk-jobs.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import {
@@ -29,6 +33,7 @@ import {
 import {
   f,
   ids,
+  onHand,
   op,
   openingStock,
   purchaseOrder,
@@ -36,6 +41,7 @@ import {
   salesOrder,
   seededCustomer,
   ship,
+  type Arranged,
 } from '../agent/arrange.js';
 
 const COOKIE = 'northstar-demo-actor=manager';
@@ -417,6 +423,239 @@ test('the AI changes many records at once', async (t) => {
             [0, 2, 1],
             again.answer,
           );
+        },
+      );
+
+      await t.test(
+        'what moves stock or binds is left when a line changed since',
+        async () => {
+          const { calgary, cascade, notebook } = ids();
+          const as = <T>(
+            work: (view: Parameters<typeof bulkJobs.look>[0]) => Promise<T>,
+          ) => runtime.entry.run({ headers: { cookie: COOKIE } }, work);
+          /** The job is looked at, one record gets another line, then the yes. */
+          const job = async (
+            local: string,
+            type: string,
+            records: readonly string[],
+            change: () => Promise<unknown>,
+          ) => {
+            const preview = await as((view) =>
+              bulkJobs.prepare(view, COMPANY, {
+                operationId: op(local),
+                queryId: q(`${type}_list`),
+                list: {
+                  [`${NS}:parameter.${type}_list_legal_entity_scope`]: COMPANY,
+                },
+                recordIds: records,
+                change: {},
+              }),
+            );
+            const { jobId } = preview.job;
+            await change();
+            await as((view) =>
+              bulkJobs.begin(view, COMPANY, jobId, randomUUID()),
+            );
+            const now = await as((view) =>
+              bulkJobs.advance(view, COMPANY, jobId, 60_000),
+            );
+            const [left] = await as((view) =>
+              bulkJobs.records(view, COMPANY, jobId, ['skipped', 'failed']),
+            );
+            assert.deepEqual(
+              [now.state, now.done, now.skipped, left?.recordId, left?.why],
+              ['done', 1, 1, records[1], BULK_SAYS.changed],
+              local,
+            );
+          };
+          const buys: Arranged[] = [];
+          for (const quantity of ['1', '2'])
+            buys.push(
+              await purchaseOrder(
+                world,
+                cascade,
+                [{ item: notebook, quantity, price: '10' }],
+                false,
+              ),
+            );
+          await job(
+            'purchase_order_release',
+            'purchase_order',
+            buys.map(({ recordId }) => recordId),
+            () =>
+              world.create(
+                'purchase_order_line',
+                {
+                  line_number: '2',
+                  item_id: notebook,
+                  ordered_quantity: '400',
+                  unit_price: '10',
+                },
+                { order: buys[1]!.recordId },
+              ),
+          );
+          const sales: Arranged[] = [];
+          for (const quantity of ['1', '2'])
+            sales.push(
+              await salesOrder(
+                world,
+                seededCustomer(),
+                [{ item: notebook, quantity, price: '10' }],
+                false,
+              ),
+            );
+          await job(
+            'sales_order_release',
+            'sales_order',
+            sales.map(({ recordId }) => recordId),
+            () =>
+              world.create(
+                'sales_order_line',
+                {
+                  line_number: '2',
+                  item_id: notebook,
+                  ordered_quantity: '400',
+                  unit_id: 'EA',
+                  unit_price: '10',
+                },
+                { order: sales[1]!.recordId },
+              ),
+          );
+          // A stock document: what is on hand is what was read.
+          const line = (document: string, number: string, quantity: string) =>
+            world.create(
+              'inventory_transaction_line',
+              {
+                from_location_id: null,
+                to_location_id: calgary,
+                item_id: notebook,
+                line_number: number,
+                quantity,
+                unit_id: 'EA',
+              },
+              { transaction: document },
+            );
+          const slips: string[] = [];
+          for (const at of ['1', '2']) {
+            const now = new Date().toISOString();
+            const recordId = randomUUID();
+            await world.create(
+              'inventory_transaction',
+              {
+                actor_id: 'bulk',
+                recorded_at: now,
+                source_id: recordId,
+                source_type: 'inventoryTransaction',
+                state: `${NS}:option.inventory_transaction_state_draft`,
+                effective_at: now,
+                reason_code: 'COUNT',
+                reason_narrative: `Found ${at}`,
+                type: `${NS}:option.inventory_transaction_type_adjustment`,
+              },
+              {},
+              recordId,
+            );
+            await line(recordId, '1', '3');
+            slips.push(recordId);
+          }
+          const before = Number(await onHand(world, notebook, calgary));
+          await job(
+            'inventory_transaction_post',
+            'inventory_transaction',
+            slips,
+            () => line(slips[1]!, '2', '400'),
+          );
+          assert.equal(
+            Number(await onHand(world, notebook, calgary)),
+            before + 3,
+          );
+        },
+      );
+
+      await t.test('a job that was begun is never told as failed', async () => {
+        await parts('RUNS', 3);
+        // The wait for it breaks: it is under way all the same.
+        const { advance, begin } = BulkJobs.prototype;
+        bulkJobs.advance = () => Promise.reject(new Error('broken'));
+        const said = await say(once(raise('RUNS'))).finally(() => {
+          Reflect.deleteProperty(bulkJobs, 'advance');
+        });
+        assert.doesNotMatch(said.answer, /"outcome":"failed"|broken/u);
+        const bulk = bulkOf(said.answer);
+        assert.deepEqual([bulk.state, bulk.done], ['running', 0], said.answer);
+        await runtime.entry.run({ headers: { cookie: COOKIE } }, (view) =>
+          advance.call(bulkJobs, view, COMPANY, String(bulk.job), 60_000),
+        );
+        assert.deepEqual(await prices('RUNS'), Array(3).fill('105'));
+
+        // The answer to the yes itself is lost, as when the server ends just
+        // then: whoever takes the chat up finds the job by its key.
+        await parts('LOST', 3);
+        let begun = 0;
+        bulkJobs.begin = async (...input) => {
+          begun += 1;
+          await begin.apply(bulkJobs, input);
+          throw Object.assign(new Error('gone'), { code: 'ECONNRESET' });
+        };
+        const seen = troubles.length;
+        const told = await say(once(raise('LOST'))).finally(() => {
+          Reflect.deleteProperty(bulkJobs, 'begin');
+        });
+        assert.equal(begun, 1);
+        assert.match(told.answer, /"outcome":"succeeded"/u);
+        assert.doesNotMatch(told.answer, /"outcome":"failed"/u);
+        const jobs = await runtime.entry.run(
+          { headers: { cookie: COOKIE } },
+          (view) => bulkJobs.mine(view, COMPANY),
+        );
+        const lost = jobs.find(({ state }) => state === 'running')!;
+        await runtime.entry.run({ headers: { cookie: COOKIE } }, (view) =>
+          advance.call(bulkJobs, view, COMPANY, lost.jobId, 60_000),
+        );
+        // Once, not twice.
+        assert.deepEqual(await prices('LOST'), Array(3).fill('105'));
+        assert.deepEqual(troubles.splice(seen).map(String), ['Error: gone']);
+      });
+
+      await t.test(
+        'the AI goes on with the rest, and never chooses again',
+        async () => {
+          await parts('REST', 130);
+          const preview = await runtime.entry.run(
+            { headers: { cookie: COOKIE } },
+            async (view) => {
+              const { job } = await bulkJobs.prepare(view, COMPANY, {
+                operationId: op('item_update'),
+                queryId: q('item_list'),
+                list: { list: { search: 'REST-' } },
+                change: {
+                  [PRICE]: {
+                    work: {
+                      kind: 'arithmetic',
+                      operator: 'multiply',
+                      left: { kind: 'field', fieldId: PRICE },
+                      right: { kind: 'decimalLiteral', value: '1.05' },
+                    },
+                  },
+                },
+              });
+              await bulkJobs.begin(view, COMPANY, job.jobId, randomUUID());
+              return bulkJobs.advance(view, COMPANY, job.jobId, 0);
+            },
+          );
+          assert.ok(preview.done > 0 && preview.done < 130);
+          const stop = await say(once({ job: preview.jobId, turn: 'stop' }));
+          const { ways } = bulkOf(stop.answer);
+          assert.match(String(ways), /"turn": "rest"/u);
+          assert.match(String(ways), /"turn": "undo"/u);
+          assert.match(String(ways), /Never select its records again/u);
+          const rest = await say(once({ job: preview.jobId, turn: 'rest' }));
+          assert.equal(
+            bulkOf(rest.answer).done,
+            130 - preview.done,
+            rest.answer,
+          );
+          assert.deepEqual(await prices('REST'), Array(130).fill('105'));
         },
       );
 

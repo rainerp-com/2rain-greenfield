@@ -173,6 +173,7 @@ test('neither the AI nor company code can reach the limits', () => {
     [
       ['addAiLimit', 'engine', null],
       ['liftAiLimit', 'engine', null],
+      ['stopBulkJob', 'engine', null],
     ],
   );
   const buttons = /StepButtonGateway|stepButtons\b/u;

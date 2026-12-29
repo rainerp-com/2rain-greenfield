@@ -11,9 +11,13 @@ import {
 } from '../../packages/canonical-model/src/bulk-change.js';
 import {
   bulkConditions,
+  bulkStanding,
   bulkTerm,
   BulkWordsError,
 } from '../../packages/operations-agent/src/bulk-plan.js';
+import { systemPrompt } from '../../packages/operations-agent/src/loop.js';
+import { operationsAgentTools } from '../../packages/operations-agent/src/tools.js';
+import type { BulkJob } from '../../packages/postgres-provider/src/bulk-jobs.js';
 import { parseBoundCondition } from '../../packages/canonical-model/src/index.js';
 
 // BULK-1: what each record of a job gets, worked out by the one expression
@@ -213,4 +217,52 @@ test('the short words of the AI become the conditions and terms that a list has'
       right: number('1.05'),
     },
   );
+});
+
+test('the AI is told of many records only where jobs over them are open', () => {
+  const words = (manyAtOnce: boolean) =>
+    JSON.stringify([
+      systemPrompt({ businessMap: 'a map', turnContext: '', manyAtOnce }),
+      operationsAgentTools(manyAtOnce),
+    ]);
+  assert.doesNotMatch(words(false), /many records|"job"|"turn"|"change"/iu);
+  assert.equal(
+    systemPrompt(),
+    systemPrompt({ businessMap: '', turnContext: '' }),
+  );
+  const open = words(true);
+  assert.match(open, /plan it once with a selection/u);
+  assert.match(open, /"turn":\{"type":"string","enum":\[[^\]]*"rest"/u);
+  assert.match(open, /never select its records again/u);
+  assert.deepEqual(
+    operationsAgentTools(true).map(({ name }) => name),
+    operationsAgentTools(false).map(({ name }) => name),
+  );
+});
+
+test('of a job that ended early the AI hears two ways on, and that choosing again does it twice', () => {
+  const job = {
+    jobId: 'a-job',
+    state: 'paused',
+    why: 'changed',
+    total: 100,
+    done: 40,
+    skipped: 1,
+    failed: 2,
+    rest: 0,
+  } as unknown as BulkJob;
+  const said = (more: Partial<BulkJob>) =>
+    bulkStanding({ ...job, ...more }, [], []) as Record<string, unknown>;
+  for (const one of [
+    said({}),
+    said({ state: 'stopped', why: 'owner', rest: 59 }),
+  ]) {
+    assert.equal(one.notDoneYet, 59);
+    assert.match(String(one.ways), /"turn": "rest".*"turn": "undo"/u);
+    assert.match(String(one.ways), /changed a second time/u);
+    assert.doesNotMatch(JSON.stringify(one), /plan (?:it|the rest) again/u);
+  }
+  // A person paused it, or its rest was taken up: there is nothing to choose.
+  assert.equal(said({ why: null }).ways, undefined);
+  assert.equal(said({ state: 'stopped', why: null }).ways, undefined);
 });

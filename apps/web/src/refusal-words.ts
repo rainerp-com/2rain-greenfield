@@ -92,7 +92,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
-    bulk: 'state',
+    bulk: 'ending gone restTaken state undone',
     companyMove: 'changed',
     intercompany: 'billDiffers changed',
     booking:

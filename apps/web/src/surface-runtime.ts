@@ -16,7 +16,10 @@ import {
   type TickRunGateway,
 } from './tick-actions.js';
 import { BULK_ALL, BULK_JOB, bulkable, bulkPages } from './bulk-pages.js';
-import type { BulkJobs } from '../../../packages/postgres-provider/src/bulk-jobs.js';
+import type {
+  BulkCompanyJob,
+  BulkJobs,
+} from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
@@ -1432,6 +1435,11 @@ export interface SurfaceRuntimeGateways {
   readonly tickRun?: TickRunGateway;
   /** BULK-1: the same for all records that match; only in the local demo. */
   readonly bulkJobs?: BulkJobs | null;
+  /** The same as an owner of the business sees them, on the company's page. */
+  readonly companyJobs?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly BulkCompanyJob[]>;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
   /** AI-BASE-1: the limits of one company's AI; only where chats are kept. */
   readonly aiLimits?: (

@@ -78,8 +78,8 @@
       "name": "bulk-amount-changed-by-a-line",
       "claim": "A document whose amount was changed by a line after the preview is not moved on by the job: the limit and the yes were about the amount that was shown.",
       "file": "packages/postgres-provider/src/bulk-jobs.ts",
-      "original": "      if (amount && !(await this.#sameAmount(view, job, amount, one)))\n",
-      "replacement": "      if (amount && !amount.fieldId)\n",
+      "original": "      if (seenOf({ about, lines, review }) !== seen) throw new SeenChanged();\n",
+      "replacement": "      if (seenOf({ about, lines, review }) === '') throw new SeenChanged();\n",
       "test": {
         "files": ["test/postgres/bulk-jobs.test.ts"],
         "namePattern": "one change to many records"
@@ -89,6 +89,88 @@
           "file": "test/postgres/bulk-jobs.test.ts",
           "name": "what it moves is added up, and looked at again",
           "expected": "skipped|strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bulk-lines-changed-since-the-yes",
+      "claim": "A document whose lines changed after the preview is not issued, and no other operation that goes one by one is done to it, whether the operation names an amount or not.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "      if (seenOf({ about, lines, review }) !== seen) throw new SeenChanged();\n",
+      "replacement": "      if (about && seenOf({ about, lines, review }) !== seen)\n        throw new SeenChanged();\n",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "an invoice whose lines changed since is not issued",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "a line that comes in the last moment waits, or is seen",
+          "expected": "deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "every operation that goes one by one, on a type without an amount",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bulk-rest-only-what-was-not-done",
+      "claim": "The rest of a stopped job holds only what was not done: no amount is raised twice.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "            'open',\n            'alone',\n            'failed',\n",
+      "replacement": "            'open',\n            'alone',\n            'failed',\n            'done',\n",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "the design changes on the way: the rest, each once",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "bulk-undo-beside-a-piece",
+      "claim": "An undo is refused while a piece of the stopped job is still under way: none of its records is left changed for good.",
+      "file": "db/migrations/0400_bulk_jobs.sql",
+      "original": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE NOWAIT;\n",
+      "replacement": "(d.tenant_id,d.environment_id,of_job)\n      AND r.state IN ('open','alone') ORDER BY r.ordinal FOR UPDATE SKIP LOCKED;\n",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "stop and put back while a piece is still under way",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "bulk-owner-alone",
+      "claim": "Only an owner of the business is told which jobs run in the company and whose they are.",
+      "file": "db/migrations/0400_bulk_jobs.sql",
+      "original": "  PERFORM north_star_internal.agent_limit_owner(c);\n  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('jobId',x.job_id,'ownerId'",
+      "replacement": "  PERFORM north_star_internal.agent_caller(c);\n  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('jobId',x.job_id,'ownerId'",
+      "test": {
+        "files": ["test/postgres/bulk-rest.test.ts"],
+        "namePattern": "what a yes was given to, the rest of a job, and what an owner sees"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "an owner sees what runs, without a value, and stops it",
+          "expected": "Missing expected rejection"
         }
       ]
     }

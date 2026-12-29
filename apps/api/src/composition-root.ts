@@ -451,6 +451,10 @@ export async function startComposedApplication(
             aiLimits: (view, companyId) =>
               agentRuns.limitsOf(view, companyId).list(),
           }),
+          ...(runtime.bulkJobs && {
+            companyJobs: (view, companyId) =>
+              runtime.bulkJobs!.ofCompany(view, companyId).list(),
+          }),
           // SHOP-PLAN-2: a work plan waits for its own review there.
           workPlanDates: runtime.workPlanDates,
         }),

@@ -17,7 +17,8 @@ import { booksAuthored } from './monthly-books-designs.js';
 
 export function aiLimitButtons(authored: unknown) {
   const offered = allPopupOptions(authored as LayoutDefinition).filter(
-    ({ engine }) => engine?.button.ownerOnly,
+    // BULK-1 has a third act for an owner alone (`bulk-stop-button.ts`).
+    ({ engine }) => engine?.button.ownerOnly && engine.kind !== 'stopBulkJob',
   );
   assert.deepEqual(
     offered.map(({ surface, engine }) => [surface, engine!.kind]),

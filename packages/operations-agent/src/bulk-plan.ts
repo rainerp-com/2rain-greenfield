@@ -253,7 +253,7 @@ export function bulkSentence(
     .map(([currency, total]) => `${currency} ${total}`)
     .join(' and ');
   return [
-    `${job.undoOf ? 'puts back' : 'changes'} ${count(change)} of ${count(job.total)}: ${noun}${moves ? `, together ${moves}` : ''}`,
+    `${job.undoOf ? 'puts back' : job.restOf ? 'goes on with what an earlier job did not do and changes' : 'changes'} ${count(change)} of ${count(job.total)}: ${noun}${moves ? `, together ${moves}` : ''}`,
     ...(left.length > 0
       ? [
           `Left out: ${left.map(({ count: n, why }) => `${count(n)} (${why ?? 'no reason given'})`).join(' ')}`,
@@ -280,12 +280,22 @@ export function bulkStanding(
       ? {
           waitsBecause:
             job.why === 'noRight'
-              ? 'the person no longer has the right to do this'
+              ? 'the person no longer had the right to do this'
               : job.why === 'changed'
-                ? 'the system was changed since the preview; plan it again for the rest'
+                ? 'the system was changed since the preview, so it cannot go on as it is'
                 : job.why === 'limit'
-                  ? 'the company has set the AI a limit since; do not try another way round: a person lifts it, or plan the rest again so that a person can say yes'
-                  : job.why,
+                  ? 'the company has set the AI a limit since; do not try another way round: an owner lifts it and it goes on, or the person says yes to the rest'
+                  : job.why === 'owner'
+                    ? 'an owner of the business stopped it'
+                    : job.why,
+        }
+      : {}),
+    // What was done matches the same words as before.
+    ...((job.state === 'stopped' && job.rest > 0) ||
+    (job.state === 'paused' && job.why !== null)
+      ? {
+          notDoneYet: job.total - job.done - job.skipped,
+          ways: `Two ways on, and the person chooses: {"job": "${job.jobId}", "turn": "rest"} plans exactly the records it did not do, with a preview and a yes of its own; {"job": "${job.jobId}", "turn": "undo"} plans to put back what it did. Never select its records again: what was done would be changed a second time.`,
         }
       : {}),
     ...(left.length > 0 ? { reasons: bulkLeft(left) } : {}),

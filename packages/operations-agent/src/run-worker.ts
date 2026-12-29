@@ -65,7 +65,7 @@ import {
   toolEntries,
   type ChatStore,
 } from './run-chats.js';
-import { asData, OPERATIONS_AGENT_TOOLS } from './tools.js';
+import { asData, OPERATIONS_AGENT_TOOLS_FOR_MANY } from './tools.js';
 import { fitted, sumUp, tooLong, windowOf, type Shortened } from './run-sum.js';
 import {
   askModel,
@@ -166,6 +166,8 @@ export interface RunHost {
     operationId: string,
     key: string,
   ): Promise<DeedReceipt | null>;
+  /** BULK-1: whether this job was begun under this key: a job has no receipt. */
+  jobBegan(held: HeldRun, jobId: string, key: string): Promise<boolean>;
 }
 
 /** For a page that is looking. Whoever is not misses nothing that is kept. */
@@ -202,7 +204,8 @@ const HOST_CARRIES_OUT =
   "The host decides about each plan and carries it out: at once where it may, else after the person's yes. The result of erp_plan then holds execution and verification; do not call erp_execute or erp_verify for it. Report the verified change in one line, or explain what stopped. If more of the person's request remains, continue from the observed result. New words of the person can arrive while you work: they count from then on.";
 
 const KEPT_CHAT_TOOLS = Object.freeze([
-  ...OPERATIONS_AGENT_TOOLS,
+  // Kept chats and jobs over many records are open in the same places.
+  ...OPERATIONS_AGENT_TOOLS_FOR_MANY,
   ...CHAT_TOOLS,
 ]);
 
@@ -592,7 +595,10 @@ class Work {
     let real = result;
     if (result.outcome !== 'succeeded') {
       // It looked as if it failed. Only the receipt knows.
-      const receipt = await this.host.receipt(hand.held, step.tool, step.key);
+      const receipt = await this.#receiptOf(
+        step,
+        hand.talk.deeds.get(step.no)?.input,
+      );
       if (receipt?.principalId === hand.held.ownerId)
         real = {
           step: result.step,
@@ -613,6 +619,20 @@ class Work {
       ],
     });
     return real;
+  }
+
+  /** What became of a deed that was sent under this key. A job over many
+   * records is done once it was begun: it goes on by itself. */
+  async #receiptOf(
+    { tool, key }: { readonly tool: string; readonly key: string },
+    input: string | undefined,
+  ): Promise<DeedReceipt | null> {
+    const { held } = this.hand;
+    const jobId = input === undefined ? null : jobOf(input);
+    if (jobId === null) return this.host.receipt(held, tool, key);
+    return (await this.host.jobBegan(held, jobId, key))
+      ? { principalId: held.ownerId, recordId: null, revision: null }
+      : null;
   }
 
   /** A plan is in the store before its first deed is. */
@@ -639,9 +659,7 @@ class Work {
     for (const step of hand.run.steps.filter((s) => s.state === 'underWay')) {
       const deed = hand.talk.deeds.get(step.no);
       const receipt =
-        step.writes && deed
-          ? await this.host.receipt(hand.held, step.tool, step.key)
-          : null;
+        step.writes && deed ? await this.#receiptOf(step, deed.input) : null;
       const found =
         receipt === null
           ? 'notDone'
@@ -1372,6 +1390,13 @@ class Work {
 const decided = ({ kept }: TalkPlan, approved: boolean) =>
   card({ type: 'decided', planId: kept.planId, approved });
 
+/** The job that a deed begins (`#execute` in `session.ts` writes it so). */
+const jobOf = (input: string): string | null => {
+  const deed = JSON.parse(input) as { job?: unknown };
+  return typeof deed.job === 'string' && Object.keys(deed).length === 1
+    ? deed.job
+    : null;
+};
 const recordOf = (input: string): string | null => {
   const { recordId } = JSON.parse(input) as { recordId?: unknown };
   return typeof recordId === 'string' ? recordId : null;

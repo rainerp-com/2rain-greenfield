@@ -2433,6 +2433,9 @@ export class OperationsAgentSession {
     if (!Array.isArray(input.intents) || input.intents.length === 0)
       throw new ToolInputError('intents must be a non-empty array');
     const intents = input.intents;
+    // Where jobs over many records are not open, a plan is as long as it was.
+    if (!this.#options.runtime.bulkJobs && intents.length > 12)
+      throw new ToolInputError('at most 12 steps in one plan');
     if (
       intents.length === 1 &&
       isRecord(intents[0]) &&
@@ -2447,7 +2450,13 @@ export class OperationsAgentSession {
       throw new ToolInputError(
         'A change to many records, or a word about a job, is a plan of its own.',
       );
-    if (many && isRecord(many) && 'job' in many && many.turn !== 'undo')
+    if (
+      many &&
+      isRecord(many) &&
+      'job' in many &&
+      many.turn !== 'undo' &&
+      many.turn !== 'rest'
+    )
       return this.#turnJob(many);
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
@@ -3929,6 +3938,11 @@ export class OperationsAgentSession {
 
   // ------------------------------------------------- BULK-1: many records
 
+  /** Whether jobs over many records are open here: only then is the AI told. */
+  get manyAtOnce(): boolean {
+    return Boolean(this.#options.runtime.bulkJobs);
+  }
+
   get #bulkJobs() {
     const { bulkJobs } = this.#options.runtime;
     if (!bulkJobs)
@@ -3952,7 +3966,7 @@ export class OperationsAgentSession {
     const fixed: Record<string, ImmutableJsonValue> = {};
     let bulk: BulkPreview;
     if ('job' in intent)
-      bulk = await this.#bulkJobs.undo(
+      bulk = await this.#bulkJobs[intent.turn === 'rest' ? 'rest' : 'undo'](
         view,
         companyId,
         requiredText(intent.job, 'job'),
@@ -4165,7 +4179,7 @@ export class OperationsAgentSession {
     const { turn } = intent;
     const jobId = requiredText(intent.job, 'job');
     if (turn !== 'pause' && turn !== 'goOn' && turn !== 'stop')
-      throw new ToolInputError('turn: pause, goOn, stop or undo');
+      throw new ToolInputError('turn: pause, goOn, stop, undo or rest');
     const { companyId } = this.#options;
     return this.#run(async (view) => ({
       outcome: 'done',
@@ -4210,7 +4224,7 @@ export class OperationsAgentSession {
   ): Promise<StepResult> {
     const { companyId } = this.#options;
     const { jobId } = step.bulk!.job;
-    await this.#run(async (view) => {
+    let job = await this.#run(async (view) => {
       const { kind, recordTypeIds } = this.#factsOf(
         step,
         await this.#partOf(view),
@@ -4222,14 +4236,22 @@ export class OperationsAgentSession {
         byPerson: plan.approvedByPerson,
       });
     }, plan.approvedByPerson);
-    const job = await this.#whileItRuns(jobId, BULK_WAIT_MILLISECONDS, signal);
+    // From here on it is under way, whatever becomes of this wait or of the
+    // words about it: told as failed, it would be planned a second time.
+    try {
+      job = await this.#whileItRuns(jobId, BULK_WAIT_MILLISECONDS, signal);
+    } catch {
+      // The worker goes on with it; what was read last is told.
+    }
     return {
       step: step.step,
       operationId: step.operation.operationId,
       outcome: 'succeeded',
       recordId: null,
       revision: null,
-      bulk: await this.#run((view) => this.#standing(view, job)),
+      bulk: await this.#run((view) => this.#standing(view, job)).catch(() =>
+        bulkStanding(job, [], []),
+      ),
     };
   }
 

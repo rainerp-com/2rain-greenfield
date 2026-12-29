@@ -279,6 +279,8 @@ async function pages(
         break;
       case 'undo':
         return preview(host, await jobs.undo(view, company, jobId), null);
+      case 'rest':
+        return preview(host, await jobs.rest(view, company, jobId), null);
       case 'look':
         break;
       default:
@@ -398,18 +400,25 @@ function preview(
   { job, examples, left }: BulkPreview,
   action: CompiledTickAction | null,
 ): TickPage {
-  const title = action?.button ?? 'Put back';
+  const title =
+    action?.button ?? (job.undoOf ? 'Put back' : 'Go on with the rest');
   const change = job.total - job.skipped;
   const out = left.length
     ? panel('Left as they are', listed(reasonLines(left)), 'alert')
     : '';
   if (change === 0)
     return host.shell(
-      `${heading(title)}${out}<p>${job.total === 0 ? 'No record matches now.' : 'No record is left that would change.'}</p>${backTo(host)}`,
+      `${heading(title)}${out}<p>${
+        job.total > 0
+          ? 'No record is left that would change.'
+          : job.undoOf
+            ? 'Nothing is left to put back.'
+            : 'No record matches now.'
+      }</p>${backTo(host)}`,
       422,
     );
   return host.shell(
-    `${heading(title)}${action ? does(action) : ''}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${records(change)} of ${count(job.total)} will change`)}</h2><p>For example:</p>${host.draw.table(
+    `${heading(title)}${action ? does(action) : ''}${job.restOf ? '<p>Only the records that the job before did not do. What it did is not done a second time.</p>' : ''}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${records(change)} of ${count(job.total)} will change`)}</h2><p>For example:</p>${host.draw.table(
       ['Record', 'Now', 'Then'],
       examples.map((one) => [
         one.label ?? 'A record',
@@ -424,7 +433,7 @@ const WAITS: Readonly<Record<string, string>> = {
   noRight:
     'It waits: you no longer have the right to do this. What was done stays done.',
   changed:
-    'It waits: the application was changed since you read it. Stop it and begin again for the rest.',
+    'It cannot go on as it is: the application was changed since you read it. Go on with the rest, which you read first and which leaves out what was done; or put back what was done.',
   limit:
     'It waits: your company has since limited what the AI may do. An owner can lift that.',
 };
@@ -448,16 +457,29 @@ async function standing(host: BulkPageHost, job: BulkJob): Promise<TickPage> {
   const button = (step: string, words: string, first = false) =>
     `<button class="${first ? 'primary' : 'secondary'}-action" type="submit" name="${STEP}" value="${step}">${words}</button>`;
   const ended = job.state === 'done' || job.state === 'stopped';
-  const buttons = ended
-    ? job.done > 0 && !job.undoOf
-      ? [button('undo', 'Put it back')]
-      : []
-    : [
-        ...(job.state === 'running'
-          ? [button('look', 'Look again', true), button('pause', 'Pause')]
-          : [button('goOn', 'Go on', true)]),
-        button('stop', 'Stop'),
-      ];
+  // One that cannot go on as it is has the same two ways as one that is over.
+  const stuck = job.state === 'paused' && job.why === 'changed';
+  const unfinished = stuck || job.rest > 0;
+  const buttons =
+    ended || stuck
+      ? [
+          ...(unfinished ? [button('rest', 'Go on with the rest', true)] : []),
+          ...(job.done > 0 && !job.undoOf && !job.emptied
+            ? [
+                button(
+                  'undo',
+                  unfinished ? 'Put back what was done' : 'Put it back',
+                ),
+              ]
+            : []),
+          ...(stuck ? [button('stop', 'Stop')] : []),
+        ]
+      : [
+          ...(job.state === 'running'
+            ? [button('look', 'Look again', true), button('pause', 'Pause')]
+            : [button('goOn', 'Go on', true)]),
+          button('stop', 'Stop'),
+        ];
   const line = ({ recordId, label, why }: BulkRecord) => {
     const href = host.hrefOf(recordId);
     const name = h(label ?? 'A record');
@@ -467,7 +489,7 @@ async function standing(host: BulkPageHost, job: BulkJob): Promise<TickPage> {
   return host.shell(
     `${heading(wordsOf(job, host.labelOf))}${panel(
       farWords(job),
-      `<p data-bulk-progress>${h(`Changed: ${count(job.done)}. Left as they are: ${count(job.skipped)}. Not possible: ${count(job.failed)}.`)}</p>${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended ? '' : '<p>It goes on when you leave this page.</p>'}${buttons.length ? `<form method="post">${hidden(BULK_JOB, job.jobId)}<p>${buttons.join(' ')}</p></form>` : ''}`,
+      `<p data-bulk-progress>${h(`Changed: ${count(job.done)}. Left as they are: ${count(job.skipped)}. Not possible: ${count(job.failed)}.`)}</p>${job.why && !ended ? `<p role="alert">${h(WAITS[job.why] ?? 'It waits.')}</p>` : ''}${ended && job.why === 'owner' ? '<p role="alert">An owner of the business stopped it. What was done stays done.</p>' : ''}${job.state === 'running' ? '<p>It goes on when you leave this page.</p>' : ''}${buttons.length ? `<form method="post">${hidden(BULK_JOB, job.jobId)}<p>${buttons.join(' ')}</p></form>` : ''}`,
       'status',
     )}${some ? panel('Not changed, and why', `${listed(reasonLines(left))}<h3>Which</h3>${listed([...notDone.map(line), ...(rest > 0 ? [h(`and ${count(rest)} more`)] : [])])}`) : ''}${backTo(host)}`,
   );

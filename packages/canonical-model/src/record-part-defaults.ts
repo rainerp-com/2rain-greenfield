@@ -311,6 +311,13 @@ export const DEFAULT_RECORD_PARTS: readonly DefaultPart[] = [
     'when',
     'above',
   ]),
+  part(
+    'body, every page',
+    'Changes to many records',
+    'bulkjobs/running',
+    'table',
+    ['who', 'records', 'many', 'far', 'state'],
+  ),
   part('costs, every page', 'Changes', 'history/changes', 'table', [
     'when',
     'who',
