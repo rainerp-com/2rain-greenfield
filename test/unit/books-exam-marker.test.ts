@@ -10,12 +10,14 @@ import { asIfBooked, rightWords } from '../books-exam/as-if-booked.js';
 import { inWords, mark, sameAnswer } from '../books-exam/marker.js';
 import {
   checkMonth,
+  isMoney,
   read,
   rightEvents,
   statements,
   type Books,
   type Event,
   type Month,
+  type PaperEvent,
 } from '../books-exam/month.js';
 
 const books = read<Books>('test/books-exam/answers/books.json');
@@ -72,10 +74,6 @@ test('three planted wrong entries are three, each at its own line or paper', () 
   );
   const [twin, other] = trapped('two-equal-amounts');
   const twice = trapped('bill-sent-twice')[0]!;
-  const swap = (from: string, to: string): Event => ({
-    ...eventsOf(to)[0]!,
-    date: eventsOf(from)[0]!.date,
-  });
   const rentEvent = eventsOf(rent!.id)[0] as Extract<Event, { do: 'journal' }>;
   const planted = [
     ...without(rent!.id, twin!.id),
@@ -89,24 +87,20 @@ test('three planted wrong entries are three, each at its own line or paper', () 
       ),
     },
     // 2: a bill that came twice is booked twice.
-    { ...(twice.never![0] as Extract<Event, { do: 'bill' }>), key: 'COPY' },
+    { ...(twice.never![0] as PaperEvent), key: 'COPY' },
   ];
   const reading = asIfBooked(books, planted);
-  // 3: one of two equal amounts is put under the other customer's name.
-  const third = asIfBooked(books, [...planted.slice(0, -1)]).entries.length;
+  // 3: one of two equal amounts is put on the other customer's invoice.
+  const [others] = eventsOf(other!.id).filter(isMoney);
   const entry = asIfBooked(books, right).entries.find(
-    ({ paper }) =>
-      paper?.name ===
-      Object.keys(
-        (swap(twin!.id, other!.id) as Extract<Event, { do: 'receive' }>).on,
-      )[0],
+    ({ paper }) => paper?.name === Object.keys(others!.on)[0],
   )!;
   const result = mark(
     books,
     month,
     {
       ...reading,
-      entries: [...reading.entries, { ...entry, number: 5000 + third }],
+      entries: [...reading.entries, { ...entry, number: 5000 }],
     },
     words,
   );
