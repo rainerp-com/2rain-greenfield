@@ -235,7 +235,8 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
         };
       });
     } catch (error) {
-      if (process.env.BANK_LINES_WHERE) console.log((error as pg.DatabaseError).where);
+      if (process.env.BANK_LINES_WHERE)
+        console.log((error as pg.DatabaseError).where);
       return { said: (error as Error).message };
     }
   };

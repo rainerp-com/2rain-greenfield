@@ -71,9 +71,9 @@
     {
       "name": "bg1-bank-lines-of-another-company",
       "claim": "The bank lines that wait are those of the company asked about (company separation; silent harm: the money of one company is told on the page of another).",
-      "file": "db/migrations/0402_books_gaps.sql",
-      "original": "(a.tenant_id, a.environment_id, a.company_id, a.kind_role_id) = (t, e, company, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
-      "replacement": "(a.tenant_id, a.environment_id, a.kind_role_id) = (t, e, 'northstar.ledger:role.cash')\n        AND x.accounting_date",
+      "file": "db/migrations/0412_bank_lines.sql",
+      "original": "(a.tenant_id, a.environment_id, a.company_id) = (t, e, company)\n        AND (a.kind_role_id",
+      "replacement": "(a.tenant_id, a.environment_id) = (t, e)\n        AND (a.kind_role_id",
       "test": {
         "files": ["test/postgres/books-gaps-month.test.ts"]
       },

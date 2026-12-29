@@ -370,7 +370,7 @@
     {
       "name": "bank-discard-open-only",
       "claim": "Silent change of reconciled facts: only an open reconciliation is discarded; without the state check a completed reconciliation is discarded and its locked matches are released without a reopen.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "file": "db/migrations/0412_bank_lines.sql",
       "original": "  IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationNotOpen'; END IF;\n",
       "replacement": "",
       "test": {
@@ -387,7 +387,7 @@
     {
       "name": "bank-discard-reason",
       "claim": "Missing audit row: a discard keeps the person's typed reason; with a filled-in default reason a blank one is admitted and the audit row carries words nobody wrote.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "file": "db/migrations/0412_bank_lines.sql",
       "original": "  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'discard');\n  IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')\n     OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;\n  reason := nullif(btrim(coalesce(args->>'reason', '')), '');",
       "replacement": "  args := north_star_internal.bank_resolve(head.company, input->'arguments', 'discard');\n  IF coalesce(jsonb_typeof(args->'reason'), 'null') NOT IN ('null', 'string')\n     OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;\n  reason := coalesce(nullif(btrim(coalesce(args->>'reason', '')), ''), 'Discarded');",
       "test": {
