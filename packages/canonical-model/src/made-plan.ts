@@ -447,7 +447,7 @@ export function planMade(input: PlanInput): PlanRow[] {
     const promised = exactUnits(item.promised);
     // The days of what is promised; what no line dated has none.
     let open = promised > 0n ? promised : 0n;
-    const wanted = [...inside];
+    const wanted = inside.map((one) => ({ ...one }));
     for (const one of [...(dated.get(itemId) ?? [])].sort((a, b) =>
       byDay({ day: dayOf(a) }, { day: dayOf(b) }),
     )) {
@@ -463,10 +463,6 @@ export function planMade(input: PlanInput): PlanRow[] {
     // is wanted before it is looked at then, and what has no day too.
     const enough = needOf(item);
     const from = enough?.by ?? null;
-    if (enough && enough.used > 0n)
-      wanted.push({ quantity: enough.used, day: from });
-    if (enough && enough.spare > 0n)
-      wanted.push({ quantity: enough.spare, day: from });
     const late =
       from === null
         ? []
@@ -491,6 +487,27 @@ export function planMade(input: PlanInput): PlanRow[] {
       from === null || (day !== null && compareCodeUnits(day, from) > 0)
         ? day
         : from;
+    /** So much of these is wanted on the first day goods can be here. */
+    const now = (list: readonly { quantity: bigint; day: string | null }[]) =>
+      list
+        .filter(({ day }) => from === null || at(day) === from)
+        .reduce((sum, one) => sum + one.quantity, 0n);
+    const [insideNow, wantedNow] = [now(inside), now(wanted)];
+    if (enough) {
+      // What was used went out for orders like those that are promised now, so
+      // the larger of the two counts, never both: use fills up what is promised
+      // by that day, and covers what is promised after it as far as it goes.
+      let beyond = enough.used > wantedNow ? enough.used - wantedNow : 0n;
+      const fill = beyond;
+      for (const one of wanted.sort(byDay)) {
+        if (from === null || at(one.day) === from) continue;
+        const covered = min(beyond, one.quantity);
+        one.quantity -= covered;
+        beyond -= covered;
+      }
+      for (const quantity of [fill, enough.spare])
+        if (quantity > 0n) wanted.push({ quantity, day: from });
+    }
     let there =
       exactUnits(item.usable) +
       onTheWay +
@@ -498,7 +515,6 @@ export function planMade(input: PlanInput): PlanRow[] {
       lateTotal -
       (promised < 0n ? promised : 0n);
     // Less than nothing on the shelf is missing itself.
-    const belowNothing = there < 0n ? -there : 0n;
     if (there < 0n) {
       wanted.push({ quantity: -there, day: null });
       there = 0n;
@@ -555,19 +571,7 @@ export function planMade(input: PlanInput): PlanRow[] {
       .filter((m) => m.day === null)
       .reduce((sum, m) => sum + m.quantity, 0n);
     const latest = first ? start(item, first.day) : null;
-    // `wanted` also holds what is below nothing on the shelf, use and spare.
-    const now = (list: readonly { quantity: bigint; day: string | null }[]) =>
-      list
-        .filter(({ day }) => from === null || at(day) === from)
-        .reduce((sum, one) => sum + one.quantity, 0n);
     const missingNow = up(settled(now(missing)), 1n);
-    const partsNow = settled(now(inside));
-    const promisedNow =
-      now(wanted) -
-      now(inside) -
-      (enough?.used ?? 0n) -
-      (enough?.spare ?? 0n) -
-      belowNothing;
     rows.push({
       itemId,
       needed: exactDecimal(up(neededTotal, 1n)),
@@ -582,8 +586,8 @@ export function planMade(input: PlanInput): PlanRow[] {
         inStock: exactDecimal(exactUnits(item.usable)),
         inTime: exactDecimal(onTheWay - lateTotal),
         late,
-        promised: exactDecimal(promisedNow),
-        parts: exactDecimal(up(partsNow, 1n)),
+        promised: exactDecimal(wantedNow - insideNow),
+        parts: exactDecimal(up(settled(insideNow), 1n)),
         used: exactDecimal(enough.used),
         spare: exactDecimal(enough.spare),
         drafted: exactDecimal(drafted),

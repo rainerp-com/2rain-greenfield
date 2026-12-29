@@ -79,11 +79,45 @@ test('7 days at 3 a day and 5 spare, 8 there and 10 that come too late: 20', () 
       'On the way by 2027-03-08: 0 KG.',
       'On the way, but too late to count: 10 KG on 2027-03-10.',
       'Promised by 2027-03-08: 0 KG.',
-      'Needed until 2027-03-08: 21 KG. 90 KG left stock in the 30 days up to 2027-02-28, 3 KG a day.',
+      'Used until 2027-03-08: 21 KG. 90 KG left stock in the 30 days up to 2027-02-28, 3 KG a day.',
+      'The larger of the two counts, never both: 21 KG, what is used.',
       'Spare: 5 KG.',
       '18 KG needed, sold in packs of 10 KG, so 20 KG.',
     ],
   );
+});
+
+test('what is used and what is promised are not added: the larger counts', () => {
+  const promised = (quantity: string, day: string | null) =>
+    plan({
+      items: [{ ...clay, promised: quantity }],
+      needs: [{ itemId: 'Clay', quantity, day }],
+    }).get('Clay')!;
+  // 21 + 5 - 8 = 18, whatever of the 21 is promised already.
+  assert.deepEqual(
+    [promised('12', '2027-03-08').missing, promised('12', null).proposed],
+    ['18', '20'],
+  );
+  // 30 + 5 - 8 = 27.
+  const more = promised('30', '2027-03-08');
+  assert.deepEqual([more.missing, more.proposed], ['27', '30']);
+  assert.match(
+    sumLines(more.sum!, clay.enough!, clay.sizes!, {
+      unit: 'KG',
+      proposed: more.proposed,
+      made: false,
+    }).join('\n'),
+    /Promised by 2027-03-08: 30 KG\.\n[^\n]*21 KG[^\n]*\nThe larger of the two counts, never both: 30 KG, what is promised\./u,
+  );
+  // Twelve by day 7 and twelve on day 8: use covers 21 of the 24.
+  const both = plan({
+    items: [{ ...clay, promised: '24' }],
+    needs: [
+      { itemId: 'Clay', quantity: '12', day: '2027-03-08' },
+      { itemId: 'Clay', quantity: '12', day: '2027-03-09' },
+    ],
+  }).get('Clay')!;
+  assert.deepEqual([both.missing, both.sum!.later], ['21', '3']);
 });
 
 test('what comes on the last day counts, a day later it does not', () => {
@@ -139,18 +173,19 @@ test('the same for what is made, and its parts are for what is really made', () 
 });
 
 test('a late delivery still covers what is promised after it', () => {
-  const need = (day: string | null, quantity = '10') =>
+  const need = (day: string | null, quantity = '31') =>
     plan({
       items: [{ ...clay, usable: '26', promised: quantity }],
       needs: [{ itemId: 'Clay', quantity, day }],
     }).get('Clay')!;
-  // The shelf is enough until day 7; the ten of day 9 are for day 30.
+  // The shelf is enough until day 7: 21 used and 5 spare. Of the 31 of day 30
+  // use covers 21, and the ten of day 9 the rest.
   assert.equal(need('2027-03-30').missing, '0');
   // Wanted before they come: not covered by them.
   assert.equal(need('2027-03-09').missing, '10');
   assert.equal(need(null).missing, '10');
   // More than comes: only the rest, and it is said to be later.
-  const more = need('2027-03-30', '14');
+  const more = need('2027-03-30', '35');
   assert.deepEqual(
     [more.missing, more.sum!.missing, more.sum!.later, more.sum!.promised],
     ['4', '0', '4', '0'],
@@ -171,12 +206,12 @@ test('each figure of the sum adds up to what is missing on that day', () => {
     needs: [{ itemId: 'Clay', quantity: '6', day: '2027-03-03' }],
   }).get('Clay')!;
   const { sum } = row;
-  // 9 + 21 + 5 - 4 - 3 - 2 = 26: three of the thirteen have no day.
+  // 21 + 5 - 4 - 3 - 2 = 17, for nine are promised: three have no day.
   assert.deepEqual(
     [sum!.inStock, sum!.inTime, sum!.promised, sum!.drafted, sum!.missing],
-    ['4', '3', '9', '2', '26'],
+    ['4', '3', '9', '2', '17'],
   );
-  assert.equal(row.proposed, '30');
+  assert.equal(row.proposed, '20');
 });
 
 test('too little history and no delivery days are said and count nothing', () => {

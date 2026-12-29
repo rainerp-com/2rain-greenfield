@@ -218,7 +218,7 @@ registerEngineSourceProvider({
       enough
         ? [
             ...(enough.usedDays
-              ? [quantity(used, 'Needed until it can be here', unit)]
+              ? [quantity(used, 'Used until it can be here', unit)]
               : []),
             ...(enough.spare ? [quantity(spare, 'Spare', unit)] : []),
             text(how, 'How it came about'),
@@ -226,7 +226,7 @@ registerEngineSourceProvider({
         : [];
     const enoughWords = !enough
       ? ''
-      : `${enough.sizes ? ' It is rounded up to the smallest order and to whole packs, where one is given.' : ''}${counts ? ' What is used until goods can be here and the spare amount are added, and what is on the way but comes too late for that does not count for it.' : ''}`;
+      : `${enough.sizes ? ' It is rounded up to the smallest order and to whole packs, where one is given.' : ''}${counts ? ' What is used until goods can be here counts where it is more than what is promised by then, never both; the spare amount is added, and what is on the way but comes too late for that does not count for it.' : ''}`;
     const both = {
       speaksOf: 'now' as const,
       companies: 'one' as const,

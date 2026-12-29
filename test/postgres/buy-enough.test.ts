@@ -12,6 +12,7 @@ import { BESIDE_SOURCE } from '../../packages/canonical-model/src/buying-needs-s
 import { BUYING, EXPECTED } from '../helpers/buying-orders.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
 import { ENOUGH, TERMS, withEnough } from '../helpers/enough.js';
+import { SALE } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { partForRecordBooks } from '../helpers/part-for-record-books.js';
 import {
@@ -138,7 +139,8 @@ test(
             `On the way by ${companyDay(7)}: 0 EA.`,
             `On the way, but too late to count: 10 EA on ${companyDay(9)}.`,
             `Promised by ${companyDay(7)}: 0 EA.`,
-            `Needed until ${companyDay(7)}: 21 EA. 90 EA left stock in the 30 days up to ${companyDay(-1)}, 3 EA a day.`,
+            `Used until ${companyDay(7)}: 21 EA. 90 EA left stock in the 30 days up to ${companyDay(-1)}, 3 EA a day.`,
+            'The larger of the two counts, never both: 21 EA, what is used.',
             'Spare: 5 EA.',
             '18 EA needed, sold in packs of 10 EA, so 20 EA.',
           ];
@@ -156,6 +158,36 @@ test(
               assert.equal(asked.fields[`quantity_${clay}`], '20');
               for (const line of SUM)
                 assert.ok(asked.text.includes(line), line);
+            },
+          );
+
+          await t.test(
+            'twelve promised by then change nothing, thirty do',
+            async () => {
+              const first = await m.sale(
+                'Twelve',
+                [[clay, '12']],
+                companyDay(7),
+              );
+              const row = p.row(await p.open(), 'CLAY');
+              assert.equal(row['To order'], '20 EA');
+              assert.match(
+                row['How it came about']!,
+                /Promised by \S+: 12 EA\..*never both: 21 EA, what is used/u,
+              );
+              const more = await m.sale(
+                'Eighteen more',
+                [[clay, '18']],
+                companyDay(5),
+              );
+              const now = p.row(await p.open(), 'CLAY');
+              // 30 + 5 - 8 = 27.
+              assert.equal(now['To order'], '30 EA');
+              assert.match(
+                now['How it came about']!,
+                /never both: 30 EA, what is promised.*27 EA needed/u,
+              );
+              for (const id of [first, more]) await w.move(SALE, id, 'cancel');
             },
           );
 

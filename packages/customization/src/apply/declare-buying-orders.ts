@@ -542,7 +542,7 @@ function enoughSentences(
       ? [
           `It also proposes what is needed until goods ordered today can be here${
             enough.usedDays
-              ? `: what was taken or shipped, less what was put back, in the ${String(enough.usedDays)} whole days before today, for each delivery day of the item. An item that did not move before those days has too little history, and the list says so`
+              ? `: what was taken or shipped, less what was put back, in the ${String(enough.usedDays)} whole days before today, for each delivery day of the item. An item that did not move before those days has too little history, and the list says so. Where more is promised by then, that counts instead, never both`
               : ''
           }${enough.spare ? `${enough.usedDays ? '; ' : ': '}and keeps the spare amount ${labelOf(enough.spare.field)}` : ''}. What is on the way but comes later than that day does not count for it, and each figure of the sum is shown.${
             enough.neededOn

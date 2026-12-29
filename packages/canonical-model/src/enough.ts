@@ -123,8 +123,8 @@ export function besideSizes(
 const withUnit = (quantity: string, unit: string) =>
   `${exactDecimal(exactUnits(quantity))}${unit ? ` ${unit}` : ''}`;
 
-/** What must be there on the day the goods can be here, beside what is promised
- * and needed: use until then, and the spare amount. */
+/** What must be there on the day the goods can be here: use until then, where it
+ * is more than what is promised by then, and the spare amount beside it. */
 export interface EnoughNeed {
   /** The first day goods ordered today are here; null: nobody said how long
    * it takes. */
@@ -186,6 +186,9 @@ export function sumLines(
   const count = (quantity: string) => withUnit(quantity, unit);
   const { used } = enough;
   const by = sum.by === null ? '' : ` by ${sum.by}`;
+  const wanted = exactUnits(sum.promised) + exactUnits(sum.parts);
+  const byUse = exactUnits(sum.used) > wanted;
+  const larger = byUse ? sum.used : exactDecimal(wanted);
   const all = exactDecimal(exactUnits(sum.missing) + exactUnits(sum.later));
   return [
     `In stock: ${count(sum.inStock)}.`,
@@ -202,14 +205,15 @@ export function sumLines(
       ? []
       : 'short' in used
         ? [
-            `Needed until it can be here: too little history. Nothing of it moved before ${used.from}, and use is counted over ${String(used.days)} days.`,
+            `Used until it can be here: too little history. Nothing of it moved before ${used.from}, and use is counted over ${String(used.days)} days.`,
           ]
         : sum.by === null
           ? [
-              `Needed until it can be here: not known, for nobody said how many days it takes. ${usedWords(used, unit)}`,
+              `Used until it can be here: not known, for nobody said how many days it takes. ${usedWords(used, unit)}`,
             ]
           : [
-              `Needed until ${sum.by}: ${count(sum.used)}. ${usedWords(used, unit)}`,
+              `Used until ${sum.by}: ${count(sum.used)}. ${usedWords(used, unit)}`,
+              `The larger of the two counts, never both: ${count(larger)}${byUse ? ', what is used' : `, what is promised${sum.parts === '0' ? '' : ' and needed for made parts'}`}.`,
             ]),
     ...(enough.spare === null ? [] : [`Spare: ${count(sum.spare)}.`]),
     ...(sum.drafted === '0'
