@@ -1622,7 +1622,9 @@ export class PostgresDocumentGateway implements DocumentGateway {
         409,
         `${leftOutSentence(leftOut)} Nothing was made. ${
           agreedWithout === undefined
-            ? 'Only a whole paper can be sent: ask somebody who may see all of it.'
+            ? leftOut.every(({ untold }) => untold)
+              ? 'Only a whole paper can be sent.'
+              : 'Only a whole paper can be sent: ask somebody who may see all of it.'
             : 'Press Generate PDF again to make it without them. It is then for use inside the company: it cannot be sent or signed.'
         }`,
         { without: leftOutDigest },

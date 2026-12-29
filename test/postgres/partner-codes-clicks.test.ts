@@ -269,6 +269,102 @@ test(
           );
 
           await t.test(
+            'a scan on a saved record goes by the partner it names',
+            async () => {
+              // Only Ada calls a bulb so: Bolt.
+              await tag(ada, bolt, '4712');
+              const saved = await add(
+                'crate',
+                { name: 'Saved' },
+                { grower: bo },
+              );
+              await add(
+                'crate_lines',
+                { line_number: '1', how_many: '1' },
+                { parent: saved, bulb: hinge },
+              );
+              const edit = async (recordId: string) => {
+                await page.goto(
+                  `${app.baseUrl}/?surface=${N}surface.custom_crate_detail&record=${recordId}&${N}parameter.custom_crate_get_legal_entity_scope=${COMPANY}`,
+                );
+                await page
+                  .getByRole('link', { name: 'Edit', exact: true })
+                  .click();
+                await page.locator('tr[data-draft-line]').first().waitFor();
+              };
+              const lines = page.locator('tr[data-draft-line]');
+              const told = page.locator('[data-scan-said]');
+              const did = page.locator('[data-scan-did]');
+              const scan = async (code: string) => {
+                await page.locator('h1').first().click();
+                await scannerTypes(page, code, 'Enter');
+              };
+              await edit(saved);
+              await scan('4712');
+              await page.locator('[data-scan-said], [data-scan-did]').waitFor();
+              assert.match(
+                await told.innerText(),
+                /“4712” is only a part of a name or number\. Nothing was changed/u,
+              );
+              assert.equal(await lines.count(), 1);
+              // Both have it: it is Bo's, without a question.
+              await scan('4711');
+              await did.filter({ hasText: 'Bolt' }).waitFor();
+              assert.match(
+                await did.innerText(),
+                /Bolt: line 2, How many 1, added\. Found as 4711 at Bo\./u,
+              );
+              assert.equal(await lines.count(), 2);
+              // The same in a pop-up over it.
+              await box('Line 2 bulb').click();
+              await page.getByRole('option', { name: '+ New bulb' }).click();
+              await page.locator('dialog[open]').waitFor();
+              await page
+                .locator('dialog[open]')
+                .getByLabel(/^Name/u)
+                .press('Tab');
+              await scannerTypes(page, '4712', 'Enter');
+              await told.filter({ hasText: '4712' }).waitFor();
+              assert.match(
+                await told.innerText(),
+                /“4712” is only a part of a name or number\. Nothing was changed/u,
+              );
+              // On its own page, which has no form.
+              await page.goto(
+                `${app.baseUrl}/?surface=${N}surface.custom_crate_detail&record=${saved}&${N}parameter.custom_crate_get_legal_entity_scope=${COMPANY}`,
+              );
+              await scan('4712');
+              await told.filter({ hasText: '4712' }).waitFor();
+              // Where nobody is named, the note says whose code it was.
+              const free = await add('crate', { name: 'Free' });
+              await add(
+                'crate_lines',
+                { line_number: '1', how_many: '1' },
+                { parent: free, bulb: hinge },
+              );
+              await edit(free);
+              await scan('4712');
+              await did.filter({ hasText: 'Bolt' }).waitFor();
+              assert.match(
+                await did.innerText(),
+                /added\. Found as 4712 at Ada\./u,
+              );
+              // And in a box, and in a list to choose from.
+              await box('Line 2 bulb').click();
+              await scannerTypes(page, 'HX-9', 'Enter');
+              await did.filter({ hasText: 'HX-9' }).waitFor();
+              assert.match(
+                await did.innerText(),
+                /Hinge, by a scan\..*Found as HX-9 at Bo\./u,
+              );
+              await form('bed');
+              await page.locator('select[name$="custom_bed_bulb"]').focus();
+              await scannerTypes(page, 'HX-9', 'Enter');
+              await told.filter({ hasText: 'Found as HX-9 at Bo.' }).waitFor();
+            },
+          );
+
+          await t.test(
             'the paper says the partner’s code and words',
             async () => {
               let last = '';

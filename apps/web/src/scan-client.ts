@@ -243,6 +243,11 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
   const csrf = () => document.querySelector('meta[name=erp-csrf]')?.content;
   const parsed = async (response) => new DOMParser().parseFromString(await response.text(), 'text/html');
 
+  /** PARTNER-CODES-1: the note of the draft says whose code it was, too. */
+  const tellWhose = (where, record) => {
+    const words = record.found && where?.querySelector('[data-scan-did] p');
+    if (words) words.append(record.found);
+  };
   /** A box of the draft takes the record through the draft's own field answer. */
   const fillField = async (box, record) => {
     for (let turn = 0; box.getAttribute('aria-busy') === 'true' && turn < 60; turn += 1) await pause(50);
@@ -252,6 +257,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     await new Promise((resolve) => {
       field.dispatchEvent(new CustomEvent('northstar-scan-take', { bubbles: true, detail: { recordId: record.recordId, done: resolve } }));
     });
+    tellWhose(document, record);
   };
   /** The draft counts the record in its lines, and the page shows them as the
    * server has them now. It does so only when the answer is a draft that can be
@@ -286,6 +292,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     here.replaceChildren(...[...rows.childNodes].map((one) => document.importNode(one, true)));
     const told = page.getElementById('draft-editor-live');
     const live = document.getElementById('draft-editor-live');
+    tellWhose(told, record);
     if (told && live) live.replaceChildren(...[...told.childNodes].map((one) => document.importNode(one, true)));
     for (const [name, value] of typed) {
       const control = form.elements.namedItem(name);
@@ -304,7 +311,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
       box.dispatchEvent(new Event('change', { bubbles: true }));
     };
     set(record.recordId);
-    say(nameOf(box) + ': ' + option.textContent + '.' + (record.number ? ' The number ' + record.number + ' is kept nowhere by that box.' : ''), [button('Undo', () => { set(before); say(nameOf(box) + ' is as it was before the scan.'); })]);
+    say(nameOf(box) + ': ' + option.textContent + '.' + (record.number ? ' The number ' + record.number + ' is kept nowhere by that box.' : '') + record.found, [button('Undo', () => { set(before); say(nameOf(box) + ' is as it was before the scan.'); })]);
   };
 
   const run = async (one) => {
@@ -317,7 +324,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     // The page was left meanwhile, and the next one named it.
     if (one.told) return;
     if (!response.ok || !list) throw new Error('no answer');
-    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, number: one.dataset.number || '', label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
+    const records = [...list.querySelectorAll('a')].map((one) => ({ entityId: one.dataset.entity, recordId: one.dataset.record, number: one.dataset.number || '', found: one.dataset.said ? ' Found as ' + one.dataset.said + '.' : '', label: one.textContent, href: one.getAttribute('href'), starts: JSON.parse(one.dataset.starts || '[]') }));
     const focused = placeOf(target);
     const plain = writes(target) && !focused;
     const partly = list.hasAttribute('data-name-only');
@@ -361,7 +368,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     if (place.box.matches('select')) return fillSelect(place.box, record);
     await fillField(place.box, record);
     // This box takes the record: which one of it was scanned goes nowhere.
-    if (record.number) say(place.label + ' is filled. The number ' + record.number + ' is kept nowhere by that box.');
+    if (record.number) say(place.label + ' is filled. The number ' + record.number + ' is kept nowhere by that box.' + record.found);
   };
   // One after the other: each scan has one result, and none is lost while the
   // one before is answered. A scan that failed says so; it is never sent again.

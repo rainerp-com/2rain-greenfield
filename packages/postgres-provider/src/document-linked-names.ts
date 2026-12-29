@@ -52,7 +52,10 @@ import {
   type DocumentSourceContext,
 } from './document-template-sources.js';
 import { pinnedPartnerCodes } from '../../canonical-model/src/partner-codes.js';
-import { codesOfThing } from '../../runtime/src/partner-codes.js';
+import {
+  codeRowsOfThing,
+  codesOfThing,
+} from '../../runtime/src/partner-codes.js';
 import type { LeftOutPart } from './document-linked-sources.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -348,10 +351,19 @@ export type AsIssued = ((
 ) => Promise<ReadonlyMap<string, ReadonlyMap<string, unknown>>>) & {
   /** Where the Issue stands in the order of all changes. */
   readonly order: string;
+  /** The records whose link went from one of these to another one since. */
+  readonly leftSince: (
+    entityId: string,
+    relationId: string,
+    targetIds: readonly string[],
+  ) => Promise<readonly string[]>;
 };
+/** What the change documents call whether a record is archived. */
+const ARCHIVED = 'archiveStatus';
 
 /** PARTNER-CODES-1: when each of these records was added, in the order of all
- * changes: of several codes for one thing a paper prints the last one. */
+ * changes: of several codes for one thing a paper prints the last one. One
+ * whose first writing left no document is absent. */
 export type AddedOrder = (
   entityId: string,
   recordIds: readonly string[],
@@ -366,7 +378,7 @@ export const addedOrderReader =
         `SELECT record_id AS record, min(stored_order)::text AS at
            FROM platform.trust_business_change_documents
           WHERE tenant_id = $1 AND environment_id = $2 AND record_type = $3
-            AND record_id = ANY($4::text[])
+            AND record_id = ANY($4::text[]) AND revision = 1
           GROUP BY record_id`,
         [context.tenantId, context.environmentId, entityId, [...recordIds]],
       ),
@@ -407,7 +419,9 @@ export async function asIssuedReader(
     recordIds: readonly string[],
     fieldIds: readonly string[],
   ) => {
-    const byName = new Map(fieldIds.map((id) => [auditFieldId(id), id]));
+    const byName = new Map(
+      fieldIds.map((id) => [id === ARCHIVED ? id : auditFieldId(id), id]),
+    );
     const changed = new Map<string, Map<string, unknown>>();
     if (!recordIds.length || !byName.size) return changed;
     const rows = await withTrustedRequestRead(pool, context, async (client) => {
@@ -451,7 +465,29 @@ export async function asIssuedReader(
     }
     return changed;
   };
-  return Object.assign(words, { order: issued });
+  const leftSince: AsIssued['leftSince'] = async (type, relationId, targets) =>
+    targets.length
+      ? withTrustedRequestRead(pool, context, async (client) => {
+          const { rows } = await client.query<{ record: string }>(
+            `SELECT DISTINCT d.record_id AS record
+               FROM platform.trust_business_change_documents d
+               CROSS JOIN LATERAL jsonb_array_elements(d.changes) c
+              WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
+                AND d.stored_order > $4::bigint
+                AND c->>'fieldId' = $5 AND c #>> '{oldState,value}' = ANY($6::text[])`,
+            [
+              context.tenantId,
+              context.environmentId,
+              type,
+              issued,
+              auditFieldId(relationId),
+              [...targets],
+            ],
+          );
+          return rows.map(({ record }) => record);
+        })
+      : [];
+  return Object.assign(words, { order: issued, leftSince });
 }
 
 type Column = LinkedPlace<{ readonly fieldId: string; readonly label: string }>;
@@ -563,6 +599,8 @@ export function linkedNamesReader({
         throw unavailableBinding();
     const texts = new Map<string, string>();
     const unseen = new Set<string>();
+    /** PARTNER-CODES-1: what nothing tells any more, for nobody. */
+    const untold = new Set<string>();
     /** By its first link, and by its second where it has one. */
     const groups = new Map<string, Map<string | null, Column[]>>();
     const nearLinks = new Map<string, Column['via'][number]>();
@@ -803,37 +841,112 @@ export function linkedNamesReader({
             for (const place of same) unseen.add(placeToken(place));
           else pairs.set(`${thing} ${partner}`, [thing, partner]);
         }
-        const rows = new Map<string, readonly string[]>();
-        const waiting = [...pairs];
-        const next = async () => {
-          for (let one = waiting.shift(); one; one = waiting.shift()) {
-            signal.throwIfAborted();
-            const [key, [thing, partner]] = one;
-            const codes = await codesOfThing(
-              { view, company: target.companyId, queries: gateway },
-              type,
-              thing,
-              partner,
-            ).catch(() => {
+        const ask = { view, company: target.companyId, queries: gateway };
+        /** Four reads at a time. */
+        const each = async <T>(
+          all: Iterable<T>,
+          read: (one: T) => Promise<void>,
+        ) => {
+          const waiting = [...all];
+          const next = async () => {
+            while (waiting.length) {
+              signal.throwIfAborted();
+              await read(waiting.shift()!);
+            }
+          };
+          await Promise.all(Array.from({ length: 4 }, next)).catch(
+            (error: unknown) => {
+              signal.throwIfAborted();
+              if (error instanceof DocumentRequestError) throw error;
               throw unavailableBinding();
-            });
+            },
+          );
+        };
+        const issue = await then();
+        const rows = new Map<string, readonly string[]>();
+        let added: ReadonlyMap<string, bigint>;
+        if (issue) {
+          // As they stood at the Issue: archived, brought back or put at
+          // something else since, a row is judged by what it was that day.
+          // The partner of that day may be another one than is linked now.
+          const side = await reads.access(type.partner.queryId);
+          const shown =
+            side &&
+            (await reads.records(
+              side,
+              [...pairs.values()].map(([, partner]) => partner),
+            ));
+          for (const [key, [, partner]] of pairs)
+            if (!shown?.has(partner)) {
+              pairs.delete(key);
+              for (const place of same) unseen.add(placeToken(place));
+            }
+          const things = [...new Set([...pairs.values()].map(([id]) => id))];
+          const ids = new Set(
+            await issue.leftSince(type.entityId, type.thingRelationId, things),
+          );
+          await each(things, async (thing) => {
+            for (const id of await codeRowsOfThing(ask, type, thing))
+              ids.add(id);
+          });
+          const links = [
+            { side: type.partner, relationId: type.partnerRelationId },
+            { side: type.thing, relationId: type.thingRelationId },
+          ];
+          const stood = await reads.records(
+            seen,
+            [...ids],
+            links.map(({ side, relationId }) => ({
+              relationId,
+              queryId: side.queryId,
+              fieldId: side.fieldId,
+            })),
+          );
+          const linkThen = await linkBefore(
+            seen,
+            stood,
+            links.map(({ relationId }) => relationId),
+          );
+          const archived = await issue(
+            type.entityId,
+            [...stood.keys()],
+            [ARCHIVED],
+          );
+          added = await addedOrder(type.entityId, [...stood.keys()]);
+          const lost = new Set<string>();
+          for (const [id, row] of stood) {
+            const key = links
+              .map(({ relationId }) => linkThen(id, relationId))
+              .reverse()
+              .join(' ');
+            const at = added.get(id);
+            if (
+              !pairs.has(key) ||
+              (archived.get(id)?.get(ARCHIVED) ?? row.archived) === true ||
+              (at !== undefined && at > BigInt(issue.order))
+            )
+              continue;
+            if (at === undefined) lost.add(key);
+            else rows.set(key, [...(rows.get(key) ?? []), id]);
+          }
+          // One without a history may have been the last one of that day.
+          for (const key of lost) rows.delete(key);
+          if (lost.size)
+            for (const place of same) untold.add(placeToken(place));
+        } else {
+          await each(pairs, async ([key, [thing, partner]]) => {
+            const codes = await codesOfThing(ask, type, thing, partner);
             rows.set(
               key,
               codes.map(({ row }) => row.recordId),
             );
-          }
-        };
-        await Promise.all(Array.from({ length: 4 }, next));
-        const added = await addedOrder(
-          type.entityId,
-          [...rows.values()].flat(),
-        );
-        const issue = (await then())?.order;
+          });
+          added = await addedOrder(type.entityId, [...rows.values()].flat());
+        }
         const last = new Map<string, string>();
         for (const [key, ids] of rows) {
           const [newest] = ids
             .map((id) => ({ id, at: added.get(id) ?? 0n }))
-            .filter(({ at }) => issue === undefined || at <= BigInt(issue))
             .sort((a, b) =>
               a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1,
             );
@@ -889,12 +1002,20 @@ export function linkedNamesReader({
       );
       if (theirs.length)
         await fillTheirs(theirs, nearId, nearOf, nearRows, async (partner) => {
-          if (partnerLinks.get(partner) === 'row')
-            return (rowId) => named(linksOf.get(rowId), partner);
+          if (partnerLinks.get(partner) === 'row') {
+            const at = await linkBefore(own, linksOf, [partner]);
+            return (rowId) => at(rowId, partner);
+          }
           const row = await reads.headerLinks(template.headerQueryId, [
             partner,
           ]);
-          return () => named(row, partner);
+          const paper = await reads.access(template.headerQueryId);
+          const at = await linkBefore(
+            paper!,
+            new Map([[target.recordId, row]]),
+            [partner],
+          );
+          return () => at(target.recordId, partner);
         });
       if (!farLinks.length) continue;
       const farNow = await linkBefore(
@@ -923,6 +1044,8 @@ export function linkedNamesReader({
     }
     for (const column of columns)
       if (unseen.has(placeToken(column))) leftOut.push(name(column));
+      else if (untold.has(placeToken(column)))
+        leftOut.push({ ...name(column), untold: true });
     // Part of a column that was not all theirs to see is still told as read.
     return (rowId, column) =>
       texts.get(`${rowId} ${placeToken(column)}`) ?? EMPTY;

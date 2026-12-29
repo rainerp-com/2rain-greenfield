@@ -90,9 +90,17 @@ async function rowsOf(
     readonly matchMode?: 'exactly' | 'begins';
     readonly at?: { readonly relationId: string; readonly recordId: string };
     readonly most?: number;
+    readonly archived?: boolean;
+    readonly cursor?: string | null;
   },
-): Promise<{ readonly codes: readonly PartnerCode[]; readonly more: boolean }> {
-  const none = { codes: [], more: false };
+): Promise<{
+  readonly codes: readonly PartnerCode[];
+  /** Every row that was read, also one whose names are not told. */
+  readonly rowIds: readonly string[];
+  readonly more: boolean;
+  readonly next: string | null;
+}> {
+  const none = { codes: [], rowIds: [], more: false, next: null };
   const list = registeredQueryFromPinnedView(view, type.listQueryId);
   const scope = list?.legalEntityScope;
   if (!list || (scope && !company)) return none;
@@ -101,14 +109,14 @@ async function rowsOf(
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
       queryId: list.queryId,
       arguments: {
-        includeArchived: false,
+        includeArchived: look.archived === true,
         ...(scope && {
           [scope.operand.parameterId]:
             scope.cardinality === 'exactlyOne' ? company : [company!],
         }),
         list: {
           schemaVersion: SHARED_LIST_QUERY_VERSION,
-          cursor: null,
+          cursor: look.cursor ?? null,
           pageSize: Math.min(look.most ?? MOST, list.maximumResultCount),
           search: look.search ?? '',
           matchMode: look.matchMode ?? 'exactly',
@@ -155,7 +163,9 @@ async function rowsOf(
           ]
         : [];
     }),
+    rowIds: result.records.map(({ recordId }) => recordId),
     more: result.listCoverage?.hasMore === true,
+    next: result.listCoverage?.nextCursor ?? null,
   };
 }
 
@@ -397,18 +407,46 @@ export function thingsOf(
   }));
 }
 
+/** Every row at one thing, page after page: what many partners call it. */
+async function rowsOfThing(
+  ask: PartnerCodeAsk,
+  type: BoundPartnerCodes,
+  thingId: string,
+  archived: boolean,
+) {
+  const codes: PartnerCode[] = [];
+  const rowIds: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const read = await rowsOf(ask, type, {
+      at: { relationId: type.thingRelationId, recordId: thingId },
+      most: 100,
+      archived,
+      cursor,
+    });
+    codes.push(...read.codes);
+    rowIds.push(...read.rowIds);
+    cursor = read.next;
+  } while (cursor);
+  return { codes, rowIds };
+}
+
 /** What one partner calls one thing: every code it has there. */
-export async function codesOfThing(
+export const codesOfThing = async (
   ask: PartnerCodeAsk,
   type: BoundPartnerCodes,
   thingId: string,
   partnerId: string,
-): Promise<readonly PartnerCode[]> {
-  const { codes, more } = await rowsOf(ask, type, {
-    at: { relationId: type.thingRelationId, recordId: thingId },
-    most: 100,
-  });
-  const own = codes.filter(({ partner }) => partner.recordId === partnerId);
-  if (own.length || !more) return own;
-  throw new Error('More codes of one record than are read at once.');
-}
+): Promise<readonly PartnerCode[]> =>
+  (await rowsOfThing(ask, type, thingId, false)).codes.filter(
+    ({ partner }) => partner.recordId === partnerId,
+  );
+
+/** The rows that stand at one thing today, of any partner, archived ones too:
+ * what they stood for on another day is told by their history. */
+export const codeRowsOfThing = async (
+  ask: PartnerCodeAsk,
+  type: BoundPartnerCodes,
+  thingId: string,
+): Promise<readonly string[]> =>
+  (await rowsOfThing(ask, type, thingId, true)).rowIds;

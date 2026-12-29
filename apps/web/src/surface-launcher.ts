@@ -639,6 +639,7 @@ export function scanChoices(
         href: `/?${parameters.toString()}`,
         label: `${page.label.replace(/ detail$/iu, '')}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}${record.said ? `, ${record.said}` : ''}`,
         ...(record.trackingNumber && { trackingNumber: record.trackingNumber }),
+        ...(record.said && { said: record.said }),
       },
     ];
   });
@@ -654,7 +655,7 @@ export const renderScanAnswer = (
     one: ScanChoice,
   ) => readonly { readonly href: string; readonly label: string }[] = () => [],
 ): string =>
-  `<!doctype html><meta charset="utf-8"><title>Scan</title><ul data-scanned${!choices.length && nameOnly ? ' data-name-only' : ''}>${choices.map((one) => `<li><a href="${h(one.href)}" data-entity="${h(one.entityId)}" data-record="${h(one.recordId)}"${one.trackingNumber ? ` data-number="${h(one.trackingNumber)}"` : ''}${startsOf(one).length ? ` data-starts="${h(JSON.stringify(startsOf(one)))}"` : ''}>${h(one.label)}</a></li>`).join('')}</ul>`;
+  `<!doctype html><meta charset="utf-8"><title>Scan</title><ul data-scanned${!choices.length && nameOnly ? ' data-name-only' : ''}>${choices.map((one) => `<li><a href="${h(one.href)}" data-entity="${h(one.entityId)}" data-record="${h(one.recordId)}"${one.trackingNumber ? ` data-number="${h(one.trackingNumber)}"` : ''}${one.said ? ` data-said="${h(one.said)}"` : ''}${startsOf(one).length ? ` data-starts="${h(JSON.stringify(startsOf(one)))}"` : ''}>${h(one.label)}</a></li>`).join('')}</ul>`;
 
 /** The one scan form on a launcher page; the primary action submits it. */
 export function launcherScanFormId(surface: CompiledSurfaceDefinition): string {
