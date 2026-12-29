@@ -132,13 +132,17 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           ['roleSends', 'sendPapers'],
           ['roleMonthPrepare', 'prepareMonth'],
           ['rolePartiesAdd', 'addParties'],
+          // DOOR-1: and with it the box beside it, for lists that companies share.
+          ['roleForApps', 'app'],
         ] as const;
         const never = ['ownResult'];
         const first = (await visit(builder)).html;
         for (const [tick, label] of Object.entries(ROLE_CHOICE_LABELS))
           assert.equal(
             first.includes(label),
-            !never.includes(tick) && !own.some(([, one]) => one === tick),
+            !never.includes(tick) &&
+              tick !== 'appShared' &&
+              !own.some(([, one]) => one === tick),
             label,
           );
         for (const [part, tick] of own) {
