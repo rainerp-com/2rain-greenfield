@@ -1,5 +1,5 @@
 /**
- * AI-BASE-1: the limits a company sets on its AI (migration 0399), and the
+ * AI-BASE-1: the limits a company sets on its AI (migration 0404), and the
  * gateway's receipt of a deed, looked up by its key.
  *
  * What a limit means is said in `run-rights.ts`; that only an owner of the

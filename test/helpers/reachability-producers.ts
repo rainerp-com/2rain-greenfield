@@ -174,6 +174,7 @@ export const reachabilityProducers = [
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/work-log-web.test.ts',
     'test/unit/company-code-gives-way.test.ts',
+    'test/unit/agent-run-there.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -239,6 +240,7 @@ export const reachabilityProducers = [
     'test/unit/unit-parts.test.ts',
     'test/unit/work-plan-read.test.ts',
     'test/unit/drawing-block.test.ts',
+    'test/unit/agent-run-talk.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -304,6 +306,7 @@ export const reachabilityProducers = [
     'test/unit/upgrade-staging-retry.test.ts',
     'test/unit/workflow-condition-replay.test.ts',
     'test/unit/company-query.test.ts',
+    'test/unit/agent-run-state.test.ts',
   ]),
   nodeProducer('unit-5', 'unit', 'test:unit:core:5', [
     'test/unit/part-pairs-3.test.ts',
@@ -369,6 +372,7 @@ export const reachabilityProducers = [
     'test/unit/ux-empty-wording.test.ts',
     'test/unit/workflow-happened.test.ts',
     'test/unit/workflow-engine-readers.test.ts',
+    'test/unit/agent-run-rights.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -436,6 +440,7 @@ export const reachabilityProducers = [
     'test/unit/drawing-frame.test.ts',
     'test/unit/picture.test.ts',
     'test/unit/own-page-drawn.test.ts',
+    'test/unit/live-parts.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -503,6 +508,7 @@ export const reachabilityProducers = [
     'test/unit/company-code.test.ts',
     'test/unit/company-query-who.test.ts',
     'test/unit/own-page.test.ts',
+    'test/unit/agent-task-list.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

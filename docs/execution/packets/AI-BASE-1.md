@@ -39,7 +39,7 @@ Read at `8415f85a69`: REVISE (`reviews/AI-BASE-1-code.md` on `claude/review-AI-B
 
 **Logins: none is new**, and no role, permission or right on a table. "The pages" are the login `north_star_runtime`; "the worker" is `north_star_workflow_worker`, which exists already. **Neither can read or write one of the nine tables directly**, only through the functions below.
 
-**Migrations** `0398_agent_runs.sql` and `0399_agent_limits.sql`. The loader refuses a gap, so here they follow main (batch 285) and are numbered again when they land. The reserved 0480 to 0483 are not used (orchestrator, 28 December). No reader number is taken: no release changes its shape.
+**Migrations** `0403_agent_runs.sql` and `0404_agent_limits.sql`. The loader refuses a gap, so here they follow main (batch 285) and are numbered again when they land. The reserved 0480 to 0483 are not used (orchestrator, 28 December). No reader number is taken: no release changes its shape.
 
 Nine tables:
 - `agent_runs`: one row for each chat, job or helper: whose, which company, how far, when to look again.
@@ -196,7 +196,7 @@ Owner, 28 December 2026: "the way the chat panel should work is same as claude c
 
 ## The store
 
-Migration `0398_agent_runs.sql`, provider `packages/postgres-provider/src/agent-run-store.ts`. A run is loaded by folding its events. A change is folded first, on the locked run, and written only if the fold takes it.
+Migration `0403_agent_runs.sql`, provider `packages/postgres-provider/src/agent-run-store.ts`. A run is loaded by folding its events. A change is folded first, on the locked run, and written only if the fold takes it.
 
 **Two doors, one for each login that exists already.** `AgentRunsOfPerson`: a signed-in person, in one company: begin, speak, answer, pause, stop, read, erase. `AgentRunWorker`: the process that does the work: take what is due, write what the AI did, tell another chat, begin and stop helpers, take tasks.
 
