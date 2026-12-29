@@ -814,6 +814,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // COPY-RECORD-1: emitted only when declared; what goes along is a set.
+    ...(authored.languageVersion === 'v6' &&
+      authored.recordCopies && {
+        recordCopies: authored.recordCopies
+          .map((copy) => ({ ...copy, along: sortedStrings(copy.along) }))
+          .sort((left, right) => compareCodeUnits(left.id, right.id)),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {

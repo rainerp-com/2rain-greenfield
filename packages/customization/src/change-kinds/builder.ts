@@ -59,6 +59,8 @@ export function changeKindFormInput(
   const values: Record<string, unknown> = {};
   for (const field of fields) {
     if (field.when && form[field.when.field] !== field.when.value) continue;
+    // What this offer does not ask is no answer that is empty.
+    if (field.shown?.(offer) === false) continue;
     if (field.control === 'checkboxes') {
       values[field.name] = (field.options?.(offer) ?? [])
         .filter((o) => form[`${field.name}:${o.value}`] === 'yes')

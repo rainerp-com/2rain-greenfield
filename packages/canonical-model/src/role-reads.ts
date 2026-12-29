@@ -94,6 +94,9 @@ const WITHHELD: readonly RegExp[] = [
   // runs (`company-query-read.ts`). A choice named only in `gives` is not asked:
   // it shows a label of the design, no record's value.
   /^logicBlocks\[\]\.looksUp\.(?:reads\[\]\.(?:columns|only)\[\]\.of|gives\.columns\[\]\.value\.fieldId)$/u,
+  // COPY-RECORD-1: read at the press as this person; what they may not see is
+  // left out of the new record, and said.
+  /^recordCopies\[\]\.(?:along\[\]|asksField)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
 ];
@@ -126,6 +129,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'operations',
   'permissions',
   'queries',
+  // COPY-RECORD-1: read through the one gateway, as whoever presses.
+  'recordCopies',
   'relations',
   'rollups',
   'stateMachines',

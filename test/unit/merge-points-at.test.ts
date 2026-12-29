@@ -388,6 +388,8 @@ const DESIGN: Readonly<Record<string, string>> = {
     'names a record type; which file a record came from stays with that record',
   recordCodes:
     'names a record type; a code stays with its record, whose page says where a merged one leads',
+  recordCopies:
+    'names a record type and what of it goes along; no record of it',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   recordFollowers:
@@ -405,6 +407,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'farDates',
       'fileImports',
       'recordCodes',
+      'recordCopies',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',

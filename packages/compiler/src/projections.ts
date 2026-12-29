@@ -32,6 +32,10 @@ import {
   declaresRecordCodes,
 } from '../../canonical-model/src/record-codes.js';
 import {
+  bindRecordCopies,
+  declaresRecordCopy,
+} from '../../canonical-model/src/record-copy.js';
+import {
   pricedValues,
   startingEvidence,
   startingValues,
@@ -1506,6 +1510,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       recordCodes: bindRecordCodes(verificationPackageRevision),
+    };
+  }
+  // COPY-RECORD-1: what each copy takes along.
+  if (declaresRecordCopy(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordCopies: bindRecordCopies(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
