@@ -318,6 +318,8 @@ export async function prepare(
       number?: string;
       /** SHOP-RESULT-2: another place than the usual one. */
       place?: string;
+      /** TAX-IN-COST-1: another item than the first one. */
+      item?: string;
     }[],
     at = new Date(Date.now() - 86_400_000),
   ) => {
@@ -339,7 +341,7 @@ export async function prepare(
             unit_price: line.cost,
             amount: '0',
           },
-          { parent: order, product: itemId },
+          { parent: order, product: line.item ?? itemId },
         ),
       );
     await move(T.order, order, 'open');
@@ -363,7 +365,7 @@ export async function prepare(
           },
           {
             parent: receipt,
-            product: itemId,
+            product: line.item ?? itemId,
             stock_location: line.place ?? location,
             origin: orderLines[i]!,
           },
@@ -385,6 +387,7 @@ export async function prepare(
       /** BILL-ACCOUNT-1: the account the line says. */
       account?: string;
       of?: number;
+      item?: string;
     }[],
     header: Values = {},
   ) => {
@@ -409,7 +412,7 @@ export async function prepare(
           parent: bill,
           request: bought.orderLines[line.of ?? i]!,
           delivery: bought.lines[line.of ?? i]!,
-          product: bought.itemId,
+          product: line.item ?? bought.itemId,
         },
       );
     return bill;

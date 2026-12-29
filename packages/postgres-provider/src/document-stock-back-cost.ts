@@ -96,6 +96,10 @@ export function backCost(
   };
 }
 
+/** The most cents one return puts on Price difference as rounding, over all its
+ * items and however often they moved (`stock_return_last` holds the same). */
+export const ROUNDING_OF_ONE_RETURN = 5n;
+
 /** One billed line that goes back, of an item. */
 export interface LastLine {
   readonly line: string;
@@ -109,9 +113,10 @@ export interface LastLine {
  * bill's share: when the last of an item goes back, cents could stay on no
  * goods. One line then takes them along, and its credit puts them on Price
  * difference. Only rounding: at most one cent for each movement of the item
- * since that line's arrival (a transfer moves no cost), so anything more is
- * refused as before. `left` are the cents that would stay. The database works
- * out the same and refuses a document that differs (`stock_return_last`).
+ * since that line's arrival (a transfer moves no cost), and never more than
+ * `ROUNDING_OF_ONE_RETURN` in all, so anything more is refused as before.
+ * `left` are the cents that would stay. The database works out the same and
+ * refuses a document that differs (`stock_return_last`).
  */
 export function lastOfItem(
   billed: readonly LastLine[],

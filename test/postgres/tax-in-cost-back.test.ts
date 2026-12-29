@@ -26,6 +26,34 @@ test('TAX-IN-COST-1: goods that go back, to the last cent', async (t) => {
       return { id, legs: await changed(() => w.confirm(id, op.issueCredit)) };
     };
 
+    /** What the database lets a return of one line leave at, if its share were `minor`. */
+    const lastBy = async (sent: string, minor: number, billed = true) =>
+      (
+        await w.scoped<{ minor: string }>(
+          `SELECT jsonb_path_query(north_star_internal.stock_return_last($1,m.transaction_id,'CAD',
+              jsonb_build_object(m.movement_id,jsonb_build_object('billed',$3::boolean,'minor',$4::numeric))),'$.*.minor')::text AS minor
+             FROM platform.inventory_movement_facts m WHERE m.source_record_id=$2`,
+          [COMPANY, sent, billed, minor],
+        )
+      )[0]!.minor;
+    const TAX_STAYS =
+      /such as freight, or tax that is not claimed back, stands on goods of this item\./u;
+    /** 10 came; 3 are used, one of them twice, and 2 go back before the bill of
+     * 8 with tax B: seven movements. Of the tax 3/10 goes with the 3, so the 5
+     * left hold more of it than their 5/8. */
+    const manyMoves = async (name: string, price: string, amount: string) => {
+      const item = await w.item(name);
+      const lot = await w.lot(item, '10', price);
+      await w.putBack(w.slipOf(await w.takeOut(item, '1')));
+      for (let i = 0; i < 3; i += 1) await w.takeOut(item, '1');
+      for (let i = 0; i < 2; i += 1) await w.back(lot, '1');
+      await w.confirm(
+        await taxed(lot, '8', price, amount, 'JUST-B'),
+        op.issueBill,
+      );
+      return { item, lot };
+    };
+
     // 50.00 claimed in full: tax 3.50. 53.50 claimed by half: tax 3.745. The bill
     // has 7.25 of tax, 5.37 claimed and 1.88 not, all of it on the second line.
     for (const order of ['half first', 'whole first'] as const)
@@ -132,15 +160,8 @@ test('TAX-IN-COST-1: goods that go back, to the last cent', async (t) => {
       assert.equal(await w.agree('nine'), '0');
 
       // The database's own line: one movement since the arrival, so one cent.
-      const last = async (minor: number, billed = true) =>
-        (
-          await w.scoped<{ minor: string }>(
-            `SELECT jsonb_path_query(north_star_internal.stock_return_last($1,m.transaction_id,'CAD',
-                jsonb_build_object(m.movement_id,jsonb_build_object('billed',$3::boolean,'minor',$4::numeric))),'$.*.minor')::text AS minor
-               FROM platform.inventory_movement_facts m WHERE m.source_record_id=$2`,
-            [COMPANY, sent.id, billed, minor],
-          )
-        )[0]!.minor;
+      const last = (minor: number, billed = true) =>
+        lastBy(sent.id, minor, billed);
       assert.equal(await last(-12038), '-12037');
       assert.equal(await last(-12036), '-12037');
       assert.equal(
@@ -238,6 +259,87 @@ test('TAX-IN-COST-1: goods that go back, to the last cent', async (t) => {
         inventory_asset: -6470,
       });
       assert.deepEqual(await told(item), ['0', '0.00', null]);
+    });
+
+    await t.test('0.05 after seven movements still goes', async () => {
+      const { item, lot } = await manyMoves('CEILING', '1.2', '9.6');
+      // Tax 0.67: 0.20 went with the 3, 0.47 is here; the bill's 5/8 are 0.42.
+      assert.deepEqual((await told(item)).slice(0, 2), ['5', 'CAD 6.47']);
+      let sent!: Awaited<ReturnType<typeof w.back>>;
+      assert.deepEqual(
+        await changed(async () => {
+          sent = await w.back(lot, '5');
+        }),
+        { accrued_liability: 647, inventory_asset: -647 },
+      );
+      assert.deepEqual((await credited(sent, '5', '6')).legs, {
+        accrued_liability: -647,
+        payable: 642,
+        purchase_price_variance: 5,
+      });
+      assert.deepEqual(await told(item), ['0', '0.00', null]);
+      await w.agree('five cents');
+      // The database's own line, where seven movements would allow seven cents.
+      assert.equal(await lastBy(sent.id, -642), '-647');
+      assert.equal(await lastBy(sent.id, -652), '-647');
+      for (const six of [-641, -653])
+        assert.equal(
+          await lastBy(sent.id, six),
+          String(six),
+          'six cents were taken for rounding',
+        );
+    });
+
+    await t.test('0.06 after seven movements is refused', async () => {
+      const { item, lot } = await manyMoves('OVER', '1.43', '11.44');
+      // Tax 0.80: 0.24 went with the 3, 0.56 is here; the bill's 5/8 are 0.50.
+      assert.deepEqual((await told(item)).slice(0, 2), ['5', 'CAD 7.71']);
+      const five = await w.draftReturn(lot, [{ quantity: '5' }]);
+      const before = await w.balances();
+      await assert.rejects(w.confirm(five.id, op.sendBack), TAX_STAYS);
+      assert.deepEqual(await w.balances(), before);
+    });
+
+    await t.test('0.03 on each of two items: not in one return', async () => {
+      const [one, two] = [await w.item('PAIR-1'), await w.item('PAIR-2')];
+      const lot = await w.buy(w.supplierId, one, [
+        { quantity: '10', cost: '0.75' },
+        { quantity: '10', cost: '0.75', item: two },
+      ]);
+      for (const item of [one, two])
+        for (let i = 0; i < 3; i += 1) await w.takeOut(item, '1');
+      const both = (quantity: string) =>
+        w.draftReturn(lot, [
+          { line: 0, quantity },
+          { line: 1, quantity },
+        ]);
+      await w.confirm((await both('2')).id, op.sendBack);
+      const line = {
+        quantity: '8',
+        price: '0.75',
+        amount: '6',
+        code: 'JUST-B',
+      };
+      await w.confirm(
+        await w.draftBill(lot, [line, { ...line, item: two }]),
+        op.issueBill,
+      );
+      // Tax 0.42 each: 0.13 went, 0.29 is here; the bill's 5/8 are 0.26.
+      for (const item of [one, two])
+        assert.deepEqual((await told(item)).slice(0, 2), ['5', 'CAD 4.04']);
+      const together = await both('5');
+      const before = await w.balances();
+      await assert.rejects(w.confirm(together.id, op.sendBack), TAX_STAYS);
+      assert.deepEqual(await w.balances(), before);
+      await w.dropReturn(together);
+      for (const at of [0, 1]) {
+        const alone = await w.draftReturn(lot, [{ line: at, quantity: '5' }]);
+        assert.deepEqual(
+          await changed(() => w.confirm(alone.id, op.sendBack)),
+          { accrued_liability: 404, inventory_asset: -404 },
+        );
+      }
+      await w.agree('two items');
     });
 
     await t.test('two bills, only the second has tax', async () => {

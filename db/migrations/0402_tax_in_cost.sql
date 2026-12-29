@@ -673,7 +673,8 @@ CREATE TRIGGER return_one_bill BEFORE INSERT ON platform.stock_return_credits_du
 -- return then takes what stock holds, and its credit puts the difference on Price difference.
 -- Only rounding: at most one cent for each movement of the item since the arrival (a transfer
 -- moves no cost and counts for nothing), and only on a billed line, whose credit is still to
--- come: of several, the one that arrived first. Anything more is refused as before.
+-- come: of several, the one that arrived first; and never more than 5 cents in one return,
+-- however often its items moved. Anything more is refused as before.
 -- `lastOfItem` in document-stock-back-cost.ts is the same rule.
 CREATE FUNCTION north_star_internal.stock_return_last(c uuid,tx uuid,cur text,plan jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
@@ -694,9 +695,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id,v.currency_code)=(t,e,c,b.item_id,cur)),0) AS minor
       FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k
         ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id,k.currency)=(t,e,c,m.movement_id,cur)
-      WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(t,e,c,b.item_id) AND m.transaction_id<>tx) held)
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(t,e,c,b.item_id) AND m.transaction_id<>tx) held
+  ), takes AS (SELECT * FROM left_over WHERE units=0 AND cents<>0 AND abs(cents)<=moves AND minor<=cents)
   SELECT plan||coalesce((SELECT jsonb_object_agg(movement_id,(plan->movement_id::text)||jsonb_build_object('minor',minor-cents))
-    FROM left_over WHERE units=0 AND cents<>0 AND abs(cents)<=moves AND minor<=cents),'{}')
+    FROM takes HAVING sum(abs(cents))<=5),'{}')
 $$;
 
 -- 0261 whole, but for the return that takes the last of an item.
