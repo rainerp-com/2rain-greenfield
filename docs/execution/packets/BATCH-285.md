@@ -72,7 +72,7 @@ Product changes after the join review's `1fcb3b7e7`, each by this lane: the cure
 - **A date far away:** `canonical-model/far-dates.ts` 3, 67 to 95, 120, 122, and `web/far-dates.ts` 35 (`noHour`, T4).
 - **The search says it works by itself:** `canonical-model/find-source.ts` 236.
 - **The time a company's program took is not the engine's:** `postgres-provider/engine-source-list.ts` 226, 262, 461, 487.
-- **What the books hold to a yes:** `compiler/move-approvals.ts` 392 to 394, 412, 423, 439 to 442, 544.
+- **What the books hold to a yes:** `compiler/move-approvals.ts` 392 to 394, 412, 423, 439 to 442.
 - **What a file or a drawing says (T1 to T3):** `web/list-declaration.ts` 1216 to 1218; `web/component-registry.ts` 10388 to 10391, 10407 (`offered`); `web/withheld-names.ts` 25 to 35; `web/surface-runtime.ts` 586, 9240, 9279, 9330.
 - **One home for a record type's table, no behaviour changed:** `postgres-provider/record-table.ts` (new); its callers `fulfillment.ts` 1, 400, 402, `bills-paid-fact.ts` 34, 110, 148, 177, `bought-cost-read.ts` 34, 246 to 698, `called-off-times.ts` 19, 231, `going-out.ts` 22, 145, `taken-up-words.ts` 21, 80, `unbilled-lines-read.ts` 74, 585.
 - **Names only:** `canonical-model/open-item-void.ts` 82, 86 (`billsACustomer`, the old name kept), `customization/customer-credit-refund.ts` 301, `customization/targets.ts` 126 to 128, 516, `web/component-registry.ts` 8453, 8454 with the money forms at 4336 to 4763.

@@ -409,7 +409,7 @@ export function moveApprovalProblem(
   ) as readonly Machine[];
   const uncovered =
     'An approval is declared only on a lifecycle that no other writer moves undeclared: every transition is a generic move or declared by the capability that performs it, and no declared block moves the record.';
-  const covers = (entityId: string, onIssue: boolean): boolean =>
+  const covers = (entityId: string, onIssue = false): boolean =>
     machines
       .filter((machine) => machine.entity.targetId === entityId)
       .every(
@@ -541,7 +541,7 @@ export function moveApprovalProblem(
       };
   }
   for (const [operationId, approval] of bound.changes)
-    if (!covers(approval.header.entityId, false))
+    if (!covers(approval.header.entityId))
       return { subject: operationId, rule: uncovered };
   return null;
 }
