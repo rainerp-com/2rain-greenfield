@@ -194,7 +194,7 @@ This list was held against the picture of the database: between 1144b05546 and t
 **What a customer without rules is offered** (`company-rule`) was pinned again. Compared kind by kind with batch 287, only these moved: the two kinds of change for pages, three buttons for an owner on the page of the company, the list "Asked of you", and the parts offered on record pages.
 
 **Every red seen, and its cause**
-- `scan-starts-clicks`: the hidden box "Name of this chat"; cured. My own part in it scanned again on the page "done", which finds nothing there on batch 287 either (Limits); the part has a file of its own now.
+- `scan-starts-clicks`: the hidden box "Name of this chat"; cured. My own part in it scanned again on the page "done", which finds nothing there on batch 287 either (Limits); the part has a file of its own now. The file's own six parts were green in that same run, and it was not run again.
 - `person-ask`: my new parts looked for a column of another name, for a list that a person without a sign-in cannot have, and for an amount where none had been read. The tests were wrong.
 - `design-writes`, `role-shared-tables`, `source-rights-everywhere`: see above. The last one reads with a pool of its own, where the answers of a server were not set up; set up in the test's helper.
 - `surface-runtime-contract`: BULK-1's fault above. `surface-data-binding`: seven recorded pages, written again; they differ in the address of the style sheet and one line of the page's script.
