@@ -1,6 +1,6 @@
 # CHAT-BLOCK-1: a talk, a list of what runs and a list of tasks, as general blocks
 
-Status: BUILT, slices 1 to 4 of 5 (gates in lane; the full CI has not run on it). Slice 5 waits for PAGES-1
+Status: BUILT, slices 1 to 4 of 5, with the cures of the read (section 15); the full CI has not run on it. Slice 5 is being built
 CI tier: pull request
 Branch `packet/CHAT-BLOCK-1` from `packet/AI-BASE-1`, joined with it at eaf4534ef. Migrations 0490 to 0493 are not used. Reader number 287 is provisional. Design accepted at be9f489e1 with six points (section 12).
 
@@ -114,7 +114,7 @@ Green: types, eslint and prettier on what changed, `regen-shared --check`, `chec
 **Red, and not of this lane:** `test/unit/merge-points-at.test.ts`, the tables of AI-BASE-1 have no answer there yet; the same on its branch alone.
 **Not run:** the whole unit, architecture and PostgreSQL suites, `look.composed-application`. No scripted model drafted such a part from a sentence: the member it would write is tested. No screen reader. No control was added: nothing here writes money, stock or a right.
 
-## 15. The cures of the read (REVISE at a3f85ee63)
+## 15. The cures of the read (REVISE at a3f85ee63), to read as a3f85ee63..8c69f4f071
 | Point | Now | Seen by |
 |---|---|---|
 | B1 | A talk is asked for its last 200 (`last` in `engine-source-list.ts`), "Show older" gives those before; the page sends the ID of the last row it has. What a person may not see all of, and what a company's program worked out, is said in the words of the other blocks | `live-parts.test.ts`: 201 and 230 calls, one added while the page is open, older ones by the keyboard, her own word once; `work-log-talk.test.ts`: 230 entries of a real log, the 228th is there |
@@ -125,7 +125,9 @@ Green: types, eslint and prettier on what changed, `regen-shared --check`, `chec
 | 5, 6, 7 | No link with a control character; `undoLast` says that the gateway puts a record back; the right test is named | architecture |
 | 8 | Customize offers only what is served, see section 5 | unit |
 
-`staff-review-kinds` was red since the first slice: the three ways to show rows had no answer there. They stand as the other three do: they are said inside `placePart`, which is closed whole.
+`staff-review-kinds` was red since the first slice: the three ways to show rows had no answer there. They stand as the other three do: they are said inside `placePart`, which is closed whole. The whole architecture suite showed two more of ours: no coverage decision for `firstPages[].parts[].show` (now `decisions/CHAT-BLOCK-1.json`) and shard numbers with a gap (now 851 and 852).
+
+**Gates of the cures** (Node 22.22.2, PostgreSQL 16, the machine's Chromium). Green: types; eslint and prettier on what changed; `regen-shared --check`; `check-expected-red.sh`; PostgreSQL `live-parts` 13, `work-log-talk` 1, `first-page-clicks` 5, `record-parts-clicks` 1, `record-parts-rights` 5, `staff-chat-browser` 1, `staff-chat-deployed` 1; browser specs `look` 1, `assistant-panel` 2, `assistant-chats` 2; 13 unit and agent files that walk every source, part or change kind (188). The whole `test/architecture`: red are only the five that need a real Docker (`repository-hygiene` "matrix lock and legacy-process waits", `test-lock-observability` "the matrix refuses to run when it cannot record its lease", `dependency-boundaries` three of the "matrix" guard). **Not run:** the whole unit and PostgreSQL suites.
 **Reader's note for engines:** a list that takes `reorder` needs an order of its own, else it stands by the row's ID.
 
 ## 16. For the join
