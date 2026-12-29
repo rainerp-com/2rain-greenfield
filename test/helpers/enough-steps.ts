@@ -10,10 +10,10 @@ import {
   JOB,
   ORDER,
 } from './part-for-record-designs.js';
-import type { partForRecordService } from './part-for-record-world.js';
+import type { partForRecordStepsOf } from './part-for-record-world.js';
 
-type World = Awaited<ReturnType<typeof partForRecordService>>;
-type Pool = Parameters<typeof partForRecordService>[4];
+type World = Awaited<ReturnType<typeof partForRecordStepsOf>>;
+type Pool = Parameters<typeof partForRecordStepsOf>[2];
 
 /** BUY-ENOUGH-1: what happened to an item before today, and what a company says
  * of it. Everything is really done; only its day is moved back. */
