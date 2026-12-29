@@ -1,13 +1,13 @@
 # BUTTON-FORMS-1 — the form of a button: one ask under the other, and a link that opens it filled in
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 Branch `packet/BUTTON-FORMS-1` from `packet/BATCH-286` 20055a1c5b. No migration, no function, right, role or package. The real sign-in is not opened wider.
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The button block and the block "over the ticked rows", both widened for all their buttons. Yes: a company adds a button in Customize, on any record type, and it has this form and can be linked to. Nothing here names a button, an ask, a record type or a page; the proof is a made-up type and button (`test/helpers/button-forms-world.ts`).
 
 ## 1. The form
-One place draws an ask for every button: `apps/web/src/ask-fields.ts`, in the marks and styles of a record's own form (`form-fields`, `form-field`). The label is above its box and names it; one ask under the other; the explanation, the refusal and "From the link" stand under the box; a number, day or yes/no is short, a choice or name middle, a long text wide. A group of lines stays a table on a desk, as the lines of a record do, and is one box under the other on a phone. It is used by the form of a button (`step-button.ts`) and by the ticked rows (`tick-actions.ts`), whose choice buttons were drawn over their words. The tables of the review ran together as well: cured by style alone.
+One place draws an ask for every button: `apps/web/src/ask-fields.ts`, in the marks and styles of a record's own form (`form-fields`, `form-field`). The label is above its box and names it; one ask under the other; the explanation, the refusal and "From the link" stand under the box; a number, day or yes/no is short, a choice or name middle, a long text wide. A group of lines stays a table on a desk, as the lines of a record do: there several asks do stand in one row, each under its heading. On a phone it is one box under the other, and shows the lines that hold something or that a link or a refusal is about, and one empty one; that one filled, "More lines" brings the next, without script. It is used by the form of a button (`step-button.ts`) and by the ticked rows (`tick-actions.ts`), whose choice buttons were drawn over their words. The tables of the review ran together as well: cured by style alone.
 - **A refusal beside its box:** what is missing or no number, day or choice: always. A refusal of an engine: where the engine says which ask it is about (`problemAt`; merging, filling lines, a changed break do). The others stand above the form, as before.
 - **An explanation under its box:** where the engine says which (`hints` takes `{ ask, says }`); nine explanations of eight engines do.
 - A Task (the other kind of button) already had labels above its boxes and is not changed.
@@ -19,7 +19,7 @@ One place draws an ask for every button: `apps/web/src/ask-fields.ts`, in the ma
 - It only fills. The address holds no step, yes, key or proof, and the gateway's `fill` can answer with the form, a refusal or "asks nothing", never with a review.
 - Each value is checked as if typed; a name must be one the form offers this very person. Else it is left empty with one sentence, the same for a hidden record and for one that does not exist. A name the form does not ask is said without repeating it.
 - Without the right: exactly the answer of a press.
-- Never in an address: an ask marked `private`, a type of ask that `MAY_STAND` says no to (a new type has to be put there by hand, or the types do not compile), a field in `hiddenFieldIds`. Fields marked confidential do not compile in this program at all.
+- Never in an address: an ask marked `private`, a type of ask that `MAY_STAND` says no to (a new type has to be put there by hand, or the types do not compile; no ask of today is `private`), a field in `hiddenFieldIds`. Fields marked confidential do not compile in this program at all.
 - At most 4,000 signs; longer is refused, and one that comes in longer fills nothing and says so.
 - **A tightening:** an address with `start` went to the review for any button. Now it does so only for a button that the company put on a scan, with the one answer that scan gives; any other opens the form.
 - **The assistant has no new tool.** Whoever gives it one calls `buttonLink`.
@@ -30,8 +30,33 @@ One place draws an ask for every button: `apps/web/src/ask-fields.ts`, in the ma
 - No kind of ask is a file, or several choices in one box; the style holds for such a box, no button has one. Several choices are a group of lines.
 - `general-blocks.test.ts` sees addresses read in the apps alone. `START` left its list, as it is now read in `packages/`; `fill` is not on it for the same reason. For the orchestrator: that gate could look there too.
 
+- A value of a link for a line further down than the form draws is told as left empty by its number, without that line.
+- Of a refusal by an engine, most still stand above the form only, as their engine does not say the ask.
+
 ## For the join
 - **AI-BASE-1**: its button "Update the choices below" (`ask.decides`) goes into the `under` of `drawnAsk` in `step-button.ts`, not after the field; `optional` on a group needs nothing of the layout, but `problemOf` now gives `{ at, says }`. Its question (a): `buttonLink` is the way.
 - **MAIL-1**: its type `secret` has to be `false` in `MAY_STAND` and `short`/`middle` in `widthOf`; both stop the type check until it is there.
 - **SCAN-1** is in the base: its field and script are unchanged, its files run below.
 - Shard 855 is provisional.
+
+## Tests, on the final files unless said
+- **Done when:** `test/postgres/button-forms-clicks.test.ts` (9): every kind of ask by clicks and keys at 390 px and 1280 px on the made-up button; then the running application, two made-up types: a link, its reading, review and yes; opened again nothing changes (records and receipts compared); hidden, unknown and other-company records; without the right; ticked rows.
+- `test/unit/button-link.test.ts` 13. `step-buttons` 71. `learn-tour`, `document-send`, `ticked-button-customize` 29. Types (both projects), lint, format, `regen-shared --check`, `check-expected-red`: green.
+- **Controls** (rights): `link-hidden-choice`, `link-secret`; both run here, red as declared, restored.
+- **PostgreSQL files that open or fill such a form: 46 files green**, each once on the merged tree. After them came only style, the marks of a phone's lines and `leftAt`; `button-forms-clicks` and `company-moves-step` (lines) ran again after that.
+- **Not run**: 42 files that only share a helper with these (bank-file batch-270-joined batch-271-opening batch-272-monthly batch-282-linked-together bill-approval bill-control-old-bills books-gaps-money books-gaps-month buying-orders-counting buying-orders-safety buying-orders clock-corrections document-email-reminders document-sends-carried job-gaps-276 ledger-file-button line-prices-buying link-later lot-expiry-arrival made-plan-clicks made-plan-edges made-plan-yard made-plan merge-running-time open-documents own-company-bills-again own-company-bills-match own-numbering-edges own-numbering-large own-numbering own-result-manager payment-run pick-sheet-booked pick-sheet-lots pick-sheet-units pick-sheet role-papers-email shop-stock-expiry shop-stock-pick shop-stock-ship time-rules-approved); GitHub's full run has them.
+
+**Every red seen, and its cause**
+- `step-buttons-clicks`: looked for the asks by the old mark `label.field`; the test now takes the new one. Green, 8.
+- `owner-clicks-shop-stock`: its own limit of 600 s with three files beside it, before its first step; alone green, 6, in 376 s.
+- `section-blocks-s1`: ten recorded pages, written again; they differ in the address of the style sheet alone.
+- `general-blocks`: `START` left its list (Limits). `test-reachability`: the first shard number had a gap; cured.
+- `dependency-boundaries` (three "matrix ..." tests) and `repository-hygiene` ("matrix lock and legacy-process waits"): "docker ps failed", this machine has no real Docker. Not mine; the orchestrator runs them.
+- The PostgreSQL type project was red in the base (`scan-lines-kept-clicks.test.ts:401`); cured by the newer BATCH-286.
+
+**Not proven:** a real phone, a screen reader, another browser than Chromium; the real sign-in; the look of each engine's own form (the drawing is one for all).
+
+**Pictures**, invented data: branch `claude/button-forms-pictures`, folder `pictures/`: small and long form, review and ticked rows, before and after.
+
+## Test it yourself
+Open a record with a button that asks something. Press it: one ask under the other. Add `&fill=<the button's action ID>&ask:<ask>=<value>` to the page's address: the form opens filled in, and nothing is done.
