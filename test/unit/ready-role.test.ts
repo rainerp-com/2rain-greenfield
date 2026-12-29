@@ -111,6 +111,7 @@ test('a right to read that an act asks as well is not in it', () => {
   act.permission.targetId = right('office_bill_read');
   assert.ok(
     !fill(all, every, shared).permissionIds.includes(right('office_bill_read')),
+    'an act asks this right',
   );
 });
 
@@ -166,10 +167,17 @@ test('the box for the bank brings one right to read, and waits for its own yes',
   assert.ok(composed.status === 'proposed');
   const open = ['roleChoices'];
   assert.equal(partWaits(composed.change, openedKinds(open)), true);
-  assert.equal(
-    partWaits(composed.change, openedKinds([...open, 'roleBankRead'])),
-    false,
-  );
+  // Each of the two boxes waits by its own name.
+  for (const [parts, waits] of [
+    [['roleBankRead'], true],
+    [['roleCompanyPage'], true],
+    [['roleBankRead', 'roleCompanyPage'], false],
+  ] as const)
+    assert.equal(
+      partWaits(composed.change, openedKinds([...open, ...parts])),
+      waits,
+      parts.join(),
+    );
   assert.ok(
     postingOperationReaderFloors({
       staffRoles: [composed.change.role],

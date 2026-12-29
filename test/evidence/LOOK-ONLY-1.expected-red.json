@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "packet": "LOOK-ONLY-1",
+  "entries": [
+    {
+      "name": "look-only-box-gives-an-act",
+      "file": "db/migrations/0408_look_only.sql",
+      "claim": "The box for the bank lists brings a right to read them, never the right of matching.",
+      "original": "UNION SELECT 'northstar.ledger:permission.bank_read','northstar.ledger:capability.bank' FROM ticks",
+      "replacement": "UNION SELECT unnest(ARRAY['northstar.ledger:permission.bank_read','northstar.ledger:permission.bank_reconcile']),'northstar.ledger:capability.bank' FROM ticks",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "her role holds the right of no act",
+          "expected": "her role holds the right of an act"
+        }
+      ]
+    },
+    {
+      "name": "look-only-bank-gate",
+      "file": "db/migrations/0408_look_only.sql",
+      "claim": "The database gives the lines of the bank to nobody without a right to them.",
+      "original": "     AND NOT north_star_internal.bank_may_read(company, released, pinned_fence, 'northstar.ledger:permission.bank_read')",
+      "replacement": "     AND false",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "the bank’s list is read by its box, and by no other",
+          "expected": "the database gives the lines of the bank to anybody"
+        }
+      ]
+    },
+    {
+      "name": "look-only-refusal-tells",
+      "file": "packages/runtime/src/semantic-operation-gateway.ts",
+      "claim": "A refusal of an act does not say whether another company has the record.",
+      "original": "    if (await may(null)) return false;",
+      "replacement": "    if ((await may(null)) || entityId !== '') return false;",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "every act is refused, by the right",
+          "expected": "SEMANTIC_OPERATION_POLICY_DENIED"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "an act on a record of the other says what it says of none",
+          "expected": "tells a record of the other company from none"
+        }
+      ]
+    },
+    {
+      "name": "look-only-page-of-any-company",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "claim": "The box that opens the page of a company opens it in the company where the role is held, and in no other.",
+      "original": "          (row) => row.legal_entity_id?.toLowerCase() === asked.companyId,",
+      "replacement": "          (row) => row.legal_entity_id !== null,",
+      "test": {
+        "files": ["test/postgres/look-only-walk.test.ts"],
+        "namePattern": "a role that looks at the books"
+      },
+      "kills": []
+    },
+    {
+      "name": "look-only-ready-role-act",
+      "file": "packages/customization/src/ready-role.ts",
+      "claim": "The ready role never ticks a right that an act asks, whatever it is called.",
+      "original": "      !acts.has(id) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ready-role.test.ts"],
+        "namePattern": "a right to read that an act asks as well is not in it"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-role.test.ts",
+          "name": "a right to read that an act asks as well is not in it",
+          "expected": "an act asks this right"
+        }
+      ]
+    },
+    {
+      "name": "look-only-ready-role-by-name",
+      "file": "packages/customization/src/ready-role.ts",
+      "claim": "What is given by its name only, such as what an hour of a person costs, is never in the ready role.",
+      "original": "      !byName.has(id) &&\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/ready-role.test.ts"],
+        "namePattern": "people a paper names are said apart, and what is given by name only never"
+      },
+      "kills": [
+        {
+          "file": "test/unit/ready-role.test.ts",
+          "name": "people a paper names are said apart, and what is given by name only never",
+          "expected": "what an hour of a person costs was given away"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-699 (estimate 100 s)
+// postgres-suite: postgres-859 (estimate 110 s)
 /**
  * LOOK-ONLY-1 on PostgreSQL: Bea holds the ready role "Looks at the books" in one
  * of two companies, in a design with record types made for this test. The walk is
@@ -13,6 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { CAPABILITY_ENGINE_GRANTS } from '../../packages/canonical-model/src/capability-engine-grants.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   lookOnlyWalk,
@@ -180,6 +181,27 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
       },
     );
 
+    await t.test('her role holds the right of no act', async () => {
+      const acts = new Set([
+        ...operations.map(({ permissionId }) => permissionId),
+        ...CAPABILITY_ENGINE_GRANTS.filter(({ binding }) => binding === '').map(
+          ({ permissionId }) => permissionId,
+        ),
+      ]);
+      // Closing the books reads the journals too, and reading them closes nothing.
+      acts.delete('northstar.ledger:permission.journal_read');
+      const { rows } = await w.pool.query<{ id: string }>(
+        'SELECT permission_id AS id FROM platform.current_policy_permission_grants WHERE role_id=$1 AND revoked_at IS NULL',
+        [roleId],
+      );
+      assert.ok(rows.length > 20);
+      assert.deepEqual(
+        rows.map(({ id }) => id).filter((id) => acts.has(id)),
+        [],
+        'her role holds the right of an act',
+      );
+    });
+
     await t.test('every act is refused, by the right', async () => {
       let closedForAll = 0;
       for (const one of operations) {
@@ -192,14 +214,6 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
           `${one.operationId} is offered`,
         );
         if (!(await walk.may(MANAGER, one, COMPANY))) closedForAll += 1;
-        const their = await walk.press(READER, one, theirsOf(type), w.other);
-        const none = await walk.press(READER, one, nobodys, w.other);
-        assert.deepEqual(
-          [their.code, withoutIds(their.words)],
-          [none.code, withoutIds(none.words)],
-          `${one.operationId} tells a record of the other company from none`,
-        );
-        clean(their.words.replaceAll(w.other, ''), one.operationId);
       }
       // What nobody may press proves nothing about this role.
       t.diagnostic(
@@ -207,6 +221,23 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
       );
       assert.ok(operations.length - closedForAll > 100);
     });
+
+    await t.test(
+      'an act on a record of the other says what it says of none',
+      async () => {
+        for (const one of operations) {
+          const record = theirsOf(walk.typeOf(one));
+          const their = await walk.press(READER, one, record, w.other);
+          const none = await walk.press(READER, one, nobodys, w.other);
+          assert.deepEqual(
+            [their.code, withoutIds(their.words)],
+            [none.code, withoutIds(none.words)],
+            `${one.operationId} tells a record of the other company from none`,
+          );
+          clean(their.words.replaceAll(w.other, ''), one.operationId);
+        }
+      },
+    );
 
     await t.test('every query: her company, and no other', async () => {
       for (const one of queries) {
@@ -400,8 +431,22 @@ test('a role that looks at the books', { timeout: 900_000 }, async (t) => {
             'UPDATE platform.current_policy_permission_grants SET revoked_at=now() WHERE role_id=$1 AND permission_id=$2 AND revoked_at IS NULL',
             [roleId, permission],
           );
+        /** The database itself, as her, whatever the program asked before. */
+        const asked = () =>
+          w.asOwner(
+            `SELECT b.* FROM platform.active_release_pointers p, set_config('north_star.principal_id',$2,true),
+                    north_star_internal.bank_source_not_matched($1,p.release_id,p.fence,false) b
+              WHERE p.tenant_id = north_star_internal.trusted_tenant_id()`,
+            [COMPANY, w.readerId],
+          );
+        assert.ok((await asked()).length > 0);
         await untick('northstar.ledger:permission.bank_read');
         assert.doesNotMatch(await text(), /1010 Bank|31\.25/u);
+        await assert.rejects(
+          asked(),
+          /ledger\.unavailable/u,
+          'the database gives the lines of the bank to anybody',
+        );
         // The page of the company goes with its own box as well.
         const company = surfaces.find(({ surfaceId }) =>
           surfaceId.endsWith(':surface.legal_entity_detail'),

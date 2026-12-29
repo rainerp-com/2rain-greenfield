@@ -16,6 +16,7 @@ import type { LookOnlyWorld } from './look-only-world.js';
 
 export interface WalkedOperation {
   readonly operationId: string;
+  readonly permissionId: string;
   readonly lifecycle: string;
   readonly confirmation: string;
   readonly readBackQueryId?: string;
@@ -298,12 +299,12 @@ export async function lookOnlyWalk(w: LookOnlyWorld) {
   };
 }
 
-/** What a page lets somebody send: its forms that post, by their buttons. The
- * demo's own "Switch person" is no part of the program. */
+/** What a page lets somebody send: its forms that post, by their fields. Signing
+ * out, and the demo's own "Switch person", are no acts of the program. */
 export const sends = (html: string): readonly string[] =>
   [...html.matchAll(/<form[^>]*method="post"[^>]*>([\s\S]*?)<\/form>/giu)]
     .map(([, form]) => form!)
-    .filter((form) => !form.includes('name="localDemoActAs"'))
+    .filter((form) => !/name="(?:localDemoActAs|everywhere)"/u.test(form))
     .map((form) =>
       [...form.matchAll(/name="([^"]+)"/gu)]
         .map(([, name]) => name)
