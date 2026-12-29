@@ -144,8 +144,10 @@ test(
               const at = w.path('fee_note', recordId);
               const review = await w.review(at);
               const page = review.html.replaceAll(/<[^>]+>/gu, ' ');
+              const stays =
+                'No email leaves at the moment: the part that sends is not running.';
               for (const said of [
-                'Nothing will leave: sending real email is not open yet',
+                `Nothing will leave: sending real email is not open yet. ${stays}`,
                 'Harbour office &lt;office@harbour.example&gt;',
                 'Kind regards\nHarbour',
                 'desk@harbour.example',
@@ -156,6 +158,10 @@ test(
                 (await w.page(at, w.formOf(review.html, 'confirm'))).sent,
                 true,
               );
+              // While it waits, the page of the paper says so too.
+              const waits = (await w.page(at)).html;
+              assert.match(waits, /Waiting to be handed over/u);
+              assert.ok(waits.includes(stays));
               // Not one without a dialler: that is how the product stands.
               await Promise.all([m.pass(), m.pass(), m.pass()]);
               assert.equal(server.taken.length, 1, 'it went more than once');
@@ -674,6 +680,75 @@ test(
                   String(await opens(login, box)),
                   /permission denied/u,
                 );
+              // Who may connect programs and has no owner's seat: a bank yes, a
+              // mailbox no, by whatever name the process signs in, also one
+              // that is made later and takes over the rights.
+              const clerk = randomUUID();
+              const role = randomUUID();
+              const scope = [w.scope[0], w.scope[1]];
+              for (const [text, values] of [
+                [
+                  "INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key) VALUES ($1,$2,$3,'connects')",
+                  [role],
+                ],
+                [
+                  'INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id) VALUES ($1,$2,gen_random_uuid(),$3,$4,$5)',
+                  [clerk, role, COMPANY],
+                ],
+                [
+                  "INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id) VALUES ($1,$2,$3,'northstar.runtime:permission.connector_configure','northstar.runtime:connector.connections')",
+                  [role],
+                ],
+              ] as const)
+                await pool.query(text, [...scope, ...values]);
+              await pool.query(
+                'CREATE ROLE made_later LOGIN INHERIT IN ROLE north_star_runtime',
+              );
+              const tries = async (user: string, id: string) => {
+                const login = new pg.Client({ ...connection, user });
+                await login.connect();
+                const says: string[] = [];
+                try {
+                  for (const [text, values] of [
+                    [
+                      "SELECT platform.connection_secret_put($1,$2,'extra',1,'k',decode(repeat('00',12),'hex'),decode(repeat('00',40),'hex'))",
+                      [COMPANY, id],
+                    ],
+                    [
+                      "SELECT platform.connection_set_status($1,$2,'revoked',(SELECT $3::bigint))",
+                      [
+                        COMPANY,
+                        id,
+                        (
+                          await pool.query<{ revision: string }>(
+                            'SELECT revision::text FROM platform.connections WHERE connection_id=$1',
+                            [id],
+                          )
+                        ).rows[0]!.revision,
+                      ],
+                    ],
+                  ] as const) {
+                    await login.query('BEGIN');
+                    await login.query(
+                      "SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),set_config('north_star.principal_id',$3,true)",
+                      [...scope, clerk],
+                    );
+                    says.push(await failed(login.query(text, [...values])));
+                    await login.query('ROLLBACK');
+                  }
+                } finally {
+                  await login.end();
+                }
+                return says;
+              };
+              for (const user of ['north_star_runtime', 'made_later']) {
+                assert.deepEqual(await tries(user, bank), ['done', 'done']);
+                assert.deepEqual(
+                  await tries(user, box),
+                  ['connection.denied', 'connection.denied'],
+                  `${user} changed a mailbox without the owner’s seat`,
+                );
+              }
               // The stand-in's worker does not even see it, whatever its name.
               const one = await m.sendIssued('Not the stand-in', clinic);
               const { sender, handed } = testSender(undefined, 'mailServer');

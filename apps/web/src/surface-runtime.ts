@@ -52,7 +52,9 @@ import {
   pressOf,
   readStepSubmission,
   stepButton,
+  cameBackAnswer,
   stepPage,
+  type StepCameBack,
   type StepButtonGateway,
 } from './step-button.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
@@ -1688,12 +1690,13 @@ export interface SurfaceRuntimeGateways {
   readonly itemVoids?: ItemVoidsGateway;
   /** SEND-MAIL-1: the emails of a document, and what hands them over. */
   readonly documentEmails?: DocumentEmailGateway;
-  /** MAIL-1: a person came back from the sign-in of a mail service. Absent, as
-   * in every product server: there is no such address. */
-  readonly mailSignIn?: (
+  /** MAIL-1: a person came back from the outside service an act led to
+   * (`StepDone.away`). Absent, as in every product server: there is no such
+   * address. */
+  readonly cameBack?: (
     view: RuntimeViewContract.RequestRuntimeView,
     query: URLSearchParams,
-  ) => Promise<{ readonly ok: boolean; readonly says: string }>;
+  ) => Promise<StepCameBack>;
   /** TASKS-SURVIVE-1: confirmed Tasks' journals, finished after a restart. */
   readonly taskJournal?: TaskJournalGateway;
   /** TIME-CLOCK: the viewer's own clock (indicator and own clock-out). */
@@ -12479,6 +12482,22 @@ async function submitStepButton(
       null,
       title,
     ),
+    statusCode: status,
+  });
+}
+
+/** What an act came to that led to an outside service, once its person is back:
+ * the page of any act, on its own. Null: it could not be asked. */
+export function cameBackPage(
+  told: StepCameBack | null,
+): SurfaceRuntimeResponse {
+  const { title, html, status } = stepPage(
+    cameBackAnswer(told),
+    { rowId: null, answers: {}, search: {} },
+    { url: '/', link: () => null, requestKey: '', changes: () => [] },
+  );
+  return Object.freeze({
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card step-page">${html}</main></body></html>`,
     statusCode: status,
   });
 }

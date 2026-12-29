@@ -1,4 +1,4 @@
-// postgres-suite: postgres-777 (estimate 80 s)
+// postgres-suite: postgres-794 (estimate 80 s)
 /**
  * MAIL-1, slice 2, on PostgreSQL: a mailbox at Microsoft is connected from its
  * list, sends a paper of a made-up type, is signed in to again and ended.
@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import type { StepEngineKind } from '../../packages/canonical-model/src/step-catalog.js';
 import {
   mailboxEngines,
@@ -60,11 +61,12 @@ test(
     await withEphemeralPostgres(
       'mailbox-outlook',
       async ({ connection, pool }) => {
+        const application = mailedApplication();
         const w = await openEmailWorld({
           connection,
           pool,
           slug: 'mailbox-outlook',
-          application: mailedApplication(),
+          application,
         });
         const m = await openMailboxWorld(w, connection);
         const keyring = await mailKeyring();
@@ -181,7 +183,7 @@ test(
               );
               assert.ok(closed?.kind === 'refused');
               assert.match(closed.sentence!, /not registered at Microsoft/u);
-              const page = await fetch(`${w.app.baseUrl}/mail/sign-in?code=x`);
+              const page = await fetch(`${w.app.baseUrl}/steps/back?code=x`);
               assert.notEqual(page.status, 200);
             },
           );
@@ -251,6 +253,54 @@ test(
                 ),
               );
               assert.equal(late.ok, false);
+            },
+          );
+
+          await t.test(
+            'with an app at Microsoft the one way back stands, says it on the page of an act, and takes a sign-in once',
+            async () => {
+              const open = await startComposedApplication({
+                compiledApplication: application,
+                databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
+                tenantSlug: 'mailbox-outlook',
+                port: 0,
+                outlookApp: OUTLOOK_APP,
+              });
+              try {
+                const begun = await act('connectOutlook', { dayLimit: '100' });
+                assert.ok(begun.kind === 'done');
+                const query = new URLSearchParams({
+                  code: 'made up code',
+                  state: new URL(begun.away!.href).searchParams.get('state')!,
+                });
+                const visit = async (person: typeof MANAGER) => {
+                  const page = await fetch(
+                    `${open.baseUrl}/steps/back?${query.toString()}`,
+                    person,
+                  );
+                  const html = await page.text();
+                  assert.ok(!html.includes('made up code'));
+                  assert.match(html, /<h1>Connect Outlook<\/h1>/u);
+                  assert.equal(
+                    page.headers.get('referrer-policy'),
+                    'no-referrer',
+                  );
+                  return [page.status, html] as const;
+                };
+                const [denied, why] = await visit(BUYER);
+                assert.equal(denied, 403);
+                assert.match(why, /This sign-in is not yours/u);
+                const [taken, says] = await visit(MANAGER);
+                assert.equal(taken, 200, says);
+                assert.match(says, /You are signed in at Microsoft/u);
+                assert.equal((await visit(MANAGER))[0], 403);
+              } finally {
+                await open.close();
+              }
+              // Its code is of no use to the next part: this one names no address.
+              state.claims = {};
+              await work.poll();
+              assert.equal((await outcomes()).at(-1), 'refused');
             },
           );
 

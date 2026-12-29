@@ -5,6 +5,7 @@
  * told to the owner of the company alone.
  */
 import {
+  MAIL_NOT_RUNNING,
   EMAIL_OUTCOMES,
   EMAIL_REASONS,
   type EmailOutcome,
@@ -45,8 +46,9 @@ const byKey = <K extends string>(
   Object.fromEntries((Object.keys(words) as K[]).map((key) => [key, id(key)]));
 const STANDS = sqlOptions('a.state', byKey(EMAIL_OUTCOMES, mailState));
 const REASON = (of: string) => sqlOptions(of, EMAIL_REASONS);
-/** Why, in words: after a day also why it was not taken the last time. */
-const WHY = `CASE WHEN a.reason = 'triedForADay' AND a.tried IS NOT NULL
+/** Why, in words: what waits in a mailbox stays while nothing sends; after a day also why it was not taken the last time. */
+const WHY = `CASE WHEN a.state = 'waiting' AND a.from_address IS NOT NULL THEN ${sqlText(MAIL_NOT_RUNNING)}
+    WHEN a.reason = 'triedForADay' AND a.tried IS NOT NULL
     THEN ${REASON('a.reason')} || ' The last time: ' || ${REASON('a.tried')} ELSE ${REASON('a.reason')} END`;
 const SAID = `CASE a.said WHEN 'saidSent' THEN COALESCE(a.said_by, 'Somebody') || ' said that it went'
     WHEN 'saidNotSent' THEN COALESCE(a.said_by, 'Somebody') || ' said that it did not go' END`;

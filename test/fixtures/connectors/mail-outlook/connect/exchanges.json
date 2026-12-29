@@ -18,7 +18,7 @@
     "request": {
       "method": "POST",
       "url": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-      "body": "client_id=made-up-app&grant_type=authorization_code&redirect_uri=https%3A%2F%2Ferp.harbour.example%2Fmail%2Fsign-in&scope=openid+email+offline_access+https%3A%2F%2Fgraph.microsoft.com%2FMail.Send&client_secret=%5Bsecret%5D&code=%5Bsecret%5D&code_verifier=%5Bsecret%5D",
+      "body": "client_id=made-up-app&grant_type=authorization_code&redirect_uri=https%3A%2F%2Ferp.harbour.example%2Fsteps%2Fback&scope=openid+email+offline_access+https%3A%2F%2Fgraph.microsoft.com%2FMail.Send&client_secret=%5Bsecret%5D&code=%5Bsecret%5D&code_verifier=%5Bsecret%5D",
       "authorized": false
     },
     "response": {

@@ -22,7 +22,10 @@ import {
   STOP_WHY,
   type MailboxStands,
 } from '../../canonical-model/src/mail-source.js';
-import type { StepEngineKind } from '../../canonical-model/src/step-catalog.js';
+import {
+  buttonEntry,
+  type StepEngineKind,
+} from '../../canonical-model/src/step-catalog.js';
 import { openedRecordKey } from '../../runtime/src/opened-record-run.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -214,19 +217,26 @@ export function outlookReturn(options: {
   readonly keyring?: () => Promise<SecretKeyringStatus>;
 }) {
   const { pool, keyring = mailKeyring } = options;
+  const { label: title } = buttonEntry('connectOutlook')!.button;
   return async (
     view: RequestRuntimeView,
     query: URLSearchParams,
-  ): Promise<{ readonly ok: boolean; readonly says: string }> => {
+  ): Promise<{
+    readonly title: string;
+    readonly ok: boolean;
+    readonly says: string;
+  }> => {
     const state = query.get('state') ?? '';
     const code = query.get('code') ?? '';
     const company = STATE.exec(state)?.[1];
     const no = {
+      title,
       ok: false,
       says: 'This sign-in is not yours, was used already, or took longer than ten minutes. Nothing was connected. Begin again from the list of mailboxes.',
     };
     if (query.has('error'))
       return {
+        title,
         ok: false,
         says: 'Microsoft did not let this app send from the mailbox, or you said no there. Nothing was connected. In some companies its administrator has to agree first.',
       };
@@ -259,6 +269,7 @@ export function outlookReturn(options: {
     );
     return used
       ? {
+          title,
           ok: true,
           says: 'You are signed in at Microsoft. In a minute the mailbox stands in your list. If it is a new one, it then waits for your passkey on Decisions.',
         }

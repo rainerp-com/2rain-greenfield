@@ -20,7 +20,7 @@ import { loadConnectorFixtures } from './connector-fixtures.js';
 
 export const OUTLOOK_APP = {
   clientId: 'made-up-app',
-  redirect: 'https://erp.harbour.example/mail/sign-in',
+  redirect: 'https://erp.harbour.example/steps/back',
 } as const;
 export const TENANT = '11111111-2222-4333-8444-555555555555';
 export const SECRETS = {

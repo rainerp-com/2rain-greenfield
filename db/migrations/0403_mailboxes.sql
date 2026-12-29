@@ -45,18 +45,26 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
      AND o.retired_at IS NULL AND oc.status IN ('draft','active','paused'); END $$;
 
 -- Every other function of 0150 stays as it is; what it writes to a connection or
--- a key of such a kind passes here. A login of another kind writes no key, and a
--- person needs the owner's seat, whatever right to connect they hold.
+-- a key of such a kind passes here. A login of another kind writes no key.
+-- Every login that is neither a worker of that list nor the installer needs the
+-- owner's seat, whatever its name and whatever right to connect its person holds.
+-- Where a passkey switches it on, that person is the one who signed.
 CREATE FUNCTION north_star_internal.connection_kind_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE kind text; BEGIN
-  IF TG_TABLE_NAME = 'connections' THEN kind := NEW.connector_id;
+DECLARE kind text; person uuid := north_star_internal.connection_principal(); BEGIN
+  IF TG_TABLE_NAME = 'connections' THEN
+    kind := NEW.connector_id;
+    IF TG_OP = 'UPDATE' THEN
+      IF NEW.enabled_by IS NOT NULL AND NEW.enabled_by IS DISTINCT FROM OLD.enabled_by THEN
+        SELECT d.principal_id INTO person FROM platform.staff_decision_proofs d
+          WHERE (d.tenant_id,d.environment_id,d.proof_id)=(NEW.tenant_id,NEW.environment_id,NEW.enabled_by); END IF; END IF;
   ELSE SELECT c.connector_id INTO kind FROM platform.connections c WHERE c.connection_id = NEW.connection_id; END IF;
   IF session_user = 'north_star_connector_worker' OR EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.key_login = session_user) THEN
     IF north_star_internal.connection_key_login(kind) <> session_user THEN
       RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501'; END IF;
-  ELSIF session_user = 'north_star_runtime' AND EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.connector_id = kind)
-     AND NOT north_star_internal.standing_is_owner(NEW.tenant_id,NEW.environment_id,north_star_internal.connection_principal()) THEN
+  ELSIF session_user <> (SELECT pg_get_userbyid(r.relowner) FROM pg_class r WHERE r.oid = TG_RELID)
+     AND EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.connector_id = kind)
+     AND NOT coalesce(north_star_internal.standing_is_owner(NEW.tenant_id,NEW.environment_id,person),false) THEN
     RAISE EXCEPTION 'connection.denied' USING ERRCODE='42501'; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER kind_guard BEFORE INSERT OR UPDATE ON platform.connections

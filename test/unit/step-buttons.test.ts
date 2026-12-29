@@ -16,6 +16,7 @@ import {
   readStepSubmission,
   stepPage,
 } from '../../apps/web/src/step-button.js';
+import { cameBackPage } from '../../apps/web/src/surface-runtime.js';
 import {
   allPopupOptions,
   buttonContract,
@@ -706,6 +707,20 @@ test('MAIL-1: a secret is sealed before anything is done with it, and no page dr
     assert.equal(wrong?.kind, 'ask');
     assert.doesNotMatch(page(wrong!, answers).html, /made up|sealed\./u);
   }
+});
+
+test('MAIL-1: what an act came to at an outside service stands on the page of any act', () => {
+  const told = { title: 'Fetch a <kiln>', ok: true, says: 'The kiln is here.' };
+  const done = cameBackPage(told);
+  assert.equal(done.statusCode, 200);
+  assert.match(done.html!, /<h1>Fetch a &lt;kiln&gt;<\/h1>/u);
+  assert.match(done.html!, /data-step-done>The kiln is here\./u);
+  const not = cameBackPage({ ...told, ok: false, says: 'Not yours.' });
+  assert.equal(not.statusCode, 403);
+  assert.match(not.html!, /data-step-refused="notAllowed">Not yours\./u);
+  // Nothing to press again, and nobody is told more than that it was not done.
+  assert.doesNotMatch(not.html!, /<form/u);
+  assert.match(cameBackPage(null).html!, /Nothing was changed/u);
 });
 
 /** Every kind of ask, lines, and a right in a second company. */

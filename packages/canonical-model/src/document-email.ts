@@ -511,6 +511,11 @@ export const emailGone = ({ outcome }: { readonly outcome: EmailOutcome }) =>
 export const emailOnItsWay = (outcome: EmailOutcome): boolean =>
   outcome === 'waiting' || outcome === 'handing' || outcome === 'later';
 
+/** MAIL-1: no app starts the worker of the mailboxes, so what was said yes to
+ * stays. This goes with `MAIL_IS_CLOSED`, on the day sending is opened. */
+export const MAIL_NOT_RUNNING =
+  'No email leaves at the moment: the part that sends is not running.';
+
 /** Why an email was stopped, not sent or is unknown, for a person. */
 export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
   noMailService: 'Not sent: no mail service is set up.',

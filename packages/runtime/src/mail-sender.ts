@@ -8,6 +8,7 @@
  * It has its own `id`: a message approved while this one was in place is never
  * handed to it.
  */
+import { MAIL_NOT_RUNNING } from '../../canonical-model/src/document-email.js';
 import { createHash } from 'node:crypto';
 
 /** One approved email, each part on its own; nothing here is a header. */
@@ -92,5 +93,4 @@ export const NO_MAIL_SERVICE: MailSender = Object.freeze({
 });
 
 /** MAIL-1: a mailbox is connected, and real sending is still closed. */
-export const MAIL_IS_CLOSED =
-  'Nothing will leave: sending real email is not open yet. The email is kept here as it would have gone.';
+export const MAIL_IS_CLOSED = `Nothing will leave: sending real email is not open yet. ${MAIL_NOT_RUNNING} The email is kept here as it would have gone.`;

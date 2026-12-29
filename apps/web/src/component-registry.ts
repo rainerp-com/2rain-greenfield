@@ -12871,7 +12871,7 @@ export function renderEmailPanel(input: {
   readonly may: boolean;
   readonly path: string;
   readonly revision: number;
-  readonly sender: Pick<CompanySender, 'nothingLeaves'>;
+  readonly sender: Pick<CompanySender, 'nothingLeaves' | 'mailbox'>;
 }): string {
   const { emails } = input;
   if (!input.sendable && !emails?.length) return '';
@@ -12884,7 +12884,11 @@ export function renderEmailPanel(input: {
       : !input.may
         ? '<p>Only somebody who may issue this document can send it.</p>'
         : waiting
-          ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>'
+          ? '<p>The last email is still on its way. You can send another when it is known what became of it.</p>' +
+            // MAIL-1: a mailbox stands, and nothing empties what waits in it.
+            (input.sender.mailbox && input.sender.nothingLeaves
+              ? `<p role="note">${escapeHtml(input.sender.nothingLeaves)}</p>`
+              : '')
           : !input.statement
             ? ''
             : `<form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: input.revision, statement: input.statement.id })}<button type="submit">${DOCUMENT_EMAIL_LABEL}</button></form><p>You read the address, the words and the PDF first. ${escapeHtml(input.sender.nothingLeaves ?? 'It goes only after your yes.')}</p>`;

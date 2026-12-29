@@ -416,7 +416,7 @@ export interface ComposedApplicationRuntime {
   readonly documentEmails: ReturnType<typeof documentEmailReader>;
   readonly companySender: CompanySenderReader;
   /** MAIL-1: only where a test handed an app in. */
-  readonly mailSignIn?: ReturnType<typeof outlookReturn>;
+  readonly cameBack?: ReturnType<typeof outlookReturn>;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
@@ -837,7 +837,7 @@ export async function createComposedApplicationRuntime(
       documentEmails: documentEmailReader(runtimePool, queryGateway),
       companySender: companySenderReader(runtimePool),
       ...(options.outlookApp && {
-        mailSignIn: outlookReturn({ pool: runtimePool }),
+        cameBack: outlookReturn({ pool: runtimePool }),
       }),
       recordInvoiced: recordInvoicedRead(
         queryGateway,

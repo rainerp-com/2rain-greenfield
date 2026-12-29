@@ -113,6 +113,23 @@
       ]
     },
     {
+      "name": "mail-guard-by-the-name-of-a-login",
+      "claim": "A login that is made later, with the rights of the pages, changes no mailbox without the owner’s seat.",
+      "file": "db/migrations/0403_mailboxes.sql",
+      "original": "  ELSIF session_user <> (SELECT pg_get_userbyid(r.relowner) FROM pg_class r WHERE r.oid = TG_RELID)\n",
+      "replacement": "  ELSIF session_user = 'north_star_runtime'\n",
+      "test": {
+        "files": ["test/postgres/mailbox-outbox.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outbox.test.ts",
+          "name": "each process opens its own keys, and no other login takes a message of a mailbox",
+          "expected": "made_later changed a mailbox"
+        }
+      ]
+    },
+    {
       "name": "mail-over-the-day",
       "claim": "A mailbox hands over no more emails in a day than its owner allowed, however many workers there are.",
       "file": "db/migrations/0403_mailboxes.sql",
@@ -211,6 +228,11 @@
           "file": "test/postgres/mailbox-outlook.test.ts",
           "name": "the way back is of one person, once; another person and a second time get nothing",
           "expected": "a sign-in worked twice"
+        },
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "with an app at Microsoft the one way back stands, says it on the page of an act, and takes a sign-in once",
+          "expected": "200 !== 403"
         }
       ]
     },

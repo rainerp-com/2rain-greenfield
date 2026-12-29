@@ -193,6 +193,34 @@ function control(ask: StepAskShown, search: string, called = ''): string {
 const acts = ({ label, does, effects, fixed }: StepActShown): string =>
   `<section data-step-act><p>This is “${h(label)}”. ${h(does)}${effects.length ? ` <strong data-step-effects>${h(effects.join(' '))}</strong>` : ''}</p>${fixed.length ? `<p>Filled in on this button:</p><dl class="record-fields" data-step-fixed>${fixed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.value)}</dd></div>`).join('')}</dl>` : ''}</section>`;
 
+/** MAIL-1: what an act came to outside, for the person who was sent there. */
+export interface StepCameBack {
+  /** The act's own label. */
+  readonly title: string;
+  readonly ok: boolean;
+  readonly says: string;
+}
+/** It is said on the page of any act: done, or why it was not. */
+export const cameBackAnswer = (told: StepCameBack | null): StepAnswer => {
+  const button = { title: told?.title ?? 'Not done', actionId: '', yes: '' };
+  return told?.ok
+    ? {
+        kind: 'done',
+        button: button as StepAnswer['button'],
+        says: [told.says],
+        goesOn: null,
+        digest: '',
+      }
+    : {
+        kind: 'refused',
+        button: button as StepAnswer['button'],
+        reason: 'notAllowed',
+        sentence:
+          told?.says ??
+          'This could not be done now. Nothing was changed. Begin again where you came from.',
+      };
+};
+
 export function stepPage(
   answer: StepAnswer,
   from: Pick<StepSubmission, 'rowId' | 'answers' | 'search'> & {
