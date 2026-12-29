@@ -2447,8 +2447,9 @@ async function editorResponse(
     if (!partners.size) return [];
     const of = (row: DraftRow): readonly LinkedRecord[] =>
       (row === buffer.header
-        ? definition.headerFields
-        : definition.lineFields
+        ? // A link is chosen once, and named by the saved record from then on.
+          [...definition.headerFields, ...(definition.headerRelations ?? [])]
+        : lineInputFields
       ).flatMap(({ fieldId, reference }) => {
         const entityId =
           reference &&

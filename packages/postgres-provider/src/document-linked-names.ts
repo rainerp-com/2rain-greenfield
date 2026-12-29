@@ -848,9 +848,12 @@ export function linkedNamesReader({
           null;
         for (const place of same) {
           fill(place, seen, codeOf, codeRows, value);
-          for (const rowId of rowIds)
-            if (codeOf(rowId) === null)
-              texts.set(`${rowId} ${placeToken(place)}`, '');
+          // Nothing where there is no code, or no words beside it.
+          for (const rowId of rowIds) {
+            const key = `${rowId} ${placeToken(place)}`;
+            if (codeOf(rowId) === null || texts.get(key) === EMPTY)
+              texts.set(key, '');
+          }
         }
       }
     };

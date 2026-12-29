@@ -156,19 +156,23 @@ test(
           const options = page.locator('[data-reference-popup] [role=option]');
           /** Types it, and reads what the box offers once its search answered. */
           const look = async (name: string | RegExp, text: string) => {
-            const lookup = page
+            const field = page
               .locator('[data-reference-field]')
-              .filter({ has: box(name) })
-              .locator('[data-reference-lookup]');
-            const seq = async () =>
-              Number(await lookup.getAttribute('data-reference-seq'));
-            const before = await seq();
+              .filter({ has: box(name) });
+            // The answer to exactly these words, and not to an empty box.
+            const answered = page.waitForResponse((response) => {
+              const sent = new URLSearchParams(
+                response.request().postData() ?? '',
+              );
+              return [...sent].some(
+                ([key, value]) =>
+                  key.startsWith('draftSearch:') && value === text,
+              );
+            });
             await box(name).fill(text);
-            for (let turn = 0; (await seq()) <= before; turn += 1) {
-              assert.ok(turn < 1_000, `no answer for ${text}`);
-              await page.waitForTimeout(10);
-            }
-            return (await lookup.locator('[role=option]').allInnerTexts()).map(
+            await answered;
+            await field.and(page.locator(':not([aria-busy])')).waitFor();
+            return (await field.locator('[role=option]').allInnerTexts()).map(
               (one) => one.replace(/\s+/gu, ' ').trim(),
             );
           };
@@ -325,7 +329,7 @@ test(
             );
             const names = columns.map(({ column_name: name }) => name);
             const { rows: one } = await pool.query<Record<string, unknown>>(
-              `SELECT * FROM north_star_module.${table} LIMIT 1`,
+              `SELECT * FROM north_star_module.${table} WHERE archived_at IS NULL LIMIT 1`,
             );
             const mark = names.find((name) =>
               ['4710', '4711', 'HX-9', 'B-77'].includes(String(one[0]![name])),
@@ -342,7 +346,7 @@ test(
                        : `t.${name}`,
                  )
                  .join(',')}
-                 FROM (SELECT * FROM north_star_module.${table} LIMIT 1) t,
+                 FROM (SELECT * FROM north_star_module.${table} WHERE archived_at IS NULL LIMIT 1) t,
                       generate_series(1, 20000) n`,
             );
             await pool.query(`ANALYZE north_star_module.${table}`);
