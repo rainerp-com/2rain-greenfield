@@ -2,169 +2,176 @@
 
 Status: DESIGN
 CI tier: pull request
-Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the company, keys, personal data, once only. Migration 0475 and later, provisional. No code yet.
+Branch `packet/MAIL-1` from `packet/BATCH-286` d13877511. Critical: leaves the company, keys, personal data, once only. Migrations 0475 (slice 1) and 0476 (slice 2), provisional. Read once: REVISE at 42bee077b (`origin/claude/review-MAIL-1-design`); this is the changed design, whole for slices 1 and 2.
 
-**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** "Send by email" (`declareDocumentEmail`, widened), one act in `step-catalog.ts`, the views that tell somebody (`tells`), three lists in `engine-sources.ts`, the start of a workflow (START-1) and filling a form from a file. Yes, on types it made itself. No page, no new change kind, no second outbox.
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** "Send by email" (`declareDocumentEmail`) as it is; four lists in `engine-sources.ts` (mailboxes, mail sent, mail that did not arrive, stopped addresses); acts in `step-catalog.ts` that a company puts on those lists. Yes, on types it made itself. No page, no new change kind, no second outbox.
 
-## For the owner: nothing below lands before your yes
+## For the owner: nothing below is open; each line needs your yes before it lands
 
-**Questions**
-1. **May a message ever go without a person's press?** ADR-0088 leaves that to you. Advised: yes to colleagues first, by a rule the company switched on, with a limit for each day (section 4). To customers later, as a yes of its own.
-2. **Reading Gmail costs money every year** (section 5). Advised: send with Gmail, receive with Outlook and ordinary mail servers first.
-3. **Who reads a mailbox?** Advised: only the person who connected it, until they name others.
-4. **Real sending is demo-only by your ruling D11** (`connector-transport.ts`). Opening it for mail is a decision after slice 1 is reviewed; this design opens nothing.
-5. **Who may connect a mailbox?** The right exists (`connector_configure`), but nobody has it and nothing gives it (0150). Advised: the owner of the company, and who they name in "Staff roles". Until your yes it is given in tests only.
+**Questions, with what is built until you answer**
+1. **May a message ever go without a person's press?** Built: no. Advised: later to colleagues, once each has a work address they proved, by a rule tied to its exact words, signed with the passkey, with a limit for each day. To customers: not in the first year.
+2. **Pay every year to read Gmail?** Built: nothing. Advised: no. An app password, or a company's own internal Google project, needs no assessment.
+3. **Who reads a mailbox?** Nothing is read in slices 1 and 2. Advised: who connected it and whom they name; the owner of the company may take over a mailbox whose person has left.
+4. **Open real sending?** Built: closed. Advised: after slice 1 is reviewed, for one company and one mailbox, beginning with "Send a test".
+5. **Who may connect a mailbox?** Built: the owner's seat alone, each time with the passkey. Naming others is a later question, the same for programs (DOOR-1).
+6. **Several emails on one yes?** Built: no, one yes for each email (ADR-0088, R4).
 
-**One new login**, `north_star_mail_worker`, for a process of its own. Without it the process that reads strangers' mail could also open the keys of a bank or a shop: today `north_star_connector_worker` may read every key. It gets no table and no right of a person.
+**One new login:** `north_star_mail_worker`, no table right, no right of a person, for a process of its own. *It hands over the emails people approved and opens the keys of mailboxes, and nothing else.*
 
-| Function (all new unless said) | Login | Reads or writes | What it asks inside | In plain words |
-|---|---|---|---|---|
-| `document_email_next`, `document_email_answer` (exist) | mail worker, taken from `north_star_workflow_worker` | writes | as today, and that the connection is live and of the message's company | Hands over what a person approved and writes the answer. |
-| `mail_secret_read`, `mail_secret_put` | mail worker | reads, writes keys | the connection is a mail connection and is live | It opens and renews the keys of mailboxes, of nothing else. |
-| `mail_received_put`, `mail_file_put` | mail worker | writes | the mailbox is live; the company comes from the mailbox | It stores what arrived, once, with its place in the mailbox. |
-| `message_apply` | `north_star_runtime` | writes | the confirmed press and that person's right, as `document_email_apply` | A person sends a message without a paper. |
-| `message_settle` | `north_star_runtime` | writes | who may send that message | A person says what became of one that is unknown. |
-| `message_stops`, `message_stop_set` | `north_star_runtime` | reads, writes | an active member who may send there | Addresses that get no mail, and why. |
-| `mail_boxes`, `mail_box_set` | `north_star_runtime` | reads, writes | who may manage connections; for who may read it: whoever connected it | Which mailboxes there are, who may read each, how long mail is kept. |
-| `mail_received_rows`, `mail_received_tie` | `north_star_runtime` | reads, writes | the person is on the mailbox's list; for tying, they may read the record | People read mail and say which record it belongs to. |
-| `tellings_put` | `north_star_workflow_worker` | writes | the view is live and tells; the person is an active member who may read that list | A notice is written down once, so there is a moment to send. |
-| `message_rule_set` | `north_star_runtime` | writes | who may publish the design | Switches a rule of question 1 on, and off at once. |
+| Slice | Function | Login | Does | Asks inside | In plain words |
+|---|---|---|---|---|---|
+| 1 | `connection_secret_read` (exists, narrower) | connector worker, **new:** mail worker | reads a sealed key | the kind of connection belongs to this login | Each process opens only its own kind of keys. The old one can no longer open a mailbox's key. |
+| 1 | `connection_secret_put` (exists, narrower) | connector worker, runtime, **new in slice 2:** mail worker | writes a sealed key | the same; for a mailbox a person must hold the owner's seat | Only the right process, or the owner, can put a new key in place. |
+| 1 | `mail_environments` | mail worker | reads | nothing but IDs come out | It learns which customers have a live mailbox. |
+| 1 | `mail_next` | mail worker | writes | live mailbox, not paused, its person still there, the day's limit, stopped addresses, everything 0284 compares | It takes the next approved email of one mailbox, after everything was compared again. |
+| 1 | `mail_answer` | mail worker | writes | the ticket of that one attempt | It writes down what the mail service said. |
+| 1 | `mail_box_pause` | mail worker | writes | a mailbox that is live | A mailbox whose sign-in is refused is paused, with the reason. |
+| 1 | `mail_box_put` | runtime | writes | owner's seat in that company | The owner fills in a mailbox. It sends nothing until the passkey. |
+| 1 | `mail_box_words`, `mail_box_end`, `mail_box_take_over`, `mail_box_test` | runtime | writes | owner's seat | Name, signature, answers address and limit; end it; take it over; send a test to the mailbox itself. |
+| 1 | `mail_box_of` | runtime | reads | an active member of that company | From which mailbox an email would go, and what is left of today. |
+| 1 | `mail_boxes`, `mail_rows`, `mail_stops` | runtime | reads | owner's seat for mailboxes; for the rest an active member, and each document's own read right | The lists. Nobody learns of an email whose document they may not open. |
+| 1 | `mail_settle` | runtime | writes | who may send that document now | A person says what became of one that is unknown. |
+| 1 | `mail_stop_put`, `mail_stop_lift` | runtime | writes | a person who may send papers in that company | An address gets no more mail, or gets it again, with a reason. |
+| 2 | `mail_sign_in_begin`, `mail_sign_in_use` | runtime | writes | owner's seat; the same person and session, once, ten minutes | The way to Microsoft and back belongs to one person and works once. |
+| 2 | `mail_sign_in_take`, `mail_sign_in_done` | mail worker | reads, writes | a sign-in that came back and was not used | The mail process, not the pages, turns the code into a key and stores the account that was named. |
 
-**A list of readers for each mailbox** is a new way to get to something: it is given by the person who connected it, never by a role.
+**Changed bodies, no new right:** `connection_guard` (below), `connection_staff_authority`, `connection_staff_terms`, `connection_consume` (they learn mailboxes), `document_email_apply`, `_terms`, `_hand_over`, `_next`, `_state`, `document_reminded`, `document_emails_of`.
+**Two key files on the host,** never in the repository: mail gets a sealing key of its own (`NORTH_STAR_MAIL_KEK_FILE`), so whoever holds the bank's key file opens no mailbox; in slice 2 the secret of the one app you register at Microsoft (`NORTH_STAR_MAIL_APP_FILE`).
 
-## What is there already (read, 29 December)
-- The outbox `document_emails` (0284) with its proofs: once for each yes, compared under lock at the handing over, "unknown" never repeated. It stays the only outbox (ADR-0088) and is widened. Its paper, record and customer are required today.
-- A pass of 20 emails and a sender's 60 seconds exist (`document-email.ts`); a daily limit, a list of stopped addresses and a look-up of "unknown" do not. ADR-0088 wants the last two before any real sender.
-- Connections, sealed keys and the passkey decision `connectionActivate` (0150) fit. Two things do not: `account_ref` refuses an `@`, so it holds the provider's own account ID and the address stands on the mailbox; and one account feeds one company only, so two of your companies need two addresses. That is right: a message never has to guess its company.
-- `connection_inbox` (0150) keeps bodies for ever and takes 256 KB of JSON. Mail does not go there.
-- `personal_inbox` (0066, 0144) has "read" marks and a function for them that the serving login may call today. Talks (0063) stay unused.
-- PDFs we make are 1 MB at most. A company's whole file store is 100 MB.
+## The 12 cures, in short
 
-## 1. Three senders behind one interface
-`MailSender` stays. One writer of ours makes the email text (RFC 5322) for all three: plain words, at most one file, and a Message-ID of ours with 128 random bits. No package is added. The answers become four:
-
-| Answer | When | Then |
+| # | The fault | The cure |
 |---|---|---|
-| sent | the service took it | said as "Taken by Outlook", never "arrived" |
-| not sent | it was refused for good | on the list, with the reason |
-| **later** (new) | it was surely not taken: too busy, no connection made | same message, same yes, again after 1, 5, 30 minutes and 2 hours, for 24 hours; everything is compared anew each time |
-| unknown | an answer is missing after the words went out | never again by itself |
+| 1 | senders stop each other's mail; "later" has no place; two ways to a double | section 2 |
+| 2 | "surely not taken" could not be told at Outlook | section 4: "later" only from 429 or before the send call; section 3 for the mail server |
+| 3 | notices tell what a role hides | later slice: `tellings_put` asks, for that person, the list, the record AND every field the view goes by, and again at the handing over; else nothing is written |
+| 4 | a colleague has no address | later slice: a work address on the person's own account, proved by a code or set by the owner, used for nothing else. Rules wait for it |
+| 5 | the owner's list was not whole; the wall stood on one side | the list above; section 1 |
+| 6 | `Mail.Send` alone is not enough to connect | section 4 |
+| 7 | nobody could settle "unknown" | `mail_settle` in slice 1; ADR-0088 amended: a person looks in Sent where the mailbox is not read |
+| 8 | a rule's switch was not tied to the rule | later slice: the switch holds the digest of words, receiver and limit; any change puts it off and says so; switching on takes the passkey |
+| 9 | twenty rows on one yes | left out; question 6 |
+| 10 | a mailbox without its person; other readers | section 1. For receiving: the source asks the list of readers for everybody, a robot is on it only when named; who may not read sees nothing on a record's page, not even that mail came; after "End" stored mail keeps its time and a press blanks it at once |
+| 11 | "the address it came from" cannot be known | later slice: "It says it is from ...", a warning when it is not the address we wrote to or the receiving service's own check failed; its files fill no form without it. Tied by our Message-ID only, Gmail's thread dropped, and only after a try with a real mailbox |
+| 12 | a good address was stopped for our own fault | section 3, last lines |
 
-| | Outlook (Microsoft Graph) | Gmail | Ordinary mail server |
-|---|---|---|---|
-| Way out | `connector-transport.ts`; `graph.microsoft.com`, `login.microsoftonline.com` | the same; `gmail.googleapis.com`, `oauth2.googleapis.com` | a small transport of its own |
-| Right to send | `Mail.Send` of the signed-in person [M1] | `gmail.send`: sends, reads nothing [G1] | the password; it cannot be narrowed |
-| Right to receive, asked apart | `Mail.Read` | `gmail.readonly`, "restricted" [G1] | the same password |
-| Limits of theirs | 10,000 recipients a day, 30 messages a minute [M2]; 10,000 calls in 10 minutes, 4 at once, for each mailbox [M3] | 2,000 messages a day, 500 on a trial [G2]; 6,000 units a minute, a send is 100 [G3] | the server's own |
-| Taken | 202; Microsoft says the work is not complete then [M1] | 200 with the ID and the thread | 250 after the last dot |
-| Unknown | 5xx, or silence after sending | the same | silence after the last dot |
+## 1. A mailbox and its key (slice 1)
+- **A mailbox is a connection** (0150) of kind `mail-server` or `mail-outlook`, plus one row `platform.mailboxes`: address, name shown, signature, address for answers, limit of the day (200 at the start, 1,500 at most), host, port and user name, who connected it, why it is paused. One mailbox that sends for each company; the row says so with an index, not the form.
+- **Whose keys.** A small table `platform.connection_key_logins` says which login opens the keys of a kind of connection; a kind that is not there belongs to `north_star_connector_worker`, as today. `connection_guard(…, 'worker'|'work')` for a key asks it with the connection's kind. No function names mail; DOOR-1 adds its own rows and changes nothing.
+- **The generic ways do not reach it:** `connection_add`, `connection_set_status`, `connection_secret_put` and `_retire` by a person ask, for a kind in that table, the owner's seat (`standing_is_owner`, 0245), not the right `connector_configure`.
+- **Connecting.** An act on the list "Mailboxes" asks address, host, port, user name and password. The password is an answer of a new kind, `secret`: it is sealed when it arrives, for exactly this connection, and from then on the page carries only the sealed text; it is never drawn, never in the confirmation, never in a log. Then the passkey decision `connectionActivate` shows address, host, port, user name and company. As today it is offered only in a store claimed for the demo.
+- **The same address twice** (as Outlook and as mail server, or for two companies) is refused while one is live.
+- **Its person leaves** (account ended, or the seat lost): the next pass pauses it, "The person who connected it is no longer here." The owner takes it over: it becomes theirs, waits for THEIR passkey, and the history shows it. What waits goes on after that, or ends after 24 hours as "Not sent".
+- **End:** the key is retired, the mailbox stays in the list as ended, what waits is stopped by name.
 
-- **What the one way out must learn:** a text body (`text/plain`; Graph takes the whole email that way [M1]), and a call whose answer is a key: it is sealed inside the transport and never handed to the caller.
-- **Outlook needs only `Mail.Send`** because our file is small. Files of 3 MB and more need a draft and `Mail.ReadWrite` [M4]: not asked for; such a file is refused before the yes, "This file is too large to send from here."
-- **Renewing keys** is done by one worker under a lock, the new key stored before the old one is dropped. A refused key pauses the connection and tells who connected it: "Outlook no longer accepts the sign-in. Connect it again." Google drops a Gmail key when the person changes their password, and after six months unused [G4]; Microsoft's lasts 90 days, and each renewal brings a new one [M5].
-- **The mail server** does not fit "HTTPS on 443, listed hosts": the company types the host. Its transport, `mail-server-transport.ts`, is one new line in `connector-egress-sites.test.ts` and an open amendment of ADR-0080. It speaks only 465 (TLS from the start), 587 (nothing is said before TLS stands) and 993 for reading [R1]; checks the certificate against the name; looks the name up once, refuses every private, local and own address, and connects to the address it checked; bounds each line, the whole answer and the time. The host stands in what the passkey signs.
-- **Not for Microsoft accounts:** Microsoft is taking passwords away from sending: off by default for new companies from the end of December 2026, end date to be told in the second half of 2027 [M6]. The form says "Choose Outlook". Google takes only an app password with two-step sign-in [G5].
-- **An "unknown" is looked up** where the mailbox may be read: our Message-ID in the Sent folder. Found: sent. Not found proves nothing: it stays unknown, and a person looks and says "It went" or "It did not go".
+## 2. The outbox carries several senders and "later" (slice 1; cure 1)
+`document_emails` stays the only outbox. New columns: the connection, the address, name, signature and answers address as they stood at the yes, and `purpose` (`paper`, or `test`: then record, paper and customer are empty, by a check).
+- **Each worker takes only its own.** `document_email_next` (old login, stand-in) takes only messages without a mailbox; `mail_next` only messages of the mailboxes that are live. A message is never ended because another sender asked. The event `senderChanged` goes.
+- **Attempts are numbered,** each with a ticket of its own. A new attempt starts only when the last word on the message is "later"; the primary key and a unique number for each attempt say it, under the lock that is there.
 
-## 2. A message without a paper
-**The design.** `declareDocumentEmail` is widened: the paper may be left out; `to` is the customer's address field, or the colleague a link names; `ways` says inside the app, email, or both; `gate` is the act of that type whose right is asked (default: change the record). The same form and the same draft kind of the assistant, no longer first line.
-**The act.** `sendMessage`, `onlyByYes: 'sends'`. A press on a record, on ticked rows (20 at most, each read), or proposed by a workflow: then it waits in the one list where workflows ask. An assistant or a program proposes the message by its name only; it never gives an address or words.
-**What a person reads before the yes:** from which mailbox, to whom, subject, words, the file if any, how many went today and what is left of the day.
-**Stored:** the same outbox: way, connection, the kind of cause and its ID, "not after". Paper, record and customer may be empty, together and only as the design says. A unique key on cause, receiver and way: one cause sends one.
-**A way** is a sender registered by its kind. A chat tool is one more entry with its own form of receiver.
+| Word | Written when | Afterwards |
+|---|---|---|
+| handing over n | everything was compared again | an answer is due in 120 seconds |
+| later | by the ticket, **only while attempt n is being handed over**; after "unknown" it is refused and nothing changes | again after 1, 5, 30 minutes, then every 2 hours |
+| sent, not sent | by the ticket, also late, also after a person's word | the end |
+| unknown | nobody answered in time | never again by itself |
+| "It went", "It did not go" | a person, on an unknown one | the end, unless the service still answers: then **its** answer counts, and the page shows both |
 
-**Notices get a moment.** Today a view that tells is worked out when a person looks. A pass each minute, on the scheduler that exists, asks each view whose design says "also tell by itself":
-- It asks with the rights of the robot of the design, as workflows do, and groups by the link that names the person. It takes 500 at most; more, a failed or a cut read changes nothing and says so.
-- True and not standing yet: one row in `personal_inbox`, channel `view/v1`: view, record, person, since when. No longer true: the row ends. True again later: a new row, a new cause. At most one a day for the same view, record and person.
-- **When it is switched on**, what is true already is written down and not sent. So 500 old notices send nothing.
-- What was true only between two passes is not told.
-- **The email holds the company's own words and a link to sign in; no name and no figure of the record.** What the person may not read is never sent, and a right lost later needs no taking back.
-- "Mark as read" then works by a function the serving login may call already (`personal_inbox_mark`), which learns the new channel. `NOTICE-READ-MARKS.md` needs no new grant any more, for views that tell by themselves.
-- "Waits for your yes" is an answer about whoever looks, and no robot can ask that. It needs one more thing in the catalogue: an engine says WHOSE it is. Its own small piece, and wanted soon.
+- **24 hours** after the first attempt, or after the yes where none was made: "Not sent: the mail service could not be reached for a day."
+- **"It did not go" waits** until 15 minutes after the attempt began. The worker itself gives up after 60 seconds and does not hand over the last dot when more than that has passed on either clock (one that stands still while a machine sleeps, one that does not). So the attempt can no longer send when the person may speak.
+- **The day's limit** counts at the handing over, first attempts only, in the company's own day, under a lock for the mailbox. At the yes it is asked too, with what waits. Over it: "This mailbox has sent its 200 emails of today. Nothing was sent."
+- **What a person reads before the yes** (the page and the passkey): from which mailbox and name, to whom, subject, words with the signature under them, where answers go, the file, how many went today and what is left. SQL compares the mailbox's revision: a changed signature asks for a new yes.
+- **Messages count as gone** while they are being handed over, sent or unknown; "later" counts as "still can go" for a reminder's day.
 
-**Later, place left, not built:** a sign-in code (words sealed and never shown in a list, "not after" ten minutes, tried once, written only by the sign-in process) and a confirmation to a customer (a cause of its own kind).
+## 3. The ordinary mail server (slice 1)
+- **One guarded way out to a typed host,** `guarded-connection.ts`, which HTTPS can use later (DOOR-1): it looks the name up once, refuses the whole name if ANY address is private, local, our own, multicast, reserved or an IPv6 address that carries such an IPv4 (`::ffff:`, `64:ff9b::`, 6to4, Teredo), connects to exactly the address it checked, follows no redirect, and gives back a bounded connection with a deadline. The host must be a name with a dot, never a number. Outside the demo it refuses before it looks anything up. It is one line in `connector-egress-sites.test.ts`.
+- **`mail-server-transport.ts`** speaks 465 (TLS from the start) or 587 (STARTTLS; what came in clear before TLS stands is thrown away, and it goes on only with nothing left over), TLS 1.2 or newer, certificate checked against the name. Nothing about us, no address and no password is said before TLS. AUTH PLAIN or LOGIN. Line 2,000 bytes, answer 32 KB, all bounded.
+- **One writer** (`mail-message.ts`) makes the email: plain words, one file, Message-ID of ours with 128 random bits, encoded words for names and subject. No line of a header can hold a line break. No package is added.
 
-## 3. A mailbox that receives
-**Fetching.** Every two minutes, by asking; no door from outside is needed. Outlook: what changed in one folder, from a kept mark [M7]. Gmail: the history from a kept mark; when Google no longer has it, a full look from the last day read [G6]. Mail server: the message numbers of one folder; if the server numbers anew, compared by digest. It begins on the day of connecting: no old mail is taken in. Nothing in the mailbox is changed or marked as read.
-**Once.** Message and new mark are stored in one transaction. Unique: mailbox and the provider's ID; beside it the digest of the whole message.
-**What is kept:** from, to, subject, day, the words as plain text (HTML turned into text, 1 MB at most, "cut" is said), names and sizes of files, our reading of its thread. The original stays in the company's mailbox. Nothing is drawn as HTML, no picture is fetched, links are shown as text.
-**Files** go through the scanner and the file store that exist: 10 MB each, 20 for a message. A virus: not kept, and said. Scanner down: "being checked", and nobody opens it. Mail may fill half of a company's file store, then files stay "in your mailbox" with a press to fetch one.
-**Tied to a record only where it is certain:** it answers a Message-ID of ours, or stands in the thread Gmail gave us for a message of ours; and mailbox and message are of the same company. The page says "Answers your email of 3 March" and shows the address it really came from, never "from the customer": a sender is easily forged. All other mail waits in the list; the same address on one customer's record is shown as a suggestion, and a person ties it. Subject lines count for nothing.
-**Who reads.** Whoever connected it, and the people named on that mailbox. A company can also choose "whoever may open the record it answers". Off at the start.
-**How long.** The company chooses 30 days to 2 years, 180 days at the start. Then words, addresses and files are blanked; the row with day and digest stays, so it is never fetched again. Tied mail is kept as the files of that record are.
-**The lists:** "Mail received", "Mail sent", "Mail that did not arrive": sources any list, view, card or record's page can use.
-**A workflow may begin here.** As with START-1's clock, a ROW says "this mailbox begins that workflow", and the workflow's released start is "a message". What is handed over: the message's ID as the fixed occurrence, day, company of the mailbox, the record if tied. Never begun by our own mail, a bounce or an automatic answer (`Auto-Submitted`), and 200 a day at most, so two robots cannot answer each other for ever.
-**A file into a form.** "Fill from a file" gets a second place to choose from: files of mail this person may read, scanned. The rest is as today: the person checks and saves.
-**A text is data.** It chooses no company, record, address, act or rule. An assistant sees it only where the company allowed it for that mailbox, marked as a stranger's text, and what it proposes needs the same yes as before. Google forbids using such mail to train a general AI model [G7]; the same is promised for every mailbox.
+| What the server does | Answer |
+|---|---|
+| no address, no connection, no TLS, wrong certificate | later |
+| 4xx at any step, also after the last dot; 421 | later |
+| the line breaks before the last dot was handed to it (RFC 5321, 4.1.1.10: it must drop the message) | later |
+| the password is refused (535, 534, 530) | later, and the mailbox is paused: "The mail server no longer accepts the password." |
+| 5xx to sender, receiver, DATA or after the last dot; too large by its own SIZE | not sent, with the reason |
+| 250 after the last dot | sent: "Taken by the mail server", never "arrived" |
+| silence, a break or nonsense once the last dot may have gone | unknown |
 
-## 4. A yes stays a yes
-- **By press:** as today. The passkey stays where people sign in.
-- **By a rule** (question 1). The rule stands in the design: which message, when, to whom, how many a day; the approver reads it as one sentence: "When a repair moves to Ready, email its technician. At most 40 a day." It can only name a message with fixed words and a receiver from a link; never a typed address, never a paper that names money. Off until a person switches it on, as an ordinary act; off again at once. It is theirs: they leave or lose the right, it stops and says so.
-- **Limits for each day,** counted under a lock in the database, in the company's own day: for the rule (needed), for the mailbox (200 at the start, 1,500 at most), for one receiver by rules (5). Over a rule's limit: it waits in the list for a person and never goes by itself the next day.
-- **Stopped addresses:** refused for good, or a person wrote "wants no mail". Compared again at the handing over. Taking one off is a person's act, with a reason.
-- **Bounces** need the mailbox to be read: a delivery report [R2] that names our random Message-ID adds "Came back" to that message and stops the address. A forged one can only come from who had the message. Where mail is not read, the list says: "Mail that comes back to this mailbox is not seen here."
+- **An address is stopped** only when the server refuses THAT receiver (RCPT TO) with 5.1.x, or without such a code with 550, 551 or 553. A full mailbox, "too large", "looks like spam" and a refused sender only add a line. Only the receiver of our message, never an address the server names.
+- **Stopped** also by a person ("wants no mail"). Asked at the yes and at the handing over; lifted by a person, with a reason; both stay in the history. Stops are for each company, whatever the letter case.
 
-**Refusals, in words:** no mailbox connected; the mailbox is paused; the address is stopped, and since when; the day's limit is reached; the file is too large; the customer has no address; changed since you read it; one went already for this. Each ends with "Nothing was sent."
+## 4. Outlook (slice 2), against recorded answers only
+- **Rights asked:** `openid`, `email`, `offline_access` and `Mail.Send`. Microsoft's page therefore shows three or four lines, and the form says so. No `User.Read`: account (tenant and user ID) and address come from the signed ID token; signature, issuer, audience, time and our nonce are checked. `account_ref` holds `tenant:user`, both IDs.
+- **The way there and back:** state (256 bits, stored as a hash), PKCE and nonce, tied to person, session and company, once, ten minutes. The page that takes the way back only stores the code, sealed; the mail process turns it into a key. Then the passkey, which shows the address Microsoft named.
+- **The transport learns two things:** a text body (`text/plain`, the whole email in base64), and a call whose answer is a key: `connector-transport.ts` seals the named members itself and hands back only the rest, so no caller ever holds one.
+- **Renewing:** the version number of `connection_secret_put` settles two workers; no lock is held during the call. The old key at Microsoft is not taken away when a new one comes, so a crash is harmless. `invalid_grant` pauses the mailbox: "Outlook no longer accepts the sign-in. Connect it again."
 
-## 5. What a company does, and what the platform owner has to register
-**Company, Outlook or Gmail.** 1. "Connect a mailbox", choose which. 2. Sign in at Microsoft or Google; their page names the one right. In some companies the IT administrator must agree first; the form says so and has a text to send them. 3. Back here: read the address, the company and what it may do; say yes with the passkey. 4. "Send a test to myself". Receiving is a second, separate yes. **Mail server:** host, address, user name, password; then steps 3 and 4. The password is sealed at once and never shown again.
-The way back from the provider is checked against the person's own session, once, within ten minutes, with PKCE; the account must be the one shown.
+| What Microsoft answers | Answer |
+|---|---|
+| renewing the key fails or cannot be reached (nothing was handed over yet) | later |
+| 202 | sent: "Taken by Outlook" |
+| 429 | later, not before its `Retry-After` |
+| 401 | later, after one renewal; a second one pauses the mailbox |
+| 400, 403, 404, 413 | not sent, with the reason |
+| 5xx, or anything the send call throws | unknown |
 
-| | What you register | Cost | How long |
-|---|---|---|---|
-| Microsoft | An app for all companies, with a web domain of yours, and "verified publisher": needs a company account in the Microsoft AI Cloud Partner Program [M8] | none for verification [M8] | minutes once the partner account is checked [M8]; that check is not promised a time. Unverified, many companies cannot agree to it |
-| Google, sending | A project, your domain, privacy page, a film of the use; review of a "sensitive" right | none found | up to 10 days [G8] |
-| Google, receiving | The same, and a security assessment by an outside firm, **every 12 months** [G9] | not published by Google. Found: 540 USD a year in a forum, 15,000 to 75,000 USD from a seller of another way. Ask for a quote | several weeks [G9] |
-| Mail server | nothing | none | none |
+- **"End"** retires the key here and says "Take it away at Microsoft too", with the link: Microsoft can only end ALL sign-ins of a person, with a right we do not ask.
+- Files of 3 MB and more are refused before the yes. Our Message-ID may be replaced: nothing in slices 1 and 2 leans on it.
 
-Until Google has approved, keys end after 7 days in its test mode [G4]. **Each company also has to** let its domain vouch for its mail (SPF or DKIM, for Google's receivers [G10]); with its own Outlook, Gmail or server that is mostly done.
+## 5. Lists and acts
+| List | A row | Acts on it |
+|---|---|---|
+| Mailboxes | one mailbox: address, kind, how it stands and why, sent today, left today | connect, words and limit, send a test, take over, end |
+| Mail sent | one email that was handed over: record, day, by whom, from, what became of it | none |
+| Mail that did not arrive | one that is unknown, not sent, stopped or waiting to be tried again, with the reason in words | it went, it did not go |
+| Stopped addresses | one address, since when and why | stop one, let it get mail again |
+
+All four grow for good, so they say how far back they go and are read by index and page. An address is shown only to who may see the customer's address field. "Send a test" goes to the mailbox's own address with fixed words, so it reaches nobody else and needs no second passkey; it counts for the day and stands in "Mail sent".
+**Refusals, each ending with "Nothing was sent.":** no mailbox; paused, and why; address stopped, since when; the day's limit; file too large; mailbox changed since you read it; and all of 0284.
 
 ## 6. Threats
-
 | Threat | What stops it |
 |---|---|
-| A key is stolen from the database | sealed; the master key is a file on the host; the passkey signs the account; "Disconnect" ends it here and asks the provider to |
-| The reading process is taken over by a mail | own login, only mail keys, no rights of a person, bounded sizes, no HTML; it can store rows and hand over what is approved. **Left over:** it can use the mailbox keys while it runs |
-| A mail server's name leads into our own network | private addresses refused, the checked address is the one used, three ports |
-| Hidden lines in an address or subject add receivers | strict form in TypeScript and SQL, as today; the writer encodes every part |
-| Two workers, a crash, a restart | one handing over at a time under a lock; "later" only for what was surely not taken |
-| Another company's mail or mailbox | the company comes from the mailbox's row; asked in each function |
-| A mail steers the assistant | section 3; nothing it proposes runs without a yes |
-| A flood of mail | 500 messages a pass, the day's bounds, half the file store; the mailbox pauses and says so |
-| A colleague reads a private mailbox | readers named by whoever connected it; the change is in the history |
+| A key stolen from the database | sealed under a key file of mail's own; the passkey signs host and account |
+| The mail process taken over | only mail keys, no person's right; it can hand over what is approved. **Left over:** it can use mailbox keys while it runs |
+| The page process taken over | it can seal a password but no function gives it a sealed one back |
+| A host that leads into our own network | the guarded connection; two ports |
+| Hidden lines in a name, subject, signature or file name | strict form in TypeScript and SQL; the writer encodes every part |
+| A server that lies, stalls or sends without end | bounds and deadlines; the worst is "unknown" |
+| Two workers, a crash, a machine that slept | numbered attempts, tickets, section 2 |
+| Another company's mailbox | the company comes from the message; the mailbox must be of the same one, asked in each function |
 
-**Two at once:** the outbox lock, the unique cause, the mailbox's revision. **Undo:** a message that waits can be stopped; one that went cannot be taken back; connecting ends by "Disconnect", which stops what waits. **The design changes:** a message whose declaration is gone is stopped by name, as today; mailboxes are rows and stay; a rule or workflow that is gone starts nothing, and that is told.
-**Cost on 10,000 records:** the outbox and the mail lists are read by index and page; a view that tells costs one list read a pass. 10,000 mails of 10 KB are about 100 MB. To be measured in slices 5 and 6.
+**The design changes:** a message whose declaration is gone is stopped by name, as today; mailboxes and stops are rows and stay. **Undo:** what waits can be stopped by changing or voiding the document; what went cannot be taken back.
 
-## 7. Slices, smallest useful first
-Each stays closed in the real sign-in, and live calls stay demo-only until question 4.
-1. **Outlook sends the papers of today.** Connecting, keys, the new login, the four answers, day limit of the mailbox, stopped addresses, "Mail sent" and "Mail that did not arrive".
-2. **A message without a paper,** by press or proposed by a workflow, inside the app and by email.
-3. **The ordinary mail server sends.** Needs no registration: if Microsoft's takes long, it goes first.
-4. **Gmail sends.**
-5. **Notices are written down once** and may be sent to the colleague, with question 1.
-6. **Receiving:** Outlook and mail server; tying, files, readers, blanking, bounces, looking up "unknown".
-7. **A workflow begins with a message** (after START-1), and a file from mail fills a form.
-8. **Rules to customers**, only on your own yes. 9. **Gmail receives,** if you pay for it.
+## 7. Slices
+1. **The ordinary mail server sends the papers of today** (sections 1, 2, 3, 5, 6). `CODE FINAL MAIL-1A`.
+2. **Outlook** (section 4), against recorded answers. `CODE FINAL MAIL-1B`.
+Later, each with its own design read: 3. a message without a paper · 4. Gmail sends · 5. notices to colleagues (cures 3, 4, 8) · 6. receiving by a mail server, Gmail with an app password too (cures 10, 11) · 7. receiving by Outlook · 8. a workflow begins with a message, a file from mail fills a form.
+**Left out for now:** rules to customers, paid reading of Gmail, files of 20 MB, several on one yes, a chat tool, HTML, copies, marketing mail.
 
-**Tested against stand-ins only:** recorded answers for the two HTTPS services, and a small mail server of ours inside the tests, which counts what it took, dies after the last dot, answers late and lies. No test has a key or a network.
-**Done when,** on a made-up type: killed after the last dot, the stand-in counts one and the page says unknown; too busy twice, then one; two workers, one; a notice true for a week sends one, and nothing for what stood at the start; the same mail fetched twice stands once; an answer finds its record and a forged one does not; a second company sees and gets nothing; the day's limit holds with two workers; all of it is set up, changed and taken off in Customize by hand and by a draft of the assistant.
-**Controls ("break it")** for: sent again after unknown; a rule over its limit; a key read by another login; mail tied over two companies; read by who is not named; sent to a stopped address.
+**Done when** (slice 1), on types the code does not name, against a mail server of ours inside the tests that counts what it took: killed after the last dot, it counts one and the page says unknown, and it stays one; too busy twice, then one; two workers, one; a sleeping worker answers "later" after a person's word and nothing goes; company A's worker leaves B's mail alone; a second company sees and gets nothing; the day's limit holds with two workers; the old login cannot open the key, the new one no other; an address is stopped only for its own fault; the owner's clicks from connecting to a settled "unknown".
+**Controls:** sent again after unknown; "later" taken after unknown; over the limit; a key read by the other login; another company's mailbox; sent to a stopped address; a private address dialled; settled too early; without the owner's seat.
 
-## Left out
-Copies and several receivers; HTML mail; answering inside a thread; calendars; old mail; shared mailboxes of Outlook (other rights); marketing mail, which needs consent and a way to unsubscribe; a chat tool.
+## Amended openly with slice 1
+ADR-0080: Outlook, Gmail and own servers in place of Resend; a typed host through the guarded connection. ADR-0088: "unknown" is looked up by a person where the mailbox is not read; the stop list; the retries.
 
-## To be amended openly, with slice 1, 3, 5 or 6
-ADR-0080: Outlook, Gmail and own servers in place of Resend; a typed host for mail. ADR-0088: receiving (R7 left it out), a message without a template, rules by themselves after your answer.
+## Facts, as corrected by the read (28 December 2026)
+| Fact | |
+|---|---|
+| Microsoft and passwords | From the **end of January 2027** sending with a password is off by default for **existing** companies (an administrator can switch it on again); companies made after that do not get it. The end is to be told in the second half of 2027. The form for a mail server says: "Is your mail at Microsoft? Choose Outlook." |
+| Microsoft, first companies | one app, registered with a work account; no cost, the same day. **"Verified publisher" is not needed**: the company's administrator agrees once. For many companies: verified publisher, free, minutes once the partner account is checked; that check has no promised time |
+| Limits at Microsoft | 10,000 receivers a day and 30 messages a minute for each mailbox; beside it a limit for the whole company to outside addresses: 5,000 a day on a trial, 100 from an onmicrosoft.com address |
+| Size of one call at Graph | not found; files of 3 MB and more need another way and `Mail.ReadWrite` |
+| Our Message-ID | not found that Microsoft or Google keeps it. **Planned for: not kept** |
+| Keys at Microsoft | 90 days, a new one each time, the old one stays; a changed password does not end it |
+| Gmail, sending | review up to 10 days, no cost found; before that up to 100 people behind Google's warning page. Keys end after 7 days only in "testing" |
+| Gmail, reading | outside assessment every 12 months; Google names no price. Not needed with an app password (two-step sign-in, may be missing for work accounts) or a company's own internal project (Google Workspace only) |
+| Mail server | nothing to register, no cost |
 
-## Not checked
-- **No provider page could be opened from this sandbox.** The facts marked [M], [G] and [R] come from a search that read those pages; each is to be read again before slice 1. Prices of the assessment are hearsay.
-- Whether Outlook and Gmail keep our Message-ID. If not, slice 6 needs their own ID of the sent message; for Outlook that needs the right to read. A try with a real mailbox decides it.
-- The size Graph takes in one call (4 MB is told, not found in its pages); our largest PDF becomes about 2 MB there.
-- Whether a company's own Google project for itself alone escapes the assessment.
+**Not checked:** the read did not check Gmail's quota units, its rule on training, SPF or DKIM for Google's receivers, Graph's change feed, RFC 8314 and 3464. No provider was called.
 
 ## Sources
-Microsoft (learn.microsoft.com): [M1] graph/api/user-sendmail · [M2] defender-office-365/outbound-spam-sending-limits-troubleshoot · [M3] graph/throttling-limits · [M4] graph/outlook-large-attachments · [M5] entra/identity-platform/refresh-tokens · [M7] graph/delta-query-messages · [M8] entra/identity-platform/publisher-verification-overview. [M6] techcommunity.microsoft.com/blog/exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835
-Google (developers.google.com): [G1] workspace/gmail/api/auth/scopes · [G3] workspace/gmail/api/guides/quotas · [G4] identity/protocols/oauth2 · [G6] workspace/gmail/api/guides/sync · [G7] workspace/workspace-api-user-data-developer-policy · [G8] identity/protocols/oauth2/production-readiness/sensitive-scope-verification · [G9] identity/protocols/oauth2/production-readiness/restricted-scope-verification
-Google help: [G2] knowledge.workspace.google.com/admin/gmail/gmail-sending-limits-in-google-workspace · [G5] support.google.com/mail/answer/185833 · [G10] support.google.com/mail/answer/81126. Prices: groups.google.com/g/google-apps-script-community/c/wlibwqM0hlg, truto.one/google.md
-Standards: [R1] rfc-editor.org/rfc/rfc8314 · [R2] rfc-editor.org/rfc/rfc3464
+Microsoft (learn.microsoft.com): graph/api/user-sendmail · graph/outlook-things-to-know-about-send-mail · graph/outlook-large-attachments · graph/throttling-limits · defender-office-365/outbound-spam-sending-limits-troubleshoot · entra/identity-platform/refresh-tokens · entra/identity-platform/publisher-verification-overview · entra/identity/enterprise-apps/manage-app-consent-policies · answers/questions/1421147. Passwords: techcommunity.microsoft.com, article 4489835
+Google: developers.google.com/workspace/gmail/api/auth/scopes · developers.google.com/identity/protocols/oauth2 (and its pages on sensitive and restricted scopes) · support.google.com/mail/answer/185833 · support.google.com/cloud/answer/13464323 and 13465431
+Standards: rfc-editor.org/rfc/rfc5321 · rfc5322 · rfc8314
