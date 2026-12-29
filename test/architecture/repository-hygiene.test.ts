@@ -107,6 +107,7 @@ const suiteDefinitions = [
       'test/unit/brought-buttons-saved.test.ts',
       'test/unit/builtin-links-2.test.ts',
       'test/unit/builtin-links.test.ts',
+      'test/unit/button-link.test.ts',
       'test/unit/calculated-display.test.ts',
       'test/unit/calculations-joint.test.ts',
       'test/unit/calendar-month-bills.test.ts',

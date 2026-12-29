@@ -110,7 +110,6 @@
     "'copy'": "Customize: a calculation or query opened again as a new one",
     "CODE": "the block of codes on a record type: what a tag or a QR code says behind our address, which opens the record or the button a company lets a scan start; test/postgres/scan-starts-clicks.test.ts",
     "'code'": "the same address, read back out of a scanned text by the reader of every page",
-    "START": "the button block: which button of the page the address opens, for a scan or a tag; it writes nothing before its press",
     "COUNT": "the button block: what the form of a record is opened with, one more on its lines; test/postgres/scan-starts-clicks.test.ts",
     "CAMERA_PATH": "the block of codes on a record type: the window that reads a code with the camera of a phone; test/postgres/scan-camera-clicks.test.ts",
     "'looks'": "Customize itself: which page or list the form for looks and rules is about",
