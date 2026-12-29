@@ -31,6 +31,7 @@ import {
   frozenLineStockBindings,
   LineStockStorage,
 } from './line-stock-guard.js';
+import { stockedItemOf } from './line-stock-hold.js';
 
 /** More parts than this for one line are refused by name, never cut off. */
 export const SET_PARTS_CAP = 200;
@@ -123,8 +124,7 @@ const HERE = (alias: string) =>
         AND ${alias}.environment_id = north_star_internal.trusted_environment_id()`;
 
 type Host = Pick<LineStockBinding['host'], 'entity'>;
-const namespaceOf = (host: Host) => host.entity.split(':')[0]!;
-const itemEntity = (host: Host) => `${namespaceOf(host)}:entity.item`;
+const itemEntity = (host: Host) => stockedItemOf({ host }).entityId;
 
 interface ItemRow {
   readonly id: string;
@@ -138,14 +138,13 @@ async function readItems(
   host: Host,
   ids: readonly string[],
 ): Promise<readonly ItemRow[]> {
-  const item = target.entities.find((e) => e.entityId === itemEntity(host));
-  const column = (suffix: string) =>
-    item?.columns.find(
-      (c) => c.canonicalFieldId === `${namespaceOf(host)}:field.item_${suffix}`,
-    )?.physicalName;
-  const policy = column('inventory_policy');
-  const sku = column('sku');
-  const name = column('name');
+  const named = stockedItemOf({ host });
+  const item = target.entities.find((e) => e.entityId === named.entityId);
+  const column = (fieldId: string) =>
+    item?.columns.find((c) => c.canonicalFieldId === fieldId)?.physicalName;
+  const policy = column(named.policy);
+  const sku = column(named.label);
+  const name = column(named.name);
   if (!item || !policy || !sku || !name)
     throw new Error('set parts: no item is stored');
   const { rows } = await client.query<ItemRow>(
@@ -153,7 +152,7 @@ async function readItems(
             COALESCE(i."${policy}" = $2, false) AS stocked
        FROM north_star_module."${item.physicalTableName}" i
       WHERE ${HERE('i')} AND i."${item.recordIdentity.column}" = ANY($1::uuid[])`,
-    [[...ids], `${namespaceOf(host)}:option.item_inventory_policy_stocked`],
+    [[...ids], named.stocked],
   );
   return rows;
 }

@@ -256,16 +256,13 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
   const s = base(at);
   const binding = stockHoldBinding(at.storage);
   if (!binding) return { kind: 'refused' };
-  const { rows } = await at.client.query<{
-    item_id: string;
-    place_id: string;
-    quantity: string;
-    item: string | null;
-    item_name: string | null;
-    item_code: string | null;
-    place: string | null;
-    unit: string;
-  }>(
+  const { rows } = await at.client.query<
+    Readonly<Record<keyof typeof NAMED, string | null>> & {
+      readonly item_id: string;
+      readonly place_id: string;
+      readonly quantity: string;
+    }
+  >(
     `SELECT h.item_id::text AS item_id,h.place_id::text AS place_id,trim_scale(h.quantity)::text AS quantity,${s.named} FROM (
         SELECT ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id,sum(${s.m('quantity_delta')}) AS quantity
         FROM ${s.from} WHERE ${s.mine} GROUP BY 1,2 HAVING sum(${s.m('quantity_delta')})<>0) h ${s.names} LIMIT 20001`,
@@ -314,8 +311,7 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
   const { client, storage } = at;
   const company = at.companies[0]!.company;
   const catalog = at.view.projections.operation.payload;
-  const ns = base(at).ns;
-  const itemType = `${ns}:entity.item`;
+  const itemType = base(at).item.entity.entityId;
   const lists: {
     readonly entityId: string;
     readonly recordId: string;
@@ -437,7 +433,7 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
   return {
     kind: 'statement',
     text: `SELECT f.row_id,f.list,f.list_name,CASE WHEN ${named.id} IS NULL THEN NULL ELSE '${itemType} '||${named.id} END AS item,
-        CASE WHEN ${named.id} IS NULL THEN NULL ELSE ${named.sql} END AS item_name,${named.code ?? 'NULL::text'} AS item_code,f.place,f.sets,f.stops
+        CASE WHEN ${named.id} IS NULL THEN NULL ELSE ${named.sql} END AS called,${named.code ?? 'NULL::text'} AS item_code,f.place,f.sets,f.stops
       FROM jsonb_to_recordset($2::jsonb) AS f(row_id text,list text,list_name text,makes text,place text,sets numeric,stops text)
       ${named.on('f.makes', '$1')} WHERE $1::uuid IS NOT NULL`,
     values: [company, JSON.stringify(rows)],
@@ -445,7 +441,7 @@ async function wholeSets(at: EngineReadAt): Promise<EngineRelation> {
       list: C.list,
       list_name: C.listName,
       item: C.item,
-      item_name: C.itemName,
+      called: C.itemName,
       item_code: C.code,
       place: C.place,
       sets: C.sets,

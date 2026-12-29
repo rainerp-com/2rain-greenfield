@@ -257,7 +257,10 @@ export interface HoldLine {
   readonly followed: boolean;
 }
 
-function itemNames(binding: LineStockBinding) {
+/** Where an item says whether it is kept in stock, and what it is called. */
+export function stockedItemOf(binding: {
+  readonly host: Pick<LineStockBinding['host'], 'entity'>;
+}) {
   const ns = binding.host.entity.split(':')[0]!;
   return {
     entityId: `${ns}:entity.item`,
@@ -317,7 +320,7 @@ export async function readLinesOf(
 ): Promise<HoldLine[]> {
   const host = storage.entity(binding.host.entity);
   const line = storage.entity(binding.host.lineEntity);
-  const names = itemNames(binding);
+  const names = stockedItemOf(binding);
   const item = target.entities.find((e) => e.entityId === names.entityId);
   if (!item) throw new Error('line-stock hold storage is missing the item');
   const itemColumn = (fieldId: string) => {
