@@ -9,6 +9,7 @@ import { recordOrderedRead } from './record-ordered-read.js';
 import type { LedgerFiles } from './ledger-file-read.js';
 import { tickRun, type TickRunGateway } from './tick-run.js';
 import type { OwnCompanyBills } from './own-company-bills.js';
+import type { WorkflowAnswers } from './workflow-answers.js';
 import { workPlanDates } from './work-plan-dates.js';
 import { repeatingJournals } from './repeating-journals.js';
 import { supplierCreditsWaiting } from './supplier-credits-waiting.js';
@@ -190,6 +191,8 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { drawingGateway } from './drawings.js';
+import type { DrawingGateway } from '../../runtime/src/drawings.js';
 import { preparedBills } from './prepared-bills.js';
 import { stockDifferenceRead } from './stock-difference.js';
 import { returnCreditRead } from './docgen-credit.js';
@@ -354,6 +357,10 @@ export interface ComposedApplicationRuntime {
     instant: Date,
     offsets: readonly number[],
   ): Promise<CompanyCivilDays>;
+  /** CODE-READ-1: a company's own queries, for one request of one person. */
+  readonly companyQueries: ReturnType<
+    typeof composeServingGateways
+  >['companyQueries'];
   readonly recordTemplates: RecordTemplateLibrary;
   readonly addresses: AddressGateway;
   readonly recordImports: RecordImportGateway | null;
@@ -377,6 +384,8 @@ export interface ComposedApplicationRuntime {
   readonly recordMerges: RecordMergeGateway;
   readonly companyMoves: CompanyMoveGateway;
   readonly linkChanges: LinkChangeGateway;
+  /** CODE-FLOW-1. */
+  readonly workflowAnswers: WorkflowAnswers;
   /** BUTTON-ACTS-1: every engine action behind a company's own button. */
   readonly stepButtons: StepButtonGateway;
   /** RECORD-PARTS-1: what engines work out about one record. */
@@ -391,6 +400,9 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** CODE-SCREEN-1: the local demo only, until a company's programs run in a
+   * process without logins (ADR-0096, 10). */
+  readonly drawings: DrawingGateway;
   readonly preparedBills: ReturnType<typeof preparedBills>;
   /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
@@ -694,6 +706,7 @@ export async function createComposedApplicationRuntime(
       );
     const {
       companyCivilDays,
+      companyQueries,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -715,6 +728,7 @@ export async function createComposedApplicationRuntime(
       companyMoves,
       linkChanges,
       ownCompanyBills,
+      workflowAnswers,
       engines,
       ledgerFiles,
       stepButtons,
@@ -814,6 +828,7 @@ export async function createComposedApplicationRuntime(
       companyMoves,
       linkChanges,
       ownCompanyBills,
+      workflowAnswers,
       engines,
       stepButtons,
       figuresOfRecord,
@@ -830,6 +845,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      drawings: drawingGateway(runtimePool),
       preparedBills: preparedBills(runtimePool, queryGateway),
       stockDifferences: stockDifferenceRead(runtimePool, queryGateway),
       returnCredit: returnCreditRead(
@@ -950,6 +966,7 @@ export async function createComposedApplicationRuntime(
       operationMediation,
       queryGateway,
       companyCivilDays,
+      companyQueries,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },

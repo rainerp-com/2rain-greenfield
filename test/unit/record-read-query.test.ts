@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { workflowStepReadState } from '../../apps/web/src/workflow-approvals.js';
+import { workflowStepReadState } from '../../packages/postgres-provider/src/workflow-asked.js';
 import { recordApprovalForm } from '../../apps/web/src/surface-composition.js';
 import {
   normalizeApplicationPackage,

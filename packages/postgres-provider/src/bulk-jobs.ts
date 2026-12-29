@@ -1,5 +1,5 @@
 /**
- * BULK-1: one change to many records, done in pieces (migration 0396).
+ * BULK-1: one change to many records, done in pieces (migration 0397).
  *
  * The AI, a button of a list and a step of a workflow hand in the same
  * description (`bulk-change.ts`). It names a declared operation, so this file

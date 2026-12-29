@@ -1,4 +1,4 @@
-// postgres-suite: postgres-816 (estimate 30 s)
+// postgres-suite: postgres-848 (estimate 30 s)
 // AI-BASE-1: runs of the AI, kept in PostgreSQL. No model and no page: made-up
 // deeds in a table of their own, which refuses a second one under the same key.
 import assert from 'node:assert/strict';
@@ -752,7 +752,7 @@ test('the runs of the AI in the database', async (t) => {
               words('Look at twenty'),
             );
             lead = await by.add(lead, [{ event: { kind: 'released' } }]);
-            let help = (await by.claim())!;
+            let help: HeldRun = (await by.claim())!;
             assert.equal(help.run.runId, helper);
             // What it has to do is a message of the one that opened it.
             assert.equal(help.run.unread, 1);

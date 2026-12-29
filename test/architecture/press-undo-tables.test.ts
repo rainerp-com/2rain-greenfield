@@ -91,6 +91,9 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   workflow_condition_states: AUTOMATION,
   workflow_date_registrations: AUTOMATION,
   workflow_instances: AUTOMATION,
+  workflow_proposals:
+    'an act an automation asks a person for: nothing is done yet, a yes leaves its own change, and of a record taken back it is refused',
+  workflow_record_waits: 'what an automation looks at while it waits',
 };
 
 const lastText = (): string => {

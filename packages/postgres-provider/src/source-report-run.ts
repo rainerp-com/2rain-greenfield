@@ -7,6 +7,7 @@
  */
 import type { Pool, PoolClient } from 'pg';
 
+import type { WorkedOutMark } from '../../canonical-model/src/company-code.js';
 import {
   keptWithTheirUnits,
   NOT_ALL_COUNTED,
@@ -298,6 +299,7 @@ export async function runSourceReport(
         most: run.groups * 10,
       });
       const said: string[] = [];
+      let workedOut: WorkedOutMark | undefined;
       const sorted = async (
         time: SourcePeriod | undefined,
         before: EngineRelation | null,
@@ -307,6 +309,7 @@ export async function runSourceReport(
         if (relation.kind !== 'statement' && relation.kind !== 'rows')
           return none(relation);
         said.push(...(relation.said ?? []));
+        if (relation.kind === 'rows') workedOut ??= relation.workedOut;
         await budget(client);
         return (
           (await sortSourceStatement(client, {
@@ -355,6 +358,7 @@ export async function runSourceReport(
         made: `${clock[0]!.made} (${now.zone})`,
         // The same is said once, whichever time it was said of.
         said: [...new Set([...said, ...(partly ? [NOT_ALL_COUNTED] : [])])],
+        workedOut,
       } as const;
     });
   });
@@ -383,5 +387,6 @@ export async function runSourceReport(
     made: answer.made,
     chosen: asked.only.size > 0,
     said: answer.said,
+    ...(answer.workedOut && { workedOut: answer.workedOut }),
   };
 }

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-816 (estimate 300 s)
+// postgres-suite: postgres-848 (estimate 300 s)
 // AI-BASE-1: the worker of the AI's runs, on the real database and the real
 // operation gateway. The model is scripted: it goes by what it reads in the
 // conversation, never by how often it was called, as a new process would.
@@ -1314,12 +1314,14 @@ test('the worker of the AI on the real gateway', async (t) => {
           try {
             const page = app.page();
             const wise = await page.whole('wise');
-            assert.equal(wise.answer.text, 'found another way after 5');
+            // The first answer is news. Told with the fourth repeat, the fifth
+            // result; the sixth is of the other way.
+            assert.equal(wise.answer.text, 'found another way after 6');
 
             const { id, answer } = await page.whole('stubborn');
             assert.match(String(answer.text), /Tell me how to go on/u);
             const run = await stateOf(id);
-            assert.equal(run.steps.length, RUN_LIMITS.circle);
+            assert.equal(run.steps.length, 1 + RUN_LIMITS.circle);
             assert.equal(runStanding(run).now, 'waitsForPerson');
             // What the person says is an answer to it, and it begins afresh.
             const after = await page.whole('leave it', id);

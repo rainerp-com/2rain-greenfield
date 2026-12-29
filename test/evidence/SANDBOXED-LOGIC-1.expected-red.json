@@ -6,7 +6,7 @@
       "name": "logic-block-undeclared-input",
       "file": "packages/postgres-provider/src/logic-block-runtime.ts",
       "claim": "A logic block receives only its declared inputs; a field the caller holds but the block did not declare never reaches it. SANDBOXED-LOGIC-2: the mutation removes both the projection and the input type check, so the red shows the block reading the field, not a refusal.",
-      "original": "  const input = projectLogicBlockInput(block.inputs, readable);\n  const inputProblem = logicBlockValuesProblem(block.inputs, input);\n",
+      "original": "  const input = projectLogicBlockInput(block.inputs, readable);\n  const inputProblem = logicBlockValuesProblem(\n    block.inputs,\n    input,\n    limits.rows,\n  );\n",
       "replacement": "  const input = { ...readable };\n  const inputProblem = null as string | null;\n",
       "test": {
         "files": ["test/unit/logic-block.test.ts"],

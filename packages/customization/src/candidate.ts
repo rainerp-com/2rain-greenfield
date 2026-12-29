@@ -119,6 +119,30 @@ function startOf(stored: Uint8Array): Readonly<Record<string, unknown>> | null {
     : null;
 }
 
+/** CODE-FLOW-1: every workflow of the design but those this change saves. */
+function workflowsKept(
+  input: {
+    readonly chain: readonly CustomizationPatch[];
+    readonly recorded?: boolean;
+    readonly upgradeReplay?: boolean;
+  },
+  design: object,
+): readonly string[] {
+  const last =
+    input.recorded || input.upgradeReplay ? null : input.chain.at(-1);
+  const saved = new Set(
+    (last?.kind === 'changeSet' ? last.patches : last ? [last] : []).flatMap(
+      (one) => (one.kind === 'saveWorkflow' ? [one.workflow.workflowId] : []),
+    ),
+  );
+  return (
+    (design as { readonly workflows?: readonly { workflowId: string }[] })
+      .workflows ?? []
+  )
+    .map(({ workflowId }) => workflowId)
+    .filter((workflowId) => !saved.has(workflowId));
+}
+
 export function compileCustomizationCandidate(input: {
   readonly acknowledgement: AcknowledgementInput;
   readonly upgradeReplay?: boolean;
@@ -267,7 +291,10 @@ export function compileCustomizationCandidate(input: {
           ...applied.permissionBindings,
         ],
       },
-      input.sandbox ? { untrustedDefinitionSandbox: input.sandbox } : {},
+      {
+        ...(input.sandbox && { untrustedDefinitionSandbox: input.sandbox }),
+        workflowsKept: workflowsKept(input, normalized),
+      },
     );
   } catch (error) {
     return rejected(error, normalized);
@@ -311,42 +338,54 @@ export function renderCompiledDiff(
     diff,
     direction,
     from: definitionOf(from.normalizedDefinitionBytes),
+    resting: {
+      from: restingWorkflows(from.compiled),
+      to: restingWorkflows(to.compiled),
+    },
     storage: storageElements(to.compiled),
     to: definitionOf(to.normalizedDefinitionBytes),
   });
+}
+
+/** CODE-FLOW-1: the workflows a compiled release names as resting. */
+export function restingWorkflows(compiled: CompileSuccess): readonly string[] {
+  const payload = firstChunk(compiled, PROJECTION_FAMILY_IDS.workflow) as {
+    resting?: readonly string[];
+  } | null;
+  return payload?.resting ?? [];
 }
 
 /** Element kinds of a release's storage transition, in plan order. */
 export function storageElements(
   compiled: CompileSuccess,
 ): readonly { readonly kind: string }[] {
-  const reference = compiled.bundle.releaseManifest.projections.find(
-    (entry) => entry.familyId === PROJECTION_FAMILY_IDS.storageTransition,
-  );
-  if (!reference) return [];
-  const manifest = compiled.bundle.artifacts.find(
-    (artifact) => artifact.contentHash === reference.artifactRoot,
-  );
-  if (!manifest) return [];
-  const chunkHash = (
-    JSON.parse(new TextDecoder().decode(manifest.canonicalBytes)) as {
-      chunks: { contentHash: string }[];
-    }
-  ).chunks[0]?.contentHash;
-  const chunk = compiled.bundle.artifacts.find(
-    (artifact) => artifact.contentHash === chunkHash,
-  );
-  if (!chunk) return [];
-  const payload = JSON.parse(
-    new TextDecoder().decode(chunk.canonicalBytes),
-  ) as {
-    elements?: { kind: string }[];
-  };
+  const payload = firstChunk(
+    compiled,
+    PROJECTION_FAMILY_IDS.storageTransition,
+  ) as { elements?: { kind: string }[] } | null;
   return Object.freeze(
-    (payload.elements ?? []).map((element) =>
+    (payload?.elements ?? []).map((element) =>
       Object.freeze({ kind: element.kind }),
     ),
   );
+}
+
+function firstChunk(compiled: CompileSuccess, familyId: string): unknown {
+  const reference = compiled.bundle.releaseManifest.projections.find(
+    (entry) => entry.familyId === familyId,
+  );
+  const read = (hash: string | undefined): unknown => {
+    const artifact = compiled.bundle.artifacts.find(
+      ({ contentHash }) => contentHash === hash,
+    );
+    return artifact
+      ? JSON.parse(new TextDecoder().decode(artifact.canonicalBytes))
+      : null;
+  };
+  const manifest = read(reference?.artifactRoot) as {
+    chunks: { contentHash: string }[];
+  } | null;
+  return read(manifest?.chunks[0]?.contentHash);
 }
 
 function definitionOf(bytes: Uint8Array): DiffDefinition {
