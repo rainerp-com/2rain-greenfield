@@ -21,7 +21,6 @@ import { NS, today } from '../helpers/monthly-books-world.js';
 
 const A = '00-1234567-89';
 const B = '044 555 0001';
-const day = () => today().split('-').reverse().join('.');
 
 test(
   'BILL-CONTROL-1: the payments of one press are one file for the bank, and who may not read an account number gets none',
@@ -67,9 +66,11 @@ test(
               ).exec(html)?.[1] ?? '1',
             ]),
           );
+        // One day for the presses and for what is expected of them.
+        const paid = today();
         const asked = {
           tickButton: 'Pay the ticked bills',
-          ask_date: today(),
+          ask_date: paid,
           ask_account: bank,
         };
         const payRun = async (...ids: string[]) => {
@@ -94,7 +95,7 @@ test(
           return (await answer.text()).replace(/^\uFEFF/u, '');
         };
         const row = (account: string, amount: string) =>
-          `${account},${amount},CAD,${day()},Pay the ticked bills ${today()}\r\n`;
+          `${account},${amount},CAD,${paid.split('-').reverse().join('.')},Pay the ticked bills ${paid}\r\n`;
         const HEAD = 'Pay to account,Amount,Currency,Document date,Name\r\n';
         /** Where an account number stands outside the company's own records. */
         const written = async () =>

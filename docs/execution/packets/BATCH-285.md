@@ -9,6 +9,7 @@ Branch `packet/BATCH-285` from `packet/BATCH-283` 3f1957ef6. Integrator lane: no
 ## Where this stands
 All seven pieces are joined, on main `c846b14d4` (batch 283 and the screens) and on batch 284's head `5115246c4`, which lands before this one. Migration 0394 and every grant that batch 284 brings are its own; this batch adds no grant, right or role.
 Product changes after the join review's `1fcb3b7e7`, each by this lane: the cures of F1 (`e3c7adc5f`), an hour the clocks skip (`b677ad275`), the merges with the screens and batch 284, and `20cf9e436`. The list at the end names every line.
+**The second join review accepted `81b034ae7`; its five small findings are cured, T1, T2 and T4 red first.** T1: a bank's file over a company's own query has only the columns of its view (the page says whose program it was). T2: a column hidden on the page still warns of empty places and of texts like a formula, because the file has it. T3: a drawing over “Find anything” says that it shows a part (`missingWords`, the same words as the file). T4: an hour the clocks skip is not asked about where the company's calendar gives the zone; one it has twice is not asked about until its offset is chosen. T5: a comment stands at its function again.
 
 ## Pieces, and what each means for the owner
 | Piece | Taken at | Migration, reader | In plain words |
@@ -62,12 +63,13 @@ Product changes after the join review's `1fcb3b7e7`, each by this lane: the cure
 ## Filed
 - The choice of a finished frame says its line, not its serial number: the number does not stand on that line (SMALL-CURES-1, C).
 
-## Product lines whose text is neither side's (115, compared line by line with every piece, main and batch 284)
-- **What a customer's money is (F1):** `canonical-model/bills-paid.ts` 46, 71, 78, 127, 377; `postgres-provider/bills-paid-fact.ts` 25, 29, 160, 199 to 201; `held-worth.ts` 30, 206, 237; `open-item-capability-executor.ts` 33, 2000 to 2006.
-- **A date far away:** `canonical-model/far-dates.ts` 3, 67 to 90 (`noHour`: an hour the clocks skip is refused at once).
+## Product lines whose text is neither side's (149 with the cures of T1 to T5, compared line by line with every piece, main and batch 284)
+- **What a customer's money is (F1):** `canonical-model/bills-paid.ts` 46, 71, 78, 79, 127, 377; `postgres-provider/bills-paid-fact.ts` 25, 29, 160, 199 to 201; `held-worth.ts` 30, 206, 207, 237; `open-item-capability-executor.ts` 33, 2000 to 2006.
+- **A date far away:** `canonical-model/far-dates.ts` 3, 67 to 95, 120, 122, and `web/far-dates.ts` 35 (`noHour`, T4).
 - **The search says it works by itself:** `canonical-model/find-source.ts` 236.
 - **The time a company's program took is not the engine's:** `postgres-provider/engine-source-list.ts` 226, 262, 461, 487.
+- **What a file or a drawing says (T1 to T3):** `web/list-declaration.ts` 1216 to 1218; `web/component-registry.ts` 10388 to 10391, 10407 (`offered`); `web/withheld-names.ts` 25 to 35; `web/surface-runtime.ts` 586, 9240, 9279, 9330.
 - **One home for a record type's table, no behaviour changed:** `postgres-provider/record-table.ts` (new); its callers `fulfillment.ts` 1, 400, 402, `bills-paid-fact.ts` 34, 110, 148, 177, `bought-cost-read.ts` 34, 246 to 698, `called-off-times.ts` 19, 231, `going-out.ts` 22, 145, `taken-up-words.ts` 21, 80, `unbilled-lines-read.ts` 74, 585.
-- **Names only:** `canonical-model/open-item-void.ts` 82, 86 (`billsACustomer`, the old name kept), `customization/customer-credit-refund.ts` 301, `customization/targets.ts` 126 to 128, 516, `web/component-registry.ts` 8456 with the money forms at 4336 to 4763.
-- **Both sides' parts on one line:** `web/component-registry.ts` 10428, 10459; `web/customize-screen.ts` 5064, 5653; `web/surface-runtime.ts` 19021; `customization/ai-draft-kinds.ts` 537, 659 and `change-kinds/resource-rows-view.ts` 34 (first sentences for the assistant, the last two made shorter to fit its limit).
-- **Numbers:** `booking.ts` 114, `far-dates.ts` 12, `move-condition.ts` 79, `document-generation.ts` 199, `list-file.ts` 19, `notice-source.ts` 27; comments in `booking-binding-schema.ts` 149, `recognition.ts` 43, `staff-review-kinds.ts` 392, 394.
+- **Names only:** `canonical-model/open-item-void.ts` 82, 86 (`billsACustomer`, the old name kept), `customization/customer-credit-refund.ts` 301, `customization/targets.ts` 126 to 128, 516, `web/component-registry.ts` 8453, 8454 with the money forms at 4336 to 4763.
+- **Both sides' parts on one line:** `web/component-registry.ts` 10429, 10460; `web/customize-screen.ts` 5064, 5653; `web/surface-runtime.ts` 19017; `customization/ai-draft-kinds.ts` 537, 659 and `change-kinds/resource-rows-view.ts` 34 (first sentences for the assistant, the last two made shorter to fit its limit).
+- **Numbers:** `booking.ts` 114, 115, `far-dates.ts` 12, `move-condition.ts` 79, `document-generation.ts` 199, `list-file.ts` 19, `notice-source.ts` 27; comments in `booking-binding-schema.ts` 149, `recognition.ts` 43, `staff-review-kinds.ts` 392, 394.
