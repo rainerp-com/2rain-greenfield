@@ -1,3 +1,4 @@
+import { taxedBy, taxFieldOf } from './document-tax-schema.js';
 import type { DocumentGenerationLineWords } from './document-generation-schema.js';
 import type { CompiledLinkedStep } from './linked-step.js';
 import { mergedSteps, stepsOfMove } from './merged-steps.js';
@@ -179,9 +180,9 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
   to.copy(item?.currencyFieldId, currency.fieldId);
   to.value(item?.currencyFieldId, currency.code);
   to.copy(item?.counterpartyRelationId, made.counterpartyRelationId);
-  const taxCode = rows(def, 'documentTaxes').find(
-    (o) => o.entityId === on,
-  )?.lineTaxCodeFieldId;
+  const taxed = taxFieldOf(
+    rows(def, 'documentTaxes').find((o) => o.entityId === on),
+  );
   const role = part(
     rows(def, 'openItemPostings').find((o) => o.openItemEntityId === on),
     'counterRole',
@@ -212,9 +213,9 @@ function generated(def: unknown, one: Row, found: DesignWrite[]) {
     to.copy(says, ...prices);
     // Beside it what it is for: of clocked time that is whose it was.
     to.value(says, WORDS);
-    const code = part(line, 'taxCode');
-    to.copy(taxCode, code.fieldId);
-    to.value(taxCode, code.code);
+    const code = (taxedBy(line) ?? {}) as Row;
+    to.copy(taxed, code.fieldId);
+    to.value(taxed, code.code);
     const kind = part(line, 'role');
     to.copy(role, kind.fieldId);
     to.value(role, kind.roleId);

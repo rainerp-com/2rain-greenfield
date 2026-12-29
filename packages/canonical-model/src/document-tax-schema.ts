@@ -119,3 +119,12 @@ export function documentTaxSchemas(canonicalId: z.ZodType<string>) {
     documentTaxes: z.array(declaration).min(1).max(64).optional(),
   };
 }
+
+/** The one place that says where a design keeps how a line is taxed: the field
+ * of the line, and what a bill puts there. */
+export const taxFieldOf = <T>(
+  tax: { readonly lineTaxCodeFieldId?: T } | undefined,
+): T | undefined => tax?.lineTaxCodeFieldId;
+export const taxedBy = <T>(
+  line: { readonly taxCode?: T } | undefined,
+): T | undefined => line?.taxCode;

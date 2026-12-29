@@ -1,4 +1,4 @@
-// postgres-suite: postgres-212 (estimate 60 s)
+// postgres-suite: postgres-709 (estimate 225 s)
 /**
  * COST-FOLLOW-1 on PostgreSQL: a step adds a line to a record, with an amount
  * from what an item costs and one from what a customer agreed to pay. Whoever
