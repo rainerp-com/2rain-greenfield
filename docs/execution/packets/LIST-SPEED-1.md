@@ -1,6 +1,6 @@
 # LIST-SPEED-1 — a list with worked-out figures is fast on 10,000 records, for any record type
 
-Status: BUILDING
+Status: CODE FINAL (gates green in lane but for what is named below; one independent read follows)
 CI tier: pull request
 Branch `packet/LIST-SPEED-1` from main `5d5a975ddf`. No right, role, grant or migration; no change to what a design compiles to.
 
@@ -10,7 +10,7 @@ Branch `packet/LIST-SPEED-1` from main `5d5a975ddf`. No right, role, grant or mi
 A list that shows worked-out figures (what is in stock, on order, still open) now opens in a fraction of a second with 10,000 records. Before, the last page of such a list took three to four minutes and a view such as "Shortage" two and a half. Every row, figure, order and right is what it was.
 
 ## Before and after
-Sandbox (16 cores, PostgreSQL 16), one company: 10,000 kilns and 10,000 items, 1,500 of each used; 15,000 loads, 7,500 purchase and 7,500 sales lines, 3,000 stock balances, 1,500 reservations. A page of 100, asked for as the page asks. The same data and the same rows for both: all 17 answers are the same byte for byte. Before: one run each (two at a time); after: the middle of three. Milliseconds.
+Sandbox (16 cores, PostgreSQL 16), one company: 10,000 kilns and 10,000 items, 1,500 of each used; 15,000 loads, 7,500 purchase and 7,500 sales lines, 3,000 stock balances, 1,500 reservations. A page of 100, asked for as the page asks. The same data and the same rows for both: all 17 answers are the same byte for byte. Before: one run each, two at a time; after: the middle of three, by itself. Milliseconds. The lists read no stock movements, so none were filled in.
 | List | Before | After |
 |---|---|---|
 | Kilns (company's own type), first page | 3,047 | 111 |
@@ -47,3 +47,22 @@ Every page is under one second. **Not one page, and over it:** "What to order" r
 - A view that keeps rows by a figure works out only the figures it goes by, once for all records together (`figureTotalsJoinSql`), and "still open" the same way. No copy is kept anywhere, no row is left out, no limit moved.
 - A search folds plain letters as plain letters, all others as before.
 - Lists without figures keep their statement as it was, but for that fold.
+
+## Proof
+- `test/postgres/figure-lists.test.ts` (new, shard 850): 1,000 kilns with 10,000 loads. Figures against a sum of the stored rows made apart from the list; first, last and a page past the end; kept, sorted, own only; another company's stock of the same items. It asks PostgreSQL what each statement read. With the link compared as text again it is red: "3336939 rows of custom_firings_lines were read for a hundred records: a figure has lost its index". No time is asked, so a slow machine does not turn it red.
+- Control `ls1-other-company-counted` (new): red and restored. Re-pointed, for their line moved, and run red and restored: `bom5-c2-settled-not-floored`, `today-sum-ignores-matching-records`, `list-filters-count-equals-list`, `x6-w5-count`.
+
+## Gates (sandbox)
+- Types (both halves), eslint and prettier on touched files, `regen-shared --check`, `check-expected-red.sh`: green.
+- PostgreSQL, 33 older files that read lists: 32 green, among them `replenishment`, `item-flow`, `order-lists`, `order-lists-supply`, `viewer-filters`, `role-choices`, `source-lists`, `made-plan`, `buying-orders`, `first-page`, `list-search-key`, `page-budget`. Two of them (`source-list-clicks`, `list-search-tenants`) first ran out of time beside four others and were green with less beside them. After the last change of the program (the company's percentage) `replenishment`, `catalog-extras`, `source-list-clicks`, `list-search-tenants`, `page-budget` and the new test ran again, the others not.
+- Red, not from here: `saved-filter` 1, red on main in this sandbox too (its text sorts by the language of the machine).
+- 76 unit, compiler, integration and architecture files that touch the reader or the test lists: green but for `dependency-boundaries` 17 to 19 and `repository-hygiene` 10, which want a real Docker or a user who is not root; `test-lock-observability` was not finished here for the same reason. The orchestrator runs these.
+- Not run: the full run, the other click-through tests, the rest of the unit tests.
+
+## For the reader to look at
+- Rights: own records, company, filters and search stand where they stood, in the first step; the second finds those rows again by the whole key of their table, and PostgreSQL's own company separation holds in both.
+- `figureTotalsJoinSql` and `figureSumSql` must add the same: they share `figureTermSql` and `figureParentJoinSql`.
+
+## Test it yourself
+1. Open "Stock by item" in a company with many items: go to the last page, then to "Shortage". Both open at once, with the figures you know.
+2. Or: `node --import tsx --test test/postgres/figure-lists.test.ts` (about three minutes).
