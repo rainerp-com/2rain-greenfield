@@ -24516,7 +24516,8 @@ function listFiguresFromSql(
         LIMIT 1) AS ${quoted(`latest_${String(index)}`)}`;
   });
   // The List's one company -- the single legal entity the issued read scope
-  // names -- read from the legal-entity master's own record, once per row.
+  // names -- read from the legal-entity master's own record, once for the list:
+  // it asks nothing of a row, whose tenant is the trusted one already.
   const companyColumns = plan.companyValues.map((value, index) => {
     if (readScope?.legalEntityIds.length !== 1)
       throw new SharedListContractError(
@@ -24527,8 +24528,8 @@ function listFiguresFromSql(
     const alias = `table_company_${String(index)}`;
     return `(SELECT ${qualified(alias, value.column)}
          FROM north_star_module.${quoted(value.entity.physicalTableName)} AS ${quoted(alias)}
-        WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
-          AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
+        WHERE ${qualified(alias, 'tenant_id')} = north_star_internal.trusted_tenant_id()
+          AND ${qualified(alias, 'environment_id')} = north_star_internal.trusted_environment_id()
           AND ${qualified(alias, value.entity.recordIdentity.column)} = ${parameter(values, readScope.legalEntityIds[0])}::uuid) AS ${quoted(`company_${String(index)}`)}`;
   });
   // Totals, bands and labels read the sums by id; a total names only figures
