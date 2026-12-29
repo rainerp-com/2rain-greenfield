@@ -80,6 +80,7 @@ export const SURFACE_CLIENT_SCRIPT =
   // MENU-COUNT-1: how many there are beside an entry of the menu. All numbers
   // are asked at once, after the page is drawn, after a press answered in
   // place, and each minute while the page is in view; never in the background.
+  // A page that brings numbers asked a moment ago shows those and asks none.
   // An answer without a number takes the old one away: none is better than an
   // old one that nobody marks as old.
   const nav = document.querySelector('nav[data-menu-counts]');
@@ -113,15 +114,21 @@ export const SURFACE_CLIENT_SCRIPT =
     if (document.hidden) return;
     const mine = ++turn;
     last = performance.now();
+    let age = 0;
     let counts = {};
     try {
       const company = nav.dataset.menuCounts;
       const response = await fetch('/?' + new URLSearchParams({ menuCounts: '', ...(company ? { company } : {}) }), { credentials: 'same-origin', redirect: 'error', headers: { accept: 'application/json' } });
-      if (response.ok) counts = await response.json();
+      if (response.ok) ({ age, counts } = await response.json());
     } catch { /* No number, and the menu stays. */ }
     if (mine !== turn) return;
+    stand(age, counts);
+  };
+  // Numbers asked a while ago are asked again that much sooner.
+  const stand = (age, counts) => {
+    last = performance.now() - age;
     show(counts);
-    if (!document.hidden) timer = setTimeout(ask, MINUTE);
+    if (!document.hidden) timer = setTimeout(ask, MINUTE - age);
   };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return clearTimeout(timer);
@@ -132,7 +139,9 @@ export const SURFACE_CLIENT_SCRIPT =
   });
   window.addEventListener('pageshow', (event) => { if (event.persisted) { show({}); void ask(); } });
   for (const pressed of ['northstar-form-ready', 'files-turned']) document.addEventListener(pressed, () => void ask());
-  void ask();
+  const now = nav.dataset.menuCountsNow && JSON.parse(nav.dataset.menuCountsNow);
+  if (now) stand(now.age, now.counts);
+  else void ask();
 })();
 (() => {
   // SCREENS-UPGRADE-1: a field a company shows only for some answers of

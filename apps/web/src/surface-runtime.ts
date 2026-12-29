@@ -207,9 +207,15 @@ import {
 import {
   menuCountKey,
   menuCountsOf,
-  type MenuCount,
 } from '../../../packages/canonical-model/src/menu-count.js';
-import { menuCountShown, type MenuCountShown } from './menu-count.js';
+import {
+  type countingInTurn,
+  menuCountMemory,
+  menuCountShown,
+  type MenuCountShown,
+  type MenuCountsShown,
+  sessionNow,
+} from './menu-count.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
   moveBillStopWarning,
@@ -19672,10 +19678,6 @@ async function shownPart(
 
 /** MENU-COUNT-1: the address the numbers of a menu are asked at. */
 export const MENU_COUNTS_PARAMETER = 'menuCounts';
-/** The longest one of them may take; without it the entry stands alone. */
-const MENU_COUNT_MS = 2_000;
-/** How many are counted side by side: each read takes a connection. */
-const MENU_COUNTS_AT_ONCE = 3;
 
 /**
  * MENU-COUNT-1: every number of this person's menu, in one answer, each asked
@@ -19684,10 +19686,10 @@ const MENU_COUNTS_AT_ONCE = 3;
  */
 export async function readMenuCounts(
   view: RuntimeViewContract.RequestRuntimeView,
-  url: URL,
+  company: string | null,
   gateways: SurfaceRuntimeGateways,
-  countMs = MENU_COUNT_MS,
-): Promise<Readonly<Record<string, MenuCountShown>>> {
+  inTurn: ReturnType<typeof countingInTurn>,
+): Promise<MenuCountsShown> {
   const { surfaces, navigation } = readCompiledSurfaceManifest(view);
   const active = surfaces.filter(({ lifecycle }) => lifecycle === 'active');
   const inMenu = menuSurfaces(navigationEntries(active, navigation));
@@ -19695,62 +19697,54 @@ export async function readMenuCounts(
     ({ entry }) => inMenu.has(entry),
   );
   if (declared.length === 0) return {};
-  const closed = await closedLists(
-    view,
-    gateways.queryGateway,
-    surfaces,
-    new Set(declared.map(({ entry }) => entry)),
+  const closed = await inTurn(() =>
+    closedLists(
+      view,
+      gateways.queryGateway,
+      surfaces,
+      new Set(declared.map(({ entry }) => entry)),
+    ),
   );
+  // Whose menu it is could not be worked out: no number.
+  if (!closed) return {};
   // Two entries can say the same number: it is asked once.
-  const wanted = new Map<string, MenuCount[]>();
-  for (const one of declared)
-    if (!closed.has(one.entry))
-      wanted.set(menuCountKey(one), [
-        ...(wanted.get(menuCountKey(one)) ?? []),
-        one,
-      ]);
-  const asked = url.searchParams.get('company');
+  const wanted = Map.groupBy(
+    declared.filter(({ entry }) => !closed.has(entry)),
+    menuCountKey,
+  );
   const shown: Record<string, MenuCountShown> = {};
-  const count = async (entries: readonly MenuCount[]): Promise<void> => {
-    const { surface: surfaceId, view: viewId } = entries[0]!;
-    const card = await withinTime(countMs, async () => {
+  await Promise.all(
+    [...wanted.values()].map(async (entries) => {
+      const { surface: surfaceId, view: viewId } = entries[0]!;
       const list = active.find((one) => one.surfaceId === surfaceId);
-      if (!list) return null;
-      const { query } = readCompiledSurfaceDataBinding(view, list);
-      // The company the menu stands in, or the one the list opens in by itself.
-      const company =
-        asked ??
-        (query.legalEntityScope
-          ? ((
-              await resolveWorkspaceEntry(
+      if (!list) return;
+      const card = await inTurn(async () => {
+        const { query } = readCompiledSurfaceDataBinding(view, list);
+        // The company the menu stands in, or the one the list opens in itself.
+        const opensIn =
+          query.legalEntityScope && !company
+            ? await resolveWorkspaceEntry(
                 view,
                 list,
                 new URL('/', 'http://menu.local'),
                 gateways.queryGateway,
               )
-            )?.selected ?? null)
-          : null);
-      return shownPart(
-        view,
-        { kind: 'card', surface: surfaceId, ...(viewId && { view: viewId }) },
-        active,
-        company,
-        gateways,
-        gateways.clock?.() ?? new Date(),
-        0,
-      );
-    }).catch(() => null);
-    if (!card || card === 'noCompany' || card.kind !== 'card') return;
-    for (const { entry, zero } of entries) {
-      const words = menuCountShown(card, zero === true);
-      if (words) shown[entry] = words;
-    }
-  };
-  const waiting = [...wanted.values()];
-  await Promise.all(
-    Array.from({ length: MENU_COUNTS_AT_ONCE }, async () => {
-      for (let next = waiting.shift(); next; next = waiting.shift())
-        await count(next);
+            : null;
+        return shownPart(
+          view,
+          { kind: 'card', surface: surfaceId, ...(viewId && { view: viewId }) },
+          active,
+          company ?? opensIn?.selected ?? null,
+          gateways,
+          gateways.clock?.() ?? new Date(),
+          0,
+        );
+      });
+      if (!card || card === 'noCompany' || card.kind !== 'card') return;
+      for (const { entry, zero } of entries) {
+        const words = menuCountShown(card, zero === true);
+        if (words) shown[entry] = words;
+      }
     }),
   );
   return shown;
@@ -20670,8 +20664,8 @@ function shellDocument(
         <details class="shell-menu"><summary aria-label="Menu" aria-controls="shell-sidebar">${svgIcon('<path d="M4 7h16M4 12h16M4 17h16"/>')}</summary></details>
         ${workspaceContext ? renderWorkspaceContextBar(workspaceContext) : '<div class="brand"></div>'}
         <div class="sidebar-scroll">
-        ${launcher ? renderWorkQueues(view, launcher, surfaces, selected, workspaceContext, queueCounts ?? queueCountsFor(view), counts) : ''}
-        <nav aria-label="Release navigation" data-nav-memory data-principal="${escapeHtml(view.principalId)}"${counts ? ` data-menu-counts="${escapeHtml(workspaceContext?.selectedRecordId ?? '')}"` : ''}>${sidebarHtml}</nav>
+        ${launcher ? renderWorkQueues(view, launcher, surfaces, selected, workspaceContext, queueCounts ?? queueCountsFor(view)) : ''}
+        <nav aria-label="Release navigation" data-nav-memory data-principal="${escapeHtml(view.principalId)}"${counts ? menuCountsMark(view, workspaceContext?.selectedRecordId ?? null) : ''}>${sidebarHtml}</nav>
         </div>
         <div class="side-foot" data-shell-region="principal"><span class="principal__avatar" aria-hidden="true">${escapeHtml(initials('Signed in'))}</span><span class="side-foot__who"><strong>Signed in</strong></span></div>
       </aside>
@@ -20693,6 +20687,16 @@ function shellDocument(
     ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
   </body>
 </html>`;
+}
+
+/** MENU-COUNT-1: the menu asks for its numbers, in this company; those asked a
+ * moment ago stand there at once. */
+function menuCountsMark(
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string | null,
+): string {
+  const kept = menuCountMemory.recall(view, sessionNow(), company);
+  return ` data-menu-counts="${escapeHtml(company ?? '')}"${kept ? ` data-menu-counts-now="${escapeHtml(JSON.stringify(kept))}"` : ''}`;
 }
 
 /** SCREENS-UPGRADE-1: the company's look, where it chose one of its own. */
@@ -20745,7 +20749,6 @@ function renderWorkQueues(
   selected: CompiledSurfaceDefinition | null,
   workspaceContext: WorkspaceContextBar | null,
   counts: ReadonlyMap<string, number | null> | null,
-  menuCounts: boolean,
 ): string {
   const currentView =
     workspaceContext?.preservedParameters.find(
@@ -20774,7 +20777,7 @@ function renderWorkQueues(
       return `<li><a href="${escapeHtml(href)}" data-queue="${escapeHtml(tile.tileId)}"${current ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${declaredIcon(tile.icon) ?? NAVIGATION_ICONS.queue}</span><span>${escapeHtml(tile.label)}</span>${typeof count === 'number' ? `<span class="queue-count"${count === 0 ? ' data-zero' : ''}>${String(count)}</span>` : ''}</a></li>`;
     })
     .join('');
-  const home = `<li><a href="${escapeHtml(scopedSurfaceHref(view, launcher, workspaceContext, {}))}"${menuCounts ? ` data-nav-id="${escapeHtml(launcher.surfaceId)}"` : ''}${selected?.surfaceId === launcher.surfaceId ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${navigationIcon(launcher)}</span><span>${escapeHtml(launcher.label)}</span></a></li>`;
+  const home = `<li><a href="${escapeHtml(scopedSurfaceHref(view, launcher, workspaceContext, {}))}"${menuCountsOf(view.projections.surface.payload).length ? ` data-nav-id="${escapeHtml(launcher.surfaceId)}"` : ''}${selected?.surfaceId === launcher.surfaceId ? ' aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${navigationIcon(launcher)}</span><span>${escapeHtml(launcher.label)}</span></a></li>`;
   return `<nav class="work-queues" id="shell-work-queues" aria-label="Work queues"><ul>${home}${items}</ul></nav>`;
 }
 

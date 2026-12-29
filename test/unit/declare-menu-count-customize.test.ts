@@ -25,7 +25,6 @@ import {
 import {
   byPromise,
   lateList,
-  LATE_LIST,
   MORE,
   officeRole,
   pageManifest,
@@ -68,6 +67,10 @@ const urgentView = (more: Json = {}) => ({
   kind: 'saveListView',
   surface: JOBS,
   view: URGENT.split('view=')[1],
+  label: 'Urgent',
+  columns: [`northstar.app:list_column.${JOB}_list_name`],
+  sort: [],
+  filters: [],
   ...more,
 });
 const targetsOf = (design: Json) =>
@@ -128,7 +131,7 @@ test('what cannot be is refused in words', () => {
 
 test('a view, a list or an entry a number leans on cannot be taken away', () => {
   assert.match(
-    refused(count(ROUNDS, URGENT), urgentView({ remove: 'yes' })),
+    refused(count(ROUNDS, URGENT), urgentView({ off: true })),
     /beside “Rounds” how many are in “Jobs”, in a way that would no longer be there\. Take that number off/u,
   );
   const design = made(count(ROUNDS, PART.jobs));
@@ -145,12 +148,12 @@ test('a view, a list or an entry a number leans on cannot be taken away', () => 
   );
   // The list of what is late rests on the day a stage must be done by.
   assert.match(
-    refused(byPromise, lateList, count(JOBS, `card ${LATE_LIST}`), {
+    refused(byPromise, lateList, count(JOBS, PART.late), {
       ...byPromise,
       dayField: undefined,
       remove: 'yes',
     }),
-    /Late|no longer/u,
+    /beside “Jobs” how many are in “Late”, in a way that would no longer be there/u,
   );
 });
 

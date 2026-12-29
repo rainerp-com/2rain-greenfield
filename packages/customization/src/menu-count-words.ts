@@ -39,7 +39,7 @@ function seenBy(def: unknown, one: MenuCount): ReadonlyMap<unknown, string> {
           !rows(def, 'roleReads').some(
             (read) =>
               read.roleKey === roleKey &&
-              ((read.hiddenFields ?? []) as readonly string[]).some((field) =>
+              ((read.hiddenFieldIds ?? []) as readonly string[]).some((field) =>
                 kept.includes(`"${field}"`),
               ),
           ),

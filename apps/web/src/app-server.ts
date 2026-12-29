@@ -84,6 +84,12 @@ import {
   withTaskCookieToken,
   withTimeClockIndicator,
 } from './surface-runtime.js';
+import {
+  countingInTurn,
+  menuCountMemory,
+  menuSession,
+  sessionNow,
+} from './menu-count.js';
 import { MY_RESULT_PARAMETER } from './my-result.js';
 import { OPEN_ACCOUNTS_PARAMETER } from './open-accounts.js';
 import {
@@ -489,6 +495,15 @@ export function createSurfaceRuntimeServer(
           response.end();
           return;
         }
+      }
+      // MENU-COUNT-1: whatever this person presses, the numbers of their menu
+      // are asked anew: those from before it, and those counted beside it.
+      const session = signInOf(request, response);
+      menuSession.enterWith(session);
+      if (request.method !== 'GET') {
+        menuCountMemory.pressed(session);
+        for (const done of ['finish', 'close'])
+          response.once(done, () => menuCountMemory.pressed(session));
       }
       const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
       const reading = fills(url);
@@ -1695,11 +1710,25 @@ async function handleRequest(
       url.pathname === '/' &&
       url.searchParams.has(MENU_COUNTS_PARAMETER)
     ) {
-      const counts = await entry.run({ headers: request.headers }, (view) =>
-        readMenuCounts(view, url, gateways),
+      const company = url.searchParams.get('company');
+      const answer = await entry.run(
+        { headers: request.headers },
+        async (view) => {
+          const kept = menuCountMemory.recall(view, sessionNow(), company);
+          if (kept) return kept;
+          const keep = menuCountMemory.asking(view, sessionNow(), company);
+          const counts = await readMenuCounts(
+            view,
+            company,
+            gateways,
+            countingInTurn(() => response.destroyed),
+          );
+          if (!response.destroyed) keep(counts);
+          return { age: 0, counts };
+        },
       );
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify(counts));
+      response.end(JSON.stringify(answer));
       return;
     }
     // ONE-SHOP-ROLE-1.
@@ -3143,6 +3172,13 @@ const staffForms = new WeakMap<
   Readonly<Record<string, string>>
 >();
 const staffResponses = new WeakMap<ServerResponse, StaffTransport>();
+/** One sign-in from another, for what is remembered of it alone. */
+const signInOf = (request: IncomingMessage, response: ServerResponse): string =>
+  staffResponses.get(response)?.csrf ??
+  /(?:^|;\s*)northstar-demo-actor=([^;]*)/u.exec(
+    request.headers.cookie ?? '',
+  )?.[1] ??
+  '';
 /** SCAN-1: the pages a signed-in person works on; the others run no script. */
 const livePages = new WeakSet<ServerResponse>();
 
