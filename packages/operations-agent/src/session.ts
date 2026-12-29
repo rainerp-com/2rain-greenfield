@@ -4123,7 +4123,7 @@ export class OperationsAgentSession {
       (view) =>
         this.#bulkJobs.begin(view, companyId, jobId, key, {
           kinds: [this.#factsOf(step).kind],
-          recordTypeIds: [step.entity],
+          recordTypeIds: this.#factsOf(step).recordTypeIds,
           amount: step.amount ?? null,
           byPerson: plan.approvedByPerson,
         }),

@@ -940,9 +940,41 @@ test('one change to many records', async (t) => {
           `${how} ${JSON.stringify(deed)}`,
         );
         if (goesOn) continue;
-        await w.run(ana.actor, (view) =>
-          bulkJobs.turn(view, COMPANY, some.jobId, 'goOn'),
-        );
+        const goOn = () =>
+          w.run(ana.actor, (view) =>
+            bulkJobs.turn(view, COMPANY, some.jobId, 'goOn'),
+          );
+        if (how === 'never') {
+          // Going on after a pause asks again, and so does the engine of
+          // another process that takes the job up after a restart.
+          const again = await limits.add({
+            limitId: randomUUID(),
+            kinds: 'all',
+            recordTypeIds: 'all',
+            how,
+            when: 'always',
+            above: null,
+          });
+          const next = new BulkJobs(
+            runtimePool,
+            runtime.operationGateway,
+            runtime.queryGateway,
+            runtime.operationMediation,
+            (work) => work(),
+            () => Promise.resolve(null),
+            () => limits.list(),
+          );
+          for (const engine of [bulkJobs, next]) {
+            await goOn();
+            const still = await advance(some.jobId, 60_000, ana, engine);
+            assert.deepEqual(
+              [still.state, still.why, still.done],
+              ['paused', 'limit', some.done],
+            );
+          }
+          await limits.lift(again);
+        }
+        await goOn();
         assert.equal((await advance(some.jobId)).done, 130);
       }
     });
