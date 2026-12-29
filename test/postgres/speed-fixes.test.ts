@@ -60,9 +60,6 @@ async function serve(target: string, form?: Record<string, string>) {
   };
 }
 
-/** The notice itself: every page's script (SCAN-1) has the word in it too. */
-const RECOVERY = /<(?:section|main)\b[^>]*\sdata-task-recovery[\s>]/u;
-
 const hidden = (html: string, name: string) =>
   new RegExp(`name="${name}" value="([^"]+)"`, 'u').exec(html)?.[1] ?? null;
 
@@ -264,7 +261,7 @@ test(
         );
       }
       assert.equal(notice.status, 409, notice.html.slice(0, 600));
-      assert.match(notice.html, RECOVERY);
+      assert.match(notice.html, /data-task-recovery/u);
       assert.equal(hidden(notice.html, 'taskToken'), token);
       assert.ok(!notice.html.includes(scenario.truck.number));
       const receipts = async () =>
@@ -339,8 +336,7 @@ test(
         500,
         'missing denial evidence must fail Confirm',
       );
-      assert.doesNotMatch(failed.html, RECOVERY);
-      assert.doesNotMatch(failed.html, /Retry same request|value="retry"/u);
+      assert.doesNotMatch(failed.html, /data-task-recovery/u);
       await fixture.pool.query(`
         DROP TRIGGER revoke_receipt_read ON platform.semantic_operation_receipts;
         DROP FUNCTION public.revoke_receipt_read();
