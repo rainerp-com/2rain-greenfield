@@ -27,12 +27,18 @@ A bill line costs its amount plus its own tax that is not claimed back, the shar
 D. A carrier's 50.00: 50.00 into the goods when claimed, 52.50 when 2.50 is not. E. The same note on a job of 120.00 of parts: 170.00 and 172.50 made; its parts billed with B: 128.40. A void is every leg turned round. Three lines of 3.33: 0.24, 0.23, 0.23. Price lower and tax can cancel to 0.00: nothing moves in stock, the settlement keeps both.
 
 ## The design read (REVISE at 24166b6de; no second read), each point with its test
-1. Goods back before the bill: asked only for another price. 8 of 10 billed: 6.72 on the 8. With 3 taken before 2 went back 2.02 goes to the job (3 of 8 would be 2.52): the trace stays as it is, the total is right.
+1. Goods back before the bill: asked only for another price. 8 of 10 billed: 6.72 on the 8. With 3 taken before 2 went back 2.02 goes to the job (3 of 8 would be 2.52): the trace stays as it is, the split is off by 0.50, the total is right. What follows: the 5 left are worth 64.70 and would go back at 64.20; see F3.
 2. A bill dated before its goods keeps its day, over a month end. Stock shows the tax without goods for those days.
 3. The split is taken out in the database after the digest (`bill_plan_told`), for both callers; tested on the raw answers.
 4. "The rest on another return", through to both credits. Only the press knows the limit; the return page still offers all.
 5. Each credited line gives back its own unclaimed part, by 0317's weight, never more of either part than the bill has left: a tax without a number, two lines claimed differently, ten credits of 0.10 with a void between.
 - Archived job: its share goes to it. "Issued at another price" has words of its own for tax alone.
+
+## The code read (REVISE at 47d8c5d0d): three cures, `tax-in-cost-back` tests each
+- **F1.** A cent can be left unclaimed though every line of a credit is claimed in full (50.00 in full, 53.50 by half, 7 %: 3.49 left of 3.50). It is shared by the tax alone and stands on Price difference. Both orders, each with its void.
+- **F2.** A return line asks about every bill of the arrival. 6 billed without tax, 4 with, 8 go back: refused, at most 6; then 6, 2 and 2 with their credits, Price difference 2.02 less 1.01 less 1.01 = 0.
+- **F3.** The return that takes the last of an item takes what stock holds, when that differs from the bill's share by at most one cent for each movement of the item since the arrival; the credit puts it on Price difference. 10 at 12.50 with 8.75, 1 used: 9 go back at 120.37, not 120.38. 8 at 19.99, 4 used: 85.55, not 85.56. `lastOfItem` (TypeScript) and `stock_return_last` (database) are the one rule; if they differ, the return is refused. A transfer moves no cost and is not counted; a line not billed yet is left as it was; of several lines the one that arrived first takes the cents. It holds for every billed arrival, with tax or not.
+- **More than rounding is still refused**: the 0.50 above. The words now name the tax beside freight, and its way out: take the goods out as used, enter an ordinary credit note.
 
 ## What else changes
 - **A credit by line of an expense bill** whose tax was not claimed was refused by the same function; it now gives back both parts, each where it stands (22.00 owed less, 1.00 of tax, 21.00 of cost). Two older tests say so.
@@ -41,10 +47,10 @@ D. A carrier's 50.00: 50.00 into the goods when claimed, 52.50 when 2.50 is not.
 - Of an arrival on two bills, goods leave at the mean of both, as before: a difference can stand on Price difference until the rest goes back. Where a bill has tax a return stands on the bill with most left; without tax the choice is as before.
 
 ## Functions stated again, none with another signature (`tax-in-cost` unit test names every line that is gone)
-0348: `bill_issue_exact_review`, `open_item_post_claim_plan`, `open_item_post_claimed`, `bill_price_plan`, `bill_price_agrees`, `bill_void_exact`, `stock_receipt_position`, `stock_finish_plan`, `ledger_mark_copied`. 0330: `stock_cost_plan`, `open_item_post_credit_plan`. 0317: `tax_compute_credit`. 0322: `open_item_post`, `open_item_post_preview`. 0297: `open_item_issue_posting_review`. 0394: `open_item_credited_roles`. New, granted to nobody: `bill_tax_claims`, `bill_cost_told`, `bill_plan_told`, `stock_bill_left`, `stock_bills_taxed`, `stock_return_one_bill` (a guard).
+0348: `bill_issue_exact_review`, `open_item_post_claim_plan`, `open_item_post_claimed`, `bill_price_plan`, `bill_price_agrees`, `bill_void_exact`, `stock_receipt_position`, `stock_finish_plan`, `ledger_mark_copied`. 0330: `stock_cost_plan`, `open_item_post_credit_plan`. 0317: `tax_compute_credit`. 0322: `open_item_post`, `open_item_post_preview`. 0297: `open_item_issue_posting_review`. 0394: `open_item_credited_roles`. 0261: `stock_books_send_back` (one line more). New, granted to nobody: `bill_tax_claims`, `bill_cost_told`, `bill_plan_told`, `stock_bill_left`, `stock_bills_taxed`, `stock_return_one_bill` (a guard), `stock_return_last`.
 **For whoever joins:** state each again from its last text. BILL-FIRST-1 adds to the same INSERT in `open_item_post_claimed` and to the comparison; MADE-COST-1 rewrites `stock_finish_plan` round the check that goes here. Owed at the join: "bill first, tax not claimed, all in one transaction", and a bill with unclaimed tax among CASH-BASIS-1's drawn cases.
 
-## Controls (`test/evidence/TAX-IN-COST-1.expected-red.json`, 8)
+## Controls (`test/evidence/TAX-IN-COST-1.expected-red.json`, 9)
 `tic-` split-hidden, closed-record-unnamed, price-asks-for-the-record, goes-back-with-its-tax, return-on-one-bill, credit-each-line-its-part, issue-locks-the-goods, void-locks-the-goods: all run red and restored.
 Taken off, because the owner's yes makes their claim untrue: `t7a-goods-unclaimed`, `late-cost-tax-refused`, `finish-taxed`, `bill-price-taxed-part`. 65 older ones follow their text to 0402; five of them with adapted text.
 
