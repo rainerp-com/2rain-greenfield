@@ -22,3 +22,10 @@ THE READ OF THE DESIGN: REVISE at 42bee077b (29 December, 02:35Z). Full text: `g
 - FOR THE OWNER'S LIST, with the read's advice as the default built: the design's five questions, each login, right and function with one plain sentence, whole.
 
 THE SECOND READ OF THE DESIGN: ACCEPT at d793fd53b (29 December, 02:30Z), with six changes and a short list, taken by you without another read. Full text: `git show origin/claude/review-MAIL-1-design-2`. All six go in before the code they touch; 3, 4 and 6 also into the owner's table. RULING on 4: no live connection is bound anywhere, the demo switch included; the tests hand in their own dialler, and one test proves that without it nothing is dialled. Now build slice 1: "CODE FINAL MAIL-1A", then slice 2.
+
+
+## SLICE 1 IS READ, 29 December: ACCEPT at 334315abb (claude/review-MAIL-1A-code). Three things with slice 2
+1. NOW, in 0403: the guard on a mailbox's connection (line 58) asks for the owner's seat only when the login is `north_star_runtime`. Turn it round: EVERY login that is not one of the named workers or the installer needs the owner's seat, so that a login made later (DOOR-1's `north_star_program`, which inherits the rights) is never let through unasked. One test with a login of another name that inherits.
+2. The owner's table corrected in the six lines the read names (`mail_rows_read` gives the reading login every paper's email of the company; the list does the narrowing).
+3. An approved email waits without end where a mailbox stands and no mail worker runs. The page and the review say so in words ("No email leaves at the moment: the part that sends is not running"), and the steps for opening say: the worker first, then the first mailbox.
+Then slice 2 to its end: CODE FINAL MAIL-1B; the same reader reads slice 2 and these three.
