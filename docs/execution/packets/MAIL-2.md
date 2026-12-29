@@ -103,12 +103,13 @@ FILL-FROM-FILE-2 is on this branch, so its button "Fill from file" offers one mo
 | the end stops it at once | mailbox-reading: "a password that is refused…"; workflow-mail: "the end of the mailbox stops at once" |
 | slices B and C on types nobody named | workflow-mail (a made-up tally); mail-received-lists: "a file of an email fills a form" |
 
-**Controls:** `test/evidence/MAIL-2.expected-red.json`, twelve: taken twice · a second run · a step after the right went · tied in another company · tied without our ID · a stranger sees · keys of one process · taken after the end · a failed check starts · an unchecked sender starts · a copy starts · over its share.
+**Controls:** `test/evidence/MAIL-2.expected-red.json`, twelve: taken twice · a second run · a step after the right went · tied in another company · tied without our ID · a stranger sees · keys of one process · taken after the end · a failed check starts · an unchecked sender starts · a copy starts · over its share. Each was run by hand in a copy of the tree: exactly the tests it names went red. The runner in CI has not run them.
 
 ## 10. Limits
 - A list or server that adds a line under the text makes another message of it: that copy starts again. · A list of mail shows the first 10,000 signs of a text. · What a step was given stands in the run's journal and on the record, also after the email is blanked. · Who may stop a run but not read the mailbox sees only that an email began it. · One mailbox for each workflow and company.
 - **Left out:** Outlook and Gmail with a real account, answering by itself, other folders than INBOX, older mail, putting a message with a record by hand, attaching its files to a record.
-- **Not checked:** no real mail server was spoken to, only one of ours inside the tests; no program starts the reading process yet; the speed of the list with 10,000 messages was not measured; no picture of the lists was looked at in a browser.
+- **Not checked:** no real mail server was spoken to, only one of ours inside the tests; no program starts the reading process yet; the speed of the list with 10,000 messages was not measured; no picture of the lists was looked at in a browser. Of the unit suite only the files that reach what changed here were run; the rest is for CI.
+- **Changed beside the packet:** the buttons of a ready list have a number made from their content instead of a random one, so the same design offers the same (`source-list-targets.ts`). A control of START-1 names its line anew, and its clock test has a CI job of its own again (859).
 
 ## 11. What opens, and what it means for the owner
 Everything is closed: without a dialler nothing is dialled, and in the signed-in store no workflow is started by an email.
