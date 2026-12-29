@@ -305,8 +305,8 @@
       "name": "door-1-books-nothing",
       "claim": "That login posts nothing in the books, though it may run the functions that do and names a person who may.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "'platform.connection_calls', 'platform.connection_refusals']::regclass[])",
-      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.ledger_entries', 'platform.ledger_lines', 'platform.ledger_balances', 'platform.ledger_dimension_sets', 'platform.ledger_entry_counters', 'platform.fixed_assets', 'platform.fixed_asset_depreciations']::regclass[])",
+      "original": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts']::regclass[])",
+      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.ledger_entries', 'platform.ledger_lines', 'platform.ledger_balances', 'platform.ledger_dimension_sets', 'platform.ledger_entry_counters', 'platform.fixed_assets', 'platform.fixed_asset_depreciations']::regclass[])",
       "test": {
         "files": ["test/postgres/fixed-assets.test.ts"]
       },
@@ -322,15 +322,15 @@
       "name": "door-1-every-table-refuses-it",
       "claim": "A table of the platform that does not refuse that login is found.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "'platform.connection_calls', 'platform.connection_refusals']::regclass[])",
-      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.document_tolerances']::regclass[])",
+      "original": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts']::regclass[])",
+      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.connection_acts', 'platform.document_tolerances']::regclass[])",
       "test": {
         "files": ["test/postgres/program-door.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/program-door.test.ts",
-          "name": "the answering login writes three tables of the platform and no other, whatever function it runs",
+          "name": "the answering login writes four tables of the platform and no other, whatever function it runs",
           "expected": "platform.document_tolerances"
         }
       ]
@@ -946,8 +946,8 @@
       "name": "door-2-no-line-means-asks",
       "claim": "An app has the right to an act only where the release says that it is harmless.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "EXISTS (SELECT FROM north_star_internal.program_alone(t, e, release) a WHERE a.act_right = chosen)",
-      "replacement": "true",
+      "original": "EXISTS (SELECT FROM north_star_internal.program_alone(t, e, release) a WHERE a.act_right = chosen\n",
+      "replacement": "EXISTS (SELECT FROM (VALUES ('{\"reads\": []}'::jsonb)) a(alone) WHERE true\n",
       "test": {
         "files": ["test/postgres/program-app-acts.test.ts"]
       },
@@ -1075,6 +1075,237 @@
           "file": "test/unit/app-alone.test.ts",
           "name": "of the application as we ship it: drafts, and nothing that counts at once",
           "expected": "the platform writes it"
+        }
+      ]
+    },
+    {
+      "name": "door-2-today-is-signed",
+      "claim": "What an app does by itself is told from what was signed, not from what the design would let it do.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "d WHERE parts ? (d.act || ' ' || d.part))",
+      "replacement": "d)",
+      "test": {
+        "files": ["test/postgres/program-app-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-acts.test.ts",
+          "name": "a field that comes later is not in the yes",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-app-opens-the-gate",
+      "claim": "A field that a move waits for is never written alone.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "        gates.has(id) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "what a move waits for is the answer of a person, on a new record too",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-box-becomes-a-piece",
+      "claim": "On a record that is there an app never changes a currency, a unit or a tax.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "          (NO_MEASURE.has(kindOf(field)) && !ofAList.has(id))) &&",
+      "replacement": "          true) &&",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "of a record that is there an app never changes what it amounts to",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-any-field-is-written",
+      "claim": "An act writes only the fields that the yes and the design name.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "IS NOT TRUE THEN RAISE EXCEPTION 'program.beyondTheAct' USING ERRCODE = '42501', DETAIL = id; END IF;",
+      "replacement": "IS NOT TRUE AND k IS NULL THEN RAISE EXCEPTION 'program.beyondTheAct' USING ERRCODE = '42501', DETAIL = id; END IF;",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "the login itself writes nothing beside the act",
+          "expected": "The validation function is expected to return"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-finished-record-is-changed",
+      "claim": "An app changes a record only while it is in its first stage.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "  IF a.line ? 'while' THEN",
+      "replacement": "  IF a.line ? 'never' THEN",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "taken further by a person, it is theirs",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-line-under-anyones",
+      "claim": "A new line only under a record that this app made and nobody else changed.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "    IF a.line ? 'onlyOwn' THEN",
+      "replacement": "    IF a.line ? 'never' THEN",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "an order with its number and its price, as ours have",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-half-an-act-stays",
+      "claim": "An act that is not whole at the commit, or whose key ended meanwhile, leaves nothing.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "a.stands = 'done'\n      AND c.closed_at IS NULL AND north_star_internal.connection_key_live(c.connection_id, c.key_id)) THEN",
+      "replacement": "true) AND false THEN",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "a key that ends in the middle leaves nothing",
+          "expected": "The input did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-false-value-is-told",
+      "claim": "The history of an act is what happened to the record, value by value.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "IF NOT coalesce(same, false) THEN RAISE",
+      "replacement": "IF false THEN RAISE",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "nor a history that is not what happened",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-2-another-fact-is-told",
+      "claim": "A history tells nothing but fields that the record has, each once.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "        AND c->>'fieldId' NOT IN (SELECT north_star_internal.program_act_field(",
+      "replacement": "        AND false AND c->>'fieldId' NOT IN (SELECT north_star_internal.program_act_field(",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "nor a history that is not what happened",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-later-field-is-written",
+      "claim": "A field that came after the yes waits for the next one.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "p WHERE y.fields->'does' ? (operation || ' ' || p)\n",
+      "replacement": "p WHERE true\n",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "a field that came later waits for a yes",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-old-revision-counts",
+      "claim": "A change counts only at the revision that the app read, in its own company.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "::bigint <> expected THEN RETURN false;",
+      "replacement": "::bigint < expected THEN RETURN false;",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "the login itself writes nothing beside the act",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-price-in-the-dark",
+      "claim": "An act is done alone only by whoever reads all that its values are worked out from.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "WHERE NOT role->'applicationPermissions' ? (replace(x->>'entityId', ':entity.', ':permission.') || '_read')\n            OR ((x->>'shared')::boolean AND NOT role->'choices' ? 'appShared')",
+      "replacement": "WHERE false",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "an order with its number and its price, as ours have",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "door-2-the-first-answer-is-lost",
+      "claim": "The same key gives the first answer.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "WHERE (r.action_id, r.idempotency_key) = (act, act_key)",
+      "replacement": "WHERE (r.action_id, r.idempotency_key) = (act, act_key) AND false",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "a draft is made once, however often it is sent",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "two at once make one",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "it changes a draft at the revision it read",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     }

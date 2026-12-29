@@ -479,11 +479,15 @@ interface ActStand {
 /** What the gateway and the database say no to, in the words an app reads. A
  * refusal of ours about a value names the field only where the app may write it. */
 function actRefusal(error: unknown, may: readonly string[]): Refused | null {
-  const { code, subjectId } = error as {
+  const { code, providerMetadata, subjectId } = error as {
     readonly code?: unknown;
+    readonly providerMetadata?: { readonly sqlstate?: unknown } | null;
     readonly subjectId?: unknown;
   };
   if (typeof code !== 'string') return null;
+  // It works with something that this login may not touch: then a person does it.
+  if (providerMetadata?.sqlstate === '42501')
+    return new Refused('needsAPerson', 'notAllowed');
   const known = ACT_REFUSED[code];
   if (known) return new Refused(...known);
   return /^(?:MODULE|PRICE|QUANTITY)_/u.test(code) &&

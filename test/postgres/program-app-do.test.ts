@@ -17,6 +17,8 @@ import {
   TRUST_OUTBOX_VERSION,
 } from '../../packages/platform-runtime/src/trust/contracts.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { KIT } from '../../packages/canonical-model/src/program-source.js';
+import { kitRelation } from '../../packages/postgres-provider/src/program-kit-read.js';
 import { NS, sharedRead } from '../helpers/program-door-world.js';
 import {
   field,
@@ -98,6 +100,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
     });
 
     let made = '';
+    let theirs = '';
     await t.test('a draft is made once, however often it is sent', async () => {
       const before = await count();
       const first = await make('Alder', {
@@ -203,8 +206,43 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
       assert.equal(wrong.body.field, field('name'));
     });
 
+    await t.test(
+      'the page for its programmer has an example that works',
+      async () => {
+        const told = await app.app.runtime.entry.run(
+          { headers: { cookie: 'northstar-demo-actor=manager' } },
+          (view) =>
+            app.as(pool, app.owner, (client) =>
+              kitRelation({
+                client,
+                view,
+                companies: [{ company: app.company }],
+              } as never),
+            ),
+        );
+        assert.ok(told.kind === 'rows');
+        const acts = told.rows.filter(({ values }) =>
+          String(values[KIT.address]).endsWith('/do'),
+        );
+        assert.equal(acts.length, 2, JSON.stringify(acts));
+        const makes = acts.find(({ rowId }) =>
+          rowId.endsWith('_create'),
+        )!.values;
+        // An amount may stand in a new one, and in no change.
+        assert.match(String(makes[KIT.gives]), /custom_zibbet_weight/u);
+        const changes = acts.find(({ rowId }) => rowId.endsWith('_update'))!;
+        assert.doesNotMatch(
+          String(changes.values[KIT.gives]),
+          /custom_zibbet_weight/u,
+        );
+        const example = String(makes[KIT.send]).split('\n')[1]!;
+        const said = await send(JSON.parse(example) as Record<string, unknown>);
+        assert.equal(said.status, 200, JSON.stringify(said.body));
+      },
+    );
+
     await t.test('another company, no record, no act: one answer', async () => {
-      const theirs = await app.create(
+      const cedar = await app.create(
         'custom_zibbet',
         { name: 'Cedar', weight: '1', rate: '1' },
         {},
@@ -212,8 +250,9 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         randomUUID(),
         app.secondCompany,
       );
+      theirs = cedar.recordId;
       const said = [
-        await change(theirs.recordId, 1, 'Mine now'),
+        await change(theirs, 1, 'Mine now'),
         await change(randomUUID(), 1, 'Nobody'),
         await send({ act: `${NS}operation.item_create`, key: 'an-item-1' }),
         await send({
@@ -256,12 +295,6 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         await app.close(held);
       }
     };
-    const { rows: columns } = await pool.query<{ id: string; c: string }>(
-      `SELECT c->>'canonicalFieldId' AS id, c->>'physicalName' AS c FROM jsonb_array_elements(north_star_internal.connection_release_storage($1,$2)->'entities') e,
-         LATERAL jsonb_array_elements(e->'columns') c WHERE e->>'entityId'=$3`,
-      [tenant, app.environment, ZIBBET],
-    );
-    const at = new Map(columns.map(({ id, c }) => [id, c]));
     const live = async () =>
       (
         await pool.query<{ pointer: string; release: string; fence: string }>(
@@ -291,14 +324,14 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
       );
 
     await t.test('the login itself writes nothing beside the act', async () => {
-      const name = at.get(field('name'))!;
+      const name = field('name');
       const before = await count();
       const refused = async (
         why: RegExp,
         run: (client: PoolClient) => Promise<unknown>,
       ) => assert.rejects(past(run), (error: Error) => why.test(error.message));
       await refused(/permission denied for table/u, (client) =>
-        client.query(`UPDATE ${table} SET "${name}"='x'`),
+        client.query(`UPDATE ${table} SET revision=revision`),
       );
       await refused(/permission denied for table/u, (client) =>
         client.query('INSERT INTO platform.connection_acts DEFAULT VALUES'),
@@ -317,9 +350,9 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           await run(client);
         });
       // A field of a person, the stage, a column that is no field, another company.
-      const stage = [...at].find(([id]) => id.includes('derived_state'))![1];
+      const stage = `${NS}derived_state_field.machine.custom_zibbet`;
       for (const [column, value] of [
-        [at.get(field('weight'))!, '9'],
+        [field('weight'), '9'],
         [stage, `${NS}state.custom_zibbet_done`],
         ['archived_at', '2026-01-01'],
       ] as const)
@@ -332,11 +365,31 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           [stage]: `${NS}state.custom_zibbet_done`,
         }),
       );
-      await inAct(/program\.otherCompany/u, 'create', (client) =>
+      await inAct(/program\.beyondTheAct/u, 'create', (client) =>
         write(client, randomUUID(), null, {
           [name]: 'x',
           legal_entity_id: app.secondCompany,
         }),
+      );
+      // A record of another company, and one that somebody changed: nothing there.
+      for (const [record, revision] of [
+        [theirs, 1],
+        [made, 1],
+      ] as const)
+        assert.equal(
+          await past(async (client) => {
+            await openAct(client, 'update');
+            const { rows } = await write(client, record, revision, {
+              [name]: 'x',
+            });
+            await client.query('ROLLBACK; BEGIN');
+            return rows[0]!.done;
+          }),
+          false,
+        );
+      // Nor without what every record of the type has.
+      await inAct(/violates not-null/u, 'create', (client) =>
+        write(client, randomUUID(), null, {}),
       );
       // One act in a call, one record in an act, and no act without its history.
       await inAct(/duplicate key/u, 'update', (client) =>
@@ -355,7 +408,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
     });
 
     await t.test('nor a history that is not what happened', async () => {
-      const name = at.get(field('name'))!;
+      const name = field('name');
       const before = await count();
       const [{ rows: released }, { rows: trailBefore }] = await Promise.all([
         pool.query<{ hash: string }>(
@@ -419,7 +472,6 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
                   newState: { state: 'VALUE', value: wrong.said ?? 'Rowan' },
                 },
               ],
-              payload: {},
               result: {},
               documentVersion: BUSINESS_CHANGE_DOCUMENT_VERSION,
               eventVersion: TRUST_DOMAIN_EVENT_VERSION,
@@ -466,7 +518,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         past(async (client) => {
           await openAct(client, 'create');
           await write(client, randomUUID(), null, {
-            [at.get(field('name'))!]: 'Late',
+            [field('name')]: 'Late',
           });
           // Ending the keys waits two seconds for the act, and then goes on.
           ended = app.byOwner('SELECT platform.connection_key_end_all($1,$2)', [
@@ -493,6 +545,27 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
       const { status, body } = await change(made, 3, 'Too late');
       assert.equal(status, 409, JSON.stringify(body));
       assert.match(body.error!, /needs a person’s yes/u);
+    });
+
+    await t.test('a field that came later waits for a yes', async () => {
+      await app.goLive({
+        kind: 'addField',
+        entity: ZIBBET,
+        field: { label: 'Telephone', type: 'text' },
+      });
+      const call = (key: string) =>
+        make(key, {
+          values: {
+            [field('name')]: 'Hazel',
+            [field('telephone')]: '555-0100',
+          },
+        });
+      const before = await call('Hazel');
+      assert.equal(before.status, 409, JSON.stringify(before.body));
+      assert.equal((await make('Hazel-two')).status, 200, 'the rest goes on');
+      assert.equal(await choose(), 'needsPasskey');
+      await sign();
+      assert.equal((await call('Hazel')).status, 200);
     });
 
     await t.test(
@@ -639,7 +712,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           );
           assert.equal(mine[column], theirs[column], name);
         }
-        // Another company's order, and a price that nobody let it give.
+        // Another company's order is as one that is not there.
         const other = await app.create(
           'sales_order',
           { order_date: day, customer_party_id: app.customer, currency: 'CAD' },
@@ -651,16 +724,34 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
         const strange = await line('line-00003', other.recordId);
         assert.equal(strange.status, 422, JSON.stringify(strange.body));
         assert.deepEqual(await line('line-00006', randomUUID()), strange);
+        // A price that nobody let it give.
         const cheap = await line('line-00004', second.body.record!, {
           [`${NS}field.sales_order_line_unit_price`]: '0.01',
         });
         assert.equal(cheap.status, 422, JSON.stringify(cheap.body));
-        // Once a person released the order, its lines are theirs.
-        const released = await app.invoke('sales_order_release', {
+        // An order that a colleague typed, and one of its own that a colleague changed.
+        const typed = await line('line-00007', byHand.recordId);
+        assert.equal(typed.status, 409, JSON.stringify(typed.body));
+        const third = (await order('order-0003')).body.record!;
+        assert.equal((await line('line-00008', third)).status, 200);
+        await app.create(
+          'sales_order_line',
+          {
+            line_number: '2',
+            item_id: app.item,
+            ordered_quantity: '1',
+            unit_id: 'EA',
+          },
+          { order: third },
+        );
+        const touched = await line('line-00009', third);
+        assert.equal(touched.status, 409, JSON.stringify(touched.body));
+        // Once a person ended the draft, its lines are theirs.
+        const ended = await app.invoke('sales_order_draft_cancel', {
           recordId: second.body.record!,
           expectedRevision: 1,
         });
-        assert.equal(released.outcome, 'succeeded');
+        assert.equal(ended.outcome, 'succeeded');
         const late = await line('line-00005', second.body.record!);
         assert.equal(late.status, 409, JSON.stringify(late.body));
       },

@@ -23,7 +23,7 @@ const design = {
 };
 const all = design.fields.map(({ fieldId }) => fieldId);
 const closed = (named: string[], hidden: string[], told = all) =>
-  [...fieldsClosed(design, { told, named, hidden, shown: [] }, JOB)].sort();
+  [...fieldsClosed(design, { told, named, hidden, shown: [], does: [] }, JOB)].sort();
 
 // DOOR-1: what the last yes of the owner does not cover, an app is not given.
 test('a confidential field, and what tells it, waits until a yes names it', () => {

@@ -228,7 +228,9 @@ export class PostgresTrustService {
   ): Promise<AcceptedMutationReceipt<TMutationResult>> {
     assertExecutionAuthority(context, actorEnvelope);
     validateIdempotencyBinding(binding);
-    const fenced = !VERIFIER_TRUST_SERVICES.has(this);
+    // DOOR-2: an app's act holds the generation itself, when it is opened.
+    const ofApp = whoActs(context).kind === 'program';
+    const fenced = !ofApp && !VERIFIER_TRUST_SERVICES.has(this);
     return withIdempotentRecordWrite(this.pool, context, async (client) => {
       // WRITE-FENCE-1 fix round F2 (the one lock order, design note): a
       // stock-affecting capability takes the canonical stock serializer before
@@ -238,7 +240,6 @@ export class PostgresTrustService {
       // and template locks stay after the fence (`lockAfterFence`).
       await serializeBeforeRequestKey?.(client);
       await lockIdempotencyBinding(client, context, binding);
-      const ofApp = whoActs(context).kind === 'program';
       const existing = await (
         ofApp ? firstAnswerToApp : findIdempotencyReceipt
       )<TMutationResult>(client, context, binding);
@@ -273,19 +274,19 @@ export class PostgresTrustService {
           recordedAt: existing.recorded_at.toISOString(),
         });
       }
+      if (ofApp && !(await openActOfApp(client, binding)))
+        throw new BusinessWriteFenceError(binding.actionId);
       // WRITE-FENCE-1: a miss is a fresh write. It holds its admitting
       // generation before any allocation, owner, template or record row lock
       // (pointer before policy epoch before record), so a swap waits for it
       // or it refuses here, storing nothing.
       if (
-        ofApp
-          ? !(await openActOfApp(client, binding))
-          : fenced &&
-            !(await holdBusinessWriteFence(client, {
-              pointerId: binding.pointerId,
-              releaseId: binding.releaseId,
-              fence: binding.fence,
-            }))
+        fenced &&
+        !(await holdBusinessWriteFence(client, {
+          pointerId: binding.pointerId,
+          releaseId: binding.releaseId,
+          fence: binding.fence,
+        }))
       )
         throw new BusinessWriteFenceError(binding.actionId);
       await lockAfterFence?.(client);
@@ -312,7 +313,6 @@ export class PostgresTrustService {
           attempted,
           prepared,
           changes,
-          eventPayload,
         );
       const receipt = await persistAcceptedEvidence(
         client,
@@ -472,7 +472,6 @@ async function closeActOfApp<TMutationResult>(
   attempted: Awaited<ReturnType<IdempotentBusinessMutation<TMutationResult>>>,
   prepared: PreparedInvocation,
   changes: readonly PersistedBusinessFieldChange[],
-  eventPayload: PersistedEvidenceMetadata,
 ): Promise<AcceptedMutationReceipt<TMutationResult>> {
   const { command, mutationResult } = attempted;
   if (
@@ -504,7 +503,6 @@ async function closeActOfApp<TMutationResult>(
       key: binding.idempotencyKey,
       inputDigest: binding.inputDigest,
       changes,
-      payload: eventPayload,
       result: mutationResult,
       documentVersion: BUSINESS_CHANGE_DOCUMENT_VERSION,
       eventVersion: TRUST_DOMAIN_EVENT_VERSION,

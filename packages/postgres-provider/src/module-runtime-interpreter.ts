@@ -116,6 +116,7 @@ import {
   appActAsks,
   AppActAsksError,
   changesNoRole,
+  civilDaysOf,
   isRuntimeLogin,
   moduleRoleOf,
   worksAsRuntimeLogin,
@@ -10518,7 +10519,7 @@ async function readStartingPrice(
       // calendar it may not read.
       reader.verifying
         ? "SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date::text AS day"
-        : 'SELECT day::text FROM north_star_internal.module_civil_days($1::uuid, statement_timestamp(), ARRAY[0])',
+        : `SELECT day::text FROM ${civilDaysOf(client)}($1::uuid, statement_timestamp(), ARRAY[0])`,
       reader.verifying ? [] : [company],
     );
     day = rows[0]?.day;
@@ -17344,8 +17345,8 @@ async function writeOfApp(
   client: PoolClient,
   recordId: string,
   expectedRevision: number | null,
-  given: Readonly<Record<string, unknown>>,
-): Promise<boolean> {
+  given: Readonly<Record<string, ImmutableJsonValue>>,
+): Promise<number> {
   const { rows } = await client
     .query<{ done: boolean }>(
       'SELECT platform.program_act_write($1, $2, $3) AS done',
@@ -17356,7 +17357,7 @@ async function writeOfApp(
         throw failure('MODULE_NAMED_RECORD_MERGED', NAMED_RECORD_MERGED);
       throw appActAsks(error) ?? error;
     });
-  return rows[0]?.done === true;
+  return rows[0]?.done === true ? 1 : 0;
 }
 
 async function insertRecord(
@@ -17475,17 +17476,12 @@ async function insertRecord(
   // DOOR-2: written by the database, which asks it all again. Such an act is of
   // no record that stands on an approval (`aloneActs`).
   if (changesNoRole(client)) {
-    const [, , identity, ...own] = columns;
-    if (
-      !(await writeOfApp(client, input.recordId, null, {
-        ...Object.fromEntries(own.map((column, n) => [column, values[n + 1]])),
-      }))
-    )
-      throw failure(
-        'MODULE_MUTATION_PRECONDITION_FAILED',
-        'module mutation did not match one current record',
-        identity,
-      );
+    requireMutation(
+      await writeOfApp(client, input.recordId, null, {
+        ...input.patch,
+        ...input.relations,
+      }),
+    );
     await requireStays(
       client,
       storage,
@@ -17921,20 +17917,13 @@ async function updateRecord(
   // APPROVED-AMOUNT-1: every writer of a stored value asks this here.
   // A line that goes to another record changes both of them.
   if (changesNoRole(client)) {
-    const given: unknown[] = [];
-    // The names in the order of the values.
-    const named = columnAssignments(entity, input, given).map(
-      (one) => /^"([^"]+)"/u.exec(one)![1]!,
-    );
     requireMutation(
-      (await writeOfApp(
+      await writeOfApp(
         client,
         input.recordId,
         input.expectedRevision,
-        Object.fromEntries(named.map((column, n) => [column, given[n]])),
-      ))
-        ? 1
-        : 0,
+        input.patch,
+      ),
     );
     return;
   }
@@ -19737,7 +19726,11 @@ async function lockedPolicyVersion(
 ): Promise<string> {
   const { tenantId, environmentId } = request.context;
   const policy = await client.query<{ policy_version: string }>(
-    'SELECT platform.lock_current_policy_epoch($1, $2) AS policy_version',
+    // DOOR-2: an app holds up nobody who changes rights. What it may do is asked
+    // under the lock of its own connection when its act is opened (0404).
+    changesNoRole(client)
+      ? 'SELECT policy_version::text FROM platform.current_policy_epochs WHERE (tenant_id, environment_id) = ($1, $2)'
+      : 'SELECT platform.lock_current_policy_epoch($1, $2) AS policy_version',
     [tenantId, environmentId],
   );
   return currentPolicyVersionOf(policy.rows[0]?.policy_version);

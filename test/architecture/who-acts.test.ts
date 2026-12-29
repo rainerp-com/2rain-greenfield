@@ -59,9 +59,13 @@ test('a place that rules on one kind alone is listed with its reason', () => {
       5,
       "the settings each kind's transaction carries, and its login",
     ],
+    'packages/postgres-provider/src/trust/postgres-trust-service.ts': [
+      1,
+      "an app's act is opened, written and told by functions of the database",
+    ],
     'packages/runtime/src/semantic-operation-gateway.ts': [
-      3,
-      'no yes is signed for a run or a program; one prepared act of a run',
+      4,
+      'no yes is signed for a run or a program; one prepared act of a run; an app does only what stands beside the act',
     ],
   };
   const found: Record<string, number> = {};

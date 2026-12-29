@@ -57,9 +57,42 @@ interface AppSigned {
 interface Kit extends Design {
   readonly fields: readonly (Design['fields'][number] & {
     readonly label: string;
-    readonly fieldType?: { readonly kind?: string };
+    readonly fieldType?: {
+      readonly kind?: string;
+      readonly options?: readonly { readonly optionId: string }[];
+    };
+    readonly presence?: string;
   })[];
+  readonly operations: readonly {
+    readonly operationId: string;
+    readonly permission: { readonly targetId: string };
+    readonly effect: { readonly kind: string };
+  }[];
+  readonly permissions: readonly {
+    readonly permissionId: string;
+    readonly label: string;
+  }[];
 }
+/** A value of its kind, as an app sends one. */
+const sample = (type: Kit['fields'][number]['fieldType']): unknown => {
+  switch (type?.kind) {
+    case 'booleanFieldType':
+      return true;
+    case 'dateFieldType':
+      return '2027-01-15';
+    case 'dateTimeFieldType':
+      return '2027-01-15T09:00:00.000Z';
+    case 'enumFieldType':
+      return type.options?.[0]?.optionId ?? null;
+    case 'exactDecimalFieldType':
+    case 'integerFieldType':
+      return '1';
+    case 'timeFieldType':
+      return '09:00:00';
+    default:
+      return 'Text';
+  }
+};
 interface Query {
   readonly queryId: string;
   readonly permissionId: string;
@@ -105,13 +138,68 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
       dataSourceQueryId ? [[dataSourceQueryId, label] as const] : [],
     ),
   );
+  /** The acts that the last yes names and the design still lets it do alone. */
+  const actsOf = (app: AppSigned) => {
+    const held = new Set(app.pairs.map(([permission]) => permission));
+    const parts = new Map<string, string[]>();
+    for (const one of app.fields.does) {
+      const [act, part] = one.split(' ') as [string, string];
+      parts.set(act, [...(parts.get(act) ?? []), part]);
+    }
+    return design.operations.flatMap(({ operationId, permission, effect }) => {
+      const may = parts.get(operationId);
+      if (!may || !held.has(permission.targetId)) return [];
+      const makes = effect.kind === 'createRecordEffect';
+      const own = may.filter((id) => fields.has(id));
+      const links = may.filter((id) => !fields.has(id));
+      const must = own.filter((id) => fields.get(id)!.presence === 'required');
+      const example = {
+        act: operationId,
+        key: 'your-own-word-for-this-act-0001',
+        ...(!makes && { record: '(its id)', revision: 1 }),
+        values: Object.fromEntries(
+          (must.length ? must : own.slice(0, 1)).map((id) => [
+            id,
+            sample(fields.get(id)!.fieldType),
+          ]),
+        ),
+        ...(links.length && {
+          links: Object.fromEntries(links.map((id) => [id, '(an id)'])),
+        }),
+      };
+      return [
+        {
+          rowId: `${app.connection_id}:${operationId}`,
+          values: {
+            [KIT.app]: app.name,
+            [KIT.list]:
+              design.permissions.find(
+                ({ permissionId }) => permissionId === permission.targetId,
+              )?.label ?? operationId,
+            [KIT.address]: `POST /v1/${app.connection_id}/do`,
+            [KIT.send]: `Authorization: Bearer (the key)\n${JSON.stringify(example)}\nNo answer? Send the same again, with the same "key": it is done once, and you read the first answer.`,
+            [KIT.gives]: [
+              'You read back: act, record, revision',
+              'You may send:',
+              ...own.map(
+                (id) =>
+                  `${fields.get(id)!.label}: ${id}${must.includes(id) && makes ? ' (always)' : ''}`,
+              ),
+              ...links,
+            ].join('\n'),
+            [KIT.notGiven]: null,
+          },
+        },
+      ];
+    });
+  };
   return {
     kind: 'rows',
     rows: apps.flatMap((app) => {
       const may = new Set(app.pairs.map((pair) => pair.join(' ')));
       // What the design hides from its role today, the door withholds today.
       const { hidden } = roleSees(design, app.role_key);
-      return queries.flatMap(({ queryId, permissionId, selections }) => {
+      const lists = queries.flatMap(({ queryId, permissionId, selections }) => {
         const list = listOf(at.view, queryId);
         const title = titles.get(queryId);
         // A list that no page of the company shows is a helper of ours.
@@ -152,6 +240,7 @@ export async function kitRelation(at: EngineReadAt): Promise<EngineRelation> {
           },
         ];
       });
+      return [...lists, ...actsOf(app)];
     }),
   };
 }

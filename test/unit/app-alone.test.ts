@@ -91,6 +91,177 @@ test('of a type without stages only a field that nothing reads is left', () => {
   assert.equal(act(must, 'create'), undefined);
 });
 
+const LINES = `${NS}entity.custom_zibbet_lines`;
+const lines = {
+  kind: 'addLineTable',
+  entity: ZIBBET,
+  label: 'Lines',
+  fields: [
+    { label: 'Point', type: 'text', required: true },
+    {
+      label: 'Answer',
+      type: 'choice',
+      options: ['Passed', 'Failed'],
+    },
+  ],
+};
+const guard = (requires: object) => ({
+  kind: 'guardMove',
+  entity: ZIBBET,
+  action: 'Finish',
+  requires,
+});
+const field = (name: string) => `${NS}field.custom_zibbet_${name}`;
+const ofLines = (design: unknown, name: string) =>
+  [...aloneActs(design).values()].find(
+    (one) => one.entityId === LINES && one.operationId.endsWith(name),
+  );
+
+test('what a move waits for is the answer of a person, on a new record too', () => {
+  const free = designOf(type('Zibbet'), stages, lines);
+  assert.deepEqual(names(act(free, 'create')!.fields), [
+    'name',
+    'telephone',
+    'weight',
+  ]);
+  assert.deepEqual(names(ofLines(free, '_create')!.fields), [
+    'answer',
+    'number',
+    'point',
+  ]);
+  // A text that the move asks for.
+  const text = designOf(
+    type('Zibbet'),
+    stages,
+    lines,
+    guard({ kind: 'textGiven', field: field('telephone') }),
+  );
+  assert.deepEqual(names(act(text, 'create')!.fields), ['name', 'weight']);
+  assert.deepEqual(names(act(text, 'update')!.fields), ['name']);
+  // The answer on its lines.
+  const passed = designOf(
+    type('Zibbet'),
+    stages,
+    lines,
+    guard({
+      kind: 'linesIn',
+      lines: String(
+        (free.relations as Row[]).find(
+          ({ sourceEntity }) => (sourceEntity as Row).targetId === LINES,
+        )!.relationId,
+      ),
+      field: String(
+        (free.fields as Row[]).find(
+          ({ entity, label }) =>
+            (entity as Row).targetId === LINES && label === 'Answer',
+        )!.fieldId,
+      ),
+      answers: ['Passed'],
+    }),
+  );
+  assert.deepEqual(names(ofLines(passed, '_create')!.fields), [
+    'number',
+    'point',
+  ]);
+  // A rule of its own at the move, and a total that the rule looks at.
+  const finish = String(
+    (free.operations as Row[]).find(({ operationId }) =>
+      /zibbet.*finish/u.test(String(operationId)),
+    )!.operationId,
+  );
+  const rule = (bound: string) => ({
+    formulaRules: [
+      { ruleId: 'r', boundOperationIds: [bound], reads: 'sum_of_it' },
+    ],
+    rollups: [{ fieldId: 'sum_of_it', aggregandFieldId: field('weight') }],
+  });
+  assert.deepEqual(names(act(with_(free, rule(finish)), 'create')!.fields), [
+    'name',
+    'telephone',
+  ]);
+  // One that it must fill in, and that a move waits for: it makes none.
+  const must = with_(free, {
+    formulaRules: [
+      { ruleId: 'r', boundOperationIds: [finish], reads: field('name') },
+    ],
+  });
+  assert.equal(act(must, 'create'), undefined);
+  // Asked when it is saved, it can only refuse.
+  const saved = rule(`${NS}operation.custom_zibbet_create`);
+  assert.equal(act(with_(free, saved), 'create')!.fields.length, 3);
+});
+
+test('of a record that is there an app never changes what it amounts to', () => {
+  const measured = (...more: object[]) =>
+    designOf(
+      {
+        ...type('Zibbet'),
+        fields: [
+          { label: 'Name', type: 'text', required: true },
+          {
+            label: 'Unit',
+            type: 'choice',
+            options: ['Piece', 'Box'],
+          },
+          { label: 'Taxed', type: 'yesNo' },
+          { label: 'Money', type: 'currency' },
+          ...more,
+        ],
+      },
+      stages,
+    );
+  const weight = { label: 'Weight', type: 'decimal', scale: 2 };
+  assert.deepEqual(names(act(measured(weight), 'update')!.fields), ['name']);
+  assert.equal(act(measured(weight), 'create')!.fields.length, 5);
+  // Without a figure a choice is a word.
+  assert.deepEqual(names(act(measured(), 'update')!.fields), [
+    'name',
+    'taxed',
+    'unit',
+  ]);
+  // Its lines hold the figure.
+  const below = designOf(
+    {
+      ...type('Zibbet'),
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        {
+          label: 'Money',
+          type: 'choice',
+          options: ['CAD', 'USD'],
+        },
+      ],
+    },
+    stages,
+    {
+      ...lines,
+      fields: [
+        { label: 'Point', type: 'text', required: true },
+        { label: 'Price', type: 'decimal', scale: 2 },
+      ],
+    },
+  );
+  assert.deepEqual(names(act(below, 'update')!.fields), ['name']);
+});
+
+test('a line only under a record that the app made itself', () => {
+  const design = designOf(type('Zibbet'), stages, lines);
+  assert.equal(ofLines(design, '_create')!.onlyOwn, true);
+  assert.equal(act(design, 'create')!.onlyOwn, undefined);
+  assert.equal(ofLines(design, '_update')?.onlyOwn, undefined);
+  // A total kept on the record above would be written with it.
+  const kept = with_(design, {
+    rollups: [
+      {
+        fieldId: 'kept',
+        materialize: 'stored',
+        relationId: ofLines(design, '_create')!.links[0],
+      },
+    ],
+  });
+  assert.equal(ofLines(kept, '_create'), undefined);
+});
+
 test('a part of the design that nobody has ruled on closes it', () => {
   const design = designOf(type('Zibbet'), stages);
   for (const section of ['recordFollowers', 'stepDeadlines', 'madeUpLater'])
@@ -162,11 +333,8 @@ test('of the application as we ship it: drafts, and nothing that counts at once'
     'bookkeeping_draft_line_create',
     'purchase_order_create',
     'purchase_order_line_create',
-    'purchase_order_update',
     'sales_order_create',
     'sales_order_line_create',
-    'sales_order_line_update',
-    'sales_order_update',
   ]);
   for (const one of found.values()) {
     assert.ok(one.while ?? one.parents, one.operationId);

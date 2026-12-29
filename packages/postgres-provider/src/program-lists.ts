@@ -19,6 +19,8 @@ export interface FieldsSigned {
   readonly named: readonly string[];
   readonly hidden: readonly string[];
   readonly shown: readonly string[];
+  /** An act and one field or link of it, for each. */
+  readonly does: readonly string[];
 }
 /** The fields of the design that the last yes does not cover, with everything
  * that would tell them. */

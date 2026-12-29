@@ -48,6 +48,13 @@ export const changesNoRole = (client: object): boolean => programs.has(client);
 export const moduleRoleOf = (client: object): string =>
   programs.has(client) ? PROGRAM_LOGIN : 'north_star_module_runtime';
 
+/** The function that says which day a moment is in a company: an app's asks for
+ * its open act. */
+export const civilDaysOf = (client: object): string =>
+  programs.has(client)
+    ? 'platform.program_act_days'
+    : 'north_star_internal.module_civil_days';
+
 /** What the database says no to because a person has to say yes; else null. */
 export class AppActAsksError extends Error {
   override readonly name = 'AppActAsksError';

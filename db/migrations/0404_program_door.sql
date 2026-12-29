@@ -402,23 +402,26 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
    WHERE f->>'lifecycle' IS DISTINCT FROM 'retired' AND pairs @> jsonb_build_array(jsonb_build_array(one.read_right, f #>> '{entity,targetId}'))
 $$;
 -- What these rights let an app write without asking, in the release as it runs now.
-CREATE FUNCTION north_star_internal.program_does(t uuid, e uuid, pairs jsonb) RETURNS TABLE (act text, act_right text, part text, sets_off jsonb, first_stage boolean)
+CREATE FUNCTION north_star_internal.program_does(t uuid, e uuid, pairs jsonb) RETURNS TABLE (act text, act_right text, part text, sets_off jsonb, first_stage boolean, only_own boolean)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT a.act, a.act_right, part, coalesce(a.alone->'setsOff', '[]'), a.alone ? 'while' OR a.alone ? 'parents'
+  SELECT a.act, a.act_right, part, coalesce(a.alone->'setsOff', '[]'), a.alone ? 'while' OR a.alone ? 'parents', a.alone ? 'onlyOwn'
     FROM platform.active_release_pointers p CROSS JOIN LATERAL north_star_internal.program_alone(t, e, p.release_id) a
     CROSS JOIN LATERAL jsonb_array_elements_text((a.alone->'fields') || (a.alone->'links')) part
    WHERE (p.tenant_id, p.environment_id) = (t, e) AND EXISTS (SELECT FROM jsonb_array_elements(pairs) g WHERE g->>0 = a.act_right)
 $$;
--- In the words of the company: what an app does alone, or what it asks a person for.
-CREATE FUNCTION north_star_internal.program_acts_told(t uuid, e uuid, pairs jsonb, by_itself boolean) RETURNS text
+-- In the words of the company: what an app does alone, or what it asks a person for. Only
+-- acts with their fields that are among `parts` (the `does` of a yes): what the design would
+-- let it do is not what somebody signed.
+CREATE FUNCTION north_star_internal.program_acts_told(t uuid, e uuid, pairs jsonb, by_itself boolean, parts jsonb) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH design AS (SELECT platform.document_app(t, e, a.release_id) AS d FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id) = (t, e)),
     words AS (SELECT x->>'permissionId' AS id, x->>'label' AS label FROM design, LATERAL jsonb_array_elements(d->'permissions') x
       UNION ALL SELECT x->>'fieldId', x->>'label' FROM design, LATERAL jsonb_array_elements(d->'fields') x),
-    does AS (SELECT * FROM north_star_internal.program_does(t, e, pairs))
+    does AS (SELECT * FROM north_star_internal.program_does(t, e, pairs) d WHERE parts ? (d.act || ' ' || d.part))
   SELECT CASE WHEN by_itself THEN (SELECT string_agg(one.told, '; ' ORDER BY one.told) FROM (
         SELECT coalesce(max(w.label), does.act_right) || ' (' || string_agg(DISTINCT coalesce(f.label, replace(split_part(does.part, '.', 3), '_', ' ')), ', ') || ')'
             || CASE WHEN bool_or(does.first_stage) THEN ', in the first stage only' ELSE '' END
+            || CASE WHEN bool_or(does.only_own) THEN ', under a record that it made itself and that nobody changed' ELSE '' END
             || CASE WHEN max(does.sets_off::text) <> '[]' THEN ', which starts: ' || (SELECT string_agg(s, ', ') FROM jsonb_array_elements_text(max(does.sets_off::text)::jsonb) s) ELSE '' END AS told
           FROM does LEFT JOIN words w ON w.id = does.act_right LEFT JOIN words f ON f.id = does.part GROUP BY does.act, does.act_right) one)
     ELSE (SELECT string_agg(DISTINCT coalesce(w.label, g->>0), ', ') FROM jsonb_array_elements(pairs) g
@@ -475,10 +478,10 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   y platform.connection_program_rights; proof platform.staff_decision_proofs; BEGIN
   c := north_star_internal.connection_row(scope_company, scope_connection, false);
   IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;
+  PERFORM north_star_internal.program_design_held(c.tenant_id, c.environment_id);
   SELECT * INTO role FROM north_star_internal.staff_role_catalog(c.tenant_id, c.environment_id) r WHERE r.version = chosen;
   IF role.version IS NULL OR NOT role.grants @> '[["northstar.programs:permission.app_role"]]' THEN
     RAISE EXCEPTION 'connection.roleNotForApps' USING ERRCODE = '42704'; END IF;
-  PERFORM north_star_internal.program_design_held(c.tenant_id, c.environment_id);
   last := north_star_internal.program_last_yes(c.connection_id);
   DELETE FROM platform.connection_program_rights x WHERE x.connection_id = c.connection_id AND x.proof_id IS NULL;
   INSERT INTO platform.connection_program_rights (tenant_id, environment_id, company_id, connection_id, role_version, role_key, label, grants, fields, chosen_by)
@@ -522,9 +525,12 @@ DECLARE facts jsonb := north_star_internal.connection_staff_terms_any(t, e, p, c
   IF y.choice_id IS NOT NULL THEN now_fields := north_star_internal.program_fields_now(t, e, y.role_key, y.grants); END IF;
   RETURN facts || jsonb_strip_nulls(jsonb_build_object('app', x.name, 'madeBy', x.made_by, 'dataGoesTo', x.data_goes, 'role', y.label, 'choice', y.choice_id,
     'itMayRead', CASE WHEN y.choice_id IS NULL THEN 'Nothing. Lists that you choose for it later need a yes of their own.' ELSE north_star_internal.program_reads_told(t, e, y.grants) END,
-    'itDoesAlone', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, true) END,
-    'itAsksAPersonFor', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, false) END,
-    'untilNowItDid', CASE WHEN before.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, before.grants, true) END,
+    'itDoesAlone', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, true, now_fields->'does') END,
+    -- An act or a field that no yes named, also one that was lost and is back.
+    'newItDoesAlone', CASE WHEN y.choice_id IS NOT NULL AND before.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, true,
+      (SELECT coalesce(jsonb_agg(d), '[]') FROM jsonb_array_elements_text(now_fields->'does') d WHERE NOT before.fields->'does' ? d)) END,
+    'itAsksAPersonFor', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, false, now_fields->'does') END,
+    'untilNowItDid', CASE WHEN before.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, before.grants, true, before.fields->'does') END,
     'untilNowItReads', CASE WHEN before.choice_id IS NOT NULL THEN north_star_internal.program_reads_told(t, e, before.grants) END,
     'itReadsNoMore', (SELECT CASE WHEN count(*) > 0 THEN north_star_internal.program_reads_told(t, e, jsonb_agg(gone)) END
       FROM jsonb_array_elements(before.grants) gone WHERE y.choice_id IS NOT NULL AND NOT y.grants @> jsonb_build_array(gone) AND gone->>0 LIKE '%\_read'),
@@ -616,15 +622,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       (SELECT max(h.recorded_at) FROM platform.connections_history h WHERE h.connection_id = c.connection_id),
       k.made_at, u.used_at, o.ends_at,
       -- What counts: signed, and held by the role it has by now.
-      north_star_internal.program_reads_told(c.tenant_id, c.environment_id, now_it.pairs), north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, true),
-      north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, false),
+      north_star_internal.program_reads_told(c.tenant_id, c.environment_id, now_it.pairs), north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, true, now_it.does),
+      north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, false, now_it.does),
       (SELECT 'The owner’s passkey, for ' || y.label FROM platform.connection_program_rights y
         WHERE y.connection_id = c.connection_id AND y.proof_id IS NULL)
     FROM north_star_internal.program_app_rights(company) may
     JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.company_id)
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
     JOIN platform.connection_programs x USING (connection_id)
-    CROSS JOIN LATERAL (SELECT coalesce(jsonb_agg(jsonb_build_array(g.permission_id, g.resource_id)), '[]') AS pairs
+    CROSS JOIN LATERAL (SELECT coalesce(jsonb_agg(jsonb_build_array(g.permission_id, g.resource_id)), '[]') AS pairs,
+           coalesce((north_star_internal.program_last_yes(c.connection_id)).fields->'does', '[]') AS does
          FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
         WHERE (m.tenant_id, m.environment_id, m.principal_id) = (c.tenant_id, c.environment_id, c.service_principal) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
           AND north_star_internal.program_signed(c.tenant_id, c.service_principal) @> jsonb_build_array(jsonb_build_array(g.permission_id, g.resource_id))) now_it
@@ -805,7 +812,7 @@ CREATE TABLE platform.connection_acts (
   act_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   -- One act for a call: the hash of its handle, since the row of a call serves a later one.
   call_hash bytea NOT NULL UNIQUE,
-  operation text NOT NULL, record_type text NOT NULL, record_id uuid,
+  operation text NOT NULL, record_type text NOT NULL, record_id uuid, makes boolean NOT NULL,
   -- The app's own key, as a digest of connection, act and key.
   act_key uuid NOT NULL,
   -- What the release and the last yes let it write, while it is open; and the record
@@ -818,6 +825,7 @@ CREATE TABLE platform.connection_acts (
   FOREIGN KEY (tenant_id, environment_id, company_id, connection_id) REFERENCES platform.connections
 );
 CREATE INDEX connection_acts_of ON platform.connection_acts (connection_id, opened_at DESC);
+CREATE INDEX connection_acts_made ON platform.connection_acts (record_id) WHERE makes;
 CREATE INDEX connection_acts_open ON platform.connection_acts (writer_xid) WHERE stands <> 'done';
 ALTER TABLE platform.connection_acts ENABLE ROW LEVEL SECURITY; ALTER TABLE platform.connection_acts FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON platform.connection_acts FROM PUBLIC, north_star_runtime, north_star_door, north_star_program;
@@ -1032,9 +1040,17 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT e || jsonb_build_object('links', (SELECT coalesce(jsonb_object_agg(r #>> '{relationColumn,physicalName}', r), '{}') FROM jsonb_array_elements(p->'relations') r
         WHERE r->>'sourceEntityId' = a.record_type AND r #>> '{relationColumn,origin}' IS DISTINCT FROM 'field'),
       'above', (SELECT coalesce(jsonb_object_agg(x->>'entityId', x), '{}') FROM jsonb_array_elements(p->'entities') x
-        WHERE x->>'entityId' IN (SELECT r->>'targetEntityId' FROM jsonb_array_elements(p->'relations') r WHERE r->>'sourceEntityId' = a.record_type)))
+        WHERE x->>'entityId' IN (SELECT r->>'targetEntityId' FROM jsonb_array_elements(p->'relations') r WHERE r->>'sourceEntityId' = a.record_type)),
+      -- The tables of lines, by the type they stand under.
+      'lines', (SELECT coalesce(jsonb_object_agg(l.above, l.below), '{}') FROM (SELECT r->>'targetEntityId' AS above, jsonb_agg(jsonb_build_object('table', x->>'physicalTableName',
+            'type', x->>'entityId', 'id', x #>> '{recordIdentity,column}', 'link', r #>> '{relationColumn,physicalName}')) AS below
+          FROM jsonb_array_elements(p->'relations') r JOIN jsonb_array_elements(p->'entities') x ON x->>'entityId' = r->>'sourceEntityId' WHERE r->>'ownership' = 'parentScopedChild' GROUP BY 1) l))
     FROM north_star_internal.workflow_release_projection(a.tenant_id, a.environment_id, a.release_id, 'storage-target') p, LATERAL jsonb_array_elements(p->'entities') e
    WHERE e->>'entityId' = a.record_type AND e->>'storageClass' = 'dedicatedTable'
+$$;
+CREATE FUNCTION north_star_internal.program_act_principal(a platform.connection_acts) RETURNS uuid
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT c.service_principal FROM platform.connections c WHERE c.connection_id = a.connection_id
 $$;
 -- The name of a field in a change document (`auditFieldId`).
 CREATE FUNCTION north_star_internal.program_act_field(id text) RETURNS text
@@ -1055,7 +1071,9 @@ DECLARE o jsonb; y platform.connection_program_rights := north_star_internal.pro
   IF o IS NULL OR held IS NULL THEN RETURN NULL; END IF;
   IF o ? 'alone' AND o->>'permissionId' = ANY (held) AND NOT EXISTS (SELECT FROM jsonb_array_elements(o #> '{alone,reads}') x
       WHERE NOT EXISTS (SELECT FROM north_star_internal.program_type(x->>'entityId', (x->>'shared')::boolean))) THEN
-    SELECT coalesce(jsonb_agg(p), '[]') INTO parts FROM jsonb_array_elements_text((o #> '{alone,fields}') || (o #> '{alone,links}')) p WHERE y.fields->'does' ? (operation || ' ' || p);
+    SELECT coalesce(jsonb_agg(p), '[]') INTO parts FROM jsonb_array_elements_text((o #> '{alone,fields}') || (o #> '{alone,links}')) p WHERE y.fields->'does' ? (operation || ' ' || p)
+      -- Nor one that the company hides from its role.
+      AND NOT y.fields->'hidden' ? p;
     RETURN o->'alone' || jsonb_build_object('stand', 'does', 'may', parts); END IF;
   RETURN CASE WHEN o->>'permissionId' = ANY (held) OR 'northstar.programs:permission.ask_' || split_part(o->>'permissionId', ':permission.', 2) = ANY (held) THEN '{"stand": "asks"}'::jsonb END; END $$;
 CREATE FUNCTION platform.program_act_stand(operation text) RETURNS jsonb
@@ -1077,8 +1095,8 @@ DECLARE c platform.connections; own jsonb; BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   own := north_star_internal.program_act_line(c, release, operation);
   IF own->>'stand' IS DISTINCT FROM 'does' THEN RAISE EXCEPTION 'program.asks' USING ERRCODE = '42501'; END IF;
-  INSERT INTO platform.connection_acts AS x (tenant_id, environment_id, company_id, connection_id, call_hash, operation, record_type, act_key, line, release_id)
-    VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, sha256(convert_to(current_setting('north_star.program_call'), 'UTF8')), operation, own->>'entityId', act_key, own, release);
+  INSERT INTO platform.connection_acts AS x (tenant_id, environment_id, company_id, connection_id, call_hash, operation, record_type, makes, act_key, line, release_id)
+    VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, sha256(convert_to(current_setting('north_star.program_call'), 'UTF8')), operation, own->>'entityId', (own->>'makes')::boolean, act_key, own, release);
   RETURN true; END $$;
 -- The next number of a series of ours (`nextNumberNow`), for the act that is open: over
 -- every record there, also those that an app does not see. Nobody says another one.
@@ -1112,24 +1130,24 @@ DECLARE a platform.connection_acts := north_star_internal.program_act_now(); tar
   UPDATE platform.connection_acts x SET line = jsonb_set(x.line, '{given}', coalesce(x.line->'given', '{}') || jsonb_build_object(field,
     (n->>'prefix') || '-' || lpad(said, greatest(length(said), (n->>'minimumDigits')::integer), '0'))) WHERE x.act_id = a.act_id;
   RETURN said; END $$;
--- Writes the one record: a new one, or this one at the revision that the app read. False:
+-- Writes the one record: a new one, or this one at the revision that the app read. It takes
+-- the fields by their IDs, never a table, a column or a company. False:
 -- it is not there, or somebody was faster.
 CREATE FUNCTION platform.program_act_write(record uuid, expected bigint, given jsonb) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE a platform.connection_acts := north_star_internal.program_act_now(); target jsonb; tab text; co text; k text; v text; col jsonb; id text; names text[] := '{}'; takes text[] := '{}';
-  one jsonb; up jsonb; link jsonb; found boolean; stands_in text; makes boolean; BEGIN
+  wrote jsonb := '{}'; one jsonb; up jsonb; link jsonb; stands_in text; makes boolean; others text; theirs boolean; BEGIN
   IF a.act_id IS NULL OR a.stands <> 'open' OR session_user <> 'north_star_program' THEN RAISE EXCEPTION 'program.notCalling' USING ERRCODE = '42501'; END IF;
   makes := (a.line->>'makes')::boolean; target := north_star_internal.program_act_target(a);
   tab := format('north_star_module.%I', target->>'physicalTableName'); co := target #>> '{legalEntity,column}';
   IF makes IS DISTINCT FROM (expected IS NULL) OR co IS NULL THEN RAISE EXCEPTION 'program.beyondTheAct' USING ERRCODE = '42501'; END IF;
-  FOR k, v IN SELECT * FROM jsonb_each_text(given) LOOP
-    IF k = co THEN IF v IS DISTINCT FROM a.company_id::text THEN RAISE EXCEPTION 'program.otherCompany' USING ERRCODE = '42501'; END IF; CONTINUE; END IF;
-    SELECT x INTO col FROM jsonb_array_elements(target->'columns') x WHERE x->>'physicalName' = k;
-    id := coalesce(col->>'canonicalFieldId', target #>> ARRAY['links', k, 'relationId']);
+  FOR id, v IN SELECT * FROM jsonb_each_text(given) LOOP
+    SELECT x INTO col FROM jsonb_array_elements(target->'columns') x WHERE x->>'canonicalFieldId' = id;
+    k := coalesce(col->>'physicalName', (SELECT x.key FROM jsonb_each(target->'links') x WHERE x.value->>'relationId' = id));
     -- Only what the yes and the design name; and in a new record what the platform fills.
-    IF id IS NULL OR (a.line->'may' ? id OR (makes AND (a.line->'fills' ? id OR a.line->'given'->>id = v
-        OR (id = a.line #>> '{while,stateFieldId}' AND v = a.line #>> '{while,stateId}')))) IS NOT TRUE THEN RAISE EXCEPTION 'program.beyondTheAct' USING ERRCODE = '42501', DETAIL = coalesce(id, k); END IF;
-    names := names || quote_ident(k); takes := takes || format('($1->>%L)::%s', k, coalesce(col->>'postgresqlType', 'uuid')); END LOOP;
+    IF k IS NULL OR (a.line->'may' ? id OR (makes AND (a.line->'fills' ? id OR a.line->'given'->>id = v
+        OR (id = a.line #>> '{while,stateFieldId}' AND v = a.line #>> '{while,stateId}')))) IS NOT TRUE THEN RAISE EXCEPTION 'program.beyondTheAct' USING ERRCODE = '42501', DETAIL = id; END IF;
+    names := names || quote_ident(k); takes := takes || format('($1->>%L)::%s', id, coalesce(col->>'postgresqlType', 'uuid')); wrote := wrote || jsonb_build_object(k, id); END LOOP;
   IF makes THEN
     IF EXISTS (SELECT FROM jsonb_array_elements_text(a.line->'numbers') n WHERE NOT coalesce(a.line->'given' ? n, false)) THEN
       RAISE EXCEPTION 'program.beyondTheAct' USING ERRCODE = '42501'; END IF;
@@ -1159,12 +1177,22 @@ DECLARE a platform.connection_acts := north_star_internal.program_act_now(); tar
     IF col IS NULL OR v IS NULL THEN RAISE EXCEPTION 'program.asks' USING ERRCODE = '42501'; END IF;
     EXECUTE format('SELECT r.%I::text FROM north_star_module.%I r WHERE (r.tenant_id, r.environment_id, r.%I, r.%I) = ($1, $2, $3, $4) FOR SHARE', v, col->>'physicalTableName',
         col #>> '{legalEntity,column}', col #>> '{recordIdentity,column}') INTO stands_in USING a.tenant_id, a.environment_id, a.company_id, (up->>k)::uuid;
-    IF stands_in IS DISTINCT FROM link->>'stateId' THEN RAISE EXCEPTION 'program.asks' USING ERRCODE = '42501'; END IF; END LOOP;
+    IF stands_in IS DISTINCT FROM link->>'stateId' THEN RAISE EXCEPTION 'program.asks' USING ERRCODE = '42501'; END IF;
+    -- A new line only under a record that this app made, and that nobody else changed since,
+    -- nor a line of it. Whoever changes one now waits for the lock of this record.
+    IF a.line ? 'onlyOwn' THEN
+      IF NOT EXISTS (SELECT FROM platform.connection_acts x WHERE x.connection_id = a.connection_id AND x.makes AND x.stands = 'done' AND (x.record_type, x.record_id) = (col->>'entityId', (up->>k)::uuid))
+        OR EXISTS (SELECT FROM platform.trust_business_change_documents d WHERE (d.tenant_id, d.environment_id, d.record_type, d.record_id) = (a.tenant_id, a.environment_id, col->>'entityId', up->>k)
+          AND d.execution_principal_id <> north_star_internal.program_act_principal(a)) THEN RAISE EXCEPTION 'program.asks' USING ERRCODE = '42501'; END IF;
+      FOR others IN SELECT format('SELECT EXISTS (SELECT FROM north_star_module.%I r JOIN platform.trust_business_change_documents d ON (d.tenant_id, d.environment_id, d.record_type, d.record_id) = (r.tenant_id, r.environment_id, %L, r.%I::text)
+            WHERE (r.tenant_id, r.environment_id, r.%I) = ($1, $2, $3) AND d.execution_principal_id <> $4)', x->>'table', x->>'type', x->>'id', x->>'link') FROM jsonb_array_elements(target #> ARRAY['lines', col->>'entityId']) x LOOP
+        EXECUTE others INTO theirs USING a.tenant_id, a.environment_id, (up->>k)::uuid, north_star_internal.program_act_principal(a);
+        IF theirs THEN RAISE EXCEPTION 'program.asks' USING ERRCODE = '42501'; END IF; END LOOP; END IF; END LOOP;
   -- A record that was joined with another one is not named any more.
-  IF EXISTS (SELECT FROM platform.trust_business_change_documents d WHERE d.tenant_id = a.tenant_id AND d.changes @> '[{"fieldId":"mergedInto"}]'
+  IF EXISTS (SELECT FROM platform.trust_business_change_documents d WHERE d.tenant_id = a.tenant_id AND d.environment_id = a.environment_id AND d.changes @> '[{"fieldId":"mergedInto"}]'
       AND d.record_id IN (SELECT x.value FROM jsonb_each_text(given) x)) THEN RAISE EXCEPTION 'program.namesAJoinedRecord' USING ERRCODE = '23514'; END IF;
   IF makes THEN PERFORM set_config('north_star.creation_action', a.operation, true); PERFORM north_star_internal.record_creations(target->>'physicalTableName', target #>> '{recordIdentity,column}', a.record_type, a.company_id, ARRAY[record]); END IF;
-  UPDATE platform.connection_acts x SET stands = 'written', record_id = record, before = one, after = up, line = x.line || jsonb_build_object('wrote', given) WHERE x.act_id = a.act_id;
+  UPDATE platform.connection_acts x SET stands = 'written', record_id = record, before = one, after = up, line = x.line || jsonb_build_object('wrote', wrote) WHERE x.act_id = a.act_id;
   RETURN true; END $$;
 -- Writes the history of the act and ends it. What the gateway says was changed is compared
 -- with the record itself: every value, and that none is left out.
@@ -1174,7 +1202,7 @@ DECLARE a platform.connection_acts := north_star_internal.program_act_now(); i p
   IF a.act_id IS NULL OR a.stands <> 'written' OR session_user <> 'north_star_program' THEN RAISE EXCEPTION 'program.notCalling' USING ERRCODE = '42501'; END IF;
   SELECT * INTO i FROM platform.trust_action_invocations t WHERE (t.tenant_id, t.environment_id, t.invocation_id) = (a.tenant_id, a.environment_id, (history->>'invocationId')::uuid);
   IF i.outcome IS DISTINCT FROM 'SUCCEEDED' OR i.action_id IS DISTINCT FROM a.operation OR i.release_id IS DISTINCT FROM a.release_id
-    OR i.execution_principal_id IS DISTINCT FROM (SELECT c.service_principal FROM platform.connections c WHERE c.connection_id = a.connection_id)
+    OR i.execution_principal_id IS DISTINCT FROM north_star_internal.program_act_principal(a)
     OR (history->>'recordId')::uuid IS DISTINCT FROM a.record_id OR (history->>'key')::uuid IS DISTINCT FROM a.act_key THEN RAISE EXCEPTION 'program.falseHistory' USING ERRCODE = '42501'; END IF;
   target := north_star_internal.program_act_target(a);
   -- Each line once, and of a field that the record has: no other fact is told of it.
@@ -1199,7 +1227,9 @@ DECLARE a platform.connection_acts := north_star_internal.program_act_now(); i p
   INSERT INTO platform.trust_domain_events (tenant_id, environment_id, domain_event_id, domain_event_version, invocation_id, invocation_outcome, change_document_id, request_id, action_id, correlation_id,
       release_id, release_content_hash, event_type, event_schema_version, payload, outbox_id, occurred_at)
     VALUES (a.tenant_id, a.environment_id, i.domain_event_id, history->>'eventVersion', i.invocation_id, 'SUCCEEDED', i.change_document_id, i.request_id, a.operation, i.correlation_id,
-      a.release_id, i.release_content_hash, replace(a.operation, ':operation.', ':event.'), history->>'eventSchema', history->'payload', i.outbox_id, clock_timestamp());
+      a.release_id, i.release_content_hash, replace(a.operation, ':operation.', ':event.'), history->>'eventSchema',
+      jsonb_build_object('operationId', jsonb_build_object('classification', 'INTERNAL', 'representation', 'VALUE', 'value', a.operation),
+        'requestKind', jsonb_build_object('classification', 'INTERNAL', 'representation', 'VALUE', 'value', 'generic-o0')), i.outbox_id, clock_timestamp());
   INSERT INTO platform.trust_outbox (tenant_id, environment_id, outbox_id, outbox_version, invocation_id, invocation_outcome, change_document_id, domain_event_id, request_id, action_id, correlation_id,
       release_id, release_content_hash, event_type, event_schema_version, deduplication_key, recorded_at)
     VALUES (a.tenant_id, a.environment_id, i.outbox_id, history->>'outboxVersion', i.invocation_id, 'SUCCEEDED', i.change_document_id, i.domain_event_id, i.request_id, a.operation, i.correlation_id,
@@ -1219,6 +1249,11 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
       AND c.closed_at IS NULL AND north_star_internal.connection_key_live(c.connection_id, c.key_id)) THEN RAISE EXCEPTION 'program.actNotWhole' USING ERRCODE = '42501'; END IF;
   RETURN NULL; END $$;
 CREATE CONSTRAINT TRIGGER program_act_whole AFTER INSERT ON platform.connection_acts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_act_whole();
+-- Which day a moment is in the company of the act, for the price of that day.
+CREATE FUNCTION platform.program_act_days(company uuid, entered timestamptz, offsets integer[]) RETURNS TABLE (day_offset integer, day date, starts_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT d.* FROM north_star_internal.program_act_now() a CROSS JOIN LATERAL north_star_internal.module_civil_days(a.company_id, entered, offsets) d WHERE a.company_id = company
+$$;
 -- The first answer to a key of this app, and of no other.
 CREATE FUNCTION platform.program_act_answer(act text, act_key uuid) RETURNS TABLE (principal_id uuid, input_digest text, mutation_result jsonb, invocation_id uuid, correlation_id uuid,
   change_document_id uuid, domain_event_id uuid, outbox_id uuid, recorded_at timestamptz)
@@ -1231,10 +1266,9 @@ DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace) AND p.proname LIKE 'program\_act%' LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;
 GRANT EXECUTE ON FUNCTION platform.program_act_open(text, uuid, uuid, uuid, bigint), platform.program_act_write(uuid, bigint, jsonb), platform.program_act_close(jsonb),
-  platform.program_act_number(text), platform.program_act_stand(text), platform.program_act_answer(text, uuid) TO north_star_program;
+  platform.program_act_number(text), platform.program_act_stand(text), platform.program_act_answer(text, uuid),
+  platform.program_act_days(uuid, timestamptz, integer[]) TO north_star_program;
 -- Whose customer the call is, as its own transaction says: the reads of the writer ask it.
-GRANT EXECUTE ON FUNCTION north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(),
-  -- Which day a moment is in the company, for the price of that day.
-  north_star_internal.module_civil_days(uuid, timestamptz, integer[]) TO north_star_program;
+GRANT EXECUTE ON FUNCTION north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id() TO north_star_program;
 
 SELECT north_star_internal.program_reads_tables();

@@ -213,6 +213,9 @@ export function roleChoiceOpens(
   if (choice === 'ownResult') return ownResultOpens(definition);
   if (choice === 'addParties' && !choices.includes('customers'))
     return 'Whoever adds a customer or supplier has to see them. This role does not see customers and suppliers (contacts), so this box gives it nothing. Tick that box too.';
+  // Worked out over the whole design, so only for the box that says it.
+  if (choice === 'appAlone')
+    return `The app does without asking: ${aloneWords(definition, permissionIds, choices)} What a move waits for, a currency, a unit or a tax on a record that is there, money, stock, bookings, a move to another stage and anything sent still wait for the yes of a person. When a change of your design makes one of these count at once, the app asks for that one from then on.`;
   const needed = choice === 'addParties' ? neededNotWritten(definition) : [];
   if (needed.length)
     return `Your company’s own form for a customer or supplier (contact) needs ${needed.map((label) => `“${label}”`).join(' and ')}, which this role does not fill in, so this box gives it nothing: the form opens and says so. Make it optional, or let the owner add contacts.`;
@@ -248,7 +251,6 @@ export function roleChoiceOpens(
     reportFigures:
       'Reads the figures of reports and totals, only over records and fields this role has the view permission for; a report over a list that only a box above shows stays closed. Not the export to a file, and never an item’s standard cost. The role has to be given again after each new field or report, because each makes a wider version of it.',
     app: 'This role is for an app of your company, never for a person. It gives nothing by itself. The owner chooses it for an app in the list of connected apps and signs with the passkey what the app reads and does; a wider version of this role gives the app nothing before the owner signs again, and a narrower one holds at once. For each act above that changes something the app asks, and a person of your company who may do it says yes or no in the list of what waits.',
-    appAlone: `The app does without asking: ${aloneWords(definition, permissionIds, choices)} Money, stock, bookings, a move to another stage and anything sent still wait for the yes of a person. When a change of your design makes one of these count at once, the app asks for that one from then on.`,
     appShared:
       'The app reads the lists above that all companies share as a whole: every record, also those of your other companies, and every field, also those your company added. Never what an item costs. Without this box the app is told that such a list is not there for it.',
     addParties:
@@ -289,7 +291,7 @@ function aloneWords(
             ...act.links.map((id) => link(id)),
           ].join(
             ', ',
-          )})${act.while || act.parents ? ', while it is in its first stage' : ''}${act.setsOff ? `; it starts the workflow ${act.setsOff.join(', ')}` : ''}`,
+          )})${act.while || act.parents ? ', while it is in its first stage' : ''}${act.onlyOwn ? ', under a record that the app made itself and that nobody changed' : ''}${act.setsOff ? `; it starts the workflow ${act.setsOff.join(', ')}` : ''}`,
         ]
       : [];
   });

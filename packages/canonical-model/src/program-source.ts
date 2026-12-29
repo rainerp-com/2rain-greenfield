@@ -227,15 +227,15 @@ registerEngineSourceProvider({
         ...base,
         sourceId: PROGRAM_SOURCES.kit,
         label: 'What apps can ask',
-        row: 'One list that one app may ask, with an example of the call.',
+        row: 'One list that one app may ask, or one act that it does by itself, with an example of the call.',
         explains:
           'For the programmer of an app. It follows your design and what you signed, so it is always as it is now. Only the owner sees it.',
         columns: [
           column(KIT.app, 'App', TEXT),
-          column(KIT.list, 'List', TEXT),
+          column(KIT.list, 'List or act', TEXT),
           column(KIT.address, 'Address', TEXT),
           column(KIT.send, 'Send this', TEXT),
-          column(KIT.gives, 'Each record has', TEXT),
+          column(KIT.gives, 'What it has', TEXT),
           column(KIT.notGiven, 'Not given', TEXT, true),
         ],
         limits: { rows: 10_000 },

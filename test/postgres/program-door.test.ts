@@ -575,12 +575,23 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'runs connection_pass_take',
               'runs nsm_search_key_v1',
               'runs nsm_unicode_case_fold_v1',
+              ...[
+                'answer',
+                'close',
+                'days',
+                'number',
+                'open',
+                'stand',
+                'write',
+              ].map((name) => `runs program_act_${name}`),
               'runs program_fields_signed',
               'runs program_scope',
               'runs program_signed_now',
               'runs program_type',
               'runs read_tenant_release_artifacts',
               'runs trust_json_contains_exposed_classified_value',
+              'runs trusted_environment_id',
+              'runs trusted_tenant_id',
             ].map((what) => `north_star_program: ${what}`),
           ].sort(),
         );
@@ -759,6 +770,34 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           connection_pass_take: {
             asks: /connection_calls/u,
             run: "platform.connection_pass_take('a',sha256('a'))",
+          },
+          program_act_answer: {
+            asks: /program_scope\(\)/u,
+            run: "platform.program_act_answer('a',gen_random_uuid())",
+          },
+          program_act_close: {
+            asks: /program_act_now\(\)/u,
+            run: "platform.program_act_close('{}')",
+          },
+          program_act_days: {
+            asks: /program_act_now\(\)/u,
+            run: `platform.program_act_days('${companyA}',now(),ARRAY[0])`,
+          },
+          program_act_number: {
+            asks: /program_act_now\(\)/u,
+            run: "platform.program_act_number('a')",
+          },
+          program_act_open: {
+            asks: /program_call\(/u,
+            run: "platform.program_act_open('a',gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),0)",
+          },
+          program_act_stand: {
+            asks: /program_scope\(\)/u,
+            run: `platform.program_act_stand('${NS}operation.custom_zibbet_create')`,
+          },
+          program_act_write: {
+            asks: /program_act_now\(\)/u,
+            run: "platform.program_act_write(gen_random_uuid(),NULL,'{}')",
           },
           program_fields_signed: {
             asks: /program_scope\(\)/u,
@@ -1022,7 +1061,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
     );
 
     await t.test(
-      'the answering login writes three tables of the platform and no other, whatever function it runs',
+      'the answering login writes four tables of the platform and no other, whatever function it runs',
       () =>
         world.asMember(async () => {
           const open = {
@@ -1030,6 +1069,8 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'the trail row of a program, held by its own guard',
             'platform.connection_calls': 'its call: taken and closed',
             'platform.connection_refusals': 'the count of what it refused',
+            'platform.connection_acts':
+              'its one act of a call, by functions alone',
           };
           const { rows: bare } = await pool.query<{ name: string }>(
             `SELECT c.oid::regclass::text AS name FROM pg_class c
@@ -1095,6 +1136,9 @@ test('a program reads one list through the door, and nothing else', async (t) =>
               'platform.ledger_approval_grants',
             'platform.ledger_apply_stock_setup':
               'platform.ledger_approval_grants',
+            // DOOR-2: only what the act of this very transaction names; asked in
+            // program-app-do.test.ts.
+            'platform.program_act_write': 'platform.connection_acts',
           };
           assert.deepEqual(
             runs.filter((name) => writes(name).dynamic),
@@ -1481,6 +1525,9 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'platform.connection_link_apply':
               'lets the connector worker pass; all others need a right',
             'platform.connection_pass_take': 'for it alone',
+            'platform.program_act_close': 'for it alone',
+            'platform.program_act_number': 'for it alone',
+            'platform.program_act_write': 'for it alone',
             'platform.read_tenant_release_artifacts':
               'asks it for its live call',
             'platform.task_journal_write': 'for the pages’ login alone',

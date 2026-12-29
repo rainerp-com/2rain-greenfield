@@ -10,6 +10,10 @@
  * would. Two kinds of type differ. One with stages is judged while it is in the
  * first: a person takes it further, and what works with it works from there. One
  * without stages counts at once, so only a field that nothing reads is left.
+ *
+ * On a record that is there an app never changes what it amounts to: no amount, and
+ * nothing that could be its currency, its unit or what decides its tax. And what a
+ * gate looks at before a move is the answer of a person, on a new record as well.
  */
 import { z } from 'zod';
 
@@ -62,6 +66,8 @@ export interface AloneAct {
   readonly while?: FirstStage;
   /** And only while the record above it is. */
   readonly parents?: readonly (FirstStage & { readonly relationId: string })[];
+  /** And only where this app made the record above it and no person changed it. */
+  readonly onlyOwn?: true;
   /** Workflows that start by it; each does by itself only what is here too. */
   readonly setsOff?: readonly string[];
 }
@@ -91,6 +97,7 @@ const SHOWS_ONLY: ReadonlySet<string> = new Set([
   'changeHistories',
   'createOnlyFields',
   'dateTimeFields',
+  'derivedTotals',
   'documentCategories',
   'documentFields',
   'documentTemplatePointers',
@@ -124,6 +131,19 @@ const ONE_COLUMN: ReadonlySet<string> = new Set([
   'enumFieldType',
   'exactDecimalFieldType',
   'integerFieldType',
+  'textFieldType',
+  'timeFieldType',
+]);
+const FIGURE: ReadonlySet<string> = new Set([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
+/** Words, and moments that no price goes by. */
+const NO_MEASURE: ReadonlySet<string> = new Set([
+  'dateFieldType',
+  'dateTimeFieldType',
   'textFieldType',
   'timeFieldType',
 ]);
@@ -222,6 +242,58 @@ export const readsForAct = (
       ) &&
       (sharedToo || !shared),
   );
+/** Where a design says what has to hold before somebody may act. */
+const GATE = /condition|guard|eligib/iu;
+/** Values that are worked out from others; a gate on one looks at those too. */
+const WORKED_OUT = [
+  'calculatedDisplayFields',
+  'derivedDecimals',
+  'derivedTotals',
+  'rollups',
+] as const;
+
+/** Every ID that a gate looks at: the condition of an act or a button, a condition
+ * of a move, a rule that is asked at a move. Not a rule that is asked when a record
+ * is saved: that one can only refuse. */
+function gateIds(design: unknown): ReadonlySet<string> {
+  const found = new Set<string>();
+  const take = (value: unknown): void => {
+    if (typeof value === 'string') found.add(value);
+    else if (Array.isArray(value)) value.forEach(take);
+    else if (isRow(value)) Object.values(value).forEach(take);
+  };
+  const look = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(look);
+    else if (isRow(value))
+      for (const [key, one] of Object.entries(value))
+        if (GATE.test(key)) take(one);
+        else look(one);
+  };
+  const operations = rowsOf(design, 'operations');
+  look(operations);
+  look(rowsOf(design, 'stateMachines'));
+  look(rowsOf(design, 'documentGenerations'));
+  const saves = new Set(
+    operations.flatMap(({ effect, operationId }) =>
+      isRow(effect) &&
+      ['createRecordEffect', 'updateRecordEffect'].includes(String(effect.kind))
+        ? [operationId]
+        : [],
+    ),
+  );
+  for (const rule of rowsOf(design, 'formulaRules'))
+    if (
+      Array.isArray(rule.boundOperationIds) &&
+      rule.boundOperationIds.some((id) => !saves.has(id))
+    )
+      take(rule);
+  const worked = WORKED_OUT.flatMap((section) => rowsOf(design, section));
+  for (let before = -1; before !== found.size;) {
+    before = found.size;
+    for (const one of worked) if (found.has(String(one.fieldId))) take(one);
+  }
+  return found;
+}
 
 /** What the release says beside each act: of those that a role for an app names
  * and that the company lets it do by itself. A design without one is as it was. */
@@ -270,6 +342,7 @@ export const AloneActSchema = z.strictObject({
     .array(z.strictObject({ relationId: canonicalId, ...stage }))
     .min(1)
     .optional(),
+  onlyOwn: z.literal(true).optional(),
   setsOff: z.array(z.string()).min(1).optional(),
 });
 
@@ -369,11 +442,44 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
         all.includes(`"${id}"`) ? [section] : [],
       );
   })();
+  const gates = gateIds(design);
   const kindOf = ({ fieldType }: Row) =>
     isRow(fieldType) ? String(fieldType.kind) : '';
-  const gates = JSON.stringify(
-    operations.map(({ precondition }) => precondition),
+  /** Worked out by the platform: nobody types it. */
+  const calculated = new Set(
+    rowsOf(design, 'derivedDecimals').map(({ fieldId }) => String(fieldId)),
   );
+  const above = (entityId: string) =>
+    relations.filter(
+      ({ ownership, sourceEntity }) =>
+        ownership === 'parentScopedChild' && target(sourceEntity) === entityId,
+    );
+  /** The types that hold a figure, in themselves, in their lines or in the record
+   * above them: there a choice or a yes-or-no may be its currency, its unit or its
+   * tax, and the design does not say which. */
+  const figures = new Set(
+    fields
+      .filter((one) => FIGURE.has(kindOf(one)))
+      .map(({ entity }) => target(entity)),
+  );
+  for (const { ownership, sourceEntity, targetEntity } of relations)
+    if (
+      ownership === 'parentScopedChild' &&
+      (figures.has(target(sourceEntity)) || figures.has(target(targetEntity)))
+    )
+      figures.add(target(sourceEntity)).add(target(targetEntity));
+  /** Texts that hold one of a closed list, as a currency does. */
+  const ofAList = new Set(
+    rowsOf(design, 'logicalFields')
+      .filter(({ allowedValues }) => allowedValues !== undefined)
+      .map(({ fieldId }) => String(fieldId)),
+  );
+  /** Another field that is counted or paid in what this one says. */
+  const saidByAField = (id: string) =>
+    fields.some(
+      ({ fieldId, fieldType }) =>
+        fieldId !== id && JSON.stringify(fieldType)?.includes(`"${id}"`),
+    );
   const ownBuilt = (id: string) => /:(?:field|entity)\.custom_/u.test(id);
 
   const judged = (operation: Row): AloneAct | null => {
@@ -412,20 +518,24 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
     )
       return null;
     const own = stages.get(entityId);
-    const above = relations.filter(
-      ({ ownership, sourceEntity }) =>
-        ownership === 'parentScopedChild' && target(sourceEntity) === entityId,
-    );
-    const parents = above.flatMap(({ relationId, targetEntity }) => {
+    const over = above(entityId);
+    const parents = over.flatMap(({ relationId, targetEntity }) => {
       const stage = stages.get(target(targetEntity));
       return stage ? [{ relationId: String(relationId), ...stage }] : [];
     });
     // A line under a record without stages is as binding as that record.
-    if (above.length !== parents.length) return null;
+    if (over.length !== parents.length) return null;
+    // Or it may stand on an approval, or a total that is kept on the record above
+    // is written with its line.
     if (
       (!makes && comesBackApproved.has(entityId)) ||
-      above.some(({ targetEntity }) =>
-        comesBackApproved.has(target(targetEntity)),
+      over.some(
+        ({ relationId, targetEntity }) =>
+          comesBackApproved.has(target(targetEntity)) ||
+          rowsOf(design, 'rollups').some(
+            (one) =>
+              one.materialize === 'stored' && one.relationId === relationId,
+          ),
       )
     )
       return null;
@@ -440,18 +550,23 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
         severalColumns.has(id) ||
         !ONE_COLUMN.has(kindOf(field)) ||
         id === own?.stateFieldId ||
+        calculated.has(id) ||
+        gates.has(id) ||
         proofs.has(id)
       )
         return false;
       if (!worksWith(id).every(harmless)) return false;
       if (draft && makes) return true;
-      if (settable.get(id) !== entityId) return false;
-      if (draft) return fieldIsWorkedWith(design, id) === null;
       return (
-        // Of a type of ours without stages, code of ours may read any field that
+        settable.get(id) === entityId &&
+        // Of a record that is there, code of ours may read any field of ours that
         // the design does not say so of; one the company added it does not know.
         ownBuilt(id) &&
-        !gates.includes(`"${id}"`) &&
+        worksWith(id).length === 0 &&
+        !saidByAField(id) &&
+        (makes ||
+          !figures.has(entityId) ||
+          (NO_MEASURE.has(kindOf(field)) && !ofAList.has(id))) &&
         fieldIsWorkedWith(design, id) === null
       );
     };
@@ -463,8 +578,9 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
     const mayLink = makes
       ? links.filter(
           (id) =>
-            above.some(({ relationId }) => relationId === id) ||
-            linkIsMoreThanAName(design, id, uses) === null,
+            over.some(({ relationId }) => relationId === id) ||
+            // That it is linked can be what a move of the other record waits for.
+            (!gates.has(id) && linkIsMoreThanAName(design, id, uses) === null),
         )
       : [];
     const must = (one: Row) =>
@@ -499,7 +615,7 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
     const worksOut = ofType('derivedDecimals');
     const reads = new Set([
       entityId,
-      ...above.map(({ targetEntity }) => target(targetEntity)),
+      ...over.map(({ targetEntity }) => target(targetEntity)),
       ...typesRead([
         ...worksOut,
         ...ofType('formulaRules'),
@@ -535,6 +651,7 @@ export function aloneActs(design: unknown): ReadonlyMap<string, AloneAct> {
       })),
       ...(own && { while: own }),
       ...(parents.length && { parents }),
+      ...(makes && parents.length && { onlyOwn: true as const }),
     };
   };
 

@@ -38,6 +38,16 @@ test('an app does alone what the design says and the owner signed', async (t) =>
           [tenant, environment, principal],
         )
       ).rows.map(({ p }) => p);
+    /** “It does by itself” in the list of connected apps. */
+    const told = async () =>
+      (
+        await app.as(pool, app.owner, (client) =>
+          client.query<{ does: string | null }>(
+            'SELECT does FROM north_star_internal.program_apps_read($1)',
+            [app.company],
+          ),
+        )
+      ).rows[0]!.does;
     const asks = [ask('create'), ask('update')];
     const does = [right('create'), right('update')];
 
@@ -65,8 +75,22 @@ test('an app does alone what the design says and the owner signed', async (t) =>
         entity: ZIBBET,
         field: { label: 'Telephone', type: 'text' },
       });
+      // What was signed, not what the design would let it do by now.
+      const only = /^[^(]*\(Name\); [^(]*\(Name\)$/u;
+      assert.match((await told())!, only);
       assert.equal(await choose(), 'needsPasskey');
-      assert.match(await sign(), /\(Name, Telephone\)/u);
+      assert.match((await told())!, only, 'chosen is not signed');
+      const said = await sign();
+      assert.match(said, /"itDoesAlone":"[^"]*\(Name, Telephone\)/u);
+      assert.match(said, /"untilNowItDid":"[^"(]*\(Name\); [^"(]*\(Name\)"/u);
+      assert.match(
+        said,
+        /"newItDoesAlone":"[^"(]*\(Telephone\); [^"(]*\(Telephone\)"/u,
+      );
+      assert.match(
+        (await told())!,
+        /\(Name, Telephone\).*\(Name, Telephone\)$/u,
+      );
     });
 
     await t.test('more than its effect: it asks from then on', async () => {
@@ -95,8 +119,15 @@ test('an app does alone what the design says and the owner signed', async (t) =>
       assert.deepEqual(await holds(), [right('create'), ...asks]);
       await goLive(approval(false));
       assert.deepEqual(await holds(), [right('create'), ...asks]);
+      assert.doesNotMatch((await told())!, /;/u, 'only the act that stayed');
       assert.equal(await choose(), 'needsPasskey', 'it came back by itself');
-      await sign();
+      const again = await sign();
+      // The one that was lost is named as new, the other is not.
+      assert.match(again, /"untilNowItDid":"[^";]*"/u);
+      assert.match(
+        again,
+        /"newItDoesAlone":"[^";]*\(Name, Telephone\)[^";]*"/u,
+      );
       assert.deepEqual(await holds(), [...does, ...asks]);
     });
   });
