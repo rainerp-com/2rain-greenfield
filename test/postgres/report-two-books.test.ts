@@ -19,6 +19,7 @@ import test from 'node:test';
 import {
   BOOKS_COLUMNS as C,
   BOOKS_LINES_SOURCE,
+  BOOKS_WHEN_PAID_SOURCE,
   markColumns,
 } from '../../packages/canonical-model/src/books-sources.js';
 import {
@@ -78,7 +79,32 @@ const margin = (authored: Json, label: string, dimension: string) =>
       nothingTheirs: 'on',
     },
   );
-const reports: Record<'blend' | 'shop', Json> = {} as never;
+/** Costs in the books beside what was paid, goods counted one way (BATCH-291). */
+const paidBeside = (authored: Json, goods: 'paid' | 'sold') =>
+  sourceReportPatch(
+    authored as never,
+    LIST,
+    { reads: BOOKS_LINES_SOURCE, beside: BOOKS_WHEN_PAID_SOURCE },
+    {
+      label: `Booked and paid, goods when ${goods}`,
+      chosen0: goods,
+      'keep0.column': C.group,
+      'keep0.answers': COST,
+      'by0.column': C.currency,
+      'figure0.column': C.net,
+      'figure0.label': 'Booked',
+      ours: 'Books',
+      theirs: 'Money',
+      'besideKeep0.column': C.counts,
+      'besideKeep0.answers': 'Yes',
+      'on0.column': C.currency,
+      'pair0.column': C.paidAmount,
+      'pair0.label': 'Paid',
+      nothingOurs: 'on',
+      nothingTheirs: 'on',
+    },
+  );
+const reports: Record<'blend' | 'shop' | 'paid' | 'sold', Json> = {} as never;
 function added(authored: Json): Json {
   const typed = applied(authored, [
     {
@@ -97,7 +123,14 @@ function added(authored: Json): Json {
   ]);
   reports.blend = margin(typed, 'Margin by blend', 'blend');
   reports.shop = margin(typed, 'Margin by shop', 'shop');
-  return applied(typed, [reports.blend, reports.shop]);
+  reports.paid = paidBeside(typed, 'paid');
+  reports.sold = paidBeside(typed, 'sold');
+  return applied(typed, [
+    reports.blend,
+    reports.shop,
+    reports.paid,
+    reports.sold,
+  ]);
 }
 
 test(
@@ -269,6 +302,27 @@ test(
             /Without a blend: Sold 50\.00 CAD, 6\.7 % of it; Cost 182\.04 CAD, 24\.9 % of it\./u,
           );
         });
+
+        await t.test(
+          'how goods count is asked once and reaches the second side',
+          async () => {
+            // Paid: 300, 250, 40, a fee of 12 and 0.04. Goods of 130 went out,
+            // and nobody was paid for them in this time.
+            const paid = await read(reports.paid, owner);
+            assert.deepEqual(
+              paid.rows.at(-1),
+              ['Total', '732.04 CAD', '-602.04 CAD', '1,334.08 CAD'],
+              paid.text.slice(0, 900),
+            );
+            const sold = await read(reports.sold, owner);
+            assert.deepEqual(sold.rows.at(-1), [
+              'Total',
+              '732.04 CAD',
+              '-732.04 CAD',
+              '1,464.08 CAD',
+            ]);
+          },
+        );
 
         await t.test('the same by a list of one company alone', async () => {
           const { rows } = await read(reports.shop, owner);
