@@ -15,6 +15,7 @@ import {
 } from './view-condition-fixture.js';
 
 export const BOX = 'custom_sample_box';
+export const CLAIM = 'custom_claim';
 export const BOX_AT = at(`field.${BOX}_at`);
 export const BOX_OPENS = at(`field.${BOX}_opens`);
 export const boxField = (field: string) => fieldOf(BOX, field);
@@ -53,6 +54,34 @@ export const bulkRelease = () =>
         { label: 'Kind', type: 'choice', options: ['Wood', 'Steel'] },
         { label: 'Day', type: 'date' },
       ],
+    } as never),
+    patch({
+      kind: 'addRecordType',
+      label: 'Claim',
+      companyOwnership: 'entityOwned',
+      fields: [
+        { label: 'Name', type: 'text', required: true },
+        {
+          label: 'Total',
+          type: 'money',
+          currency: { kind: 'fixed', code: 'CAD' },
+        },
+      ],
+    } as never),
+    patch({
+      kind: 'declareLifecycle',
+      entity: entityOf(CLAIM),
+      initial: 'Open',
+      states: [{ label: 'Open' }, { label: 'Agreed' }],
+      transitions: [{ label: 'Agree', from: 'Open', to: 'Agreed' }],
+    } as never),
+    // It says itself what amount it is about.
+    patch({
+      kind: 'requireApproval',
+      entity: entityOf(CLAIM),
+      action: 'Agree',
+      amount: { fieldId: fieldOf(CLAIM, 'total') },
+      steps: [{ above: '1000.00', approver: { kind: 'owner' } }],
     } as never),
     moment(BOX_AT, 'At', 'perRecordIana'),
     moment(BOX_OPENS, 'Opens', 'companyBusinessCalendar'),

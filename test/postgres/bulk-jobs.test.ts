@@ -29,6 +29,7 @@ import {
   BOX_OPENS,
   boxField,
   bulkRelease,
+  CLAIM,
 } from '../helpers/bulk-fixture.js';
 import { JOB } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
@@ -887,15 +888,26 @@ test('one change to many records', async (t) => {
         ['never', deedOn(BILL, { byPerson: true }), false],
         // A limit is for the AI: what a person began goes on.
         ['never', null, true],
+        // All records together are one amount: 60 times 100 is above 5,000.
+        [
+          'above',
+          deedOn(BILL, { amount: { currency: 'CAD', total: '6000' } }),
+          false,
+        ],
+        [
+          'above',
+          deedOn(BILL, { amount: { currency: 'CAD', total: '5000' } }),
+          true,
+        ],
       ] as const) {
         const some = await start(deed);
         const limitId = await limits.add({
           limitId: randomUUID(),
           kinds: ['bulk'],
           recordTypeIds: [of('entity', BILL)],
-          how,
+          how: how === 'above' ? 'ask' : how,
           when: 'always',
-          above: null,
+          above: how === 'above' ? { currency: 'CAD', amount: 500_000n } : null,
         });
         const now = await advance(some.jobId);
         await limits.lift(limitId);
@@ -911,6 +923,28 @@ test('one change to many records', async (t) => {
         assert.equal((await advance(some.jobId)).done, 130);
       }
     });
+
+    await t.test(
+      'what it moves is added up, and each needs its yes',
+      async () => {
+        await many(CLAIM, 3, (index) => ({
+          name: `Claim ${String(index)}`,
+          total: ['1200.5', '900', '2000'][index]!,
+        }));
+        const { job, amounts } = await prepare(ana, {
+          ...describe(CLAIM, 'Claim ', {}),
+          operationId: of('operation', `${CLAIM}_action_agree`),
+        });
+        assert.deepEqual(amounts, { CAD: '4100.50' });
+        assert.equal(job.together, false);
+        await begin(ana, job.jobId);
+        const end = await advance(job.jobId);
+        // Nobody approved those above 1,000: they stay, and say why.
+        assert.deepEqual([end.done, end.failed], [1, 2]);
+        const [why] = await records(job.jobId, ['failed']);
+        assert.match(why!.why!, /approv/iu);
+      },
+    );
 
     await t.test('every kind of field: set, taken over, put back', async () => {
       const moment = (civil: string, zone?: string) => ({

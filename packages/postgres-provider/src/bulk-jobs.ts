@@ -399,17 +399,19 @@ export class BulkJobs {
           );
       }
     }
-    // Old values, and what the new ones are worked out from.
-    const needed = [
-      ...new Set(
-        change.flatMap(([fieldId, value]) => [fieldId, ...bulkReads(value)]),
-      ),
-    ];
-    const beside = this.#besideList(catalog, list, needed);
     const amount =
       operation.effect.kind === 'transitionStateEffect'
         ? operation.effect.approval?.amount
         : undefined;
+    // Old values, what the new ones are worked out from, and what it moves.
+    const needed = [
+      ...new Set([
+        ...change.flatMap(([fieldId, value]) => [fieldId, ...bulkReads(value)]),
+        ...(amount ? [amount.fieldId] : []),
+        ...(amount?.currencyFieldId ? [amount.currencyFieldId] : []),
+      ]),
+    ];
+    const beside = this.#besideList(catalog, list, needed);
     let amounts: Record<string, string> | null =
       operation.tier === 'o0' || amount ? {} : null;
 

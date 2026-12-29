@@ -120,7 +120,7 @@ export function bulkValueOf(
   value: BulkValue,
   record: Readonly<Record<string, unknown>>,
 ): BulkWorkedOut {
-  if ('set' in value) return { value: value.set };
+  if ('set' in value) return { value: writableBulkValue(target, value.set) };
   const reads = bulkReads(value);
   if (!reads.every((fieldId) => Object.hasOwn(record, fieldId)))
     return { cannot: 'notReadable' };
