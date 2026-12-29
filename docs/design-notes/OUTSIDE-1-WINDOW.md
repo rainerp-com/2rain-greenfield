@@ -42,7 +42,7 @@ design's parts hang together. So the note is trusted, and the login of the staff
 | Login | May run, and nothing else |
 |---|---|
 | `north_star_visitor` | `outside_records(door, view, after)` · `outside_record(door, view, record)`, with its lines · `outside_picture(door, view, record, field)` |
-| `north_star_customer` | `customer_records(door, session, view, after)` · `customer_record(door, session, view, record)`, with its lines (section 7); its picture comes at the join |
+| `north_star_customer` | `customer_records(door, session, view, after)` · `customer_record(door, session, view, record)`, with its lines (section 7) · `customer_picture(door, session, view, record, mark)` (section 9) |
 
 - **What a page may send:** the name of the door, of a view, a record, a field with a picture, and where to go on. Never a company, customer, order or condition. The functions take tenant and company from the door, ignore what the connection carries,
   and leave neither behind on it. The process also gives the restore number, as contacts do (`0116:480-488`).
@@ -138,6 +138,7 @@ the record, the release, the version of rights and its age. **Two sentences of `
   the declared link there, and the end in the same commit, the question at each read and the question at the letting-in all follow. A read writes nothing: the process says once in a while that somebody was here (`customer_session_seen`), and that is written at most once a day.
 - **A line of another customer.** A line goes out only if each of its links to the customers' type is empty or names this customer: an empty one takes nothing away, for the record says whose it is. A line that is itself of that type must be that customer. Where no
   list says whom such a link names, that view shows no lines. The customer reads that there are more lines, without a number or a reason; the owner reads the rule in the form and in the terms, staff beside the lines of the preview.
+  Where the view also shows a number that totals those lines, all three say that the total counts them too. Customize offers no total that is worked out when it is read, so this is a number that a button or a step fills with one.
 - **A linked record of another customer.** In a view for customers: if the linked record's own type names a customer of the same type, it must name **the same** customer; if it is itself of that type, it must **be** that customer. Otherwise "not
   available", also when it is reached from a line. With several such links, each one that is filled must fit, and one must be filled. What this costs: where customers and suppliers are one type, an item that names its supplier is not available to a
   customer. Customize says so when the part is chosen; the way out is a field on the line that is filled from the item.
@@ -163,6 +164,8 @@ the record, the release, the version of rights and its age. **Two sentences of `
   files must take the copy away in the same commit (`platform.outside_pictures`).
 - **The address** is made of door, view, record (enciphered, section 3) and field: no file name and no company in it. Each request asks the door, whether the record is shown, and whether this view shows that field. A browser keeps it five minutes at
   most.
+- **For customers (`0399`, `OUTSIDE-1-WHOLE`).** `customer_picture` goes through the same window: session, access and customer first, then the record by the one reader, the copy, the record once more, and all of the first again. The worker makes a copy only for a record
+  whose link names a customer for whom somebody is let in at that company, whatever sessions there are: nobody could ask for another, so it reads no such file, and the copy goes when nobody is left. Until somebody is let in, the preview therefore says "Not made yet".
 
 ## 10. What can go silently wrong
 
@@ -227,6 +230,8 @@ same commit. The clean-up login of the staff worker may run the job; the job's f
 A page of 24 out of 100,000 records takes about 10 ms, so no index is made. An amount carries its currency, which is part of its digest. Left as they are: the text of functions and the estimates in PostgreSQL's catalogues; nothing rests on them.
 
 Answered by piece 4 (`0397`, `OUTSIDE-1-LINES.md`): a page of 24 with a linked record each takes about 18 ms, one record with 10 lines about 12, among 100,000 records and 1,000,000 lines, by the indexes each table has already.
+
+Answered by the join of customers, pictures and lines (`OUTSIDE-1-WHOLE.md`): how many records all customers together could see is not told beside the terms. Nobody sees that sum, and the reader would have to read without a customer.
 
 Answered by piece 6 (`0399`, `OUTSIDE-1-CUSTOMER.md`): company and customer stand together in the condition of the record, and the customer in that of each linked record. Of 100,000 records of 1,000 customers a page of 24 takes about 15 ms, one record with 10 lines
 about 16, by the index each link has already.
