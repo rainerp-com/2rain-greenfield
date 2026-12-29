@@ -76,12 +76,18 @@ import {
 } from './bills-paid-draft.js';
 import { settleEditLimits } from './apply/document.js';
 import {
+  issuesOf,
+  issueWaitProblem,
+  STANDS_ON_ISSUE,
+} from '../../canonical-model/src/field-changed.js';
+import {
   CountedRequirement,
   HasLineRequirement,
   LinkedActiveRequirement,
   LinkedHereRequirement,
   LinksAgreeRequirement,
   NoOtherRequirement,
+  UnchangedRequirement,
   NumberGivenRequirement,
   TextGivenRequirement,
   recordFactCondition,
@@ -192,6 +198,7 @@ export const GuardMovePatch = z.strictObject({
     HasLineRequirement,
     /** BILL-FIRST-1: no other record of the type says the same. */
     NoOtherRequirement,
+    UnchangedRequirement,
     filesRequirement,
     /** FACTS-OF-DATES-1: "when “For” is “Customer”, “Customer” is filled in". */
     WhenThen.extend({ kind: z.literal('whenThen') }),
@@ -506,6 +513,35 @@ function movesOf(source: Source, entityId: string): GuardMoveMove[] {
   });
 }
 
+/** PAY-FILE-1: a document only the books move: its Issue, and what may stand
+ * there. */
+function issueTarget(source: Source, entity: Row): GuardMoveTarget[] {
+  const entityId = String(entity.entityId);
+  const machine = activeMachine(source, entityId);
+  const issues = issuesOf(source);
+  const moves = ((machine?.transitions ?? []) as Row[]).flatMap((one) => {
+    const operationId = issues.get(String(one.transitionId));
+    const to = ((machine?.states ?? []) as Row[]).find(
+      (state) => state.stateId === ref(one.toState),
+    );
+    return operationId
+      ? [{ operationId, label: String(one.label), to: String(to?.label ?? '') }]
+      : [];
+  });
+  const { changeable } = recordFactOffers(source, entityId);
+  return moves.length && changeable && !issueWaitProblem(source, entityId)
+    ? [
+        {
+          entityId,
+          label: String(entity.label),
+          moves,
+          linkedLifecycles: [],
+          changeable,
+        },
+      ]
+    : [];
+}
+
 /** Note §2.4: the catalog the screen form and the drafter choose from. */
 export function guardMoveTargets(source: Source): GuardMoveTarget[] {
   let label: ReturnType<typeof relationLabels> | undefined;
@@ -513,6 +549,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     if (entity.lifecycle === 'retired') return [];
     const entityId = String(entity.entityId);
     const moves = movesOf(source, entityId);
+    if (!moves.length) return issueTarget(source, entity);
     const links = moves.length ? linkedLifecycles(source, entityId) : [];
     const booked = isBookedType(source, entityId);
     const lineAnswers = (
@@ -623,6 +660,29 @@ export function applyGuardMove(
     return invalid(
       `"${typeLabel}" has no action "${patch.action}". Its actions are: ${transitions.map((t) => String(t.label)).join(', ') || 'none'}.`,
     );
+  // PAY-FILE-1: the books issue this document themselves, and ask first what
+  // says of itself that it may stand there.
+  if (
+    issuesOf(source).has(String(transition.transitionId)) &&
+    STANDS_ON_ISSUE.has(patch.requires.kind)
+  ) {
+    const wrong = issueWaitProblem(source, patch.entity);
+    if (wrong) return invalid(wrong);
+    const condition = ownCondition(
+      source,
+      patch.entity,
+      patch.requires as Parameters<typeof ownCondition>[2],
+      patch.otherwise ?? 'refuse',
+      {
+        action: String(transition.label),
+        from: ref(transition.fromState),
+        stage: '',
+      },
+    );
+    return typeof condition === 'string'
+      ? invalid(condition)
+      : addMoveCondition(source, machine, transition, condition, patch.message);
+  }
   if (!guardable(source).has(String(machine.machineId)))
     return invalid(
       `"${String(transition.label)}" on ${typeLabel} is moved by the system, so it cannot wait for other records.`,
@@ -1062,6 +1122,7 @@ function ownCondition(
     case 'numberGiven':
     case 'hasLine':
     case 'noOther':
+    case 'unchangedFor':
       return recordFactCondition(
         source,
         entityId,
@@ -1158,15 +1219,17 @@ export function signedGuardField(rule: {
 
 /** Which link or count a condition asks about, where it names one. */
 const askedOf = (one: MoveConditionDefinition) =>
-  one.kind === 'linksAgree'
-    ? [one.relationId, one.theirRelationId, one.ownRelationId].join('|')
-    : 'relationId' in one
-      ? one.relationId
-      : one.kind === 'countedInFull'
-        ? one.measureId
-        : one.kind === 'textGiven'
-          ? one.fieldId
-          : '';
+  one.kind === 'unchangedFor'
+    ? `${one.relationId ?? ''}|${one.fieldId}`
+    : one.kind === 'linksAgree'
+      ? [one.relationId, one.theirRelationId, one.ownRelationId].join('|')
+      : 'relationId' in one
+        ? one.relationId
+        : one.kind === 'countedInFull'
+          ? one.measureId
+          : one.kind === 'textGiven'
+            ? one.fieldId
+            : '';
 
 /**
  * BOOKING-EDGES-1: writes the condition on every move into the same stage, as
@@ -1371,7 +1434,8 @@ export function moveConditionSentence(
     condition.kind === 'linkedActive' ||
     condition.kind === 'linksAgree' ||
     condition.kind === 'hasLine' ||
-    condition.kind === 'noOther'
+    condition.kind === 'noOther' ||
+    condition.kind === 'unchangedFor'
   )
     return recordFactSentence(source, entityId, type, moves, condition);
   if (condition.kind === 'notBooked') {

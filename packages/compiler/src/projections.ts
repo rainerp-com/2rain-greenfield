@@ -77,6 +77,7 @@ import {
 import {
   compiledMoveConditions,
   doneByOwnStep,
+  issueConditionsOf,
   type MoveConditionDefinition,
 } from '../../canonical-model/src/move-condition.js';
 import {
@@ -2253,6 +2254,7 @@ function operationCatalogPayload(
   // LINE-ROWS-1 (G6): a line transition names the header states it moves in.
   const lineGuards = lineTransitionGuards(packageRevision);
   const approvals = compiledApprovalBindings(packageRevision);
+  const issueConditions = issueConditionsOf(packageRevision, original);
   // LINKED-STEP S1: a move's step travels in its compiled effect, and the
   // move's contract admits the one generated `linkedSteps` input key.
   const linkedSteps = compiledLinkedSteps(mergedSteps(packageRevision)).moves;
@@ -2385,6 +2387,10 @@ function operationCatalogPayload(
         // OPEN-ITEM-1: the compiled binding an issue or apply executes by.
         ...(openItems.operations.has(operation.operationId)
           ? { openItem: openItems.operations.get(operation.operationId) }
+          : {}),
+        // PAY-FILE-1: what is looked at before it issues its document.
+        ...(issueConditions.has(operation.operationId)
+          ? { issueConditions: issueConditions.get(operation.operationId) }
           : {}),
         // Declared command words (presentation only); absent, the reader derives
         // a label from the id, so every existing catalog byte is unchanged.

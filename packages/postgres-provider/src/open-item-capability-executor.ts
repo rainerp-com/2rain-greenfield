@@ -100,6 +100,12 @@ import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.
 import { approvedMoveOf } from '../../runtime/src/approved-move.js';
 import { consumeMoveApproval } from './move-approval.js';
 import {
+  issueConditionsIn,
+  unmetOnIssue,
+  type UnmetOnIssue,
+} from './field-changed.js';
+import { MOVE_CONDITION_SENTENCES } from '../../canonical-model/src/move-condition.js';
+import {
   auditFieldId,
   withModuleRuntimeRole,
   ModuleRuntimeInterpreterError,
@@ -2370,9 +2376,91 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     // Retry the scoped read before producing any plan or minting a grant.
     for (let attempt = 0; attempt < 2; attempt++) {
       const review = await this.#reviewVisibleDraft(request);
-      if (review) return review;
+      if (review) return this.#sayWhatChanged(request, review);
     }
     return refused('openItem.recordChanged');
+  }
+
+  /** PAY-FILE-1: what stands on this Issue and is not met: a warning is said
+   * beside the figures, a refusal is said instead of them. */
+  async #sayWhatChanged(
+    request: IssueReviewRequest,
+    review: OperationReview,
+  ): Promise<OperationReview> {
+    const binding = isOpenItemTargetIssue(request.definition.openItem)
+      ? request.definition.openItem.issue
+      : request.definition.openItem;
+    const asked =
+      isOpenItemIssue(binding) &&
+      issueConditionsIn(request.view, binding.item.entityId);
+    if (!asked) return review;
+    // As the review itself: inside a list, on what its steps before made.
+    const unmet = await withRecordWrite(
+      this.context.pool,
+      request.context,
+      (client) =>
+        withModuleRuntimeRole(client, () =>
+          unmetOnIssue(
+            client,
+            this.#storage.target,
+            asked,
+            request.recordId,
+            request.company,
+          ),
+        ),
+    );
+    const words: string[] = [];
+    for (const one of unmet) {
+      const sentence = one.say(await this.#nameToTell(request, one));
+      if (one.stops) this.#refuseIssue(request.definition.label, sentence);
+      words.push(MOVE_CONDITION_SENTENCES.warned(sentence));
+    }
+    return words.length
+      ? { ...review, summary: [review.summary, ...words].join(' ') }
+      : review;
+  }
+  #refuseIssue(label: string | undefined, sentence: string): never {
+    return refusedInWords(
+      'openItem.waits',
+      MOVE_CONDITION_SENTENCES.refused(label ?? 'Issue', sentence),
+    );
+  }
+  /** What a record is called, by the person's own read of it; else null. */
+  async #nameToTell(
+    { view, company }: Pick<IssueReviewRequest, 'view' | 'company'>,
+    { readQueryId, nameFieldId, recordId }: UnmetOnIssue,
+  ): Promise<string | null> {
+    const query = registeredQueryFromPinnedView(view, readQueryId);
+    if (
+      !query ||
+      nameFieldId === undefined ||
+      // Asked first, so a review writes no denied read into the audit.
+      (await this.context.queryGateway.previewEligibility(
+        view,
+        readQueryId,
+        company,
+      )) !== 'eligible'
+    )
+      return null;
+    try {
+      const { records } = await this.context.queryGateway.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: readQueryId,
+        arguments: {
+          ...(query.legalEntityScope && {
+            [query.legalEntityScope.operand.parameterId]: company,
+          }),
+          recordId,
+        },
+      });
+      const name = records.find((one) => one.recordId === recordId)?.values[
+        nameFieldId
+      ];
+      return typeof name === 'string' && name.trim() ? name.trim() : null;
+    } catch (error) {
+      if (error instanceof SemanticQueryPolicyDeniedError) return null;
+      throw error;
+    }
   }
 
   /**
@@ -4405,6 +4493,18 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       if (row[unquote(stateColumn)] !== states.draft)
         return refused('openItem.notDraft');
       await this.#useApproval(client, request, prepared);
+      // PAY-FILE-1: whatever act issues it, under the document's own lock.
+      const asked = issueConditionsIn(request.view, binding.item.entityId);
+      if (asked)
+        for (const one of await unmetOnIssue(
+          client,
+          this.#storage.target,
+          asked,
+          prepared.recordId,
+          prepared.company,
+        ))
+          if (one.stops)
+            this.#refuseIssue(request.definition.label, one.say(null));
       return this.#draftAmounts(
         client,
         request,

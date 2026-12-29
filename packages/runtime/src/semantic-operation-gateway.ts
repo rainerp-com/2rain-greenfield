@@ -48,8 +48,10 @@ import {
   type PressTick,
 } from '../../canonical-model/src/role-choices.js';
 import {
+  CompiledIssueConditions,
   CompiledMoveConditions,
   type CompiledMoveCondition,
+  type IssueConditions,
 } from '../../canonical-model/src/move-condition.js';
 import { dayStartOf } from '../../canonical-model/src/clock-starts.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
@@ -440,6 +442,8 @@ export interface RegisteredCapabilityOperationDefinition extends RegisteredOpera
   readonly booking?: BookingOperationBinding;
   /** OPEN-ITEM-1: the compiled binding an issue or apply executes by. */
   readonly openItem?: OpenItemOperationBinding;
+  /** PAY-FILE-1: what is looked at before it issues its document. */
+  readonly issueConditions?: IssueConditions;
   readonly stockBinding?: StockAccountingBinding;
   /** DOCUMENT-POSTING: the released document-posting binding. */
   readonly custody?: CustodyBinding;
@@ -9961,6 +9965,7 @@ export function assertPinnedOperationDefinition(
       ...(Object.hasOwn(value, 'progress') ? ['progress'] : []),
       ...(Object.hasOwn(value, 'booking') ? ['booking'] : []),
       ...(Object.hasOwn(value, 'openItem') ? ['openItem'] : []),
+      ...(Object.hasOwn(value, 'issueConditions') ? ['issueConditions'] : []),
       ...(Object.hasOwn(value, 'lineFill') ? ['lineFill'] : []),
       ...(Object.hasOwn(value, 'parentStates') ? ['parentStates'] : []),
       ...(Object.hasOwn(value, 'custody') ? ['custody'] : []),
@@ -9980,6 +9985,18 @@ export function assertPinnedOperationDefinition(
     ],
     invalid,
   );
+  // PAY-FILE-1: what is looked at before a document is issued rides on the act
+  // that issues it; a malformed one refuses the catalog.
+  if (Object.hasOwn(value, 'issueConditions')) {
+    const issued = OpenItemOperationBinding.safeParse(value.openItem).data;
+    const asked = CompiledIssueConditions.safeParse(value.issueConditions).data;
+    if (
+      !issued ||
+      !isOpenItemIssue(issued) ||
+      asked?.entityId !== issued.item.entityId
+    )
+      throw invalid('what an Issue looks at first is malformed');
+  }
   // X30-APPROVAL-BLOCK (X6): a change approval is closed and fully typed and
   // rides only an update; a malformed one refuses the catalog rather than
   // letting the change through unguarded.

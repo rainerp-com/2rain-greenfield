@@ -9,6 +9,12 @@ import {
   type Json,
 } from './record-fact.js';
 import { compiledStays, staysProblem } from './record-stays.js';
+import {
+  issuesOf,
+  issueWaitProblem,
+  MOST_DAYS_UNCHANGED,
+  STANDS_ON_ISSUE,
+} from './field-changed.js';
 
 export {
   isBookedType,
@@ -47,7 +53,9 @@ export {
  *   as a reason, or a number of it, such as a price. It belongs to the one
  *   action that asks for it;
  * - `hasLine` (JOB-GAPS-276): a named list of the record has at least one line;
- * - `billsPaid` (GOING-OUT-1): what its bills still owe is paid, or held for it.
+ * - `billsPaid` (GOING-OUT-1): what its bills still owe is paid, or held for it;
+ * - `unchangedFor` (PAY-FILE-1): a field of it, or of a linked record, was not
+ *   changed in the last so many days (`field-changed.ts`).
  *
  * It sits on the move, beside `cancels` and its linked step, and the single
  * state writer decides it under the record's lock for every route. The older
@@ -203,6 +211,16 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     kind: z.literal('hasLine'),
     /** The line table's link to this record. */
     relationId: id,
+    otherwise,
+  }),
+  /** PAY-FILE-1: a field was not changed in the last so many days. */
+  z.strictObject({
+    kind: z.literal('unchangedFor'),
+    /** The link to the record it stands on; absent, the record itself. */
+    relationId: id.optional(),
+    /** A typed field, or a link, of that record. */
+    fieldId: id,
+    days: z.int().min(1).max(MOST_DAYS_UNCHANGED),
     otherwise,
   }),
   z.strictObject({
@@ -400,6 +418,21 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     stateIds: z.array(id).min(1).max(12),
     readQueryId: id,
     otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
+    kind: z.literal('unchangedFor'),
+    /** The record type the field stands on, and the link that leads there. */
+    entityId: id,
+    relationId: id.optional(),
+    words: z.string().min(1).max(200),
+    nameFieldId: id.optional(),
+    fieldId: id,
+    fieldLabel: z.string().min(1).max(200),
+    days: z.int().min(1).max(MOST_DAYS_UNCHANGED),
+    /** That type's own get: who may read it may be told who changed it. */
+    readQueryId: id,
+    permissionId: id,
+    otherwise,
   }),
   z.strictObject({
     kind: z.literal('hasLine'),
@@ -627,12 +660,21 @@ export function moveConditionProblem(
                         ? c.fieldId
                         : c.kind === 'hasLine'
                           ? `any:${c.relationId}`
-                          : c.kind,
+                          : c.kind === 'unchangedFor'
+                            ? `changed:${c.relationId ?? ''}:${c.fieldId}`
+                            : c.kind,
           ),
         ).size !== conditions.length
       )
         return problem('a move states each thing to look at once');
-      if (!guardable.has(String(machine.machineId)))
+      // PAY-FILE-1: an engine issues a document of its own; what may stand
+      // there says so itself, and the engine asks it.
+      const issue =
+        issuesOf(revision).has(subject) &&
+        conditions.every(({ kind }) => STANDS_ON_ISSUE.has(kind));
+      const alone = issue ? issueWaitProblem(revision, entityId) : null;
+      if (alone) return problem(alone);
+      if (!issue && !guardable.has(String(machine.machineId)))
         return problem(
           'a move the system makes cannot wait for another record or a booking',
         );
@@ -779,6 +821,49 @@ export function compiledMoveConditions(
         ]
       : [];
   });
+}
+
+/** PAY-FILE-1: what an engine looks at before it issues a document, by the
+ * operation that issues it. The engine makes the move, so its operation carries
+ * the conditions and the record type they are asked of. */
+export interface IssueConditions {
+  readonly entityId: string;
+  readonly conditions: readonly CompiledMoveCondition[];
+}
+export const CompiledIssueConditions = z.strictObject({
+  entityId: id,
+  conditions: z
+    .array(CompiledMoveCondition)
+    .min(1)
+    .max(MAX_MOVE_CONDITIONS)
+    .refine((all) => all.every(({ kind }) => STANDS_ON_ISSUE.has(kind))),
+});
+export function issueConditionsOf(
+  revision: unknown,
+  original: unknown = revision,
+): ReadonlyMap<string, IssueConditions> {
+  const issues = issuesOf(revision);
+  const found = new Map<string, IssueConditions>();
+  for (const machine of rows(revision, 'stateMachines').filter(active))
+    for (const transition of rows(machine, 'transitions')) {
+      const operationId = issues.get(String(transition.transitionId));
+      const declared = conditionsOf(transition);
+      if (!operationId || !declared.length) continue;
+      const entityId = target(machine.entity);
+      const conditions = compiledMoveConditions(
+        revision,
+        { entity: { targetId: entityId } },
+        transition,
+        original,
+      );
+      // One that is declared and not compiled would let the document through.
+      if (conditions?.length !== declared.length)
+        throw new Error(
+          `a condition of ${String(transition.transitionId)} could not be compiled`,
+        );
+      found.set(operationId, { entityId, conditions });
+    }
+  return found;
 }
 
 /** One booking that waits, as a sentence may name it. */
@@ -1056,6 +1141,20 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** Without it nobody can tell whether it is the same one. */
   sameUnknown: (subject: string, part: string) =>
     `“${part}” on ${subject} is empty, so nobody can tell whether it was entered before. Fill it in first.`,
+  /** PAY-FILE-1: who changed a field, and when; never to what. `name` is null
+   * where the person may not read the record. */
+  changed: (
+    field: string,
+    words: string,
+    name: string | null,
+    changes: readonly { readonly at: string; readonly by: string }[],
+    more: number,
+  ) =>
+    `“${field}” of ${name ? `${words} ${name}` : `the ${words} of this record`} was changed ${changes
+      .map(({ at, by }) => `on ${at} by ${by}`)
+      .join(
+        ', and before that ',
+      )}${more ? `, and ${String(more)} more times` : ''}.`,
   /** JOB-GAPS-276: a named list that must not be empty. `may`: the person may
    * read its lines. */
   noLine: (subject: string, lines: string, may: boolean) =>

@@ -343,6 +343,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=hasLine',
       // BILL-FIRST-1: the same one is never dealt with twice.
       'kind=noOther',
+      // PAY-FILE-1: who pays is told who changed a field, and when.
+      'kind=unchangedFor',
       'kind=numberGiven',
       'kind=filesGiven',
       'kind=whenThen',

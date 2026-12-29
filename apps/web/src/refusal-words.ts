@@ -510,6 +510,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'openItem.lineTaxCodeMissing':
     'A line has no tax code. Choose one on the line first.',
   'openItem.noLines': 'The document has no lines. Add one first.',
+  'openItem.waits':
+    'A rule of your company stops this now. Open the document: it says why.',
   'openItem.notApplied':
     'This payment is not applied to that document, so there is nothing to take off.',
   'openItem.notDraft':
