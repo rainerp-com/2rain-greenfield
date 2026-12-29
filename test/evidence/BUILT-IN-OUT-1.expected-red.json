@@ -51,6 +51,16 @@
           "file": "test/postgres/credit-hold-own.test.ts",
           "name": "stops with a limit and without one",
           "expected": "null"
+        },
+        {
+          "file": "test/postgres/credit-hold-own.test.ts",
+          "name": "agreed work stays, and cannot become worth more",
+          "expected": "accepted"
+        },
+        {
+          "file": "test/postgres/credit-hold-own.test.ts",
+          "name": "it counts in every company of the business",
+          "expected": "accepted"
         }
       ]
     },

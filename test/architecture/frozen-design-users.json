@@ -335,6 +335,7 @@
     "test/postgres/stock-cost-races.test.ts",
     "test/postgres/stock-cost-random.test.ts",
     "test/postgres/stock-issue-cost-object.test.ts",
+    "test/postgres/stock-routes-carry.test.ts",
     "test/postgres/stock-speed-answers.test.ts",
     "test/postgres/stock-tracking-clicks.test.ts",
     "test/postgres/stock-tracking-documents.test.ts",
