@@ -6383,7 +6383,11 @@ class OrderEntryExecutor
         kind: 'semanticQueryResult',
         schemaVersion: SEMANTIC_QUERY_RESULT_VERSION,
         queryId: request.definition.queryId,
-        outcome: records.length || request.list ? 'exact' : 'not-found',
+        // Like the PostgreSQL executor: a list without rows is an exact answer.
+        outcome:
+          records.length || request.definition.queryType === 'list'
+            ? 'exact'
+            : 'not-found',
         records,
         unsupportedReason: null,
         ...(request.list

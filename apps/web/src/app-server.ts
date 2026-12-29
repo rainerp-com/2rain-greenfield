@@ -1821,7 +1821,6 @@ async function handleRequest(
                       return said;
                     })
               : 'Choose a decision and enter a reason of up to 1,000 characters.';
-          await loadShellMenu(view, gateways);
           const operations = parsePinnedOperationCatalog(
             view.projections.operation.payload,
           );

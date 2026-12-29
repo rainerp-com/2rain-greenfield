@@ -24,8 +24,8 @@
       "name": "bom5-c2-settled-not-floored",
       "claim": "C2 (a wrong quantity: under-buying): a line that used more than its quantity counts zero toward Committed, never less.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "        : `greatest(${quantity!} - ${related!}, 0)`;",
-      "replacement": "        : `(${quantity!} - ${related!})`;",
+      "original": "      : `greatest(${quantity!} - ${related!}, 0)`;",
+      "replacement": "      : `(${quantity!} - ${related!})`;",
       "test": {
         "files": ["test/postgres/item-flow.test.ts"],
         "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
