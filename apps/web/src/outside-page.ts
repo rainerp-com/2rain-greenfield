@@ -141,6 +141,8 @@ const STYLES = `
 .outside-table tbody tr:last-child td{border-bottom:0}
 .outside-quiet{color:#5b6576;margin:14px 0 0}
 .outside-button{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:#1d2430;color:#fff!important;text-decoration:none;font-weight:600}
+/* As in the application: finger-sized on a touch screen, and on a narrow one. */
+@media (pointer:coarse),(max-width:900px){.outside-preview a,.outside-cards h3 a,.outside-table td>a{display:inline-flex;align-items:center;min-width:44px;min-height:44px}}
 @media (max-width:600px){.outside-main{gap:40px;padding-bottom:64px}}
 `;
 export const OUTSIDE_STYLESHEET_HREF = registerStaticAsset(
