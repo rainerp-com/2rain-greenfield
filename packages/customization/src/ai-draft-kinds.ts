@@ -62,7 +62,10 @@ import {
   resourceRowsView,
   timelineView,
 } from './change-kinds/index.js';
-import { DERIVED_VALUE_DRAFTER_GUIDANCE } from './derived-value.js';
+import {
+  DERIVED_VALUE_DRAFTER_GUIDANCE,
+  SPOKEN_FORMULA_GUIDANCE,
+} from './derived-value.js';
 import { STRUCTURE_DRAFTER_GUIDANCE } from './structure.js';
 import {
   OpenItemPostingChoiceSchema,
@@ -206,6 +209,10 @@ export const DRAFTER_SELECTION_SCHEMAS = {
         .optional(),
       otherFieldId: id.optional(),
       relationId: id.optional(),
+      /** FORMULAS-1: with check formula, as text; examples by field ID. */
+      formula: z.string().max(2_000).optional(),
+      passes: z.record(id, z.string()).optional(),
+      refused: z.record(id, z.string()).optional(),
     }),
   }),
   addCalculatedDisplayField: z.strictObject({
@@ -553,7 +560,7 @@ export const DRAFTER_KINDS = {
   addValidation: {
     input: DRAFTER_SELECTION_SCHEMAS.addValidation,
     guidance:
-      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. For check atLeastOne ("a machine needs a serial or a plate") give fieldIds, two or more listed fields, the first also as fieldId; leave out a field that is always required. For check whenThen give then, and when unless it always holds, from the listed facts of the record type: {kind: "choice", field, options}, {kind: "link", link, is: "filled" | "empty"}, {kind: "field", field, is}, {kind: "linkedStage", link, stages} or {kind: "yes", field, link?}, IDs only; "For a customer needs a customer, for ourselves must have none" is two rules, and "required only when" is one with then filled. A linked stage only where stageOnSave is true. message is shown when saving; with whenThen leave it out unless the person gave a sentence. Needs its own draft.',
+      'Guard create and changes to watched fields of a record type listed under validation. For a literal bound give limit as a string; for compareFields give operator and otherFieldId (a listed total may be otherFieldId); use relationId only for a listed related field. For check atLeastOne ("a machine needs a serial or a plate") give fieldIds, two or more listed fields, the first also as fieldId; leave out a field that is always required. For check whenThen give then, and when unless it always holds, from the listed facts of the record type: {kind: "choice", field, options}, {kind: "link", link, is: "filled" | "empty"}, {kind: "field", field, is}, {kind: "linkedStage", link, stages} or {kind: "yes", field, link?}, IDs only; "For a customer needs a customer, for ourselves must have none" is two rules, and "required only when" is one with then filled. A linked stage only where stageOnSave is true. For anything else check formula with formula as text, as in Excel, that answers yes where the record may be saved: "AND([Start] < [End], LEN([Code]) = 8)"; only when told that no example was found give passes and refused, the values of the fields it reads by field ID. message is shown when saving; with whenThen leave it out unless the person gave a sentence. Needs its own draft.',
   },
   guardMove: {
     input: DRAFTER_SELECTION_SCHEMAS.guardMove,
@@ -573,7 +580,7 @@ export const DRAFTER_KINDS = {
   },
   addDerivedValue: {
     input: member('addDerivedValue'),
-    guidance: DERIVED_VALUE_DRAFTER_GUIDANCE,
+    guidance: `${SPOKEN_FORMULA_GUIDANCE} ${DERIVED_VALUE_DRAFTER_GUIDANCE}`,
   },
   // BOM-3a: lines can contain another list of the same record type.
   declareStructure: {

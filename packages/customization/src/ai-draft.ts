@@ -1,3 +1,5 @@
+import { formulaFields } from './formula-fields.js';
+import { formulaText, parseFormula } from './formula-text.js';
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
@@ -574,8 +576,9 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               linkFields,
               totals,
               facts,
+              otherKinds,
             }) =>
-              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}${offeredFacts(facts)}`,
+              `- ${entityId} — ${label}: ${fields.map(({ fieldId, label: fieldLabel, valueType }) => `${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}${relatedFields?.length ? `. Related fields ${relatedFields.map(({ fieldId, relationId, label: fieldLabel, valueType }) => `${relationId} → ${fieldId} "${fieldLabel}" (${valueType.kind})`).join(', ')}` : ''}${headerFields?.length ? `. Header numbers ${headerFields.map(({ fieldId, relationId, label: fieldLabel, date }) => `${relationId} → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${linkFields?.length ? `. Linked numbers ${linkFields.map(({ fieldId, relationId, link, label: fieldLabel, date }) => `${relationId} (${link}) → ${fieldId} "${fieldLabel}"${date ? ' (date)' : ''}`).join(', ')}` : ''}${totals?.length ? `. Totals ${totals.map(({ fieldId, label: totalLabel, valueType }) => `${fieldId} "${totalLabel}" (${valueType.kind})`).join(', ')}` : ''}${offeredFacts(facts)}${offeredChoices(otherKinds)}`,
           ),
         ]
       : []),
@@ -2880,6 +2883,20 @@ const kindOf = (input: unknown) =>
     ? (input as { kind?: unknown }).kind
     : undefined;
 
+/** FORMULAS-1: the choices a formula reads and fills, with their options. */
+const offeredChoices = (
+  kinds: NonNullable<
+    CustomizationTargets['validationTargets']
+  >[number]['otherKinds'],
+): string => {
+  const own = (kinds ?? []).filter(
+    ({ holds, relationId }) => holds === 'choice' && relationId === undefined,
+  );
+  return own.length
+    ? `. Choices for a formula ${own.map(({ label, fieldId, options }) => `${fieldId} "${label}" (${(options ?? []).map((one) => one.label).join(' | ')})`).join(', ')}`
+    : '';
+};
+
 const sameLabel = (a: unknown, b: unknown) =>
   typeof a === 'string' &&
   typeof b === 'string' &&
@@ -2914,7 +2931,7 @@ function convertMember(
     // TOTALS-SHOWN-1: a total the request says nothing more about is seen,
     // as the forms' two boxes are ticked until a person clears them.
     case 'addDerivedValue':
-      return [withTotalPlaces(req)];
+      return spokenFormula(req, local()).map(withTotalPlaces);
     case 'declareLineFill':
       return [lineFillMember(req, local())];
     case 'addValidation':
@@ -3305,6 +3322,71 @@ function lineFillMember(
     ...(input.roundUp === true ? { round: 'up' } : {}),
     ...(amounts.length ? { amounts } : {}),
   };
+}
+
+/**
+ * FORMULAS-1: a formula the assistant wrote as text, read by the same reader as
+ * one a person types: the members it stands for, the totals it adds up first.
+ */
+function spokenFormula(
+  input: Record<string, unknown>,
+  targets: CustomizationTargets,
+): Record<string, unknown>[] {
+  const value = input.value as Record<string, unknown> | undefined;
+  const spoken = value?.expression as
+    { readonly kind?: unknown; readonly value?: unknown } | undefined;
+  if (
+    spoken?.kind !== 'textLiteral' ||
+    typeof spoken.value !== 'string' ||
+    !spoken.value.trimStart().startsWith('=')
+  )
+    return [input];
+  const target = targets.validationTargets?.find(
+    ({ entityId }) => entityId === input.entity,
+  );
+  if (!target)
+    throw new Error('Choose a record type whose fields a formula may read.');
+  const { picker, fillable } = formulaFields(target);
+  const typed = spoken.value.trim();
+  const parsed = parseFormula(
+    typed,
+    picker,
+    fillable.find(({ fieldId }) => fieldId === value!.fieldId),
+    true,
+  );
+  if (parsed.status === 'refused') throw new Error(parsed.message);
+  return [
+    ...(parsed.aggregates ?? []).map((entry) => ({
+      ...input,
+      value: {
+        kind: 'total',
+        label: entry.label,
+        relationId: entry.relationId,
+        operator: entry.operator,
+        ...(entry.aggregandFieldId
+          ? { aggregandFieldId: entry.aggregandFieldId }
+          : {}),
+        ...(entry.where ? { where: [...entry.where] } : {}),
+        // It only feeds the formula, which is the one shown.
+        showOn: [],
+      },
+    })),
+    {
+      ...input,
+      value: {
+        ...value,
+        expression: parsed.term,
+        ...(typed === formulaText(parsed.term, picker, parsed.aggregates)
+          ? {}
+          : { typed }),
+        ...(value!.kind === 'derivedTotal' &&
+        parsed.gives &&
+        parsed.gives !== 'choice'
+          ? { gives: parsed.gives }
+          : {}),
+      },
+    },
+  ];
 }
 
 function validationMember(
