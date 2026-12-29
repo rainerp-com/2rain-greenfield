@@ -290,17 +290,16 @@ registerEngineSourceProvider({
             ]
           : [];
       });
-    const acted = parts(types.acted);
-    const started = [
-      ...parts(types.started),
-      // Who may be told of each is asked by the engine, as for every row.
-      ...(rowsOf(revision, 'workflows').some(({ trigger }) => {
-        const { kind, each } = (trigger ?? {}) as {
-          readonly kind?: string;
-          readonly each?: unknown;
-        };
-        return kind === 'clock' && !each;
-      })
+    const bare = rowsOf(revision, 'workflows').filter(({ trigger }) => {
+      const { kind, each } = (trigger ?? {}) as {
+        readonly kind?: string;
+        readonly each?: unknown;
+      };
+      return kind === 'clock' && !each;
+    });
+    // Who may be told of each is asked by the engine, as for every row.
+    const byClock = (of: readonly Row[]) =>
+      of.length
         ? [
             {
               partId: WORKFLOW_CLOCK_PART,
@@ -308,8 +307,19 @@ registerEngineSourceProvider({
               rests: { queryIds: [], fieldIds: [] },
             },
           ]
-        : []),
+        : [];
+    const acted = [
+      ...parts(types.acted),
+      // One that does something itself may ask a yes for it first.
+      ...byClock(
+        bare.filter(
+          ({ grants }) =>
+            (grants as { readonly operations?: readonly string[] } | undefined)
+              ?.operations?.length,
+        ),
+      ),
     ];
+    const started = [...parts(types.started), ...byClock(bare)];
     // Whoever looks after a workflow learns that a run failed also where they
     // may not read the type it is about: that may be the very reason.
     const failed = started.some(({ partId }) => partId === WORKFLOW_CLOCK_PART)

@@ -19,6 +19,7 @@ import type { TrustedRequestContext } from '@north-star/runtime';
 import {
   isScheduleRefusal,
   runSchedulePass,
+  scheduleLanes,
   ScheduleRefusal,
   scheduleKindPolicy,
   scheduleNextFrom,
@@ -89,7 +90,7 @@ export function postgresScheduleWorkPort(
         environmentId: scope.environment_id,
       }));
     },
-    claim(scope, at, decideNext) {
+    claim(scope, at, decideNext, busy) {
       return withWorkflowTransaction(
         pool,
         workflowScope(scope),
@@ -98,6 +99,11 @@ export function postgresScheduleWorkPort(
             await client.query(
               "SELECT set_config('north_star.schedule_kinds', $1, true)",
               [only.join(',')],
+            );
+          if (busy?.length)
+            await client.query(
+              "SELECT set_config('north_star.schedule_busy', $1, true)",
+              [busy.join(',')],
             );
           const { rows } = await client.query<{
             company_id: string;
@@ -287,6 +293,22 @@ export function scheduleWorkRegistration(
     };
   };
 }
+
+/** The same for work that may take long: a few companies side by side. */
+export const scheduleLanesRegistration =
+  (
+    options: Parameters<typeof scheduleLanes>[1],
+    how: Parameters<typeof scheduleLanes>[2],
+  ) =>
+  (workerPool: Pool): ScheduledWorker =>
+    scheduleLanes(
+      postgresScheduleWorkPort(
+        workerPool,
+        options.ownKindsOnly ? options.kinds.map(({ id }) => id) : undefined,
+      ),
+      options,
+      how,
+    );
 
 export interface ScheduleSaveInput {
   readonly companyId: string;

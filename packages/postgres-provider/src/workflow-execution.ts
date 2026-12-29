@@ -753,7 +753,9 @@ export class PostgresWorkflowExecution {
       const found = await this.gateway
         .dispatch(run, read, workflowEffectId(run.instance_id, cursor))
         .catch((error: unknown) => {
-          if (error instanceof WorkflowEffectRefusal) return null;
+          // For a run by the clock a lost right is no "not yet": it stops.
+          if (error instanceof WorkflowEffectRefusal && run.kind !== 'clock')
+            return null;
           throw error;
         });
       const record = (

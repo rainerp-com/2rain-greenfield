@@ -34,6 +34,7 @@ import type {
 } from './step-engines.js';
 import type {
   FlowAnswered,
+  FlowProposalShown,
   FlowRecordNamed,
   FlowRunTold,
   FlowStep,
@@ -203,6 +204,11 @@ export function workflowEngines(
           rows: [{ label: 'The workflow says', value: text }],
         };
 
+  /** What a question is about, in its review. */
+  const onOf = async (view: RequestRuntimeView, one: FlowProposalShown) =>
+    one.record
+      ? named(view, one.record, one.company)
+      : 'No record: the clock started it';
   const proposalOf = async (view: RequestRuntimeView, thing: StepThing) =>
     thing.rowId && UUID.test(thing.rowId.split('.')[0]!)
       ? answers.told(view, thing.rowId)
@@ -255,7 +261,7 @@ export function workflowEngines(
             { label: 'What', value: actLabel(view, proposal.act) },
             {
               label: 'On',
-              value: await named(view, proposal.record, proposal.company),
+              value: await onOf(view, proposal),
             },
             { label: 'Prepared by the workflow', value: proposal.workflowId },
             {
@@ -350,7 +356,7 @@ export function workflowEngines(
             { label: 'What', value: actLabel(view, proposal.act) },
             {
               label: 'On',
-              value: await named(view, proposal.record, proposal.company),
+              value: await onOf(view, proposal),
             },
             { label: 'Prepared by the workflow', value: proposal.workflowId },
           ],

@@ -64,6 +64,8 @@ export interface ClockStanding {
     readonly waiting: number;
     readonly dropped: number;
   } | null;
+  /** How many of its runs by the clock wait for somebody's yes. */
+  readonly asking: number;
   readonly maySet: boolean;
   /** Whom this person may give it to; null: they may give it to nobody. */
   readonly mayOwn:
@@ -96,6 +98,7 @@ interface Row {
   readonly started: number;
   readonly waiting: number;
   readonly dropped: number;
+  readonly asking: number;
   readonly may_set: boolean;
   readonly may_own:
     readonly { readonly id: string; readonly name: string }[] | null;
@@ -222,6 +225,7 @@ export function createWorkflowClocks(pool: Pool) {
               dropped: row.dropped,
             }
           : null,
+        asking: row.asking,
         maySet: row.may_set,
         mayOwn: row.may_own,
       }));

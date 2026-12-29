@@ -116,8 +116,8 @@ ALTER TABLE platform.workflow_instances
 CREATE UNIQUE INDEX workflow_instances_clock_start_key ON platform.workflow_instances
   (tenant_id, environment_id, schedule_id, schedule_day, trigger_record_id) NULLS NOT DISTINCT WHERE schedule_id IS NOT NULL;
 -- "Once for a record": for as long as this very trigger stands, whichever clock looks. A record that leaves the view and
--- comes back had its run.
-CREATE UNIQUE INDEX workflow_instances_clock_once_key ON platform.workflow_instances
+-- comes back had its run; one whose start was dropped had none. So it is no key: `workflow_clock_instance` asks it, one at a time.
+CREATE INDEX workflow_instances_clock_once_idx ON platform.workflow_instances
   (tenant_id, environment_id, legal_entity_id, workflow_id, once_of, trigger_record_id) WHERE once_of IS NOT NULL;
 -- "The last one still runs": those that a clock started, by workflow.
 CREATE INDEX workflow_instances_clock_idx ON platform.workflow_instances
@@ -333,7 +333,7 @@ CREATE TRIGGER workflow_owners_no_truncate BEFORE TRUNCATE ON platform.workflow_
   FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.schedule_no_delete();
 
 -- Whose a workflow is in a company: the person named last while they belong to it, else whoever approved it, while they do.
--- Nobody then: it is everybody's who may stop a run there (`workflow_yours`), so that what fails is always told to somebody.
+-- Nobody then: it is everybody's who may stop a run there (`workflow_run_rows`), so that what fails is always told to somebody.
 CREATE FUNCTION north_star_internal.workflow_owner_of(t uuid, e uuid, company uuid, workflow text) RETURNS uuid
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT coalesce((SELECT CASE WHEN north_star_internal.workflow_person_stands(t, e, o.owner_principal_id, company) THEN o.owner_principal_id END
@@ -342,12 +342,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     (SELECT w.approver_id FROM platform.active_release_pointers p JOIN platform.workflow_activation_watermarks w
         ON (w.tenant_id, w.environment_id, w.pointer_id, w.fence) = (p.tenant_id, p.environment_id, p.pointer_id, p.fence)
       WHERE (p.tenant_id, p.environment_id) = (t, e) AND north_star_internal.workflow_person_stands(t, e, w.approver_id, company)))
-$$;
--- Whether it is for the person who is signed in to look after what has this owner.
-CREATE FUNCTION north_star_internal.workflow_yours(owner uuid, company uuid) RETURNS boolean
-LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN owner IS NULL THEN platform.workflow_may_stop() AND north_star_internal.schedule_member(company)
-    ELSE owner = nullif(current_setting('north_star.principal_id', true), '')::uuid END
 $$;
 -- The person has a role that writes changes (0040 asks the same of whoever is signed in), or approves them: they may open
 -- a workflow and read what it does.
@@ -373,8 +367,11 @@ CREATE FUNCTION north_star_internal.workflow_clock_instance() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE o platform.schedule_occurrences; s platform.schedules; said jsonb; BEGIN
   IF (NEW.tenant_id, NEW.environment_id) IS DISTINCT FROM
-     (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id()) THEN
+     (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id())
+     OR EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode = 'pilot') THEN
     RAISE EXCEPTION 'schedule.startRefused'; END IF;
+  -- The time first and the clock after it. A pause takes them the other way round; where the two meet, PostgreSQL ends one and
+  -- that one is tried again.
   SELECT * INTO o FROM platform.schedule_occurrences x WHERE (x.tenant_id, x.environment_id, x.schedule_id, x.occurrence_key)
     = (NEW.tenant_id, NEW.environment_id, NEW.schedule_id, NEW.schedule_day) FOR UPDATE;
   SELECT * INTO s FROM platform.schedules x
@@ -386,6 +383,18 @@ DECLARE o platform.schedule_occurrences; s platform.schedules; said jsonb; BEGIN
      OR s.company_id IS DISTINCT FROM NEW.legal_entity_id THEN RAISE EXCEPTION 'schedule.startRefused'; END IF;
   IF NOT north_star_internal.workflow_clock_may(s.tenant_id, s.environment_id, s.owner_principal_id, s.company_id, NEW.workflow_id) THEN
     RAISE EXCEPTION 'schedule.holderGone'; END IF;
+  NEW.once_of := (SELECT CASE WHEN d.clock #>> '{each,again}' = 'once' THEN encode(sha256(convert_to(d.clock::text,'UTF8')),'hex') END
+    FROM platform.active_release_pointers p JOIN platform.workflow_definitions d USING (tenant_id, environment_id, release_id)
+    WHERE (p.tenant_id, p.environment_id, d.workflow_id) = (s.tenant_id, s.environment_id, NEW.workflow_id));
+  -- "Once for a record": what has a run, or waits for its turn, had its start. Two that look at once take turns.
+  IF NEW.once_of IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('northstar.workflow-clock/v1:' || concat_ws('/', s.tenant_id, s.environment_id, s.company_id, NEW.workflow_id), 0));
+    IF EXISTS (SELECT FROM platform.workflow_instances b
+        LEFT JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id, workflow_id)
+        LEFT JOIN platform.workflow_deferred_starts q USING (tenant_id, environment_id, instance_id, workflow_id)
+        WHERE (b.tenant_id, b.environment_id, b.legal_entity_id, b.workflow_id, b.once_of, b.trigger_record_id)
+            = (NEW.tenant_id, NEW.environment_id, NEW.legal_entity_id, NEW.workflow_id, NEW.once_of, NEW.trigger_record_id)
+          AND (r.run_id IS NOT NULL OR q.disposition IN ('deferred','rate-limit-overflow'))) THEN RETURN NULL; END IF; END IF;
   -- "If the last one still runs: leave it out." What still waits for its turn counts; a run that stands still does not.
   IF said->>'overlap' = 'skip' AND EXISTS (SELECT FROM platform.workflow_instances b
       LEFT JOIN platform.workflow_runs r USING (tenant_id, environment_id, instance_id, workflow_id)
@@ -394,9 +403,6 @@ DECLARE o platform.schedule_occurrences; s platform.schedules; said jsonb; BEGIN
         AND b.schedule_id IS NOT NULL AND (b.schedule_id, b.schedule_day) <> (NEW.schedule_id, NEW.schedule_day)
         AND (r.status IN ('RUNNABLE','WAITING','CAPACITY_WAIT') OR (r.run_id IS NULL AND q.disposition = 'deferred')))
     THEN RAISE EXCEPTION 'schedule.stillRuns'; END IF;
-  NEW.once_of := (SELECT CASE WHEN d.clock #>> '{each,again}' = 'once' THEN encode(sha256(convert_to(d.clock::text,'UTF8')),'hex') END
-    FROM platform.active_release_pointers p JOIN platform.workflow_definitions d USING (tenant_id, environment_id, release_id)
-    WHERE (p.tenant_id, p.environment_id, d.workflow_id) = (s.tenant_id, s.environment_id, NEW.workflow_id));
   NEW.trigger_principal_id := s.owner_principal_id;
   NEW.planned_at := o.due_at;
   NEW.late := o.claimed_at > o.due_at + interval '5 minutes';
@@ -469,22 +475,25 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
 CREATE TRIGGER workflow_clock_set BEFORE INSERT OR UPDATE OF revision ON platform.schedules
   FOR EACH ROW WHEN (NEW.kind = 'start.workflow') EXECUTE FUNCTION north_star_internal.workflow_clock_set();
 
--- As in 0143. And: an occurrence that found its clock's person gone stops that clock, with the reason `holder`. The
--- database looks for itself; what the caller says stops nobody's clock.
+-- As in 0143. And: a clock that starts something and whose person may have none any more stops here, with the reason `holder`,
+-- whatever its worker found: the database looks for itself. A time that started nothing says that this is why.
 CREATE OR REPLACE FUNCTION platform.schedule_finish(c uuid, id uuid, key date, token uuid, final_state text, result jsonb)
 RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
+DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); gone boolean; BEGIN
   IF final_state NOT IN ('done','withheld','failed') OR token IS NULL THEN RAISE EXCEPTION 'schedule.finishInvalid'; END IF;
+  gone := EXISTS (SELECT FROM platform.schedules s WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id, s.kind) = (t, e, c, id, 'start.workflow')
+    AND NOT north_star_internal.workflow_clock_may(t, e, s.owner_principal_id, c, s.payload #>> '{starts,id}'));
+  IF gone AND coalesce(result->>'started', '0') = '0' THEN
+    final_state := 'withheld'; result := jsonb_build_object('reason', 'holder'); END IF;
   UPDATE platform.schedule_occurrences o SET state = final_state, outcome = result, finished_at = clock_timestamp(),
       lease_token = NULL, lease_until = NULL
     WHERE (o.tenant_id, o.environment_id, o.company_id, o.schedule_id, o.occurrence_key) = (t, e, c, id, key)
       AND o.state = 'claimed' AND o.lease_token = token;
   IF NOT FOUND THEN RETURN false; END IF;
-  IF result->>'reason' = 'holder' THEN
+  IF gone THEN
     UPDATE platform.schedules s SET state = 'suspended', suspended_reason = 'holder'
-      WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id) = (t, e, c, id) AND s.state = 'active'
-        AND s.kind = 'start.workflow' AND NOT north_star_internal.workflow_clock_may(t, e, s.owner_principal_id, c, s.payload #>> '{starts,id}'); END IF;
+      WHERE (s.tenant_id, s.environment_id, s.company_id, s.schedule_id) = (t, e, c, id) AND s.state = 'active'; END IF;
   RETURN true; END $$;
 
 -- As in 0276. And whoever's clock started a run started it: their own yes to it is a yes to their own entry.
@@ -513,9 +522,247 @@ RETURNS SETOF uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
    WHERE i.schedule_id IS NOT NULL
 $$;
 
+-- What a workflow asks a yes for, and what a person lets go on after a new version, as in 0070. And a run by the clock may ask and
+-- go on as well: its company is the run's own, which the database set when the clock came due.
+CREATE OR REPLACE FUNCTION platform.workflow_approval_worklist(requested_run uuid DEFAULT NULL)
+RETURNS TABLE (run_id uuid, cursor integer, fence bigint, plan bytea, plan_digest text, company_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+  -- Resolve each pending approval's trigger company once, over the pending set
+  -- only, before the catalog and permission joins multiply the rows.
+  WITH source_scope AS MATERIALIZED (
+    SELECT a.run_id, a.cursor, source.company
+      FROM platform.workflow_pending_approvals AS a
+      JOIN platform.workflow_runs AS r USING (tenant_id, environment_id, run_id)
+      JOIN platform.workflow_definitions AS d USING (tenant_id, environment_id, release_id, workflow_id)
+      JOIN platform.workflow_instances AS i USING (tenant_id, environment_id, instance_id, workflow_id)
+      JOIN LATERAL (
+      SELECT event.payload #>> '{legalEntityId,value}' AS company
+        FROM platform.trust_domain_events AS event
+        JOIN platform.trust_outbox AS source
+          ON (source.tenant_id, source.environment_id, source.outbox_id, source.domain_event_id) =
+             (event.tenant_id, event.environment_id, event.outbox_id, event.domain_event_id)
+         AND (source.invocation_id, source.change_document_id, source.action_id) =
+             (event.invocation_id, event.change_document_id, event.action_id)
+         AND (source.release_id, source.release_content_hash, source.event_type, source.event_schema_version) =
+             (event.release_id, event.release_content_hash, event.event_type, event.event_schema_version)
+        JOIN platform.trust_action_invocations AS invocation
+          ON (invocation.tenant_id, invocation.environment_id, invocation.invocation_id, invocation.action_id) =
+             (event.tenant_id, event.environment_id, event.invocation_id, event.action_id)
+         AND (invocation.release_id, invocation.release_content_hash) = (event.release_id, event.release_content_hash)
+         AND invocation.outcome = 'SUCCEEDED'
+         AND invocation.policy_inputs #>> '{legalEntityId,representation}' = 'VALUE'
+         AND invocation.policy_inputs #>> '{legalEntityId,value}' = event.payload #>> '{legalEntityId,value}'
+        JOIN platform.trust_business_change_documents AS change
+          ON (change.tenant_id, change.environment_id, change.change_document_id) =
+             (event.tenant_id, event.environment_id, event.change_document_id)
+         AND (change.invocation_id, change.outbox_id, change.domain_event_id) =
+             (event.invocation_id, event.outbox_id, event.domain_event_id)
+         AND (change.release_id, change.release_content_hash, change.action_id) =
+             (event.release_id, event.release_content_hash, event.action_id)
+       WHERE i.creation_occurrence_id IS NULL AND i.schedule_id IS NULL
+         AND (event.tenant_id, event.environment_id, event.domain_event_id, event.outbox_id) =
+             (r.tenant_id, r.environment_id, i.event_id, i.outbox_id)
+         AND (event.release_id, event.release_content_hash) = (r.release_id, r.release_root)
+         AND event.event_type = d.event_type
+         AND event.payload #>> '{legalEntityId,representation}' = 'VALUE'
+      UNION ALL
+      SELECT created.legal_entity_id::text
+        FROM platform.workflow_record_trigger_scope(
+          CASE WHEN i.creation_occurrence_id IS NOT NULL THEN i.instance_id END) AS created
+       WHERE i.creation_occurrence_id IS NOT NULL
+         AND (created.release_id, created.release_content_hash, created.record_type) =
+             (r.release_id, r.release_root, d.record_type)
+      UNION ALL
+      SELECT i.legal_entity_id::text WHERE i.schedule_id IS NOT NULL
+      ) AS source ON true
+     WHERE a.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+       AND a.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
+       AND (requested_run IS NULL OR a.run_id = requested_run)
+       AND a.status = 'PENDING'
+       -- A staff-retried wait keeps its old-fence PENDING row; only the run's
+       -- current fence is listable, so each (run, cursor) resolves once.
+       AND a.fence = r.execution_fence
+  )
+  SELECT a.run_id, a.cursor, a.fence, a.plan, a.plan_digest, target_scope.company_id
+    FROM platform.workflow_pending_approvals AS a
+    JOIN platform.workflow_runs AS r USING (tenant_id, environment_id, run_id)
+    JOIN platform.workflow_definitions AS d USING (tenant_id, environment_id, release_id, workflow_id)
+    JOIN platform.workflow_instances AS i USING (tenant_id, environment_id, instance_id, workflow_id)
+    JOIN platform.active_release_pointers AS p
+      ON (p.tenant_id, p.environment_id, p.pointer_id, p.fence, p.release_id) =
+         (r.tenant_id, r.environment_id, r.pointer_id, r.execution_fence, r.release_id)
+    JOIN platform.workflow_activation_watermarks AS w
+      ON (w.tenant_id, w.environment_id, w.pointer_id, w.fence, w.release_id, w.release_root) =
+         (r.tenant_id, r.environment_id, r.pointer_id, r.execution_fence, r.release_id, r.release_root)
+    JOIN platform.workflow_activation_watermarks AS initial
+      ON (initial.tenant_id, initial.environment_id, initial.pointer_id, initial.fence, initial.release_id, initial.release_root) =
+         (r.tenant_id, r.environment_id, r.pointer_id, r.initial_fence, r.release_id, r.release_root)
+    JOIN platform.workflow_journal AS j
+      ON (j.tenant_id, j.environment_id, j.run_id, j.cursor) =
+         (a.tenant_id, a.environment_id, a.run_id, a.cursor)
+    JOIN source_scope
+      ON (source_scope.run_id, source_scope.cursor) = (a.run_id, a.cursor)
+    JOIN platform.tenant_releases AS release
+      ON (release.tenant_id, release.environment_id, release.release_id, release.content_hash) =
+         (r.tenant_id, r.environment_id, r.release_id, r.release_root)
+    JOIN platform.app_package_revisions AS revision
+      ON (revision.tenant_id, revision.revision_id) = (release.tenant_id, release.app_package_revision_id)
+    JOIN platform.tenant_release_projection_links AS projection
+      ON (projection.tenant_id, projection.environment_id, projection.release_id) =
+         (r.tenant_id, r.environment_id, r.release_id)
+     AND projection.projection_family_id = 'northstar.compiler:projection-family.operation-catalog'
+    JOIN platform.tenant_release_chunk_links AS chunk
+      ON (chunk.tenant_id, chunk.environment_id, chunk.release_id, chunk.projection_instance_id) =
+         (projection.tenant_id, projection.environment_id, projection.release_id, projection.projection_instance_id)
+    JOIN platform.release_artifact_blobs AS catalog
+      ON catalog.content_hash = chunk.chunk_hash AND catalog.artifact_kind = 'projectionChunk'
+    JOIN platform.tenant_release_projection_links AS storage_projection
+      ON (storage_projection.tenant_id, storage_projection.environment_id, storage_projection.release_id) =
+         (r.tenant_id, r.environment_id, r.release_id)
+     AND storage_projection.projection_family_id = 'northstar.compiler:projection-family.storage-target'
+    JOIN platform.tenant_release_chunk_links AS storage_chunk
+      ON (storage_chunk.tenant_id, storage_chunk.environment_id, storage_chunk.release_id, storage_chunk.projection_instance_id) =
+         (storage_projection.tenant_id, storage_projection.environment_id, storage_projection.release_id, storage_projection.projection_instance_id)
+    JOIN platform.release_artifact_blobs AS storage
+      ON storage.content_hash = storage_chunk.chunk_hash AND storage.artifact_kind = 'projectionChunk'
+    CROSS JOIN LATERAL (SELECT
+      nullif(current_setting('north_star.principal_id', true), '')::uuid AS principal,
+      convert_from(j.canonical_bytes, 'UTF8')::jsonb AS request,
+      source_scope.company AS company
+    ) AS binding
+    -- Each catalog is parsed once per approval: the operation is matched
+    -- first, and the target and permission are matched through it. OFFSET 0
+    -- keeps each lookup from being flattened and reordered ahead of the
+    -- operation, which re-parsed the operation catalog for every
+    -- (permission, entity) pair.
+    CROSS JOIN LATERAL (
+      SELECT candidate.value
+        FROM jsonb_array_elements(convert_from(catalog.canonical_bytes, 'UTF8')::jsonb->'operations') AS candidate(value)
+       WHERE candidate.value->>'lifecycle' = 'active'
+         AND candidate.value->>'tier' = 'o0'
+         AND candidate.value->>'operationId' = binding.request->>'operationId'
+      OFFSET 0
+    ) AS operation
+    CROSS JOIN LATERAL (
+      SELECT candidate.value
+        FROM jsonb_array_elements(convert_from(storage.canonical_bytes, 'UTF8')::jsonb->'entities') AS candidate(value)
+       WHERE candidate.value->>'entityId' = operation.value #>> '{effect,entity,targetId}'
+      OFFSET 0
+    ) AS target
+    CROSS JOIN LATERAL platform.workflow_approval_target_scope(
+      a.tenant_id, a.environment_id, target.value, operation.value #>> '{effect,kind}', binding.request->'input'
+    ) AS target_scope
+    CROSS JOIN LATERAL (
+      SELECT candidate.value
+        FROM jsonb_array_elements(convert_from(revision.desired_state, 'UTF8')::jsonb->'permissions') AS candidate(value)
+       WHERE candidate.value->>'permissionId' = operation.value->>'permissionId'
+         AND candidate.value->>'lifecycle' = 'active'
+      OFFSET 0
+    ) AS permission
+   WHERE a.tenant_id = nullif(current_setting('north_star.tenant_id', true), '')::uuid
+     AND a.environment_id = nullif(current_setting('north_star.environment_id', true), '')::uuid
+     AND (requested_run IS NULL OR a.run_id = requested_run)
+     AND a.status = 'PENDING' AND r.status = 'WAITING' AND a.fence = r.execution_fence
+     AND binding.principal IS NOT NULL
+     -- Whose clock it is entered it: their own yes would be no second person's.
+     AND (i.schedule_id IS NULL OR i.trigger_principal_id <> binding.principal)
+     AND NOT EXISTS (
+       SELECT 1 FROM platform.workflow_definitions AS automation
+        WHERE automation.tenant_id = a.tenant_id AND automation.automation_principal_id = binding.principal
+     )
+     AND COALESCE((
+       SELECT eligible FROM platform.release_approver_eligibility_events AS eligibility
+        WHERE eligibility.tenant_id = a.tenant_id AND eligibility.principal_id = binding.principal
+        ORDER BY eligibility.policy_version DESC LIMIT 1
+     ), false)
+     AND w.verified_approval_binding AND initial.verified_approval_binding
+     AND w.definition_bindings->d.workflow_id->>'digest' = platform.workflow_definition_digest(d)
+     AND initial.definition_bindings->d.workflow_id->>'digest' = w.definition_bindings->d.workflow_id->>'digest'
+     AND j.kind = 'REQUEST' AND binding.request->>'kind' = 'requestApproval'
+     AND jsonb_typeof(binding.request->'input') = 'object'
+     AND binding.company IS NOT NULL
+     AND (NOT (binding.request->'input' ? 'legalEntityId')
+       OR binding.request #>> '{input,legalEntityId}' = binding.company)
+     AND convert_from(a.plan, 'UTF8')::jsonb = jsonb_build_object(
+       'companyId', binding.company, 'cursor', a.cursor, 'fence', a.fence::text,
+       'pointerId', r.pointer_id, 'releaseId', r.release_id, 'releaseRoot', r.release_root,
+       'request', binding.request, 'runId', r.run_id
+     )
+     AND d.grants->'operations' ? (binding.request->>'operationId')
+     AND permission.value->>'permissionId' = operation.value->>'permissionId'
+     AND permission.value->>'lifecycle' = 'active'
+     AND EXISTS (
+       SELECT 1 FROM platform.current_policy_memberships AS membership
+       JOIN platform.current_policy_roles AS role USING (tenant_id, environment_id, role_id)
+       JOIN platform.current_policy_permission_grants AS grant_row USING (tenant_id, environment_id, role_id)
+        WHERE (membership.tenant_id, membership.environment_id, membership.principal_id) =
+              (a.tenant_id, a.environment_id, binding.principal)
+          AND membership.revoked_at IS NULL AND role.revoked_at IS NULL AND grant_row.revoked_at IS NULL
+          AND grant_row.permission_id = 'northstar.runtime:permission.semantic-operation-boundary'
+          AND grant_row.resource_id = 'northstar.runtime:gateway.semantic-operation'
+     )
+     AND EXISTS (
+       SELECT 1 FROM platform.current_policy_memberships AS membership
+       JOIN platform.current_policy_roles AS role USING (tenant_id, environment_id, role_id)
+       JOIN platform.current_policy_permission_grants AS grant_row USING (tenant_id, environment_id, role_id)
+        WHERE (membership.tenant_id, membership.environment_id, membership.principal_id) =
+              (a.tenant_id, a.environment_id, binding.principal)
+          AND membership.revoked_at IS NULL AND role.revoked_at IS NULL AND grant_row.revoked_at IS NULL
+          AND (membership.legal_entity_id IS NULL OR membership.legal_entity_id = target_scope.company_id)
+          AND grant_row.permission_id = operation.value->>'permissionId'
+          AND grant_row.resource_id = permission.value #>> '{resource,targetId}'
+          AND NOT COALESCE(operation.value->'excludedRoleKeys' ? role.role_key, false)
+     )
+   ORDER BY r.created_at, a.run_id, a.cursor
+   LIMIT 100
+$$;
+CREATE OR REPLACE FUNCTION north_star_internal.staff_retry_terms(t uuid,e uuid,target uuid,company uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT jsonb_build_object('run',r.run_id,'instance',i.instance_id,'occurrence',i.event_id,'workflow',r.workflow_id,
+    'release',r.release_id,'root',r.release_root,'pointer',p.pointer_id,'originalFence',r.initial_fence::text,
+    'previousFence',r.execution_fence::text,'fence',p.fence::text,'company',i.legal_entity_id,
+    'body',d.body_digest,'executable',d.executable_digest,'sdk',d.sdk_digest,'sdkVersion',d.sdk_version,'host',d.host_version,'engine',d.engine_build,
+    'definition',platform.workflow_definition_digest(d),'journal',(
+      SELECT coalesce(jsonb_agg(jsonb_build_array(j.cursor,j.kind,j.journal_id,encode(sha256(j.canonical_bytes),'hex'))
+        ORDER BY j.cursor,j.kind,j.journal_id),'[]'::jsonb) FROM platform.workflow_journal j
+      WHERE (j.tenant_id,j.environment_id,j.run_id)=(r.tenant_id,r.environment_id,r.run_id)))
+  FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
+  JOIN platform.workflow_definitions d USING (tenant_id,environment_id,workflow_id,release_id)
+  JOIN platform.active_release_pointers p USING (tenant_id,environment_id,release_id,pointer_id)
+  JOIN platform.workflow_activation_watermarks w USING (tenant_id,environment_id,release_id,pointer_id,release_root)
+  JOIN platform.workflow_activation_watermarks old ON (old.tenant_id,old.environment_id,old.pointer_id,old.fence,old.release_id,old.release_root)
+    =(r.tenant_id,r.environment_id,r.pointer_id,r.initial_fence,r.release_id,r.release_root)
+  JOIN LATERAL (
+    SELECT event.payload #>> '{legalEntityId,value}' AS source_company
+      FROM platform.trust_domain_events event
+      JOIN platform.trust_action_invocations invocation ON (invocation.tenant_id,invocation.environment_id,invocation.invocation_id,invocation.action_id,
+        invocation.release_id,invocation.release_content_hash)=(event.tenant_id,event.environment_id,event.invocation_id,event.action_id,r.release_id,r.release_root)
+        AND invocation.outcome='SUCCEEDED'
+     WHERE i.creation_occurrence_id IS NULL AND i.schedule_id IS NULL
+       AND (event.tenant_id,event.environment_id,event.domain_event_id,event.outbox_id,
+        event.release_id,event.release_content_hash,event.event_type)=(r.tenant_id,r.environment_id,i.event_id,i.outbox_id,r.release_id,r.release_root,d.event_type)
+       AND invocation.policy_inputs #>> '{legalEntityId,representation}'='VALUE'
+       AND invocation.policy_inputs #>> '{legalEntityId,value}'=event.payload #>> '{legalEntityId,value}'
+    UNION ALL
+    SELECT created.legal_entity_id::text FROM platform.workflow_record_trigger_scope(
+      CASE WHEN i.creation_occurrence_id IS NOT NULL THEN i.instance_id END) created
+     WHERE i.creation_occurrence_id IS NOT NULL
+       AND (created.release_id,created.release_content_hash,created.record_type)=(r.release_id,r.release_root,d.record_type)
+    UNION ALL
+    SELECT i.legal_entity_id::text WHERE i.schedule_id IS NOT NULL
+  ) source_scope ON true
+  WHERE r.tenant_id=t AND r.environment_id=e AND r.run_id=target AND i.legal_entity_id=company
+    AND source_scope.source_company=company::text
+    AND r.status='SUSPENDED' AND r.reason='stale-release-pin' AND p.fence>r.execution_fence
+    AND w.fence=p.fence AND old.verified_approval_binding AND w.verified_approval_binding
+    AND w.definition_bindings->r.workflow_id->>'digest'=platform.workflow_definition_digest(d)
+    AND old.definition_bindings->r.workflow_id=w.definition_bindings->r.workflow_id
+$$;
+
 -- As in 0162. Several hosts share the store, each with the kinds it can run: one that says which (its own setting, for
--- one transaction) is given no other, so it never ends a run that another host has to make. And a clock that starts something
--- says whose it is.
+-- one transaction) is given no other, so it never ends a run that another host has to make. One that is still busy with
+-- companies says which, in the same way, and is given another company's. And a clock that starts something says whose it is.
 CREATE OR REPLACE FUNCTION platform.schedule_claim_due(row_limit integer, requested_at timestamptz)
 RETURNS TABLE (company_id uuid, schedule_id uuid, kind text, revision integer, recurrence jsonb, payload jsonb,
   occurrence_key date, due_at timestamptz, lease_token uuid, attempts integer, retries integer, advance boolean,
@@ -525,6 +772,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
   now_ timestamptz := least(coalesce(requested_at, clock_timestamp()), clock_timestamp());
   kinds_here text[] := string_to_array(nullif(current_setting('north_star.schedule_kinds', true), ''), ',');
+  busy uuid[] := coalesce(string_to_array(nullif(current_setting('north_star.schedule_busy', true), ''), ',')::uuid[], '{}');
   decided timestamptz; token uuid; taken integer := 0; r record; BEGIN
   IF t IS NULL OR e IS NULL OR row_limit IS NULL OR row_limit < 1 OR row_limit > 100 THEN
     RAISE EXCEPTION 'schedule.claimInvalid'; END IF;
@@ -535,7 +783,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.schedule_revisions v ON (v.tenant_id, v.environment_id, v.schedule_id, v.revision)
         = (o.tenant_id, o.environment_id, o.schedule_id, o.schedule_revision)
       WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'claimed' AND o.lease_until <= greatest(s.due_floor, now_)
-        AND (kinds_here IS NULL OR s.kind = ANY(kinds_here))
+        AND (kinds_here IS NULL OR s.kind = ANY(kinds_here)) AND s.company_id <> ALL(busy)
       ORDER BY o.lease_until, o.schedule_id LIMIT row_limit FOR UPDATE OF o, s SKIP LOCKED LOOP
     decided := greatest(r.due_floor, now_);
     UPDATE platform.schedules s SET due_floor = decided
@@ -571,7 +819,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       JOIN platform.schedule_revisions v ON (v.tenant_id, v.environment_id, v.schedule_id, v.revision)
         = (o.tenant_id, o.environment_id, o.schedule_id, o.schedule_revision)
       WHERE (o.tenant_id, o.environment_id) = (t, e) AND o.state = 'due' AND o.due_at <= greatest(s.due_floor, now_)
-        AND (kinds_here IS NULL OR s.kind = ANY(kinds_here))
+        AND (kinds_here IS NULL OR s.kind = ANY(kinds_here)) AND s.company_id <> ALL(busy)
         AND NOT EXISTS (SELECT FROM platform.schedule_occurrences p
           WHERE (p.tenant_id, p.environment_id, p.schedule_id) = (t, e, o.schedule_id)
             AND (p.state = 'claimed' OR (p.state = 'due' AND p.occurrence_key < o.occurrence_key)))
@@ -603,7 +851,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         s.due_floor
       FROM platform.schedules s
       WHERE (s.tenant_id, s.environment_id) = (t, e) AND s.state = 'active'
-        AND (kinds_here IS NULL OR s.kind = ANY(kinds_here))
+        AND (kinds_here IS NULL OR s.kind = ANY(kinds_here)) AND s.company_id <> ALL(busy)
         AND s.next_due_at <= greatest(s.due_floor, now_) AND s.next_due_at > s.armed_at
         AND NOT EXISTS (SELECT FROM platform.schedule_occurrences p
           WHERE (p.tenant_id, p.environment_id, p.schedule_id) = (t, e, s.schedule_id) AND p.state IN ('claimed','due'))
@@ -742,11 +990,13 @@ CREATE FUNCTION north_star_internal.workflow_person_name(t uuid, e uuid, person 
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT a.display_name FROM platform.staff_accounts a WHERE (a.tenant_id, a.environment_id, a.principal_id) = (t, e, person)
 $$;
--- Whose one run is: whose clock started it, else whose workflow it is.
-CREATE FUNCTION north_star_internal.workflow_run_owner(i platform.workflow_instances) RETURNS uuid
+-- Whose one run is: whose clock started it, while they belong to the company, and whose workflow it is. Both of them.
+CREATE FUNCTION north_star_internal.workflow_run_owners(i platform.workflow_instances) RETURNS uuid[]
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT CASE WHEN i.schedule_id IS NOT NULL AND north_star_internal.workflow_person_stands(i.tenant_id, i.environment_id, i.trigger_principal_id, i.legal_entity_id)
-    THEN i.trigger_principal_id ELSE north_star_internal.workflow_owner_of(i.tenant_id, i.environment_id, i.legal_entity_id, i.workflow_id) END
+  SELECT array_remove(ARRAY[CASE WHEN i.schedule_id IS NOT NULL
+      AND north_star_internal.workflow_person_stands(i.tenant_id, i.environment_id, i.trigger_principal_id, i.legal_entity_id) THEN i.trigger_principal_id END,
+    nullif(north_star_internal.workflow_owner_of(i.tenant_id, i.environment_id, i.legal_entity_id, i.workflow_id),
+      CASE WHEN i.schedule_id IS NOT NULL THEN i.trigger_principal_id END)], NULL)
 $$;
 
 -- A run that has failed, and is told to whose it is: every stop but the ones that a new version or a person made.
@@ -804,7 +1054,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     PERFORM 1 FROM platform.current_policy_epochs x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
     SELECT x.* INTO r FROM platform.workflow_runs x WHERE (x.tenant_id,x.environment_id,x.run_id)=(t,e,run) FOR UPDATE;
     IF NOT north_star_internal.workflow_may_go_on(r.status,r.reason) OR NOT north_star_internal.workflow_run_stands(r)
-       OR NOT (platform.workflow_may_stop() OR north_star_internal.workflow_run_owner(i) = person) THEN RETURN false; END IF;
+       OR NOT (platform.workflow_may_stop() OR person = ANY(north_star_internal.workflow_run_owners(i))) THEN RETURN false; END IF;
     INSERT INTO platform.workflow_journal (tenant_id,environment_id,run_id,cursor,kind,canonical_bytes) VALUES (t,e,run,0,'CONTROL',
       convert_to(format('{"fence":"%s","operator":"%s","reason":"goes-on"}',r.execution_fence,person),'UTF8'));
     UPDATE platform.workflow_runs x SET status='RUNNABLE', reason=NULL WHERE (x.tenant_id,x.environment_id,x.run_id)=(t,e,run);
@@ -825,24 +1075,22 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF person IS NULL OR north_star_internal.is_not_a_person(t,e,person)
      OR EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot') THEN RETURN false; END IF;
   PERFORM 1 FROM platform.release_activation_authority_epochs x WHERE x.tenant_id=t FOR SHARE;
+  PERFORM 1 FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
+  -- Whether it has failed is read under its lock: one that went on in between is a running one.
+  SELECT r.execution_fence,coalesce(north_star_internal.workflow_has_failed(r.status,r.reason),false) INTO at_fence,failed FROM platform.workflow_runs r
+    WHERE (r.tenant_id,r.environment_id,r.run_id)=(t,e,run) AND r.status IN ('RUNNABLE','WAITING','CAPACITY_WAIT','SUSPENDED','QUARANTINED') FOR UPDATE;
   -- Whoever approves designs alone neither retries nor cancels a run (0192), and so stops none. Whose failed run it is may
   -- put that away.
-  SELECT north_star_internal.workflow_has_failed(r.status,r.reason) INTO failed FROM platform.workflow_runs r
-    WHERE (r.tenant_id,r.environment_id,r.run_id)=(t,e,run);
-  IF NOT north_star_internal.workflow_person_may_stop(t,person) AND NOT (coalesce(failed,false) AND EXISTS (
+  IF NOT FOUND OR NOT (north_star_internal.workflow_person_may_stop(t,person) OR (failed AND EXISTS (
       SELECT FROM platform.workflow_runs r JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
-       WHERE (r.tenant_id,r.environment_id,r.run_id)=(t,e,run) AND north_star_internal.workflow_run_owner(i)=person)) THEN RETURN false; END IF;
-  PERFORM 1 FROM platform.active_release_pointers x WHERE (x.tenant_id,x.environment_id)=(t,e) FOR SHARE;
-  SELECT r.execution_fence INTO at_fence FROM platform.workflow_runs r WHERE (r.tenant_id,r.environment_id,r.run_id)=(t,e,run)
-    AND (r.status IN ('RUNNABLE','WAITING','CAPACITY_WAIT','SUSPENDED') OR (r.status='QUARANTINED' AND failed)) FOR UPDATE;
-  IF NOT FOUND THEN RETURN false; END IF;
+       WHERE (r.tenant_id,r.environment_id,r.run_id)=(t,e,run) AND person=ANY(north_star_internal.workflow_run_owners(i))))) THEN RETURN false; END IF;
   UPDATE platform.workflow_runs r SET status='CANCELLED', reason=CASE WHEN failed THEN 'put-away' ELSE 'stopped-by-person' END WHERE (r.tenant_id,r.environment_id,r.run_id)=(t,e,run);
   INSERT INTO platform.workflow_journal (tenant_id,environment_id,run_id,cursor,kind,canonical_bytes) VALUES (t,e,run,0,'CONTROL',
     convert_to(format('{"fence":"%s","operator":"%s","reason":"stopped-by-person"}',at_fence,person),'UTF8'));
   RETURN true; END $$;
 
 -- As in 0394, with what a run by the clock was for, whose the run is, and whether it may go on; and, where
--- only the failed ones are asked for, narrowed to them, and to whose they are, before the most are taken. The same login asks it.
+-- only the failed ones are asked for, narrowed to them, and to whose they are (`workflow_run_owners`), before the most are taken. The same login asks it.
 DROP FUNCTION platform.workflow_run_rows(uuid,uuid,uuid,integer);
 CREATE FUNCTION platform.workflow_run_rows(only_company uuid, only_record uuid, only_run uuid, most integer, only_failed boolean)
 RETURNS TABLE (run_id uuid, release_id uuid, workflow_id text, company_id uuid, status text, reason text, began_at timestamptz,
@@ -873,8 +1121,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             WHERE (x.tenant_id,x.environment_id,x.run_id,x.cursor)=(q.tenant_id,q.environment_id,q.run_id,q.cursor)
             ORDER BY x.fence DESC LIMIT 1) asked ON true
        WHERE (q.tenant_id,q.environment_id,q.run_id,q.kind)=(r.tenant_id,r.environment_id,r.run_id,'REQUEST'))
-      ,i.schedule_id,i.planned_at,i.late,north_star_internal.workflow_yours(own.id,i.legal_entity_id),
-      (SELECT s.display_name FROM platform.staff_accounts s WHERE (s.tenant_id,s.environment_id,s.principal_id)=(r.tenant_id,r.environment_id,own.id)),
+      ,i.schedule_id,i.planned_at,i.late,CASE WHEN own.ids='{}' THEN platform.workflow_may_stop() AND north_star_internal.schedule_member(i.legal_entity_id) ELSE me.person=ANY(own.ids) END,
+      (SELECT string_agg(s.display_name,' and ' ORDER BY array_position(own.ids,s.principal_id)) FROM platform.staff_accounts s
+        WHERE (s.tenant_id,s.environment_id)=(r.tenant_id,r.environment_id) AND s.principal_id=ANY(own.ids)),
       north_star_internal.workflow_may_go_on(r.status,r.reason) AND north_star_internal.workflow_run_stands(r) AND NOT away.gone,
       away.gone, CASE WHEN away.gone THEN north_star_internal.workflow_person_name(r.tenant_id,r.environment_id,i.trigger_principal_id) END
     -- Which runs, by index: those a record started or that ask something about it, else all.
@@ -893,26 +1142,27 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     LEFT JOIN LATERAL (SELECT x.due_at,x.due_day FROM platform.workflow_waits x WHERE (x.tenant_id,x.environment_id,x.run_id)
       =(r.tenant_id,r.environment_id,r.run_id) AND NOT x.ended ORDER BY x.cursor DESC LIMIT 1) w ON r.status IN ('WAITING','SUSPENDED')
     -- Once for each run that was picked, and never for each pair of two: so both hang on the run, and are not taken apart.
-    CROSS JOIN LATERAL (SELECT CASE WHEN r.run_id IS NOT NULL THEN north_star_internal.workflow_run_owner(i) END AS id OFFSET 0) own
+    CROSS JOIN LATERAL (SELECT CASE WHEN r.run_id IS NOT NULL THEN north_star_internal.workflow_run_owners(i) END AS ids OFFSET 0) own
+    CROSS JOIN (SELECT nullif(current_setting('north_star.principal_id',true),'')::uuid AS person) me
     CROSS JOIN LATERAL (SELECT r.run_id IS NOT NULL AND north_star_internal.workflow_begun_for_gone(i) AS gone OFFSET 0) away
    WHERE (r.tenant_id,r.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
      AND NOT north_star_internal.is_not_a_person(r.tenant_id,r.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid)
      -- As for the proposals: who may read the record is asked by the application alone.
      AND NOT EXISTS (SELECT FROM north_star_internal.staff_store_mode WHERE mode='pilot')
      AND (only_company IS NULL OR i.legal_entity_id=only_company) AND (only_run IS NULL OR r.run_id=only_run)
-     AND (NOT only_failed OR platform.workflow_may_stop() OR own.id=nullif(current_setting('north_star.principal_id',true),'')::uuid)
+     AND (NOT only_failed OR platform.workflow_may_stop() OR me.person=ANY(own.ids))
    ORDER BY r.created_at DESC,r.run_id LIMIT least(most,501)
 $$;
 REVOKE ALL ON FUNCTION platform.workflow_run_rows(uuid,uuid,uuid,integer,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_run_rows(uuid,uuid,uuid,integer,boolean) TO north_star_runtime;
 
 -- What there is to look after in one company: every workflow of the live release, whose it is, its clock if it has one, and
--- what became of the last time, a press of "Start now" with it. All of it to who may stop a run, with
+-- what became of the last time, a press of "Start now" with it; and how many of its runs by the clock wait for somebody's yes. All of it to who may stop a run, with
 -- the names of whom they may give a workflow to; else what is theirs.
 CREATE FUNCTION platform.workflow_standing(company uuid)
 RETURNS TABLE (workflow_id text, by_clock boolean, each_type text, owner_id uuid, owner_name text, clock_id uuid, clock_owner uuid,
   clock_owner_name text, state text, suspended_reason text, recurrence jsonb, overlap text, leaves_out boolean, next_due_at timestamptz,
-  last_day date, last_due_at timestamptz, last_state text, last_reason text, last_late boolean, started integer, waiting integer, dropped integer,
+  last_day date, last_due_at timestamptz, last_state text, last_reason text, last_late boolean, started integer, waiting integer, dropped integer, asking integer,
   may_set boolean, may_own jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH me AS (SELECT north_star_internal.trusted_tenant_id() AS t, north_star_internal.trusted_environment_id() AS e,
@@ -931,7 +1181,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT f.workflow_id, f.by_clock, f.each_type, own.id, own.name, f.schedule_id, f.owner_principal_id, north_star_internal.workflow_person_name(me.t,me.e,f.owner_principal_id),
       f.state, f.suspended_reason, f.recurrence, f.payload->>'overlap', f.stale_after IS NOT NULL, f.next_due_at,
       o.occurrence_key, o.due_at, o.state, coalesce(o.skip_reason, o.outcome->>'reason'), o.claimed_at > o.due_at + interval '5 minutes',
-      coalesce(n.started,0)::integer, coalesce(n.waiting,0)::integer, coalesce(n.dropped,0)::integer, may.set, people.named
+      coalesce(n.started,0)::integer, coalesce(n.waiting,0)::integer, coalesce(n.dropped,0)::integer, (SELECT count(*)::integer FROM platform.workflow_instances i
+        JOIN platform.workflow_runs r USING (tenant_id,environment_id,instance_id,workflow_id)
+       WHERE (i.tenant_id,i.environment_id,i.legal_entity_id,i.workflow_id,r.status)=(me.t,me.e,company,f.workflow_id,'WAITING') AND i.schedule_id IS NOT NULL
+         AND EXISTS (SELECT FROM platform.workflow_pending_approvals a WHERE (a.tenant_id,a.environment_id,a.run_id,a.fence,a.status)
+           =(r.tenant_id,r.environment_id,r.run_id,r.execution_fence,'PENDING'))), may.set, people.named
     FROM me CROSS JOIN people CROSS JOIN found f
     CROSS JOIN LATERAL (SELECT w.id, north_star_internal.workflow_person_name(me.t,me.e,w.id) AS name
       FROM (SELECT north_star_internal.workflow_owner_of(me.t,me.e,company,f.workflow_id) AS id) w) own
@@ -970,7 +1224,7 @@ REVOKE ALL ON FUNCTION north_star_internal.workflow_clock_event(uuid,date,uuid),
   north_star_internal.workflow_clock_may(uuid,uuid,uuid,uuid,text),north_star_internal.workflow_person_name(uuid,uuid,uuid),
   north_star_internal.workflow_clock_instance(),north_star_internal.workflow_clock_turn(),north_star_internal.workflow_clock_set(),
   north_star_internal.workflow_clock_held(uuid,uuid),
-  north_star_internal.workflow_owner_of(uuid,uuid,uuid,text),north_star_internal.workflow_yours(uuid,uuid),north_star_internal.workflow_run_owner(platform.workflow_instances),
+  north_star_internal.workflow_owner_of(uuid,uuid,uuid,text),north_star_internal.workflow_run_owners(platform.workflow_instances),
   north_star_internal.workflow_begun_for_gone(platform.workflow_instances),north_star_internal.workflow_may_go_on(text,text),north_star_internal.workflow_has_failed(text,text),platform.workflow_standing(uuid),platform.workflow_own(uuid,text,uuid),
   platform.workflow_approved_roles(uuid,bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION platform.workflow_standing(uuid),platform.workflow_own(uuid,text,uuid),platform.workflow_approved_roles(uuid,bigint) TO north_star_runtime;

@@ -5,7 +5,7 @@
  * names at the moment it is due, so a changed design is started as it stands then.
  *
  * Once: the instance names the clock and its day, and the database takes one for
- * each (0404). A worker that died after the start finds it there and says that it
+ * each (0404), and one for each record where it is once for good. A worker that died after the start finds it there and says that it
  * was started. Whose clock it is, and whether they still belong to the company,
  * the database reads itself.
  */
@@ -23,7 +23,7 @@ import type {
   ScheduleOutcome,
 } from '../../runtime/src/schedule-work.js';
 import { calendarDays } from './daily-items.js';
-import { scheduleWorkRegistration } from './schedules.js';
+import { scheduleLanesRegistration } from './schedules.js';
 import type { ClockEach, ClockFinder } from './workflow-clock-found.js';
 import type { WorkflowRunPin } from './workflow-execution.js';
 import {
@@ -40,8 +40,6 @@ interface Standing {
   readonly pointer: WorkflowPointer;
   readonly watermark: Watermark;
   readonly each: ClockEach | undefined;
-  /** "Once for a record": the trigger that stands, as `once_of` has it (0404). */
-  readonly once: string | null;
   /** The pins a run of it would have, for what is asked before there is one. */
   readonly pin: Omit<WorkflowRunPin, 'legal_entity_id'>;
 }
@@ -63,9 +61,9 @@ async function standing(
       | 'approver_id'
       | 'approver_grants'
       | 'unattended_operations'
-    > & { readonly clock: { readonly each?: unknown }; readonly once: string }
+    > & { readonly clock: { readonly each?: unknown } }
   >(
-    `SELECT d.clock, encode(sha256(convert_to(d.clock::text, 'UTF8')), 'hex') AS once, d.grants, d.automation_principal_id, w.approver_id, w.approver_grants,
+    `SELECT d.clock, d.grants, d.automation_principal_id, w.approver_id, w.approver_grants,
             coalesce(w.definition_bindings->d.workflow_id->'unattendedOperations', '{}'::jsonb) AS unattended_operations FROM platform.workflow_definitions AS d
        JOIN platform.workflow_activation_watermarks AS w USING (tenant_id, environment_id, release_id)
       WHERE (d.tenant_id, d.environment_id, d.release_id, d.workflow_id) = ($1, $2, $3, $4)
@@ -81,7 +79,7 @@ async function standing(
     ],
   );
   if (!rows[0]) return null;
-  const { clock, once, ...definition } = rows[0];
+  const { clock, ...definition } = rows[0];
   const { each } = ClockTriggerSchema.parse({
     kind: 'clock',
     triggerVersion: 'v1',
@@ -91,7 +89,6 @@ async function standing(
     pointer,
     watermark,
     each,
-    once: each?.again === 'once' ? once : null,
     pin: {
       ...scope,
       ...definition,
@@ -115,8 +112,8 @@ async function standing(
   };
 }
 
-/** What the database says as it is about to start one. It looks for itself again
- * before it stops a clock whose person is gone. */
+/** What the database says as it is about to start one. Whether a clock whose
+ * person is gone stops, it asks itself, whatever came of the look. */
 const REFUSED: Readonly<Record<string, string>> = {
   'schedule.holderGone': 'holder',
   'schedule.stillRuns': 'stillRuns',
@@ -155,7 +152,9 @@ export function workflowClockKind(
         if (now?.pointer.fence !== seen.pointer.fence)
           throw new DesignMoved(occurrenceKey);
         // Two that look for the same workflow at once (its clock and a press)
-        // take turns here, so that what is done already is seen by both.
+        // take turns here. "Once for a record" the database asks for each: a
+        // start that waits its turn stands for its record as a run does, and
+        // one that was dropped does not. None is given back for those.
         await client.query(
           'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
           [
@@ -166,19 +165,13 @@ export function workflowClockKind(
           `SELECT asked.record FROM unnest($5::uuid[]) AS asked(record)
             WHERE NOT EXISTS (SELECT FROM platform.workflow_instances AS i
               WHERE (i.tenant_id, i.environment_id, i.schedule_id, i.schedule_day) = ($1, $2, $3, $4::date)
-                AND i.trigger_record_id IS NOT DISTINCT FROM asked.record)
-              AND NOT EXISTS (SELECT FROM platform.workflow_instances AS i
-              WHERE (i.tenant_id, i.environment_id, i.legal_entity_id, i.workflow_id, i.once_of, i.trigger_record_id)
-                  = ($1, $2, $6, $7, $8, asked.record))`,
+                AND i.trigger_record_id IS NOT DISTINCT FROM asked.record)`,
           [
             scope.tenant_id,
             scope.environment_id,
             scheduleId,
             occurrenceKey,
             records,
-            companyId,
-            workflowId,
-            now.once,
           ],
         );
         for (const { record: recordId } of left) {
@@ -199,13 +192,14 @@ export function workflowClockKind(
               payload.owner,
             ],
           );
+          if (!rows[0]) continue;
           started += 1;
           await startRun(
             client,
             scope,
             now.pointer,
             now.watermark,
-            rows[0]!.instance_id,
+            rows[0].instance_id,
             workflowId,
           );
         }
@@ -244,14 +238,20 @@ export function workflowClockKind(
  * version that is live then. What was started is not started twice. */
 class DesignMoved extends Error {}
 
-/** For `startWorkflowScheduler`: the clocks of every company, once a pass. */
+/** So many companies' clocks are gone through side by side, one for each. */
+export const CLOCK_LANES = 3;
+/** The clocks of every company. One look waits for what it took up only this
+ * long: a long view goes on beside the other work and the other companies. */
 export const registerWorkflowClocks =
-  (find: ClockFinder, clock?: () => Date | null) => (workerPool: Pool) =>
-    scheduleWorkRegistration({
-      kinds: [workflowClockKind(workerPool, find)],
-      recurrence: calendarDays,
-      ownKindsOnly: true,
-      // A long view is gone through in one go, well inside the lease.
-      handlerLimitMs: 240_000,
-      ...(clock && { clock }),
-    })(workerPool);
+  (find: ClockFinder, waitMs = 2_000) =>
+  (workerPool: Pool) =>
+    scheduleLanesRegistration(
+      {
+        kinds: [workflowClockKind(workerPool, find)],
+        recurrence: calendarDays,
+        ownKindsOnly: true,
+        // A long view is gone through in one go, well inside the lease.
+        handlerLimitMs: 240_000,
+      },
+      { lanes: CLOCK_LANES, waitMs },
+    )(workerPool);

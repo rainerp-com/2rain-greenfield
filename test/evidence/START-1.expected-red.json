@@ -123,10 +123,10 @@
     },
     {
       "name": "start1-once-for-each-record",
-      "claim": "\"Once for each record\" holds the next day and after the record came back: without it a customer is written to every morning.",
-      "file": "packages/postgres-provider/src/workflow-clock.ts",
-      "original": "            now.once,\n",
-      "replacement": "            null,\n",
+      "claim": "\"Once for each record\" holds the next day and after the record came back: without it a customer is written to every morning. A start that waits its turn stands for its record as well.",
+      "file": "db/migrations/0404_workflow_clock.sql",
+      "original": "          AND (r.run_id IS NOT NULL OR q.disposition IN ('deferred','rate-limit-overflow'))) THEN RETURN NULL; END IF; END IF;\n",
+      "replacement": "          AND false) THEN RETURN NULL; END IF; END IF;\n",
       "test": {
         "files": ["test/postgres/workflow-clock-each.test.ts"]
       },
@@ -134,7 +134,107 @@
         {
           "file": "test/postgres/workflow-clock-each.test.ts",
           "name": "once for each record: not the next day, and not when it comes back",
-          "expected": "Schedule pass failed"
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/workflow-clock-each.test.ts",
+          "name": "“Start now” and the clock take turns",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/workflow-clock-each.test.ts",
+          "name": "each stays in its company: those of another are not looked for",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/workflow-clock-each.test.ts",
+          "name": "a start that was dropped gives its record back: it gets its run, once",
+          "expected": "it waits, once"
+        }
+      ]
+    },
+    {
+      "name": "start1-dropped-is-no-start",
+      "claim": "A start that was dropped, because its person could have no clock that day, is none: the record gets its run later. Counted, it never would, and nobody would be told.",
+      "file": "db/migrations/0404_workflow_clock.sql",
+      "original": "          AND (r.run_id IS NOT NULL OR q.disposition IN ('deferred','rate-limit-overflow'))) THEN",
+      "replacement": "          ) THEN",
+      "test": {
+        "files": ["test/postgres/workflow-clock-each.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock-each.test.ts",
+          "name": "a start that was dropped gives its record back: it gets its run, once",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "start1-yes-not-of-whose-clock",
+      "claim": "Whose clock asks for a yes does not give it: that would be a yes to their own entry.",
+      "file": "db/migrations/0404_workflow_clock.sql",
+      "original": "     AND (i.schedule_id IS NULL OR i.trigger_principal_id <> binding.principal)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "a clock asks for a yes: another person gives it, never whose clock it is",
+          "expected": "not her own"
+        }
+      ]
+    },
+    {
+      "name": "start1-either-of-the-two",
+      "claim": "The person named for a workflow is told of a failed run of somebody else's clock, and may let it go on.",
+      "file": "db/migrations/0404_workflow_clock.sql",
+      "original": "    nullif(north_star_internal.workflow_owner_of(i.tenant_id, i.environment_id, i.legal_entity_id, i.workflow_id),\n",
+      "replacement": "    nullif(i.trigger_principal_id,\n",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "whose clock it is and whose workflow it is are two: both are told, and either lets it go on or puts it away",
+          "expected": "strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "start1-who-left-whatever-was-found",
+      "claim": "The clock of somebody who left stops also when the look at the view gave another reason, or found nothing.",
+      "file": "db/migrations/0404_workflow_clock.sql",
+      "original": "  gone := EXISTS (SELECT FROM platform.schedules s",
+      "replacement": "  gone := result->>'reason' = 'holder' AND EXISTS (SELECT FROM platform.schedules s",
+      "test": {
+        "files": ["test/postgres/workflow-clock-each.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock-each.test.ts",
+          "name": "its person leaves: the clock stops as such, whether something was there or not",
+          "expected": "nothing, account"
+        }
+      ]
+    },
+    {
+      "name": "start1-another-role-is-no-lost-right",
+      "claim": "A role of somebody else that changes between the question and the write stops no run by the clock: it is asked again.",
+      "file": "packages/postgres-provider/src/workflow-gateway.ts",
+      "original": "(error.code === 'WORKFLOW_POLICY_CHANGED' && run.kind === 'clock'))",
+      "replacement": "false)",
+      "test": {
+        "files": ["test/postgres/workflow-clock.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/workflow-clock.test.ts",
+          "name": "a role of somebody else changes between the question and the write: it is asked again, and goes on",
+          "expected": "strictly deep-equal"
         }
       ]
     },
@@ -142,8 +242,8 @@
       "name": "start1-put-away-by-whom",
       "claim": "A failed run is put away by who may stop a run or whose it is.",
       "file": "db/migrations/0404_workflow_clock.sql",
-      "original": " AND north_star_internal.workflow_run_owner(i)=person)) THEN RETURN false; END IF;\n",
-      "replacement": ")) THEN RETURN false; END IF;\n",
+      "original": " AND person=ANY(north_star_internal.workflow_run_owners(i))))) THEN RETURN false; END IF;\n",
+      "replacement": "))) THEN RETURN false; END IF;\n",
       "test": {
         "files": ["test/postgres/workflow-clock.test.ts"]
       },

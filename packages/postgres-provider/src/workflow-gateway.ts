@@ -679,6 +679,14 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
         error instanceof SemanticOperationPolicyDeniedError
       )
         throw new WorkflowEffectRefusal('current-policy-refused');
+      // Some right of somebody moved since the question: for a run by the clock
+      // it is asked anew, and only an answer of no stops it.
+      if (
+        error instanceof ModuleRuntimeInterpreterError &&
+        (error.code === 'WORKFLOW_PERSON_BUSY' ||
+          (error.code === 'WORKFLOW_POLICY_CHANGED' && run.kind === 'clock'))
+      )
+        throw new WorkflowTryLater(error.message, { cause: error });
       if (
         error instanceof ModuleRuntimeInterpreterError &&
         (error.code === 'WORKFLOW_STALE_FENCE' ||
@@ -695,11 +703,6 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
                 ? 'approval-no-longer-stands'
                 : 'current-policy-refused',
         );
-      if (
-        error instanceof ModuleRuntimeInterpreterError &&
-        error.code === 'WORKFLOW_PERSON_BUSY'
-      )
-        throw new WorkflowTryLater(error.message, { cause: error });
       if (
         error instanceof ModuleRuntimeInterpreterError &&
         error.code === FOLLOW_UP_OPEN
@@ -731,7 +734,8 @@ export class PostgresWorkflowGateway implements WorkflowGateway {
       (client) =>
         client.query<{ role_id: string; role_key: string }>(
           'SELECT role_id, role_key FROM platform.workflow_approved_roles($1, $2)',
-          [run.pointer_id, run.execution_fence],
+          // Where the approver's rights of that day were read (`approver_grants`).
+          [run.pointer_id, run.initial_fence],
         ),
     );
     return new Map(rows.map(({ role_id, role_key }) => [role_id, role_key]));

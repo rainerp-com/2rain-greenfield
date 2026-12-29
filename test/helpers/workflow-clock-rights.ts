@@ -282,6 +282,85 @@ export async function clockRightScenarios(t: Steps, desk: ClockDesk) {
   );
 
   await t.test(
+    'a role of somebody else changes between the question and the write: it is asked again, and goes on',
+    async () => {
+      const fay = await desk.somebody('Fay', opens, {});
+      const ivo = await desk.somebody('Ivo', {});
+      const run = await begins(fay);
+      await step();
+      const other = await desk.pool.connect();
+      try {
+        await other.query('BEGIN');
+        await other.query(
+          'SELECT 1 FROM platform.current_policy_epochs WHERE tenant_id=$1 FOR UPDATE',
+          [desk.tenantId],
+        );
+        const going = step();
+        for (let look = 0; look < 200; look += 1) {
+          const { rows } = await desk.pool.query(
+            "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'",
+          );
+          if (rows.length) break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        // Somebody it has nothing to do with loses a right.
+        await other.query(
+          `UPDATE platform.current_policy_permission_grants g SET revoked_at=clock_timestamp() FROM platform.current_policy_memberships m
+            WHERE (m.tenant_id,m.environment_id,m.role_id)=(g.tenant_id,g.environment_id,g.role_id) AND m.principal_id=$1 AND g.permission_id LIKE '%tally_create'`,
+          [ivo.principalId],
+        );
+        await other.query('COMMIT');
+        await going;
+      } finally {
+        await other.query('ROLLBACK');
+        other.release();
+      }
+      assert.deepEqual(await run.now(), ['RUNNABLE', null]);
+      assert.equal(await desk.tries(run.runId), 0);
+      await desk.work();
+      assert.deepEqual(await run.now(), ['COMPLETED', null]);
+      assert.equal((await fresh()).length, 3);
+    },
+  );
+
+  await t.test(
+    'whose clock it is and whose workflow it is are two: both are told, and either lets it go on or puts it away',
+    async () => {
+      const gil = await desk.somebody('Gil', opens, {});
+      const hal = await desk.somebody('Hal', opens, {});
+      const ivy = await desk.somebody('Ivy', opens, {});
+      const stops = async () => {
+        await desk.right(gil, ['tally', 'create'], false);
+        await desk.work();
+        await desk.right(gil, ['tally', 'create'], true);
+      };
+      const run = await begins(gil);
+      await desk.give(ada, WORKFLOW, hal);
+      await stops();
+      for (const one of [gil, hal]) {
+        const told = await desk.failed(one, run.runId);
+        assert.deepEqual(
+          [told?.mine, told?.mayGoOn, told?.ownerName],
+          [true, true, 'Gil and Hal'],
+        );
+      }
+      assert.equal(await desk.failed(ivy, run.runId), undefined);
+      assert.equal(
+        await desk.asks(ivy, 'workflow_try_again', run.runId),
+        false,
+      );
+      assert.equal(await desk.asks(ivy, 'workflow_stop_run', run.runId), false);
+      assert.equal(await desk.goOn(hal, run.runId), true);
+      await stops();
+      assert.equal(await desk.goOn(gil, run.runId), true);
+      await stops();
+      assert.equal(await desk.putAway(hal, run.runId), true);
+      assert.deepEqual(await run.now(), ['CANCELLED', 'put-away']);
+      await fresh();
+    },
+  );
+
+  await t.test(
     'who has left: it stops, goes on for nobody, and somebody else sets the clock',
     async () => {
       const eve = await desk.somebody('Eve', opens, {});

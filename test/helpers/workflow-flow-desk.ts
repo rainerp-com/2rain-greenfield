@@ -30,20 +30,9 @@ import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/wo
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { worldOver } from '../agent/agent-world.js';
-import { entity, flowRelease } from './workflow-flow-world.js';
+import { entity, flowRelease, type FlowMade } from './workflow-flow-world.js';
 
-export interface FlowMade {
-  readonly workflowId: string;
-  readonly trigger: unknown;
-  readonly grants: {
-    readonly operations: readonly string[];
-    readonly queries: readonly string[];
-    readonly proposes?: readonly string[];
-    readonly reads?: readonly string[];
-  };
-  readonly body: string;
-  readonly fixtures: readonly unknown[];
-}
+export type { FlowMade } from './workflow-flow-world.js';
 export type Actor = 'manager' | 'buyer';
 /** Types of ours that these tests need a right on, beside the company's own. */
 const OURS = new Set(['party', 'inventory_movement']);

@@ -143,7 +143,10 @@ import {
   formReceipts,
   stepEngines,
 } from './step-engines.js';
-import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
+import {
+  WORKFLOW_CLOCK_PART,
+  WORKFLOW_OPEN_SOURCE,
+} from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
 import {
   APPROVAL_SOURCES,
@@ -1026,7 +1029,7 @@ export function composeServingGateways(
         elsewhere: (await workflowAnswers.open(view)).rows.filter(
           (one) =>
             one.company !== company ||
-            !partIds.includes(one.record.recordTypeId),
+            !partIds.includes(one.record?.recordTypeId ?? WORKFLOW_CLOCK_PART),
         ).length,
       }),
       // The same worklist and right as the record's page asks.
