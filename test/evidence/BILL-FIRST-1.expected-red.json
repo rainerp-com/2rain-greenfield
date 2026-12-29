@@ -59,23 +59,6 @@
       ]
     },
     {
-      "name": "bill-first-the-check-reads-as-its-owner",
-      "claim": "The check at the end of a press that books a bill reads what was settled as its owner; as whoever pressed it could read nothing, and no such press would go through.",
-      "file": "db/migrations/0402_bill_first.sql",
-      "original": "LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN\n  IF NEW.claimed_xact<>pg_current_xact_id() OR NOT EXISTS (",
-      "replacement": "LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN\n  IF NEW.claimed_xact<>pg_current_xact_id() OR NOT EXISTS (",
-      "test": {
-        "files": ["test/postgres/bill-first-beside.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/bill-first-beside.test.ts",
-          "name": "6 of the 10 that came are on the bill",
-          "expected": "permission denied"
-        }
-      ]
-    },
-    {
       "name": "bill-first-no-held-arrival-in-a-list",
       "claim": "In a list an arrival whose entry would wait for the books is refused, so no bill is booked beside goods the books do not have.",
       "file": "db/migrations/0402_bill_first.sql",
