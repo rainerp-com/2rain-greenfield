@@ -519,7 +519,7 @@ export function createSurfaceRuntimeServer(
         );
       // FILL-FROM-FILE-2: forms draw the button only when this request is
       // served beside the composed fill route.
-      return fill ? withFormFillOffer(page, fill.here) : page();
+      return fill ? withFormFillOffer(page, fill.here, fill.lines) : page();
     };
     const probe = options.requestWork;
     void (probe
@@ -3422,6 +3422,7 @@ function writeHtml(
   );
 }
 import { assistantCompany } from './surface-runtime.js';
+import { openPaperForm } from './document-editor.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 
@@ -3436,5 +3437,6 @@ export function createFormFillEndpoint(
         assistantCompany(view, options.queryGateway, page),
     },
     resolveFormFillTarget,
+    openPaperForm,
   );
 }

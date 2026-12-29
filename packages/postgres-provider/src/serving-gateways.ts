@@ -117,6 +117,7 @@ import {
   openCameraEngine,
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
+import { paperService } from './paper-service.js';
 import { recordWithLines } from './record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
@@ -1332,6 +1333,7 @@ export function composeServingGateways(
     recordCodes,
     fileImports,
     recordWithLines: withLines,
+    papers: paperService(runtimePool, queryGateway, withLines),
     pressTold,
     recordMerges,
     companyMoves,

@@ -17,6 +17,7 @@ import {
   PAPER_LINES_MAX,
   type PaperTarget,
 } from '../../packages/runtime/src/file-lines.js';
+import { paperTargetOf } from '../../packages/postgres-provider/src/paper-record.js';
 import type { FileTableCell } from '../../packages/runtime/src/file-table.mjs';
 
 const field = (over: Partial<FillField>): FillField => ({
@@ -312,4 +313,59 @@ test('a form without lines and links asks and answers byte for byte as before', 
   const { lines, links, ...rest } = admitPaper(plain, [PDF], reply);
   assert.deepEqual([lines, links], [[], []]);
   assert.deepEqual(rest, admitReply(plain.fields, [PDF], reply));
+});
+
+test('no field and no link by which money goes somewhere is asked of a paper', () => {
+  const entityId = 'northstar.app:entity.custom_reed_slip';
+  const text = (name: string, label: string) => ({
+    fieldId: f(name),
+    label,
+    entity: { targetId: entityId },
+    fieldType: { kind: 'textFieldType' },
+  });
+  const names = ['slip_number', 'slip_iban', 'slip_pays'];
+  const link = (relationId: string) => ({
+    relationId,
+    targetEntityId: 'northstar.app:entity.custom_reed_party',
+    required: false,
+  });
+  const target = paperTargetOf(
+    {
+      entities: [{ entityId, label: 'Reed slip' }],
+      fields: [
+        text('slip_number', 'Slip'),
+        text('slip_iban', 'Where it goes'),
+        text('slip_pays', 'Bank account'),
+      ],
+      relations: [],
+    },
+    [
+      {
+        lifecycle: 'active',
+        operationId: 'northstar.app:operation.custom_reed_slip_create',
+        effect: { kind: 'createRecordEffect', entity: { targetId: entityId } },
+        inputContract: {
+          writableFieldIds: names.map(f),
+          fields: [],
+          relationInputs: [
+            link(GROWER),
+            link('northstar.app:relation.custom_reed_slip_to'),
+          ],
+        },
+      },
+    ] as never,
+    entityId,
+    {
+      link: (id) => (id === GROWER ? 'Grower' : 'Bank account'),
+      column: () => '',
+    },
+  )!;
+  assert.deepEqual(
+    [
+      ...target.fields.map(({ label }) => label),
+      ...target.links.map(({ label }) => label),
+    ],
+    ['Slip', 'Grower'],
+    'a paper was asked where the money goes',
+  );
 });

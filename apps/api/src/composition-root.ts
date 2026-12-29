@@ -432,6 +432,9 @@ export async function startComposedApplication(
                 runtime.identityMode === 'LOCAL_DEMO'
                   ? runtime.mailFiles
                   : undefined,
+                runtime.identityMode === 'LOCAL_DEMO'
+                  ? runtime.papers
+                  : undefined,
               ),
             }
           : {}),

@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "packet": "BILL-IN-1",
+  "entries": [
+    {
+      "name": "paper-line-not-lost",
+      "claim": "A line of a paper that cannot be placed is told, never dropped in silence.",
+      "file": "packages/runtime/src/file-lines.ts",
+      "original": "      placeless += 1;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/paper-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-lines.test.ts",
+          "name": "a line that cannot be read stands empty with its reason, and is not dropped",
+          "expected": "could not be placed"
+        }
+      ]
+    },
+    {
+      "name": "paper-names-no-record-by-id",
+      "claim": "The ID of a record printed on a paper links nothing.",
+      "file": "packages/runtime/src/file-lines.ts",
+      "original": "    else if (RECORD_ID.test(value))",
+      "replacement": "    else if (value === '')",
+      "test": {
+        "files": ["test/unit/paper-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-lines.test.ts",
+          "name": "a link that is a record’s own ID on the paper is no link",
+          "expected": "deep-equal|deepEqual|Expected values"
+        }
+      ]
+    },
+    {
+      "name": "paper-never-says-where-money-goes",
+      "claim": "No link by which money goes somewhere is asked of a paper.",
+      "file": "packages/postgres-provider/src/paper-record.ts",
+      "original": "              !isNeverFilled(relationId, linkLabel(relationId)),",
+      "replacement": "              relationId !== '',",
+      "test": {
+        "files": ["test/unit/paper-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/paper-lines.test.ts",
+          "name": "no field and no link by which money goes somewhere is asked of a paper",
+          "expected": "a paper was asked where the money goes"
+        }
+      ]
+    },
+    {
+      "name": "paper-total-is-compared",
+      "claim": "A total of the paper that its lines do not make is told with both figures, and ours is written.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "          kind.totals.includes(fieldId) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/paper-record.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-record.test.ts",
+          "name": "lines that do not add up to the paper’s total are told, ours stays",
+          "expected": "doubts|ready|status"
+        }
+      ]
+    },
+    {
+      "name": "paper-form-is-its-persons",
+      "claim": "A paper is never read into the open form of somebody else.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "    !buffer ||\n    buffer.owner !== workspacePrincipalKey(view) ||\n    buffer.release !==",
+      "replacement": "    !buffer ||\n    buffer.release !==",
+      "test": {
+        "files": ["test/postgres/paper-form-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-form-clicks.test.ts",
+          "name": "the open form of one person is nothing to another",
+          "expected": "404"
+        }
+      ]
+    },
+    {
+      "name": "paper-keeps-what-was-typed",
+      "claim": "What a person typed stays, and the paper's own is said beside it.",
+      "file": "apps/web/src/document-editor.ts",
+      "original": "      if (!free(fieldId) && plain(draft.values[fieldId]) !== plain(value)) {",
+      "replacement": "      if (!free(fieldId) && plain(value) === '') {",
+      "test": {
+        "files": ["test/postgres/paper-form-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/paper-form-clicks.test.ts",
+          "name": "each line is there, linked or marked, and nothing is saved",
+          "expected": "My own name"
+        }
+      ]
+    }
+  ]
+}

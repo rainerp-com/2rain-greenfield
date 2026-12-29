@@ -31,7 +31,13 @@ import {
   type FormFillAnswer,
 } from './file-read.js';
 import type { FileTable } from './file-table.mjs';
-import { RECORD_WITH_LINES_LIMITS } from './record-with-lines.js';
+import {
+  RECORD_WITH_LINES_LIMITS,
+  type GivenDifference,
+  type GivenPlace,
+  type RecordWithLinesRequest,
+} from './record-with-lines.js';
+import type { RequestRuntimeView } from './request-runtime-view.js';
 
 /** As many as the one writer makes at once. */
 export const PAPER_LINES_MAX = RECORD_WITH_LINES_LIMITS.lines;
@@ -43,6 +49,8 @@ const RECORD_ID = /^\s*[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\s*$/iu;
 export interface PaperLink {
   readonly relationId: string;
   readonly label: string;
+  /** A text field that keeps the record's ID, not a link of its own. */
+  readonly field?: true;
 }
 interface PaperPart {
   readonly fields: readonly FillField[];
@@ -293,4 +301,48 @@ export async function readPaper(
         : 'The assistant could not finish reading. Try fewer files.',
     );
   return { reply: turn.text, answer: admitPaper(target, files, turn.text) };
+}
+
+/** Something a person has to look at, and where it stands. */
+export interface PaperMark extends GivenPlace {
+  /** The field or link it is about; null: the line, or the paper itself. */
+  readonly id: string | null;
+  readonly reason: string;
+}
+export interface PaperGiven {
+  readonly given: Pick<RecordWithLinesRequest, 'values' | 'links' | 'lines'>;
+  /** Everything that stands empty or needs a look, in the paper's order. */
+  readonly marks: readonly PaperMark[];
+}
+export interface PaperReading extends PaperGiven {
+  readonly answer: PaperAnswer;
+}
+/** What the server knows of a paper for one record type, for any page. */
+export interface PaperService {
+  /** Null: no record of this type can be made from given values. */
+  targetOf(
+    view: RequestRuntimeView,
+    entityId: string,
+  ): Promise<PaperTarget | null>;
+  /** Finds what the paper names, as this person. */
+  given(
+    view: RequestRuntimeView,
+    paper: {
+      readonly entityId: string;
+      readonly company: string;
+      readonly target: PaperTarget;
+      readonly answer: PaperAnswer;
+    },
+  ): Promise<PaperReading>;
+  /** Figures that are not what the design works out of these lines; null: they
+   * cannot be compared, because something is missing or cannot stand. It is a
+   * rehearsal of the one writer, always undone. */
+  compare(
+    view: RequestRuntimeView,
+    record: {
+      readonly entityId: string;
+      readonly company: string;
+      readonly given: PaperGiven['given'];
+    },
+  ): Promise<readonly GivenDifference[] | null>;
 }

@@ -11215,7 +11215,8 @@ const renderPopupFillButton = (
 export function renderFillButton(target: {
   readonly surfaceId: string;
   readonly operationId: string;
-  readonly mode: FillMode | 'popup';
+  /** `document`: a form with lines, by the name of the open draft. */
+  readonly mode: FillMode | 'popup' | 'document';
   readonly recordId: string | null;
   readonly actionId?: string;
   readonly fieldIds: readonly string[];

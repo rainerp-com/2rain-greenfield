@@ -16,7 +16,10 @@ import {
 import type { DesignWords } from './design-words.js';
 import type {
   PaperAnswer,
+  PaperGiven,
   PaperLines,
+  PaperLink,
+  PaperMark,
   PaperRow,
   PaperTarget,
 } from '../../runtime/src/file-lines.js';
@@ -31,7 +34,6 @@ import type {
   GivenLines,
   GivenPlace,
   GivenRecord,
-  RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
 import type { RegisteredOperationDefinition } from '../../runtime/src/semantic-operation-gateway.js';
 
@@ -51,6 +53,8 @@ export interface PaperDesign {
     readonly lifecycle?: string;
     readonly entity: Ref;
     readonly orderKey?: number;
+    /** Different on every record: a code it can be found by. */
+    readonly businessKey?: unknown;
     readonly fieldType: {
       readonly kind: string;
       readonly precision?: number;
@@ -112,10 +116,16 @@ export function paperTargetOf(
   entityId: string,
   /** What the form calls its links; a line's by its link to the record. */
   words: Pick<DesignWords, 'link' | 'column'>,
+  /** The text fields of the forms that keep another record's ID. */
+  picks: ReadonlySet<string> = new Set(),
 ): PaperTarget | null {
   const part = (typeId: string, parent: string | null) => {
     const contract = createOf(operations, typeId)?.inputContract;
     if (!contract) return null;
+    const linkLabel = (relationId: string) =>
+      parent === null
+        ? words.link(relationId)
+        : words.column(parent, relationId);
     const writable = new Set(contract.writableFieldIds);
     const assigned = new Set(
       (contract.assignedFields ?? []).map(({ fieldId }) => fieldId as string),
@@ -128,6 +138,7 @@ export function paperTargetOf(
       .sort((a, b) => (a.orderKey ?? 0) - (b.orderKey ?? 0));
     const fields: FillField[] = [];
     const others: DrawnField[] = [];
+    const picked: PaperLink[] = [];
     const evidence = new Set(
       (contract.resolvedValues ?? []).flatMap((rule) =>
         startingEvidence(rule as CompiledStartingValue),
@@ -142,6 +153,14 @@ export function paperTargetOf(
         (parent !== null && fieldId.endsWith('_line_number'))
       )
         continue;
+      if (
+        picks.has(fieldId) &&
+        writable.has(fieldId) &&
+        !isNeverFilled(fieldId, label)
+      ) {
+        picked.push({ relationId: fieldId, label, field: true });
+        continue;
+      }
       const asked =
         (writable.has(fieldId) || derived.has(fieldId)) &&
         isFillableKind(fieldType.kind) &&
@@ -166,6 +185,7 @@ export function paperTargetOf(
           .filter(live)
           .map(({ optionId, label: name }) => ({ id: optionId, label: name })),
         allowedTexts: bounds?.allowedTexts ?? null,
+        ...(derived.has(fieldId) && { compared: true as const }),
       });
     }
     // A total over lines, as the paper prints it: compared, never written.
@@ -183,18 +203,23 @@ export function paperTargetOf(
           unit: null,
           options: [],
           allowedTexts: null,
+          compared: true,
         });
     return {
       fields,
-      links: contract.relationInputs
-        .filter(({ relationId }) => relationId !== parent)
-        .map(({ relationId }) => ({
-          relationId,
-          label:
-            parent === null
-              ? words.link(relationId)
-              : words.column(parent, relationId),
-        })),
+      links: [
+        ...picked,
+        ...contract.relationInputs
+          .filter(
+            ({ relationId }) =>
+              relationId !== parent &&
+              !isNeverFilled(relationId, linkLabel(relationId)),
+          )
+          .map(({ relationId }) => ({
+            relationId,
+            label: linkLabel(relationId),
+          })),
+      ],
       others,
     };
   };
@@ -228,10 +253,6 @@ export function paperTargetOf(
   };
 }
 
-/** Something a person has to look at, and where it stands. */
-export interface PaperMark extends GivenPlace {
-  readonly reason: string;
-}
 const UNSURE: Readonly<Record<UnsureReason, string>> = {
   unsure: 'The file could not be read with certainty here. Left empty.',
   notInSnippet:
@@ -249,12 +270,6 @@ export type NameFinder = (
   words: string,
 ) => Promise<{ readonly id: string } | { readonly reason: string }>;
 
-export interface PaperGiven {
-  readonly given: Pick<RecordWithLinesRequest, 'values' | 'links' | 'lines'>;
-  /** Everything that stands empty or needs a look, in the paper's order. */
-  readonly marks: readonly PaperMark[];
-}
-
 /** The answer as the writer takes it. A link that names no record, or several,
  * is left out and marked; the line itself stays. */
 export async function paperGiven(
@@ -271,22 +286,30 @@ export async function paperGiven(
     return known;
   };
   const one = async (
+    own: Pick<PaperTarget, 'links'>,
     row: PaperRow,
     place: Omit<GivenPlace, 'column'>,
   ): Promise<GivenRecord> => {
-    const mark = (column: string | null, reason: string) =>
-      void marks.push({ ...place, column, reason });
+    const mark = (id: string | null, column: string | null, reason: string) =>
+      void marks.push({ ...place, id, column, reason });
     const links: Record<string, string> = {};
+    const picks: Record<string, string> = {};
     for (const { relationId, label, words, notes } of row.links) {
       const record = await found(relationId, label, words);
-      if ('id' in record) links[relationId] = record.id;
-      else mark(label, record.reason);
-      if (notes?.length) mark(label, `Check this: ${notes.join('; ')}.`);
+      if ('id' in record)
+        (own.links.find((one) => one.relationId === relationId)?.field
+          ? picks
+          : links)[relationId] = record.id;
+      else mark(relationId, label, record.reason);
+      if (notes?.length)
+        mark(relationId, label, `Check this: ${notes.join('; ')}.`);
     }
-    for (const { label, reason } of row.unsure) mark(label, UNSURE[reason]);
-    for (const { label, notes, readings } of row.fields)
+    for (const { fieldId, label, reason } of row.unsure)
+      mark(fieldId, label, UNSURE[reason]);
+    for (const { fieldId, label, notes, readings } of row.fields)
       if (notes?.length || readings?.length)
         mark(
+          fieldId,
           label,
           `Check this: ${[...(notes ?? []), ...(readings?.length ? [`it can be read as ${readings.join(' or ')}`] : [])].join('; ')}.`,
         );
@@ -294,20 +317,28 @@ export async function paperGiven(
       place.line !== null &&
       row.fields.length + row.links.length + row.unsure.length === 0
     )
-      mark(null, 'Nothing of this line could be read. It stands empty.');
+      mark(null, null, 'Nothing of this line could be read. It stands empty.');
     return {
-      values: Object.fromEntries(
-        row.fields.map(({ fieldId, value }) => [fieldId, value]),
-      ),
+      values: {
+        ...Object.fromEntries(
+          row.fields.map(({ fieldId, value }) => [fieldId, value]),
+        ),
+        ...picks,
+      },
       links,
     };
   };
-  const header = await one(answer, { kind: null, line: null });
+  const header = await one(target, answer, { kind: null, line: null });
   const lines: GivenLines[] = [];
   for (const [at, kind] of answer.lines.entries()) {
     const rows: GivenRecord[] = [];
     for (const [index, row] of kind.rows.entries())
-      rows.push(await one(row, { kind: kind.label, line: index + 1 }));
+      rows.push(
+        await one(target.lines[at]!, row, {
+          kind: kind.label,
+          line: index + 1,
+        }),
+      );
     const { parentRelationId } = target.lines[at]!;
     if (rows.length)
       lines.push({
@@ -317,7 +348,13 @@ export async function paperGiven(
       });
   }
   for (const notice of answer.notices)
-    marks.push({ kind: null, line: null, column: null, reason: notice });
+    marks.push({
+      kind: null,
+      line: null,
+      id: null,
+      column: null,
+      reason: notice,
+    });
   return { given: { ...header, lines }, marks };
 }
 

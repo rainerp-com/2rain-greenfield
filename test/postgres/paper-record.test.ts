@@ -188,6 +188,20 @@ test('a paper with thirty lines becomes a record with thirty lines', async (t) =
       },
     );
 
+    await t.test('without a reader the form is what it was', async () => {
+      const page = await fetch(
+        `${w.f.app.baseUrl}/?${new URLSearchParams({
+          surface: `${FESTIVAL.replace(':entity.', ':surface.')}_form`,
+          [`${FESTIVAL.replace(':entity.', ':parameter.')}_get_legal_entity_scope`]:
+            w.f.scope,
+        }).toString()}`,
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+      );
+      const html = await page.text();
+      assert.match(html, /draft-editor-form/u);
+      assert.doesNotMatch(html, /<div class="form-fill"|takePaper/u);
+    });
+
     await t.test('an advert says nothing of this type', async () => {
       const { answer } = await read({}, []);
       assert.equal(saysNothing(answer), true);

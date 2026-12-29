@@ -156,6 +156,8 @@ export interface FillField {
   /** Enum option ids with their labels. */
   readonly options: readonly { readonly id: string; readonly label: string }[];
   readonly allowedTexts: readonly string[] | null;
+  /** BILL-IN-1: worked out by the design: compared with ours, never written. */
+  readonly compared?: true;
 }
 
 /**

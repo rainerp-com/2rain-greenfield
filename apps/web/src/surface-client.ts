@@ -2065,7 +2065,7 @@ export const SURFACE_CLIENT_SCRIPT =
     const hereList = block.querySelector('[data-fill-here-list]');
     const claimOf = (what) => new URLSearchParams({
       formFill: what, surface: block.dataset.fillSurface, operation: block.dataset.fillOperation,
-      mode: block.dataset.fillMode, record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
+      mode: block.dataset.fillMode, draft: block.dataset.fillMode === 'document' ? block.dataset.fillOperation : '', record: block.dataset.fillRecord, action: block.dataset.fillAction, page: window.location.search,
     });
     const post = (what, body) => {
       const csrf = document.querySelector('meta[name=erp-csrf]')?.content;
@@ -2095,6 +2095,9 @@ export const SURFACE_CLIENT_SCRIPT =
         const response = await post('read', body);
         const answer = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(answer.message || 'The file could not be read. Try again.');
+        // BILL-IN-1: a form with lines keeps the paper at the server; an ordinary
+        // press, with all that was typed, takes it in.
+        if (answer.laid) { say('Read. It is being filled in…'); form.requestSubmit(form.querySelector('[data-fill-take]')); return; }
         const results = answer.fields.map((item) => mark(item));
         const unusable = answer.unsure.filter((entry) => entry.reason === 'notAccepted').concat(answer.fields.filter((item, index) => results[index] === 'none'));
         const unsure = answer.unsure.filter((entry) => entry.reason !== 'notAccepted');

@@ -25,6 +25,7 @@ import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
+import type { PaperService } from '../../runtime/src/file-lines.js';
 import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
@@ -386,6 +387,8 @@ export interface ComposedApplicationRuntime {
   readonly fileImport: RecordFileImportGateway;
   /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
   readonly recordWithLines: RecordWithLinesGateway;
+  /** BILL-IN-1: what a paper with lines is, for any type; it writes nothing. */
+  readonly papers: PaperService;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -735,6 +738,7 @@ export async function createComposedApplicationRuntime(
       recordCodes,
       fileImports,
       recordWithLines,
+      papers,
       pressTold,
       recordMerges,
       companyMoves,
@@ -811,6 +815,7 @@ export async function createComposedApplicationRuntime(
       recordCodes,
       fileImport: fileImports(randomBytes(32)),
       recordWithLines,
+      papers,
       pressTold,
       recordMerges,
       companyMoves,

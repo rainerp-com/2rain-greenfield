@@ -32,6 +32,13 @@ import {
 } from '../../../packages/runtime/src/file-read.js';
 import type { AuthenticatedRequestRuntimeEntryAdapter } from '@north-star/runtime/request-runtime-view';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
+import {
+  readPaper,
+  type PaperReading,
+  type PaperService,
+  type PaperTarget,
+} from '../../../packages/runtime/src/file-lines.js';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { DocumentRequestError } from '../../../packages/runtime/src/document-gateway.js';
 import type {
   SemanticOperationGateway,
@@ -43,13 +50,19 @@ type View = RuntimeViewContract.RequestRuntimeView;
 export type FillMode = 'create' | 'edit';
 
 /** Set only while a page is served beside the composed fill route. */
-const formFillOffer = new AsyncLocalStorage<{ readonly here: boolean }>();
+const formFillOffer = new AsyncLocalStorage<{
+  readonly here: boolean;
+  readonly lines: boolean;
+}>();
 export const withFormFillOffer = <T>(
   work: () => T,
   /** MAIL-2: there are files that are here already to choose from. */
   here = false,
-): T => formFillOffer.run({ here }, work);
+  /** BILL-IN-1: forms with lines are filled here too. */
+  lines = false,
+): T => formFillOffer.run({ here, lines }, work);
 export const formFillOffered = () => formFillOffer.getStore() !== undefined;
+export const linesFillOffered = () => formFillOffer.getStore()?.lines === true;
 export const filesHereOffered = () => formFillOffer.getStore()?.here === true;
 
 export interface FormFillEndpointOptions {
@@ -62,6 +75,8 @@ export interface FormFillEndpointOptions {
   readonly model: FileReaderModel;
   /** MAIL-2: files that are here already, such as those of an email. */
   readonly here?: FillFileSource;
+  /** BILL-IN-1: what a paper with lines is, for any record type. */
+  readonly papers?: PaperService;
   /** The page's company, proved through the person's workspace entry. */
   readonly company: (
     view: View,
@@ -84,8 +99,33 @@ export type FormFillTargetResolver = (
   claim: URLSearchParams,
 ) => Promise<FormFillTarget>;
 
+/** BILL-IN-1: the open, unsaved form with lines that a paper is laid into. It
+ * is this person's own; the paper waits there until the page takes it in. */
+export interface OpenPaperForm {
+  readonly entityId: string;
+  readonly company: string;
+  /** Only what this form draws, by the names it draws it with. */
+  readonly drawn: (target: PaperTarget) => PaperTarget;
+  /** So many lines it can still take. */
+  readonly room: number;
+  readonly lay: (
+    reading: PaperReading,
+    fileNames: readonly string[],
+    /** Asked when the page takes it in, of the form as it stands then. */
+    compare: (
+      view: View,
+      given: PaperReading['given'],
+    ) => ReturnType<PaperService['compare']>,
+  ) => void;
+}
+export type PaperFormOpener = (
+  view: View,
+  session: string,
+) => OpenPaperForm | null;
+
 export interface FormFillEndpoint {
   readonly here: boolean;
+  readonly lines: boolean;
   handle(
     request: IncomingMessage,
     response: ServerResponse,
@@ -106,10 +146,12 @@ const READ_MILLISECONDS = 120_000;
 export function createFormFillRoute(
   options: FormFillEndpointOptions,
   resolveTarget: FormFillTargetResolver,
+  openForm: PaperFormOpener = () => null,
 ): FormFillEndpoint {
   let active = 0;
   return {
     here: options.here !== undefined,
+    lines: options.papers !== undefined,
     async handle(request, response, url, trusted) {
       response.setHeader('cache-control', 'private, no-store');
       response.setHeader('x-content-type-options', 'nosniff');
@@ -179,14 +221,53 @@ export function createFormFillRoute(
   }
   /** The files that are here already and this person may fill this form from. */
   async function listed(view: View, claim: URLSearchParams) {
-    const target = await resolveTarget(options, view, claim);
+    const fields =
+      claim.get('mode') === 'document'
+        ? (await openedForm(view, claim)).target.fields
+        : (await resolveTarget(options, view, claim)).fields;
     const company = options.here && (await companyOf(view, claim));
     return {
       files:
-        target.fields.length > 0 && company
+        fields.length > 0 && company
           ? await options.here!.list(view, company)
           : [],
     };
+  }
+
+  /** BILL-IN-1: the open form of the claim, as this person, in the company of
+   * the page, where they may add the record and its lines. */
+  async function openedForm(view: View, claim: URLSearchParams) {
+    const unavailable = () => new FileReadRefusal(404, FORM_FILL_UNAVAILABLE);
+    const form = openForm(view, claim.get('draft') ?? '');
+    if (!options.papers || !form) throw unavailable();
+    if ((await companyOf(view, claim)) !== form.company) throw unavailable();
+    const whole = await options.papers.targetOf(view, form.entityId);
+    if (!whole) throw unavailable();
+    const target = form.drawn(whole);
+    const types = new Set([
+      form.entityId,
+      ...target.lines.map(({ entityId }) => entityId),
+    ]);
+    const creates = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).flatMap((one) =>
+      one.lifecycle === 'active' &&
+      one.effect.kind === 'createRecordEffect' &&
+      types.has(one.effect.entity.targetId)
+        ? [one.operationId]
+        : [],
+    );
+    for (const operationId of creates)
+      if (
+        (await options.operationGateway
+          .previewTaskEligibility(view, [operationId], form.company)
+          .catch(() => 'ineligible')) !== 'eligible'
+      )
+        throw new FileReadRefusal(
+          403,
+          'You cannot save this form, so it cannot be filled.',
+        );
+    return { form, target };
   }
 
   async function fill(
@@ -194,10 +275,69 @@ export function createFormFillRoute(
     request: IncomingMessage,
     claim: URLSearchParams,
     signal: AbortSignal,
-  ): Promise<FormFillAnswer> {
+  ): Promise<FormFillAnswer | { readonly laid: true }> {
+    if (claim.get('mode') === 'document') {
+      const { form, target } = await openedForm(view, claim);
+      const { files, notices } = await checked(view, request, claim, signal);
+      const { answer } = await readPaper(target, files, options.model, signal);
+      const count = answer.lines.reduce(
+        (sum, { rows }) => sum + rows.length,
+        0,
+      );
+      if (count > form.room)
+        throw new FileReadRefusal(
+          413,
+          `This paper has ${String(count)} lines, and this form can take ${String(form.room)} more. Nothing was filled in.`,
+        );
+      const reading = await options.papers!.given(view, {
+        entityId: form.entityId,
+        company: form.company,
+        target,
+        answer: { ...answer, notices: [...notices, ...answer.notices] },
+      });
+      form.lay(
+        reading,
+        files.map(({ fileName }) => fileName),
+        (now, given) =>
+          options.papers!.compare(now, {
+            entityId: form.entityId,
+            company: form.company,
+            given,
+          }),
+      );
+      return { laid: true };
+    }
     const target = await resolveTarget(options, view, claim);
     if (target.fields.length === 0)
       throw new FileReadRefusal(404, FORM_FILL_UNAVAILABLE);
+    const { files, notices } = await checked(view, request, claim, signal);
+    const cells = files.some((file) => file.tables);
+    const turn = await options.model.read({
+      system: fillSystemPrompt(target.formName, target.fields, { cells }),
+      parts: fileReadParts(files),
+      schema: fillOutputSchema(target.fields, { cells }),
+      signal,
+    });
+    if (turn.stop !== 'end')
+      throw new FileReadRefusal(
+        422,
+        turn.stop === 'refusal'
+          ? 'The assistant declined to read this file.'
+          : 'The assistant could not finish reading. Try fewer files.',
+      );
+    const reply = admitReply(target.fields, files, turn.text, target.others);
+    return notices.length
+      ? { ...reply, notices: [...notices, ...reply.notices] }
+      : reply;
+  }
+
+  /** The files of the request, checked and scanned; read after every refusal. */
+  async function checked(
+    view: View,
+    request: IncomingMessage,
+    claim: URLSearchParams,
+    signal: AbortSignal,
+  ) {
     const files: FileReadInput[] = [];
     const notices: string[] = [];
     let pages = 0;
@@ -222,24 +362,7 @@ export function createFormFillRoute(
         );
       files.push(read);
     }
-    const cells = files.some((file) => file.tables);
-    const turn = await options.model.read({
-      system: fillSystemPrompt(target.formName, target.fields, { cells }),
-      parts: fileReadParts(files),
-      schema: fillOutputSchema(target.fields, { cells }),
-      signal,
-    });
-    if (turn.stop !== 'end')
-      throw new FileReadRefusal(
-        422,
-        turn.stop === 'refusal'
-          ? 'The assistant declined to read this file.'
-          : 'The assistant could not finish reading. Try fewer files.',
-      );
-    const reply = admitReply(target.fields, files, turn.text, target.others);
-    return notices.length
-      ? { ...reply, notices: [...notices, ...reply.notices] }
-      : reply;
+    return { files, notices };
   }
 }
 
