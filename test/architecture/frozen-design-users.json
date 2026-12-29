@@ -168,6 +168,7 @@
     "test/postgres/entered-units-receipt.test.ts",
     "test/postgres/expected-receipts.test.ts",
     "test/postgres/ext-fields.test.ts",
+    "test/postgres/figure-lists-orders.test.ts",
     "test/postgres/file-import-changed.test.ts",
     "test/postgres/file-import-clicks.test.ts",
     "test/postgres/file-import-rights.test.ts",

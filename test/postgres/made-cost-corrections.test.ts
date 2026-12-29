@@ -24,7 +24,7 @@ import {
   LINES,
   madeCostWorld,
 } from '../helpers/made-cost-world.js';
-import { entity, JOB } from '../helpers/part-for-record-designs.js';
+import { ARRIVAL, entity, JOB } from '../helpers/part-for-record-designs.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -377,7 +377,8 @@ test(
               for (const right of [
                 'custom_outside_bill_stock_cost_add',
                 'custom_finished_goods_action_receive_stock',
-                'purchase_order_read',
+                // What goods cost stands on the company's own arrivals.
+                `${ARRIVAL}_lines_read`,
               ]) {
                 await roles({ company, without: [right] });
                 await refused(['costsWait', 'costsBack'], right);

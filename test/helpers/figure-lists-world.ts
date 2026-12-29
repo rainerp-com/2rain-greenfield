@@ -1,7 +1,7 @@
 /**
  * LIST-SPEED-1: a company with 10,000 records in lists that work figures out:
- * its own kilns with their firings, and the built-in items with their stock and
- * orders. Kilns are a test case only: no runtime code knows them. The rows are
+ * its own kilns with their firings, and the built-in items with their stock and,
+ * on the frozen design, the retired orders. Kilns are a test case only: no runtime code knows them. The rows are
  * written straight into the tables the design was given, with triggers off, and
  * the list is read as its page reads it.
  */
@@ -550,10 +550,16 @@ export async function fillFigureLists(
     [kept.column(field('reservation_balance_unit_id'))]: `'EA'`,
     [kept.link(relation('reservation_balance_reservation'))]: id('hold'),
   });
-  for (const [order, done, amount] of [
-    ['purchase_order', 'purchase_order_received', 'received'],
-    ['sales_order', 'sales_order_shipped', 'shipped'],
-  ] as const) {
+  // Only the frozen design has the retired orders (BUILT-IN-OUT-1).
+  const retired = storage.entities.some(
+    (e) => e.entityId === entity('sales_order_line'),
+  );
+  for (const [order, done, amount] of retired
+    ? ([
+        ['purchase_order', 'purchase_order_received', 'received'],
+        ['sales_order', 'sales_order_shipped', 'shipped'],
+      ] as const)
+    : []) {
     const [head, line, part] = [order, `${order}_line`, done].map((local) =>
       tableOf(storage, local),
     ) as [Table, Table, Table];

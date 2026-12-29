@@ -65,7 +65,7 @@ test('TAX-IN-COST-1: who may, who is told, and what does not stop a bill', async
         assert.ok(JSON.stringify((await raw(bill)).preview).includes(job));
       });
       for (const [name, right] of [
-        ['to read arrivals’ costs', 'goods_receipt_read'],
+        ['to read arrivals’ costs', 'custom_goods_receipts_read'],
         ['to read what stock costs', 'inventory_movement_read'],
       ] as const)
         await own.test(`not ${name}: one total, and it is issued`, async () => {
@@ -131,11 +131,11 @@ test('TAX-IN-COST-1: who may, who is told, and what does not stop a bill', async
       await own.test('another price still asks for both rights', async () => {
         for (const right of [
           'custom_supplier_bills_stock_cost_add',
-          'goods_receipt_read',
+          'custom_goods_receipts_read',
         ]) {
           await role([right]);
           const lot = await w.lot(
-            await w.item(`P${right.slice(0, 5)}`),
+            await w.item(`P${right.slice(-9)}`),
             '10',
             '12',
           );
