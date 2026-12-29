@@ -82,6 +82,14 @@ import {
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { readEnough, type EnoughRead } from './enough-read.js';
 import {
+  eatenTypes,
+  expectedNumbersIn,
+  mayReadWhole,
+  readExpected,
+  readReal,
+  runningTime,
+} from './expected-read.js';
+import {
   makingMarks,
   makingOf,
   makingShape,
@@ -162,6 +170,16 @@ export interface BesideLine {
   readonly said: string;
 }
 
+/** The expected numbers of what this list orders, or null. */
+const expectedOf = (
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  shape: Shape,
+) =>
+  expectedNumbersIn(view, target).find(
+    ({ thingEntityId }) =>
+      thingEntityId === storedTarget(target, shape.flow.itemRelationId),
+  ) ?? null;
 const storedTarget = (target: StorageTargetPayloadV1, relationId: string) =>
   target.relations.find((r) => r.relationId === relationId)!.targetEntityId;
 
@@ -548,6 +566,8 @@ export function buyingOrders(
           expected: shape.expected !== undefined,
           expectedOnLine: onTheLine(target, shape, shape.expected),
           enough: shape.enough ?? null,
+          /** DEMAND-1: expected numbers count in what must be ordered. */
+          expects: expectedOf(view, target, shape) !== null,
           createOperationIds: [
             createOf(view, shape.entityId).operationId,
             createOf(view, shape.lineEntityId).operationId,
@@ -583,16 +603,77 @@ export function buyingOrders(
     ): Promise<EnoughRead | 'withheld' | null> {
       const target = await storageOf(pool, view);
       const shape = shapeOf(view, target);
-      return shape?.enough
-        ? readEnough(
+      const numbers = shape && expectedOf(view, target, shape);
+      if (!shape || (!shape.enough && !numbers)) return null;
+      // Rights before every other answer.
+      if (
+        numbers &&
+        !(await mayReadWhole(
+          queries,
+          view,
+          target,
+          company,
+          [numbers.entityId, ...eatenTypes(view, target, numbers)],
+          [
+            numbers.thing,
+            numbers.day,
+            numbers.likely,
+            numbers.until,
+            numbers.reason,
+            numbers.madeBy,
+          ],
+        ))
+      )
+        return 'withheld';
+      const instant = clock();
+      const read = await readEnough(
+        pool,
+        queries,
+        view,
+        target,
+        company,
+        shape.enough ?? {},
+        storedTarget(target, shape.flow.itemRelationId),
+        instant,
+      );
+      if (read === 'withheld' || !numbers) return read;
+      const expected = await readExpected(
+        pool,
+        view,
+        target,
+        numbers,
+        company,
+        await runningTime(pool, view, company, numbers, instant),
+      );
+      return {
+        itemIds: [...new Set([...read.itemIds, ...expected.keys()])],
+        of: (itemId) => ({
+          ...read.of(itemId),
+          expected: expected.get(itemId),
+        }),
+      };
+    },
+
+    /** DEMAND-1: what was really ordered of what is expected, whole lines; null
+     * where the design expects nothing. `enough` was asked first, for rights. */
+    async real(
+      view: RequestRuntimeView,
+      company: string,
+      units: ReadonlyMap<string, string>,
+    ) {
+      const target = await storageOf(pool, view);
+      const shape = shapeOf(view, target);
+      const numbers = shape && expectedOf(view, target, shape);
+      return numbers
+        ? readReal(
             pool,
             queries,
             view,
             target,
+            numbers,
             company,
-            shape.enough,
-            storedTarget(target, shape.flow.itemRelationId),
-            clock(),
+            await runningTime(pool, view, company, numbers, clock()),
+            units,
           )
         : null;
     },
@@ -709,7 +790,8 @@ export function buyingOrders(
     ) {
       const target = await storageOf(pool, view);
       const shape = shapeOf(view, target);
-      return shape && countsNeed(shape.enough ?? null)
+      return shape &&
+        (countsNeed(shape.enough ?? null) || expectedOf(view, target, shape))
         ? readPromised(
             pool,
             queries,

@@ -168,6 +168,7 @@ export const reachabilityProducers = [
     'test/unit/enough.test.ts',
     'test/unit/expected-need.test.ts',
     'test/unit/expected-plan.test.ts',
+    'test/unit/declare-expected-need-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

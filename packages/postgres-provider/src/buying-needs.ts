@@ -264,7 +264,7 @@ export function buyingNeeds(
   ): Promise<NeedsRead> => {
     const into = await orders.into(view);
     if (!into) return null;
-    const counts = countsNeed(into.enough);
+    const counts = countsNeed(into.enough) || into.expects;
     // Where the design plans what is made and says what is enough, what must be
     // ordered is read off the same plan: jobs count as on the way, their parts
     // as needed, and the two lists say one number of one item.
@@ -290,7 +290,8 @@ export function buyingNeeds(
     for (const { itemId, short } of stock) if (short) listed.add(itemId);
     // BUY-ENOUGH-1: an item that is used or kept spare can be short though no
     // list says so; its own figures are read as well.
-    const enough = into.enough ? await orders.enough(view, company) : null;
+    const enough =
+      into.enough || into.expects ? await orders.enough(view, company) : null;
     if (enough === 'withheld') return 'withheld';
     if (enough && !plans && counts)
       add(
@@ -341,7 +342,14 @@ export function buyingNeeds(
     if (plans) {
       const plan = await orders.plan(view, company, units);
       if (plan === 'withheld') return 'withheld';
-      const page = madePage(items, facts.facts, plan, plans, counts);
+      const page = madePage(
+        items,
+        facts.facts,
+        plan,
+        plans,
+        counts,
+        await orders.real(view, company, units),
+      );
       if ('refused' in page) return page;
       made = page;
       if ('makes' in plan) making = plan.makes;
@@ -363,7 +371,14 @@ export function buyingNeeds(
       counts && !made ? await orders.promised(view, company, units) : null;
     if (needs === 'withheld') return 'withheld';
     if (needs && 'refused' in needs) return needs;
-    const missing = needs && enoughRows(items, facts.facts, needs);
+    const missing =
+      needs &&
+      enoughRows(
+        items,
+        facts.facts,
+        needs,
+        await orders.real(view, company, units),
+      );
     return {
       ...(await about(
         new Map(
@@ -1086,7 +1101,10 @@ export function buyingNeeds(
       // What comes later than an item takes does not count as there for it. So
       // each has its own day: on its line, or on an order for each day. Nobody's
       // slower item then makes the next list order it again.
-      const apart = into.expected && !expectedOnce && countsNeed(into.enough);
+      const apart =
+        into.expected &&
+        !expectedOnce &&
+        (countsNeed(into.enough) || into.expects);
       const ownDay = ({ row }: Pick<(typeof lines)[number], 'row'>) =>
         row.facts.leadTimeDays === null
           ? null

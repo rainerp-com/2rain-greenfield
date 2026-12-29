@@ -13,6 +13,7 @@ import {
   type EngineSourceDeclaration,
 } from './engine-sources.js';
 import { countsNeed, neededOnOf } from './enough.js';
+import { plannedNumbersOf } from './expected-design.js';
 import { itemFlowsOf } from './item-flow.js';
 import { makingLists } from './made-plan.js';
 import { active, rows, target } from './record-fact.js';
@@ -188,11 +189,38 @@ registerEngineSourceProvider({
       rows(revision, 'fields')
         .filter((field) => fieldIds.includes(String(field.fieldId)))
         .map((field) => list(target(field.entity)));
-    const counts = countsNeed(enough ?? null);
+    // DEMAND-1: whoever may not see what is expected, or the orders that use it
+    // up, is given no smaller number either.
+    const expected = plannedNumbersOf(revision);
+    const expectedLists = expected
+      ? [
+          list(expected.entityId),
+          ...itemFlowsOf(revision)
+            .filter(
+              (flow) =>
+                flow.direction === 'demand' &&
+                (expected.everything ||
+                  expected.eats.some(
+                    ({ entity }) => list(entity) === flow.recordQueryId,
+                  )),
+            )
+            .flatMap((flow) => [flow.lineQueryId, flow.recordQueryId]),
+        ]
+      : [];
+    const expectedFields = expected
+      ? [
+          expected.day,
+          expected.likely,
+          expected.madeBy,
+          ...[expected.until, expected.reason].flatMap((id) => id ?? []),
+        ]
+      : [];
+    const counts = countsNeed(enough ?? null) || expected !== null;
     const enoughFields = [
       ...sizeFields,
       ...(enough?.spare ? [enough.spare.field] : []),
     ];
+    const sums = enough !== undefined || expected !== null;
     /** What is made is planned too, and what is enough counts: one sum. */
     const joined = counts && types.plan !== null;
     const movements = [...live.keys()].filter((id) =>
@@ -207,8 +235,9 @@ registerEngineSourceProvider({
           ...listOf(enoughFields),
           ...(enough?.usedDays ? movements : []),
           ...(enough?.neededOn && counts ? promised : []),
+          ...expectedLists,
         ],
-        enoughFields,
+        [...enoughFields, ...expectedFields],
       ),
     });
     /** Words and columns only where a company said what is enough. */
@@ -218,18 +247,16 @@ registerEngineSourceProvider({
       how: string,
       unit: string,
     ): readonly EngineColumnDeclaration[] =>
-      enough
+      sums
         ? [
-            ...(enough.usedDays
+            ...(enough?.usedDays
               ? [quantity(used, 'Used until it can be here', unit)]
               : []),
-            ...(enough.spare ? [quantity(spare, 'Spare', unit)] : []),
+            ...(enough?.spare ? [quantity(spare, 'Spare', unit)] : []),
             text(how, 'How it came about'),
           ]
         : [];
-    const enoughWords = !enough
-      ? ''
-      : `${enough.sizes ? ' It is rounded up to the smallest order and to whole packs, where one is given.' : ''}${counts ? ' What is used until goods can be here counts where it is more than what is promised by then, never both; the spare amount is added, and what is on the way but comes too late for that does not count for it.' : ''}`;
+    const enoughWords = `${!enough ? '' : `${enough.sizes ? ' It is rounded up to the smallest order and to whole packs, where one is given.' : ''}${counts ? ' What is used until goods can be here counts where it is more than what is promised by then, never both; the spare amount is added, and what is on the way but comes too late for that does not count for it.' : ''}`}${expected ? ` What is expected until goods can be here counts too: in each ${expected.every} the larger of expected and really ordered, never both, and past use only for days without an expected number.` : ''}`;
     const both = {
       speaksOf: 'now' as const,
       companies: 'one' as const,
@@ -302,7 +329,7 @@ registerEngineSourceProvider({
                   TO_ORDER.upTo,
                   TO_ORDER.drafted,
                   TO_ORDER.supplier,
-                  ...(enough ? [TO_ORDER.how] : []),
+                  ...(sums ? [TO_ORDER.how] : []),
                   TO_ORDER.why,
                 ],
               },
@@ -403,7 +430,7 @@ registerEngineSourceProvider({
                   TO_MAKE.making,
                   TO_MAKE.drafted,
                   TO_MAKE.by,
-                  ...(enough ? [TO_MAKE.how] : []),
+                  ...(sums ? [TO_MAKE.how] : []),
                   TO_MAKE.why,
                 ],
               },

@@ -235,6 +235,12 @@ export interface MadePage {
 }
 
 type Stocked = BuyingItem & { readonly stocked: boolean };
+/** DEMAND-1: whole real orders, which eat up what was expected; and items with a
+ * line of them nobody can count. */
+export interface RealOrders {
+  readonly real: readonly PlanNeed[];
+  readonly uncounted: ReadonlyMap<string, string>;
+}
 /** An item as the plan counts it. */
 function planItem(
   item: Stocked,
@@ -249,7 +255,10 @@ function planItem(
 ): PlanItem {
   const row = buyingRow(item, fact);
   const counts =
-    fact.enough && (fact.enough.spare !== null || fact.enough.used !== null);
+    fact.enough &&
+    (fact.enough.spare !== null ||
+      fact.enough.used !== null ||
+      fact.enough.expected !== undefined);
   const promisedMore = exactUnits(more.promisedMore ?? '0');
   return {
     itemId: item.itemId,
@@ -283,13 +292,19 @@ export function enoughRows(
   items: ReadonlyMap<string, Stocked>,
   facts: ReadonlyMap<string, BuyingFacts>,
   needs: readonly PlanNeed[],
+  ordered: RealOrders | null = null,
 ): ReadonlyMap<string, PlanRow> {
   return new Map(
     planMade({
       items: [...items.values()].map((item) =>
-        planItem(item, facts.get(item.itemId)!, { made: false, minimum: true }),
+        planItem(item, facts.get(item.itemId)!, {
+          made: false,
+          minimum: true,
+          uncounted: ordered?.uncounted.get(item.itemId),
+        }),
       ),
       needs,
+      real: ordered?.real ?? [],
       makes: [],
       lists: [],
     }).map((row) => [row.itemId, row]),
@@ -303,6 +318,7 @@ export function madePage(
   read: Exclude<MadePlanRead, 'withheld'>,
   into: PlanInto,
   minimum: boolean,
+  ordered: RealOrders | null = null,
 ): MadePage | { readonly refused: string } {
   if ('refused' in read) return read;
   const makes = new Set(read.lists.map((one) => one.makes));
@@ -311,11 +327,16 @@ export function madePage(
       made: makes.has(item.itemId),
       minimum,
       promisedMore: read.promisedMore.get(item.itemId),
-      uncounted: read.uncounted.get(item.itemId),
+      uncounted:
+        read.uncounted.get(item.itemId) ?? ordered?.uncounted.get(item.itemId),
     }),
   );
   try {
-    const planned = planMade({ ...read, items: own });
+    const planned = planMade({
+      ...read,
+      real: ordered?.real ?? [],
+      items: own,
+    });
     return {
       rows: new Map(
         planned.map((plan) => [

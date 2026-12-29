@@ -1,118 +1,223 @@
 /**
- * declareExpectedNeed (scaffolded by scripts/new-change-kind.mjs): the member parses,
- * applies to a record type the owner built, is refused on a first-party
- * record type, and the builder form and the scripted AI drafter propose the
- * same member. The descriptor parity rows (change-kind-descriptors.test.ts)
- * cover its registries.
+ * DEMAND-1: the declaration "this record type holds what is likely to come", on
+ * types no code names: its refusals, its sentences, the lists and the button it
+ * brings, and the form and the drafter.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import test from 'node:test';
-import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  engineCatalogue,
+  expectedNumbersOf,
+  normalizeApplicationPackage,
+  plannedNumbersOf,
+  tickedTypes,
+} from '../../packages/canonical-model/src/index.js';
+import { expectedSourceIds } from '../../packages/canonical-model/src/expected-source.js';
+import {
+  MADE_PLAN_SOURCE,
+  TO_ORDER_SOURCE,
+} from '../../packages/canonical-model/src/buying-needs-source.js';
 import * as customization from '../../packages/customization/src/index.js';
+import { expectedNeedSentences } from '../../packages/customization/src/apply/declare-expected-need.js';
 import { expectedNeedKind } from '../../packages/customization/src/change-kinds/index.js';
+import { expectedNeedOffers } from '../../packages/customization/src/change-kinds/declare-expected-need.js';
+import {
+  beforeExpected,
+  EXPECTED,
+  FIRINGS,
+  FIRING_THING,
+  NEEDED_ON,
+  OUTLOOK,
+  outlook,
+  SALE,
+} from '../helpers/expected.js';
+import {
+  changed,
+  entity,
+  JOB,
+  ns,
+  relation,
+  type Json,
+} from '../helpers/part-for-record-designs.js';
 
-type Json = Record<string, unknown>;
-type Request = Parameters<customization.DraftingModel['next']>[0];
-const base = JSON.parse(
-  readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
-) as Json;
-const EXAMPLE = 'northstar.app:entity.custom_example';
-const recordType = {
-  kind: 'addRecordType',
-  label: 'Example',
-  companyOwnership: 'entityOwned',
-  fields: [{ label: 'Name', type: 'text', required: true }],
-};
-const member = {
-  kind: 'declareExpectedNeed',
-  entity: EXAMPLE,
-  label: 'Example',
-};
-const parse = (input: unknown) => {
-  const parsed = customization.parseCustomizationPatch(input);
-  assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
-  return (parsed as { patch: customization.CustomizationPatch }).patch;
-};
-const apply = (chain: unknown[]) =>
-  customization.applyCustomizationPatches(base, chain.map(parse));
-function withExample() {
-  const applied = apply([recordType]);
-  assert.equal(applied.status, 'applied');
-  return (applied as { authored: Json }).authored;
-}
-
-test('declareExpectedNeed applies to a record type the owner built', () => {
-  assert.equal(apply([recordType, member]).status, 'applied');
-});
-
-test('declareExpectedNeed refuses a record type the owner did not build', () => {
-  const firstParty = String(
-    (base.entities as Json[]).find(
-      (e) => !customization.isTenantId(String(e.entityId)),
-    )!.entityId,
-  );
-  const refused = apply([{ ...member, entity: firstParty }]);
-  assert.equal(refused.status, 'refused');
+const plain = beforeExpected();
+const expecting = changed(plain, EXPECTED);
+const refused = (authored: Json, patch: unknown): string => {
+  const applied = customization.applyCustomizationPatches(
+    authored,
+    [customization.CustomizationPatchSchema.parse(patch)],
+    undefined,
+    true,
+  ) as unknown as { status: string; code: string; message: string };
   assert.equal(
-    (refused as { code: string }).code,
-    'CUSTOMIZE_EXPECTED_NEED_INVALID',
+    applied.status,
+    'refused',
+    JSON.stringify(applied).slice(0, 300),
+  );
+  assert.equal(applied.code, 'CUSTOMIZE_EXPECTED_NEED_INVALID');
+  return applied.message;
+};
+
+test('one key on the list of the numbers, and nothing without it', () => {
+  assert.deepEqual(expectedNumbersOf(plain), []);
+  const [one] = expectedNumbersOf(normalizeApplicationPackage(expecting));
+  assert.equal(one!.entityId, entity(OUTLOOK));
+  assert.equal(one!.pastEntityId, entity(FIRINGS));
+  assert.deepEqual(one!.eats, [
+    { entity: entity(SALE), not: EXPECTED.eatsNot },
+  ]);
+  assert.equal(plannedNumbersOf(expecting)!.entityId, entity(OUTLOOK));
+  assert.deepEqual(
+    changed(expecting, {
+      kind: EXPECTED.kind,
+      entity: EXPECTED.entity,
+      expecting: 'no',
+    }),
+    plain,
   );
 });
 
-test('declareExpectedNeed: the builder form and the AI drafter propose the same member', async () => {
-  const definition = normalizeApplicationPackage(withExample());
-  const targets = customization.customizationTargets(
-    definition as unknown as Parameters<
-      typeof customization.customizationTargets
-    >[0],
+test('what it refuses, each in words', () => {
+  const with_ = (more: Json) => refused(plain, { ...EXPECTED, ...more });
+  assert.match(
+    with_({ entity: entity('item') }),
+    /Choose a record type you built/u,
   );
-  const offers = customization.changeKindOffers(expectedNeedKind, targets);
-  const index = offers.findIndex(
-    (o) => (o as { entityId: string }).entityId === EXAMPLE,
+  assert.match(with_({ thing: FIRING_THING }), /to the thing it is about/u);
+  assert.match(
+    with_({ day: outlook('maybe') }),
+    /the day an expected number begins/u,
   );
-  assert.ok(index >= 0, 'the builder offers the record type');
-  const input = customization.changeKindFormInput(
-    expectedNeedKind,
-    offers[index],
-    { label: 'Example' },
+  // Two a year are 0.17 a month: a field for whole numbers holds none of that.
+  assert.match(with_({ likely: outlook('pieces') }), /for what is likely/u);
+  assert.match(with_({ madeBy: outlook('name') }), /none of them in the name/u);
+  assert.match(with_({ low: outlook('maybe') }), /a field of its own/u);
+  assert.match(
+    with_({ ahead: '60'.replace('60', '52'), every: 'month' }),
+    /from 1 to 12/u,
   );
-  assert.deepEqual(input, member);
-  const [built] = customization.changeKindMembers(
-    expectedNeedKind,
-    input,
-    targets,
+  assert.match(
+    with_({ past: relation(`${OUTLOOK}_what`) }),
+    /Choose a listed record type for the past/u,
   );
+  assert.match(with_({ pastDay: NEEDED_ON }), /for the day it counts on/u);
+  assert.match(
+    refused(plain, { ...EXPECTED, eats: undefined, eatsNot: undefined }),
+    /Say which orders the numbers stand for: Client orders/u,
+  );
+  // What a record takes that makes something is no order of a customer.
+  assert.match(
+    with_({ eats: [entity(JOB)] }),
+    /Records that make something are none/u,
+  );
+  assert.match(
+    with_({ eatsNot: [`${ns}state.${JOB}_draft`] }),
+    /stages of the orders the numbers stand for/u,
+  );
+  assert.match(
+    refused(expecting, { ...EXPECTED, every: 'month', ahead: '12' }),
+    /for a week each.*make another record type/u,
+  );
+  assert.match(refused(expecting, EXPECTED), /in this way already/u);
+  assert.match(
+    refused(plain, {
+      kind: EXPECTED.kind,
+      entity: EXPECTED.entity,
+      expecting: 'no',
+    }),
+    /nothing to take off/u,
+  );
+});
 
-  const seen: Request[] = [];
-  const answers = [
-    {
-      name: customization.CHOOSE_CUSTOMIZATION_KINDS_TOOL,
-      input: { kinds: ['declareExpectedNeed'] },
-    },
-    { name: customization.DRAFT_CUSTOMIZATION_TOOL, input },
-  ];
-  const model: customization.DraftingModel = {
-    modelId: 'declare-expected-need',
-    next(request) {
-      seen.push(request);
-      const answer = answers[seen.length - 1];
-      return Promise.resolve({
-        text: answer ? '' : 'no tool',
-        toolCalls: answer ? [{ id: `c${String(seen.length)}`, ...answer }] : [],
-      });
-    },
+test('where the past is an order that eats, it goes by the plan’s own day', () => {
+  const orders = {
+    ...EXPECTED,
+    past: relation(`${SALE}_lines_product`),
+    pastAmount: `${ns}field.${SALE}_lines_sold`,
+    pastNot: EXPECTED.eatsNot,
   };
-  const result = await customization.draftPatchFromRequest(
-    model,
-    'Add an example expected need',
-    targets,
-    { maximumRepairs: 0 },
+  const designed = changed(plain, { ...orders, pastDay: NEEDED_ON });
+  assert.equal(expectedNumbersOf(designed)[0]!.pastParentId, entity(SALE));
+  const other = changed(plain, {
+    kind: 'addField',
+    entity: entity(SALE),
+    field: { label: 'Written on', type: 'date' },
+  });
+  assert.match(
+    refused(other, {
+      ...orders,
+      pastDay: `${ns}field.${SALE}_written_on`,
+    }),
+    /it goes by the day the plan itself uses/u,
+  );
+});
+
+test('who approves reads what counts, what the lists rest on and who loses them', () => {
+  const words = expectedNeedSentences(plain, expecting).join('\n');
+  assert.match(
+    words,
+    /the larger of expected and really ordered counts, never both/u,
+  );
+  assert.match(words, /whole lines of “Client orders” by “Needed on”/u);
+  assert.match(
+    words,
+    /Both lists then rest on “Kiln outlook” and on “Client orders” as well: whoever may not read all of these loses them/u,
+  );
+  assert.match(
+    words,
+    /Whoever may see “Kiln outlook” sees what the past adds up to/u,
+  );
+  assert.match(words, /No permission is added/u);
+  assert.match(
+    expectedNeedSentences(expecting, plain).join('\n'),
+    /Its records stay, and no plan counts them/u,
+  );
+  assert.deepEqual(expectedNeedSentences(expecting, expecting), []);
+});
+
+test('the lists, their rights and the button', () => {
+  const catalogue = engineCatalogue(expecting);
+  assert.deepEqual(catalogue.problems, []);
+  const ids = expectedSourceIds(entity(OUTLOOK));
+  const { rests } = catalogue.sources.get(ids.things)!.parts[0]!;
+  // All of the past and all of the numbers, or nothing.
+  for (const type of [OUTLOOK, FIRINGS])
+    assert.ok(rests.wholeQueryIds!.includes(`${ns}query.${type}_list`), type);
+  assert.ok(rests.fieldIds.includes(EXPECTED.pastAmount));
+  for (const source of [TO_ORDER_SOURCE, MADE_PLAN_SOURCE]) {
+    const whole = (def: unknown) =>
+      engineCatalogue(def).sources.get(source)!.parts[0]!.rests;
+    assert.ok(
+      whole(expecting).wholeQueryIds!.includes(`${ns}query.${OUTLOOK}_list`),
+    );
+    assert.ok(whole(expecting).fieldIds.includes(EXPECTED.likely));
+    // The plan reads no past; without the change it rests on what it did.
+    assert.ok(
+      !whole(expecting).queryIds.includes(`${ns}query.${FIRINGS}_list`),
+    );
+    assert.ok(!whole(plain).queryIds.includes(`${ns}query.${OUTLOOK}_list`));
+  }
+  const act = (def: unknown) =>
+    tickedTypes(def)
+      .get(entity('item'))
+      ?.entries.find(({ kind }) => kind === 'keepExpected');
+  assert.equal(act(plain), undefined);
+  assert.equal(act(expecting)!.operationId, `${ns}operation.${OUTLOOK}_create`);
+});
+
+test('the form and the drafter ask for the same', () => {
+  const [offer] = expectedNeedOffers(plain);
+  assert.equal(offer!.label, 'Kiln outlook');
+  assert.deepEqual(
+    offer!.orders.map(({ label }) => label),
+    ['Client orders'],
   );
   assert.ok(
-    'status' in result && result.status === 'parsed',
-    JSON.stringify(result).slice(0, 400),
+    !offer!.pastAmounts.some(({ label }) => /Line number/u.test(label)),
   );
-  assert.deepEqual(result.patch, built);
+  assert.ok(expectedNeedKind.drafter.input.safeParse(EXPECTED).success);
+  const { kind: _kind, entity: _entity, ...asked } = EXPECTED;
+  void [_kind, _entity];
+  const names = expectedNeedKind.builder.fields!.map(({ name }) => name);
+  for (const name of Object.keys(asked)) assert.ok(names.includes(name), name);
 });
