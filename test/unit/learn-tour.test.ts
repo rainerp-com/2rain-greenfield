@@ -237,7 +237,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // STAFF-APPROVAL-MERGE-1: "Withdraw" a pending review request; a
     // data-changing command owed an anchor (listed by BATCH-248).
     // MERGE-RECORDS-1: + Search for the record that stays, and the one Merge.
-    '<button type="submit" class="secondary-action">': 1,
+    // SCAN-1: + Look, in a part of a record page that shows not all its rows.
+    '<button type="submit" class="secondary-action">': 2,
     // BUTTON-ACTS-1: Give numbers and Move the line left with their pages.
     '<button type="button" data-documents-more hidden>': 1,
     // FILE-OFF-1: a file of the record, and the question for the reason
@@ -319,6 +320,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="button" value="dark">': 1,
     '<button>': 2,
     '<button name="everywhere" value="true">': 1,
+    // SCAN-1: a choice when a scan names several; the script copies it.
+    '<button type="button" class="secondary-action" data-scan-choice>': 1,
     // BUILDER-UNAPPLY-FORM-1: one Release per verified applied row.
     // RENTAL-FORMS-1: one price review per price rule of the record.
     // BILL-AT-CAP-1: the press of Ready to bill and, on a held record, Bill
@@ -364,7 +367,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
   'apps/web/src/document-editor.ts': {
     '<button form="draft-editor-form" class="link-action draft-line__remove" ': 1,
     // NUMBERS-MANY-1: take the listed numbers of a line off again.
-    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 1,
+    // SCAN-1: + Undo, of the last scan. No step of a declared Task.
+    '<button form="draft-editor-form" class="link-action" name="draftAction" ': 2,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
     '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,

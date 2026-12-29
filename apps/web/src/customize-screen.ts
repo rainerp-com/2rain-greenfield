@@ -316,6 +316,7 @@ import {
 import { COST_HOLDING_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import {
   takesFrom,
+  type ScanStart,
   type PopupOption,
 } from '../../../packages/canonical-model/src/popup-actions.js';
 import type { AddressInstallation } from '../../../packages/runtime/src/address-gateway.js';
@@ -372,6 +373,11 @@ import {
   type CustomerUploadTarget,
 } from '../../../packages/customization/src/customer-link.js';
 import { placeToken } from '../../../packages/canonical-model/src/linked-names.js';
+import {
+  isLabel,
+  LABEL_SIZE_IDS,
+  labelSizeWords,
+} from '../../../packages/canonical-model/src/label-paper.js';
 import type { DocumentTemplateTarget } from '../../../packages/customization/src/targets.js';
 import {
   FILL_COST_WORDS,
@@ -7028,6 +7034,7 @@ const POPUP_PLACES = {
   row: 'beside each row',
   list: 'above the list',
   tickedRows: 'over the ticked rows',
+  everyPage: 'on every page',
 } as const;
 const popupPlace = ({ place }: PopupOption): string | undefined =>
   place && (POPUP_PLACES as Readonly<Record<string, string>>)[place];
@@ -7151,10 +7158,73 @@ function popupEditor(
     ? `<label>Heading of its page <input name="title" maxlength="80" value="${escapeHtml(prior?.words?.title?.text ?? '')}" placeholder="As the button"></label><label>Words of the yes <input name="yes" maxlength="80" value="${escapeHtml(prior?.words?.yes?.text ?? '')}" placeholder="As the button"></label>`
     : '';
   return `${pageHeading(o.page + ' · ' + o.label)}${engine ? `<p data-button-does>${escapeHtml(engine.does)} It stands ${escapeHtml(popupPlace(o) ?? '')}.</p>` : ''}<form class="panel" method="post">${head}<label>Button label <input name="label" required maxlength="80" value="${escapeHtml(prior?.label.text ?? o.label)}"></label>${words}${
-    o.parts?.length
-      ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part)}${o.parts.map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
+    o.parts?.length || o.everyPage
+      ? `<label>Where it stands <select name="part">${choice('', `By itself: ${popupPlace(o) ?? 'on the page'}`, !prior?.part && prior?.place !== 'everyPage')}${o.everyPage ? choice(EVERY_PAGE, 'On every page', prior?.place === 'everyPage') : ''}${(o.parts ?? []).map((one) => choice(one.id, `In the part “${one.label}”`, prior?.part === one.id)).join('')}</select></label>`
       : ''
-  }${fields.join('')}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+  }${fields.join('')}${scanFields(o, prior?.scan)}<button class="primary-action">Draft button</button>${retire}</form>${backLink()}`;
+}
+
+/** What the form sends where a button stands on every page: no part has this ID. */
+const EVERY_PAGE = 'everyPage';
+/** SCAN-1: whether a scan starts this button too, and for which records. */
+const SCAN_ANY = 'record:anyPage';
+const SCAN_LINK = 'record:link';
+const SCAN_BOTH = 'record:anyPage,link';
+const SCAN_HERE = 'page:';
+function scanFields(o: PopupOption, now: ScanStart | undefined): string {
+  const asks = o.fields.filter(({ scanned }) => scanned);
+  if (!o.compared && !asks.length) return '';
+  const chosen = !now
+    ? ''
+    : now.on === 'page'
+      ? `${SCAN_HERE}${now.fills}`
+      : `record:${[...now.at].sort().join()}`;
+  const option = (value: string, words: string) =>
+    `<option value="${escapeHtml(value)}"${value === chosen ? ' selected' : ''}>${escapeHtml(words)}</option>`;
+  const values = o.compared?.values() ?? [];
+  return `<fieldset class="panel"><legend>When something is scanned</legend><label>A scan starts this button <select name="scan">${option('', 'Never')}${asks
+    .map((f) =>
+      option(
+        `${SCAN_HERE}${f.id}`,
+        `On this page: what was scanned is “${f.label}”`,
+      ),
+    )
+    .join('')}${
+    o.compared
+      ? option(SCAN_ANY, 'On any page: for the record that was scanned') +
+        option(SCAN_LINK, 'By a tag or a QR code that a phone opens') +
+        option(SCAN_BOTH, 'On any page, and by a tag or a QR code')
+      : ''
+  }</select></label><small class="form-hint">The scan only opens it. Whatever it writes still waits for one press.</small>${
+    o.compared
+      ? `<details${now?.on === 'record' && now.when ? ' open' : ''}><summary>Only for some records</summary>${conditionRows(
+          values,
+          true,
+          now?.on === 'record' ? now.when?.where : undefined,
+          {
+            keep: 'Start it when',
+            id: 'scan-when',
+            legend: 'Which records',
+          },
+        )}</details>`
+      : ''
+  }</fieldset>`;
+}
+function scanFromForm(form: CustomizeScreenSubmission) {
+  const { scan } = form;
+  if (!scan) return {};
+  if (scan.startsWith(SCAN_HERE))
+    return {
+      scan: { on: 'page' as const, fills: scan.slice(SCAN_HERE.length) },
+    };
+  const { conditions: when } = conditionFromForm(form);
+  return {
+    scan: {
+      on: 'record' as const,
+      at: scan === SCAN_BOTH ? ['anyPage', 'link'] : [scan.split(':')[1]],
+      ...(when && { when }),
+    },
+  };
 }
 
 function plainButtonsSubmission(
@@ -7215,12 +7285,13 @@ function popupSubmission(
     ...(o.engine && {
       title: form.title,
       yes: form.yes,
-      part: form.part,
+      ...(form.part === EVERY_PAGE ? { everyPage: true } : { part: form.part }),
     }),
     contract: form.contract,
     actionId: form.button,
     predecessor: form.predecessor,
     retire: form.retire === 'yes',
+    ...scanFromForm(form),
     inputs,
   });
 }
@@ -7371,11 +7442,42 @@ function documentTemplateForm(
     : '';
   const linkedPart = linkedTemplateFields(target, current, headerPlaces);
   const heading = current?.layout.find((block) => block.kind === 'heading');
+  const code = (draw: 'qr' | 'bars' | 'link', words: string, starts = false) =>
+    `<label><input type="checkbox" name="code_${draw}"${(current ? current.layout.some((block) => block.kind === 'code' && block.draw === draw) : starts) ? ' checked' : ''}> ${words}</label>`;
   const text = current?.layout.find((block) => block.kind === 'text');
   const value = (value: string | undefined) => escapeHtml(value ?? '');
 
+  // SCAN-1: a label asks only what a label has.
+  if (target.codes && (current ? isLabel(current) : revisionId === 'label'))
+    return `${pageHeading('Labels for ' + target.label)}
+    ${active ? `<ul>${active}</ul>` : ''}
+    <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
+    <legend>${current ? 'Revise label' : 'New label'}</legend>
+    <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
+    <input type="hidden" name="entity" value="${escapeHtml(target.entityId)}">
+    <input type="hidden" name="previousRevisionId" value="${value(current?.revisionId)}">
+    <input type="hidden" name="documentKind" value="label">
+    <input type="hidden" name="identity" value="${escapeHtml((current?.headerQueryId ?? target.queries[0]!.queryId) + '/')}">
+    ${(['currency', 'locale'] as const).map((name) => (current ? `<input type="hidden" name="${name}" value="${escapeHtml(current.format[name])}">` : `<input type="hidden" name="${name}" value="${name === 'currency' ? 'CAD' : 'en-CA'}">`)).join('')}
+    <input type="hidden" name="timeZone" value="${value(current?.format.timeZone ?? 'UTC')}">
+    <input type="hidden" name="dateStyle" value="${value(current?.format.dateStyle ?? DEFAULT_TEMPLATE_DATE_STYLE)}">
+    <label>Name of the label <input name="label" required maxlength="80" value="${value(current?.label)}"></label>
+    <label>Size <select name="pageSize">${options(
+      LABEL_SIZE_IDS.map((size) => [size, labelSizeWords(size)] as const),
+      current?.format.pageSize,
+    )}</select></label>
+    ${code('qr', 'Its code as a QR code', true)}
+    ${code('link', 'Instead: a QR code with your address, which a phone opens for whoever is signed in')}
+    ${code('bars', 'Its code as bars')}
+    <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
+    <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
+    ${fieldSlots}
+    <p>A record without a code gets no label: add or make its code first. What does not fit on the size is refused when it is printed, never left out.</p>
+    <button class="primary-action">Draft label</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
+
   return `${pageHeading('Document templates for ' + target.label)}
     ${active ? `<ul>${active}</ul>` : ''}
+    ${target.codes && !current ? `<p><a href="/?${escapeHtml(new URLSearchParams({ ...Object.fromEntries(baseUrl), revision: 'label' }).toString())}">New label with its code</a></p>` : ''}
     <form method="post" data-customize-form="addDocumentTemplateRevision"><fieldset class="panel">
     <legend>${current ? 'Revise template' : 'New template'}</legend>
     <input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addDocumentTemplateRevision">
@@ -7387,6 +7489,7 @@ function documentTemplateForm(
     <label>Issued number <select name="identity" required>${options(current?.identityFieldId === null ? [[current.headerQueryId + '/', 'No number'], ...identityOptions] : identityOptions, current ? current.headerQueryId + '/' + (current.identityFieldId ?? '') : undefined)}</select></label>
     <label>Heading <input name="heading" required maxlength="80" value="${value(heading?.text)}"></label>
     <label>Text <textarea name="body" maxlength="500">${value(text?.text)}</textarea></label>
+    ${target.codes ? code('qr', 'Print its code as a QR code') + code('bars', 'Print its code as bars') : ''}
     ${fieldSlots}
     ${headerPlaces.length > headerOptions.length || tablePlaces.length > tableOptions.length ? NAMES_WORDS : ''}
     <label>Currency field <select name="currencyField"><option value="">None</option>${options(headerOptions, current?.currencyFieldId ? current.headerQueryId + '/' + current.currencyFieldId : undefined)}</select></label>

@@ -18,6 +18,23 @@
           "expected": "money paid to a supplier is said to be held for the customer"
         }
       ]
+    },
+    {
+      "name": "b285-books-hold-only-issue",
+      "claim": "The books hold a document to a yes on its Issue alone. An approval of edits of a document that is already issued, or of its lines, is refused: allowed, it would open the door that keeps an issued line as it was issued (POSTED-FREEZE-1).",
+      "file": "packages/compiler/src/move-approvals.ts",
+      "original": "(onIssue && books.has(entityId))",
+      "replacement": "books.has(entityId)",
+      "test": {
+        "files": ["test/unit/approval-by-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-by-lines.test.ts",
+          "name": "only Issue of a document of the books waits for a yes, never edits of one that is issued",
+          "expected": "was admitted"
+        }
+      ]
     }
   ]
 }

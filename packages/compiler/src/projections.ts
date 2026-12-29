@@ -28,6 +28,10 @@ import {
   declaresFileImport,
 } from '../../canonical-model/src/file-import.js';
 import {
+  bindRecordCodes,
+  declaresRecordCodes,
+} from '../../canonical-model/src/record-codes.js';
+import {
   pricedValues,
   startingEvidence,
   startingValues,
@@ -87,6 +91,10 @@ import {
   LINKED_NAME_SURFACE_READER,
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
+import {
+  PAPER_CODE_SURFACE_READER,
+  printsCodes,
+} from '../../canonical-model/src/label-paper.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -342,6 +350,8 @@ import {
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
   engineButtonsReader,
+  hasScanStart,
+  SCAN_START_SURFACE_READER,
   POPUP_READER,
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
@@ -1184,6 +1194,10 @@ export function lowerBaseProjectionPayloads(
               documents.templates?.revisions.some(printsLinkedNames)
                 ? LINKED_NAME_SURFACE_READER
                 : 0,
+              // SCAN-1: nor a code on a paper, nor a label.
+              documents.templates?.revisions.some(printsCodes)
+                ? PAPER_CODE_SURFACE_READER
+                : 0,
             ) ||
               (documents.templates
                 ? DOCUMENT_TEMPLATES_SURFACE_FLOOR
@@ -1492,6 +1506,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       fileImports: bindFileImports(verificationPackageRevision),
+    };
+  }
+  // SCAN-1: the types whose records can have codes.
+  if (declaresRecordCodes(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      recordCodes: bindRecordCodes(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor
@@ -2753,6 +2777,8 @@ function surfaceManifestPayload(
       : 0,
     // BUTTON-ACTS-1: a button that starts an engine's action.
     engineButtonsReader(original.surfaces),
+    // SCAN-1: a button that a scan starts.
+    hasScanStart(original.surfaces) ? SCAN_START_SURFACE_READER : 0,
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),

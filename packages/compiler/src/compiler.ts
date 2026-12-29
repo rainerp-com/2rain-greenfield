@@ -152,6 +152,7 @@ import { documentEmailProblem } from '../../canonical-model/src/document-email.j
 import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
+import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -878,6 +879,23 @@ function compileApplicationInternal(
             fileProblem.entityId,
           ),
           rule: fileProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // SCAN-1: the same check Customize apply calls.
+  const codeProblem = recordCodeProblem(packageRevision);
+  if (codeProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordCodes',
+            codeProblem.entityId,
+          ),
+          rule: codeProblem.message,
         },
       ],
       maximumDiagnostics,

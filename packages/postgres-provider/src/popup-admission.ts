@@ -5,6 +5,8 @@ import {
   compiledPopups,
   engineButtonReader,
   engineButtonsReader,
+  hasScanStart,
+  SCAN_START_SURFACE_READER,
   popupOperationId,
   POPUP_READER,
   type PopupRevision,
@@ -31,6 +33,8 @@ export function popupDeclarationProblem(
     return 'The pop-up declaration and reader floor disagree.';
   if (floor < engineButtonsReader(declared))
     return 'The button of an engine action needs a newer reader.';
+  if (hasScanStart(declared) && floor < SCAN_START_SURFACE_READER)
+    return 'A button that a scan starts, or one on every page, needs a newer reader.';
   for (const s of declared) {
     const content = actual.find((a) => a.surfaceId === s.surfaceId);
     if (
@@ -94,9 +98,10 @@ export function popupBindingsProblem(
         // Beside the rows of a list only where an engine gives them.
         if (
           task ||
-          (place === 'list' ||
-            (place === 'row' && 'source' in object(s.list))) !==
-            (s.surfaceRole === 'list')
+          (place !== 'everyPage' &&
+            (place === 'list' ||
+              (place === 'row' && 'source' in object(s.list))) !==
+              (s.surfaceRole === 'list'))
         )
           return 'The button of an engine action stands in no place of this page.';
         continue;

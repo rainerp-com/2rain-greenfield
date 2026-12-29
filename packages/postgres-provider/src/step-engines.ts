@@ -44,12 +44,20 @@ import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
-import type { TickedHalf } from '../../runtime/src/tick-engine.js';
+import type {
+  TickedHalf,
+  TickedPapers,
+} from '../../runtime/src/tick-engine.js';
 import type { SemanticOperationGateway } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
+import {
+  scannedText,
+  scannedThing,
+  type ScannedThing,
+} from '../../runtime/src/record-codes.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { withTrustedRequestTransaction } from './request-context.js';
 
@@ -295,6 +303,17 @@ export interface StepOnward {
     readonly values: Readonly<Record<string, string>>;
   };
 }
+/**
+ * SCAN-1: the act only opens a page: a record, or a record to be filled in with
+ * one more of something on its lines, which nobody has saved yet. Only an entry
+ * that says `opens` may answer so; nothing was written and nothing is asked.
+ */
+export interface StepOpens {
+  readonly kind: 'opens';
+  readonly record: StepRecord;
+  /** SCAN-1: one more of this on that box of its lines. */
+  readonly count?: { readonly field: string } & ScannedThing;
+}
 
 /** The half an engine registers for its entry. */
 export interface StepEngine {
@@ -308,6 +327,9 @@ export interface StepEngine {
     thing: StepThing,
     answers: StepAnswers,
   ): Promise<boolean>;
+  /** What it acts on is called, where the record it was pressed on has no name of
+   * its own (goods that came in are their item and number). */
+  called?(view: RequestRuntimeView, thing: StepThing): Promise<string | null>;
   /** Null: no button here now. A count is told where there are many. */
   there?(
     view: RequestRuntimeView,
@@ -328,7 +350,21 @@ export interface StepEngine {
        * again. It came back from a browser, so nothing in it is believed. */
       readonly proof?: string | null;
     },
-  ): Promise<StepRefused | StepNothing | StepAsking | StepReading | StepOnward>;
+  ): Promise<
+    | StepRefused
+    | StepNothing
+    | StepAsking
+    | StepReading
+    | StepOnward
+    | StepOpens
+  >;
+  /** SCAN-1: whether a scanned record can answer this ask here. */
+  takes?(
+    view: RequestRuntimeView,
+    thing: StepThing,
+    ask: string,
+    record: { readonly entityId: string } & ScannedThing,
+  ): Promise<boolean>;
   /** Several things put together in one act (one payment of three bills), read
    * and run as one. They are known by their records and their company. */
   readGroup?(
@@ -355,11 +391,16 @@ export interface StepEngine {
   /** TICK-ACT-1: how it is done over ticked rows that are put together, inside
    * the one transaction of the runner (`tick-run.ts`). */
   readonly ticked?: TickedHalf;
+  /** SCAN-1: how it opens papers of ticked rows, where that is all it does. */
+  readonly papers?: TickedPapers;
 }
 /** TICK-ACT-1: an engine that is only there over ticked rows. */
-export const tickedOnly = (kind: string, ticked: TickedHalf): StepEngine => ({
+export const tickedOnly = (
+  kind: string,
+  half: TickedHalf | { readonly papers: TickedPapers },
+): StepEngine => ({
   kind,
-  ticked,
+  ...('papers' in half ? half : { ticked: half }),
   may: () => Promise.resolve(false),
   read: () => Promise.resolve({ kind: 'refused', reason: 'unavailable' }),
 });
@@ -407,6 +448,8 @@ export interface StepButtonShown {
   readonly count?: number;
   /** It goes on at the sign-in: no button where the app has none. */
   readonly onward?: true;
+  /** All it does is open this window beside the page: nothing is asked here. */
+  readonly window?: string;
 }
 /** What the act really is, in the platform's own words: a company may call its
  * button and the yes anything. */
@@ -424,6 +467,7 @@ export interface StepAskShown {
   readonly type: StepAskType;
   readonly required: boolean;
   readonly maximumLength?: number;
+  readonly takes?: 'code';
   readonly value: string;
   readonly choices?: readonly StepChoice[];
 }
@@ -478,6 +522,7 @@ export type StepAnswer =
       }[];
       readonly problem: string | null;
     })
+  | (Named & StepOpens)
   | (Named & {
       readonly kind: 'review';
       readonly act: StepActShown;
@@ -505,11 +550,28 @@ export interface StepTyped {
   readonly answers: StepAnswers;
   readonly search: StepAnswers;
 }
+/** SCAN-1: a button of a page that a scan starts there. */
+export interface StepScanStart {
+  readonly actionId: string;
+  readonly label: string;
+  /** What the scanned record answers. */
+  readonly answers: StepAnswers;
+}
 export interface StepButtonGateway {
+  /** SCAN-1: the buttons of this page that a scanned record starts, by an ask it
+   * answers; only those this person may press here. */
+  scanned(
+    view: RequestRuntimeView,
+    at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'>,
+    record: { readonly entityId: string } & ScannedThing,
+  ): Promise<readonly StepScanStart[]>;
   /** The buttons of a page this person may press, in the design's order. */
   offered(
     view: RequestRuntimeView,
-    at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'>,
+    at: Pick<StepPress, 'surfaceId' | 'company' | 'recordId'> & {
+      /** The record was removed: only what puts it right is offered. */
+      readonly archived?: boolean;
+    },
   ): Promise<readonly StepButtonShown[]>;
   /** The form, or what follows from it; null for no such button. */
   read(
@@ -553,7 +615,7 @@ const realDay = (value: string) =>
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 /** Why an answer is none of its type, in words; null where it is one. */
 export function wrongAnswer(
-  { type, required, maximumLength }: StepAsk,
+  { type, required, maximumLength, scanned }: StepAsk,
   label: string,
   value: string,
 ): string | null {
@@ -577,7 +639,10 @@ export function wrongAnswer(
         : `Say yes or no to “${label}”.`;
     case 'record':
     case 'company':
-      return UUID.test(value) ? null : `Choose “${label}” from the list.`;
+      // A scan may name one batch or unit of a record.
+      return UUID.test(value) || (scanned && scannedThing(value))
+        ? null
+        : `Choose “${label}” from the list.`;
     case 'choice':
       return value.length <= 200 ? null : `Choose “${label}” from the list.`;
     case 'text':
@@ -734,6 +799,7 @@ export function createStepButtonGateway(options: {
     ...shownAs(revision),
     ...(typeof entry.button.on === 'object' && { source: entry.button.on.row }),
     ...(entry.button.onward && { onward: true as const }),
+    ...(entry.button.window && { window: entry.button.window.address }),
   });
 
   const mayPress = async (
@@ -1128,6 +1194,7 @@ export function createStepButtonGateway(options: {
       type: ask.type,
       required: ask.required,
       ...(ask.maximumLength && { maximumLength: ask.maximumLength }),
+      ...(ask.takes && { takes: ask.takes }),
       value:
         answers[key] ??
         (!typed && ask.starts === 'now' ? (asking.starts[key] ?? '') : ''),
@@ -1234,8 +1301,13 @@ export function createStepButtonGateway(options: {
     let answers: StepAnswers = typed
       ? { ...start, ...taken(button, typed.answers) }
       : start;
-    // Nothing is left to ask: the button opens on its review.
-    const nothingAsked = !wordedAsks(button).top.some(({ open }) => open);
+    // Nothing is left to ask: the button opens on its review, or on its page
+    // where only a question is left that may stay without an answer.
+    const nothingAsked = !wordedAsks(button).top.some(
+      ({ ask, open }) =>
+        open &&
+        (ask.type === 'lines' || ask.required || !button.entry.button.opens),
+    );
     const filled = nothingAsked || (!editing && typed !== null);
     // A record the company named itself is looked for by that name.
     const search: StepAnswers = {
@@ -1302,12 +1374,43 @@ export function createStepButtonGateway(options: {
   };
 
   return Object.freeze({
+    async scanned(
+      view: RequestRuntimeView,
+      at: Parameters<StepButtonGateway['scanned']>[1],
+      record: Parameters<StepButtonGateway['scanned']>[2],
+    ) {
+      const found: StepScanStart[] = [];
+      for (const button of buttonsOf(view, at.surfaceId)) {
+        const { scan, actionId, label } = button.revision;
+        const engine = engines.of(button.entry.kind)!;
+        if (scan?.on !== 'page' || !engine.takes) continue;
+        const ask = wordedAsks(button).top.find(
+          ({ binding }) => binding === scan.fills,
+        )?.ask;
+        const thing = thingOf(
+          button.entityId,
+          'record',
+          { ...at, actionId, rowId: null },
+          false,
+        );
+        if (!ask || !thing) continue;
+        // The number of a batch or unit goes along: it is that very one.
+        const answers = { [ask.id]: scannedText(record) };
+        if (
+          (await engine.takes(view, thing, ask.id, record)) &&
+          (await mayPress(view, button, thing, answers))
+        )
+          found.push({ actionId, label: label.text, answers });
+      }
+      return found;
+    },
     async offered(
       view: RequestRuntimeView,
       at: Parameters<StepButtonGateway['offered']>[1],
     ) {
       const found = await Promise.all(
         buttonsOf(view, at.surfaceId).map(async (button) => {
+          if (at.archived && !button.entry.button.onRemoved) return [];
           const engine = engines.of(button.entry.kind)!;
           const thing: StepThing = {
             entityId: button.entityId,
@@ -1458,6 +1561,11 @@ export function createStepButtonGateway(options: {
     );
     if (seen?.kind === 'refused') return refused(button, settled(seen));
     if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
+    if (seen?.kind === 'opens') {
+      if (!button.entry.button.opens)
+        throw new Error(`${button.entry.kind} does more than open a page`);
+      return { ...seen, button: shown(button) };
+    }
     if (seen?.kind === 'ask') {
       const form = asked(button, seen, answers, typed !== null, problem);
       const { instead } = seen;
@@ -1538,7 +1646,7 @@ export function createStepButtonGateway(options: {
         button: shown(button),
         ...(before?.length && { before }),
       };
-    if (!seen || seen.kind === 'ask')
+    if (!seen || seen.kind === 'ask' || seen.kind === 'opens')
       return stopped({
         reason: 'changed',
         ...(problem && { sentence: problem }),

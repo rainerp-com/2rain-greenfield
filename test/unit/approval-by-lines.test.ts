@@ -115,6 +115,30 @@ test('any number of a line is compared with any of its kind on the record it nam
   }
 });
 
+test('only Issue of a document of the books waits for a yes, never edits of one that is issued', () => {
+  // POSTED-FREEZE-1, door 2: such a yes would let an issued line be changed.
+  const problemOf = (patch: Json) => {
+    const result = changed(authored, patch);
+    assert.equal(result.status, 'applied', JSON.stringify(result));
+    return moveApprovalProblem(
+      normalizeApplicationPackage(
+        (result as { authored: unknown }).authored as never,
+      ),
+    );
+  };
+  assert.equal(problemOf(limits()), null);
+  for (const entity of [BILL, BILL_LINES])
+    assert.match(
+      problemOf({
+        kind: 'requireApproval',
+        entity,
+        changes: true,
+        whileIn: ['Open'],
+      })?.rule ?? `an approval of edits of ${entity} was admitted`,
+      /no other writer moves undeclared/u,
+    );
+});
+
 const counted = booksAuthored([
   supplierTypes(),
   ...agreements(),

@@ -75,9 +75,15 @@ test(
           assert.match(said, /Its stock still stands at the old place/u);
           await y.transfer(y.main, y.second);
           const [done, , asked] = await choose(y.second);
+          // Each test made a “Main” and a “Second”: their codes tell them apart.
+          const place = (name: string, id: string) =>
+            `<td><a [^>]*>${name} \\(L-${id.slice(0, 8)}\\)</a>`;
           assert.match(
             asked,
-            /<th scope="row">Available at<\/th><td><a [^>]*>Main[^<]*<\/a><\/td><td><a [^>]*>Second[^<]*<\/a>/u,
+            new RegExp(
+              `<th scope="row">Available at</th>${place('Main', y.main)}</td>${place('Second', y.second)}`,
+              'u',
+            ),
           );
           assert.match(asked, /No stock moves/u);
           assert.equal(done, 200);
