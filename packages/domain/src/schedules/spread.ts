@@ -401,6 +401,51 @@ export function spreadDecliningBalance(input: {
 }
 
 /**
+ * WEAR-1: half in the first year, for every way. `amounts` works out a way
+ * from a value down to its salvage in so many months. The first twelve months
+ * take half of what the way gives them (halved once, on the running total);
+ * from the thirteenth the way starts again on what is left. The half that was
+ * left out comes at the end, so there are six months more. The SQL register
+ * (`wear_months`, migration `ways_of_wear`) computes the same figures.
+ */
+export function halfYearFirst(
+  amounts: (
+    costMinor: bigint,
+    salvageMinor: bigint,
+    months: number,
+  ) => readonly bigint[],
+  input: {
+    readonly costMinor: bigint;
+    readonly salvageMinor: bigint;
+    readonly lifeMonths: number;
+  },
+): bigint[] {
+  checkDepreciable(input.costMinor, input.salvageMinor);
+  checkPeriods(input.lifeMonths);
+  if (input.lifeMonths < 12)
+    refuse(
+      'SPREAD_CONVENTION_UNSUPPORTED',
+      'half in the first year needs a life of 12 months or more',
+    );
+  let whole = 0n;
+  const first = amounts(input.costMinor, input.salvageMinor, input.lifeMonths)
+    .slice(0, 12)
+    .map((amount) => {
+      const before = whole / 2n;
+      whole += amount;
+      return whole / 2n - before;
+    });
+  return [
+    ...first,
+    ...amounts(
+      input.costMinor - whole / 2n,
+      input.salvageMinor,
+      input.lifeMonths - 6,
+    ),
+  ];
+}
+
+/**
  * Milestone / progress release (§2.3): each occurrence releases `numerator/q`
  * more of T; C_i = floor(T * released_i / q); the point that reaches q
  * releases exactly T. Occurrences are passed in the order they happened.
