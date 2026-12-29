@@ -1,0 +1,46 @@
+# FINISH-COST-1 — Costs before the first type that brings goods in at one, and after such a type is rolled back
+
+Status: BUILDING
+CI tier: pull request
+Branch `packet/FINISH-COST-1` from `packet/BUILT-IN-OUT-1` ba8a3d215. Critical: who sees costs. One migration, **0404** (provisional). **Grants: none.** No role, login, table grant or EXECUTE grant; seven new inner functions, taken from PUBLIC. No new kind of change; nothing opens in the real sign-in. Not pushed to main, no pull request.
+
+## For the owner's yes, in one sentence
+**While no record type of the company brings goods in at a cost, the owner (who sits in the owner's seat of that company, or holds every right to read there) may type and read the amounts of a stock count and of opening stock; today nobody may, and nobody else may after it.**
+
+## RULE ZERO
+No page, block, button or record type. The rule about who sees a cost, one engine rule for every page, is widened. A company sets up its types in Customize as before. The tests run on made-up types (Purchases, Deliveries, carts, frames) that no code names.
+
+## Claims
+1. **One answer.** Average costs, stock value, freight, the plan, a finish, its undo, a count and opening stock ask for the reads of today's design and, for goods that came in by a type that is gone, for the reads that type had (`stock_cost_gone_needs`). A rollback takes no right off a role, so who could see it the day before is known. Who could not is told nothing, also by a role given later.
+2. **Finishing after a rollback.** Who sees the cost finishes goods and undoes a finish as before. Who does not is refused whole, before and at the press, and reads why.
+3. **No source in the design.** The owner alone types and reads the amounts of counts and opening stock. The owner has one meaning, that of BUILT-IN-OUT-1 (`isOwner`). The seat of another company does not count, nor does an AI employee have one.
+4. **No source because of a rollback.** Decided on purpose: the owner goes on only if they could read the type that is gone, whether or not goods ever came in by it (`stock_cost_rolled_back`). Holding every right of today is not enough.
+5. **A type is live:** its readers alone, as today. Being the owner opens nothing.
+6. **Closed tighter:** an average that a rolled back action is part of is shown only to who held every read of that action. Before, only the actions of today's design were asked.
+7. **Words.** The sentence before a rollback, the refusal of a finish and the refusal of a count say what is true now. While nothing brings goods in at a cost: "No record type brings goods in at a cost yet, so only the owner can state one."
+
+## Found on the way
+- **Cured here, because claim 4 could not work without it.** In a design where no document posts stock any more, a company with stock in its books could count, bring in and move nothing ("incomplete stock accounting evidence"): the release then does not name the column of the quantity. Three functions find it by its field now (`stock_quantity_column`). It refused aloud; no figure was wrong.
+- **NOT cured, a question for the orchestrator.** Stock can be put in a company's books only while a type that brings goods in at a cost is live (`stock_enrol_company`, 0170). So a truly new company still cannot give opening stock a cost before its first type: its count posts pieces without one, and stock that has moved can no longer be put in the books. The brief's first case by hand is therefore proved with the type live for a moment, stock put in the books, and the type rolled back before anything came in. To open it on the first day, the setup of stock accounts must work without a stock action. That choice is permanent for a company, so it is not decided here.
+
+## By hand, to the cent
+- `finish-cost-opening`: opening 10 at 4.00 = 40.00; a role is refused, told why and shown nothing; the type goes live; 10 at 8.00 = 120.00; no cost without the read of the type or of its lines, nor for an owner without them; rolled back: the owner enters 2 at 3.00 = 126.00 and moves one; live again, 120.00 for the first item.
+- `batch-276-finish-rollback`: 10 at 4.00; rolled back; two frames of four parts = 16.00 in, out again; a cart at 60.00 undone and another made; live again, two more frames = 16.00. Stock and books agree after each step.
+- `cost-home-rights`, `-first-arrival`, `-books-rollback`: their claims "told to nobody" are "told to who could read it, and to nobody else" now.
+
+## Controls
+`test/evidence/FINISH-COST-1.expected-red.json`: owner-only, seat-of-this-company, day-before, gone-action, gone-average, finish-told. Three of COST-HOME-1 name their cases as they are now. Nine older ones follow their text to 0404, unchanged. CONTROLS_RESULT
+
+## Gates
+GATES_RESULT
+
+## Limits
+- **The standard cost typed on an item** is decided outside the database. After a rollback, somebody who holds every right to read of today but could not read the type that is gone reads it. Closing that needs an EXECUTE grant for the page; say if it is wanted.
+- With another type still live, a rolled back type by which nothing came in to that company is not asked for (the rule of today, COST-HOME-1).
+- A person given a role after the rollback, or whose role is given again, does not get the read of the type that is gone, so they see no cost its goods are part of until it is activated again. The owner's seat keeps it.
+- Freight can still not be added to goods of a type that is gone, and no new freight figure of them is told.
+- The company page of goods between companies and the check of holds still need the column named by the release.
+- Migration number and the shard of the new test are provisional.
+
+## Test it yourself
+As owner: make a type that receives goods at a cost, put stock in the books, roll it back. Count opening stock with a cost: it books, and the count shows the amount to you and "not shown to you" to a colleague. Activate the type again, receive, make goods on a job, roll back and finish them: in stock at their cost.
