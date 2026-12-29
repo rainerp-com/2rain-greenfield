@@ -275,6 +275,8 @@ test('a rate names only what is offered and is there: another option, another co
 test('the page asks what a rate is for and lists it in words', async () => {
   const w = await world();
   const one = await load(w, 'Lids');
+  // One for everybody and all work, of its own: no other test has to stand.
+  assert.equal(await tryRate(w, one, '20', { [KILN_LINK]: '' }), 'succeeded');
   const { html } = await w.run('manager', (view) =>
     renderSurfaceRuntimeWithData(
       view,
