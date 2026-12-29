@@ -14,6 +14,7 @@ import {
   detectSpreadsheet,
   FILE_TABLE_LIMITS,
   FileTableRefusal,
+  type FileTableLimits,
   type FileTables,
 } from '@north-star/runtime/file-table';
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
@@ -74,8 +75,10 @@ export function fileIntake(scanner: Pick<DocumentScanner, 'scan'>): FileIntake {
 
 const TOO_COMPLEX =
   'This spreadsheet took too long or too much memory to read. Remove what the form does not need, then try again.';
-/** 500 rows of 64 cells on 5 sheets are far below this. */
+/** 500 rows of 64 cells on 5 sheets are far below the first; EXCEL-IN-1: 5,000
+ * rows of 64 cells need the second (measured: 150,000 cells are 6 MB, 0.8 s). */
 const OUTPUT_MAX = 8 * 1024 * 1024;
+const OUTPUT_MAX_OF_MANY = 32 * 1024 * 1024;
 
 /**
  * Parses one spreadsheet in a worker with no environment and only its pipes:
@@ -86,10 +89,13 @@ export async function readSpreadsheet(
   bytes: Buffer,
   format: 'csv' | 'xlsx' | 'ole',
   signal?: AbortSignal,
+  allowed: FileTableLimits = FILE_TABLE_LIMITS,
 ): Promise<FileTables> {
   signal?.throwIfAborted();
+  const outputMax =
+    allowed.rows > FILE_TABLE_LIMITS.rows ? OUTPUT_MAX_OF_MANY : OUTPUT_MAX;
   try {
-    checkFileSize(bytes.length, FILE_TABLE_LIMITS);
+    checkFileSize(bytes.length, allowed);
   } catch (error) {
     throw byName(error);
   }
@@ -110,7 +116,7 @@ export async function readSpreadsheet(
       '--max-old-space-size=384',
       workerPath,
       format,
-      JSON.stringify(FILE_TABLE_LIMITS),
+      JSON.stringify(allowed),
     ],
     { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
   );
@@ -126,12 +132,12 @@ export async function readSpreadsheet(
       worker.once('error', reject);
       worker.stdout.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > OUTPUT_MAX) stop();
+        if (size > outputMax) stop();
         else chunks.push(chunk);
       });
       worker.once('close', (code) =>
         resolve(
-          code === 0 && size <= OUTPUT_MAX
+          code === 0 && size <= outputMax
             ? Buffer.concat(chunks).toString('utf8')
             : null,
         ),

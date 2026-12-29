@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -18,6 +19,14 @@ import {
   type Across,
 } from '../../runtime/src/import-profile/pasted-table.js';
 import type { TableProfile } from '../../runtime/src/import-profile/profile.js';
+import {
+  SheetRefusal,
+  sheetRows,
+  type CellProblem,
+  type SheetChoice,
+  type SheetsRead,
+} from '../../runtime/src/import-profile/sheet-table.js';
+import type { FileTables } from '../../runtime/src/file-table.mjs';
 import {
   readImportCsv,
   RecordImportInputError,
@@ -46,6 +55,9 @@ export const FILE_READ_MS = 5_000;
 
 export interface FileReadRequest {
   readonly bytes: Uint8Array;
+  /** EXCEL-IN-1: the same file as the spreadsheet reader found it, and which
+   * sheet and row of names the person chose. */
+  readonly workbook?: { readonly tables: FileTables } & SheetChoice;
   readonly limits: Partial<CsvLimits>;
   readonly fields: readonly ImportField[];
   readonly choices?: readonly (string | null)[];
@@ -69,6 +81,8 @@ export interface FileRead {
     readonly heading: string;
   }[];
   readonly notes: readonly string[];
+  /** The sheets of a workbook, and which of them this is. */
+  readonly chosen?: SheetsRead;
   /** Null until every column has a usable choice. */
   readonly plan: {
     readonly read: ReadRows;
@@ -86,14 +100,25 @@ type Answer =
         readonly message: string;
         readonly row: number;
         readonly column: number;
+        readonly chosen?: SheetsRead;
       };
     };
 
+/** The sheet or its row of names cannot be read; the person chooses again. */
+export class SheetInputError extends RecordImportInputError {
+  constructor(
+    message: string,
+    readonly chosen: SheetsRead | undefined,
+  ) {
+    super('import.sheet', message, 0, 0);
+  }
+}
 export class FileReadExpired extends Error {}
 
 /** The whole read: the CSV, its profile, and the plan for the chosen fields. */
 export async function readRecordFile({
   bytes,
+  workbook,
   limits,
   fields,
   choices,
@@ -103,7 +128,24 @@ export async function readRecordFile({
   filled,
 }: FileReadRequest): Promise<Answer> {
   try {
-    const file = withoutReasons(await readImportCsv([bytes], limits));
+    const sheet = workbook
+      ? sheetRows(
+          workbook.tables,
+          workbook,
+          across
+            ? undefined
+            : choices?.map(
+                (id) => fields.find(({ fieldId }) => fieldId === id) ?? null,
+              ),
+        )
+      : null;
+    const file = sheet
+      ? {
+          headers: sheet.headers,
+          rows: sheet.rows,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        }
+      : withoutReasons(await readImportCsv([bytes], limits));
     const wide = across ? spread(file.headers, file.rows, across) : null;
     const { sha256 } = file;
     const { headers, rows } = wide ?? file;
@@ -115,18 +157,36 @@ export async function readRecordFile({
         0,
       );
     const said = {
-      notes: wide?.notes ?? [],
-      ...(wide && { origins: wide.origins }),
+      notes: [...(sheet?.notes ?? []), ...(wide?.notes ?? [])],
+      ...(sheet && { origins: sheet.origins, chosen: sheet.chosen }),
+      ...(wide && {
+        origins: wide.origins.map((one) => ({
+          ...one,
+          row: sheet?.origins[one.row - 2]?.row ?? one.row,
+        })),
+      }),
     };
     const currencies = new Set(
       fields.flatMap((f) => (f.currency ? [f.currency] : [])),
     );
     // The profile's own currency only names sums the import never uses.
-    const written = profileCsv(
+    const found = profileCsv(
       headers,
       rows,
       currencies.size === 1 ? [...currencies][0]! : 'XXX',
     );
+    // A number of a workbook is a number: nobody has to say how it is written.
+    const written: TableProfile =
+      sheet && !wide
+        ? {
+            ...found,
+            columns: found.columns.map((column, at) =>
+              column.secret || !sheet.pointColumns.has(at)
+                ? column
+                : { ...column, numberStyle: 'dot' },
+            ),
+          }
+        : found;
     // What the person said counts only where the file itself does not say it.
     const profile: TableProfile = style
       ? {
@@ -142,13 +202,10 @@ export async function readRecordFile({
     const chosen = chosenFields(fields, choices, headers.length);
     if (!chosen)
       return { read: { headers, rows, sha256, profile, ...said, plan: null } };
-    const read = readRows(
+    const read = withProblems(
+      readRows(headers, rows, profile, chosen, stated, new Set(filled)),
+      wide ? [] : (sheet?.problems ?? []),
       headers,
-      rows,
-      profile,
-      chosen,
-      stated,
-      new Set(filled),
     );
     return {
       read: {
@@ -177,10 +234,46 @@ export async function readRecordFile({
       },
     };
   } catch (error) {
+    if (error instanceof SheetRefusal)
+      return {
+        refused: {
+          code: 'import.sheet',
+          message: error.message,
+          row: 0,
+          column: 0,
+          ...(error.chosen && { chosen: error.chosen }),
+        },
+      };
     if (!(error instanceof RecordImportInputError)) throw error;
     const { code, message, row, column } = error;
     return { refused: { code, message, row, column } };
   }
+}
+
+/** A cell that a workbook could not give as what its field is refuses its row,
+ * whatever its words would have read as. */
+function withProblems(
+  read: ReadRows,
+  problems: readonly CellProblem[],
+  headers: readonly string[],
+): ReadRows {
+  if (!problems.length) return read;
+  const out = new Set(read.leftOut.map(({ row }) => row));
+  const own = problems.flatMap(({ at, column, reason }) =>
+    out.has(at + 2) ? [] : [{ row: at + 2, header: headers[column]!, reason }],
+  );
+  const rows = new Set(own.map(({ row }) => row));
+  const said = new Set(own.map(({ row, header }) => `${String(row)}:${header}`));
+  return {
+    ...read,
+    rows: read.rows.filter(({ row }) => !rows.has(row)),
+    refused: [
+      ...read.refused.filter(
+        ({ row, header }) => !said.has(`${String(row)}:${header ?? ''}`),
+      ),
+      ...own,
+    ].sort((a, b) => a.row - b.row),
+  };
 }
 
 /** So many files are read at once by one server; one more is told to try again. */
@@ -239,7 +332,8 @@ async function readInWorker(
       );
     });
     if ('refused' in answer) {
-      const { code, message, row, column } = answer.refused;
+      const { code, message, row, column, chosen } = answer.refused;
+      if (code === 'import.sheet') throw new SheetInputError(message, chosen);
       throw new RecordImportInputError(code, message, row, column);
     }
     return answer.read;

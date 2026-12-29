@@ -121,6 +121,8 @@ export function profileCsv(
 ): TableProfile {
   return profileTables([{ id: 'file', table: csvTable(headers, rows) }], {
     companyCurrency: currency,
+    // The caller bounded them already.
+    rows: rows.length + 1,
   }).tables[0]!;
 }
 

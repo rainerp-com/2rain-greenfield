@@ -927,7 +927,12 @@ function cellStyles(zip, rels) {
       else if (name === 'xf' && inCellXfs) {
         const id = Number(attrs.numFmtId ?? 0);
         const code = custom.get(id);
-        out.push({ kind: formatKind(id, code), words: formatWords(id, code) });
+        out.push({
+          kind: formatKind(id, code),
+          words: formatWords(id, code),
+          // A format of zeros alone draws a number as a code: "00123".
+          digits: /^0{2,30}$/u.test(code ?? '') ? code.length : 0,
+        });
       }
     },
     (name) => {
@@ -993,6 +998,8 @@ function readSheet(xml, sheet, index, strings, styles, date1904, limits) {
   const hiddenRows = new Set();
   const hiddenColumns = new Set();
   const merges = [];
+  // EXCEL-IN-1: whose kept value was read.
+  const formulas = [];
   let row = 0;
   let column = 0;
   let cell = null;
@@ -1003,6 +1010,8 @@ function readSheet(xml, sheet, index, strings, styles, date1904, limits) {
   const finish = () => {
     if (!cell) return;
     const value = cellValue(cell, strings, styles, date1904);
+    if (cell.formula && value.kind !== 'empty')
+      formulas.push([cell.row, cell.column]);
     if (value.kind !== 'empty' || value.note) {
       checkExtent(sheet, cell.row, cell.column, limits);
       checkCell(sheet, cell.row, cell.column, value, limits);
@@ -1097,7 +1106,11 @@ function readSheet(xml, sheet, index, strings, styles, date1904, limits) {
         cells.set(c, MERGED);
       }
   }
-  return buildTable(sheet, index, grid, hiddenRows, hiddenColumns);
+  const table = buildTable(sheet, index, grid, hiddenRows, hiddenColumns);
+  const seen = formulas.filter(
+    ([r, c]) => !hiddenRows.has(r) && !hiddenColumns.has(c),
+  );
+  return seen.length ? { ...table, formulas: seen } : table;
 }
 
 const MERGED = Object.freeze({ kind: 'empty', note: 'merged' });
@@ -1149,6 +1162,7 @@ function cellValue(cell, strings, styles, date1904) {
         text,
         ...(style?.kind === 'percent' && { percent: true }),
         ...(style?.words && { format: style.words }),
+        ...(style?.digits && { digits: style.digits }),
       };
     }
   }
