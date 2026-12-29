@@ -33,7 +33,7 @@ import {
   MAKER,
   of,
   STALLS,
-} from '../helpers/given-record-world.js';
+} from '../helpers/given-record-types.js';
 
 type Json = Record<string, unknown>;
 const name = of(FESTIVAL, 'field', 'name');

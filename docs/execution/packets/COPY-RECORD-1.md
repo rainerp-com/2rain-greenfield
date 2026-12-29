@@ -1,63 +1,60 @@
 # COPY-RECORD-1 — any record copied with its lines into a new one
 
-Status: DESIGN
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
-Branch `packet/COPY-RECORD-1` from `packet/BATCH-286` de8fb8978, with PROVE-1 04b17f80f and LINES-AT-ONCE-1 20a91054b merged. **No migration, no grant, no right, no role.** Critical by content: rights, company separation, once only, prices.
+Branch `packet/COPY-RECORD-1` from `packet/BATCH-286` de8fb8978 (merged again at 540246786), with PROVE-1 04b17f80f and LINES-AT-ONCE-1 50067b7a0. **No migration, grant, right or role.** One new change kind, closed for staff. Critical by content: rights, company separation, once only, prices.
 
-**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The button block (`STEP_CATALOG`, one more act), the general form and review, and the one writer of a record with lines. A company sets up what a copy takes along, on any record type it has or makes, and names, moves and takes off the button. No code names a type.
-
-## Looked first
-| There already | Why it does not do this |
-|---|---|
-| "Fill lines" (`declareLineFill`) | adds lines to a record that somebody made first: two forms, two transactions, and it refuses a link to the own type |
-| Create from a record (`declareDocumentGeneration`) | makes ANOTHER type by a map of fields, one kind of lines, at most 100, prices never asked anew, with a writer of its own |
-| Record templates | text and lines a company keeps apart, not a record |
-| `record-with-lines.ts` | makes a record with any kinds of lines from given values, whole, once for one key, and says what the setup makes otherwise. **This is the writer. No second one.** |
-So: one new act of the button block, one small part of the design, and nothing else that writes.
+**RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The button block (one more act, `copyRecord`), the general form and review, and the one writer of a record with lines. A company says what a copy takes along, on any record type it has or makes, and names, moves and takes off the button. No page is made and no code names a type.
 
 ## What a company sets up (one change kind, `declareRecordCopy`)
-On a record type: a **name** ("New version"), **what goes along** (fields and links of the record, and of each kind of its lines; a kind with nothing ticked stays behind), **prices and starting values** ("as they were" or "as they are today"), and three choices that may stay empty:
-- **leads back**: a link of the type to its own type, filled with the first record ("Made from");
-- **asked for: one link** (the customer of the new quote);
-- **asked for: one text** (its name, or a code of its own).
-A type may have several copies. The button asks which one, unless there is one, or the company fixes it on a button of its own ("New version", "For another customer"), as "Change a link" does today.
+On a record type: a **name** ("New version"); **what goes along** (fields and links of the record and of each kind of its lines; a kind with nothing ticked stays behind); **prices and starting values** "as they were" or "as they are today"; and, each if it wants, a link of the new one **back** to the first, one link **asked for** (the customer of a new quote) and one text **asked for** (its name). A type may have several copies; the button asks which, unless there is one or the company fixes it on a button of its own.
 
-**Never goes along, and is not offered:** numbers the system gives, the stage, what is worked out, tax, totals and balances, whatever must be different on each, files. Postings, signatures, payments and sendings stand in the books of their engines and not on the record; the writer makes a draft and presses none of them. **Days and times start anew** too: the form's own start, or empty. One exception: a required day without a start of its own may be ticked, else no copy could be made.
+**Never goes along, and is not offered:** numbers the system gives, the stage, what is worked out, tax, totals, whatever must be different on each, files. Postings, signatures, payments and sendings stand in their engines' books; the writer makes a draft and presses none of them. **Days start anew** too; a required day without a start of its own may be ticked, else no copy could be made.
 
-## What a person reads and presses
-Button, form (only what is asked), Review, yes. The review shows the new record and all its lines as they will stand, and:
-- **what differs**: line, column, as it was, as it is now. With "as they are today" the new one is taken wherever the setup gives one; where it gives none (a line with a price typed by hand) the old one stays. With "as they were" the old one stays and the setup's own stands beside it;
-- **what stays behind** by the setup, and **what is left out because this person may not see it**, each by its name;
-- what the new one is linked back to.
+## What a person presses and reads
+The button, a form (only if something is asked), the review, one yes. With nothing to ask the button opens on the review. The review has the new record and all its lines, and says:
+- **what differs**, by line and column: as it was and as it is now, with where our price came from and when it ends or whose it is. "As they are today" takes ours where the setup gives one; a price typed by hand stays and is said to have no other. "As they were" keeps the old one and names every one that differs;
+- **a price this person may not set** stays the setup's own, named by line;
+- **what stays behind** by the setup, and **what is not shown to this person**, by name, in the words of the lists' files;
+- what it is linked back to.
 
-## Refusals, in words
-| When | Words |
-|---|---|
-| no right to add the type or a kind of its lines | the writer's: "You may not add … in this company." |
-| a required value is missing, a linked record is archived or not theirs to open | line and column, with the reason; nothing is made |
-| the record is not here, or not theirs | "That is not here, or you cannot open it." |
-| something changed since the review | "Something changed since you looked. Nothing was done.", and the new review |
-| more than 500 lines | the writer's sentence, never a cut |
-| the lines have lines of their own | said in the review: they stay behind |
-In Customize: nothing ticked; a required field neither along, asked for, nor with a start; a type that nobody can add to, or whose create asks something of its own; a name that is there already.
+## Refused, in words
+No right to add the type or a kind of its lines; a required value missing, a linked record archived or not theirs (line and column, nothing is made); the record not here or not theirs; something changed since the look (the new review comes); more than 500 lines. A fixed copy that this person may not use: "not offered to you here". In Customize: nothing ticked; a required field neither along, asked for nor with a start, each by name; a type nobody can add to; a name that is there already.
 
-## Once only, and two at once
-The key of the form is the writer's key: one form makes one record. Two presses at once wait for one lock, and the second is told of the first's record. A lost answer: "Look again" asks the writer whether this key made one. Two people with two forms make two records on purpose: a quote is copied for many customers. The mark of the look covers every value, link, difference and rule read; at the yes the record is read again, so a source that changed is read again first.
+## Once only
+The key of the form is the writer's key: two presses at once make one, and the second is told of the first's. The mark of the look covers every value, link, difference and rule read; at the yes the record is read again. Two people with two forms make two on purpose. Undo: the new one is a draft and is archived like any other; the first is never touched. A type that sets up no copy compiles to the bytes it had.
 
-## Undo, and when the design changes
-The new record is a draft: archive it like any other. The first one is not touched. A field or link taken off the type falls out of the copy. A new required field without a start makes the press refuse, by its name. Without a create or a page the button is idle. Taking the copy off takes nothing off a record. A type that sets up none compiles to the bytes it had.
+## The writer of LINES-AT-ONCE-1, three things made ours by the second note
+1. **A rule of a record over its lines is asked once, after the last line**, in the look and in the press, through `requireCreatedTotalsValidation`: "at most 2" copies 2 and refuses 3; "at least 2" can be made with 3. A create puts the question off (`putOffTotals`), `askPutOffTotals` asks it.
+2. A given link and a given text that lead to other prices are told apart (`askedAnew`). 3. The same moment on two clocks is one value, one time on two clocks is two (`sameValue`).
 
-## Rights and companies
-Read as the person who presses: the record, its lines, every linked name. The new record is made in the company of the first, by the types' own creates. A second company sees neither button nor record. The engine asks the right to add at the button, the review and the yes.
+**FOR THE JOIN WITH TOTALS-RULE-1 (nothing of it is built here):** its limits are asked "once, at the end of the act". For this writer the act is the whole `run` in `postgres-provider/src/record-with-lines.ts`, not each create in it. Its check hangs in where `askPutOffTotals(header.recordId)` is called: after the last line, inside the one transaction and inside the reading of rules, so that look and press ask the same and the mark covers it. Both packets change `module-runtime-interpreter.ts` (the create) and `record-writer-transaction.ts`: read those two by hand.
 
-## Stored, and cost
-`recordCopies` in the design; nothing per record but the ordinary receipts. On 10,000 records: one read by ID and one of its lines by their link; no list is walked. The writer's own time: 500 lines about 11 s for a look and for a press; "as they are today" looks twice.
+## The two faults of "Fill lines"
+(a) Customize refuses one that leaves out a required column, by its name; one that stands already says on the page which column is missing. (b) The job page offers a fill once: a line-fill command without a word of its own is no longer drawn as the button "List".
 
-## Closed
-`declareRecordCopy` stands on "waits for a review of its own"; the button is an `engineAction`, closed in the real sign-in. The assistant drafts the setup; it presses no copy.
+## Limits
+- 30 lines: review about 2.6 s. 500 lines at today's prices: review 33 to 37 s, the yes 49 s, with other tests beside it; the writer allows 60 s. "Today" runs the look twice. One look or press at a time on each host.
+- Lines of lines stay behind, and the review says so. Not here: files, copying into another company, many at once, a copy that moves the first one's stage.
+- The assistant drafts the setup; it presses no copy. The button is an `engineAction`, closed in the real sign-in.
 
-## Too, faults seen
-(a) "Fill lines" that leaves out a required column is refused in Customize by its name; one that stands already says on the page which column is missing. (b) The job page offers one fill once.
+## Controls (6), each run red and restored
+`copy-price-past-a-right-is-told`, `copy-todays-prices`, `copy-as-it-was-read`, `copy-withheld-is-told`, `copy-right-to-add`, `given-record-rule-over-its-lines`.
 
-## Left out
-Lines of lines; files; copying into another company; many records at once; a copy that changes the stage or archives the first (a workflow or a person does that).
+## Gates (Node 22.22.2, PostgreSQL 16, in the sandbox; 0 failed, 0 skipped unless said)
+- **Done when:** `record-copy` 13 (version 2 with 30 lines from one yes; jobs that began stay on 1; two presses make one; the 3 changed prices named), `record-copy-prices` 8, `record-copy-large` 2 (500 lines, 501 refused), `prove-1-parts-versions` 7 (its gap turned round: version 2 by clicks), `declare-record-copy-customize`.
+- **The writer:** `record-with-lines` 8, `-rules` 8, `-people` 6, `-assistant` 8, `-customize` 3, `-totals` 2.
+- **Neighbours:** `line-fill`, `-append`, `-member` 1 each, `job-gaps-276` 6, `step-buttons-clicks` 8, `own-buttons-clicks` 3, `change-link-button` 10, `record-follows-doors` 5, `link-start-fill` 1, `filtered-aggregates` 6, `price-lists` 6.
+- **Unit, integration, compiler:** every file that reads a changed one (172). The pair list was made again: a copy goes with every other part of an order, no pair is refused.
+- **Production build**, both type checks, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red`, `ci-tiers` ("no job … twice"): green. The build found one thing the type checks do not: a type that has to be written out in `serving-gateways.ts`.
+- **Architecture, whole folder:** red only what this sandbox cannot do (no real Docker, user root), as in LINES-AT-ONCE-1: `dependency-boundaries` 3, `repository-hygiene` 1, `test-lock-observability` 2. **For the orchestrator to run.**
+- **Lists that grew, each on purpose:** `general-blocks.baseline.json` (the kind, as part of the button block), `change-kinds.json`, `staff-kind-fields.json`, the pairs of blocks and parts, the language decision. `company-rule-pins.json`: targets, schema and words taken again; compared as text with the batch, customer B is offered this kind (also as a member of a set) and nothing else moved.
+- **Not verified:** hosted CI; a real model drafting a copy; more than two presses at once.
+- One push (25c5a0a18) went out with `check-expected-red` red (an empty list of controls); the next cured it.
+
+Provisional, for the join: operation reader 284, shards 853 to 862. The later cures of BATCH-286 (a draft compiles once; a saved form with a button it brought opens filled) are not merged here; this kind brings a button too, so look at its saved draft once after the join.
+
+## Test it yourself
+1. Customize, a record type with lines, "Make a copy": tick what goes along, choose "as they are today", publish. On a record of it press the button, read what changed, say yes: a new draft stands with all its lines.
+2. Raise a price first, then copy: the review names the old and the new one. Choose "as they were": the old one stays, and the difference is still named.
+3. `PATH=/tmp/fakebin:$PATH ICU_TIMEZONE_FILES_DIR=$PWD/zone-data/icu node --import tsx --test test/postgres/record-copy.test.ts` (three minutes) is the "done when".

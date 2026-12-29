@@ -113,6 +113,7 @@ import {
 import { recordFileImport } from './record-file-import.js';
 import { recordWithLines } from './record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
+import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
@@ -1086,7 +1087,7 @@ export function composeServingGateways(
       },
     );
   // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
-  const withLines = recordWithLines(
+  const withLines: RecordWithLinesGateway = recordWithLines(
     runtimePool,
     operationGateway,
     queryGateway,
