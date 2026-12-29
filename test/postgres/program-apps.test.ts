@@ -62,7 +62,7 @@ test('a company connects its own app from lists that it made itself', async (t) 
     const rows = (
       list: keyof typeof LISTS,
       headers: Record<string, string> = OWNER,
-      of = company,
+      of: string = company,
     ) =>
       app.runtime.entry
         .run({ headers }, (view) =>

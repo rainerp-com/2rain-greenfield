@@ -24,7 +24,7 @@ import {
 import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import { stepOptions } from '../../canonical-model/src/popup-actions.js';
 import { buttonOffers } from '../../canonical-model/src/step-catalog.js';
-import { popupCommand, popupOptionId } from './popup-revision.js';
+import { plainButton } from './engine-button-draft.js';
 import { tickedButtonMember } from './ticked-button.js';
 import { sourceListSurfaceId } from './apply/source-list-id.js';
 import type { CustomizationTargets, SavedViewTarget } from './targets.js';
@@ -174,14 +174,10 @@ export function sourceListTargets(
           ).find(({ engine }) => engine?.kind === does);
           return option
             ? [
-                popupCommand([option], {
-                  option: popupOptionId(option),
-                  label: button,
-                  inputs: option.fields.map(({ id }) => ({
-                    binding: id,
-                    source: 'entry',
-                  })),
-                }),
+                {
+                  kind: 'addPopupActionRevision' as const,
+                  ...plainButton(option, button),
+                },
               ]
             : [];
         }

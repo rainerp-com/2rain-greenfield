@@ -107,7 +107,11 @@ registerEngineSourceProvider({
         {
           partId: `${P}:part.own`,
           label: 'Apps',
-          rests: { queryIds: [stands.queryId], fieldIds: [] },
+          rests: {
+            queryIds: [stands.queryId],
+            wholeQueryIds: [stands.queryId],
+            fieldIds: [],
+          },
         },
       ],
     };

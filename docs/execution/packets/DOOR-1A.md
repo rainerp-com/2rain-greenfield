@@ -5,6 +5,8 @@ CI tier: pull request
 Branch `packet/DOOR-1`, slice 1a of `DOOR-1.md` (design accepted at 4220e59b2 with five changes, all taken). Critical: rights, company separation, keys. Migration 0404 here, because the stream may have no gap; 0450 is kept for it.
 
 ## For the owner: new logins and grants (word for word as in the second read of the code)
+**The table that counts now is the one in `DOOR-1B.md`:** the membership below is gone.
+
 Nothing is open: no login has a password, nothing starts either process, no page makes a key. No person and no role you have gains a right.
 
 | New | In plain words |

@@ -6,6 +6,7 @@
  * kind of ask, lines and two companies stands on a record type named nowhere in
  * the code.
  */
+import { PROGRAM_SOURCES } from '../../packages/canonical-model/src/program-source-ids.js';
 import assert from 'node:assert/strict';
 import { repairAuthored } from '../helpers/clocks-fixture.js';
 import { randomUUID } from 'node:crypto';
@@ -244,6 +245,8 @@ test('a list that comes ready brings its buttons, beside its rows and over the t
       ['row', 'row', 'each', 'each'],
     ],
     [flows(), 'northstar.workflow:source.open', ['row', 'row']],
+    // One stands above the list, the others beside its rows.
+    [kilns, PROGRAM_SOURCES.apps, ['list', ...Array<string>(5).fill('row')]],
   ] as const) {
     const ready = customizationTargets(defOf(authored) as never).lists.find(
       ({ surfaceId }) => surfaceId === source,
@@ -307,6 +310,15 @@ const clocked = [
   },
 ];
 DESIGNS.push(applied(kilns, ...clocked));
+/** DOOR-1: the list of a company's own apps, as one press in Customize makes it. */
+DESIGNS.push(
+  applied(
+    kilns,
+    ...customizationTargets(defOf(kilns) as never).lists.find(
+      ({ surfaceId }) => surfaceId === PROGRAM_SOURCES.apps,
+    )!.ofSource!.ready![0]!.patches,
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',

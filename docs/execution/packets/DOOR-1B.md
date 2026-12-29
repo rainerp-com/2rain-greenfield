@@ -1,23 +1,35 @@
 # DOOR-1B: the app's login is held to its live call, then a company can use the door
 
-Status: BUILDING. The design is read (`claude/review-DOOR-1B-design`): its two cures and the rulings of the orchestrator are taken in below. Branch `packet/DOOR-1`, on 1a (accepted at 45ea837ca). Critical: company separation, rights.
+Status: CODE FINAL (first part of slice 1b: the tie, who connects, keys and calls; closed; joins when BATCH-286 is in main)
 CI tier: pull request
+Branch `packet/DOOR-1`, on 1a (accepted at 45ea837ca) and on `packet/BATCH-286` 5402467863 (BUILT). Migration `0404_program_door.sql`, one for 1a and this. The read of the design (`claude/review-DOOR-1B-design`) and the rulings of the orchestrator are taken in. Critical: company separation, rights, keys.
 
-## For the owner: what changes in logins and grants
-Nothing opens. The part that answers apps **loses** its membership in the pages' login and gets a short list of its own.
+## For the owner: all new logins and grants of 1a and 1b, in one table (compared with the database by a test)
+Nothing is open: no login has a password, nothing starts either process, and outside a store claimed for the demo no app can be written down or signed. No person and no role you have gains a right. **One right gets narrower:** a connection of any kind is made, signed and turned on again by the owner alone; until now whoever held "manage connections" could.
 
-| Changed | In plain words |
-|---|---|
-| `north_star_program` is a member of nothing | It no longer holds one right of the pages. It has only the lines below. |
-| it reads the tables of record types | Only while an app's call is running, only that app's company, and only the types you ticked for it. Of a type all your companies share: that one customer's, with its own tick. Of the list of companies: its own. |
-| it reads 12 tables about the running design, and the rights, roles and trail rows of that app alone | It must know what the design is and what this app may do. It sees nobody else's rights. |
-| it writes one table: the trail row, of the calling app only. Through the three functions of its call it notes that call and what it refused | It can change no record at all. |
-| it runs 4 functions more: `program_scope`, `program_type`, `read_tenant_release_artifacts`, `trust_json_contains_exposed_classified_value` | Whose call is this; was this type ticked; read the running design; check that a trail row holds no secret. The third is held to the call too. |
-| the tick for shared types is one for each type: `shared_read_<type>` | In 1a one role could hold it for one type only. |
-| `connection_key_put` takes a day until which the old key works, at most 7 days | An app can change its key without standing still. Never more than two keys count, and each can be ended at once. |
-| `program_reads_table`, run by the builder of the tables (`north_star_module_materializer`) | New tables get the same rule as those that stand. |
+| New or changed | Who | In plain words |
+|---|---|---|
+| login `north_star_door`, at most 5 connections, no table | the process that will face the internet | It can do the next two things and nothing else. |
+| `connection_call_open` | the same | A right key gives one pass, for one call, for 30 seconds. |
+| `connection_call_refused` | the same | Refused calls are counted, so the company sees them. |
+| login `north_star_program`, at most 10 connections, a member of nothing | the part that answers | It has the next seven lines and nothing else. In 1a it was a member of the pages' login; that is gone. |
+| `connection_pass_take`, `connection_call_principal`, `connection_call_close` | the same | It learns from the database who calls, is asked again at every step, and stops when the app is turned off. |
+| it reads the tables of record types | the same | Only while an app's call is running, only that app's company, and only the types you ticked for it. Of a type all your companies share: that one customer's, with its own tick. Of the list of companies: its own. |
+| it reads 12 tables about the running design, and the rights, roles and trail rows of that app alone | the same | It must know what the design is and what this app may do. It sees nobody else's rights. |
+| it writes one table: the trail row, of the calling app only | the same | It can change no record at all. |
+| `program_scope`, `program_type`, `read_tenant_release_artifacts` | the same | Whose call is this; was this type ticked; read the running design, of that customer alone. |
+| `trust_json_contains_exposed_classified_value`, and `nsm_unicode_case_fold_v1`, `nsm_search_key_v1` in the schema of the records | the same | Check that a trail row holds no secret; compare words without capitals. They read nothing. |
+| `program_app_put` | the pages | The owner writes down an app: its name, who made it, where the data goes. It gets nothing by that. |
+| `connection_key_put`, `connection_key_end`, `connection_key_end_all`, `connection_calls_list` | the pages | Only the owner makes a key and ends it, at once also where it was to end later, and sees refused calls. A mailbox takes no such key. |
+| `connection_add`, `connection_set_status`, `connection_staff_authority`, `connection_staff_terms`: bodies changed | as before | Only the owner connects, signs and turns on again. Who manages connections can still turn one off. The page of the yes says what the app may read. |
+| `program_app_rights`, `program_apps_read`, `program_key_made`, `program_refusals_read` | the reading half of the pages | The lists "Connected apps" (owner, and who manages connections) and "Refused calls of apps" (owner). |
+| `program_reads_table` | the builder of the tables (`north_star_module_materializer`) | New tables get the same rule as those that stand. |
+| the tick `shared_read_<type>`, one for each type | a role of an app | An app may read a type that all your companies share, with every field, also those you added. What items cost stays hidden without its own right. Off. |
 
 **If the part that answers is taken over:** while an app of yours is calling, it can read the lists you ticked for that app, of that app's company, also the fields that are hidden from the app; and the lists that all your companies share, where you ticked them. It cannot read a list you never ticked, the ledger, the accounts and rights of your people, or another customer. It can change no record. It can write a trail row of the app that is calling, and note calls. It could hold up the pages until it is stopped.
+
+## RULE ZERO: which blocks make this, and can a company build the same without us?
+Two engine sources in ordinary lists, six acts of the step catalog as ordinary buttons, the passkey decision that was there. A company makes the lists in Customize, on its own pages, and leaves out what it does not want. No page is drawn. **Three blocks got wider, for everybody:** an act may answer with something **shown once** (`StepDone.once`: told on that one answer, kept nowhere, never told by a second press); an act may stand above a list over a source (the same lines as in MAIL-1); the buttons of a ready list have the same ID however often it is offered (they were drawn anew each time).
 
 ## 1. The tie
 - **Why the membership goes.** It gave 517 functions that believe a setting, many with rights that no row rule holds. A tie at the tables cannot reach those. The logged statements of the door's whole test need 16 tables of the platform and 3 functions beside the three of the call. So: closed unless listed.
@@ -53,12 +65,35 @@ A new table gives this login nothing until somebody grants it. The test reads th
 ## 4. What falls away
 The lists of rights in about 15 tests go back to what they were before 1a, because this login is no longer in them. The exchanges by login name in 0404 stay; they cost nothing.
 
-## 5. The rest of 1b, as the accepted design has it (sections 2 and 9 of `DOOR-1.md`)
-`program` in a role; the owner's yes, whose sentences say that a shared type shows every field, also those you added, and that what an app read leaves no trace; change-over of keys (the old one works beside the new until a day the owner sets, at most 7 days; never more than two; both can be ended at once); every list, then reports (a report that reads through a function gets that function only when the function is held to the scope, each in the table above); refused calls as a source for a list; the kit.
+## 5. Who connects, keys and calls
+- **Connect an app** (list "Connected apps"): name, who made it, where the data goes. Then the passkey on Decisions, whose page says what the app may read by the names of the lists, that whoever has the key reads it all until it is ended, that a shared type shows every field, that a read leaves no trace, and that 2rain does not look after this app.
+- **New key:** shown once, with the address of the app. The old key ends now, after a day or after seven. Never more than two count. **End its keys** ends both at once.
+- **Turn off:** the owner, or who manages connections; it works in the middle of a call. **Turn on again** and **End:** the owner.
+- **Refused calls of apps:** which app, why, how often, when, which list it asked for last. 90 days. No key and no content.
+- At most 20 apps for a company, no two with one name.
+- Both lists stand on the company's first list by ID, as a page over a source has to stand on one: who manages connections and may not open that one does not see the apps. The owner always does.
+
+## 6. A list tells what the door does not give
+The door serves the values that a record holds. What an engine works out (on hand, open amount, days booked), a total and a link are not among them. The answer names each such column in `notGiven`, by the words above it in the company's own list; it never says blank or zero for one.
+
+## 7. What comes next (1c), not in here
+`program` as a part of a role in Customize: until then only a test gives an app its ticks, so in the demo an app reads nothing. Then reports, each function-backed one held to the scope first; the kit; the four additions for slice 2.
+
+## Done when
+`program-door.test.ts` (23), `program-apps.test.ts` (a company connects an app from lists it made itself, by HTTP, and the app reads through the door with the key from the page), `module-storage-older-tables.test.ts` (2), `connection-core.test.ts` (58), `fixed-assets.test.ts` (25).
 
 ## Tests and controls
-`program-door.test.ts`: another customer's settings, no call, a call that ended, another request, another program's call: no row, on every table of the list, and the same through the reader of the design; nothing that was not ticked. `module-storage-older-tables.test.ts`: tables from before the upgrade, then a design with one more field goes live. `fixed-assets.test.ts` and the guards of 1a are asked with and without the old membership, so the second net stays proven.
-Controls, `door-1b-`: tick-asked, design-asks-the-call, no-rule-for-everybody, member-of-nothing, tables-that-stand, reads-only, rule-of-its-company, end-now.
+Another customer's settings, no call, a call that ended, another request, another program's call: no row, on every table of the list, and the same through the reader of the design; nothing that was not ticked. Tables from before the upgrade, then a design with one more field goes live; on the real application every kind of table. The guards of 1a are asked with the old membership given back for a while, so the second net stays proven.
+**Controls**, each red and restored. `door-1b-`: tick-asked, design-asks-the-call, no-rule-for-everybody, member-of-nothing, tables-that-stand, reads-only, rule-of-its-company, end-now, owner-turns-on, apps-told-to, refusals-told-to. The 20 of 1a again, three with one kill more.
+**Changed by the ruling "the owner alone":** `connection-core.test.ts` asks the owner's seat where it asked "manage connections"; the control `int1a-authority-permission` points at the new body, `-company-required` too; `-authority-tenant` points at `staff_has_role` (0045), where the seat is asked; `-authority-resource` and `-authority-company` are gone with the conditions they broke.
+
+GATES_HERE
+
+## Decisions
+- The rule names the read of a type by its ID (`…:permission.<type>_read`), as every type of ours and of a company has it. A type without it is an empty table for an app, never an open one.
+- The exchanges by login name of 1a stay in 0404; they cost nothing and hold if somebody makes the login a member again.
+- Three of the lists of rights in tests went back to what they were before 1a, and five more; `application-grants.tsv` and `releases.test.ts` name what this login reads.
+- 0404 has to stay the last migration, or whoever adds a table calls `program_guard_tables()`; MAIL-1's two come before it at the join. MAIL-1 renames `connection_staff_terms` as this does: keep both, one around the other.
 
 ## Not verified
 Reports through functions are not measured; they come with the reports. The numbers are of a sandbox.

@@ -61,7 +61,7 @@ const fixedUuid = (of: unknown): string => {
 };
 
 /** A button as the platform words it: every question is asked. */
-const plainButton = (
+export const plainButton = (
   option: PopupOption,
   label: string,
   everyPage = false,
