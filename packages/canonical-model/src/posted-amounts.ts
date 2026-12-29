@@ -448,6 +448,11 @@ export const POSTING_REFERENCE_CLASS: Readonly<
   engine: 'structural',
   // MAKE-STOCK-1: the action whose right a finish asks beside its own.
   addCost: 'structural',
+  // MADE-COST-1: which cost line of a finish it is, its words, and the lines a
+  // percentage is of. A number of the record that is one is `fieldId`.
+  line: 'structural',
+  label: 'structural',
+  of: 'structural',
   // UNIT-STOCK-1: the booking slot and its two hand-over operations.
   slotId: 'structural',
   out: 'structural',

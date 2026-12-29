@@ -250,6 +250,7 @@ import {
   type ChargeSourceValues,
   type StaffLineReference,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { comparisonKey } from '../../../packages/canonical-model/src/receipt-comparison.js';
 import { DocumentsProjectionSchema } from '../../../packages/canonical-model/src/schemas.js';
 import { MOVE_APPROVAL_REQUIRED } from '../../../packages/canonical-model/src/move-approval.js';
 import type { TimeClockPageGateway } from './time-clock.js';
@@ -1749,7 +1750,6 @@ export interface SurfaceRuntimeGateways {
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport?: RecordFileImportGateway;
   readonly viewportNavigation?: boolean;
-  readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
   readonly draftRecordTemplate?: (
     binding: RecordTemplateBinding,
     request: string,
@@ -1785,26 +1785,6 @@ export interface SurfaceRuntimeGateways {
   readonly operationMediation: SemanticOperationMediationAuthority;
   readonly operationGateway: SemanticOperationGateway;
   readonly queryGateway: SemanticQueryGateway;
-}
-
-type ReadySurfaceData = Extract<SurfaceDataRenderState, { status: 'READY' }>;
-
-export interface SurfaceRuntimeApplicationExtension {
-  augmentRecordData(context: {
-    readonly binding: CompiledSurfaceDataBinding;
-    readonly data: ReadySurfaceData;
-    readonly legalEntitySelection: readonly string[];
-    readonly queryGateway: SemanticQueryGateway;
-    readonly surface: CompiledSurfaceDefinition;
-    readonly surfaces: readonly CompiledSurfaceDefinition[];
-    readonly view: RuntimeViewContract.RequestRuntimeView;
-  }): Promise<ReadySurfaceData>;
-  refreshAfterOperation(context: {
-    readonly binding: CompiledSurfaceDataBinding;
-    readonly intent: SurfaceOperationIntent;
-    readonly surface: CompiledSurfaceDefinition;
-    readonly surfaces: readonly CompiledSurfaceDefinition[];
-  }): boolean;
 }
 
 export type SurfaceRuntimeSubmission = Readonly<Record<string, string>>;
@@ -4293,22 +4273,6 @@ async function renderSurfaceRuntimeWithDataInContext(
       }
       if (
         data.status === 'READY' &&
-        !selection.selected.composition &&
-        selection.selected.surfaceRole === 'record' &&
-        gateways.applicationExtension
-      ) {
-        data = await gateways.applicationExtension.augmentRecordData({
-          binding,
-          data,
-          legalEntitySelection,
-          queryGateway: gateways.queryGateway,
-          surface: selection.selected,
-          surfaces: selection.surfaces,
-          view,
-        });
-      }
-      if (
-        data.status === 'READY' &&
         data.records[0] &&
         selection.selected.surfaceRole === 'record' &&
         view.projections.connector &&
@@ -4685,10 +4649,10 @@ async function renderSurfaceRuntimeWithDataInContext(
               result.charge?.account !== charge?.account ||
               result.charge?.product !== charge?.product ||
               result.charge?.prefix !== charge?.prefix ||
-              result.charge?.comparison?.orderAccountRelationId !==
-                charge?.comparison?.orderAccountRelationId ||
-              result.charge?.comparison?.orderUnitPriceFieldId !==
-                charge?.comparison?.orderUnitPriceFieldId ||
+              !isDeepStrictEqual(
+                result.charge?.comparison,
+                charge?.comparison,
+              ) ||
               (charge?.comparison !== undefined &&
                 (!charge.prefix ||
                   !options?.deliveries.some(
@@ -4697,10 +4661,8 @@ async function renderSurfaceRuntimeWithDataInContext(
                       d.comparisons?.some(
                         (o) =>
                           o.account === charge.account &&
-                          o.target ===
-                            charge.comparison?.orderAccountRelationId +
-                              '|' +
-                              charge.comparison?.orderUnitPriceFieldId,
+                          !!charge.comparison &&
+                          o.target === comparisonKey(charge.comparison),
                       ),
                   ))) ||
               (charge?.prefix !== undefined &&
@@ -4881,7 +4843,8 @@ async function renderSurfaceRuntimeWithDataInContext(
               (stock && result.stockAvailable !== true) ||
               ((stock === 'withCost' ||
                 stock === 'demandAndTakeWithCost' ||
-                stock === 'receiveAgainstSupplyWithCost') &&
+                stock === 'receiveAgainstSupplyWithCost' ||
+                stock === 'receiveWithCost') &&
                 result.stockCostAvailable !== true) ||
               (isStaffStockPlan(stock) && !result.plans?.includes(stock)) ||
               (headerReference && result.headerReferenceAvailable !== true) ||
@@ -10780,7 +10743,7 @@ async function submitSurfaceRuntimeIntentInContext(
       )[0] ?? null)
     : null;
   const targetLabel = (entityId: string) => {
-    const surface = selection.surfaces.find((candidate) => {
+    const surfaces = selection.surfaces.filter((candidate) => {
       try {
         return (
           readCompiledSurfaceDataBinding(view, candidate).query
@@ -10790,6 +10753,9 @@ async function submitSurfaceRuntimeIntentInContext(
         return false;
       }
     });
+    // Its own page has its name; a list over it may be called anything.
+    const surface =
+      surfaces.find(({ label }) => /\sdetail$/iu.test(label)) ?? surfaces[0];
     return surface ? entityLabel(surface) : 'linked record';
   };
   /** Stores the request; `confirm`: go on, one for this version exists. */
@@ -11471,7 +11437,7 @@ async function submitSurfaceRuntimeIntentInContext(
                   },
                 }
               : {}),
-            ...(kind === 'setField'
+            ...(kind === 'setField' || kind === 'copyDay'
               ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
               : {}),
           });
@@ -12539,17 +12505,11 @@ async function submitSurfaceRuntimeIntentInContext(
     return renderSurfaceRuntimeWithData(view, url.href, gateways, feedback);
   }
   if (
-    gateways.applicationExtension?.refreshAfterOperation({
-      binding,
-      intent,
-      surface: selection.selected,
-      surfaces: selection.surfaces,
-    }) === true ||
     // WAITING-STOCK-1: and a hold's, which says who has the goods now.
-    (intent === 'command' &&
-      (selection.selected.composition ||
-        result.readBack.entityId.endsWith(':entity.reservation')) &&
-      pageRecordId === result.readBack.recordId)
+    intent === 'command' &&
+    (selection.selected.composition ||
+      result.readBack.entityId.endsWith(':entity.reservation')) &&
+    pageRecordId === result.readBack.recordId
   )
     // A composed record page refreshes its bound reads. Commands sent without
     // a record in the URL and archive responses use the operation read-back.
@@ -20113,6 +20073,56 @@ interface ListWait {
   readonly company: string | null;
 }
 
+/** Where an address leads: the list, in the company in which it tells the most,
+ * and the rows it tells there, where somebody asks for them. */
+async function listOpening(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: Pick<SurfaceRuntimeGateways, 'queryGateway'>,
+  list: CompiledSurfaceDefinition | undefined,
+  company: readonly string[],
+  asked: boolean,
+): Promise<{
+  readonly href: string;
+  readonly opens: readonly string[];
+  readonly told: ReadonlySet<string>;
+}> {
+  let opens = company;
+  let told: ReadonlySet<string> = new Set();
+  if (!list) return { href: '', opens, told };
+  const to = new URLSearchParams({ surface: list.surfaceId });
+  const parameter = registeredSemanticQueryFromPinnedView(
+    view,
+    list.dataSourceQueryId,
+  )?.legalEntityScope?.operand.parameterId;
+  if (parameter && asked && !company.length) {
+    // The company in which the list tells the most, so that the least is left
+    // to name here; of equals, the one the list opens in by itself.
+    const entry = await resolveWorkspaceEntry(
+      view,
+      list,
+      new URL(`/?${to.toString()}`, 'http://surface-runtime.local'),
+      gateways.queryGateway,
+    );
+    const first = entry?.selected ?? null;
+    opens = first ? [first] : [];
+    const companies = [
+      ...new Set([
+        ...opens,
+        ...(entry?.options.map(({ recordId }) => recordId) ?? []),
+      ]),
+    ];
+    const tells = await Promise.all(
+      companies.map((one) =>
+        rowsTold(view, gateways.queryGateway, list, [one]),
+      ),
+    );
+    for (const [at, here] of tells.entries())
+      if (here.size > told.size) [told, opens] = [here, [companies[at]!]];
+  }
+  if (parameter) for (const one of opens) to.append(parameter, one);
+  return { href: `/?${to.toString()}`, opens, told };
+}
+
 /**
  * SOURCES-MORE-1: an address of a page that is a list of the company's own now.
  * It leads to that list where the list tells all of it. What the list does not
@@ -20148,56 +20158,33 @@ export async function renderListAddress(
     };
     /** The company the address names, which the list opens in too. */
     readonly company?: readonly string[];
-    /** What waits for this person but these rows, which the list tells. */
-    readonly beside?: (told: ReadonlySet<string>) => Promise<{
+    /** What waits for this person but these rows, which the list tells. They
+     * are looked for at the same time: begin before they are there. */
+    readonly beside?: (told: Promise<ReadonlySet<string>>) => Promise<{
       readonly waits: readonly ListWait[];
       /** The company of each row they may not see; null: of no company. */
       readonly kept: readonly (string | null)[];
     }>;
   } = {},
 ): Promise<SurfaceRuntimeResponse> {
-  await loadShellMenu(view, gateways);
+  // ENTRY-SPEED-1: the menu, what the list tells and what waits ask nothing of
+  // each other, so none of them stands in line. Each reads by its own rights.
+  const menu = loadShellMenu(view, gateways);
   const selection = selectSurface(view, '/');
-  if ('statusCode' in selection) return selection;
-  const list = listOver(selection.surfaces, sourceId);
-  let href = '';
-  let opens = company;
-  let told: ReadonlySet<string> = new Set();
-  if (list) {
-    const to = new URLSearchParams({ surface: list.surfaceId });
-    const parameter = registeredSemanticQueryFromPinnedView(
-      view,
-      list.dataSourceQueryId,
-    )?.legalEntityScope?.operand.parameterId;
-    if (parameter && beside && !company.length) {
-      // The company in which the list tells the most, so that the least is left
-      // to name here; of equals, the one the list opens in by itself.
-      const entry = await resolveWorkspaceEntry(
-        view,
-        list,
-        new URL(`/?${to.toString()}`, 'http://surface-runtime.local'),
-        gateways.queryGateway,
-      );
-      const first = entry?.selected ?? null;
-      opens = first ? [first] : [];
-      const companies = [
-        ...new Set([
-          ...opens,
-          ...(entry?.options.map(({ recordId }) => recordId) ?? []),
-        ]),
-      ];
-      const tells = await Promise.all(
-        companies.map((one) =>
-          rowsTold(view, gateways.queryGateway, list, [one]),
-        ),
-      );
-      for (const [at, here] of tells.entries())
-        if (here.size > told.size) [told, opens] = [here, [companies[at]!]];
-    }
-    if (parameter) for (const one of opens) to.append(parameter, one);
-    href = `/?${to.toString()}`;
+  if ('statusCode' in selection) {
+    await menu;
+    return selection;
   }
-  const { waits, kept } = (await beside?.(told)) ?? { waits: [], kept: [] };
+  const list = listOver(selection.surfaces, sourceId);
+  const opening = listOpening(view, gateways, list, company, Boolean(beside));
+  const told = opening.then((one) => one.told);
+  // Whoever waits for it may have failed first; `opening` says why below.
+  told.catch(() => undefined);
+  const [{ href, opens }, { waits, kept }] = await Promise.all([
+    opening,
+    beside?.(told) ?? { waits: [], kept: [] },
+    menu,
+  ]);
   // What the list says of rows this person may not see, it counts for its own
   // company and for records of none.
   if (

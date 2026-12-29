@@ -1,5 +1,5 @@
+import './use-orders-design.js';
 import assert from 'node:assert/strict';
-import { FULFILLMENT_CAPABILITY_ID } from '../../packages/domain/src/sales/definition.js';
 import type { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import {
@@ -210,7 +210,7 @@ if (process.argv.includes('--serve')) {
       const expected = [
         'northstar.app:operation.reservation_release',
         'northstar.app:operation.reservation_reserve',
-        FULFILLMENT_CAPABILITY_ID,
+        'northstar.sales:capability.fulfillment',
       ].sort();
       const { rows } = await fixture.pool.query(
         `SELECT receipt.action_id FROM platform.semantic_operation_receipts receipt

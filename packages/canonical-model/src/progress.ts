@@ -599,6 +599,26 @@ export function bindProgress(
       }
     }
   }
+  // BILL-FIRST-1: goods go back uncounted only where their arrival counts on
+  // no order; otherwise the order line would stay closed without a word.
+  const back = revision.operations.find((op) => {
+    const header = op.documentPosting?.header.entity;
+    const arrival =
+      op.lifecycle === 'active' &&
+      op.documentPosting?.bindingVersion === STOCK_SEND_BACK_BINDING_VERSION &&
+      goodsBackSeat(revision, { targetHeaderType: header! })?.arrival;
+    return (
+      arrival &&
+      links.some((l) => l.referenceMatch && l.targetHeaderType === arrival) &&
+      !links.some((l) => l.targetHeaderType === header)
+    );
+  });
+  if (back)
+    return refuse(
+      '$.progressLinks',
+      back.operationId,
+      'Goods that go back count against the order line of the arrival they came in with, from their counted state.',
+    );
   // A chained cap names consuming links of OTHER measures on the same source
   // line, each once, with no measure reachable from itself.
   const byId = new Map(measures.map((m) => [m.id, m]));

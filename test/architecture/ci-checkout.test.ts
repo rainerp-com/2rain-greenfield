@@ -204,6 +204,7 @@ test('a test that reads an older commit asks for it first', () => {
     'test/postgres/dispatch-window.test.ts',
     'test/postgres/hosted-card-collection.test.ts',
     'test/postgres/request-runtime-view.test.ts',
+    'test/postgres/stock-tracking-upgrade.test.ts',
   ]);
   for (const file of readers) {
     const source = readFileSync(file, 'utf8');
@@ -303,12 +304,150 @@ test('older commits are tried four times with growing pauses, each one said', as
   }
 });
 
+/** Runs the download with a git, a clock and an archive that the test decides. */
+function downloadOf(
+  archive: 'right' | 'other files' | 'none',
+  { gitFails = [1, 2], slow = false } = {},
+) {
+  const place = world();
+  const { root, server, git, commits } = place;
+  const [bin, job, api] = ['bin', 'job', 'api'].map((name) => {
+    mkdirSync(join(root, name));
+    return join(root, name);
+  }) as [string, string, string];
+  const tested = commits[2]!;
+  git(server, 'config', 'uploadpack.allowFilter', 'true');
+  const path = join(api, 'repos/server/tarball');
+  mkdirSync(path, { recursive: true });
+  if (archive !== 'none')
+    git(
+      server,
+      ...['archive', '--format=tar.gz', '--prefix=repo-abc/'],
+      ...['-o', join(path, tested)],
+      archive === 'right' ? tested : commits[1]!,
+    );
+  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const clock = slow ? 'SECONDS=$((SECONDS + 30))\n' : '';
+  writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho "$1" >> ${root}/waits\n`);
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh
+if [ "$1" = fetch ]; then
+  echo "$GIT_HTTP_LOW_SPEED_LIMIT/$GIT_HTTP_LOW_SPEED_TIME $*" >> ${root}/tries
+  case " ${gitFails.join(' ')} " in *" $(wc -l < ${root}/tries | tr -d ' ') "*) exit 128;; esac
+fi
+exec ${real} "$@"
+`,
+  );
+  for (const name of ['sleep', 'git']) chmodSync(join(bin, name), 0o755);
+  // A slow try: its half minute passes on the shell's own clock.
+  const text = slow
+    ? download.replace('began=$SECONDS\n', `began=$SECONDS\n${clock}`)
+    : download;
+  const run = spawnSync('bash', ['-c', text, 'download', 'one'], {
+    cwd: job,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      CI_COMMIT: tested,
+      GH_TOKEN: 'invented',
+      GIT_HTTP_LOW_SPEED_LIMIT: '500000',
+      GIT_HTTP_LOW_SPEED_TIME: '60',
+      GITHUB_API_URL: `file://${api}`,
+      GITHUB_REPOSITORY: 'server',
+      GITHUB_SERVER_URL: `file://${root}`,
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+    },
+  });
+  const lines = (name: string) =>
+    existsSync(join(root, name))
+      ? readFileSync(join(root, name), 'utf8').trim().split('\n')
+      : [];
+  return {
+    ...place,
+    job,
+    tested,
+    run,
+    tries: lines('tries'),
+    waits: lines('waits'),
+  };
+}
+
+test('the third try takes the files from the archive, and only the tree the commit names', () => {
+  const { root, git, job, tested, run, tries } = downloadOf('right');
+  try {
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(tries.length, 3);
+    assert.match(tries[2]!, /--filter=blob:none/u);
+    assert.equal(git(job, 'rev-parse', 'HEAD'), tested);
+    assert.equal(readFileSync(join(job, 'file.txt'), 'utf8'), 'three');
+    assert.equal(git(job, 'status', '--porcelain'), '');
+    // Everything is here: nothing is fetched later behind a test's back.
+    assert.equal(git(job, 'fsck', '--connectivity-only', '--no-dangling'), '');
+    assert.doesNotMatch(
+      readFileSync(join(job, '.git/config'), 'utf8'),
+      /promisor|partialclone|extraheader|invented/iu,
+    );
+    git(job, 'fetch', '-q', '--no-tags', '--depth=1', 'origin', tested);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an archive with other files, or none, is never run: the last try asks Git, without the speed rule', () => {
+  for (const archive of ['other files', 'none'] as const) {
+    const { root, git, job, tested, run, tries } = downloadOf(archive);
+    try {
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(tries.length, 4, archive);
+      assert.match(tries[3]!, /^0\/0 fetch /u);
+      assert.doesNotMatch(tries[3]!, /filter/u);
+      for (const one of tries.slice(0, 3)) assert.match(one, /^500000\/30 /u);
+      assert.equal(git(job, 'rev-parse', 'HEAD'), tested);
+      assert.equal(readFileSync(join(job, 'file.txt'), 'utf8'), 'three');
+      assert.equal(git(job, 'status', '--porcelain'), '');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+  const lost = downloadOf('other files', { gitFails: [1, 2, 4] });
+  try {
+    assert.equal(lost.run.status, 1);
+    assert.match(lost.run.stdout, /::error::GitHub did not deliver/u);
+    assert.ok(!existsSync(join(lost.job, 'file.txt')), 'unproven files stayed');
+    assert.deepEqual(lost.waits, ['10', '30', '60']);
+  } finally {
+    rmSync(lost.root, { recursive: true, force: true });
+  }
+});
+
+test('a slow machine is through its four tries within what the longest job leaves', () => {
+  const { root, run, waits } = downloadOf('none', { slow: true });
+  try {
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(waits, ['5', '5', '5']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  const cap = (pattern: RegExp) => Number(pattern.exec(download)![1]);
+  const worst =
+    2 * cap(/export GIT_HTTP_LOW_SPEED_TIME=(\d+)/u) +
+    cap(/timeout (\d+) git fetch .*--filter/u) +
+    cap(/--max-time (\d+)/u) +
+    cap(/timeout (\d+) git fetch -q --no-recurse-submodules "\$\{want/u) +
+    3 * 5;
+  // The advancement suite took 1,420 of its 1,800 seconds in run 52495818653.
+  // A minute is left for the checkout and the archive's files.
+  assert.ok(worst <= 1800 - 1420 - 60, String(worst));
+});
+
 test('the download is tried four times with growing pauses, or stops the job', () => {
   for (const [history, failures] of [
     ['one', 0],
     ['one', 1],
     ['whole', 3],
     ['one', 4],
+    ['whole', 4],
   ] as const) {
     const { root, server, git, commits } = world();
     try {

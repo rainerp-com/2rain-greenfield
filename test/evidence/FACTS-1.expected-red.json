@@ -312,8 +312,8 @@
       "name": "facts-many-counted-for-a-stranger",
       "file": "packages/postgres-provider/src/record-facts.ts",
       "claim": "How many records link here is told only to a person who may read them.",
-      "original": "    return before.may\n",
-      "replacement": "    return before.live\n",
+      "original": "    return before.may && !onlyTheirs\n",
+      "replacement": "    return before.live && !onlyTheirs\n",
       "test": {
         "files": ["test/postgres/record-facts-many.test.ts"],
         "namePattern": "more than 500 linked records are refused in words; an open one among 50,000 is found without holding any"

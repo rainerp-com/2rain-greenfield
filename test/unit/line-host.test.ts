@@ -37,6 +37,8 @@ import {
   OWN_NUMBERING_OPERATION_READER,
 } from '../../packages/canonical-model/src/field-numbering.js';
 import { CLOCK_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/clock-asks.js';
+import { GATHERED_COST_OPERATION_READER } from '../../packages/canonical-model/src/gathered-cost.js';
+import { RATE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/rate-asks.js';
 import { CLOCK_START_OPERATION_READER } from '../../packages/canonical-model/src/clock-starts.js';
 import { CLOCK_BREAK_SURFACE_READER } from '../../packages/canonical-model/src/time-clock.js';
 import {
@@ -76,7 +78,10 @@ import {
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
 import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
 import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
-import { FAR_DATES_OPERATION_READER } from '../../packages/canonical-model/src/far-dates.js';
+import {
+  FAR_DATES_OPERATION_READER,
+  STOCK_BACK_OPERATION_READER,
+} from '../../packages/canonical-model/src/far-dates.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
 import {
   CLOCK_TRIGGER_READER,
@@ -120,6 +125,7 @@ import {
   ROLE_PARTIES_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
+import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import {
   REPORT_CHART_GRID_SURFACE_READER,
@@ -133,6 +139,7 @@ import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
+  NO_OTHER_OPERATION_READER,
   NOBODY_HAS_OPERATION_READER,
 } from '../../packages/canonical-model/src/move-condition.js';
 import { LINE_FILL_AMOUNT_OPERATION_READER } from '../../packages/canonical-model/src/line-fill.js';
@@ -165,6 +172,7 @@ import {
 import {
   LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_BILL_OPERATION_READER,
+  LINKED_STEP_GOODS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
 } from '../../packages/canonical-model/src/linked-step.js';
 import { ROLE_READS_QUERY_READER } from '../../packages/canonical-model/src/role-reads-schema.js';
@@ -483,6 +491,9 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // TIME-RULES-1: what a clock asks, and whether somebody is on a break.
     CLOCK_ASKS_OPERATION_READER,
     CLOCK_BREAK_SURFACE_READER,
+    // MADE-COST-1, in the family of operations.
+    RATE_ASKS_OPERATION_READER,
+    GATHERED_COST_OPERATION_READER,
     // RECORD-PARTS-1, in the family of pages.
     LAYOUT_PARTS_SURFACE_READER,
     // LINES-FOLLOW-1.
@@ -540,6 +551,12 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     COMPANY_LOOK_SURFACE_READER,
     LAYOUT_SHOW_WHEN_SURFACE_READER,
     PRESENTATION_PAGE_SURFACE_READER,
+    // CASH-BASIS-1, in the family of pages.
+    SOURCE_CHOICE_SURFACE_READER,
+    // BILL-FIRST-1.
+    STOCK_BACK_OPERATION_READER,
+    LINKED_STEP_GOODS_OPERATION_READER,
+    NO_OTHER_OPERATION_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

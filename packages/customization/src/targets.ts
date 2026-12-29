@@ -53,6 +53,7 @@ import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockAsksOffer } from './change-kinds/declare-clock-asks.js';
+import type { CostLinesOffer } from './change-kinds/declare-cost-lines.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
@@ -608,6 +609,7 @@ export interface CustomizationTargets {
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly clockAsksOffers?: readonly ClockAsksOffer[];
+  readonly costLinesOffers?: readonly CostLinesOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
   readonly resultMarkOffers?: readonly ResultMarkOffer[];
@@ -757,6 +759,8 @@ export interface CustomizationTargets {
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   /** START-1: the saved views a clock may start one run for each record of. */
   readonly workflowClockViewTargets?: readonly ClockViewTarget[];
+  /** Whether something here posts the receipt of `goodsReceiptPosted`. */
+  readonly workflowOldStart?: boolean;
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;

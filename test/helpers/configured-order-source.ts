@@ -1,4 +1,4 @@
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from './design-in-use.js';
 
 // Independent expectations for a test release. Rename every operation and
 // its references. Keep the record graph and grants unchanged.

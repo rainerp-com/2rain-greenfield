@@ -17,7 +17,10 @@ import type { PoolClient } from 'pg';
 import type { z } from 'zod';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
-import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
+import {
+  postsItsRecord,
+  type CompiledLinkedStep,
+} from '../../canonical-model/src/linked-step.js';
 import { agreedOptions } from '../../canonical-model/src/bill-rules.js';
 import { billKeyOrder, coversKey } from './bill-rules-read.js';
 import { timeBillingKey } from './docgen-time.js';
@@ -123,6 +126,9 @@ export function stepKeyTexts(
     seriesOf([opens]);
   }
   for (const { compiled, reviewed, company } of steps) {
+    // BILL-FIRST-1: on a record the list makes there is no key to wait for;
+    // only the series of what is made next.
+    const made = !reviewed.targetRecordId;
     // SMALL-GAPS-275: a move that gives a number takes its series first too.
     const moves = operations.find(
       ({ effect, operationId }) =>
@@ -150,11 +156,15 @@ export function stepKeyTexts(
     const recordId = reviewed.targetRecordId;
     // SERVICE-DUE-1: a button that does what is due again waits for the last
     // one under this key (`openFollowUp`), before any row.
-    for (const { done } of dueRulesBehind(due, compiled.operationId))
+    for (const { done } of made
+      ? []
+      : dueRulesBehind(due, compiled.operationId))
       engines.add(
         `northstar.due:${[...at, company, done.relationId, recordId].join('|')}`,
       );
-    if (target.kind === 'bill' && target.lines.kind === 'time')
+    if (made) {
+      // Nothing to lock.
+    } else if (target.kind === 'bill' && target.lines.kind === 'time')
       engines.add(timeBillingKey(at, sourceEntityId, recordId));
     else if (target.kind === 'bill' && target.lines.kind !== 'time')
       engines.add(
@@ -168,7 +178,7 @@ export function stepKeyTexts(
         ])}`,
       );
     // MANY-MAKERS-1: the draft its buttons share (`lockRecordDraft`).
-    if (target.kind === 'bill')
+    if (target.kind === 'bill' && !made)
       engines.add(
         recordDraftKey(
           at,
@@ -180,9 +190,10 @@ export function stepKeyTexts(
       );
     if (target.kind !== 'create') continue;
     creates = true;
-    engines.add(
-      `northstar.docgen:${JSON.stringify([...at, company, recordId])}`,
-    );
+    if (!made)
+      engines.add(
+        `northstar.docgen:${JSON.stringify([...at, company, recordId])}`,
+      );
     seriesOf([
       target.entityId,
       storage.relations.find(
@@ -202,24 +213,34 @@ type IssueItem = Extract<
   { bindingVersion: 'openItem.issue/v1' | 'openItem.issue/v2' }
 >['item'];
 
-/** What each issuing step of a list issues, and the step that makes it. */
+/** What each issuing step of a list issues, and the step that makes it; none
+ * where it is there already (BILL-FIRST-1). */
 function issuesOf(
   view: RequestRuntimeView,
   steps: readonly ListedStep[],
-): readonly { readonly item: IssueItem; readonly maker: ListedStep }[] {
+): readonly {
+  readonly item: IssueItem;
+  readonly maker?: ListedStep;
+  readonly stands?: ListedStep;
+}[] {
   const operations = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
-  return steps.flatMap(({ compiled }) => {
+  return steps.flatMap((step): ReturnType<typeof issuesOf> => {
+    const { compiled } = step;
     const operation = operations.find(
       ({ operationId }) => operationId === compiled.operationId,
     );
     const binding =
       operation && 'openItem' in operation ? operation.openItem : undefined;
     const maker = steps.find((one) => one.compiled.stepId === compiled.madeBy);
-    return maker && isOpenItemIssue(binding)
-      ? [{ item: binding.item, maker }]
-      : [];
+    return !isOpenItemIssue(binding)
+      ? []
+      : maker
+        ? [{ item: binding.item, maker }]
+        : compiled.acts === 'issueBill'
+          ? [{ item: binding.item, stands: step }]
+          : [];
   });
 }
 
@@ -238,7 +259,10 @@ export const slipsTaken = (
   steps: readonly ListedStep[],
 ): readonly { readonly takeOperationId: string; readonly hostId: string }[] =>
   steps.flatMap(({ compiled, reviewed }) =>
-    steps.some((one) => one.compiled.madeBy === compiled.stepId)
+    steps.some(
+      (one) =>
+        one.compiled.madeBy === compiled.stepId && postsItsRecord(one.compiled),
+    )
       ? [
           {
             takeOperationId: compiled.operationId,
@@ -262,10 +286,10 @@ export async function creditedCustomers(
   steps: readonly ListedStep[],
 ): Promise<readonly string[]> {
   const customers: string[] = [];
-  for (const { item, maker } of issuesOf(view, steps)) {
+  for (const { item, maker, stands } of issuesOf(view, steps)) {
     if (!item.credits) continue;
     const generation = generationsOf(view).find(
-      ({ operationId }) => operationId === maker.compiled.operationId,
+      ({ operationId }) => operationId === maker?.compiled.operationId,
     );
     const target = generation?.target;
     const link =
@@ -274,9 +298,12 @@ export async function creditedCustomers(
         : target?.kind === 'create'
           ? target.header.find(({ to }) => to === item.counterpartyRelationId)
               ?.from
-          : undefined;
+          : stands
+            ? item.counterpartyRelationId
+            : undefined;
     const entity = storage.entities.find(
-      ({ entityId }) => entityId === generation?.sourceEntityId,
+      ({ entityId }) =>
+        entityId === (stands ? item.entityId : generation?.sourceEntityId),
     );
     const column = storage.relations.find(
       ({ relationId }) => relationId === link,
@@ -285,7 +312,11 @@ export async function creditedCustomers(
     const { rows } = await client.query<{ customer: string | null }>(
       `SELECT ${identifier(column)}::text AS customer FROM ${fulfillmentTable(entity)}
         WHERE tenant_id=$1 AND environment_id=$2 AND record_id=$3`,
-      [scope.tenantId, scope.environmentId, maker.reviewed.targetRecordId],
+      [
+        scope.tenantId,
+        scope.environmentId,
+        (stands ?? maker)!.reviewed.targetRecordId,
+      ],
     );
     if (rows[0]?.customer) customers.push(rows[0].customer);
   }
@@ -474,6 +505,8 @@ export async function lockStepKeys(
   unitsOf?: () => Promise<
     readonly { readonly entityId: string; readonly recordId: string }[]
   >,
+  /** BILL-FIRST-1: the steps on what another one makes. */
+  onMade: readonly ListedStep[] = [],
 ): Promise<void> {
   const { engines, sequences, creates } = stepKeyTexts(
     generationsOf(view),
@@ -488,6 +521,10 @@ export async function lockStepKeys(
         compiled: { operationId: pressed },
         reviewed: { targetRecordId: '' },
       } as unknown as ListedStep,
+      ...onMade.map(({ compiled }) => ({
+        compiled,
+        reviewed: { targetRecordId: '' },
+      })),
     ].map((step) => ({ ...step, company })),
     dueAgainOf(view.projections.surface.payload),
   );

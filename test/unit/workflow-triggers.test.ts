@@ -1,4 +1,5 @@
 import { workflowStartWords } from '../../packages/customization/src/workflow-start-words.js';
+import '../helpers/use-orders-design.js';
 import { releaseVerificationBinding } from '../../packages/postgres-provider/src/release-verification-service.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { workflowServingBindingsMatch } from '../../packages/postgres-provider/src/request-runtime-view-service.js';
@@ -159,6 +160,9 @@ const TRIGGER_EVAL_EXCEPTIONS: Readonly<
   clock: { since: '2026-12-29', owner: 'START-1' },
   // MAIL-2: the same, for an email.
   mail: { since: '2026-12-29', owner: 'MAIL-2' },
+  // Offered only on releases recorded before the application stopped shipping
+  // a goods receipt of its own; it goes with the old posting code.
+  goodsReceiptPosted: { since: '2026-12-27', owner: 'BUILT-IN-OUT-1' },
 });
 test('every workflow trigger member has generated drafter text, fixtures and an eval case', () => {
   const members = Object.keys(
@@ -168,11 +172,25 @@ test('every workflow trigger member has generated drafter text, fixtures and an 
     members.sort(),
     Object.keys(WORKFLOW_TRIGGER_EVENT_FIELDS).sort(),
   );
-  const lines = workflowTriggerDrafterLines([appointment]).join('\n');
+  const lines = workflowTriggerDrafterLines(
+    [appointment],
+    [],
+    [],
+    [],
+    [],
+    [],
+    true,
+  ).join('\n');
   const prompt = workflowPromptSection(
     'declare const sdk: unknown;',
     [],
     [appointment],
+    [],
+    [],
+    [],
+    [],
+    [],
+    true,
   );
   assert.ok(
     lines.includes('"recordTransitioned"') &&

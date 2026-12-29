@@ -89,6 +89,25 @@ test('labour (not posted) stands without a margin of its own', () => {
   assert.doesNotMatch(html!, /margin|309\.75/iu);
 });
 
+test('hours that are in the books already are named in hours, never in money', () => {
+  const html = labourText(
+    record({
+      costObjectProfitAndLoss: posted,
+      labourCost: {
+        status: 'shown',
+        entries: 2,
+        missing: 0,
+        running: 0,
+        totals: [],
+        booked: { waiting: 5400, goods: 21600 },
+      },
+    }),
+  );
+  assert.match(html!, /1\.50 hours wait on an account in the books/u);
+  assert.match(html!, /6\.00 hours are in finished goods/u);
+  assert.doesNotMatch(html!, /CAD/u);
+});
+
 test('a missing rate is stated with a count, and that the margin is not shown', () => {
   const html = labourText(
     record({

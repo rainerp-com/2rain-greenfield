@@ -7,6 +7,7 @@
  * hand: out = taken - back; "No" closes what is owed after it, at most what
  * came back; a lowered line gives up what it closed beyond ordered - out.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

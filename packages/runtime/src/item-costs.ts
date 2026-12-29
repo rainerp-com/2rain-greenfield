@@ -3,9 +3,12 @@ import {
   ITEM_COST_RESULT,
   isItemEntity,
   namesField,
+  NO_COST_SOURCE,
   standardCostFieldIds,
 } from '../../canonical-model/src/item-costs.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';
+import { ROLE_READS_POLICY_INPUT_KIND } from '../../canonical-model/src/role-reads.js';
+import { OWNER_SEAT_ROLE } from '../../canonical-model/src/time-clock.js';
 import {
   authorizeCurrentPolicy,
   type CurrentPolicyGateway,
@@ -92,6 +95,8 @@ function calculatedOnItems(view: RequestRuntimeView): readonly Formula[] {
  * every company). The figure is one for all companies, so it is asked
  * without a company; each read is decided live. A release without that query
  * shows the figure to nobody. No denial is recorded: the item is answered.
+ * While nothing in the release brings goods in at a cost, no read stands for
+ * one, and only the owner is told what somebody typed (`isOwner`).
  *
  * `startsPriceOf`: or the person may run that operation, whose line price
  * starts from the figure.
@@ -101,13 +106,69 @@ export async function mayReadItemCosts(
   view: RequestRuntimeView,
   startsPriceOf?: string,
 ): Promise<boolean> {
-  const reads = itemCostReads(view);
-  if (reads && (await holdsReads(policy, view, reads))) return true;
+  const costs = itemCostReads(view);
+  if (
+    costs &&
+    (await holdsReads(policy, view, costs.reads)) &&
+    (!costs.unsourced || (await isOwner(policy, view, costs.reads)))
+  )
+    return true;
   if (startsPriceOf === undefined) return false;
   const writes = operationPermission(view, startsPriceOf);
   return (
     writes !== null &&
     holdsReads(policy, view, new Map([[writes, startsPriceOf]]))
+  );
+}
+
+/**
+ * BUILT-IN-OUT-1: whether the person holds the owner's seat, or every right to
+ * read that the release has, as whoever installed it does. (Not every right to
+ * act: some are given to nobody until the owner opens them.) Both sides of an AI
+ * employee and of scheduled work must. Asked live, like each read; a role that
+ * lacks one is told so by the first it lacks.
+ */
+async function isOwner(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  reads: ReadonlyMap<string, string>,
+): Promise<boolean> {
+  const [[permissionId, queryId]] = [...reads] as [[string, string]];
+  const { heldRoleGroups } = await authorizeCurrentPolicy(
+    policy,
+    view,
+    permissionId,
+    Object.freeze({
+      arguments: Object.freeze({}),
+      kind: ROLE_READS_POLICY_INPUT_KIND,
+      queryId,
+      requestId: view.requestId,
+      schemaVersion: QUERY_POLICY_INPUT_VERSION,
+    }),
+  );
+  if (
+    heldRoleGroups?.length &&
+    heldRoleGroups.every((roles) =>
+      roles.some(({ roleKey }) => roleKey === OWNER_SEAT_ROLE),
+    )
+  )
+    return true;
+  const { queries = [] } = view.projections.query.payload as {
+    readonly queries?: readonly {
+      readonly lifecycle?: unknown;
+      readonly permissionId?: unknown;
+    }[];
+  };
+  return holdsReads(
+    policy,
+    view,
+    new Map(
+      queries.flatMap(({ lifecycle, permissionId: one }) =>
+        lifecycle === 'active' && typeof one === 'string'
+          ? [[one, queryId] as const]
+          : [],
+      ),
+    ),
   );
 }
 
@@ -147,11 +208,13 @@ export async function holdsReads(
 /**
  * The reads the release's item cost query is worked out from, each
  * permission with a query that asks for it. Null: the release has no such
- * query, or one that names a query it does not have.
+ * query, or one that names a query it does not have. `unsourced`: nothing in
+ * the release brings goods in at a cost (`NO_COST_SOURCE`).
  */
-function itemCostReads(
-  view: RequestRuntimeView,
-): ReadonlyMap<string, string> | null {
+function itemCostReads(view: RequestRuntimeView): {
+  readonly reads: ReadonlyMap<string, string>;
+  readonly unsourced: boolean;
+} | null {
   const payload = view.projections.query.payload as {
     readonly queries?: readonly {
       readonly queryId?: unknown;
@@ -172,12 +235,19 @@ function itemCostReads(
   const definition = registeredQueryFromPinnedView(view, queryId);
   if (!definition?.readModel) return null;
   const reads = new Map([[definition.permissionId, definition.queryId]]);
-  for (const { targetId } of Object.values(definition.readModel.queries)) {
+  let unsourced = false;
+  for (const [name, { targetId }] of Object.entries(
+    definition.readModel.queries,
+  )) {
+    if (name === NO_COST_SOURCE) {
+      unsourced = true;
+      continue;
+    }
     const read = registeredQueryFromPinnedView(view, targetId);
     if (!read) return null;
     reads.set(read.permissionId, read.queryId);
   }
-  return reads;
+  return { reads, unsourced };
 }
 
 /** The permission of an active operation of the release; null: none. */

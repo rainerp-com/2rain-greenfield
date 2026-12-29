@@ -6,6 +6,7 @@
  * an action needs (a line, a price, a photo) is asked by several steps in one
  * press and by an action that needs an approval, and then nothing is changed.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

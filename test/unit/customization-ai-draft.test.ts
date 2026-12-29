@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import test from 'node:test';
@@ -528,7 +529,7 @@ test('drafting admits a link in the record creation change and refuses adding it
       ),
       {
         message:
-          'A link can be added when a record type is first created, or later to a record type or line table you built, or to a built-in document such as a sales or purchase order, or a shared built-in record such as an item or location (optional only, to a record type you built)',
+          'A link can be added when a record type is first created, or later to a record type or line table you built, or to a shared built-in record such as an item or location (optional only, to a record type you built)',
         missingCapability: 'links on a published record type',
         status: 'unsupported',
       },

@@ -45,6 +45,7 @@ import {
   acknowledgement,
   applyChain,
   base,
+  baseWithArrivals,
   ent,
   fld,
   hostChange,
@@ -949,6 +950,17 @@ test('C29: a release declaring its first stock document names the movement quant
   );
 });
 test('a stock block can freeze moving average cost for its issue and matching return', async () => {
+  // Taking stock at its cost needs a record that brings goods in at one.
+  const base = baseWithArrivals;
+  const applied = (changes: readonly unknown[]) => {
+    const result = applyChain(changes, base());
+    assert.ok(result.status === 'applied', JSON.stringify(result));
+    return result.authored as Authored;
+  };
+  const refusal = (changes: readonly unknown[]) => {
+    const result = applyChain(changes, base());
+    return result.status === 'refused' ? result.message : result.status;
+  };
   const member = lineStockMember(PARTS, { costing: 'withCost' });
   const chain = [hostChange(), member];
   const partial = structuredClone(base());

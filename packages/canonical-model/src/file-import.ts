@@ -167,6 +167,7 @@ const BOOKED_ACTIONS = [
   'openItemApplication',
   'lineStock',
   'stockCost',
+  'gatheredCost',
   'custody',
   'progress',
 ] as const;

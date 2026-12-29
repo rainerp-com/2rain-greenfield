@@ -10,6 +10,7 @@
  * runner, so a publishing shard takes one or two changes (fix-243) and the
  * operating shards install the whole chain.
  */
+import '../helpers/use-orders-design.js';
 import test from 'node:test';
 
 import { publishShard } from '../helpers/combined-business-world.js';

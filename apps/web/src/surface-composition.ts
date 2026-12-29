@@ -11,6 +11,7 @@ import {
   type RecordCondition,
 } from '../../../packages/canonical-model/src/record-condition.js';
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
+import { rateAskArgument } from '../../../packages/canonical-model/src/rate-asks.js';
 import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import {
   NOT_SHOWN_FOR_ROLE,
@@ -2738,35 +2739,89 @@ async function loadPayRates(
     return { rows: null };
   }
   if (rows === null) return undefined;
-  if (rows.every((row) => row.personName !== null)) return { rows };
-  const input = composition.actions
-    .find((action) =>
-      action.steps.some(
-        (step) => step.operation.targetId === operation.operationId,
-      ),
-    )
-    ?.inputs.find((candidate) => candidate.type === 'reference');
-  const names = new Map<string, string>();
-  if (input?.labelField)
-    try {
-      for (const person of await referenceChoices(
-        view,
-        gateways,
-        scope,
-        input,
-        record.recordId,
-      ))
-        names.set(
-          person.recordId,
-          text(recordValue(person, input.labelField.targetId)),
-        );
-    } catch {
-      // A viewer who may not read people sees the rates without those names.
-    }
+  const { timeClock } = operation as {
+    readonly timeClock?: {
+      readonly by?: readonly {
+        readonly fieldId: string;
+        readonly kind: string;
+        readonly label?: string;
+        readonly options?: readonly {
+          readonly id: string;
+          readonly label: string;
+        }[];
+      }[];
+    };
+  };
+  const task = composition.actions.find((action) =>
+    action.steps.some(
+      (step) => step.operation.targetId === operation.operationId,
+    ),
+  );
+  /** The names of the records an input of that Task offers, by the viewer's own
+   * right to read them; none to a viewer who may not. */
+  const namesOf = async (input: Action['inputs'][number] | undefined) => {
+    const names = new Map<string, string>();
+    if (input?.labelField)
+      try {
+        for (const one of await referenceChoices(
+          view,
+          gateways,
+          scope,
+          input,
+          record.recordId,
+        ))
+          names.set(
+            one.recordId,
+            text(recordValue(one, input.labelField.targetId)),
+          );
+      } catch {
+        // A viewer who may not read them sees the rates without those names.
+      }
+    return names;
+  };
+  const people = rows.some(
+    ({ personName, workerRecordId }) => personName === null && workerRecordId,
+  )
+    ? await namesOf(task?.inputs.find(({ type }) => type === 'reference'))
+    : new Map<string, string>();
+  // MADE-COST-1: what each rate is for, a choice or a record.
+  const work = new Map<
+    string,
+    { readonly label: string; readonly names: ReadonlyMap<string, string> }
+  >();
+  for (const fieldId of new Set(
+    rows.flatMap(({ matches }) => Object.keys(matches ?? {})),
+  )) {
+    const field = timeClock?.by?.find((one) => one.fieldId === fieldId);
+    const bound = task?.steps[0]?.bindings.find(
+      ({ path, value }) =>
+        path[1] === rateAskArgument(fieldId) && value.source === 'input',
+    )?.value as { readonly inputId?: string } | undefined;
+    work.set(fieldId, {
+      label: field?.label ?? 'Something no longer asked',
+      names: field?.options
+        ? new Map(field.options.map(({ id, label }) => [id, label]))
+        : await namesOf(
+            task?.inputs.find(({ inputId }) => inputId === bound?.inputId),
+          ),
+    });
+  }
   return {
     rows: rows.map((row) => ({
       ...row,
-      personName: row.personName ?? names.get(row.workerRecordId) ?? null,
+      personName:
+        row.personName ??
+        (row.workerRecordId === null
+          ? null
+          : (people.get(row.workerRecordId) ?? null)),
+      ...(row.matches && {
+        about: Object.entries(row.matches)
+          .map(([fieldId, value]) => {
+            const field = work.get(fieldId)!;
+            return `${field.label}: ${field.names.get(value) ?? 'not shown to you'}`;
+          })
+          .join(', '),
+      }),
     })),
   };
 }
@@ -10422,13 +10477,17 @@ export function renderPayRates(rows: readonly PayRateRowView[] | null): string {
     return `${open}<h2>Pay rates</h2><p>Pay rates could not be read. Try again.</p></section>`;
   if (rows.length === 0)
     return `${open}<h2>Pay rates</h2><p>No pay rate has been added in this company yet.</p></section>`;
+  // MADE-COST-1: a column more only where a rate is for work.
+  const forWork = rows.some(
+    ({ matches, workerRecordId }) => matches || workerRecordId === null,
+  );
   const body = rows
     .map(
       (row) =>
-        `<tr data-pay-rate="${h(row.lineId)}"><td>${h(row.personName ?? 'Name not shown to you')}</td><td>${h(row.effectiveFrom)}</td><td>${h(row.rate)}</td><td>${h(row.currency)}</td><td>${h(row.addedBy)}</td><td>${h(PAY_RATE_STATES[row.state])}</td></tr>`,
+        `<tr data-pay-rate="${h(row.lineId)}"><td>${h(row.personName ?? (row.workerRecordId === null ? 'Whoever does it' : 'Name not shown to you'))}</td>${forWork ? `<td>${h(row.about ?? 'All work')}</td>` : ''}<td>${h(row.effectiveFrom)}</td><td>${h(row.rate)}</td><td>${h(row.currency)}</td><td>${h(row.addedBy)}</td><td>${h(PAY_RATE_STATES[row.state])}</td></tr>`,
     )
     .join('');
-  return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th><th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
+  return `${open}<h2>Pay rates</h2><details><summary>Show ${rows.length === 1 ? '1 pay rate' : `${String(rows.length)} pay rates`} in this company</summary><table><thead><tr><th scope="col">Person</th>${forWork ? '<th scope="col">For</th>' : ''}<th scope="col">From</th><th scope="col">Rate per hour</th><th scope="col">Currency</th><th scope="col">Added by</th><th scope="col">Today</th></tr></thead><tbody>${body}</tbody></table></details></section>`;
 }
 
 const uncheckedNote = (onHand: StockNumbersAtPlace): string => {

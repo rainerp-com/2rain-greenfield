@@ -3,6 +3,7 @@
  * LOST-SAYS-1: a list of steps says what really happened: its reasons, a press
  * sent twice, who comes second, a draft that exists, and a lost one's place.
  */
+import '../helpers/use-orders-design.js';
 import test, { after } from 'node:test';
 
 import { lostWorld, type LostWorld } from '../helpers/lost-unit-world.js';

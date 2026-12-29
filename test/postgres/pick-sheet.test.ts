@@ -6,6 +6,7 @@
  * see all of it reads a sentence and no part of the list.
  * Lots, many lines, rights and the second company: pick-sheet-lots.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

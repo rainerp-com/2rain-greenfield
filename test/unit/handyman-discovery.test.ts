@@ -23,6 +23,7 @@
  * test-only and the production gate (`customization-sandbox-boundary.test.ts`,
  * which scans `apps/` and `packages/`) is untouched.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { appendFileSync } from 'node:fs';
 import test from 'node:test';

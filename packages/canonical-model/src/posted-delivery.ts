@@ -80,6 +80,89 @@ export function postedDeliveryPath(
   });
 }
 
+/**
+ * BILL-FIRST-1: an arrival received at its own price that counts on no order:
+ * its lines, where their price stands and in which currency. Null for every
+ * other one, so also where a line does name the line of an order: such a bill
+ * is compared with that order (`postedDeliveryPath`), and never without it.
+ */
+export function loneDeliveryPath(
+  revision: VersionedNormalizedApplicationPackage,
+  deliveryLineEntityId: string,
+) {
+  if (
+    revision.languageVersion !== 'v6' ||
+    revision.progressLinks?.some(
+      (link) => link.targetLineType === deliveryLineEntityId,
+    )
+  )
+    return null;
+  const found = revision.operations.flatMap((op) => {
+    const block = op.documentPosting;
+    const priced =
+      block?.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION && block;
+    if (op.lifecycle !== 'active' || !priced) return [];
+    const parent = revision.relations.find(
+      (r) => r.relationId === priced.lines.relation && r.lifecycle === 'active',
+    );
+    return parent?.sourceEntity.targetId === deliveryLineEntityId &&
+      parent.targetEntity.targetId === priced.header.entity
+      ? [{ operationId: op.operationId, block: priced, parent }]
+      : [];
+  });
+  const [one] = found;
+  if (!one || found.length !== 1) return null;
+  const { operationId, block, parent } = one;
+  const { unitCost, currency } = block.roles;
+  return Object.freeze({
+    operationId,
+    deliveryEntityId: block.header.entity,
+    deliveryLineEntityId,
+    deliveryParentRelationId: parent.relationId,
+    deliveryItemRelationId: block.roles.item!,
+    deliveryQuantityFieldId: block.roles.quantity!,
+    deliveryUnitFieldId: block.roles.unit!,
+    deliveryUnitCostFieldId: unitCost!,
+    deliveryCurrencyFieldId: currency!,
+    receivedStateId: block.state.to,
+  });
+}
+
+/** Every such arrival of a design. */
+export const loneDeliveries = (
+  revision: VersionedNormalizedApplicationPackage,
+) =>
+  revision.languageVersion !== 'v6'
+    ? []
+    : [
+        ...new Set(
+          revision.operations.flatMap(({ documentPosting: block }) =>
+            block?.bindingVersion === STOCK_PRICED_RECEIVE_BINDING_VERSION
+              ? revision.relations
+                  .filter((r) => r.relationId === block.lines.relation)
+                  .map((r) => r.sourceEntity.targetId)
+              : [],
+          ),
+        ),
+      ].flatMap((line) => loneDeliveryPath(revision, line) ?? []);
+
+/** The links of an order or an arrival that can say who supplies it. On an
+ * arrival without an order one added later is optional; an arrival that leaves
+ * it empty has no bill (0407). */
+export const deliveryAccounts = (
+  model: VersionedNormalizedApplicationPackage,
+  deliveryEntityId: string,
+) =>
+  model.relations.filter(
+    (r) =>
+      r.sourceEntity.targetId === deliveryEntityId &&
+      r.targetEntity.targetId !==
+        model.package.namespace + ':entity.location' &&
+      r.lifecycle === 'active' &&
+      r.ownership === 'reference' &&
+      r.cardinality === 'manyToOne',
+  );
+
 // A priced delivery can have currency even when the original request
 // carries only a numeric rate. Never use the delivery currency for both.
 export function receiptOrderCurrency(
@@ -117,15 +200,8 @@ export function receiptOrderFields(
     !receiptOrderCurrency(model, path.orderEntityId)
   )
     return { accounts: [], rates: [] };
-  const accounts = model.relations.filter(
-    (r) =>
-      r.sourceEntity.targetId === path.orderEntityId &&
-      r.targetEntity.targetId !==
-        model.package.namespace + ':entity.location' &&
-      r.lifecycle === 'active' &&
-      r.required &&
-      r.ownership === 'reference' &&
-      r.cardinality === 'manyToOne',
+  const accounts = deliveryAccounts(model, path.orderEntityId).filter(
+    (r) => r.required,
   );
   const rates = model.fields.filter(
     (f) =>

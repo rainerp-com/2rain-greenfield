@@ -4,6 +4,7 @@
  * goes with the import, also when it is done while the import goes back; and
  * an amount the design fills in is told, and stops nothing.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

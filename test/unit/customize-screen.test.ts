@@ -214,6 +214,35 @@ test('Customize history says a change was approved by its own author (SOLE-OWNER
   );
 });
 
+test('Customize says it of a live workflow that nothing starts any more', async () => {
+  const response = await renderCustomizeScreen(
+    {
+      ...fakeService([]),
+      async workflows() {
+        return [
+          {
+            workflowId: 'after-receiving',
+            trigger: 'A goods receipt is posted',
+            idle: true,
+            grants: {
+              queries: ['northstar.app:query.item_list'],
+              operations: [],
+            },
+            body: 'sdk.sleep(2);',
+          },
+        ];
+      },
+    },
+    'http://local/?customize',
+    null,
+  );
+  assert.match(
+    response.html,
+    /Nothing starts this workflow any more\. Make one that starts on one of your own record types\./u,
+  );
+  assert.doesNotMatch(response.html, /this workflow may read/u);
+});
+
 test('Customize shows bound workflow source and grants read-only', async () => {
   const response = await renderCustomizeScreen(
     {

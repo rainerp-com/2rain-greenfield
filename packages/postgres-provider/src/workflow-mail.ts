@@ -1,6 +1,6 @@
 /**
  * MAIL-2: the emails that start a workflow. Which ones do was decided by the
- * database when they came (0408, `mail_starts_decide`); here each becomes one run,
+ * database when they came (0412, `mail_starts_decide`); here each becomes one run,
  * in one transaction with its mark, so a worker that dies at any moment made it or
  * did not. The database asks every limit before it hands a start out, so mail
  * never stands in the way of what records and clocks start.

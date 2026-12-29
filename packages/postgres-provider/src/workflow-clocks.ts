@@ -2,7 +2,7 @@
  * START-1: the clocks of a company as a person looks after them: what there is
  * (`workflow_standing`), setting one, pausing, going on, ending, "Start now", and
  * whose a workflow is. A clock is a row of the shared schedule store and is made
- * and ended by the store's own calls; who may, the database asks (0404).
+ * and ended by the store's own calls; who may, the database asks (0408).
  *
  * A clock belongs to who set it last: setting one ends the one before it and
  * begins a new one, in one transaction, so there is never none and never two.

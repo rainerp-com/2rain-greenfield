@@ -18,6 +18,7 @@ import {
   type StarterDefinition,
   type StarterNames,
   type StarterStepProgress,
+  releaseAuthored,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -233,6 +234,7 @@ export async function staffStarter(
       (change) => isStarterChange(namespace, starter, live, change),
       lines,
     ),
+    releaseAuthored(definition),
   );
   const view: StaffStarterView = {
     id: starter.id,

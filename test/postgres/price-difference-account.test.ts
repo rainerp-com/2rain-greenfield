@@ -63,6 +63,8 @@ test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter o
       // The income statement by shop (0327) names it as well: it only reads the
       // booked amounts and puts these under goods. So does the result a person
       // may read of their own shop (ONE-SHOP-ROLE-1).
+      // The books by when money moved (0404, CASH-BASIS-1) read the role too, to
+      // put its amounts under goods; every function of that file is STABLE.
       assert.deepEqual(
         (
           await db.query(
@@ -70,6 +72,7 @@ test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter o
           )
         ).rows,
         [
+          { proname: 'ledger_cash_parts' },
           { proname: 'ledger_own_result_lines' },
           { proname: 'ledger_result_page' },
           // 0262 wraps it: the plan's own body stands under this name since.

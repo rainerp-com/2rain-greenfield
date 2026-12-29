@@ -5,6 +5,7 @@
  * days; stock does not leave from under what is asked for; and what is asked
  * for can be made longer, larger and smaller.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

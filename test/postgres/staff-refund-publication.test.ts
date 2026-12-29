@@ -1,4 +1,5 @@
 // postgres-suite: postgres-46 (estimate 697 s)
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { csrf } from '../../apps/api/src/staff-protocol.js';

@@ -5,7 +5,7 @@
  * names at the moment it is due, so a changed design is started as it stands then.
  *
  * Once: the instance names the clock and its day, and the database takes one for
- * each (0404), and one for each record where it is once for good. A worker that died after the start finds it there and says that it
+ * each (0408), and one for each record where it is once for good. A worker that died after the start finds it there and says that it
  * was started. Whose clock it is, and whether they still belong to the company,
  * the database reads itself.
  */

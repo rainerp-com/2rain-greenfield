@@ -596,7 +596,7 @@ const ruleSteps: Step[] = [
 ];
 
 const BUILT_IN_COSTS =
-  /^(?:goods_receipt|purchase_order|vendor_bill)(?:_line)? read$/u;
+  /(?:^|\.)(?:goods_receipt|purchase_order|vendor_bill)(?:_line)?[ _]read$/u;
 export const role = (given: {
   readonly name: string;
   readonly permissions: readonly string[];
@@ -623,7 +623,7 @@ export const role = (given: {
             : []),
         ]
       : given.permissions;
-    const permissionIds = permissions.map((label) => {
+    const named = permissions.map((label) => {
       const found = offered.filter(
         (one) => one.label === label || one.permissionId === label,
       );
@@ -637,6 +637,8 @@ export const role = (given: {
       );
       return found[0]!.permissionId;
     });
+    // A role may name one of the owner's own reads itself.
+    const permissionIds = [...new Set(named)];
     const composed = composeStaffRole(definition as never, all, {
       label: given.name,
       permissionIds,

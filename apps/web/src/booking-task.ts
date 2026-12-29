@@ -749,7 +749,9 @@ export async function stockReview(
       lines.push(
         booking.operation === 'swap'
           ? 'This moves no stock: nothing was handed over yet. The hand-over will move the other one.'
-          : 'This moves no stock: the unit went out before its role moved stock.',
+          : booking.operation === 'start'
+            ? 'This moves no stock: it is own equipment.'
+            : 'This moves no stock: the unit went out before its role moved stock, or as own equipment.',
       );
       continue;
     }

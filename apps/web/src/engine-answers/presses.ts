@@ -55,7 +55,7 @@ export const undoAnswer = (
     readonly takenBackBy?: string | undefined;
     /** In the order they were posted, each named as this person may see it. */
     readonly posted: readonly {
-      readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
+      readonly kind: 'taken' | 'issued' | 'moved' | 'handedOver' | 'returned';
       readonly type: string;
       readonly name: string | null;
     }[];
@@ -74,6 +74,7 @@ export const undoAnswer = (
           handedOver: `Press Return on the ${what}: the unit comes back into stock where it left from, and its use ends there, which may be charged and may open a record. This record stays as it is.`,
           returned: `Book it again on the ${what}, or on a new one, and hand it over: a return is not taken back.`,
           issued: `Void the ${what}, on its own page, or credit it.`,
+          moved: `The goods of the ${what} stay moved. Where they have to go back, start it on that record.`,
           taken: `Put the parts back that are still out, from the ${what}.`,
         }[kind];
         return `${String(k + 1)}. ${words}`;

@@ -5,7 +5,7 @@
  * is said. A refusal of an act carries the act's own code, which is capitals
  * alone; a reason nobody listed is told, and does not go on.
  *
- * `workflow_may_go_on` (migration 0404) holds the same answer for the database;
+ * `workflow_may_go_on` (migration 0408) holds the same answer for the database;
  * a test compares the two.
  */
 export interface RunEnd {

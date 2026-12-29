@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { DRAFT_CUSTOMIZATION_TOOL } from '../../../../packages/customization/src/ai-draft.js';
 import { provisionLocalDemoAuthorization } from '../../../../packages/postgres-provider/src/composed-application-runtime.js';
 import { workflowAutomationPrincipal } from '../../../../packages/postgres-provider/src/workflow-admission.js';

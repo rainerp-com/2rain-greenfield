@@ -4,6 +4,7 @@
  * slip is a stock line, so it fixes the item's Tracking; and every number at
  * the place is reached, however many there are.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

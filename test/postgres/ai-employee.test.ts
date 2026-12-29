@@ -18,6 +18,7 @@
  * - another tenant cannot see or act through the account;
  * - the AI holds its role intersected with the person's grants.
  */
+import '../helpers/use-orders-design.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';

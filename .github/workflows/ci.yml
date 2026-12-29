@@ -58,25 +58,61 @@ env:
   # the `whole` history, four tries, the pause between them growing (100 seconds
   # in all). actions/checkout then finds the commit there and keeps it. The same
   # commit, the same address and the same read-only token as that action's.
+  # CI-ONCE-4: the speed limit above cut all four tries of one slow machine (run
+  # 52505655511, shard 78). For `one`, tries 1 and 2 crawl for 30 seconds at
+  # most, because another road follows. Try 3 takes
+  # the commit and its folders from Git (0.5 MB) and the files from GitHub's
+  # archive, another server; they count only when they make exactly the tree
+  # that the commit names. Try 4 has no speed limit but 140 seconds. After a try
+  # of 10 seconds or more the pause is 5 seconds, so a slow machine is through in
+  # 30 + 30 + 95 + 140 + 15 = 310 seconds: the longest job leaves 380.
   CI_COMMIT: ${{ inputs.merge_sha || github.sha }}
   DOWNLOAD: |
     set -uo pipefail
     export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
     export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
     export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-    git init -q . && git config gc.auto 0 || exit 1
-    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" || exit 1
+    begin() {
+      rm -rf .git && git init -q . && git config gc.auto 0 &&
+        git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+    }
+    begin || exit 1
     # The ref tells actions/checkout's own fetch what is here already.
     want=(--no-tags --depth=1 origin "+$CI_COMMIT:refs/remotes/origin/ci-commit")
     if [ "$1" = whole ]; then
       want=(origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$CI_COMMIT")
     fi
+    archive() {
+      local files
+      files=$(mktemp -d) &&
+        timeout 20 git fetch -q --no-recurse-submodules --filter=blob:none "${want[@]}" &&
+        curl -fsSL --max-time 75 -K <(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN") \
+          "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/tarball/$CI_COMMIT" |
+        tar -xz --strip-components=1 -C "$files" &&
+        git --work-tree="$files" add -A -f &&
+        [ "$(git write-tree)" = "$(git rev-parse "$CI_COMMIT^{tree}")" ] &&
+        rm -rf "$files" .git/objects/pack/*.promisor &&
+        git config --unset remote.origin.promisor &&
+        git config --unset remote.origin.partialclonefilter
+    }
+    download() {
+      if [ "$1" = one ] && [ "$try" = 3 ]; then begin && archive; return; fi
+      if [ "$1" = one ] && [ "$try" = 4 ]; then
+        begin && GIT_HTTP_LOW_SPEED_LIMIT=0 GIT_HTTP_LOW_SPEED_TIME=0 \
+          timeout 140 git fetch -q --no-recurse-submodules "${want[@]}"
+        return
+      fi
+      if [ "$1" = one ]; then export GIT_HTTP_LOW_SPEED_TIME=30; fi
+      git fetch -q --no-recurse-submodules "${want[@]}"
+    }
     try=1
     for pause in 10 30 60 0; do
-      if git fetch -q --no-recurse-submodules "${want[@]}"; then
+      began=$SECONDS
+      if download "$1"; then
         exec git checkout -q --force --detach "$CI_COMMIT"
       fi
       if [ "$pause" = 0 ]; then break; fi
+      if [ "$1" = one ] && [ $((SECONDS - began)) -ge 10 ]; then pause=5; fi
       try=$((try + 1))
       echo "The download of $CI_COMMIT failed; try $try of 4 starts in $pause seconds."
       sleep "$pause"
@@ -108,6 +144,8 @@ jobs:
       files: ${{ steps.reuse.outputs.files || steps.proven.outputs.files || steps.records_reuse.outputs.files || steps.narrow_reuse.outputs.files || steps.select.outputs.files }}
       browser: ${{ steps.reuse.outputs.browser || steps.proven.outputs.browser || steps.records_reuse.outputs.browser || steps.narrow_reuse.outputs.browser || steps.select.outputs.browser }}
       reused_run: ${{ steps.reuse.outputs.reused_run || steps.proven.outputs.reused_run || steps.records_reuse.outputs.reused_run || steps.narrow_reuse.outputs.reused_run }}
+      # CI-ONCE-4: full-only jobs that a quick run repeats whole, by their id.
+      repeat: ${{ steps.narrow_reuse.outputs.repeat || '[]' }}
       proven: ${{ steps.reuse.outputs.proven || steps.proven.outputs.proven }}
       landed: ${{ steps.reuse.outputs.landed || steps.proven.outputs.landed }}
     steps:
@@ -141,6 +179,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_TIER: ${{ steps.select.outputs.tier }}
+          # CI-GATE-1: a night run that begins hours late does not take the day.
+          NIGHT_CRON: ${{ github.event.schedule }}
         run: node .github/scripts/proven-reuse.mjs
       # CI-SPEED-3: a same-repository PR whose newest commits change only
       # regular packet records reuses the successful full dispatch of an
@@ -156,8 +196,8 @@ jobs:
         run: node .github/scripts/pr-records-reuse.mjs
       # CI-SMALL-CHANGES-1: when only tests, test helpers, controls and records
       # changed since a full run on the same base, run the quick jobs with the
-      # changed tests and the database shards that were not green, not all of
-      # full again. A red queue run on this base counts as such a full run, and one
+      # changed tests and the database shards and jobs that were not green, not
+      # all of full again. A red queue run on this base counts as such a full run, and one
       # that is well under way is waited for (CI-ONCE-2). Any
       # doubt runs full. Queue and main never take this step.
       - id: narrow_reuse
@@ -222,10 +262,47 @@ jobs:
               sleep 10
             fi
           done
+      # CI-GATE-1: a newer push stops this run, but its "CI gate" still needs a
+      # machine, and all of them work for the full run started above, which only
+      # the newer run would stop. So this job, which has a machine, stops it: that
+      # one run, only while it is younger than WAIT_FROM_MINUTES
+      # (pr-narrow-reuse.mjs), and only when the branch's newest run holds another
+      # commit. This token may not read the branch itself.
+      - name: Give back the machines of a replaced full run
+        if: cancelled() && github.event_name == 'pull_request' && steps.dispatch.outputs.run_id != ''
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ steps.dispatch.outputs.run_id }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The listing may show the newer run a moment late.
+          for try in 1 2 3 4 5 6; do
+            newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f "branch=$HEAD_REF" -f per_page=30 \
+              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO)] | max_by(.run_number) | "\(.run_number) \(.head_sha)"') || newest=''
+            if [[ "$newest" =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]] && ((BASH_REMATCH[1] > GITHUB_RUN_NUMBER)); then
+              head=${BASH_REMATCH[2]}
+              if [[ "$head" == "$HEAD_SHA" ]]; then break; fi
+              created=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .created_at)
+              [[ "$created" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
+              if (($(date +%s) - $(date -d "$created" +%s) >= 30 * 60)); then
+                echo "Full CI $RUN_ID is 30 minutes old or more and goes on."
+                exit 0
+              fi
+              gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/cancel"
+              echo "Full CI $RUN_ID is stopped: the branch is at $head now."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "No newer commit on the branch: full CI $RUN_ID goes on."
 
   postgres-composed:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-composed'))
     name: PostgreSQL composed application
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -259,7 +336,7 @@ jobs:
 
   postgres-composed-relation-install:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-composed-relation-install'))
     name: PostgreSQL composed application (relation install)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -293,7 +370,7 @@ jobs:
 
   postgres-composed-advancement:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-composed-advancement'))
     name: PostgreSQL composed application (advancement)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -609,7 +686,7 @@ jobs:
     runs-on: ubuntu-24.04
     # CI-SMALL-CHANGES-1: a quick run may carry up to 25 minutes of selected
     # database tests here, beside the architecture job's 19 to 27.
-    timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 45 || 25 }}
+    timeout-minutes: ${{ needs.select.outputs.tier == 'quick' && 60 || 25 }}
     steps:
       - name: Download the commit under test
         env:
@@ -639,18 +716,20 @@ jobs:
       - name: Run compiler tests
         run: corepack pnpm test:compiler
       - name: Run integration tests
-        if: needs.select.outputs.tier == 'full'
+        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites')
         run: corepack pnpm test:integration
       - name: Run agent tests
-        if: needs.select.outputs.tier == 'full'
+        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites')
         run: corepack pnpm test:agent
       - name: Run web surface contracts
-        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.files), 'apps/web/test/surface-runtime-contract.test.ts')
+        if: needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'node-suites') || contains(fromJSON(needs.select.outputs.files), 'apps/web/test/surface-runtime-contract.test.ts')
         run: corepack pnpm test:contracts
       - name: Run the selected node tests
         if: needs.select.outputs.tier == 'quick'
         env:
           CI_FILES: ${{ needs.select.outputs.files }}
+          # The roll-up leaves out what a repeated job runs itself: so must this.
+          CI_REPEAT: ${{ needs.select.outputs.repeat }}
         run: node --import tsx .github/scripts/run-quick-node.mjs
       - name: Install Chromium for selected specs
         if: needs.select.outputs.browser == 'true'
@@ -691,7 +770,7 @@ jobs:
   # same run token the roll-up uses.
   language-coverage:
     needs: [select, unit, unit-walkthroughs, unit-upgrade, node-suites]
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'language-coverage'))
     name: Language coverage obligations
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -863,7 +942,7 @@ jobs:
 
   performance:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'performance'))
     name: Exclusive compiler performance budget
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -922,94 +1001,95 @@ jobs:
             29,
             33,
             37,
-            41,
-            45,
-            46,
-            735,
-            53,
-            57,
-            61,
-            65,
-            69,
-            73,
-            77,
-            79,
-            83,
-            87,
-            854,
-            94,
-            845,
-            100,
-            103,
-            107,
-            111,
-            115,
-            118,
-            122,
-            126,
-            129,
-            131,
-            727,
-            137,
-            141,
-            145,
-            149,
-            155,
-            159,
-            163,
-            168,
-            174,
-            181,
-            194,
-            211,
-            229,
-            235,
-            239,
-            244,
-            248,
-            253,
-            259,
-            263,
-            272,
-            277,
-            282,
-            287,
-            297,
-            302,
-            307,
-            312,
-            316,
-            320,
-            325,
-            330,
-            335,
-            347,
-            351,
-            355,
-            361,
-            369,
-            379,
-            385,
-            394,
-            398,
-            405,
-            409,
-            413,
-            422,
-            426,
-            430,
-            443,
-            453,
-            461,
-            467,
-            471,
-            475,
-            489,
-            493,
-            499,
-            503,
-            508,
-            512,
+            40,
+            44,
+            852,
+            49,
+            52,
+            56,
+            60,
+            64,
+            68,
+            72,
+            76,
+            834,
+            81,
+            85,
+            89,
+            513,
+            95,
+            853,
+            101,
+            104,
+            108,
+            112,
+            116,
+            119,
+            123,
+            715,
+            762,
+            132,
+            848,
+            138,
+            142,
+            146,
+            150,
+            156,
+            160,
+            165,
+            169,
+            177,
+            183,
+            203,
+            212,
+            225,
+            234,
+            238,
+            243,
+            247,
+            252,
+            257,
+            262,
+            269,
+            275,
+            281,
+            286,
+            296,
+            300,
+            306,
+            311,
+            315,
+            319,
+            324,
+            328,
+            334,
+            345,
+            350,
+            354,
+            358,
+            368,
+            378,
+            384,
+            393,
+            397,
+            401,
+            408,
+            412,
+            421,
+            425,
+            429,
+            442,
+            450,
+            459,
+            464,
+            470,
+            474,
+            488,
+            492,
+            498,
+            502,
+            507,
+            511,
             521,
             530,
             534,
@@ -1024,108 +1104,107 @@ jobs:
             641,
             667,
             684,
-            782,
-            816,
-            842,
-            173,
-            184,
-            222,
-            249,
-            266,
-            279,
-            291,
-            322,
-            359,
-            375,
-            432,
-            465,
-            504,
-            557,
-            577,
-            271,
-            415,
-            514,
-            628,
-            404,
-            477,
-            581,
-            478,
-            552,
-            363,
-            481,
-            706,
-            366,
-            340,
-            527,
-            633,
-            682,
-            342,
-            377,
-            555,
-            605,
-            651,
-            663,
-            694,
+            700,
+            720,
+            750,
+            808,
+            840,
+            170,
+            178,
+            202,
+            228,
+            265,
+            276,
+            290,
+            309,
+            337,
+            374,
+            402,
+            460,
+            495,
+            556,
+            576,
+            188,
+            360,
+            496,
+            580,
+            403,
+            449,
+            536,
+            336,
+            551,
+            187,
+            480,
+            518,
+            339,
+            523,
+            526,
+            595,
+            661,
+            708,
+            529,
+            566,
+            387,
+            606,
+            653,
+            671,
+            701,
             722,
+            734,
             639,
-            192,
-            623,
-            642,
-            668,
-            695,
-            189,
-            607,
-            673,
+            625,
+            604,
+            640,
+            662,
+            685,
+            741,
+            740,
+            596,
+            658,
             703,
-            418,
-            195,
-            434,
-            438,
-            643,
-            730,
-            199,
-            635,
-            206,
-            213,
-            597,
-            665,
-            698,
+            850,
+            419,
+            196,
+            435,
+            439,
+            648,
+            776,
+            190,
+            204,
+            207,
+            242,
+            636,
+            697,
+            729,
             777,
             800,
-            855,
+            859,
             218,
             221,
             456,
             621,
             680,
-            603,
-            612,
-            626,
-            686,
-            825,
-            792,
-            802,
-            756,
+            600,
+            611,
+            615,
+            660,
+            747,
+            849,
+            787,
+            821,
             753,
             758,
-            786,
-            827,
-            750,
-            725,
+            815,
+            765,
             785,
-            721,
-            804,
-            709,
-            738,
-            747,
-            772,
-            812,
-            797,
+            766,
+            857,
+            769,
+            784,
+            830,
             822,
-            757,
             798,
             832,
-            817,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1200,95 +1279,96 @@ jobs:
             26,
             30,
             34,
-            38,
-            42,
-            728,
-            47,
-            50,
-            54,
-            58,
-            62,
-            66,
-            70,
-            74,
-            78,
-            80,
-            84,
-            88,
-            91,
-            95,
-            847,
-            101,
-            104,
-            108,
-            112,
-            116,
-            119,
-            123,
-            715,
-            762,
-            132,
-            848,
-            138,
-            142,
-            146,
-            150,
-            156,
-            160,
-            165,
-            169,
-            177,
-            183,
-            203,
-            217,
-            230,
-            236,
-            240,
-            245,
-            250,
-            254,
-            260,
-            264,
-            273,
-            278,
-            283,
-            288,
-            298,
-            303,
-            308,
-            313,
-            317,
-            321,
-            326,
-            331,
-            343,
-            348,
-            352,
-            356,
-            362,
-            372,
-            380,
-            389,
-            395,
-            399,
-            406,
-            410,
-            414,
-            423,
-            427,
-            431,
-            446,
-            455,
-            462,
-            468,
-            472,
-            482,
-            490,
-            494,
-            500,
-            505,
-            509,
-            513,
+            855,
+            41,
+            45,
+            46,
+            735,
+            53,
+            57,
+            61,
+            65,
+            69,
+            73,
+            77,
+            844,
+            82,
+            86,
+            90,
+            92,
+            96,
+            98,
+            751,
+            105,
+            109,
+            113,
+            117,
+            120,
+            124,
+            127,
+            843,
+            133,
+            135,
+            139,
+            143,
+            147,
+            151,
+            157,
+            161,
+            166,
+            171,
+            179,
+            185,
+            209,
+            213,
+            229,
+            235,
+            239,
+            244,
+            248,
+            253,
+            259,
+            263,
+            272,
+            277,
+            282,
+            287,
+            297,
+            302,
+            307,
+            312,
+            316,
+            320,
+            325,
+            330,
+            335,
+            347,
+            351,
+            355,
+            361,
+            369,
+            379,
+            385,
+            394,
+            398,
+            405,
+            409,
+            413,
+            422,
+            426,
+            430,
+            443,
+            453,
+            461,
+            467,
+            471,
+            475,
+            489,
+            493,
+            499,
+            503,
+            508,
+            512,
             522,
             531,
             537,
@@ -1303,108 +1383,107 @@ jobs:
             646,
             672,
             689,
-            791,
-            823,
-            846,
-            175,
-            191,
-            226,
-            255,
-            267,
-            284,
-            292,
-            329,
-            370,
-            382,
-            444,
-            484,
-            545,
-            563,
-            152,
-            304,
-            433,
-            578,
-            231,
-            416,
-            515,
-            589,
-            539,
-            582,
-            364,
-            516,
-            338,
-            367,
-            486,
-            528,
-            644,
-            683,
-            529,
-            566,
-            387,
-            606,
-            653,
-            671,
-            701,
-            733,
+            707,
+            721,
+            782,
+            816,
+            842,
+            173,
+            184,
+            222,
+            249,
+            266,
+            279,
+            291,
+            322,
+            359,
+            375,
+            432,
+            465,
+            504,
+            557,
+            577,
+            271,
+            415,
+            514,
+            628,
+            404,
+            477,
+            581,
+            478,
+            552,
+            363,
+            481,
+            706,
+            366,
+            340,
+            527,
+            633,
+            682,
+            723,
+            627,
+            704,
+            388,
+            616,
+            656,
+            675,
+            713,
+            725,
+            736,
             391,
-            586,
-            634,
-            649,
-            669,
-            702,
-            593,
-            647,
-            677,
-            745,
-            419,
-            196,
-            435,
-            439,
-            648,
-            776,
-            190,
-            204,
-            207,
-            214,
-            598,
-            676,
-            699,
+            192,
+            623,
+            642,
+            668,
+            695,
+            749,
+            189,
+            607,
+            673,
+            738,
+            856,
+            836,
+            197,
+            436,
+            620,
+            674,
+            794,
+            200,
+            440,
+            208,
+            597,
+            665,
+            698,
+            746,
             778,
             837,
-            859,
+            216,
             219,
             223,
             457,
             638,
-            233,
-            608,
-            613,
-            629,
-            688,
-            833,
-            787,
-            711,
-            716,
+            744,
+            603,
+            612,
+            626,
+            686,
+            755,
+            851,
+            801,
+            743,
             781,
-            710,
-            793,
-            819,
-            765,
-            741,
+            786,
+            827,
+            775,
             799,
-            742,
-            805,
+            773,
             767,
-            739,
-            768,
-            774,
-            814,
-            824,
-            853,
+            770,
+            796,
+            817,
             760,
             818,
-            856,
-            826,
+            806,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1476,94 +1555,95 @@ jobs:
             27,
             31,
             35,
-            39,
-            43,
-            829,
-            48,
-            51,
-            55,
-            59,
-            63,
-            67,
-            71,
-            75,
-            834,
-            81,
-            85,
-            89,
-            92,
-            96,
-            98,
-            751,
-            105,
-            109,
-            113,
-            117,
-            120,
-            124,
-            127,
-            843,
-            133,
-            135,
-            139,
-            143,
-            147,
-            151,
-            157,
-            161,
-            166,
-            171,
-            179,
-            185,
-            209,
-            224,
-            232,
-            237,
-            241,
-            246,
-            251,
-            256,
-            261,
-            268,
-            274,
-            280,
-            285,
-            295,
-            299,
-            305,
-            310,
-            314,
-            318,
-            323,
-            327,
-            333,
-            344,
-            349,
-            353,
-            357,
-            365,
-            373,
-            381,
-            390,
-            396,
-            400,
-            407,
-            411,
-            420,
-            424,
-            428,
-            441,
-            447,
-            458,
-            463,
-            469,
-            473,
-            483,
-            491,
-            497,
-            501,
-            506,
-            510,
+            38,
+            42,
+            728,
+            47,
+            50,
+            54,
+            58,
+            62,
+            66,
+            70,
+            74,
+            78,
+            79,
+            83,
+            87,
+            854,
+            93,
+            97,
+            99,
+            102,
+            106,
+            110,
+            114,
+            779,
+            121,
+            125,
+            128,
+            130,
+            134,
+            136,
+            140,
+            144,
+            148,
+            153,
+            158,
+            162,
+            167,
+            172,
+            180,
+            186,
+            210,
+            217,
+            230,
+            236,
+            240,
+            245,
+            250,
+            254,
+            260,
+            264,
+            273,
+            278,
+            283,
+            288,
+            298,
+            303,
+            308,
+            313,
+            317,
+            321,
+            326,
+            331,
+            343,
+            348,
+            352,
+            356,
+            362,
+            372,
+            380,
+            389,
+            395,
+            399,
+            406,
+            410,
+            414,
+            423,
+            427,
+            431,
+            446,
+            455,
+            462,
+            468,
+            472,
+            482,
+            490,
+            494,
+            500,
+            505,
+            509,
             519,
             524,
             532,
@@ -1579,108 +1659,107 @@ jobs:
             664,
             678,
             691,
-            795,
-            828,
-            164,
-            176,
-            201,
-            227,
-            258,
-            270,
-            289,
-            301,
-            332,
-            371,
-            386,
-            445,
-            485,
-            546,
-            564,
-            182,
-            346,
-            476,
-            579,
-            293,
-            448,
-            535,
-            294,
-            550,
-            154,
-            479,
-            517,
-            466,
-            417,
-            487,
-            565,
-            659,
-            705,
-            627,
-            704,
-            388,
-            616,
-            656,
-            675,
-            713,
-            734,
+            711,
+            724,
+            791,
+            823,
+            846,
+            175,
+            191,
+            226,
+            255,
+            267,
+            284,
+            292,
+            329,
+            370,
+            382,
+            444,
+            484,
+            545,
+            563,
+            152,
+            304,
+            433,
+            578,
+            231,
+            416,
+            515,
+            589,
+            539,
+            582,
+            364,
+            516,
+            338,
+            367,
+            486,
+            528,
+            644,
+            683,
+            341,
+            376,
+            383,
+            599,
+            618,
+            657,
+            693,
+            718,
+            726,
+            737,
             590,
-            591,
-            637,
-            654,
-            670,
-            790,
-            392,
-            655,
-            690,
-            850,
-            836,
-            197,
-            436,
-            620,
-            674,
-            794,
-            200,
-            440,
-            208,
-            215,
-            619,
-            679,
-            712,
+            586,
+            634,
+            649,
+            669,
+            702,
+            759,
+            593,
+            647,
+            677,
+            739,
+            584,
+            193,
+            198,
+            437,
+            622,
+            696,
+            841,
+            587,
+            205,
+            214,
+            598,
+            676,
+            710,
+            748,
             783,
             838,
-            216,
+            451,
             220,
             452,
             592,
             645,
-            780,
-            609,
-            614,
-            650,
-            714,
-            849,
-            801,
-            754,
-            707,
+            233,
+            608,
+            613,
+            629,
+            688,
+            825,
+            792,
+            802,
+            756,
             788,
-            717,
-            811,
-            835,
-            775,
-            752,
+            793,
+            819,
+            826,
             809,
-            766,
-            813,
+            804,
             771,
-            743,
-            769,
-            784,
-            830,
-            749,
-            746,
+            772,
+            812,
+            797,
             761,
             820,
-            806,
-            857,
+            807,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1752,94 +1831,95 @@ jobs:
             28,
             32,
             36,
-            40,
-            44,
-            852,
-            49,
-            52,
-            56,
-            60,
-            64,
-            68,
-            72,
-            76,
-            844,
-            82,
-            86,
-            90,
-            93,
-            97,
-            99,
-            102,
-            106,
-            110,
-            114,
-            779,
-            121,
-            125,
-            128,
-            130,
-            134,
-            136,
-            140,
-            144,
-            148,
-            153,
-            158,
-            162,
-            167,
-            172,
-            180,
-            186,
-            210,
-            225,
-            234,
-            238,
-            243,
-            247,
-            252,
-            257,
-            262,
-            269,
-            275,
-            281,
-            286,
-            296,
-            300,
-            306,
-            311,
-            315,
-            319,
-            324,
-            328,
-            334,
-            345,
-            350,
-            354,
-            358,
-            368,
-            378,
-            384,
-            393,
-            397,
-            401,
-            408,
-            412,
-            421,
-            425,
-            429,
-            442,
-            450,
-            459,
-            464,
-            470,
-            474,
-            488,
-            492,
-            498,
-            502,
-            507,
-            511,
+            39,
+            43,
+            829,
+            48,
+            51,
+            55,
+            59,
+            63,
+            67,
+            71,
+            75,
+            699,
+            80,
+            84,
+            88,
+            91,
+            94,
+            845,
+            100,
+            103,
+            107,
+            111,
+            115,
+            118,
+            122,
+            126,
+            129,
+            131,
+            727,
+            137,
+            141,
+            145,
+            149,
+            155,
+            159,
+            163,
+            168,
+            174,
+            181,
+            194,
+            211,
+            224,
+            232,
+            237,
+            241,
+            246,
+            251,
+            256,
+            261,
+            268,
+            274,
+            280,
+            285,
+            295,
+            299,
+            305,
+            310,
+            314,
+            318,
+            323,
+            327,
+            333,
+            344,
+            349,
+            353,
+            357,
+            365,
+            373,
+            381,
+            390,
+            396,
+            400,
+            407,
+            411,
+            420,
+            424,
+            428,
+            441,
+            447,
+            458,
+            463,
+            469,
+            473,
+            483,
+            491,
+            497,
+            501,
+            506,
+            510,
             520,
             525,
             533,
@@ -1855,107 +1935,106 @@ jobs:
             666,
             681,
             692,
-            808,
-            840,
-            170,
-            178,
-            202,
-            228,
-            265,
-            276,
-            290,
-            309,
-            337,
-            374,
-            402,
-            460,
-            495,
-            556,
-            576,
-            188,
-            360,
-            496,
-            580,
-            403,
-            449,
-            536,
-            336,
-            551,
-            187,
-            480,
-            518,
-            339,
-            523,
-            526,
-            595,
-            661,
-            341,
-            376,
-            383,
-            599,
-            618,
-            657,
-            693,
+            717,
+            742,
+            795,
+            828,
+            164,
+            176,
+            201,
+            227,
+            258,
+            270,
+            289,
+            301,
+            332,
+            371,
+            386,
+            445,
+            485,
+            546,
+            564,
+            182,
+            346,
+            476,
+            579,
+            293,
+            448,
+            535,
+            294,
+            550,
+            154,
+            479,
+            517,
+            466,
+            417,
+            487,
+            565,
+            659,
+            705,
+            342,
+            377,
+            555,
+            605,
+            651,
+            663,
+            694,
             719,
-            737,
-            625,
-            604,
-            640,
-            662,
-            685,
-            740,
-            596,
-            658,
-            700,
-            584,
-            193,
-            198,
-            437,
-            622,
-            696,
-            841,
-            587,
-            205,
-            212,
-            242,
-            636,
-            697,
-            729,
+            733,
+            752,
+            709,
+            591,
+            637,
+            654,
+            670,
+            716,
+            790,
+            392,
+            655,
+            690,
+            745,
+            418,
+            195,
+            434,
+            438,
+            643,
+            730,
+            199,
+            635,
+            206,
+            215,
+            619,
+            679,
+            712,
+            757,
             789,
             839,
-            451,
+            847,
             588,
             454,
             602,
             652,
-            600,
-            611,
-            615,
-            660,
-            755,
-            851,
-            726,
-            821,
-            720,
+            780,
+            609,
+            614,
+            650,
+            714,
+            833,
+            805,
+            754,
+            858,
             803,
-            723,
-            815,
-            724,
-            718,
+            811,
+            835,
             764,
             810,
-            773,
-            708,
-            736,
-            744,
-            770,
-            796,
-            858,
-            759,
-            748,
+            813,
+            768,
+            774,
+            814,
+            824,
             763,
             831,
-            807,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2009,7 +2088,7 @@ jobs:
   # purchasing, payables and billing.
   postgres-commercial:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-commercial'))
     name: PostgreSQL commercial workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2044,7 +2123,7 @@ jobs:
 
   postgres-commercial-2:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-commercial-2'))
     name: PostgreSQL commercial workflows 2
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2081,7 +2160,7 @@ jobs:
   # them, under the same bound (INTEGRATION).
   postgres-sales:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-sales'))
     name: PostgreSQL sales workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2119,7 +2198,7 @@ jobs:
   # half of that time, run here.
   postgres-sales-tasks:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-sales-tasks'))
     name: PostgreSQL sales tasks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2154,7 +2233,7 @@ jobs:
 
   postgres-inventory:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-inventory'))
     name: PostgreSQL inventory
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2191,7 +2270,7 @@ jobs:
   # timestamps put inventory-stock-counts at about 15 minutes in attempt 2.
   postgres-inventory-counts:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-inventory-counts'))
     name: PostgreSQL inventory stock counts
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2226,7 +2305,7 @@ jobs:
 
   postgres-inventory-posting:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'postgres-inventory-posting'))
     name: PostgreSQL inventory posting
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2261,7 +2340,7 @@ jobs:
 
   browser:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser'))
     name: Browser runner
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -2314,7 +2393,7 @@ jobs:
   # name.
   browser-operations:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-operations'))
     name: Operations browser runner
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -2354,7 +2433,7 @@ jobs:
   # bills and price lists, about half of that time, run here.
   browser-purchasing:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-purchasing'))
     name: Purchasing browser runner
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -2394,7 +2473,7 @@ jobs:
   # specs alone passed the 20-minute bound).
   browser-inventory:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-inventory'))
     name: Inventory browser runner
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -2432,7 +2511,7 @@ jobs:
   # RUN-FASTER-1: half of the inventory specs (apps/web/playwright.shared.ts).
   browser-stock:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-stock'))
     name: Stock and value browser runner
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -2471,7 +2550,7 @@ jobs:
   # default browser job rather than inside it, under the same bound.
   browser-surfaces:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-surfaces'))
     name: Surfaces browser runner
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2511,7 +2590,7 @@ jobs:
   # The composed journeys include release promotion, recovery, and replay.
   browser-composed:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-composed'))
     name: Composed application browser runner
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2559,7 +2638,7 @@ jobs:
 
   browser-customization:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-customization'))
     name: Customization browser runner
     runs-on: ubuntu-24.04
     # Main's last five greens took 12.2-12.6 minutes. On a slow runner the
@@ -2600,7 +2679,7 @@ jobs:
 
   browser-customization-fields:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-customization-fields'))
     name: Customization fields browser runner
     runs-on: ubuntu-24.04
     # Main's last five greens took 12.2-12.6 minutes. On a slow runner the
@@ -2639,7 +2718,7 @@ jobs:
 
   browser-customization-orders:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-customization-orders'))
     name: Customization orders browser runner
     runs-on: ubuntu-24.04
     # Main's last five greens took 12.2-12.6 minutes. On a slow runner the
@@ -2678,7 +2757,7 @@ jobs:
 
   browser-rules:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'browser-rules'))
     name: Customization rules browser runner
     runs-on: ubuntu-24.04
     # Main's slowest green was 17.9 minutes, 7.5 of them installing Chromium.
@@ -2761,7 +2840,7 @@ jobs:
 
   observability:
     needs: select
-    if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
+    if: needs.select.outputs.promote == 'false' && (needs.select.outputs.tier == 'full' || contains(fromJSON(needs.select.outputs.repeat), 'observability'))
     name: Observability evidence
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -2813,6 +2892,7 @@ jobs:
     env:
       CI_TIER: ${{ needs.select.outputs.tier }}
       CI_FILES: ${{ needs.select.outputs.files }}
+      CI_REPEAT: ${{ needs.select.outputs.repeat }}
     needs:
       - select
       - promote
@@ -3137,6 +3217,8 @@ jobs:
       - name: Summarize test file timings
         run: node --import tsx .github/scripts/report-ci-timings.mjs
 
+  # CI-GATE-1: the gate answers also when the run is stopped. A skipped required check counts as
+  # passed on GitHub, so this must never become `!cancelled()`.
   ci-gate:
     name: CI gate
     needs: [select, promote, reachability, security]

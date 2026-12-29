@@ -17,7 +17,7 @@ import type {
 import { startedForPerson, type MailOfRun } from './workflow-person-run.js';
 import type { Pool, PoolClient } from 'pg';
 
-import { RECEIPT_POSTED_EVENT } from '../../domain/src/purchasing/receipt-posted-event.js';
+import { RECEIPT_POSTED_EVENT } from '../../domain/src/retired-order-bindings.js';
 import {
   CanonicalIdSchema,
   ClockTriggerSchema,

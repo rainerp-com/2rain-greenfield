@@ -2,13 +2,14 @@
 /**
  * BATCH-276, MADE-UNIT-1 beside COST-HOME-1: parts came in by two types of
  * arrival, a unit was made of them, and the later type is taken out by a
- * rollback. The undo of the finish then takes the goods, their value and the
- * record of the unit out together, to the cent. By hand: 40
+ * rollback. The undo of the finish takes the goods, their value and the record
+ * of the unit out together, to the cent, or none of them. By hand: 40
  * parts at 80.00 and 40 at 40.00 are 60.00 each, and a cart takes one.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { stockFinishSentence } from '../../packages/canonical-model/src/stock-finish.js';
 import {
   deliveriesChange,
   DELIVERY,
@@ -24,10 +25,11 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 
+const STOCK_FINISH_GONE = `INVENTORY_STOCK_ACCOUNTING_REFUSED: ${stockFinishSentence('stockFinish.sourceGone')!}`;
 const EVEN = [{ difference: '0', first: null }];
 
 test(
-  'with a type of arrival rolled back, the undo of a finish takes record and goods together',
+  'with a type of arrival rolled back, the undo of a finish takes record and goods together or neither',
   { timeout: 900_000 },
   async (t) => {
     const authored = withPurchases(unitsDesign());
@@ -73,14 +75,41 @@ test(
             parts: ['78', '4680.00'],
           });
 
+          // What a rollback stops is said before it is pressed.
+          assert.match(
+            String((await w.service.status()).rollbackHides),
+            /Until then finished goods cannot be put into stock, and a finish cannot be undone\./u,
+          );
           const rolled = await w.service.rollback();
           assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
 
+          // Nobody is told a cost while the type is out (COST-HOME-1), and the
+          // undo of a finish asks for it. It is refused whole: the record and
+          // its goods stay together. That it cannot be done meanwhile is a known
+          // limit, in the record of BUILT-IN-OUT-1.
+          let waiting = '';
           await t.test(
-            'rolled back: SN-1 and its 60.00 go together, once',
+            'rolled back: SN-1 and its 60.00 stay together, neither goes alone',
             async () => {
-              const document = await w.undone(first, '1');
-              await w.takeOut(document);
+              waiting = await w.undone(first, '1');
+              await assert.rejects(w.takeOut(waiting), {
+                code: 'INVENTORY_STOCK_ACCOUNTING_REFUSED',
+                // The true reason, never a right that is missing.
+                message: STOCK_FINISH_GONE,
+              });
+              assert.deepEqual(await stands(), {
+                units: ['SN-1', 'SN-2'],
+                carts: ['2', '120.00'],
+                parts: ['78', '4680.00'],
+              });
+              assert.deepEqual(await w.reconciled(), EVEN);
+            },
+          );
+          await t.test(
+            'with the type back SN-1 and its 60.00 go together, once',
+            async () => {
+              await w.publish(deliveriesChange(authored));
+              await w.takeOut(waiting);
               assert.deepEqual(await stands(), {
                 units: ['SN-2'],
                 carts: ['1', '60.00'],
@@ -89,8 +118,7 @@ test(
               assert.deepEqual(await w.reconciled(), EVEN);
             },
           );
-          await t.test('with the type back the other goes too', async () => {
-            await w.publish(deliveriesChange(authored));
+          await t.test('and then the other', async () => {
             await w.takeOut(await w.undone(second, '1'));
             const { units, carts } = await stands();
             assert.ok(!units.includes('SN-2'));

@@ -4,6 +4,7 @@
  * built-in order keeps to the same rule, and the figures are told only to who
  * may read them. Orders and kits are a test case only (rule 17).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -299,6 +300,7 @@ test('one limit for everybody', { timeout: 900_000 }, (t) =>
                       condition: condition as never,
                       names: {
                         mayRead: (queryId: string) => queryId !== denied,
+                        onlyTheirs: () => false,
                         title: () => Promise.resolve('Account A'),
                         type: () => 'Party',
                       } as never,

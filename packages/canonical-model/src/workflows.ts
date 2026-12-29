@@ -41,11 +41,11 @@ export const CONDITION_TRIGGER_READER = 76;
 export const CONDITION_TRUE_EVENT_TYPE =
   'northstar.runtime:event.record-condition-true';
 /** START-1: a workflow that a clock of the company starts. Provisional. */
-export const CLOCK_TRIGGER_READER = 292;
+export const CLOCK_TRIGGER_READER = 293;
 /** The platform event type a definition that a clock starts persists. */
 export const CLOCK_DUE_EVENT_TYPE = 'northstar.runtime:event.clock-due';
 /** MAIL-2: a workflow that an email starts. Provisional. */
-export const MAIL_TRIGGER_READER = 293;
+export const MAIL_TRIGGER_READER = 294;
 /** The platform event type a definition that an email starts persists. */
 export const MAIL_RECEIVED_EVENT_TYPE = 'northstar.runtime:event.mail-received';
 export const WORKFLOW_PAYLOAD_VERSION = 'northstar.workflow-payload/v1';

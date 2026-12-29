@@ -4,6 +4,7 @@
  * number and how many, two hundred of them in one press, and numbers found in
  * a stock count, clicked in a real browser. All of a press goes in, or none.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';

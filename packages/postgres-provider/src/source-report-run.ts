@@ -16,6 +16,7 @@ import {
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import {
   hasPeriod,
+  unsaidChoice,
   type SourceReportChoices,
 } from '../../canonical-model/src/source-report.js';
 import {
@@ -148,9 +149,28 @@ const none = (
       ? { kind: 'hidden' }
       : { kind: 'refused', why: relation.why };
 
+/** The furthest day a source of now goes back, when its rows grow for good; a
+ * list over it goes back no further either. */
+const reachedDay = (
+  { reaches }: ProvidedSource,
+  today: string,
+): string | undefined => reaches && addSourceDays(today, 1 - reaches.most);
+
 type Time = Pick<EngineReadAt, 'day' | 'period'>;
 const timeOf = (
-  { speaksOf }: ProvidedSource,
+  source: ProvidedSource,
+  time: SourcePeriod | undefined,
+  today: string,
+): Time => {
+  const since = reachedDay(source, today);
+  const { speaksOf } = source;
+  // Its reader needs a first day; which rows count in a period the block asks.
+  return since === undefined
+    ? atTime(speaksOf, time)
+    : { period: { from: since, to: today } };
+};
+const atTime = (
+  speaksOf: ProvidedSource['speaksOf'],
   time: SourcePeriod | undefined,
 ): Time => ({
   ...(time &&
@@ -170,6 +190,12 @@ export async function runSourceReport(
   const { source, stood } = report;
   const asked = sourceReportAsk(report, parameters);
   if (!asked) return { kind: 'days' };
+  const unsaid = unsaidChoice(source, report.choices);
+  if (unsaid !== null)
+    return {
+      kind: 'refused',
+      why: `This report shows nothing yet. ${unsaid} It is said in Customize, on the form of this report.`,
+    };
   // The reader may look within other days than the company wrote down.
   const choices: SourceReportChoices =
     asked.days === null || !report.choices.keep
@@ -251,13 +277,25 @@ export async function runSourceReport(
     (stood && times.some(({ from }) => from === '0001-01-01'))
   )
     return { kind: 'days' };
+  const since = reachedDay(source, now.day);
+  if (since !== undefined)
+    moved.push(
+      `“${source.label}” goes back to ${since}: nothing before that day is counted here.`,
+    );
   // A part is never shown as the whole.
   let partly = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
+  const chosen = Object.fromEntries(
+    (choices.chosen ?? []).map(({ choiceId, optionId }) => [
+      choiceId,
+      optionId,
+    ]),
+  );
   /** What every reader is told, whichever step it is asked in. */
   const told = (of: ProvidedSource, may: Seen, time: Time) => ({
     view,
     answers,
+    chosen,
     own: may.own,
     hidden: may.names,
     // A figure that is kept from this person is not worked out at all.
@@ -276,7 +314,7 @@ export async function runSourceReport(
       prepare
         ? await withoutReadSnapshot(async () =>
             prepare({
-              ...told(source, mine, timeOf(source, time)),
+              ...told(source, mine, timeOf(source, time, now.day)),
               company,
               pool,
               queryGateway: queries,
@@ -286,6 +324,8 @@ export async function runSourceReport(
           )
         : null,
     );
+  // An engine's own refusal in the database, in its own words.
+  const refusals = new Map<string, string>();
   const answer = await withReportReadSnapshot(pool, context, async (client) => {
     await budget(client);
     const person = await personOf(client);
@@ -323,10 +363,14 @@ export async function runSourceReport(
         before: EngineRelation | null,
       ): Promise<SourceSorted | None> => {
         const relation =
-          before ?? (await relationOf(source, mine, timeOf(source, time)));
+          before ??
+          (await relationOf(source, mine, timeOf(source, time, now.day)));
         if (relation.kind !== 'statement' && relation.kind !== 'rows')
           return none(relation);
         said.push(...(relation.said ?? []));
+        if (relation.kind === 'statement')
+          for (const [code, why] of Object.entries(relation.refusals ?? {}))
+            refusals.set(code, why);
         if (relation.kind === 'rows' && (relation.partly || relation.unread))
           partly = true;
         if (relation.kind === 'rows') workedOut ??= relation.workedOut;
@@ -383,6 +427,11 @@ export async function runSourceReport(
         workedOut,
       } as const;
     });
+  }).catch((error: unknown): None => {
+    const why =
+      error instanceof Error ? refusals.get(error.message) : undefined;
+    if (why === undefined) throw error;
+    return { kind: 'refused', why };
   });
   remaining();
   if (answer.kind !== 'read') return answer;

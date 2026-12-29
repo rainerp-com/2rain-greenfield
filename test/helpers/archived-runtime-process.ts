@@ -18,6 +18,14 @@ import { requireCommit } from './archived-commit';
 
 const execute = promisify(execFile);
 
+/** An older copy runs on its own release, never on a design this test chose. */
+function itsOwn(workspace: string) {
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  delete env.NORTH_STAR_TEST_ROOT;
+  return { cwd: workspace, env };
+}
+
 // Last full-green compiler before the pre-tenant purchase storage reset.
 export const beforePurchaseApprovalBaseline =
   '96825b3a13fe4a9cafdbd8acd66d493a932d6682';
@@ -214,9 +222,9 @@ export async function withArchivedCustomizationRuntime<T>(
       '--ignore-scripts',
     ];
     try {
-      await execute('corepack', [...install, '--offline'], { cwd: workspace });
+      await execute('corepack', [...install, '--offline'], itsOwn(workspace));
     } catch {
-      await execute('corepack', install, { cwd: workspace });
+      await execute('corepack', install, itsOwn(workspace));
     }
     return await work(async (source, input) => {
       const script = join(workspace, 'customization-probe.mts');
@@ -237,7 +245,7 @@ export async function withArchivedCustomizationRuntime<T>(
         result = await execute(
           process.execPath,
           ['--import', 'tsx', script, data],
-          { cwd: workspace, maxBuffer: 64 * 1024 * 1024 },
+          { ...itsOwn(workspace), maxBuffer: 64 * 1024 * 1024 },
         );
       } finally {
         await restore?.();

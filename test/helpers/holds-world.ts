@@ -4,7 +4,6 @@
  * them for a business.
  */
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 
 import pg from 'pg';
@@ -12,18 +11,12 @@ import pg from 'pg';
 import { PostgresModuleStorageMaterializer } from '../../packages/postgres-provider/src/module-storage-materializer.js';
 import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/request-context.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { shippedApplication } from './design-in-use.js';
 import type { PartForRecordWorld } from './part-for-record-world.js';
 import { entity, field, ns } from './part-for-record-designs.js';
-import { withoutBuiltInOrders } from './without-built-in-orders.js';
 
-/** The shipped application without its sales module, the holds kept. */
-export const withoutSales = () =>
-  withoutBuiltInOrders(
-    JSON.parse(
-      readFileSync('apps/web/release/app.authored.json', 'utf8'),
-    ) as Record<string, unknown>,
-    ['sales'],
-  ).authored;
+/** The shipped application: it has no built-in orders, and keeps the holds. */
+export const withoutSales = shippedApplication;
 
 export interface Finding {
   readonly armId: string;

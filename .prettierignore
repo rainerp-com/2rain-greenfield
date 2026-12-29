@@ -17,3 +17,4 @@ apps/web/release/app.authored.json
 apps/web/release/app.compiled/
 # One design or one answer a line (test/helpers/part-pairs-generate.ts).
 test/helpers/part-pairs.json
+test/fixtures/orders-design/

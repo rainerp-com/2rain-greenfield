@@ -104,8 +104,8 @@
       "name": "going-out-figures-only-to-readers",
       "claim": "Who may not read the bills is told no figure of them.",
       "file": "packages/postgres-provider/src/bills-paid-fact.ts",
-      "original": "  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(\n    names.mayRead,\n  );",
-      "replacement": "  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(\n    () => true,\n  );",
+      "original": "heldReadQueryIds].every(names.mayRead) &&",
+      "replacement": "heldReadQueryIds].every(() => true) &&",
       "test": {
         "files": ["test/postgres/going-out-paid.test.ts"]
       },
@@ -137,7 +137,7 @@
     {
       "name": "going-out-rule-closed-in-sign-in",
       "claim": "A rule about money, and a hand-over that moves a booked end, wait for their own review in the real sign-in; the database says so too.",
-      "file": "db/migrations/0403_record_codes.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "      ('guardMove','$.**.kind ? (@ == \"billsPaid\")'),",
       "replacement": "",
       "test": {

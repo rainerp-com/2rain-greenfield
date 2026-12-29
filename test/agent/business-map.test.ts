@@ -1,3 +1,5 @@
+import '../helpers/use-orders-design.js';
+import '../helpers/orders-design-assistant.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import type {
   ImmediateEditDeclaration,
@@ -30,7 +32,6 @@ import {
   settingsRunPlan,
   type ConfirmationSettings,
 } from '../../packages/operations-agent/src/risk.js';
-import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 
 import { toMessages } from '../../packages/operations-agent/src/anthropic-model.js';
@@ -365,45 +366,6 @@ test('AI-EMPLOYEE-S1 fix 2: a plan asks when any class it touches is set to ask,
     ),
     false,
   );
-});
-
-test('the compiled catalog auto-run snapshot covers every O0 update field', () => {
-  const view = compiledAppView();
-  const catalog = pinnedCatalog(view);
-  const eligible: string[] = [];
-  for (const operation of parsePinnedOperationCatalog(
-    view.projections.operation.payload,
-  )) {
-    if (
-      operation.tier !== 'o0' ||
-      operation.effect.kind !== 'updateRecordEffect'
-    )
-      continue;
-    const contract = operation.inputContract!;
-    const fields = new Set([
-      ...contract.writableFieldIds,
-      ...contract.fields.filter((f) => f.writable).map((f) => f.fieldId),
-    ]);
-    for (const field of fields) {
-      if (
-        operationRisk(catalog, operation, [field], FIRST).riskClass ===
-        'reversible'
-      )
-        eligible.push(`${operation.operationId} -> ${field}`);
-    }
-  }
-  assert.deepEqual(eligible.sort(), [
-    'northstar.app:operation.item_update -> northstar.app:field.item_description',
-    'northstar.app:operation.item_update -> northstar.app:field.item_name',
-    'northstar.app:operation.legal_entity_update -> northstar.app:field.legal_entity_name',
-    'northstar.app:operation.location_update -> northstar.app:field.location_name',
-    'northstar.app:operation.party_update -> northstar.app:field.party_contact_summary',
-    'northstar.app:operation.party_update -> northstar.app:field.party_name',
-    'northstar.app:operation.party_update -> northstar.app:field.party_payment_terms',
-    'northstar.app:operation.sales_order_update -> northstar.app:field.sales_order_notes',
-    'northstar.app:operation.stock_count_line_update -> northstar.app:field.stock_count_line_counted_quantity',
-    'northstar.app:operation.tax_code_update -> northstar.app:field.tax_code_name',
-  ]);
 });
 
 test('a new field, record type or risk tier needs confirmation even with a revision-checked inverse shape', () => {

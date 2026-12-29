@@ -342,6 +342,16 @@ export const CAPABILITY_INSERTS: Readonly<Record<string, CapabilityInsertRow>> =
       'writes platform.stock_cost_* and one journal entry; the bill is only locked and read',
       'none',
     ),
+    'northstar.ledger:capability.ledger_gathered_cost_choose': one(
+      'none',
+      'writes platform.cost_ways alone; the record is only locked and read',
+      'none',
+    ),
+    'northstar.ledger:capability.ledger_gathered_cost_wait': one(
+      'none',
+      'writes platform.cost_waits, platform.cost_hours and one journal entry; the record is only locked and read',
+      'none',
+    ),
     'northstar.ledger:capability.ledger_stock_cost_undo': one(
       'none',
       'writes platform.stock_cost_* and one journal entry; the bill is only locked and read',

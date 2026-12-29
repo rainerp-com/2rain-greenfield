@@ -4,6 +4,7 @@
  * press, at cost, in both or in neither. The amounts are this file's own
  * arithmetic. 12 filters cost 58.80; 5 of them are 24.50.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

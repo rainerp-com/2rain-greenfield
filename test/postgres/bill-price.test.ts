@@ -199,7 +199,7 @@ test('BILL-PRICE-1: the difference of a bill follows the goods', async (t) => {
         const before = await w.balances();
         await assert.rejects(
           w.voidIt('custom_supplier_bills', bill),
-          /Goods of an item on this bill left stock after it was issued and took their part of the difference in price with them, so the bill cannot be voided\. Take those goods back first\./u,
+          /Goods of an item on this bill left stock after it was issued and took their part of the difference in price, or of the tax that is not claimed back, with them, so the bill cannot be voided\. Take those goods back first\./u,
         );
         assert.deepEqual(await w.balances(), before);
         // The way out it names: the goods come back, and the bill is void.

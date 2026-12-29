@@ -66,6 +66,18 @@ export function recordFactSubmission(
     const number = target.numbers?.find((one) => one.fieldId === form.number);
     return number ? { kind: 'numberGiven', field: number.fieldId } : null;
   }
+  if (form.requires === 'noOther') {
+    const chosen = (of: readonly { readonly id: string }[], prefix: string) =>
+      of.filter((one) => form[`${prefix}:${one.id}`] !== undefined);
+    const known = target.sameable;
+    const same = chosen(known?.parts ?? [], 'same').map((one) => one.id);
+    const states = (known?.states ?? []).filter(
+      (one) => form[`stage:${one.id}`] !== undefined,
+    );
+    return same.length && states.length
+      ? { kind: 'noOther', same, states: states.map((one) => one.label) }
+      : null;
+  }
   if (form.requires === 'hasLine') {
     const list = target.lists?.find((one) => one.relationId === form.list);
     return list ? { kind: 'hasLine', lines: list.relationId } : null;
@@ -202,6 +214,27 @@ export function recordFactForms(target: GuardMoveTarget): RecordFactForm[] {
       alone: true,
       boxes: [],
     })),
+    ...(target.sameable
+      ? [
+          {
+            legend: `${target.label}: the same one is never dealt with twice`,
+            about: `An action on ${target.label} is refused while another one of the same company says the same and is in one of the stages you tick. Tick every stage in which that other one was dealt with, also one for a record that was made void or done by hand. Two people at the same moment cannot both pass.`,
+            requires: 'noOther' as const,
+            given: ['noOther', 'yes'] as const,
+            ask: 'What says that it is the same, and in which stages another one counts:',
+            boxes: [
+              ...target.sameable.parts.map((one) => ({
+                name: `same:${one.id}`,
+                label: `The same ${one.label}`,
+              })),
+              ...target.sameable.states.map((one) => ({
+                name: `stage:${one.id}`,
+                label: `The other one is ${one.label}`,
+              })),
+            ],
+          },
+        ]
+      : []),
     ...(target.lists ?? []).map((list): RecordFactForm => ({
       legend: `an action on ${target.label} needs a line under “${list.label}”`,
       about: `Before an action on ${target.label}, it is looked at whether “${list.label}” has at least one line that is not archived.`,

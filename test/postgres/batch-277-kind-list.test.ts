@@ -5,6 +5,7 @@
  * and says that nobody chose yet. Once picked, each stands there by its name
  * and at its place, and nothing twice. Machines are a test case only.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

@@ -69,7 +69,7 @@ export const LINK_MORE_THAN_A_NAME: readonly (readonly [RegExp, string])[] = [
   [/^(?:customerLinks|documentEmails)\b/u, 'it decides who is sent something'],
   [/\.booking\b|^booking|[bB]ookingSet/u, 'bookings are made by it'],
   [
-    /^operations\[\]\.(?:lineStock|custody|stockCost|structure|progress)\b|^(?:progressLinks|progressMeasures|quantityEntries)\b|\.list\.progress\b/u,
+    /^operations\[\]\.(?:lineStock|custody|stockCost|gatheredCost|structure|progress)\b|^(?:progressLinks|progressMeasures|quantityEntries)\b|\.list\.progress\b/u,
     'stock or what was delivered is counted by it',
   ],
   [
@@ -207,6 +207,7 @@ const ENGINES = [
   'openItemApplication',
   'progress',
   'stockCost',
+  'gatheredCost',
   'structure',
 ] as const;
 

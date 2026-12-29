@@ -5,6 +5,7 @@
  * stock unit that the receipt's stock posting reads, from the clerk's
  * quantity, unit and price per that unit, exactly or not at all.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

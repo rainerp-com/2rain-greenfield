@@ -45,6 +45,13 @@ const byOne = (
   { columnId }: EngineColumnDeclaration,
 ): SourceReportChoices => ({
   sourceId: source.sourceId,
+  // CASH-BASIS-1: what a source asks of every report, answered one way.
+  ...(source.chooses && {
+    chosen: source.chooses.map(({ choiceId, options }) => ({
+      choiceId,
+      optionId: options[0]!.optionId,
+    })),
+  }),
   rows: { kind: 'by', columns: [{ columnId }] },
   figures: figuresOf(source).map((id) => ({
     columnId: id,

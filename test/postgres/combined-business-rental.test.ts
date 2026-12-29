@@ -11,6 +11,7 @@
  * observed as a named gap (test/helpers/combined-business-gaps.ts), never
  * worked around.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

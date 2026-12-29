@@ -1,4 +1,5 @@
 // postgres-suite: postgres-inventory
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { visibleText } from '../helpers/visible-text.js';
 import { randomUUID } from 'node:crypto';

@@ -112,7 +112,7 @@
     {
       "name": "sh-open-in-database",
       "claim": "The same in the database.",
-      "file": "db/migrations/0403_record_codes.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "      ('guardMove','$.**.nobodyHas'),\n",
       "replacement": "",
       "test": {
@@ -130,8 +130,8 @@
       "name": "sh-other-company-named",
       "claim": "What another company has a shared thing for is never named to a person of this one, before the yes and at the press; the older rule's warning the same.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "    const inCompany = named\n      ? approvalCompanyPredicate(of, company, values)\n      : '';\n",
-      "replacement": "    const inCompany = '';\n",
+      "original": "${theirs.map((one) => `AND ${one}`).join(' ')}${approvalCompanyPredicate(of, company, values)}`",
+      "replacement": "${theirs.map((one) => `AND ${one}`).join(' ')}`",
       "test": {
         "files": ["test/postgres/sell-home-shared.test.ts"]
       },

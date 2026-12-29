@@ -4,6 +4,7 @@
  * a cost the company hides from a role is hidden with it, and so is the note
  * of where it came from, also after the rule is taken off.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
