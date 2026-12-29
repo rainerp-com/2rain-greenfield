@@ -7,6 +7,38 @@ Slices 1, 2 and 3 are built, 28 December 2026. In the local demo the assistant's
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The list of limits and its two buttons: yes, from the general part and button. The chat panel: no, it is drawn for itself under the owner's exception of 17 November for the demo, not widened here; a lane of its own turns it into blocks.
 
+## A limit on a step, by an amount of the record (LIMIT-STEP), 29 December 2026
+
+"Ask me above 5,000", and the AI places a purchase order of 20,000: it asks, also where the company set no approval by amount. The owner writes: *Asks first before Place order on purchase orders, above 5,000.00 CAD by Total with taxes and charges.*
+
+- **Which blocks, and can a company do it without us?** The same button and list as before, widened for all: a group of asks may be left empty (`optional`), and beside an ask on which others depend stands "Update the choices below" (`after`, until now only written down). No new block.
+- **Steps**: every operation of the type that the AI can take, as the design names it. Two moves with one name ("Cancel order" on a draft and on a placed one) are one step. None chosen: every step.
+- **The amount**: every amount or total of the type that is money and is made only of the record itself, the same list as for an approval by amount (`ownMoneyOf`). An amount always in USD takes no limit in CAD.
+- **Which amount counts:** the one the step names for its approval, or that stands on its review; else the one the limit goes by; else, for a limit that names none, what a posting rule books on the step (the larger of its two sides, all lines read). None of these is known: it asks, as today.
+- **Read twice**, for the plan and right before the step. What a step writes itself counts as written: an amount changed from 1.00 to 6,000.00 is 6,000.00. Where a change may move a total, it is not known.
+- **Once for each record and step**, the larger one if it changed in between. A yes covers what its card showed, no more.
+- **A limit that stands reads as before.** Limits without steps and amount are unchanged, in the database and in words.
+- **An AI employee's own settings** now see a step that posts, or that names an amount for its approval, as a change AND as money: either set to "ask" asks. So with "money: ask, changes: run" such a step asks now, where it ran before. **This holds behind the real sign-in too**; it only asks more.
+- **Database:** two columns of `agent_limits` (`step_ids`, `goes_by`) and two more answers in the form of `agent_limit_add`, inside `0399` (the limits stand there, not in 0398; neither is on main). No new function, right or role.
+
+**QUESTION FOR THE ORCHESTRATOR: setting a limit by talking.** By hand it is built. By talking it is not: the AI has no tool that reaches the limits, and that is the only wall against an AI that lifts its own limit, as the database cannot tell it from the person it talks for. Three ways: (a) the AI answers with a link to the form, filled in, and the owner reads it and presses yes with their own hand; (b) a tool that writes after a yes on a card; (c) by hand only. **I advise (a)**: the wall stays whole and the owner still only has to talk and press. It needs a form that can be opened filled in, for every button: a small general block of its own.
+
+**Tests**, on two made-up types and the shipped purchase order (`agent-limits-amount`): a step by its amount, under and over; another step of the type; once for each record and step; not known; written by the step itself; what a rule books, with lines; the purchase order of 20,000; the employee's settings both ways. Each red without its part, in two runs with parts taken out. `agent-run-rights`: the sum, the yes and the words. `ai-limits-button`: the form, the review, the list.
+
+**Changed on purpose:** the test "the server hands the limits to a chat with an AI employee" now takes a step that is only a change; the old one names an amount, so the employee's settings ask about it.
+
+**Filed:**
+- A limit by amount on a type with every step also asks when a line is added, or a field is changed on a type that goes by a total: what that comes to is not known. Choosing the steps avoids it.
+- What the lines of an unissued invoice or bill add up to is not offered. Its Issue knows its amount without that.
+- Plain numbers without a currency are not offered (the amount of a payment in the shipped design is one).
+- A step that the design gets later under a name that a limit already has is not in that limit.
+- **The form is cramped**: labels and fields of every such button's form run on in one line. The page has no layout for them, on any type; seen in the pictures of this one.
+- "Enter" in the form now brings the choices up to date first, as in forms that look up a record.
+
+## The third read, 29 December 2026
+
+F1 and F2 are right at `555236cce4` (`claude/review-AI-BASE-1-code-3`); one sentence of the form was not true: closing, reopening or cancelling a placed order is money, while placing it is a change. Now: "Not every step of an order is 'Money, stock and postings': one that only changes its stage, such as placing a purchase order, can be 'Adding and changing records'. 'Everything it does' covers every step." The case asked for by name has its test: an AI employee set to "changes: ask, money: run" is still asked for a step that posts.
+
 ## The second read, 29 December 2026
 
 Read at `056a7c1d44`: REVISE, two faults (`reviews/AI-BASE-1-code-2.md` on `claude/review-AI-BASE-1-code-2`). B1, B2, B3 and the sum are right.
@@ -15,7 +47,7 @@ Read at `056a7c1d44`: REVISE, two faults (`reviews/AI-BASE-1-code-2.md` on `clau
 |---|---|---|
 | **F1** "Money, stock and postings" did not hold for a step that posts to the books | A deed is also of that kind when its operation names an amount for its approval (whatever the amount is now, or if nobody can read it), or is the post or reverse step of a posting rule. An added kind (`also`, through `kindsOf`): a limit on "Adding and changing" holds for the same step as before, and one limit counts a deed once. The same for the steps of a record that a step opens beside itself | `agent-limits-amount`, "a step that books by a posting rule is about money", "a move that names an amount is about money, under and over"; both red without it |
 | **F2** the card said "not known" of an amount that is known | Three sentences: it is in another currency; what was done before is not known; this one is not known | `agent-run-rights`, "the card says what is known of the amount, and what is not" |
-| The form | "A step that posts nothing, moves no stock and has no amount set for its approval, such as placing an order, is 'Adding and changing records'." | `ai-limits-button` |
+| The form | One sentence about steps that are not money; see the third read | `ai-limits-button` |
 
 **An order and its invoice in one chat both count.** An order released at 3,000.00 and its invoice of 3,000.00 are 6,000.00 for a limit on money: each is a deed of its own.
 
@@ -61,7 +93,7 @@ Nine tables:
 - `agent_task_lists`: one row for each shared list of tasks.
 - `agent_task_events`: what happened to the tasks; never changed or removed.
 - `agent_task_contents`: what the tasks say, which the person can erase.
-- `agent_limits`: what a company does not want its AI to do by itself; a limit is lifted, never changed or removed.
+- `agent_limits`: what a company does not want its AI to do by itself, for which records, which steps of them, above which amount and by which one; a limit is lifted, never changed or removed.
 
 Seventeen functions that a login may call. Granted to the pages and the worker:
 - `agent_run_open` reads one run and its history: the pages only the person's own in this company, the worker any.
@@ -71,13 +103,13 @@ Seventeen functions that a login may call. Granted to the pages and the worker:
 - `agent_tasks_open` reads a list of tasks: the pages the person's own, the worker those of the run's person.
 - `agent_tasks_append` adds what happened to a task: the pages for the person, the worker only for its own run.
 - `agent_task_lists_of` says which lists of tasks there are, with the same bounds.
-- `agent_limits_of` reads the limits that hold now in one company.
+- `agent_limits_of` reads the limits that hold now in one company, with the steps and the amount they go by.
 
 Granted to the pages only:
 - `agent_run_erase` erases the text of the person's own run that has ended or rests.
 - `agent_task_erase` erases the text of the person's own task that is over.
 - `agent_limits_mine` says whether the signed-in person may change the limits.
-- `agent_limit_add` adds a limit, only for an owner of the business; the same form sent twice adds one.
+- `agent_limit_add` adds a limit, which may name steps of one kind of record and the amount it goes by, only for an owner of the business; the same form sent twice adds one.
 - `agent_limit_lift` lifts a limit, only for an owner of the business.
 
 Granted to the worker only:
@@ -124,7 +156,20 @@ For `packet/BULK-1`: `tools.ts` is not changed in this round. `run-worker.ts`: `
 
 **From the orchestrator's note, done.** A card for a yes names its record by number and name, "P-1001 · name", as a link to its page, never by its id. Both come from what the type declares (`recordNumberAndName`), on types a company made too, and only as far as this person may see them; with neither it says "Customer without a name". The button that takes a limit away is "Remove limit". Proven: a made-up type with either or both hidden (`ui-gaps-1`), a hidden name through the assistant's own plan (`business-map`), a type a company made on PostgreSQL (`returned-unit-assistant`), the link in the browser (`assistant-chats`). Not proven: a hidden name on PostgreSQL. The question after a restart ("was this done?") has the same words, without the link.
 
-## Test counts, on the final files
+## Test counts after LIMIT-STEP, 29 December 2026
+
+Node 22.22.2, PostgreSQL 16, a scripted model.
+
+| What | Passed |
+|---|---|
+| PostgreSQL: `agent-limits-amount` 21, `ai-limits-button` 6, `agent-run-worker` 25, `agent-run-store` 12, `ai-employee` 11, `own-company-bills` 21, `returned-unit-assistant` 8 | 104 of 104 |
+| every file in `test/agent` | 111 of 111 |
+| 136 unit files that touch buttons, parts, amounts for approval or limits, and `agent-*` | 2,220. Three were red in that run and are green run again: the count of buttons in `learn-tour` (one more), and a compile in `logistics-discovery` (two results) that ran out of its 90 seconds while other tests ran beside it |
+| `test/architecture` | all but four tests that need a real Docker, and `test-lock-observability`, not run here because it needs a user who is not root; both named below |
+| browser: `assistant-chats` 2 (with the limit on a step), `assistant-panel` 2, `look` 1 | 5 of 5, with the machine's own Chromium |
+| types, eslint, prettier, `regen-shared --check`, controls find their lines, schema snapshot made again and checked | clean |
+
+## Test counts before that
 
 After the cures, on a cloud machine with PostgreSQL 16 and a scripted model; Node 22.24.0 (the pin is 22.22.2). What was not touched was not run again.
 

@@ -259,7 +259,7 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // Review, yes, and to go on with an act done in parts.
     '<button class="primary-action">': 3,
     '<button class="secondary-action">': 3,
-    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
+    '<button class="secondary-action" name="stepStage" value="edit" formnoval': 3,
   },
   'apps/web/src/surface-composition.ts': {
     // DEFERRED-REVENUE-1: the review door of a reviewed Task.
