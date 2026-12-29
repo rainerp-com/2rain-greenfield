@@ -107,7 +107,7 @@ test(
             surface: string,
             over: string = ORDER,
             company: string = COMPANY,
-            { actor = 'manager', search = '' } = {},
+            { actor = 'manager', search = '', status = 200 } = {},
           ) => {
             const url = new URL('/', w.origin);
             url.searchParams.set('surface', `${ns}surface.${surface}`);
@@ -120,7 +120,7 @@ test(
               headers: { cookie: `northstar-demo-actor=${actor}` },
             });
             const html = await response.text();
-            assert.equal(response.status, 200, pageText(html).slice(-700));
+            assert.equal(response.status, status, pageText(html).slice(-700));
             return pageText(/<main[\s\S]*<\/main>/u.exec(html)![0]);
           };
           const missing = async () =>
@@ -517,13 +517,14 @@ test(
                   for (const surface of LISTS) {
                     const text = await list(surface, ORDER, COMPANY, {
                       actor: 'buyer',
+                      status: 422,
                     });
                     assert.doesNotMatch(
                       text,
                       /Secret|JUG|cannot be worked out|corrected/u,
                       `${surface}: a list they may not open is told`,
                     );
-                    assert.match(text, /Access denied|not shown/u, surface);
+                    assert.match(text, /You may not open/u, surface);
                   }
                 } finally {
                   await faults[0]![2]();
