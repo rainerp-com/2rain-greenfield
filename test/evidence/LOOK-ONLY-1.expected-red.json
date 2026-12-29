@@ -71,7 +71,23 @@
         "files": ["test/postgres/look-only-walk.test.ts"],
         "namePattern": "a role that looks at the books"
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "the statements stand on the page of her company",
+          "expected": "tells of Zanzibar"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "every query: her company, and no other",
+          "expected": "tells of Zanzibar"
+        },
+        {
+          "file": "test/postgres/look-only-walk.test.ts",
+          "name": "a link typed by hand to a record of the other",
+          "expected": "legal_entity"
+        }
+      ]
     },
     {
       "name": "look-only-ready-role-act",
