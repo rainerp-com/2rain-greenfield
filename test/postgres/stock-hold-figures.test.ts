@@ -6,6 +6,7 @@
  * And before anybody confirms: a review names what is held, and what leaves a
  * place that is only marked.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

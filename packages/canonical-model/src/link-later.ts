@@ -95,6 +95,15 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
     'where the goods come in; the buying list reads it live',
     ['stock'],
   ),
+  'surfaces[].list.ordersInto.enough.sizes[].item': emit(
+    'whose pack size it is; the buying list reads it live',
+  ),
+  'surfaces[].list.ordersInto.enough.sizes[].supplier': emit(
+    'whose pack size it is; the buying list reads it live',
+  ),
+  'surfaces[].list.ordersInto.enough.spare.item': emit(
+    'whose spare amount it is; the buying list reads it live',
+  ),
   'documentFields[].signers[].party.relationId': {
     class: 'confirm',
     reason: 'who signs; a request that is open stops (signature_recipient)',

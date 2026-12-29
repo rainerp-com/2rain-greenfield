@@ -5,6 +5,7 @@
  * an exchange brings a held one back and never takes one; and its hand-over time
  * is not put right while it is held, for that would take it out once more.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

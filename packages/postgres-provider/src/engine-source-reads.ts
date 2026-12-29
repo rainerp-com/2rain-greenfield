@@ -128,6 +128,10 @@ export type EngineRelation =
       /** It could not tell all: a part of it goes by what is not this person's
        * to see. That is said, never what. */
       readonly partly?: true;
+      /** It was read in portions before the block opened its snapshot, for as
+       * long as so many took: the block's own time starts after it, so a large
+       * company gets its whole list and no refusal. */
+      readonly ownTime?: true;
       /** The only row there is, and exactly what was typed: it may open at once. */
       readonly sure?: true;
       /** Of `partIds`, those that could not be read just now. The rows of the

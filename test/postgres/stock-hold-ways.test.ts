@@ -7,6 +7,7 @@
  * hold allows it. Of 20 paints 10 are free. Two people at one moment: a posting
  * is before the hold or it is refused.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

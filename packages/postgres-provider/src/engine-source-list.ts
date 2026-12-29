@@ -294,7 +294,9 @@ export function createSourceListReader(options: {
       );
       let reaches: { days: number; since: string } | undefined;
       // A company's own program has a time limit of its own (`company-code.ts`).
-      if (before?.kind === 'rows' && before.workedOut) remaining = clock();
+      // So has what was read in portions.
+      if (before?.kind === 'rows' && (before.workedOut || before.ownTime))
+        remaining = clock();
       const rows = await withReportReadSnapshot(
         pool,
         trustedContextForRequestRuntimeView(view),
@@ -532,8 +534,12 @@ export function createSourceListReader(options: {
                 ...(text !== undefined && { text }),
               })) ?? null,
           );
-          // A company's own program has a time limit of its own.
-          if (prepared?.kind === 'rows' && prepared.workedOut)
+          // A company's own program has a time limit of its own, and what was
+          // read in portions took what it needed.
+          if (
+            prepared?.kind === 'rows' &&
+            (prepared.workedOut || prepared.ownTime)
+          )
             remaining = clock();
           const result = await withReportReadSnapshot(
             pool,

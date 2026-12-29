@@ -5,6 +5,7 @@
  * hand: nothing of the shop's leaves, not to the other company either; the
  * rental company's goes to the shop, and each company reads its own holds only.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

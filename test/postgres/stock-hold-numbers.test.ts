@@ -5,6 +5,7 @@
  * hold names who still counts on the number; an exchange brings a held number
  * back and never takes one; and the choice of a unit says which one is held.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

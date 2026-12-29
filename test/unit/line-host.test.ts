@@ -8,6 +8,7 @@ import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/lis
 import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
 import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
 import { NOTICE_SURFACE_READER } from '../../packages/canonical-model/src/notice-source.js';
+import { ENOUGH_SURFACE_READER } from '../../packages/canonical-model/src/enough.js';
 import {
   SOURCE_DAYS_SURFACE_READER,
   SOURCE_LIST_SURFACE_READER,
@@ -515,6 +516,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     // LOT-TRACE-1, in the family of operations.
     ROLE_HOLDS_OPERATION_READER,
     // ROLE-SHARED-2, in the family of pages and of operations.
+    // BUY-ENOUGH-1.
+    ENOUGH_SURFACE_READER,
     LAYOUT_SAME_NAME_SURFACE_READER,
     ROLE_PARTIES_OPERATION_READER,
     // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
