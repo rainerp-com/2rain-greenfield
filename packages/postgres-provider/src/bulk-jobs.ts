@@ -1277,8 +1277,15 @@ export class BulkJobs {
       if (denied >= NO_RIGHT_AFTER && job.state === 'running')
         return this.#turn(view, companyId, jobId, 'pause', null, 'noRight');
       // The rest is in other hands, or was sent and waits for its answer.
-      if (together === 0 && alone.taken === 0) return job;
-      if (performance.now() >= until) return job;
+      const now = performance.now();
+      if (now >= until) return job;
+      if (together === 0 && alone.taken === 0) {
+        // Pieces that follow each other: this one looks on as it goes.
+        if (!doer || doer.beside(job)) return job;
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.min(250, until - now)),
+        );
+      }
     }
     return job;
   }

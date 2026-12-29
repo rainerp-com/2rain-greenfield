@@ -51,6 +51,8 @@ export async function workspaceList(
     fieldId: string;
     queryId: string;
   }[] = [],
+  /** So many rows are enough; none: all of them. */
+  most = Infinity,
 ) {
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
   if (!definition || definition.queryType !== 'list')
@@ -72,7 +74,7 @@ export async function workspaceList(
           list: {
             schemaVersion: SHARED_LIST_QUERY_VERSION,
             cursor,
-            pageSize: definition.maximumResultCount,
+            pageSize: Math.min(definition.maximumResultCount, most),
             search: '',
             matchMode: 'substring',
             sort: [...sort],
@@ -98,7 +100,7 @@ export async function workspaceList(
     )
       throw new Error('Incomplete list');
     cursor = next;
-  } while (cursor);
+  } while (cursor && records.length < most);
   return records;
 }
 /**
@@ -210,11 +212,17 @@ export async function resolveWorkspaceEntry(
         });
         if (probe.outcome !== 'exact') continue;
       } else {
+        // EXCEL-IN-1: one row proves the right as well as fifty thousand, which
+        // this read before every page of a list that long.
         await workspaceList(
           view,
           gateway,
           policy.authorizationQueryId,
           record.recordId,
+          undefined,
+          [],
+          [],
+          1,
         );
       }
       offer();
