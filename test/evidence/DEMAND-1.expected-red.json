@@ -485,6 +485,23 @@
           "expected": "'withheld'"
         }
       ]
+    },
+    {
+      "name": "en-refusal-names-what-is-hidden",
+      "claim": "Why there is no list names no parts list whose name is hidden from the reader (silent harm: a hidden name is told).",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
+      "original": "read.unsaid ? UNSAID : error.message",
+      "replacement": "error.message",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "why there is no list is said, and names nothing that is hidden",
+          "expected": "custom_what_if_list buyer"
+        }
+      ]
     }
   ]
 }

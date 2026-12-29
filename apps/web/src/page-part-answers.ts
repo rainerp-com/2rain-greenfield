@@ -35,7 +35,9 @@ import {
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { notTold } from './engine-answers/rows.js';
+import { queryMessageCode } from './gateway-error-codes.js';
 import { moneyText } from './list-declaration.js';
+import { refusalWords } from './refusal-words.js';
 import { NOT_ALL_SHOWN } from './withheld-names.js';
 
 type OneRow = { readonly record: SemanticRecordDto };
@@ -374,6 +376,11 @@ export async function pagePartAnswers(
             ? rows(at, source, ids)
             : engineRows(at, gateways, source));
       } catch (error) {
+        // The engine says itself why there is nothing, and it is no right.
+        const why =
+          queryMessageCode(error) === 'LIST_REFUSED' &&
+          refusalWords(error)?.sentence;
+        if (why) return { source, columns: [], rows: [], say: [why] };
         return notTold(
           source,
           error instanceof SemanticQueryPolicyDeniedError

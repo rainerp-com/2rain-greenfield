@@ -15,7 +15,7 @@ import type { Condition } from '../../packages/canonical-model/src/condition.js'
 import { COMPANY, NS, type DemoActor } from '../agent/agent-world.js';
 import { companyDays } from '../helpers/company-days.js';
 import { MONEY_OUT, OUT, OUT_LIMIT } from '../helpers/money-out-engine.js';
-import { moneyOutAsked } from '../helpers/money-out-reader.js';
+import { moneyOutAsked, moneyOutRefuses } from '../helpers/money-out-reader.js';
 import { assistantReads } from '../helpers/source-lists.js';
 import {
   hide,
@@ -507,6 +507,58 @@ test('a list over an engine only this test knows', async (t) => {
           w.ben.actor,
         );
         assert.ok(!menu.body.includes(LIST), 'it is in the menu');
+      },
+    );
+
+    await t.test(
+      'an engine that refuses its whole list says why, and it is no missing right',
+      async () => {
+        const denials = async () =>
+          (
+            await w.admin.query(
+              `SELECT FROM platform.trust_action_invocations WHERE outcome = 'DENIED'`,
+            )
+          ).rowCount;
+        const why = 'The bill “Mower & Son” has no day. Give it one first.';
+        const before = await denials();
+        moneyOutRefuses.now = { why };
+        try {
+          for (const more of [{}, { q: 'Saw' }, { q: 'nothing of the kind' }]) {
+            const { body } = await page('Everything', more as never);
+            assert.match(words(body), /This list cannot be worked out yet/u);
+            assert.ok(words(body).includes('“Mower &amp; Son” has no day.'));
+            assert.doesNotMatch(body, /Access denied|data-list-total/u);
+          }
+          const file = await page('Everything', { export: 'csv' });
+          assert.equal(file.status, 422);
+          assert.ok(words(file.body).includes('“Mower &amp; Son” has no day.'));
+          const told = await assistant(lateMoney);
+          assert.equal(told.isError, true);
+          assert.ok(JSON.stringify(told.content).includes('has no day'));
+          assert.equal(await denials(), before, 'a denial was written');
+          // Of an engine without words it is a missing right, as ever.
+          moneyOutRefuses.now = {};
+          const { body } = await page('Everything');
+          assert.match(words(body), /Access denied/u);
+          const after = await denials();
+          assert.ok(after! > before!, 'no denial was written');
+          // Rights come first: without one, not a word of it.
+          moneyOutRefuses.now = { why };
+          await w.holdsOnly(w.ben, {
+            key: TECHNICIAN,
+            may: (id) =>
+              id.includes('northstar.runtime:') || id.includes('legal_entity'),
+          });
+          const none = await page('Everything', {}, COMPANY, w.ben.actor);
+          assert.doesNotMatch(none.body, /Mower|cannot be worked out/u);
+          await assert.rejects(w.list(w.ben, BILL, { source: MONEY_OUT }), {
+            name: 'SemanticQueryPolicyDeniedError',
+          });
+          assert.ok((await denials())! > after!, 'no denial was written');
+        } finally {
+          moneyOutRefuses.now = null;
+        }
+        assert.ok(named((await page('Everything')).body).includes('Mower'));
       },
     );
 

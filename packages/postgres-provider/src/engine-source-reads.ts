@@ -145,7 +145,9 @@ export type EngineRelation =
   /** More than the declared limit. Nothing of it is told. */
   | { readonly kind: 'tooMany' }
   /** BOOKS-REPORT-1: nothing of it is told: the engine keeps nothing here yet,
-   * or its own gate says no; with `why`, in the engine's own words. */
+   * or its own gate says no; with `why`, in the engine's own words. Every block
+   * shows them as they are, and it is then no missing right: they name nothing
+   * that this person may not read. */
   | { readonly kind: 'refused'; readonly why?: string };
 
 /**

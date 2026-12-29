@@ -47,7 +47,10 @@ import { unitCode, unitFactors } from './unit-factors-read.js';
 type Row = Record<string, unknown>;
 type Queries = Pick<
   SemanticQueryGateway,
-  'invoke' | 'previewEligibility' | 'previewOwnRecordsOnly'
+  | 'invoke'
+  | 'previewEligibility'
+  | 'previewOwnRecordsOnly'
+  | 'previewWithheldFields'
 >;
 
 /** Lines of one kind read for one plan. More are never left out in silence. */
@@ -410,6 +413,25 @@ async function mayReadAll(
         return false;
   return true;
 }
+/** Whether anything a refusal of the plan can speak of is hidden from a person:
+ * the name of a parts list, or what it is worked out from. */
+async function hiddenOfLists(
+  queries: Queries,
+  view: RequestRuntimeView,
+  company: string,
+): Promise<boolean> {
+  for (const { binding } of makingLists(view.projections.operation.payload)) {
+    const spoken = new Set<string | undefined>(Object.values(binding));
+    for (const type of [binding.entity, binding.lineEntity])
+      for (const id of await queries.previewWithheldFields(
+        view as never,
+        queryOf(type),
+        [company],
+      ))
+        if (spoken.has(id)) return true;
+  }
+  return false;
+}
 /** The open lines of these types, each with what is still promised of it. */
 async function promisedOf(
   client: PoolClient,
@@ -668,7 +690,14 @@ export async function readMadePlan(
           : 'fromList',
     });
   }
-  return { needs, makes, lists: read.lists, uncounted, promisedMore };
+  return {
+    needs,
+    makes,
+    lists: read.lists,
+    uncounted,
+    promisedMore,
+    unsaid: await hiddenOfLists(queries, view, company),
+  };
 }
 const left = (l: Line) => {
   const rest = exactUnits(l.quantity ?? '0') - exactUnits(l.settled);

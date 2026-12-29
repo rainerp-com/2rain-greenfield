@@ -336,6 +336,8 @@ export function enoughRows(
   );
 }
 
+const UNSAID =
+  'A parts list, or a draft that makes something, has to be corrected first. Not all of it is shown to you: ask somebody who may see it.';
 /** The plan over the worklist's figures, or the sentence that stands instead. */
 export function madePage(
   items: ReadonlyMap<string, Stocked>,
@@ -387,7 +389,8 @@ export function madePage(
         }),
     };
   } catch (error) {
-    if (error instanceof MadePlanRefusal) return { refused: error.message };
+    if (error instanceof MadePlanRefusal)
+      return { refused: read.unsaid ? UNSAID : error.message };
     throw error;
   }
 }

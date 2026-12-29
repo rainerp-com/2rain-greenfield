@@ -16,6 +16,11 @@ import {
 /** How often the reader was asked, for the test that counts. */
 export const moneyOutAsked = { source: 0, shown: 0 };
 
+/** What the engine refuses its whole list with: its own words, or without. */
+export const moneyOutRefuses: { now: { readonly why?: string } | null } = {
+  now: null,
+};
+
 registerEngineSourceReader({
   provider: MONEY_OUT_PROVIDER,
   figure: ({ storage, companies }, figureId) => {
@@ -53,6 +58,7 @@ registerEngineSourceReader({
     ),
   source: async ({ storage, companies, hidden }, _sourceId, partIds, only) => {
     moneyOutAsked.source += 1;
+    if (moneyOutRefuses.now) return { kind: 'refused', ...moneyOutRefuses.now };
     const [{ company, day }] = companies as readonly [
       (typeof companies)[number],
     ];

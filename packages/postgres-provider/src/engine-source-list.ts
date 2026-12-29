@@ -339,7 +339,10 @@ export function createSourceListReader(options: {
             if (relation.kind === 'tooMany')
               throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
             // The engine's own gate says no, or it keeps nothing here yet.
-            if (relation.kind === 'refused') return null;
+            if (relation.kind === 'refused') {
+              if (relation.why === undefined) return null;
+              throw new SourceListRefusal('SOURCE_LIST_REFUSED', relation.why);
+            }
             untold =
               relation.kind === 'rows' &&
               (relation.partly === true || !!relation.unread?.length);
@@ -540,7 +543,7 @@ export function createSourceListReader(options: {
             (prepared.workedOut || prepared.ownTime)
           )
             remaining = clock();
-          const result = await withReportReadSnapshot(
+          const answer = await withReportReadSnapshot(
             pool,
             context,
             async (client, held) => {
@@ -580,8 +583,9 @@ export function createSourceListReader(options: {
               );
             },
           );
-          // Nothing is shown to a person whose right ended while it was read.
-          if (result)
+          // Nothing is shown to a person whose right ended while it was read,
+          // nor why there is nothing.
+          if (answer)
             await withTrustedRequestTransaction(
               pool,
               context,
@@ -589,6 +593,9 @@ export function createSourceListReader(options: {
                 verifyReportAuthority(client, view as never, remaining),
               remaining,
             );
+          if (answer && 'why' in answer)
+            throw new SourceListRefusal('SOURCE_LIST_REFUSED', answer.why);
+          const result = answer;
           const counted = result && (await besides);
           const outside =
             counted &&
@@ -722,7 +729,7 @@ async function listRows(
   { source, columns: allowed, partIds, own, hidden }: AllowedSource,
   remaining: () => number,
   prepared: EngineRelation | null,
-): Promise<SemanticQueryResultEnvelope | null> {
+): Promise<SemanticQueryResultEnvelope | { readonly why: string } | null> {
   const reader = engineSourceReader(source.provider);
   const days = await companyDays(client, [company], query.asOf ?? null);
   const instant =
@@ -758,7 +765,8 @@ async function listRows(
   )
     throw new SourceListRefusal('SOURCE_LIST_TOO_MANY');
   // The engine's own gate says no, or it keeps nothing here yet.
-  if (relation.kind === 'refused') return null;
+  if (relation.kind === 'refused')
+    return relation.why === undefined ? null : { why: relation.why };
 
   // What is told of shown rows only is not worked out for the others.
   const late = allowed.filter(

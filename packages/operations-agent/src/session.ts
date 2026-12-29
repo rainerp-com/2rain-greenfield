@@ -1528,6 +1528,11 @@ export class OperationsAgentSession {
           throw new ToolInputError(
             'What this figure goes by is not shown to this person, so it cannot be given.',
           );
+        const why = (error as { why?: unknown } | null)?.why;
+        if (code === 'SOURCE_LIST_REFUSED' && typeof why === 'string')
+          throw new ToolInputError(
+            `No figure can be given. Say why, in these words: ${why}`,
+          );
         throw code === 'SOURCE_LIST_TOO_MANY'
           ? new ToolInputError(
               'There is too much to count at once, so no figure can be given. Say so; never give a part as the whole.',
