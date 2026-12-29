@@ -384,7 +384,14 @@ export function stockHoldEngines({
     company: string,
     { steps }: Trace,
   ): Promise<number> => {
-    const labels = await namesOfSteps(queryGateway, view, company, steps);
+    const labels = await namesOfSteps(
+      pool,
+      await storageOf(pool, view),
+      queryGateway,
+      view,
+      company,
+      steps,
+    );
     return steps.filter(({ move, party }) =>
       [move.paper, move.record, party].some(
         (one) => one !== null && labels(one) === UNOPENABLE_RECORD,

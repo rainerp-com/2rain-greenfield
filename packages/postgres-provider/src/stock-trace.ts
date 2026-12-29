@@ -38,7 +38,8 @@ import {
   standingHolds,
   type StandingHolds,
 } from './held-stock.js';
-import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import { readManyRecordLabels } from './many-record-labels.js';
+import { UNOPENABLE_RECORD } from './record-labels.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { targetsOfRecords } from './stock-number-trace.js';
 
@@ -99,8 +100,9 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
     movement && optionalColumn(movement, 'inventory_movement_tracking_number');
   if (!movement?.legalEntity || !tracking) return null;
   const ns = movement.entityId.split(':')[0]!;
-  const m = (name: string) =>
-    `m.${q(fulfillmentColumn(movement, `inventory_movement_${name}`))}`;
+  const column = (name: string) =>
+    q(fulfillmentColumn(movement, `inventory_movement_${name}`));
+  const m = (name: string) => `m.${column(name)}`;
   const papers: Readonly<Record<string, string>> = {
     goodsReceipt: 'goods_receipt',
     shipment: 'shipment',
@@ -125,25 +127,32 @@ function movementReader(client: PoolClient, storage: StorageTargetPayloadV1) {
       source_type: string;
       source_id: string;
     }>(
-      `SELECT m.record_id::text AS id,${m('item_id')}::text AS item,m.${q(tracking)} AS number,
-              trim_scale(${m('quantity_delta')})::text AS quantity,trim_scale(coalesce(b.back,0))::text AS back,
+      // What was put back is added up once for all, not looked up for each row:
+      // an item can have moved a hundred thousand times.
+      `WITH found AS MATERIALIZED (
+         SELECT m.* FROM ${fulfillmentTable(movement)} m
+          WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
+            AND m.environment_id=north_star_internal.trusted_environment_id()
+            AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
+            AND ${where}
+          ORDER BY ${m('effective_at')},m.record_id LIMIT ${String(TRACE_ROWS * 2 + 1)}
+       ), back AS MATERIALIZED (
+         SELECT ${m('reversal_of_movement_id')}::text AS of,sum(${m('quantity_delta')}) AS back
+           FROM ${fulfillmentTable(movement)} m
+          WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
+            AND m.environment_id=north_star_internal.trusted_environment_id()
+            AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
+            AND ${m('item_id')} IN (SELECT ${column('item_id')} FROM found)
+            AND ${m('reversal_of_movement_id')} IS NOT NULL
+          GROUP BY 1)
+       SELECT m.record_id::text AS id,${m('item_id')}::text AS item,m.${q(tracking)} AS number,
+              trim_scale(${m('quantity_delta')})::text AS quantity,trim_scale(coalesce(back.back,0))::text AS back,
               ${m('reversal_of_movement_id')} IS NOT NULL AS undoes,
               to_char(${m('effective_at')} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US') AS at,
               north_star_internal.inventory_business_period(m.tenant_id,${m('effective_at')})::text AS day,
               ${m('posting_role')}::text AS role,${m('source_type')}::text AS source_type,${m('source_id')}::text AS source_id
-         FROM ${fulfillmentTable(movement)} m
-         LEFT JOIN LATERAL (SELECT sum(r.${q(fulfillmentColumn(movement, 'inventory_movement_quantity_delta'))}) AS back
-             FROM ${fulfillmentTable(movement)} r
-            WHERE r.tenant_id=m.tenant_id AND r.environment_id=m.environment_id
-              AND r.${q(movement.legalEntity!.column)}=m.${q(movement.legalEntity!.column)}
-              AND r.${q(fulfillmentColumn(movement, 'inventory_movement_item_id'))}=${m('item_id')}
-              AND r.${q(fulfillmentColumn(movement, 'inventory_movement_reversal_of_movement_id'))}::text=m.record_id::text
-              AND r.archived_at IS NULL) b ON true
-        WHERE m.tenant_id=north_star_internal.trusted_tenant_id()
-          AND m.environment_id=north_star_internal.trusted_environment_id()
-          AND m.${q(movement.legalEntity!.column)}=$1::uuid AND m.archived_at IS NULL
-          AND ${where}
-        ORDER BY ${m('effective_at')},m.record_id LIMIT ${String(TRACE_ROWS * 2 + 1)}`,
+         FROM found m LEFT JOIN back ON back.of=m.record_id::text
+        ORDER BY ${m('effective_at')},m.record_id`,
       [company, ...values],
     );
     return rows.map((row) => ({
@@ -638,7 +647,14 @@ export async function traceRows(
       units: await unitsOf(client, storage, each),
     };
   });
-  const names = await namesOf(queryGateway, view, company, storage, found.each);
+  const names = await namesOf(
+    pool,
+    queryGateway,
+    view,
+    company,
+    storage,
+    found.each,
+  );
   const rows = found.each.flatMap((trace) => {
     const [start] = trace.asked;
     const root = found.first.get(goodsKey(start!))!;
@@ -761,6 +777,8 @@ async function unitsOf(
 /** What the papers, records and partners of some steps are called, each read as
  * the person who asks. */
 export async function namesOfSteps(
+  pool: EnginePrepareAsk['pool'],
+  storage: StorageTargetPayloadV1,
   queryGateway: EnginePrepareAsk['queryGateway'],
   view: EnginePrepareAsk['view'],
   company: string,
@@ -780,13 +798,14 @@ export async function namesOfSteps(
   await Promise.all(
     [...wanted].map(async ([entityId, records]) => {
       const ids = [...new Set(records.map(({ recordId }) => recordId))];
-      const read = await readRecordLabels(
+      const read = await readManyRecordLabels(
+        pool,
         queryGateway,
         view,
+        storage,
         entityId,
         ids,
         company,
-        true,
       );
       for (const id of ids)
         labels.set(`${entityId} ${id}`, read.get(id) ?? UNOPENABLE_RECORD);
@@ -797,6 +816,7 @@ export async function namesOfSteps(
 
 /** The same for the rows of a list, with the items. */
 async function namesOf(
+  pool: EnginePrepareAsk['pool'],
   queryGateway: EnginePrepareAsk['queryGateway'],
   view: EnginePrepareAsk['view'],
   company: string,
@@ -812,7 +832,15 @@ async function namesOf(
     ...traces.flatMap(({ asked }) => asked.map(({ itemId }) => item(itemId))),
     ...steps.map(({ move }) => item(move.item)),
   ];
-  const labels = await namesOfSteps(queryGateway, view, company, steps, items);
+  const labels = await namesOfSteps(
+    pool,
+    storage,
+    queryGateway,
+    view,
+    company,
+    steps,
+    items,
+  );
   const label = (one: Found | null) => one && labels(one);
   const named = new Map(
     [

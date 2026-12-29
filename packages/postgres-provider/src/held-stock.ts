@@ -282,7 +282,8 @@ async function heldOfNumbers(
     item: 'w.item::uuid',
     location: 'w.location::uuid',
     number: (number) =>
-      `${number}=ANY(ARRAY(SELECT h.lot FROM north_star_internal.stock_holds_of($1::uuid,false) h WHERE h.item_id=w.item::uuid))`,
+      // Asked of the whole list at once, which the database keeps by key.
+      `(w.item||'/'||${number}) IN (SELECT h.item_id||'/'||h.lot FROM north_star_internal.stock_holds_of($1::uuid,false) h WHERE h.lot IS NOT NULL)`,
   });
   if (!there) return new Map();
   const { rows } = await client.query<{
@@ -407,7 +408,7 @@ function heldPlaceSql(
             AND held_l.${q(inside.relationColumn.physicalName)}=held_p.place)
          SELECT company||'/'||place FROM held_p`
       : `SELECT held_c.company||'/'||held_h.place_id FROM ${holds} WHERE held_h.place_id IS NOT NULL`;
-  return `(${company}||'/'||${location})=ANY(ARRAY(${places}))`;
+  return `(${company}||'/'||${location}) IN (${places})`;
 }
 const standingSql = (companies: string) =>
   `unnest(${companies}::uuid[]) held_c(company) CROSS JOIN LATERAL north_star_internal.stock_holds_of(held_c.company,false) held_h`;
@@ -450,12 +451,12 @@ export function unheldBalanceSql(
     item: `${b('item_id')}::uuid`,
     location: `${b('location_id')}::uuid`,
     number: (number) =>
-      `(${company}||'/'||${b('item_id')}||'/'||${number})=ANY(ARRAY(SELECT held_c.company||'/'||held_h.item_id||'/'||held_h.lot FROM ${holds} WHERE held_h.lot IS NOT NULL))`,
+      `(${company}||'/'||${b('item_id')}||'/'||${number}) IN (SELECT held_c.company||'/'||held_h.item_id||'/'||held_h.lot FROM ${holds} WHERE held_h.lot IS NOT NULL)`,
   });
   return `(CASE WHEN ${heldPlaceSql(target, company, b('location_id'), companies)} THEN 0
     ${
       there
-        ? `WHEN (${company}||'/'||${b('item_id')})=ANY(ARRAY(SELECT held_c.company||'/'||held_h.item_id FROM ${holds} WHERE held_h.item_id IS NOT NULL)) THEN ${quantity}-${there}`
+        ? `WHEN (${company}||'/'||${b('item_id')}) IN (SELECT held_c.company||'/'||held_h.item_id FROM ${holds} WHERE held_h.item_id IS NOT NULL) THEN ${quantity}-${there}`
         : ''
     } ELSE ${quantity} END)`;
 }

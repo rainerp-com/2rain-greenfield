@@ -22,7 +22,8 @@ import {
 } from './fulfillment.js';
 import { heldNumberKey, placesAround } from './held-stock.js';
 import { holdColumns } from './line-stock-hold.js';
-import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import { readManyRecordLabels } from './many-record-labels.js';
+import { UNOPENABLE_RECORD } from './record-labels.js';
 import { targetsOfRecords } from './stock-number-trace.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { goodsLie } from './stock-trace.js';
@@ -170,13 +171,14 @@ export async function whoCountsOn(
     kept.flatMap(({ record }) => record ?? []),
     (one) => one.entityId,
   )) {
-    const read = await readRecordLabels(
+    const read = await readManyRecordLabels(
+      pool,
       queryGateway,
       view,
+      storage,
       entityId,
-      [...new Set(records.map(({ recordId }) => recordId))],
+      records.map(({ recordId }) => recordId),
       company,
-      true,
     );
     for (const [id, name] of read) names.set(`${entityId} ${id}`, name);
   }

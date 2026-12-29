@@ -180,6 +180,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
 -- it is such a taking back itself. Goods sent back to who delivered them are neither: they went to somebody.
 CREATE INDEX inventory_movement_facts_for_record ON platform.inventory_movement_facts
   (tenant_id,environment_id,company_id,cost_object_record_id) WHERE cost_object_record_id IS NOT NULL;
+CREATE INDEX inventory_movement_facts_taken_back ON platform.inventory_movement_facts
+  (tenant_id,environment_id,company_id,reversal_of_movement_id) WHERE reversal_of_movement_id IS NOT NULL;
 CREATE FUNCTION north_star_internal.stock_trace_facts(c uuid,moves uuid[],records uuid[])
 RETURNS TABLE(movement_id uuid,effect text,made boolean,paper_type text,paper_id uuid,for_type text,for_id uuid,taken_back numeric,only_undoes boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$

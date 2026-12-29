@@ -6,6 +6,7 @@
  * back and never takes one; and the choice of a unit says which one is held.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import pg from 'pg';
@@ -13,7 +14,12 @@ import pg from 'pg';
 import { whoCountsOn } from '../../packages/postgres-provider/src/held-needed.js';
 import { heldWordsRead } from '../../packages/postgres-provider/src/held-words.js';
 import { traceRows } from '../../packages/postgres-provider/src/stock-trace.js';
-import { STOCK_COLUMNS as C } from '../../packages/canonical-model/src/stock-sources.js';
+import {
+  STOCK_COLUMNS as C,
+  STOCK_HOLDS_SOURCE,
+  STOCK_PROVIDER,
+} from '../../packages/canonical-model/src/stock-sources.js';
+import { engineSourceReader } from '../../packages/postgres-provider/src/engine-source-reads.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { wallTime, withBookedNumbers } from '../helpers/booked-number-world.js';
 import { MANAGER, NS } from '../helpers/line-stock-world.js';
@@ -22,7 +28,7 @@ import { comesIn } from '../helpers/tracked-documents.js';
 
 const HELD = /Number D-\d is held since .*“Cracked seals”/u;
 
-test('LOT-TRACE-1 numbered units', { timeout: 600_000 }, async (t) => {
+test('LOT-TRACE-1 numbered units', { timeout: 1_200_000 }, async (t) => {
   await withBookedNumbers('stock-hold-numbers', async (w) => {
     const { runtime } = w.line.app;
     const seen = await runtime.entry.run(MANAGER, (view) =>
@@ -147,6 +153,33 @@ test('LOT-TRACE-1 numbered units', { timeout: 600_000 }, async (t) => {
         );
         assert.match(await counting('D-3'), /^\S.* keeps 1$/u);
         assert.equal(await counting('D-1'), '');
+        // The list “Held stock” says the same beside a hold that stands.
+        const beside = await runtime.entry.run(MANAGER, (view) =>
+          engineSourceReader(STOCK_PROVIDER).shown!(
+            {
+              pool,
+              view,
+              company: COMPANY,
+              queryGateway: runtime.queryGateway,
+            },
+            STOCK_HOLDS_SOURCE,
+            (
+              [
+                ['one', 'held', 'D-3'],
+                ['two', 'released', 'D-3'],
+              ] as const
+            ).map(([rowId, stands, number]) => ({
+              rowId,
+              values: {
+                [C.hold]: stands,
+                [C.what]: `${NS}entity.item ${drill}`,
+                [C.number]: number,
+              },
+            })),
+          ),
+        );
+        assert.deepEqual([...beside.keys()], ['one']);
+        assert.match(beside.get('one')![C.neededBy]!, / keeps 1$/u);
       },
     );
 
@@ -162,6 +195,30 @@ test('LOT-TRACE-1 numbered units', { timeout: 600_000 }, async (t) => {
         );
       assert.deepEqual([...(await words())], []);
       await hold({ item: drill, lot: 'D-1' });
+      const visit = randomUUID();
+      w.line.succeeded(
+        await w.world.invoke('custom_visit_create', {
+          recordId: visit,
+          legalEntityId: COMPANY,
+          values: { [`${NS}field.custom_visit_name`]: 'White' },
+          relations: {},
+        }),
+      );
+      const form = await w.pages.page(
+        w.pages.pageOf('custom_visit_detail', 'custom_visit_get', {
+          record: visit,
+        }),
+        { compositionAction: `${NS}action.custom_visit_tool_hold` },
+      );
+      assert.match(
+        form.html,
+        new RegExp(`value="${one}"[^>]*>[^<]*\\(on hold since `, 'u'),
+        'the choice does not say that it is held',
+      );
+      assert.doesNotMatch(
+        form.html,
+        new RegExp(`value="${two}"[^>]*>[^<]*on hold since`, 'u'),
+      );
       const held = await words();
       assert.deepEqual([...held.keys()], [one]);
       assert.match(

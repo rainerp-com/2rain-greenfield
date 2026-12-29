@@ -347,11 +347,13 @@ function holds(at: EngineReadAt): EngineRelation {
         CASE WHEN h.item_id IS NOT NULL THEN ${s.unit} END AS unit FROM (
         SELECT o.hold_id::text AS row_id,CASE WHEN o.released_at IS NULL THEN 'held' ELSE 'released' END AS hold,
             o.item_id::text AS item_id,o.place_id::text AS place_id,o.lot AS number,
-            (SELECT coalesce(sum(${s.m('quantity_delta')}),0) FROM ${s.from} WHERE ${s.mine}
-              AND ${s.m('item_id')}::uuid=o.item_id AND ${s.m('tracking_number')}=o.lot AND o.lot IS NOT NULL) AS there,
+            CASE WHEN o.lot IS NOT NULL THEN coalesce(lies.quantity,0) END AS there,
             o.reason,o.held_by,o.held_at AS since,CASE WHEN o.to_supplier THEN 'yes' ELSE 'no' END AS to_supplier,
             o.release_reason AS end_reason,o.released_by AS ended_by,o.released_at AS ended,(o.released_at IS NULL)::text AS can
-          FROM north_star_internal.stock_holds_of($1::uuid,true) o ${marked}) h ${s.names}`,
+          FROM north_star_internal.stock_holds_of($1::uuid,true) o
+          LEFT JOIN (SELECT ${s.m('item_id')}::uuid AS item,${s.m('tracking_number')} AS lot,sum(${s.m('quantity_delta')}) AS quantity
+              FROM ${s.from} WHERE ${s.mine} AND ${s.m('tracking_number')} IN (SELECT x.lot FROM north_star_internal.stock_holds_of($1::uuid,true) x)
+             GROUP BY 1,2) lies ON (lies.item,lies.lot)=(o.item_id,o.lot) ${marked}) h ${s.names}`,
     values: s.values,
     columns: {
       hold: C.hold,
