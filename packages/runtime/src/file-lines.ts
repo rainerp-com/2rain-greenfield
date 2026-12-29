@@ -153,7 +153,8 @@ function parted(
   const values: FieldProposal[] = [];
   const doubted = [...unsure];
   for (const proposal of fields) {
-    const { fieldId, value, shown: _, ...rest } = proposal;
+    const { fieldId, value, shown, ...rest } = proposal;
+    void shown;
     if (!isLink.has(fieldId)) values.push(proposal);
     else if (RECORD_ID.test(value))
       doubted.push({ fieldId, label: rest.label, reason: 'notAccepted' });
@@ -197,12 +198,7 @@ export function admitPaper(
   reply: string,
 ): PaperAnswer {
   const { fields, lines } = replyParts(reply);
-  const { places: _, ...form } = admitObjects(
-    asked(target),
-    files,
-    fields,
-    target.others,
-  );
+  const form = admitObjects(asked(target), files, fields, target.others);
   if (target.lines.length > 0 && !Array.isArray(lines))
     throw new FileReadRefusal(502, 'The file could not be read. Try again.');
   const given = target.lines.length > 0 ? (lines as readonly unknown[]) : [];

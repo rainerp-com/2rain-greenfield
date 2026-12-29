@@ -804,13 +804,12 @@ export function admitReply(
   reply: string,
   others: readonly DrawnField[] = [],
 ): FormFillAnswer {
-  const { places: _, ...answer } = admitObjects(
-    fields,
-    files,
-    replyParts(reply).fields,
-    others,
-  );
-  return { ...answer, notices: fileNotices(files) };
+  const {
+    fields: filled,
+    unsure,
+    unread,
+  } = admitObjects(fields, files, replyParts(reply).fields, others);
+  return { fields: filled, unsure, unread, notices: fileNotices(files) };
 }
 
 /** The reader's reply, or the refusal every caller gives when it is none. */
