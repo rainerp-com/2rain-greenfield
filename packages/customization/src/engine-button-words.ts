@@ -102,6 +102,8 @@ export function engineButtonSentences(
     `Before the yes the person reads ${button.reads.join(', ')}. ${button.again} ${undo}`,
     button.ownerOnly
       ? 'The button gives nobody a right. Only an owner of the business sees it and can use it, by their own hand, and that is asked again at the press; never the AI, an automation or a rule.'
-      : `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
+      : button.rightsByRow
+        ? 'The button gives nobody a right. For each row it asks the right of what that row names, and that is asked again at the press.'
+        : `The button gives nobody a right. Only who holds ${[...new Set(rights)].join(' and ')} sees it and can use it, and that is asked again at the press.`,
   ];
 }

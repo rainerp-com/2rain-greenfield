@@ -17,6 +17,10 @@ import {
   presentRow,
   type EvaluableTone,
 } from '../../../packages/canonical-model/src/surface-presentation.js';
+import {
+  workedOutWords,
+  type WorkedOutMark,
+} from '../../../packages/canonical-model/src/company-code.js';
 import type { CompiledPresentation } from '../../../packages/canonical-model/src/schemas.js';
 import {
   encodeSharedListCursor,
@@ -1133,13 +1137,18 @@ export function declaredListCsv(
   {
     onePage = NO_LABELS,
     partly = false,
+    workedOut,
   }: {
     /** The figures that are worked out for the rows of one page only. */
     readonly onePage?: ReadonlySet<string>;
     /** Rows are left out that are not this person's to see. */
     readonly partly?: boolean;
+    /** CODE-READ-1: a company's program gave the rows. */
+    readonly workedOut?: WorkedOutMark | undefined;
   } = {},
 ): string {
+  // CODE-READ-1: said in the heading, as a withheld name is.
+  const said = workedOut ? [csvCell(workedOutWords(workedOut))] : [];
   const parts = [
     'text',
     'lines',
@@ -1177,6 +1186,7 @@ export function declaredListCsv(
             ),
           ]
         : []),
+      ...said,
     ].join(','),
     ...records.map((record) =>
       columns
@@ -1203,6 +1213,7 @@ export function declaredListCsv(
         })
         // Every row keeps as many cells as the heading.
         .concat(hidden.length > 0 ? [''] : [])
+        .concat(said.map(() => ''))
         .join(','),
     ),
   ];

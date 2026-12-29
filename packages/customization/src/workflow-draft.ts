@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { WorkflowDefinitionSchema } from '../../canonical-model/src/schemas.js';
+import {
+  WorkflowDefinitionSchema,
+  WorkflowTakenOffSchema,
+} from '../../canonical-model/src/schemas.js';
 import { WorkflowFixtureEventSchema } from '../../canonical-model/src/workflow-trigger-events.js';
 
 const fixture = z.strictObject({
@@ -22,6 +25,25 @@ export const WorkflowDraftSchema = z.strictObject({
   workflow: WorkflowDefinitionSchema.omit({ bodyDigest: true }),
   ...source,
 });
+
+/** What the assistant may send: a workflow with its body, or one taken off. */
+export const WorkflowDrafterInputSchema = z.strictObject({
+  kind: z.literal('saveWorkflow'),
+  workflow: z.union([
+    WorkflowDraftSchema.shape.workflow,
+    WorkflowTakenOffSchema,
+  ]),
+  body: source.body.optional(),
+  fixtures: source.fixtures.optional(),
+});
+const WorkflowOffInputSchema = z.strictObject({
+  kind: z.literal('saveWorkflow'),
+  workflow: WorkflowTakenOffSchema,
+});
+export const workflowOffInput = (
+  input: unknown,
+): z.infer<typeof WorkflowOffInputSchema> | null =>
+  WorkflowOffInputSchema.safeParse(input).data ?? null;
 
 export const WorkflowBodyBundleSchema = z.strictObject({
   ...source,
@@ -52,6 +74,9 @@ export const WorkflowVerificationResultSchema = z.discriminatedUnion('status', [
           'requestApproval',
           'waitForEvent',
           'sleep',
+          'propose',
+          'withdraw',
+          'waitFor',
         ]),
         target: z.string().nullable(),
         line: z.int().positive(),

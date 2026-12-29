@@ -204,6 +204,7 @@ import type {
 import type { PopupRevision } from '../../canonical-model/src/popup-actions.js';
 import { engineButtonSentences } from './engine-button-words.js';
 import { companyRuleReviewLines } from './company-rule-review.js';
+import { companyQueryLabels } from '../../canonical-model/src/company-query.js';
 import { logicBlockReviewLines } from './logic-block-review.js';
 import type { LogicBlockDefinition } from '../../canonical-model/src/logic-block.js';
 import {
@@ -317,7 +318,14 @@ import {
 import { sharedNamesOpens } from './shared-name-words.js';
 import { ROLE_CHOICE_LABELS, roleChoicesOpen } from './role-choice-words.js';
 import { roleReadLines } from './role-read-words.js';
-import { workflowStartWords } from './workflow-start-words.js';
+import { actWords, workflowStartWords } from './workflow-start-words.js';
+import {
+  WORKFLOW_LOST_ITS_GROUND,
+  workflowRestsBecause,
+  workflowRestsLine,
+} from '../../canonical-model/src/workflow-rests.js';
+import { readName } from '../../canonical-model/src/company-query.js';
+import { unshownFlowTypes } from '../../canonical-model/src/workflow-sources.js';
 
 /**
  * The plain-language release diff an approver reads (plan §11.9 item 9). It is
@@ -655,6 +663,19 @@ const paperStages = (definition: DiffDefinition, entityId: string) =>
     entityId,
   );
 
+/** CODE-FLOW-1: why a workflow rests, or null: its own look, and what the
+ * release says of one whose start or grant is gone. */
+function restsBecause(
+  design: DiffDefinition,
+  workflow: NonNullable<DiffDefinition['workflows']>[number],
+  resting: readonly string[] = [],
+): string | null {
+  return (
+    workflowRestsBecause(design, workflow) ??
+    (resting.includes(workflow.workflowId) ? WORKFLOW_LOST_ITS_GROUND : null)
+  );
+}
+
 export function renderReleaseDiff(input: {
   readonly diff: ReleaseDiffEnvelope;
   readonly from: DiffDefinition;
@@ -662,6 +683,11 @@ export function renderReleaseDiff(input: {
   readonly to: DiffDefinition;
   /** A rollback reads its forward diff backwards. */
   readonly direction?: 'forward' | 'reverse';
+  /** CODE-FLOW-1: the workflows each of the two releases names as resting. */
+  readonly resting?: {
+    readonly from: readonly string[];
+    readonly to: readonly string[];
+  };
 }): RenderedReleaseDiff {
   // COMPANY-RULES-1: the approver reads each action's whole list.
   const { diff } = input;
@@ -1959,6 +1985,16 @@ export function renderReleaseDiff(input: {
     const previous = from.workflows?.find(
       ({ workflowId }) => workflowId === workflow.workflowId,
     );
+    const rests = restsBecause(to, workflow, input.resting?.to);
+    const rested = previous
+      ? restsBecause(from, previous, input.resting?.from)
+      : null;
+    if (rests && rests !== rested)
+      lines.push(workflowRestsLine(workflow.workflowId, rests));
+    if (rested && !rests)
+      lines.push(
+        `The workflow “${workflow.workflowId}” no longer rests: it starts again.`,
+      );
     if (
       previous?.bodyDigest === workflow.bodyDigest &&
       JSON.stringify(previous.grants) === JSON.stringify(workflow.grants) &&
@@ -1980,6 +2016,36 @@ export function renderReleaseDiff(input: {
       ...(workflow.grants.queries.length
         ? [`Reads: ${workflow.grants.queries.join(', ')}.`]
         : []),
+      ...(workflow.grants.reads?.length
+        ? [
+            `Reads what the system works out: ${(({ sources, figures }) =>
+              workflow.grants.reads
+                .map((id) =>
+                  readName(
+                    to,
+                    id,
+                    (sources.get(id) ?? figures.get(id))?.label ?? id,
+                  ),
+                )
+                .join('; '))(engineCatalogue(to))}.`,
+          ]
+        : []),
+      ...(workflow.grants.proposes?.length
+        ? [
+            `It may propose: ${workflow.grants.proposes
+              .map((act) => actWords(act, to))
+              .join(
+                '; ',
+              )}. It does none of these itself: each waits until a person who may do it reads it and says yes.`,
+          ]
+        : []),
+      ...unshownFlowTypes(to, workflow).map((typeId) => {
+        const label = String(
+          to.entities.find(({ entityId }) => entityId === typeId)?.label ??
+            typeId,
+        );
+        return `Nobody can answer yet what it asks about a “${label}”: add the part “Proposed by a workflow” and the buttons “Say yes” and “Say no” to its page in Customize.`;
+      }),
     ];
     lines.push(summary.join(' '));
   }
@@ -1995,13 +2061,21 @@ export function renderReleaseDiff(input: {
           : `Removes workflow “${workflow.workflowId}”. Nothing starts it from now on.`,
       );
   }
+  const queryLabels = companyQueryLabels(to, relationLabels(to));
   lines.push(
-    ...logicBlockReviewLines(from.logicBlocks, to.logicBlocks, (id) => {
-      const label: unknown =
-        to.fields.find(({ fieldId }) => fieldId === id)?.label ??
-        to.entities.find(({ entityId }) => entityId === id)?.label;
-      return typeof label === 'string' ? label : undefined;
-    }),
+    ...logicBlockReviewLines(
+      from.logicBlocks,
+      to.logicBlocks,
+      (id) => {
+        const label: unknown =
+          to.fields.find(({ fieldId }) => fieldId === id)?.label ??
+          to.entities.find(({ entityId }) => entityId === id)?.label ??
+          // CODE-READ-1: a query also names lists, links, choices and stages.
+          queryLabels(id);
+        return typeof label === 'string' ? label : undefined;
+      },
+      to,
+    ),
     ...companyRuleReviewLines(from, to),
   );
   const sources = engineSourceIndex(to);

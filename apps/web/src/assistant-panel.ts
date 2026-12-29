@@ -1255,7 +1255,6 @@ export function withAssistantPanel<
   T extends { statusCode: number; html: string; download?: unknown },
 >(
   result: T,
-  workflowApprovalsHref?: string,
   { notice, kept = false }: Pick<AssistantMount, 'notice' | 'kept'> = {},
 ): T {
   if (
@@ -1286,18 +1285,12 @@ export function withAssistantPanel<
     : result.html;
   const index = html.lastIndexOf('</body>');
   const markup = PANEL_MARKUP(kept);
-  const approvals = workflowApprovalsHref
-    ? markup.replace(
-        '<h2>Assistant</h2>',
-        `<h2>Assistant</h2><a href="${escapeHtml(workflowApprovalsHref)}">Workflow approvals</a>`,
-      )
-    : markup;
   const panel = notice
-    ? approvals.replace(
+    ? markup.replace(
         '<form data-assistant-form>',
         `<p class="assistant-muted assistant-notice" data-assistant-notice>${escapeHtml(notice)}</p><form data-assistant-form>`,
       )
-    : approvals;
+    : markup;
   return {
     ...result,
     html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating', kept)}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,
