@@ -581,9 +581,7 @@ class Work {
     return may;
   }
 
-  async #begin(
-    deed: PlannedDeed,
-  ): Promise<
+  async #begin(deed: PlannedDeed): Promise<
     | {
         readonly key: string;
         readonly input: PlannedDeed['input'];

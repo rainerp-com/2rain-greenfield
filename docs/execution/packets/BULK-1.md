@@ -114,9 +114,12 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - `test/postgres/bulk-list.test.ts`: the button by clicking, in a browser.
 - `test/unit/bulk-change.test.ts`: the values and the AI's words.
 - `test/postgres/bulk-rest.test.ts` (new): the cures B1 to B3 and S1, the two rulings, on the running application with a bill and two more types a company made; the owner's list and button by their pages.
-- **Controls** (`test/evidence/BULK-1.expected-red.json`), nine. Four are new: lines changed since the yes; the rest holds only what was not done; undo beside a piece; an owner alone. Two were pointed at the new code: a limit after the start, an amount changed by a line. CONTROLS_RAN
+- **Controls** (`test/evidence/BULK-1.expected-red.json`), nine. Four are new: lines changed since the yes; the rest holds only what was not done; undo beside a piece; an owner alone. Two were pointed at the new code: a limit after the start, an amount changed by a line. The six new or changed ones, and "what was sent is not sent again", were seen red for their own reason and put back by the official runner; the other two stand on lines that did not change.
 
-**What ran.** GATES
+**What ran on the merged tree.** Types of the whole project; eslint and prettier on touched files; `regen-shared --check`; `check-expected-red`; the database picture made anew. PostgreSQL: `bulk-rest` 11, `bulk-agent` 11, `agent-limits-amount` 18, `agent-run-worker` 25, `agent-run-store` 11, `ai-limits-button` 4, `bulk-jobs` 15 (there with 300 records in place of 3,000). On the cures before the merge: `bulk-jobs` with 3,000 and `bulk-list` 3. `test/agent` 111; all 54 files of architecture; the 327 unit, integration and compiler files that touch what changed. Not run: the other unit files and the browser specs.
+
+**Red on the way, and mended.** The pin of what a customer is offered (`company-rule`): red since the two acts for the limits came with AI-BASE-1. Compared with main as a whole: three buttons and two parts are new, nothing else differs, so it was taken again. The shards had a gap at 851 since that lane renumbered; the new file stands there. Two types in `agent-run-store.test.ts` of AI-BASE-1. The two budgets for compile time refuse to measure beside other work; alone they are green.
+
 **Cannot run here.** No Docker: `dependency-boundaries` (the three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"). The sandbox is root: `test-lock-observability` ("cannot record its lease").
 
 ## Test it yourself (local demo, `pnpm dev`)
