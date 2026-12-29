@@ -18,6 +18,7 @@ import { deriveLineStockIds } from '../../packages/customization/src/index.js';
 import {
   deliveriesChange,
   DELIVERY,
+  PURCHASE,
   withoutOrders,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
@@ -298,6 +299,15 @@ test(
                 );
                 assert.doesNotMatch(JSON.stringify(theirs.review), /71\.00/u);
               }
+              // What the arrival itself asked to be read is asked for still.
+              await role([`${PURCHASE}_read`]);
+              const part = await valueOf(w.runtime, BUYER, item);
+              assert.ok(typeof part === 'object', String(part));
+              assert.equal(
+                part.inventory_value,
+                null,
+                'an arrival is told to who could not read what it was for',
+              );
               await role([]);
               assert.deepEqual(await rules(BUYER), [true, true]);
               const taken = await review(w, MANAGER, TAKE, seven);

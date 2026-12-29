@@ -10,6 +10,7 @@ import test from 'node:test';
 import {
   deliveriesChange,
   DELIVERY,
+  PURCHASE,
   withoutOrders,
   withPurchases,
 } from '../helpers/cost-home-designs.js';
@@ -20,6 +21,10 @@ import {
   roleOf,
   valueOf,
 } from '../helpers/cost-home-world.js';
+import {
+  countBooks,
+  openStockDifferences,
+} from '../helpers/count-books-world.js';
 import { type Json, ns } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
@@ -94,7 +99,9 @@ test(
             );
           });
           // Everything the owner has, but the read of the type that goes.
-          await (await roleOf(w, pool))([`${DELIVERY}_read`]);
+          await (
+            await roleOf(w, pool)
+          )([`${DELIVERY}_read`]);
           const rolled = await w.service.rollback();
           assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
           assert.equal((await w.service.status()).rollbackHides, undefined);
@@ -131,6 +138,50 @@ test(
             await c.agree('after goods came in again');
             await hidden('CAD 192.00');
           });
+          await t.test(
+            'opening stock: its cost is an average of every arrival',
+            async () => {
+              await pool.query(
+                `INSERT INTO platform.ledger_accounts(tenant_id,environment_id,company_id,account_id,account_code,kind_role_id,active,label)
+                 VALUES ($1,$2,$3,gen_random_uuid(),'3900','northstar.ledger:role.opening_balance',true,'Opening')`,
+                w.scope,
+              );
+              const books = await countBooks(
+                {
+                  world: w.world,
+                  runtime: w.runtime,
+                  manager: w.manager,
+                  ns,
+                  location: w.main,
+                  pool,
+                } as unknown as Parameters<typeof countBooks>[0],
+                {} as Parameters<typeof countBooks>[1],
+              );
+              await openStockDifferences(pool, true, 'openingStock');
+              const vice = await w.item('VICE');
+              const count = await books.counting([
+                { item: vice, physical: '2' },
+              ]);
+              await books.post(await books.review(count), {
+                [count.lines[0]!]: 'CAD 3.00',
+              });
+              const value = async (who: typeof PEOPLE.BUYER) => {
+                const told = await valueOf(w.runtime, who, vice);
+                assert.ok(typeof told === 'object', String(told));
+                return told.inventory_value;
+              };
+              assert.equal(await value(PEOPLE.MANAGER), 'CAD 6.00');
+              // Both types of arrival, but not what the one that is gone was for.
+              await (
+                await roleOf(w, pool)
+              )([`${PURCHASE}_read`]);
+              assert.equal(
+                await value(PEOPLE.BUYER),
+                null,
+                'told without the read of every action behind it',
+              );
+            },
+          );
           await t.test(
             'with the type back the value is told again',
             async () => {

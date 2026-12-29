@@ -32,6 +32,7 @@ import {
   openStockDifferences,
   type Step,
 } from '../helpers/count-books-world.js';
+import { transfers } from '../helpers/transfer-books.js';
 import { ns } from '../helpers/part-for-record-designs.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
@@ -183,6 +184,13 @@ test(
               // The owner's seat of another company is no seat here.
               await role([], [], randomUUID());
               await seat('staff-owner');
+              // And in this company the plain role they had before.
+              const { rowCount } = await pool.query(
+                `UPDATE platform.current_policy_memberships m SET revoked_at=NULL
+                   FROM platform.current_policy_roles r WHERE (r.tenant_id,r.environment_id,r.role_id)=(m.tenant_id,m.environment_id,m.role_id)
+                    AND r.role_key LIKE 'cost-home-%' AND m.legal_entity_id IS NULL`,
+              );
+              assert.equal(rowCount, 1);
               assert.equal(
                 await mayRead(BUYER),
                 false,
@@ -191,7 +199,9 @@ test(
             },
           );
           await t.test('the owner: 10 at 4.00 are 40.00', async () => {
-            const shown = await c.post(first.step, { [first.line]: 'CAD 4.00' });
+            const shown = await c.post(first.step, {
+              [first.line]: 'CAD 4.00',
+            });
             assert.match(shown.summary, /^CAD 40\.00 comes into Inventory/u);
             assert.deepEqual(await c.entry(first.step.recordId), [
               'stock.opening D inventory_asset 4000',
@@ -207,9 +217,7 @@ test(
           });
 
           await w.publish(deliveriesChange(authored));
-          await books.enable(
-            `${ns}operation.${DELIVERY}_action_receive_stock`,
-          );
+          await books.enable(`${ns}operation.${DELIVERY}_action_receive_stock`);
           const TYPES = [DELIVERY, `${DELIVERY}_lines`];
           await t.test(
             'the type is live: its readers, and no owner without that read',
@@ -264,6 +272,14 @@ test(
               await agree('12600');
               assert.match(await readBy(MANAGER, next.step), /CAD 6\.00/u);
               assert.match(await readBy(BUYER, next.step), WITHHELD);
+              // Goods still move, though no document of the design moves stock.
+              await openStockDifferences(pool, true, 'stockTransfers');
+              await c.post(
+                await transfers({ world: w.world, ns } as never)([
+                  { item: vice, from: w.main, to: await c.place('YARD') },
+                ]),
+              );
+              await agree('12600');
             },
           );
           await t.test('activated again: 120.00 is told again', async () => {

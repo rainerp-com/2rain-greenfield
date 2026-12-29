@@ -165,6 +165,7 @@ export const reachabilityProducers = [
     'test/unit/verification-leftovers.test.ts',
     'test/unit/zone-data-guard.test.ts',
     'test/unit/stored-release-reads-shipped.test.ts',
+    'test/unit/finish-cost-live-bodies.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

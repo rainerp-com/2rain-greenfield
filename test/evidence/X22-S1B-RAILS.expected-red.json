@@ -73,7 +73,7 @@
     {
       "name": "x22-movement-anchor",
       "claim": "A legacy movement without its facts and outcome cannot commit.",
-      "file": "db/migrations/0331_stock_speed.sql",
+      "file": "db/migrations/0404_finish_cost.sql",
       "original": "AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
       "replacement": "AND EXISTS (SELECT FROM platform.inventory_movement_facts fact WHERE (fact.tenant_id,fact.environment_id,fact.company_id,fact.movement_id)=(t,e,c,NEW.record_id)) AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m\n      JOIN platform.stock_accounting_obligations",
       "test": {
