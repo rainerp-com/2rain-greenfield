@@ -396,6 +396,24 @@
     },
     {
       "schema": "platform",
+      "table": "outside_doors",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_notes",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
+      "table": "outside_plans",
+      "classification": "tenant-scoped",
+      "tenantColumn": "tenant_id"
+    },
+    {
+      "schema": "platform",
       "table": "progress_allocations",
       "classification": "tenant-scoped",
       "tenantColumn": "tenant_id"

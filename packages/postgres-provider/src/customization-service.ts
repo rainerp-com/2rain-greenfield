@@ -179,6 +179,7 @@ import {
   newFormerCostProblem,
 } from '../../canonical-model/src/outside-view.js';
 import { formerCostsOf } from './former-starting-values.js';
+import { writeOutsideNotes } from './outside-door.js';
 import { newShareProblem } from '../../canonical-model/src/billing.js';
 import { newNamedApproverProblem } from '../../compiler/src/move-approvals.js';
 import { newTickedButtonProblem } from '../../customization/src/ticked-button.js';
@@ -5127,6 +5128,20 @@ export class PostgresCustomizationService {
       throw staffReviewSqlRefusal(error);
     });
     return rows?.[0]?.staff_withdraw_review_request === true;
+  }
+
+  /** OUTSIDE-1: what each release that went live shows outside; how many. */
+  async writeOutsideNotes(verifier: pg.Pool): Promise<number> {
+    const context = await this.#context();
+    return writeOutsideNotes(
+      verifier,
+      this.connection.runtimePool,
+      context,
+      async (revisionId) =>
+        parseNormalizedApplicationPackageJson(
+          await this.#desiredState(context, revisionId as MintedUuid),
+        ),
+    );
   }
 
   /**

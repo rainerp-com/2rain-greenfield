@@ -175,6 +175,8 @@ export async function openStaffPublisher(
           await checkMaterializer();
           return service.prepareRequestedReviews(verifier);
         },
+        // OUTSIDE-1: written on the verifier login, as the reviews are.
+        writeOutsideNotes: () => service.writeOutsideNotes(verifier),
       },
       close: () => Promise.all(pools.map((pool) => pool.end())),
     };

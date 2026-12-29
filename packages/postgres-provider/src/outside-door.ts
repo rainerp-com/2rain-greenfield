@@ -1,0 +1,168 @@
+/**
+ * OUTSIDE-1, "the door" (migration `outside_door`): an owner's passkey opens
+ * what a company shows outside, any owner closes it, and the staff worker
+ * writes down what each release that went live shows. SQL decides all of it;
+ * nothing here can widen what was signed, and no page is served through it.
+ */
+import type { Pool } from 'pg';
+
+import { outsideNoteOf } from '../../canonical-model/src/outside-door.js';
+import type { OutsideAudience } from '../../canonical-model/src/outside-view.js';
+import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
+import { trustedContextForRequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { formerCostsOf } from './former-starting-values.js';
+import {
+  withActivationVerifierTransaction,
+  withoutReadSnapshot,
+  withTrustedRequestTransaction,
+} from './request-context.js';
+
+/** The signed decision's kind (0092's registry). */
+export const OUTSIDE_DOOR_DECISION = 'openOutside';
+
+export interface OutsideDoorLeftOut {
+  readonly item: string;
+  readonly label: string;
+  /** `waits`: not signed, or not the same any more. */
+  readonly why: 'cost' | 'later' | 'waits' | 'workedOut';
+}
+export interface OutsideDoorShown {
+  readonly mayOpen: boolean;
+  readonly mayClose: boolean;
+  readonly door: {
+    readonly state: 'live' | 'suspended' | 'ended';
+    /** Why nothing goes out by it now; null: it is open. */
+    readonly dark:
+      | 'closed'
+      | 'word'
+      | 'restored'
+      | 'checking'
+      | 'account'
+      | 'seat'
+      | 'company'
+      | 'right'
+      | null;
+    readonly openedAt: string;
+    readonly openedBy: string | null;
+    readonly stoppedAt: string | null;
+    readonly stoppedBy: string | null;
+    readonly stopReason:
+      'owner' | 'replaced' | 'account' | 'seat' | 'company' | 'right' | null;
+    readonly leftOut: readonly OutsideDoorLeftOut[];
+  } | null;
+}
+/** Why a door could not be written down, in the words of the migration. */
+export const OUTSIDE_DOOR_REFUSALS = [
+  'ownerOnly',
+  'notOpenedHere',
+  'unavailable',
+  'noRestoreNumber',
+  'notChecked',
+  'nothing',
+  'notHeld',
+] as const;
+export type OutsideDoorRefusal = (typeof OUTSIDE_DOOR_REFUSALS)[number];
+
+export interface OutsideDoorsGateway {
+  /** Null: the installer has not opened this, and nothing ever was. */
+  shown(
+    view: never,
+    company: string,
+    audience: OutsideAudience,
+  ): Promise<OutsideDoorShown | null>;
+  /** Written down for the owner to sign on Decisions; it opens nothing. */
+  prepare(
+    view: never,
+    company: string,
+    audience: OutsideAudience,
+  ): Promise<OutsideDoorRefusal | null>;
+  close(
+    view: never,
+    company: string,
+    audience: OutsideAudience,
+  ): Promise<OutsideDoorRefusal | null>;
+}
+
+export function createOutsideDoorsGateway(pool: Pool): OutsideDoorsGateway {
+  const ask = <T>(
+    view: never,
+    does: 'close' | 'prepare' | 'shown',
+    company: string,
+    audience: OutsideAudience,
+  ) =>
+    withoutReadSnapshot(() =>
+      withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ answer: T }>(
+              `SELECT platform.outside_door_${does}($1, $2) AS answer`,
+              [company, audience],
+            )
+          ).rows[0]!.answer,
+      ),
+    );
+  const refusalOf = (error: unknown): OutsideDoorRefusal => {
+    const found = OUTSIDE_DOOR_REFUSALS.find(
+      (one) => error instanceof Error && error.message === `outside.${one}`,
+    );
+    if (!found) throw error;
+    return found;
+  };
+  const press =
+    (does: 'close' | 'prepare'): OutsideDoorsGateway['close'] =>
+    (view, company, audience) =>
+      ask(view, does, company, audience).then(() => null, refusalOf);
+  return {
+    shown: (view, company, audience) => ask(view, 'shown', company, audience),
+    prepare: press('prepare'),
+    close: press('close'),
+  };
+}
+
+/** Whole releases are read, so a pass that has many to catch up on goes on in
+ * the next one; the site stays dark until the last. */
+const NOTES_PER_PASS = 20;
+
+/**
+ * Staff worker: writes the note of each release that went live, in turn, and
+ * with the last one the plan of each live door. Nothing where the installer's
+ * word is not stored. What ever held a cost is asked again for each note.
+ */
+export async function writeOutsideNotes(
+  verifier: Pool,
+  runtime: Pool,
+  context: TrustedRequestContext,
+  designOf: (revisionId: string) => Promise<unknown>,
+): Promise<number> {
+  const scope = [context.tenantId, context.environmentId];
+  for (let written = 0; written < NOTES_PER_PASS; written += 1) {
+    const [due] = await withActivationVerifierTransaction(
+      verifier,
+      context,
+      async (client) =>
+        (
+          await client.query<{ fence: string; design: string }>(
+            'SELECT fence, design FROM platform.outside_note_due($1, $2)',
+            scope,
+          )
+        ).rows,
+    );
+    if (!due) return written;
+    const former = await withTrustedRequestTransaction(
+      runtime,
+      context,
+      (client) => formerCostsOf(client, context),
+    );
+    const note = outsideNoteOf(await designOf(due.design), former);
+    await withActivationVerifierTransaction(verifier, context, (client) =>
+      client.query('SELECT platform.outside_note_write($1, $2, $3, $4)', [
+        ...scope,
+        due.fence,
+        JSON.stringify(note),
+      ]),
+    );
+  }
+  return NOTES_PER_PASS;
+}
