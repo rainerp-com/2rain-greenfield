@@ -1,3 +1,4 @@
+// postgres-suite: postgres-859 (estimate 45 s)
 /**
  * BOOKS-PARTS-1 on PostgreSQL: the acts of the books as ordinary buttons, on a
  * record type no line of the program knows. An account is put and a bank
