@@ -1475,16 +1475,17 @@ export function recordWithLines(
   /** A given text, date, choice or link keeps no second value beside it, so
    * what the design would have written is found by leaving it out once. */
   const askedAnew = async (
-    ...asked: Parameters<typeof withoutOnce>
+    view: RequestRuntimeView,
+    request: RecordWithLinesRequest,
+    records: readonly Planned[],
+    as: Identity,
   ): Promise<ReadonlyMap<string, readonly GivenDifference[]>> => {
     // Each by itself: a text may start from a link that was given, and with
     // that link left out it would be read through another one.
-    const [links, values] = [
-      await withoutOnce(...asked, 'links'),
-      await withoutOnce(...asked, 'values'),
-    ];
+    const links = await withoutOnce(view, request, records, as, 'links');
+    const values = await withoutOnce(view, request, records, as, 'values');
     return new Map(
-      asked[2].map(({ recordId }) => [
+      records.map(({ recordId }) => [
         recordId,
         [...(links.get(recordId) ?? []), ...(values.get(recordId) ?? [])],
       ]),
@@ -1495,7 +1496,7 @@ export function recordWithLines(
     request: RecordWithLinesRequest,
     records: readonly Planned[],
     as: Identity,
-    which: 'links' | 'values' = 'values',
+    which: 'links' | 'values',
   ): Promise<ReadonlyMap<string, readonly GivenDifference[]>> => {
     const typed = ({ kind, values, links }: Planned) =>
       startingValues(kind.create.inputContract.resolvedValues)
