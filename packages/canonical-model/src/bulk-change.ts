@@ -13,6 +13,7 @@
  */
 import { z } from 'zod';
 
+import { SavedDateTimeSchema } from './date-time-field.js';
 import { evaluateDerivedField, parseTerm } from './line-totals.js';
 import type { DerivedTerm } from './line-totals-schema.js';
 
@@ -131,7 +132,7 @@ export function bulkValueOf(
     const from = record[value.work.fieldId] ?? null;
     return from === null && target.required
       ? { cannot: 'empty' }
-      : { value: from };
+      : { value: writableBulkValue(target, from) };
   }
   const first = number ? null : INSTANT.exec(String(record[reads[0]!]));
   const whole = target.fieldKind === 'integerFieldType';
@@ -154,7 +155,9 @@ export function bulkValueOf(
     );
     if (outcome.kind === 'value')
       return {
-        value: first ? `${String(outcome.value)}${first[2]!}` : outcome.value,
+        value: first
+          ? `${String(outcome.value)}${first[2]!}`
+          : writableBulkValue(target, outcome.value),
       };
     if (outcome.kind !== 'absent')
       return {
@@ -172,6 +175,46 @@ export function bulkValueOf(
   }
 }
 
+/** A number as it is, however many places it was written with. */
+const bare = (value: unknown): unknown => {
+  const parts = /^(-?)0*(\d+?)(?:\.(\d*?)0*)?$/u.exec(String(value));
+  if (!parts) return value;
+  const text = `${parts[2]!}${parts[3] ? `.${parts[3]}` : ''}`;
+  return text === '0' ? text : `${parts[1]!}${text}`;
+};
+
+/**
+ * A value as it was read, in the form in which it is written: a number without
+ * the places its column adds, a moment without what the server found out about
+ * it. So an old value can be put back, and a value of another field be taken.
+ */
+export function writableBulkValue(
+  { fieldKind }: Pick<BulkField, 'fieldKind'>,
+  value: unknown,
+): unknown {
+  if (value === null || value === undefined) return null;
+  if (NUMBERS.includes(fieldKind)) return bare(value);
+  const moment = SavedDateTimeSchema.safeParse(value).data;
+  return moment
+    ? {
+        schemaVersion: moment.schemaVersion,
+        civil: moment.civil,
+        offsetSeconds: moment.offsetSeconds,
+        ...(moment.zoneSource.kind === 'perRecordIana'
+          ? { zone: moment.zone }
+          : {}),
+      }
+    : value;
+}
+
 /** Two values of a field are the same; then the record needs no change. */
-export const sameBulkValue = (left: unknown, right: unknown): boolean =>
-  JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+export const sameBulkValue = (
+  field: Pick<BulkField, 'fieldKind'>,
+  left: unknown,
+  right: unknown,
+): boolean => {
+  const [a, b] = [left, right].map((value) =>
+    JSON.stringify(writableBulkValue(field, value)),
+  );
+  return a === b;
+};

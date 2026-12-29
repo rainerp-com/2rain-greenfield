@@ -26,6 +26,7 @@ import {
   bulkValueOf,
   bulkValueRefusal,
   sameBulkValue,
+  writableBulkValue,
   type BulkDescription,
 } from '../../canonical-model/src/bulk-change.js';
 import {
@@ -58,6 +59,12 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
+  aiMay,
+  deedAmount,
+  type AiDeed,
+} from '../../operations-agent/src/run-rights.js';
+import { AgentLimitsOfPerson } from './agent-limits.js';
+import {
   commitRecordWrites,
   recordWriterRequestKey,
   withRecordWriterChildRequest,
@@ -78,6 +85,8 @@ export interface BulkJob {
   readonly contract: string;
   readonly together: boolean;
   readonly undoOf: string | null;
+  /** An AI began it, and what it said of it; `null`: a person did. */
+  readonly deed: BulkDeed | null;
   readonly state: BulkState;
   /** Why it waits, when nobody paused it. */
   readonly why: string | null;
@@ -88,6 +97,15 @@ export interface BulkJob {
   readonly madeAt: string;
   readonly beganAt: string | null;
   readonly endedAt: string | null;
+}
+/** What the AI does with a job, in the words its limits are asked in. All
+ * records together count as one amount: never less than the largest of them. */
+export interface BulkDeed {
+  readonly kinds: AiDeed['kinds'];
+  readonly recordTypeIds: readonly string[];
+  readonly amount: { readonly currency: string; readonly total: string } | null;
+  /** A person said yes to it, so a limit that only asks has its answer. */
+  readonly byPerson: boolean;
 }
 export type BulkRecordState =
   'open' | 'alone' | 'begun' | 'done' | 'skipped' | 'failed';
@@ -137,6 +155,8 @@ export class BulkNotNow extends Error {
   override readonly name = 'BulkNotNow';
 }
 
+/** No record has this id: a list is read from its beginning. */
+const NOBODY = '00000000-0000-0000-0000-000000000000';
 /** Rows of one read of a list, and of one write into the job. */
 const PAGE = 100;
 /** One transaction takes this many records at most, and begins no other one
@@ -147,6 +167,8 @@ const TOGETHER_LIMITS = {
   lockMs: 2_000,
   totalMs: 30_000,
 } as const;
+/** Pieces of one job beside each other: a server mostly waits for its database. */
+const PIECES_BESIDE = 2;
 /** By themselves: beside each other, and how long one that was sent is not
  * sent again by anybody else. */
 const ALONE = { beside: 3, most: 12, holdSeconds: 120 } as const;
@@ -165,7 +187,8 @@ export const BULK_SAYS = {
     'It was changed after the preview was made, so it was left as it is.',
   noRight: 'You may not do this to this record.',
   needsAPerson: 'A person has to read a warning first, on its own page.',
-  releaseMoved: 'The system was updated while this ran. It was not done.',
+  unread:
+    'Its old value was not shown to you, so it cannot be put back from here.',
 } as const;
 
 const keysOf = ({ inputContract }: RegisteredOperationDefinition) =>
@@ -416,7 +439,7 @@ export class BulkJobs {
               'value' in one &&
               !(
                 Object.hasOwn(values, fieldId) &&
-                sameBulkValue(one.value, values[fieldId])
+                sameBulkValue(fields.get(fieldId)!, one.value, values[fieldId])
               )
                 ? [[fieldId, one.value]]
                 : [],
@@ -453,7 +476,15 @@ export class BulkJobs {
               before: Object.fromEntries(
                 Object.keys(after).flatMap((fieldId) =>
                   Object.hasOwn(values, fieldId)
-                    ? [[fieldId, values[fieldId] ?? null]]
+                    ? [
+                        [
+                          fieldId,
+                          writableBulkValue(
+                            fields.get(fieldId)!,
+                            values[fieldId],
+                          ),
+                        ],
+                      ]
                     : [],
                 ),
               ),
@@ -540,12 +571,15 @@ export class BulkJobs {
         yield (await read({ recordIds: all.slice(from, from + PAGE) })).records;
       return;
     }
-    let cursor: string | null = null;
-    do {
-      const result = await read({ cursor });
+    // Behind the last one, not by page number: a page costs the same however
+    // many records there are.
+    for (let last: string | undefined = NOBODY; last !== undefined;) {
+      const result = await read({ afterRecordId: last });
       yield result.records;
-      cursor = result.listCoverage?.nextCursor ?? null;
-    } while (cursor !== null);
+      last = result.listCoverage?.hasMore
+        ? result.records.at(-1)?.recordId
+        : undefined;
+    }
   }
 
   /** Another list of the same record type that shows what this one leaves out. */
@@ -593,6 +627,15 @@ export class BulkJobs {
     return this.#ask<BulkJob>(view, 'bulk_job_look($1,$2)', [companyId, jobId]);
   }
 
+  /** This person's jobs here that wait or run, or ended in the last day; the
+   * newest first, without the ticked rows. */
+  mine(view: RequestRuntimeView, companyId: string, most = 50) {
+    return this.#ask<readonly BulkJob[]>(view, 'bulk_jobs_mine($1,$2)', [
+      companyId,
+      most,
+    ]);
+  }
+
   records(
     view: RequestRuntimeView,
     companyId: string,
@@ -615,14 +658,16 @@ export class BulkJobs {
     ]);
   }
 
-  /** The one yes. The same key again begins nothing a second time. */
+  /** The one yes. The same key again begins nothing a second time. `deed`: an
+   * AI begins it; without one a person does, and the history says so. */
   begin(
     view: RequestRuntimeView,
     companyId: string,
     jobId: string,
     key: string,
+    deed: BulkDeed | null = null,
   ) {
-    return this.#turn(view, companyId, jobId, 'begin', key, null);
+    return this.#turn(view, companyId, jobId, 'begin', key, null, deed);
   }
 
   turn(
@@ -641,13 +686,15 @@ export class BulkJobs {
     turn: string,
     key: string | null,
     why: string | null,
+    deed: BulkDeed | null = null,
   ) {
-    return this.#ask<BulkJob>(view, 'bulk_job_turn($1,$2,$3,$4,$5)', [
+    return this.#ask<BulkJob>(view, 'bulk_job_turn($1,$2,$3,$4,$5,$6)', [
       companyId,
       jobId,
       turn,
       key,
       why,
+      deed && JSON.stringify(deed),
     ]);
   }
 
@@ -668,13 +715,14 @@ export class BulkJobs {
       );
     const job = await this.#ask<BulkJob>(
       view,
-      'bulk_job_undo($1,$2,$3,$4,$5)',
+      'bulk_job_undo($1,$2,$3,$4,$5,$6)',
       [
         companyId,
         jobId,
         randomUUID(),
         contractOf(operation),
         mayGoTogether(operation),
+        BULK_SAYS.unread,
       ],
     );
     return this.#shown(view, job, {});
@@ -705,8 +753,10 @@ export class BulkJobs {
       }
       if (contractOf(operation) !== job.contract)
         return this.#turn(view, companyId, jobId, 'pause', null, 'changed');
+      if (await this.#limited(view, job))
+        return this.#turn(view, companyId, jobId, 'pause', null, 'limit');
       const together = job.together
-        ? await this.#together(view, job, operation)
+        ? await this.#pieces(view, job, operation)
         : 0;
       const alone = await this.#alone(view, job, operation);
       denied =
@@ -722,6 +772,30 @@ export class BulkJobs {
     }
     return job;
   }
+
+  /** Whether the company set the AI a limit since that this job runs into.
+   * Asked before each piece, as before every deed of the AI. */
+  async #limited(view: RequestRuntimeView, job: BulkJob): Promise<boolean> {
+    const { deed } = job;
+    if (!deed) return false;
+    const limits = await new AgentLimitsOfPerson(
+      this.pool,
+      trustedContextForRequestRuntimeView(view),
+      job.companyId,
+    ).list();
+    const { may } = aiMay(limits, {
+      kinds: [...deed.kinds, 'bulk'],
+      recordTypeIds: deed.recordTypeIds,
+      // A limit for when nobody is there was asked when the person's talk
+      // began it; its records are one deed of that moment.
+      somebodyThere: true,
+      amount: deedAmount(deed.amount?.currency, deed.amount?.total),
+    });
+    return may === 'never' || (may === 'ask' && !deed.byPerson);
+  }
+
+  /** Who did it, for the history of each record. */
+  readonly #channelOf = ({ deed }: BulkJob) => (deed ? 'AGENT' : 'UI');
 
   #inputOf(
     operation: RegisteredOperationDefinition,
@@ -742,6 +816,26 @@ export class BulkJobs {
           }
         : {}),
     };
+  }
+
+  /** Some pieces beside each other; how many records they took. The records of
+   * one are held by it alone. All have ended before a fault is told. */
+  async #pieces(
+    view: RequestRuntimeView,
+    job: BulkJob,
+    operation: RegisteredOperationDefinition,
+  ): Promise<number> {
+    const { total, done, skipped, failed } = job;
+    const left = Math.ceil((total - done - skipped - failed) / TOGETHER.most);
+    const ended = await Promise.allSettled(
+      Array.from({ length: Math.min(PIECES_BESIDE, left) }, () =>
+        this.#together(view, job, operation),
+      ),
+    );
+    return ended.reduce((sum, one) => {
+      if (one.status === 'rejected') throw one.reason;
+      return sum + one.value;
+    }, 0);
   }
 
   /** One transaction of records; how many it took. */
@@ -767,24 +861,30 @@ export class BulkJobs {
           for (const one of taken) {
             if (performance.now() - began > TOGETHER.milliseconds) break;
             try {
-              const result = await withRecordWriterChildRequest(view, (child) =>
-                this.operations.invoke(
-                  child as never,
-                  {
-                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                    operationId: operation.operationId,
-                    input: this.#inputOf(operation, job, one),
-                    idempotencyKey: recordWriterRequestKey(
-                      'commit',
-                      job.jobId,
-                      1,
-                      one.ordinal,
-                      1,
+              const result = await withRecordWriterChildRequest(
+                view,
+                (child) =>
+                  this.operations.invoke(
+                    child as never,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId: operation.operationId,
+                      input: this.#inputOf(operation, job, one),
+                      idempotencyKey: recordWriterRequestKey(
+                        'commit',
+                        job.jobId,
+                        1,
+                        one.ordinal,
+                        1,
+                      ),
+                      confirmationGrant: null,
+                    },
+                    this.mediation.issueInvocation(
+                      child as never,
+                      this.#channelOf(job),
                     ),
-                    confirmationGrant: null,
-                  },
-                  this.mediation.issueInvocation(child as never, 'AGENT'),
-                ),
+                  ),
+                'once',
               );
               marks.push(
                 result.outcome === 'succeeded'
@@ -922,7 +1022,7 @@ export class BulkJobs {
           idempotencyKey: key,
           confirmationGrant: grant,
         },
-        this.mediation.issueInvocation(view as never, 'AGENT'),
+        this.mediation.issueInvocation(view as never, this.#channelOf(job)),
       );
       return result.outcome === 'succeeded'
         ? {

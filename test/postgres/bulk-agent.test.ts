@@ -9,16 +9,33 @@ import test from 'node:test';
 import { createAssistantEndpoint } from '../../apps/api/src/assistant-endpoint.js';
 import { createAssistantRuns } from '../../apps/api/src/assistant-runs.js';
 import { startBulkWorker } from '../../apps/api/src/bulk-worker.js';
+import { derivedStateFieldId } from '../../packages/canonical-model/src/board.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import type { ModelAdapter } from '../../packages/operations-agent/src/index.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
+import {
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type SemanticQueryResultEnvelope,
+  type SemanticRecordDto,
+} from '../../packages/runtime/src/semantic-query-gateway.js';
 import {
   BUSINESS_CALENDAR,
   COMPANY,
   NS,
   withAgentWorlds,
 } from '../agent/agent-world.js';
-import { f, ids, op, purchaseOrder, q } from '../agent/arrange.js';
+import {
+  f,
+  ids,
+  op,
+  openingStock,
+  purchaseOrder,
+  q,
+  salesOrder,
+  seededCustomer,
+  ship,
+} from '../agent/arrange.js';
 
 const COOKIE = 'northstar-demo-actor=manager';
 const PRICE = f('item_price_cad');
@@ -29,6 +46,7 @@ test('the AI changes many records at once', async (t) => {
   await withAgentWorlds('bulk-agent', async (worlds) => {
     const world = await worlds.fresh('bulk');
     const { runtime } = world;
+    const bulkJobs = runtime.bulkJobs!;
     const working = rolePool(
       world.databaseUrl,
       'north_star_workflow_worker',
@@ -171,21 +189,56 @@ test('the AI changes many records at once', async (t) => {
       for (let from = 0; from < count; from += 4)
         await Promise.all(
           Array.from({ length: Math.min(4, count - from) }, (_, at) =>
-            world.create('item', {
-              name: `${prefix} ${String(from + at)}`,
-              sku: `${prefix}-${String(from + at)}`,
-              base_unit: 'EA',
-              price_cad: '100',
+            world.invoke('item_create', {
+              recordId: randomUUID(),
+              values: {
+                [f('item_name')]: `${prefix} ${String(from + at)}`,
+                [f('item_sku')]: `${prefix}-${String(from + at)}`,
+                [f('item_base_unit')]: 'EA',
+                [PRICE]: '100',
+              },
+              relations: {},
             }),
           ),
         );
     };
+    /** Parts belong to every company, so their list names none. */
+    const items = async () => {
+      const rows: SemanticRecordDto[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: SemanticQueryResultEnvelope = await runtime.entry.run(
+          { headers: { cookie: COOKIE } },
+          (view) =>
+            runtime.queryGateway.invoke(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: q('item_list'),
+              arguments: {
+                includeArchived: false,
+                list: {
+                  cursor,
+                  matchMode: 'substring',
+                  pageSize: 100,
+                  relationLabels: [],
+                  schemaVersion: SHARED_LIST_QUERY_VERSION,
+                  search: '',
+                  sort: [],
+                },
+              },
+            }),
+        );
+        rows.push(...page.records);
+        cursor = page.listCoverage?.nextCursor ?? null;
+      } while (cursor);
+      return rows;
+    };
     const prices = async (prefix: string) =>
-      (await world.list(q('item_list')))
+      (await items())
         .filter(({ values }) =>
           String(values[f('item_sku')]).startsWith(`${prefix}-`),
         )
-        .map(({ values }) => String(values[PRICE]))
+        // As it is, however many places the field keeps.
+        .map(({ values }) => String(Number(values[PRICE])))
         .sort();
     const raise = (prefix: string, by: number | string = '1.05') => ({
       operationId: op('item_update'),
@@ -206,33 +259,36 @@ test('the AI changes many records at once', async (t) => {
     );
 
     try {
-      await t.test('at once, and as many calls for 3 as for 60', async () => {
-        await parts('FEW', 3);
-        await parts('LOT', 60);
-        const few = await say(once(raise('FEW')));
-        const lot = await say(once(raise('LOT')));
-        assert.deepEqual([few.asked, lot.asked], [2, 2], few.answer);
-        assert.deepEqual(few.cards, []);
-        const bulk = bulkOf(lot.answer);
-        assert.deepEqual(
-          [bulk.state, bulk.done, bulk.failed],
-          ['done', 60, 0],
-          lot.answer,
-        );
-        assert.deepEqual(await prices('LOT'), Array(60).fill('105'));
-        assert.deepEqual(await prices('FEW'), Array(3).fill('105'));
+      await t.test(
+        'at once, and as many calls for 3 as for 60',
+        async (step) => {
+          await parts('FEW', 3);
+          await parts('LOT', 60);
+          const few = await say(once(raise('FEW')));
+          const lot = await say(once(raise('LOT')));
+          assert.deepEqual([few.asked, lot.asked], [2, 2], few.answer);
+          assert.deepEqual(few.cards, []);
+          const bulk = bulkOf(lot.answer);
+          assert.deepEqual(
+            [bulk.state, bulk.done, bulk.failed],
+            ['done', 60, 0],
+            lot.answer,
+          );
+          assert.deepEqual(await prices('LOT'), Array(60).fill('105'));
+          assert.deepEqual(await prices('FEW'), Array(3).fill('105'));
 
-        await t.test('one word puts it back', async () => {
-          const back = await say(once({ job: bulk.job, turn: 'undo' }));
-          assert.equal(bulkOf(back.answer).done, 60, back.answer);
-          assert.deepEqual(await prices('LOT'), Array(60).fill('100'));
-        });
-      });
+          await step.test('one word puts it back', async () => {
+            const back = await say(once({ job: bulk.job, turn: 'undo' }));
+            assert.equal(bulkOf(back.answer).done, 60, back.answer);
+            assert.deepEqual(await prices('LOT'), Array(60).fill('100'));
+          });
+        },
+      );
 
       await t.test(
         'a limit of the company asks, with number and examples',
         async () => {
-          await parts('ASK', 8);
+          await parts('ZASK', 8);
           const them = await limits;
           const limitId = await them.add({
             limitId: randomUUID(),
@@ -243,22 +299,22 @@ test('the AI changes many records at once', async (t) => {
             above: null,
           } as never);
           try {
-            const no = await say(once(raise('ASK')), false);
+            const no = await say(once(raise('ZASK')), false);
             assert.equal(no.cards.length, 1, no.answer);
             const card = JSON.stringify(no.cards[0]);
             assert.match(card, /8 of 8/u);
-            assert.match(card, /ASK-\d|ASK \d/u);
+            assert.match(card, /ZASK-\d|ZASK \d/u);
             assert.match(card, /105/u);
-            assert.deepEqual(await prices('ASK'), Array(8).fill('100'));
-            const yes = await say(once(raise('ASK')), true);
+            assert.deepEqual(await prices('ZASK'), Array(8).fill('100'));
+            const yes = await say(once(raise('ZASK')), true);
             assert.equal(bulkOf(yes.answer).done, 8, yes.answer);
-            assert.deepEqual(await prices('ASK'), Array(8).fill('105'));
+            assert.deepEqual(await prices('ZASK'), Array(8).fill('105'));
             // One record is not many: this limit does not ask.
             const one = await say(
               once({
                 operationId: op('item_update'),
-                target: (await world.list(q('item_list'))).find(
-                  ({ values }) => values[f('item_sku')] === 'ASK-0',
+                target: (await items()).find(
+                  ({ values }) => values[f('item_sku')] === 'ZASK-0',
                 )!.recordId,
                 patch: { item_price_cad: '1' },
               }),
@@ -273,15 +329,14 @@ test('the AI changes many records at once', async (t) => {
       await t.test(
         'a status with money: one by one, a bad one by itself',
         async () => {
-          const { cascade, notebook } = ids();
-          for (const quantity of ['1', '2', '3'])
+          const { calgary, cascade, notebook } = ids();
+          for (const quantity of ['1', '2', '3', '4'])
             await purchaseOrder(
               world,
               cascade,
               [{ item: notebook, quantity, price: '10' }],
               false,
             );
-          await purchaseOrder(world, cascade, [], false);
           const release = await say(
             once({
               operationId: op('purchase_order_release'),
@@ -289,8 +344,10 @@ test('the AI changes many records at once', async (t) => {
                 queryId: q('purchase_order_list'),
                 filters: [
                   {
-                    fieldId: f('purchase_order_state'),
-                    value: `${NS}:option.purchase_order_state_draft`,
+                    fieldId: derivedStateFieldId(
+                      `${NS}:machine.purchase_order_lifecycle`,
+                    ),
+                    value: `${NS}:state.purchase_order_draft`,
                   },
                 ],
               },
@@ -299,12 +356,65 @@ test('the AI changes many records at once', async (t) => {
           const bulk = bulkOf(release.answer);
           assert.deepEqual(
             [bulk.state, bulk.done, bulk.failed],
-            ['done', 3, 1],
+            ['done', 4, 0],
             release.answer,
           );
+          // Invoices: each is issued and booked by itself, by its own review.
+          await openingStock(world, notebook, calgary, '10');
+          const drafts: string[] = [];
+          for (const price of ['100', '200', null]) {
+            const order = await salesOrder(world, seededCustomer(), [
+              { item: notebook, quantity: '1', price: price ?? '50' },
+            ]);
+            // One of them has not been sent out, so it has nothing to bill.
+            if (price) await ship(world, order, notebook, '1', calgary);
+            drafts.push(
+              (
+                await world.create(
+                  'customer_invoice',
+                  {
+                    state: `${NS}:option.customer_invoice_state_draft`,
+                    invoice_date: new Date().toISOString(),
+                  },
+                  { order: order.recordId },
+                )
+              ).recordId,
+            );
+          }
+          const issue = await say(
+            once({
+              operationId: op('customer_invoice_post'),
+              selection: {
+                queryId: q('customer_invoice_list'),
+                recordIds: drafts,
+              },
+            }),
+          );
+          const issued = bulkOf(issue.answer);
+          assert.deepEqual(
+            [issued.state, issued.done, issued.failed],
+            ['done', 2, 1],
+            issue.answer,
+          );
           assert.ok(
-            (bulk.reasons as { why: string }[])[0]!.why.length > 10,
-            release.answer,
+            (issued.reasons as { why: string }[])[0]!.why.length > 10,
+            issue.answer,
+          );
+          // The same words again: what was issued is not issued once more.
+          const again = await say(
+            once({
+              operationId: op('customer_invoice_post'),
+              selection: {
+                queryId: q('customer_invoice_list'),
+                recordIds: drafts,
+              },
+            }),
+          );
+          const second = bulkOf(again.answer);
+          assert.deepEqual(
+            [second.done, second.leftAsTheyAre, second.failed],
+            [0, 2, 1],
+            again.answer,
           );
         },
       );
@@ -331,7 +441,7 @@ test('the AI changes many records at once', async (t) => {
         const { job } = await runtime.entry.run(
           { headers: { cookie: COOKIE } },
           async (view) => {
-            const preview = await runtime.bulkJobs.prepare(view, COMPANY, {
+            const preview = await bulkJobs.prepare(view, COMPANY, {
               operationId: op('item_update'),
               queryId: q('item_list'),
               list: {
@@ -339,7 +449,7 @@ test('the AI changes many records at once', async (t) => {
               },
               change: { [PRICE]: { set: '7' } },
             });
-            await runtime.bulkJobs.begin(
+            await bulkJobs.begin(
               view,
               COMPANY,
               preview.job.jobId,
@@ -359,7 +469,7 @@ test('the AI changes many records at once', async (t) => {
           for (let tries = 0; ; tries += 1) {
             const now = await runtime.entry.run(
               { headers: { cookie: COOKIE } },
-              (view) => runtime.bulkJobs.look(view, COMPANY, job.jobId),
+              (view) => bulkJobs.look(view, COMPANY, job.jobId),
             );
             if (now.state === 'done') break;
             assert.ok(tries < 300, JSON.stringify([now, troubles.map(String)]));

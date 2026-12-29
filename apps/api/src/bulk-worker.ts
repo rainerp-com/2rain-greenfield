@@ -36,8 +36,8 @@ export function startBulkWorker(options: BulkWorkerOptions): {
   close(): Promise<void>;
 } {
   const { runtime, workerPool } = options;
-  const { agentRuns } = runtime;
-  if (!agentRuns)
+  const { agentRuns, bulkJobs } = runtime;
+  if (!agentRuns || !bulkJobs)
     throw new Error('bulk jobs go on by themselves in the local demo only');
   const poll = options.pollMilliseconds ?? 500;
   const trouble =
@@ -69,7 +69,7 @@ export function startBulkWorker(options: BulkWorkerOptions): {
         throw new Error('nobody in this demo is the person of this job');
       for (let before = -1; !closing.signal.aborted;) {
         const job = await runtime.entry.run({ headers: { cookie } }, (view) =>
-          runtime.bulkJobs.advance(
+          bulkJobs.advance(
             view,
             companyId,
             jobId,

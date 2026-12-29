@@ -2623,7 +2623,15 @@ export class OperationsAgentSession {
             : []),
           ...warned,
           ...steps
-            .filter((step) => step.risk.riskClass !== 'reversible')
+            // BULK-1: one button puts a job of changed fields back.
+            .filter(
+              (step) =>
+                step.risk.riskClass !== 'reversible' &&
+                !(
+                  step.bulk &&
+                  effectKind(step.operation) === 'updateRecordEffect'
+                ),
+            )
             .map((step) => step.risk.reason),
         ]),
       ];
@@ -4096,7 +4104,13 @@ export class OperationsAgentSession {
     const { companyId } = this.#options;
     const { jobId } = step.bulk!.job;
     await this.#run(
-      (view) => this.#bulkJobs.begin(view, companyId, jobId, key),
+      (view) =>
+        this.#bulkJobs.begin(view, companyId, jobId, key, {
+          kinds: [this.#factsOf(step).kind],
+          recordTypeIds: [step.entity],
+          amount: step.amount ?? null,
+          byPerson: plan.approvedByPerson,
+        }),
       plan.approvedByPerson,
     );
     const job = await this.#whileItRuns(jobId, BULK_WAIT_MILLISECONDS, signal);

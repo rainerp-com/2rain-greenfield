@@ -7,9 +7,11 @@ import test from 'node:test';
 
 import type pg from 'pg';
 
+import { DATE_TIME_VALUE_VERSION } from '../../packages/canonical-model/src/date-time-field.js';
 import {
   BULK_SAYS,
   BulkJobs,
+  type BulkDeed,
   type BulkJob,
 } from '../../packages/postgres-provider/src/bulk-jobs.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
@@ -22,11 +24,13 @@ import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/s
 import { SHARED_LIST_QUERY_VERSION } from '../../packages/runtime/src/list-behavior/index.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
 import {
-  hide,
-  JOB,
-  ownJobs,
-  roleReadsRelease,
-} from '../helpers/role-reads-fixture.js';
+  BOX,
+  BOX_AT,
+  BOX_OPENS,
+  boxField,
+  bulkRelease,
+} from '../helpers/bulk-fixture.js';
+import { JOB } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import type { Person } from '../helpers/time-clock-world.js';
 import {
@@ -36,9 +40,7 @@ import {
   HOURS,
   LEFT,
   NOTE,
-  types,
 } from '../helpers/view-condition-fixture.js';
-import { withoutPermission } from '../helpers/without-permission.js';
 
 const of = (kind: string, local: string) => `${NS}:${kind}.${local}`;
 const own = (fieldId: string) => ({ kind: 'field', fieldId });
@@ -60,12 +62,9 @@ class Killed extends Error {
 }
 
 test('one change to many records', async (t) => {
-  const w = await roleReadsWorldOf(
-    'bulk-jobs',
-    roleReadsRelease(...types, ownJobs, hide(BILL, LEFT)),
-  );
+  const w = await roleReadsWorldOf('bulk-jobs', bulkRelease());
   const { runtime } = w.world;
-  const { bulkJobs } = runtime;
+  const bulkJobs = runtime.bulkJobs!;
   const { ana, ben } = w;
 
   const describe = (
@@ -91,15 +90,42 @@ test('one change to many records', async (t) => {
     described: unknown,
     company: string = COMPANY,
   ) => w.run(who.actor, (view) => bulkJobs.prepare(view, company, described));
-  const begin = (who: Person, jobId: string, key: string = randomUUID()) =>
-    w.run(who.actor, (view) => bulkJobs.begin(view, COMPANY, jobId, key));
+  const begin = (
+    who: Person,
+    jobId: string,
+    key: string = randomUUID(),
+    deed: BulkDeed | null = null,
+  ) =>
+    w.run(who.actor, (view) => bulkJobs.begin(view, COMPANY, jobId, key, deed));
+  /** What an AI says of a job it begins. */
+  const deedOn = (type: string, more: Partial<BulkDeed> = {}): BulkDeed => ({
+    kinds: ['createUpdate'],
+    recordTypeIds: [of('entity', type)],
+    amount: null,
+    byPerson: false,
+    ...more,
+  });
+  /** One right of this person goes, for everything they do from now on. */
+  const without = async (who: Person, permission: string) => {
+    const set = (at: string) =>
+      w.admin.query(
+        `UPDATE platform.current_policy_permission_grants g SET revoked_at = ${at}
+           FROM platform.current_policy_memberships m
+          WHERE (g.tenant_id, g.environment_id, g.role_id) = (m.tenant_id, m.environment_id, m.role_id)
+            AND (g.tenant_id, g.environment_id, m.principal_id, g.permission_id) = ($1, $2, $3, $4)`,
+        [w.tenant, w.environment, who.principal, permission],
+      );
+    const { rowCount } = await set('clock_timestamp()');
+    assert.ok(rowCount, permission);
+    return () => set('NULL');
+  };
   const look = (jobId: string, who = ana) =>
     w.run(who.actor, (view) => bulkJobs.look(view, COMPANY, jobId));
   const advance = (
     jobId: string,
     milliseconds = 60_000,
     who = ana,
-    engine = bulkJobs,
+    engine: BulkJobs = bulkJobs,
   ) =>
     w.run(who.actor, (view) =>
       engine.advance(view, COMPANY, jobId, milliseconds),
@@ -200,31 +226,39 @@ test('one change to many records', async (t) => {
     } while (cursor !== null);
     return found;
   };
-  const runtimePool = rolePool(w.world.databaseUrl, 'north_star_runtime', 4);
-  /** An engine whose process dies at one word it says to the database: before
-   * the database heard it, or after it was done and before the answer. */
+  // The pool that the gateways write on: what shares a transaction shares it.
+  const runtimePool = bulkJobs['pool'];
+  /** The process dies at one word it says to the database: before the database
+   * heard it, or after it was done and before the answer. From then on nothing
+   * of it says a word, neither the engine nor the gateways; `end` is the next
+   * process, with connections of its own. */
   const mortal = (
-    dies: (said: number, text: string, marked: boolean) => boolean,
+    dies: (
+      said: number,
+      text: string,
+      marked: boolean,
+    ) => boolean | Promise<boolean>,
     answered: boolean,
   ) => {
-    const pool = rolePool(w.world.databaseUrl, 'north_star_runtime', 4);
-    pool.on('error', () => undefined);
     const life = { said: 0, dead: false, last: '', marked: false };
-    const connect = pool.connect.bind(pool) as () => Promise<pg.PoolClient>;
-    const wrapped = new WeakSet<object>();
-    pool.connect = (async () => {
+    const own = runtimePool.connect;
+    const connect = own.bind(runtimePool) as () => Promise<pg.PoolClient>;
+    const clients = new Set<pg.PoolClient>();
+    const cut = (client: pg.PoolClient) =>
+      (
+        client as unknown as { connection: { stream: { destroy(): void } } }
+      ).connection.stream.destroy();
+    runtimePool.connect = (async () => {
       if (life.dead) throw new Killed();
       const client = await connect();
-      if (wrapped.has(client)) return client;
-      wrapped.add(client);
+      if (clients.has(client)) return client;
+      clients.add(client);
       const query = client.query.bind(client) as (
         ...input: unknown[]
       ) => Promise<unknown>;
       const die = () => {
         life.dead = true;
-        (
-          client as unknown as { connection: { stream: { destroy(): void } } }
-        ).connection.stream.destroy();
+        cut(client);
         throw new Killed();
       };
       client.query = (async (...input: unknown[]) => {
@@ -232,7 +266,7 @@ test('one change to many records', async (t) => {
         life.said += 1;
         const [text] = input as [string | { text: string }];
         life.last = typeof text === 'string' ? text : text.text;
-        const mine = dies(life.said, life.last, life.marked);
+        const mine = await dies(life.said, life.last, life.marked);
         if (life.last.includes('bulk_job_mark')) life.marked = true;
         if (mine && !answered) die();
         const answer = await query(...input);
@@ -241,15 +275,15 @@ test('one change to many records', async (t) => {
       }) as never;
       return client;
     }) as never;
-    const engine = new BulkJobs(
-      pool,
-      runtime.operationGateway,
-      runtime.queryGateway,
-      runtime.operationMediation,
-      (work) => work(),
-      () => Promise.reject(new Killed()),
-    );
-    return { engine, life, end: () => pool.end().catch(() => undefined) };
+    return {
+      life,
+      end: async () => {
+        for (const client of clients) cut(client);
+        runtimePool.connect = own;
+        // The server notices that they are gone, and lets go of their locks.
+        await new Promise((done) => setTimeout(done, 200));
+      },
+    };
   };
 
   try {
@@ -290,10 +324,10 @@ test('one change to many records', async (t) => {
                     'TIME',
                   )
                   .replace(
-                    /"(?:position|sequence|[a-z_]*_xid|xid)": ?"?\d+"?/gu,
+                    /"(?:position|sequence|[a-z]+_order|[a-z_]*_xid|xid)": ?"?\d+"?/gu,
                     'NUMBER',
                   )
-                  .replace(/Twin [AB]/gu, 'Twin')}`,
+                  .replace(/twin(?: [ab]|-[01]|[ab01])/giu, 'Twin')}`,
               );
           }
           return found.sort();
@@ -318,12 +352,15 @@ test('one change to many records', async (t) => {
                 : [[name, after[name]! - before[name]!]],
             ),
           );
-        for (const [type, values, price] of [
-          [BILL, { name: 'Twin', left: '10', hours: '2' }, LEFT],
+        // The history says of each record whether a person did it or an AI.
+        for (const [type, values, price, channel, deed] of [
+          [BILL, { name: 'Twin', left: '10', hours: '2' }, LEFT, 'UI', null],
           [
             'item',
             { name: 'Twin', base_unit: 'EA', price_cad: '10' },
             of('field', 'item_price_cad'),
+            'AGENT',
+            deedOn('item'),
           ],
         ] as const) {
           const [a, b] = await many(type, 2, (index) => ({
@@ -346,7 +383,7 @@ test('one change to many records', async (t) => {
                 idempotencyKey: randomUUID(),
                 confirmationGrant: null,
               },
-              runtime.operationMediation.issueInvocation(view, 'AGENT'),
+              runtime.operationMediation.issueInvocation(view, channel),
             ),
           );
           const between = await counts();
@@ -360,18 +397,18 @@ test('one change to many records', async (t) => {
           assert.deepEqual(
             examples.map(({ recordId, before, after }) => ({
               recordId,
-              before,
+              before: Number(before[price]),
               after,
             })),
             [
               {
                 recordId: b,
-                before: { [price]: '10' },
+                before: 10,
                 after: { [price]: '10.5' },
               },
             ],
           );
-          await begin(ana, job.jobId);
+          await begin(ana, job.jobId, randomUUID(), deed);
           assert.deepEqual(tally(await advance(job.jobId)), {
             state: 'done',
             total: 1,
@@ -380,7 +417,14 @@ test('one change to many records', async (t) => {
             failed: 0,
           });
           const end = await counts();
-          assert.deepEqual(grown(between, end), grown(start, between), type);
+          // The writer's own note that this transaction was kept: one for
+          // each transaction, whatever is in it.
+          const { 'platform.record_writer_attempts': kept, ...batch } = grown(
+            between,
+            end,
+          );
+          assert.equal(kept, 1);
+          assert.deepEqual(batch, grown(start, between), type);
           const [left, right] = [await traces(a!), await traces(b!)];
           assert.ok(left.length >= 4, 'the ordinary door leaves traces');
           assert.deepEqual(
@@ -470,9 +514,9 @@ test('one change to many records', async (t) => {
         ['before they are kept', commit, false],
         ['kept, without an answer', commit, true],
       ] as const) {
-        const { engine, life, end } = mortal(dies, answered);
         const before = (await look(job.jobId)).done;
-        await assert.rejects(advance(job.jobId, 60_000, ana, engine), name);
+        const { life, end } = mortal(dies, answered);
+        await assert.rejects(advance(job.jobId, 60_000), name);
         assert.ok(life.dead, `it died: ${name}`);
         await end();
         const { done } = await look(job.jobId);
@@ -503,7 +547,7 @@ test('one change to many records', async (t) => {
       const now = await all(BILL, 'Kill ');
       assert.equal(now.size, ids.length);
       for (const { revision, values } of now.values())
-        assert.deepEqual([revision, values[LEFT]], [2, '101']);
+        assert.deepEqual([revision, Number(values[LEFT])], [2, 101]);
       // The same yes again, as after a lost answer, and one more turn.
       assert.equal((await advance(job.jobId)).done, 160);
     });
@@ -623,8 +667,8 @@ test('one change to many records', async (t) => {
       for (const { revision, values } of (await all(BILL, 'Both ')).values()) {
         assert.equal(revision, 2);
         assert.ok(
-          (values[LEFT] === '200' && values[HOURS] === '1') ||
-            (values[LEFT] === '100' && values[HOURS] === '7'),
+          (Number(values[LEFT]) === 200 && Number(values[HOURS]) === 1) ||
+            (Number(values[LEFT]) === 100 && Number(values[HOURS]) === 7),
           JSON.stringify(values),
         );
       }
@@ -720,7 +764,14 @@ test('one change to many records', async (t) => {
       const back = await undo();
       assert.equal(back.job.undoOf, job.jobId);
       await begin(ana, back.job.jobId);
-      assert.deepEqual(tally(await advance(back.job.jobId)), {
+      const undone = await advance(back.job.jobId);
+      const reasons = await w.run(ana.actor, (view) =>
+        bulkJobs.reasons(view, COMPANY, back.job.jobId),
+      );
+      assert.deepEqual(reasons, [
+        { state: 'skipped', why: BULK_SAYS.changed, count: 1 },
+      ]);
+      assert.deepEqual(tally(undone), {
         state: 'done',
         total: 80,
         done: 79,
@@ -735,10 +786,13 @@ test('one change to many records', async (t) => {
       const now = await all(BILL, 'Undo ');
       for (const [index, id] of ids.entries())
         assert.deepEqual(
-          [now.get(id)!.values[LEFT], now.get(id)!.values[NOTE] ?? null],
+          [
+            Number(now.get(id)!.values[LEFT]),
+            now.get(id)!.values[NOTE] ?? null,
+          ],
           index === 7
-            ? ['1', 'raised']
-            : [String(100 + index), index % 2 === 0 ? 'old' : null],
+            ? [1, 'raised']
+            : [100 + index, index % 2 === 0 ? 'old' : null],
         );
       // It is put back: not once more.
       const twice = await undo();
@@ -757,11 +811,7 @@ test('one change to many records', async (t) => {
       await begin(ben, job.jobId);
       const some = await advance(job.jobId, 0, ben);
       assert.ok(some.done > 0 && some.done < 160);
-      const restore = await withoutPermission(
-        w,
-        ben,
-        of('permission', `${BILL}_update`),
-      );
+      const restore = await without(ben, of('permission', `${BILL}_update`));
       const halted = await advance(job.jobId, 60_000, ben);
       assert.deepEqual(
         [halted.state, halted.why, halted.done],
@@ -785,6 +835,174 @@ test('one change to many records', async (t) => {
       );
     });
 
+    await t.test(
+      'a right that goes between two records of a piece',
+      async () => {
+        await many(BILL, 40, (index) => ({ name: `Between ${String(index)}` }));
+        const { job } = await prepare(
+          ben,
+          describe(BILL, 'Between ', { [NOTE]: { set: 'x' } }),
+        );
+        await begin(ben, job.jobId);
+        let writes = 0;
+        let restore: (() => Promise<unknown>) | undefined;
+        // Nothing dies here: somebody else takes the right away after the fifth
+        // record was written, in the middle of the transaction.
+        const { end } = mortal(async (_, text) => {
+          if (/^\s*UPDATE north_star_module/u.test(text) && (writes += 1) === 6)
+            restore = await without(ben, of('permission', `${BILL}_update`));
+          return false;
+        }, false);
+        const halted = await advance(job.jobId, 60_000, ben).finally(end);
+        const changed = [...(await all(BILL, 'Between ')).values()].filter(
+          ({ revision }) => revision > 1,
+        ).length;
+        await restore!();
+        assert.deepEqual([halted.state, halted.why], ['paused', 'noRight']);
+        // The sixth had been decided; the seventh already asks again.
+        assert.deepEqual([halted.done, changed], [6, 6]);
+      },
+    );
+
+    await t.test('a limit set on the AI while it runs', async () => {
+      await many(BILL, 130, (index) => ({ name: `Limit ${String(index)}` }));
+      const limits = await w.run(ana.actor, (view) =>
+        Promise.resolve(runtime.agentRuns!.limitsOf(view, COMPANY)),
+      );
+      const start = async (deed: BulkDeed | null) => {
+        const { job } = await prepare(
+          ana,
+          describe(BILL, 'Limit ', { [NOTE]: { set: randomUUID() } }),
+        );
+        await begin(ana, job.jobId, randomUUID(), deed);
+        const some = await advance(job.jobId, 0);
+        assert.ok(some.done > 0 && some.done < 130);
+        return some;
+      };
+      for (const [how, deed, goesOn] of [
+        ['ask', deedOn(BILL), false],
+        ['ask', deedOn(BILL, { byPerson: true }), true],
+        ['never', deedOn(BILL, { byPerson: true }), false],
+        // A limit is for the AI: what a person began goes on.
+        ['never', null, true],
+      ] as const) {
+        const some = await start(deed);
+        const limitId = await limits.add({
+          limitId: randomUUID(),
+          kinds: ['bulk'],
+          recordTypeIds: [of('entity', BILL)],
+          how,
+          when: 'always',
+          above: null,
+        });
+        const now = await advance(some.jobId);
+        await limits.lift(limitId);
+        assert.deepEqual(
+          [now.state, now.why, now.done],
+          goesOn ? ['done', null, 130] : ['paused', 'limit', some.done],
+          `${how} ${JSON.stringify(deed)}`,
+        );
+        if (goesOn) continue;
+        await w.run(ana.actor, (view) =>
+          bulkJobs.turn(view, COMPANY, some.jobId, 'goOn'),
+        );
+        assert.equal((await advance(some.jobId)).done, 130);
+      }
+    });
+
+    await t.test('every kind of field: set, taken over, put back', async () => {
+      const moment = (civil: string, zone?: string) => ({
+        schemaVersion: DATE_TIME_VALUE_VERSION,
+        civil,
+        ...(zone ? { zone } : {}),
+      });
+      const wood = of('option', `${BOX}_kind_wood`);
+      const steel = of('option', `${BOX}_kind_steel`);
+      const ids = await many(BOX, 3, (index) => ({
+        name: `Box ${String(index)}`,
+        ...(index === 2
+          ? {}
+          : {
+              count: '7',
+              weight: '2.5',
+              size: '1.125',
+              price: '10',
+              kept: true,
+              kind: wood,
+              day: '2026-01-31',
+              at: moment('2026-03-01T09:30', 'America/Edmonton'),
+              opens: moment('2026-03-02T08:00'),
+            }),
+      }));
+      const before = await all(BOX, 'Box ');
+      const shift = (from: string, unit: string, by: string) => ({
+        work: { kind: 'shift', unit, from: own(from), amount: literal(by) },
+      });
+      const { job, left } = await prepare(
+        ana,
+        describe(BOX, 'Box ', {
+          [boxField('name')]: { set: 'Crate' },
+          [boxField('count')]: worked('multiply', boxField('count'), '1.5'),
+          [boxField('weight')]: { work: own(boxField('size')) },
+          [boxField('size')]: worked('add', boxField('size'), '0.0004'),
+          [boxField('price')]: worked('multiply', boxField('price'), '1.0333'),
+          [boxField('kept')]: { set: false },
+          [boxField('kind')]: { set: steel },
+          [boxField('day')]: shift(boxField('day'), 'days', '28'),
+          [BOX_AT]: shift(BOX_AT, 'days', '7'),
+          [BOX_OPENS]: { work: own(BOX_AT) },
+        }),
+      );
+      assert.deepEqual(left, [
+        { state: 'skipped', why: BULK_SAYS.empty, count: 1 },
+      ]);
+      await begin(ana, job.jobId);
+      const end = await advance(job.jobId);
+      assert.deepEqual(
+        [end.done, end.failed],
+        [2, 0],
+        JSON.stringify(await records(job.jobId, ['failed'])),
+      );
+      const { values } = (await w.get(ana, BOX, ids[0]!))!;
+      const civil = (id: string) => (values[id] as { civil: string }).civil;
+      assert.deepEqual(
+        [
+          values[boxField('name')],
+          ...['count', 'weight', 'size', 'price'].map((one) =>
+            Number(values[boxField(one)]),
+          ),
+          values[boxField('kept')],
+          values[boxField('kind')],
+          String(values[boxField('day')]).slice(0, 10),
+          civil(BOX_AT).slice(0, 16),
+          civil(BOX_OPENS).slice(0, 16),
+        ],
+        // Rounded once to the places of the field: 10.5 is 11 whole ones.
+        [
+          'Crate',
+          ...[11, 1.13, 1.125, 10.33],
+          false,
+          steel,
+          '2026-02-28',
+          '2026-03-08T09:30',
+          '2026-03-01T09:30',
+        ],
+      );
+      const back = await w.run(ana.actor, (view) =>
+        bulkJobs.undo(view, COMPANY, job.jobId),
+      );
+      await begin(ana, back.job.jobId);
+      const undone = await advance(back.job.jobId);
+      assert.deepEqual(
+        [undone.done, undone.failed],
+        [2, 0],
+        JSON.stringify(await records(back.job.jobId, ['failed'])),
+      );
+      const now = await all(BOX, 'Box ');
+      for (const id of ids)
+        assert.deepEqual(now.get(id)!.values, before.get(id)!.values);
+    });
+
     await t.test('only what this person sees, in this company', async () => {
       // A technician has their own jobs alone, and is not told of the others.
       await many(
@@ -804,7 +1022,7 @@ test('one change to many records', async (t) => {
       assert.equal((await advance(his.job.jobId, 60_000, ben)).done, 7);
       assert.equal(
         [...(await all(JOB, 'Seen ')).values()].filter(
-          ({ values }) => values[value] === '6',
+          ({ values }) => Number(values[value]) === 6,
         ).length,
         7,
       );
@@ -948,7 +1166,6 @@ test('one change to many records', async (t) => {
         await assert.rejects(prepare(ana, described), words);
     });
   } finally {
-    await runtimePool.end();
     await w.close();
   }
 });

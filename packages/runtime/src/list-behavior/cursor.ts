@@ -106,6 +106,7 @@ export function sharedListBindingDigest(
     | 'parentScope'
     | 'referenceScope'
     | 'recordIds'
+    | 'afterRecordId'
     | 'fieldFilters'
     | 'relatedFilter'
     | 'progress'
@@ -132,6 +133,8 @@ export function sharedListBindingDigest(
     parentScope: query.parentScope,
     ...(query.referenceScope ? { referenceScope: query.referenceScope } : {}),
     ...(query.recordIds ? { recordIds: query.recordIds } : {}),
+    // Nor is what stands behind one record what stands behind another.
+    ...(query.afterRecordId ? { afterRecordId: query.afterRecordId } : {}),
     ...(query.fieldFilters ? { fieldFilters: query.fieldFilters } : {}),
     // Likewise a window over customers is not a window over suppliers.
     ...(query.relatedFilter ? { relatedFilter: query.relatedFilter } : {}),

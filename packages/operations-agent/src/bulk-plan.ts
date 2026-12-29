@@ -190,7 +190,8 @@ const shown = (value: ImmutableJsonValue | undefined): string =>
         : JSON.stringify(value)
       : /^[a-z][a-z0-9.]*:/u.test(String(value))
         ? localName(String(value)).replaceAll('_', ' ')
-        : String(value);
+        : // An amount keeps its cents; what a wider field adds is left out.
+          String(value).replace(/^(-?\d+\.\d\d\d*?)0+$/u, '$1');
 
 /** What a plan keeps of a job. What it is to do stays with the job, where it
  * cannot be changed; ten thousand ticked rows do not go along with a chat. */
@@ -282,7 +283,9 @@ export function bulkStanding(
               ? 'the person no longer has the right to do this'
               : job.why === 'changed'
                 ? 'the system was changed since the preview; plan it again for the rest'
-                : job.why,
+                : job.why === 'limit'
+                  ? 'the company has set the AI a limit since; do not try another way round: a person lifts it, or plan the rest again so that a person can say yes'
+                  : job.why,
         }
       : {}),
     ...(left.length > 0 ? { reasons: bulkLeft(left) } : {}),
