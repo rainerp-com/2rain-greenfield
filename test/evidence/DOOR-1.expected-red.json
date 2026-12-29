@@ -413,6 +413,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login reads for its live call alone, whatever its settings say",
           "expected": "Expected values to be strictly equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "whatever asks for a login by name asks the answering one no less",
+          "expected": "Expected values to be strictly deep-equal"
         }
       ]
     },
@@ -471,8 +476,8 @@
       "name": "door-1b-reads-only",
       "claim": "No table of a record type gives this login a right to write; the check before a go-live says so.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "  EXECUTE format('GRANT SELECT ON %s TO north_star_program', tab); END $$;",
-      "replacement": "  EXECUTE format('GRANT SELECT, UPDATE ON %s TO north_star_program', tab); END $$;",
+      "original": "EXECUTE format('GRANT SELECT ON %s TO north_star_program', tab)",
+      "replacement": "EXECUTE format('GRANT SELECT, UPDATE ON %s TO north_star_program', tab)",
       "test": {
         "files": ["test/postgres/module-storage-older-tables.test.ts"]
       },
