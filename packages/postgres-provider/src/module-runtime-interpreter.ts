@@ -28128,15 +28128,15 @@ async function resolveTimeTotals(
       // company, NOT counted: a roll-up with no records is still decided by
       // the permission, and the record never adds its own time, even when
       // its records are its own type (a phase under a phase; confirm 1).
+      // TOTALS-ROOM-1: over its bound none is read, and only that is decided.
+      const added = over ? [] : input.records;
       const records = plan.aggregandTotal
-        ? [...input.records, input.self!]
+        ? [...added, input.self!]
         : input.records;
       const companies = plan.aggregandTotal
-        ? [...input.companies, input.parent ?? null]
+        ? [...(over ? [] : input.companies), input.parent ?? null]
         : input.companies;
-      const counted = records.map(
-        (_, position) => position < input.records.length,
-      );
+      const counted = records.map((_, position) => position < added.length);
       const parameters = [
         time.releaseId,
         time.permissionId,

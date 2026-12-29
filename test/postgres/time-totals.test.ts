@@ -64,6 +64,7 @@ const T = (hhmm: string) => `2031-05-06T${hhmm}:00Z`;
 interface Read {
   readonly values: Record<string, unknown>;
   readonly withheld: readonly string[];
+  readonly unread: Readonly<Record<string, string>>;
 }
 
 let shared: Promise<{ w: TimeWorld; at: (minutes: number) => Promise<void> }>;
@@ -163,9 +164,11 @@ async function read(
       const record = result.records[0] as unknown as {
         values: Record<string, unknown>;
         withheldFieldIds?: readonly string[];
+        unreadTotals?: Readonly<Record<string, string>>;
       };
       return {
         values: record.values,
+        unread: record.unreadTotals ?? {},
         withheld: record.withheldFieldIds ?? [],
       };
     });
@@ -696,6 +699,63 @@ async function foreignJob(
   }
   return j;
 }
+
+test('TOTALS-ROOM-1: a job with more repair orders than its total may add says so, and stays Hidden to who may not read the time', async () => {
+  const { w, at } = await world();
+  const j = await job(w, 'JOB-MANY', '4');
+  const ro = await order(w, 'RO-MANY', j);
+  await clocked(w, at, ro, 30);
+  const { rows } = await w.admin.query<{ relation: string }>(
+    `SELECT table_name AS relation FROM information_schema.tables WHERE table_schema = 'north_star_module'`,
+  );
+  let copied = 0;
+  const client = await w.admin.connect();
+  try {
+    await client.query("SET session_replication_role = 'replica'");
+    for (const { relation } of rows) {
+      const { rows: columns } = await client.query<{ name: string }>(
+        `SELECT column_name AS name FROM information_schema.columns
+          WHERE table_schema = 'north_star_module' AND table_name = $1 AND is_generated = 'NEVER'`,
+        [relation],
+      );
+      if (!columns.some(({ name }) => name === 'record_id')) continue;
+      const into = columns.map(({ name }) => escapeIdentifier(name)).join(', ');
+      const from = columns
+        .map(({ name }) =>
+          name === 'record_id'
+            ? 'gen_random_uuid()'
+            : `one.${escapeIdentifier(name)}`,
+        )
+        .join(', ');
+      const done = await client.query(
+        `INSERT INTO north_star_module.${escapeIdentifier(relation)} (${into})
+         SELECT ${from} FROM north_star_module.${escapeIdentifier(relation)} one, generate_series(1, 100)
+          WHERE one.record_id = $1`,
+        [ro],
+      );
+      copied += done.rowCount ?? 0;
+    }
+  } finally {
+    await client.query("SET session_replication_role = 'origin'");
+    client.release();
+  }
+  assert.equal(copied, 100);
+  const shown = await read(w, 'manager', JOB, j);
+  assert.equal(shown.values[JOB_HOURS], null);
+  assert.equal(shown.values[JOB_PERCENT], null);
+  assert.deepEqual(
+    [shown.unread[JOB_HOURS], shown.unread[JOB_PERCENT]],
+    ['tooLarge', 'tooLarge'],
+  );
+  const restore = await withoutTimeRead(w, w.ben);
+  try {
+    const hidden = await read(w, 'buyer', JOB, j);
+    assert.ok(hidden.withheld.includes(JOB_HOURS));
+    assert.deepEqual(hidden.unread, {});
+  } finally {
+    await restore();
+  }
+});
 
 test('C-F4a (roll-up): a job with a repair order in another company is Hidden even to a reader of both companies’ time', async () => {
   const { w, at } = await world();

@@ -352,7 +352,7 @@ test(
         assert.deepEqual(await cells('Small one', ...columns), [
           '1000',
           '2000',
-          '2000.00 kg',
+          '2000 kg',
           '4000 kg',
           TOO_LARGE,
         ]);
