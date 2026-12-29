@@ -132,7 +132,7 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           ['roleSends', 'sendPapers'],
           ['roleMonthPrepare', 'prepareMonth'],
           ['rolePartiesAdd', 'addParties'],
-          // DOOR-1: and with it the box beside it, for lists that companies share.
+          // DOOR-1: and with it the two boxes beside it.
           ['roleForApps', 'app'],
         ] as const;
         const never = ['ownResult'];
@@ -141,7 +141,7 @@ test('a box on a role waits for its own yes, and gives and takes exactly what it
           assert.equal(
             first.includes(label),
             !never.includes(tick) &&
-              tick !== 'appShared' &&
+              !['appAlone', 'appShared'].includes(tick) &&
               !own.some(([, one]) => one === tick),
             label,
           );

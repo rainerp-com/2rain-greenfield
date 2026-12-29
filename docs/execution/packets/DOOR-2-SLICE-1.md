@@ -34,4 +34,11 @@ An act is done alone only if every answer is yes; a part of the design that nobo
 - Without the tick, and for every act not in section 1, the app holds only the mark "may ask", so the gateway will refuse the act whatever goes wrong in the door.
 
 ## Gates, with counts (Node 22.22.2, PostgreSQL 16 in the sandbox)
-GATES
+- On PostgreSQL: `program-app-acts` 4 steps (new, with 6 real go-lives), `program-app-fields` 7, `program-apps` 10, `program-door` 24, `role-choices-role` 1: all pass.
+- Units: `app-alone` 7 (new), `role-choices` 7, `role-shared` 7, `company-rule` 18, `step-buttons`, `line-host`, `staff-role-selection`, `ai-builder-parity`, `reader-rung-registry`, `role-reads`: pass. The pins of what the assistant and the approver read moved by the new tick and its words.
+- Controls run red and restored: the 8 of this slice, and of the small points of 1c `door-1c-yes-waits-for-a-go-live` and `door-1c-hidden-leaves-the-yes` (a design that is brought back is in it now).
+- Architecture on the files touched, types, eslint, prettier, `regen-shared --check`, schema check, `check-expected-red`: green.
+- **Not tried:** an app role on a customer's real design; how the owner reads a yes with 30 acts.
+
+## What comes next: slice 2, Do
+**One change to `DOOR-2.md`, section 2, for the reader.** Reading the write path showed a shorter way that asks more: the answering login gets **no write right at all**, neither on records nor on the six tables beside them. The gateway works out and checks the values as for a person; then one database function asks the call, the tick, the yes, the line of the design, the stage and the revision, writes the one record and its history itself, and ends the act. So points 5 to 10 of the read are answered in one place, no rule or trigger is added to a table of staff, and staff pages pay nothing. I build it that way unless a note says otherwise.
