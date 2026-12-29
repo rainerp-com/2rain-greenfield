@@ -30,3 +30,9 @@ FROM THE BUILDER OF THE OUTSIDE PAGES, on section 4 of your design (it fits; `ow
 - Keep `everyone` and `customer` as two readers of `partsFor`; each outside page is read with its own audience.
 - `page-parts.ts` imports nothing that reads `schemas.ts` back: such a ring broke the assistant's drafting without a type error. A test that loads each file alone holds it.
 The independent read of your design is still running; go on with what it cannot change.
+
+THE READ OF THE DESIGN: REVISE at 03ef60422 (29 December, 02:10Z). Full text: `git show origin/claude/review-PAGES-1-design`. The direction is right, the frame rule is ACCEPTED with cure 5, `ownPages` beside `firstPages` is agreed. Take all seven cures as written and all "take along" with their named tests; write them into the design in short words and build. NO second read of the design; the read of the code asks for each by its test. Order: cures 2 and 3 first (a list that can stand twice on a page, one company for the whole page), because the rest stands on them; then 1, 5, 6; then 4 and 7.
+- Cure 2 changes the list's own code: its own page must draw byte for byte as today except for the ids and form addresses you name in the record.
+- Cure 1: "Go on anyway" stays a question, never a lock.
+- Speed: the page has a pinned line of its own; no budget of an existing page is raised.
+Then CODE FINAL PAGES-1 when the gates of what you touched are green.
