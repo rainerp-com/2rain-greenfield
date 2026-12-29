@@ -18,12 +18,10 @@ import { evaluateDerivedField, parseTerm } from './line-totals.js';
 import type { DerivedTerm } from './line-totals-schema.js';
 
 const id = z.string().min(5).max(180);
-const term = z.unknown().transform((value, context): DerivedTerm => {
-  const parsed = parseTerm(value);
-  if (parsed) return parsed;
-  context.addIssue({ code: 'custom', message: 'this is no expression' });
-  return z.NEVER;
-});
+const term = z.custom<DerivedTerm>(
+  (value) => Boolean(parseTerm(value)),
+  'this is no expression',
+);
 export const BulkValueSchema = z.union([
   z.strictObject({ set: z.json() }),
   z.strictObject({ work: term }),
