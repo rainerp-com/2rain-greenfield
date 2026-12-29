@@ -1,5 +1,96 @@
 {
   "version": 1,
   "packet": "COPY-RECORD-1",
-  "entries": []
+  "entries": [
+    {
+      "name": "copy-price-past-a-right-is-told",
+      "claim": "A price the person may not set never goes into a copy without a word: the lines that take the setup’s own are named.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "        if (copy.starts === 'asTheyWere') notTheirs.push(...less);",
+      "replacement": "        if (copy.starts === 'asTheyWere') notTheirs.push(...less.slice(1));",
+      "test": {
+        "files": ["test/postgres/record-copy-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy-prices.test.ts",
+          "name": "the customer is chosen by name, and where a price came from is told with its end",
+          "expected": "You may not set"
+        },
+        {
+          "file": "test/postgres/record-copy-prices.test.ts",
+          "name": "who may not set a price gets the setup’s own, line by line, and is told",
+          "expected": "You may not set"
+        }
+      ]
+    },
+    {
+      "name": "copy-todays-prices",
+      "claim": "A copy at today’s prices never keeps the price of the first record without a word.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "      if (found.status !== 'ready' || copy.starts === 'asTheyWere')",
+      "replacement": "      if (found.status !== 'ready' || copy.starts !== undefined)",
+      "test": {
+        "files": ["test/postgres/record-copy-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy-prices.test.ts",
+          "name": "a price that is over is asked anew",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "copy-as-it-was-read",
+      "claim": "A copy that would differ from what the person read is never made.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "        agreed: { copy: copy.id, seen: found.seen, parts },",
+      "replacement": "        agreed: { copy: copy.id },",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what changes between the look and the yes is read again",
+          "expected": "kind"
+        }
+      ]
+    },
+    {
+      "name": "copy-withheld-is-told",
+      "claim": "What a person may not see is never left out of a copy without a word.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "            hidden.add(id);\n          else if (value !== null && value !== '') values[id] = whole(value);",
+      "replacement": "            void hidden;\n          else if (value !== null && value !== '') values[id] = whole(value);",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what a person may not see is named and left out; who may not add makes nothing",
+          "expected": "not shown to you"
+        }
+      ]
+    },
+    {
+      "name": "copy-right-to-add",
+      "claim": "Nobody copies a record who may not add one of its type and of its lines.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "      )) === 'eligible'\n    );\n  };",
+      "replacement": "      )) !== ''\n    );\n  };",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what a person may not see is named and left out; who may not add makes nothing",
+          "expected": "notAllowed"
+        }
+      ]
+    }
+  ]
 }

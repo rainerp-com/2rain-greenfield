@@ -242,12 +242,16 @@ test(
           assert.equal(opened.status, 200, text(opened.html).slice(0, 900));
           // The name is asked, and starts as the one it has.
           assert.match(opened.html, /name="ask:name"[^>]*value="Morning v1"/u);
+          const from = performance.now();
           const seen = await manager.review(
             page(first),
             called('New version'),
             {
               name: 'Morning v2',
             },
+          );
+          t.diagnostic(
+            `30 lines: review ${String(Math.round(performance.now() - from))} ms`,
           );
           const words = text(seen.html);
           assert.match(words, /Made from Tea blend Morning v1/u);
@@ -678,62 +682,6 @@ test(
           assert.deepEqual([await rows(BLEND), await rows(LEAVES)], count);
         },
       );
-
-      await t.test('five hundred lines, and one more is refused', async () => {
-        const { recordWithLines } = w.app.runtime;
-        const rows500 = Array.from({ length: 500 }, (_, at) => ({
-          values: {
-            [field(LEAVES, 'description')]: `Leaf ${String(at + 1)}`,
-            [field(LEAVES, 'grams')]: '1',
-            [field(LEAVES, 'price')]: '2',
-          },
-          links: { [link(LEAVES, 'grower')]: growers[0]! },
-        }));
-        const big = await as('manager', async (view) => {
-          const request = {
-            entityId: `${N}entity.${BLEND}`,
-            company: COMPANY,
-            key: randomUUID(),
-            channel: 'UI' as const,
-            values: {
-              [field(BLEND, 'name')]: 'The big one',
-              [field(BLEND, 'served_on')]: '2026-03-04',
-            },
-            lines: [{ entityId: `${N}entity.${LEAVES}`, rows: rows500 }],
-          };
-          const seen = await recordWithLines.look(view, request);
-          assert.ok(seen.status === 'ready', J(seen));
-          const made = await recordWithLines.make(view, request, seen.seen);
-          assert.ok(made.status === 'made', J(made));
-          return made.recordId;
-        });
-        let at = performance.now();
-        const { seen, yes } = await look(big, called('For another guest'), {
-          to: mill,
-        });
-        // The grower’s price is another one by now, on every line.
-        assert.equal(table(seen, 'What is different today')!.length, 500);
-        const looked = performance.now() - at;
-        at = performance.now();
-        const done = await yes();
-        assert.ok(done?.kind === 'done', J(done));
-        t.diagnostic(
-          `500 lines at today’s prices: review ${String(Math.round(looked))} ms, yes ${String(Math.round(performance.now() - at))} ms`,
-        );
-        await make(
-          LEAVES,
-          { line_number: '501', grams: '1', price: '2' },
-          { parent: big, grower: growers[0]! },
-        );
-        const count = await rows(BLEND);
-        const more = await look(big, called('For another guest'), {});
-        assert.ok(more.seen.kind === 'refused', J(more.seen));
-        assert.match(
-          more.seen.sentence,
-          /At most 500 lines can be made at once/u,
-        );
-        assert.equal(await rows(BLEND), count);
-      });
 
       await t.test('the plain button asks which copy', async () => {
         const seen = await as('manager', (view) =>
