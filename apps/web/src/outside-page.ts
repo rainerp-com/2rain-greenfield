@@ -113,9 +113,9 @@ const STYLES = `
 .outside-preview nav{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
 .outside-preview a{min-height:32px;display:inline-flex;align-items:center}
 .outside-preview a[aria-current]{font-weight:600;text-decoration:none}
-.outside-preview section{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;border-top:1px solid #465063;padding-top:8px}
+.outside-preview section{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;border-top:1px solid var(--muted);padding-top:8px}
 .outside-preview form{display:flex;gap:12px}
-.outside-preview button{font:inherit;min-height:36px;padding:0 16px;border:1px solid #fff;border-radius:999px;background:transparent;color:#fff;cursor:pointer}
+.outside-preview button{font:inherit;min-height:36px;padding:0 16px;border:1px solid var(--sheet);border-radius:999px;background:transparent;color:var(--sheet);cursor:pointer}
 .outside-head{max-width:1120px;margin:0 auto;padding:28px 24px 0;font-weight:600;letter-spacing:-.01em}
 .outside-main{max-width:1120px;margin:0 auto;padding:24px 24px 96px;display:grid;grid-template-columns:minmax(0,1fr);gap:56px}
 .outside-words{max-width:680px}
