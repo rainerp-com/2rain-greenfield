@@ -194,8 +194,9 @@ type DraftRow = {
    * becomes a line for each when the document is saved. */
   numbers?: string;
   /** SCAN-1: the units counted here by a scan, where the line has no box that
-   * keeps a number: each is counted once. */
-  scannedUnits?: string[];
+   * keeps a number: each is counted once. `count` is what the line said after
+   * the last of them. */
+  scannedUnits?: { numbers: readonly string[]; count: string | null };
 };
 type SaveStep = {
   label: string;
@@ -270,7 +271,7 @@ const buffers = new Map<string, Buffer>();
 /** SCAN-1: the units a scan counted on a saved line that has no box for their
  * numbers, by the line: opened again, by whomever, the same unit is still on it.
  * As long as this server runs, and of the last lines alone: no table holds it. */
-const scannedOnLines = new Map<string, readonly string[]>();
+const scannedOnLines = new Map<string, NonNullable<DraftRow['scannedUnits']>>();
 const MOST_SCANNED_LINES = 10_000;
 const scannedLine = (view: RequestRuntimeView, lineId: string) =>
   `${view.tenantId} ${view.environmentId} ${lineId}`;
@@ -278,7 +279,8 @@ function rememberScanned(view: RequestRuntimeView, line: DraftRow): void {
   if (!line.scannedUnits) return;
   const key = scannedLine(view, line.id);
   scannedOnLines.delete(key);
-  if (line.scannedUnits.length) scannedOnLines.set(key, [...line.scannedUnits]);
+  if (line.scannedUnits.numbers.length)
+    scannedOnLines.set(key, line.scannedUnits);
   if (scannedOnLines.size > MOST_SCANNED_LINES)
     scannedOnLines.delete(scannedOnLines.keys().next().value!);
 }
@@ -894,7 +896,7 @@ async function editorResponse(
       ).map((value) => {
         const line = row(value);
         const scanned = scannedOnLines.get(scannedLine(view, value.recordId));
-        if (scanned) line.scannedUnits = [...scanned];
+        if (scanned) line.scannedUnits = scanned;
         if (!lineItem) return line;
         const item =
           value.relationLabels?.[lineItem.relationId]?.recordId ?? null;
@@ -2716,6 +2718,21 @@ async function editorResponse(
         })),
     );
   };
+  const countOn = (line: DraftRow) => {
+    const box = countedBox();
+    const count = box === null ? '' : String(line.values[box] ?? '');
+    return exactDecimal(count) ? count : null;
+  };
+  /** SCAN-1: who lowers how many a line has took one of its units off, and
+   * nobody knows which: each may be scanned on it again. */
+  const unitsScanned = (line: DraftRow): readonly string[] => {
+    const { numbers = [], count = null } = line.scannedUnits ?? {};
+    if (!numbers.length || count === null) return numbers;
+    const now = countOn(line);
+    if (now !== null && compareExact(now, count) >= 0) return numbers;
+    line.scannedUnits = { numbers: [], count: now };
+    return [];
+  };
   /** The box of a line that keeps the number of a batch or unit of what this
    * box names, as an act of the design reads the two; null: it has none. */
   const numberBox = (fieldId: string): string | null => {
@@ -2812,7 +2829,7 @@ async function editorResponse(
     const numbersOn = (line: DraftRow) => [
       ...(place ? [line.values[place]] : []),
       ...(line.numbers === undefined ? [] : namedNumbers(line.numbers)),
-      ...(line.scannedUnits ?? []),
+      ...unitsScanned(line),
     ];
     const its = scannedNumber
       ? mine.find((line) => numbersOn(line).some(sameNumber))
@@ -2866,6 +2883,7 @@ async function editorResponse(
       .filter(Boolean)
       .join(', ');
     const before = { ...line.values };
+    const units = unitsScanned(line);
     const number = () => String(buffer.lines.indexOf(line) + 1);
     if (has) {
       const unit =
@@ -2913,7 +2931,11 @@ async function editorResponse(
         await followQuantities(new Map([[line.id, priced]]));
       }
     }
-    if (one && !place) (line.scannedUnits ??= []).push(scannedNumber!);
+    if (!place && (one || line.scannedUnits))
+      line.scannedUnits = {
+        numbers: [...units, ...(one ? [scannedNumber!] : [])],
+        count: countOn(line),
+      };
     buffer.scanned = {
       rowId: line.id,
       added: !has && !waiting,
@@ -2949,10 +2971,13 @@ async function editorResponse(
     if (did.added) buffer.lines = buffer.lines.filter((one) => one !== line);
     else {
       line.values = { ...did.before };
-      if (did.unit)
-        line.scannedUnits = (line.scannedUnits ?? []).filter(
-          (number) => number !== did.unit,
-        );
+      if (line.scannedUnits)
+        line.scannedUnits = {
+          numbers: line.scannedUnits.numbers.filter(
+            (number) => number !== did.unit,
+          ),
+          count: countOn(line),
+        };
       for (const { fieldId } of lineInputFields)
         if (did.before[fieldId] !== did.after[fieldId])
           nextGeneration(referenceKey(line.id, fieldId));
@@ -4559,6 +4584,7 @@ async function editorResponse(
                     break;
                   }
                   step.row.record = result.readBack;
+                  if (step.row !== buffer.header) unitsScanned(step.row);
                   rememberScanned(view, step.row);
                   if (step.item !== undefined) step.row.item = step.item;
                   delete step.row.enteredValues;

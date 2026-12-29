@@ -253,7 +253,7 @@ test('a code names one record, for whoever may open it', async (t) => {
       );
     });
 
-    await t.test('moved: off there and on here, or neither', async () => {
+    await t.test('moved: off there and on here, or neither', async (at) => {
       const green = await make('kettle', 'Green kettle');
       const low = await make('shelf', 'Low shelf');
       const theirs = await make('kettle', 'Their second kettle', second);
@@ -297,7 +297,7 @@ test('a code names one record, for whoever may open it', async (t) => {
         /recordCode\.notAllowed/u,
       );
       assert.equal(await find('KT-400'), green.recordId);
-      await t.test(
+      await at.test(
         'a record answer that could not have been offered is refused',
         async () => {
           const engine = recordCodeEngines({
