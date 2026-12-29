@@ -38,6 +38,8 @@ const may = (id: string) =>
   id.includes('northstar.runtime:') ||
   id.includes('legal_entity');
 
+const HOLDS_BESIDE = 'northstar.routes:figure.holds_custom_drops';
+const LATEST_BESIDE = 'northstar.routes:figure.latest_custom_drops';
 const does = (trade: typeof HAULAGE, what: string) => names(trade).does(what);
 const lorry = {
   carries: '8000',
@@ -167,7 +169,18 @@ test('an ordinary edit is worked out at the next look', async () => {
     '“On the Trailer” after it: 16,000, 4,000 more than the 12,000 there may be. “Pulled” after it: 20,000, 6,000 more than the 14,000 there may be.',
   );
   assert.equal(rows[0]!.latest, null);
+  // The same beside the trip itself.
+  const beside = async () =>
+    (
+      await w.list(w.ana, 'custom_runs', {
+        engine: [HOLDS_BESIDE, LATEST_BESIDE],
+      })
+    ).records.find(({ recordId }) => recordId === run)!.values;
+  assert.equal((await beside())[HOLDS_BESIDE], 'northstar.routes:holds.no');
+  assert.equal((await beside())[LATEST_BESIDE] ?? null, null);
   await w.edit('Drops', drops.b, { turn: 2 });
+  assert.equal((await beside())[HOLDS_BESIDE], 'northstar.routes:holds.yes');
+  assert.ok((await beside())[LATEST_BESIDE]);
   // Too late, and by how much: the times stand all the same.
   await w.edit('Runs', run, { leaves: time('09:30') });
   const late = (await w.rows(HAULAGE)).rows;
@@ -329,24 +342,39 @@ test('nobody leaves with an order that does not hold, or is not known', async ()
 });
 
 test('a stop that is being changed at that moment: nobody waits, and it is said', async () => {
-  await w.act(w.ana, 'custom_runs', 'action_back_again', run);
+  const south = await w.make('Runs', {
+    name: 'South',
+    leaves: time('07:00'),
+    base: pinned(0),
+  });
+  const stop = await w.make(
+    'Drops',
+    {
+      name: 'Mill',
+      turn: 1,
+      takes: 5,
+      what: does(HAULAGE, 'Load again'),
+      where: pinned(5),
+    },
+    { goes_with: south },
+  );
   const held = await w.admin.connect();
   try {
     await held.query('BEGIN');
-    const { name, id } = await w.stored(drops.b);
+    const { name, id } = await w.stored(stop);
     await held.query(
       `SELECT 1 FROM north_star_module."${name}" WHERE "${id}" = $1 FOR UPDATE`,
-      [drops.b],
+      [stop],
     );
     assert.equal(
-      await leave(HAULAGE, run),
-      'Something that belongs to North is being changed by somebody else at this moment. Nothing was changed. Try again.',
+      await leave(HAULAGE, south),
+      'Something that belongs to South is being changed by somebody else at this moment. Nothing was changed. Try again.',
     );
   } finally {
     await held.query('ROLLBACK');
     held.release();
   }
-  assert.equal(await leave(HAULAGE, run), 'succeeded');
+  assert.equal(await leave(HAULAGE, south), 'succeeded');
 });
 
 test('a second company sees nothing, and gets nothing', async () => {
@@ -379,10 +407,13 @@ test('with any one list away: the same, or nothing', async () => {
     run: (work) => w.run(w.ana.actor, (view) => work(view as never)),
     company: COMPANY,
   });
-  assert.deepEqual(
-    asked,
-    [HAULAGE, REPAIRS, MADE_UP].map((one) => names(one).source).sort(),
-  );
+  assert.deepEqual([...asked].sort(), [
+    'northstar.routes:figure.holds_custom_drops',
+    'northstar.routes:figure.latest_custom_drops',
+    'northstar.routes:source.stops_custom_drops',
+    'northstar.routes:source.stops_custom_house_calls',
+    'northstar.routes:source.stops_custom_zorbs',
+  ]);
 });
 
 test('five thousand stops are worked out, and more is refused in words', async (t) => {

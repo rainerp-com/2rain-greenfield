@@ -59,6 +59,19 @@ const hides = (roleKey: string, entity: string, ...hiddenFields: string[]) => ({
 export const placeRelease = (...more: readonly unknown[]) =>
   roleReadsRelease(
     ...[HAULAGE, REPAIRS, MADE_UP].flatMap(placeDesign),
+    // The two columns that the plan has beside a trip.
+    {
+      kind: 'saveListView',
+      surface: at('surface', 'runs_list'),
+      label: 'What does not hold',
+      columns: [
+        at('list_column', 'runs_list_name'),
+        'northstar.routes:figure.holds_custom_drops',
+        'northstar.routes:figure.latest_custom_drops',
+      ],
+      sort: [],
+      filters: [],
+    },
     ...Object.values(KEPT).map(role),
     hides(
       KEPT.weight,

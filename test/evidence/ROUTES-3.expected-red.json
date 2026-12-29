@@ -16,6 +16,11 @@
           "file": "test/postgres/place-plan.test.ts",
           "name": "who may not read one part of it is told nothing by it",
           "expected": "no-weight"
+        },
+        {
+          "file": "test/postgres/place-plan.test.ts",
+          "name": "nobody leaves with an order that does not hold, or is not known",
+          "expected": "waits for something you cannot see"
         }
       ]
     },
