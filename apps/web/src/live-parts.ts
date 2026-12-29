@@ -161,6 +161,7 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-between{padding:8px 12px;border-left:3px solid var(--rule-2);background:var(--sheet);color:var(--ink-2)}
 .live-between p{margin:0 0 4px}
 .live-scope button.live-link{display:inline;height:auto;min-height:0;padding:0;border:0;background:none;color:var(--accent-text);font:inherit;line-height:1.45;text-align:left;overflow-wrap:anywhere}
+.live-scope :is(button.live-link,button.live-chat){box-shadow:none}
 .live-scope button.live-link:hover{text-decoration:underline}
 .live-side{display:none;flex-direction:column;min-width:0;min-height:0;background:var(--sheet)}
 .live-scope .live-side>header{min-height:44px}
@@ -200,6 +201,7 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-on-page .live-log{min-height:120px;max-height:min(60vh,560px)}
 .live-on-page .live-rows{max-height:min(60vh,560px)}
 .live-on-page[data-live-one] :is(.live-named,.live-naming,.live-side,.live-empty,.live-over){display:none}
+@media (min-width:801px){.live-scope .live-tasks form button[type=submit]{height:30px}}
 @media (max-width:800px){.live-scope button.live-link{height:auto;min-height:0;padding:0}.live-scope input:not([type=checkbox]){height:44px;font-size:16px}.live-scope textarea{font-size:16px}.live-scope button,.live-scope form button[type=submit]{height:44px;min-height:44px;padding:0 14px}.live-scope button.live-chat{height:auto}}
 `,
     'utf8',

@@ -163,7 +163,10 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   /** Signed out, a right that ended, or closed for this company: from then on
    * nothing is shown that was read before. */
   const closed = (status) => status === 401 || status === 403 || status === 404;
+  let barred = false;
+  const BARRED = 'Not shown to you.';
   const gone = () => {
+    barred = true;
     // First what was read, whatever else may fail.
     clear();
     chats = [];
@@ -177,7 +180,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const wants = async (action, body) => {
     const response = await post(action, body);
     const answer = response.status === 204 ? {} : await response.json().catch(() => ({}));
-    if (closed(response.status)) gone();
+    if (closed(response.status)) gone(); else barred = false;
     if (!response.ok) throw new Error(answer.text || 'This did not work. Try again.');
     return answer;
   };
@@ -633,6 +636,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       const response = await post('watch', { conversation: owner, after: shown }, mineOnly.signal);
       if (!wanted()) return;
       there = response.status !== 204;
+      if (response.ok) barred = false;
       if (closed(response.status)) { gone(); return; }
       if (!response.ok) throw new Error('no answer');
       if (there) await lines(response, wanted, take);
@@ -690,7 +694,13 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (!KEPT) return;
     root.toggleAttribute('data-live-one', !kept());
     if (!kept()) return;
-    if (FIXED) { part('empty').hidden = shown > 0 || sending.length > 0; return; }
+    if (FIXED) {
+      const empty = part('empty');
+      empty.dataset.liveSays ??= empty.textContent;
+      empty.textContent = barred ? BARRED : empty.dataset.liveSays;
+      empty.hidden = shown > 0 || sending.length > 0;
+      return;
+    }
     const listed = chats.find((one) => one.id === conversation);
     const now = state || listed;
     part('name').textContent = !conversation ? 'New ' + ONE : listed?.name || state?.name || 'New ' + ONE;
@@ -785,26 +795,37 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (minutes < 60 * 24) return Math.round(minutes / 60) + ' h';
     return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
-  /** What was pressed. A button that goes dead for a moment loses the keyboard,
-   * and the browser no longer says where it was. */
-  let pressed = null;
+  // A pressed button is off until its answer is there, and the browser takes the
+  // keyboard from a button that is off. So its place is kept until then.
+  let held = null;
+  const switchOff = (one) => {
+    if (document.activeElement === one) held = one.dataset.key;
+    one.disabled = true;
+  };
+  const switchOn = (one) => {
+    one.disabled = false;
+    if (held === one.dataset.key && document.activeElement === document.body) one.focus();
+    held = null;
+  };
   const keepFocus = (within, change) => {
     const at = document.activeElement;
-    const lost = at === document.body || at === null;
-    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : lost ? pressed : null;
-    if (within.contains(at) || !lost) pressed = null;
+    const lost = at === document.body && held && within.querySelector('[data-key="' + CSS.escape(held) + '"]');
+    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : lost ? held : null;
+    if (place) held = null;
     const top = within.scrollTop;
     change();
     within.scrollTop = top;
-    if (place && !within.contains(document.activeElement))
-      within.querySelector('[data-key="' + CSS.escape(place) + '"]')?.focus();
+    if (!place || within.contains(document.activeElement)) return;
+    const back = within.querySelector('[data-key="' + CSS.escape(place) + '"]');
+    // At the top a task cannot go up any more: its row keeps the keyboard.
+    (back?.disabled ? back.closest('li')?.querySelector('[data-key]:not(:disabled)') : back)?.focus();
   };
   const keyed = (node, name) => { node.dataset.key = name; return node; };
   let listed = '';
   const showList = () => {
     const find = part('find').value.trim().toLowerCase();
     part('find').hidden = chats.length <= SHORT;
-    const now = JSON.stringify([chats.map(({ id, name, says, group, lastAt, leadId }) => [id, name, says, group, ago(lastAt), leadId]), find, [...opened]]);
+    const now = JSON.stringify([chats.map(({ id, name, says, group, lastAt, leadId }) => [id, name, says, group, ago(lastAt), leadId]), find, [...opened], barred]);
     if (now === listed) { showTalk(); return; }
     listed = now;
     const rows = part('rows');
@@ -833,7 +854,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
           const by = one.leadId && nameNow(one.leadId);
           open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'live-muted'));
           if (group === 'needsYou' || group === 'working') {
-            const end = keyed(row.appendChild(button('Stop', null, () => { end.disabled = true; halt(one.id); })), 'stop-' + one.id);
+            const end = keyed(row.appendChild(button('Stop', null, () => { switchOff(end); halt(one.id); })), 'stop-' + one.id);
             end.setAttribute('aria-label', 'Stop ' + one.name);
             end.disabled = one.now === 'stopping';
           }
@@ -842,7 +863,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
           keyed(section.appendChild(button('Show all ' + all.length, 'live-link', () => { opened.add(group); showList(); })), 'all-' + group);
       }
       if (!rows.children.length)
-        rows.appendChild(element('p', find ? 'None has this in its name.' : 'No ' + MANY + ' yet.' + (has('talk') ? ' What you write begins the first one.' : ''), 'live-muted'));
+        rows.appendChild(element('p', barred ? BARRED : find ? 'None has this in its name.' : 'No ' + MANY + ' yet.' + (has('talk') ? ' What you write begins the first one.' : ''), 'live-muted'));
       if (chats.length >= 200) rows.appendChild(element('p', 'Only the newest 200 are shown.', 'live-muted'));
     });
     const needs = chats.filter(({ group }) => group === 'needsYou').length;
@@ -882,7 +903,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     }
   };
   const showTasks = () => {
-    const now = JSON.stringify([tasks, tasks.map(({ runId }) => runId && nameNow(runId))]);
+    const now = JSON.stringify([barred, tasks, tasks.map(({ runId }) => runId && nameNow(runId))]);
     const open = tasks.filter(({ state: at }) => at === 'open' || at === 'taken');
     const count = part('task-count');
     count.hidden = open.length === 0;
@@ -900,7 +921,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       tick.type = 'checkbox';
       tick.checked = task.state === 'done';
       tick.setAttribute('aria-label', task.title);
-      tick.addEventListener('change', () => { pressed = tick.dataset.key; tick.disabled = true; changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
+      tick.addEventListener('change', () => { switchOff(tick); changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
       item.appendChild(tick);
       const words = item.appendChild(element('div'));
       words.appendChild(element('span', task.title, 'live-task-name'));
@@ -914,7 +935,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
         words.appendChild(element('p', (task.stuck ? 'Stuck, because something before it was dropped: ' : 'Waits for: ') + task.waitsFor.map(titled).join(', '), task.stuck ? 'live-error' : 'live-muted'));
       const does = item.appendChild(element('div', null, 'live-task-does'));
       const act = (text, name, what, off) => {
-        const one = keyed(does.appendChild(button(text, null, () => { pressed = one.dataset.key; one.disabled = true; changeTask({ ...what, task: task.taskId }).then((done) => { if (!done) one.disabled = false; }); })), name + task.taskId);
+        const one = keyed(does.appendChild(button(text, null, () => { switchOff(one); changeTask({ ...what, task: task.taskId }).then((done) => { if (done) held = null; else switchOn(one); }); })), name + task.taskId);
         one.setAttribute('aria-label', (name === 'up-' ? 'Move up: ' : name === 'down-' ? 'Move down: ' : text + ': ') + task.title);
         one.disabled = Boolean(off);
       };
@@ -933,7 +954,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       box.replaceChildren();
       const list = box.appendChild(element('ol'));
       open.forEach((task, at) => list.appendChild(row(task, at)));
-      if (!open.length) list.replaceWith(element('p', 'Nothing is open.', 'live-muted'));
+      if (!open.length) list.replaceWith(element('p', barred ? BARRED : 'Nothing is open.', 'live-muted'));
       const over = tasks.filter((task) => !open.includes(task)).reverse();
       if (!over.length) return;
       const past = box.appendChild(element('details'));

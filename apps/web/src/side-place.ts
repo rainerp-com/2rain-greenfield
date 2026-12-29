@@ -119,6 +119,7 @@ const STYLES = `
   .side-place[data-show=tasks]:not([data-live-one]) .live-tasks{position:static;flex:0 0 clamp(230px,26%,340px);border-left:1px solid var(--rule)}
   .side-bar [data-live-show-chats]{display:none}
 }
+.side-place [data-live-wide][aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
 .side-resize{display:none}
 @media (min-width:960px){
   body:has(.side-place:not([hidden])){--dock-width:clamp(320px,var(--side-width,420px),50vw)}

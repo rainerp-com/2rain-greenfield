@@ -535,11 +535,6 @@ export async function startComposedApplication(
   }
   authorities = loopbackAuthorities(host, address.port);
   let closed = false;
-  // A page that asks again every few seconds keeps its connection in use, and
-  // `server.close` would wait for it for as long as that page is open.
-  server.prependListener('request', (_request, response) => {
-    if (closed) response.setHeader('connection', 'close');
-  });
   return Object.freeze({
     baseUrl: `http://${host}:${String(address.port)}`,
     async close() {
@@ -548,9 +543,17 @@ export async function startComposedApplication(
       assistant?.close();
       // Before the server: an open answer would keep it open.
       await closeRuns();
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
+      // An open page with the panel asks every few seconds, so its connection
+      // never rests long enough to go by itself. What is being answered is
+      // finished first.
+      const letGo = setInterval(() => server.closeIdleConnections(), 100);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+      } finally {
+        clearInterval(letGo);
+      }
       await stopAddresses();
       await workflows?.close();
       await bills?.close();

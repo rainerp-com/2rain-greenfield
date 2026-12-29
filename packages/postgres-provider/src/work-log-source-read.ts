@@ -18,8 +18,9 @@ registerEngineSourceReader({
       only?.by?.columnId === WORK_LOG.record ? only.by.values : [];
     const [entityId, recordId] = named?.split(' ') ?? [];
     // It answers for one record and lists none.
-    if (!entityId || !recordId || !partIds.includes(entityId))
-      return { kind: 'rows', rows: [] };
+    if (!entityId || !recordId) return { kind: 'rows', rows: [] };
+    // Kept from this person: a refusal, never a log with nothing in it.
+    if (!partIds.includes(entityId)) return { kind: 'refused' };
     const query = workLogReadOf(
       (
         view.projections.query.payload as {

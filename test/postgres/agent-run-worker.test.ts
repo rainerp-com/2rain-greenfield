@@ -1,4 +1,4 @@
-// postgres-suite: postgres-816 (estimate 300 s)
+// postgres-suite: postgres-848 (estimate 300 s)
 // AI-BASE-1: the worker of the AI's runs, on the real database and the real
 // operation gateway. The model is scripted: it goes by what it reads in the
 // conversation, never by how often it was called, as a new process would.
@@ -276,6 +276,13 @@ function around(
     },
   };
 }
+
+const untilTrue = async (is: () => Promise<boolean>) => {
+  for (const began = performance.now(); !(await is());) {
+    assert.ok(performance.now() - began < 20_000, 'it never came to that');
+    await new Promise((done) => setTimeout(done, 10));
+  }
+};
 
 // -------------------------------------------------------------------- the page
 
@@ -687,10 +694,10 @@ test('the worker of the AI on the real gateway', async (t) => {
         );
         const before = await process(adapter(answers));
         const { id, card } = await before.page().untilCard('order PATIENT');
-        assert.match(
-          JSON.stringify(card.reasons),
-          /Your company wants a person to say yes to this/u,
-        );
+        // Nothing else: several steps or a new record ask nobody by themselves.
+        assert.deepEqual(card.reasons, [
+          'Your company wants a person to say yes to this.',
+        ]);
         await before.close();
         assert.equal((await stateOf(id)).worker, null);
         const app = await process(adapter(answers));
@@ -738,6 +745,78 @@ test('the worker of the AI on the real gateway', async (t) => {
           await limits('manager', (them) => them.lift(limitId));
         }
       });
+
+      await t.test(
+        'a question written while the page is reading comes whole: its card is never shown without it',
+        async () => {
+          const limitId = await limits('manager', (them) =>
+            them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
+          );
+          const go = Promise.withResolvers<undefined>();
+          // Between how the chat stands and its words, once.
+          let between: (() => Promise<unknown>) | null = null;
+          const app = await process(
+            adapter(async (what) => {
+              await go.promise;
+              return answers(what);
+            }),
+            {
+              runtime: {
+                ...runtime,
+                agentRuns: {
+                  ...runtime.agentRuns!,
+                  ofPerson: (view, companyId) =>
+                    new Proxy(runtime.agentRuns!.ofPerson(view, companyId), {
+                      get(target, name) {
+                        const value = Reflect.get(
+                          target,
+                          name,
+                          target,
+                        ) as unknown;
+                        if (typeof value !== 'function') return value;
+                        if (name !== 'words')
+                          return value.bind(target) as unknown;
+                        return async (
+                          ...asked: Parameters<typeof target.words>
+                        ) => {
+                          const now = between;
+                          between = null;
+                          await now?.();
+                          return target.words(...asked);
+                        };
+                      },
+                    }),
+                },
+              },
+            },
+          );
+          try {
+            const page = app.page();
+            const { id } = await page.get('say', {
+              text: 'order BETWEEN',
+              startId: randomUUID(),
+            });
+            between = async () => {
+              go.resolve(undefined);
+              await untilTrue(
+                async () => runStanding(await stateOf(id!)).now === 'needsYes',
+              );
+            };
+            const open = (await page.history(id!))!;
+            assert.equal(between, null);
+            const card = open.transcript.find(({ type }) => type === 'plan');
+            assert.ok(card);
+            assert.deepEqual(open.pending, card);
+            assert.equal(await page.decide(id!, card, false), 204);
+            await page.rested(id!);
+            assert.deepEqual(troubles, []);
+          } finally {
+            go.resolve(undefined);
+            await app.close();
+            await limits('manager', (them) => them.lift(limitId));
+          }
+        },
+      );
 
       await t.test(
         'a closed page stops nothing; words are read while it works; one slow chat holds up no other',
@@ -1314,12 +1393,14 @@ test('the worker of the AI on the real gateway', async (t) => {
           try {
             const page = app.page();
             const wise = await page.whole('wise');
-            assert.equal(wise.answer.text, 'found another way after 5');
+            // The first answer is news. Told with the fourth repeat, the fifth
+            // result; the sixth is of the other way.
+            assert.equal(wise.answer.text, 'found another way after 6');
 
             const { id, answer } = await page.whole('stubborn');
             assert.match(String(answer.text), /Tell me how to go on/u);
             const run = await stateOf(id);
-            assert.equal(run.steps.length, RUN_LIMITS.circle);
+            assert.equal(run.steps.length, 1 + RUN_LIMITS.circle);
             assert.equal(runStanding(run).now, 'waitsForPerson');
             // What the person says is an answer to it, and it begins afresh.
             const after = await page.whole('leave it', id);
@@ -1330,7 +1411,7 @@ test('the worker of the AI on the real gateway', async (t) => {
             const lead = await page.whole('ask the other');
             assert.match(
               JSON.stringify(lead.events),
-              /the same answer (?:came|comes) back/u,
+              /what I ask brings the same answer again and again/u,
             );
             const helper = (await stateOf(lead.id)).helpers[0]!;
             assert.equal(

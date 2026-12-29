@@ -406,6 +406,8 @@ test(
                 .first()
                 .waitFor({ state: 'detached' });
               assert.doesNotMatch(await radio.innerText(), /Heard you|Ana/u);
+              // Never told as nothing.
+              await has(radio, /Not shown to you\./u);
             },
           );
 

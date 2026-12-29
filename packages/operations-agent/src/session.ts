@@ -2540,6 +2540,9 @@ export class OperationsAgentSession {
           reason: 'Your company does not let the AI do this.',
           note: 'nothing was written; the plan was not created. Tell the person that a limit of their company forbids it; do not try another way round.',
         };
+      // With a keeper nothing asks because of what it is, so no card says so.
+      // Only a record opened beside a step still waits for its own sake.
+      const byKind = !keeper || steps.some((step) => step.opening);
       const reasons = [
         ...new Set([
           ...(may?.may === 'ask'
@@ -2547,15 +2550,15 @@ export class OperationsAgentSession {
             : []),
           ...warned,
           ...steps
-            .filter((step) => step.risk.riskClass !== 'reversible')
+            .filter((step) => byKind && step.risk.riskClass !== 'reversible')
             .map((step) => step.risk.reason),
         ]),
       ];
-      if (only?.risk.riskClass === 'reversible' && !only.prior)
+      if (byKind && only?.risk.riskClass === 'reversible' && !only.prior)
         reasons.push(
           'Undo needs the previous value of every changed field, so this needs your OK.',
         );
-      if (steps.length > 1)
+      if (byKind && steps.length > 1)
         reasons.push('This plan has multiple steps, so it needs your OK.');
       const presentation: PlanForApproval = {
         planId,
