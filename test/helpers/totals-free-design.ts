@@ -190,7 +190,7 @@ async function openHarbours(
     local: string,
     values: Record<string, string>,
     links: Record<string, string> = {},
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const recordId = randomUUID();
     const done = await world.invoke(`${local}_create`, {
@@ -206,7 +206,11 @@ async function openHarbours(
     assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
     return recordId;
   };
-  const get = async (local: string, recordId: string, company = COMPANY) =>
+  const get = async (
+    local: string,
+    recordId: string,
+    company: string = COMPANY,
+  ) =>
     (
       await world.runtime.entry.run(manager, (view) =>
         world.runtime.queryGateway.invoke(view, {

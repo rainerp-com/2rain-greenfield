@@ -30,6 +30,6 @@ Before, on 4 cores, the bound set to 100,000 (`test/performance/linked-records-m
 1. A save counts only **lines** (`parentScopedChild`). A linked record is never counted and never refused. The lock on its record stays, so a rule still reads a settled total.
 2. The lines of a document keep their bound and their words.
 3. The database adds up, as today. A kept sum would be a second truth to repair, for a decision that costs 0.05 s at 100,000 records: not built.
-4. A sum over linked records has room for 20 digits before the point, in the read and in a rule, whatever its design pinned. The pinned room was made for 1,000 records.
+4. A sum keeps the room its design pinned: 18 digits before the point for the narrowest field a company can add up, 20 for its own numbers and money. That is no limit of use; Customize says it where the total is approved.
 5. Clocked time over linked records is added over up to 100,000 records, the most its database function takes; past that the figure says "Too large to show here". That one limit is named in Customize, where the total is approved.
 6. No byte of a design changes: the runtime decides by the kind of the link.

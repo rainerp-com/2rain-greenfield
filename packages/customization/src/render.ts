@@ -173,6 +173,8 @@ import {
   derivedOperandIds,
   termHeaderReads,
 } from '../../canonical-model/src/line-totals.js';
+import { UNREAD_TOTALS } from '../../canonical-model/src/made-totals.js';
+import { MAXIMUM_TIMED_RECORDS } from '../../canonical-model/src/time-totals.js';
 import type {
   DerivedDecimalDeclaration,
   DerivedTerm,
@@ -2633,6 +2635,39 @@ export function renderReleaseDiff(input: {
         : ''
     }`;
   };
+  // TOTALS-FREE-1: linked records have no most, so what a total of them
+  // cannot hold is said before anybody gets there.
+  const wholeDigits = (entry: Json): number | null => {
+    const inner = ((to as { rollups?: readonly Json[] }).rollups ?? []).find(
+      (total) => total.fieldId === entry.aggregandFieldId,
+    );
+    const type = to.fields.find((f) => f.fieldId === entry.aggregandFieldId)
+      ?.fieldType as Json | undefined;
+    const each =
+      entry.operator === 'count'
+        ? null
+        : inner
+          ? wholeDigits(inner)
+          : type
+            ? Number(type.precision) - Number(type.scale)
+            : null;
+    return each !== null && entry.operator === 'sum'
+      ? each + String(entry.maximumLines).length
+      : each;
+  };
+  const roomOfLinked = (entry: Json): string => {
+    if (
+      entry.operator !== 'sum' ||
+      relationOf(String(entry.relationId))?.ownership !== 'reference'
+    )
+      return '';
+    if (clockedTotal(entry.aggregandFieldId))
+      return ` It adds the time of up to ${MAXIMUM_TIMED_RECORDS.toLocaleString('en-US')} records; past that it says “${UNREAD_TOTALS.tooLarge}”, and saving a record is never refused for it.`;
+    const digits = wholeDigits(entry);
+    return digits === null
+      ? ''
+      : ` However many records there are, it has room for ${String(digits)} digits before the point; a longer figure says “${UNREAD_TOTALS.tooLarge}”, and a rule that goes by it then refuses.`;
+  };
   // X12 fix round: every absence default is shown, so the approver reads
   // the formula the server actually runs.
   const defaults = (entry: Json): string =>
@@ -2695,7 +2730,7 @@ export function renderReleaseDiff(input: {
     [
       'rollups',
       (entry) =>
-        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${aggregateLine(entry)}, computed when it is read.`,
+        `Shows “${String(entry.label)}” on ${entityLabel(to, String(entry.entityId))} as ${aggregateLine(entry)}, computed when it is read.${roomOfLinked(entry)}`,
     ],
     [
       'derivedTotals',

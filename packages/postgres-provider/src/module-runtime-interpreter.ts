@@ -247,7 +247,10 @@ import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
 import { hasCondition } from '../../canonical-model/src/list-conditions.js';
 import { listConditions } from './list-condition-sql.js';
-import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
+import {
+  DEFAULT_TIME_TOTAL_SCALE,
+  MAXIMUM_TIMED_RECORDS,
+} from '../../canonical-model/src/time-totals.js';
 import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
 import {
   countBetweenMoments,
@@ -13106,7 +13109,9 @@ async function rederiveLine(
  * the caller), header row, new line rows. An update, archive or restore locks
  * its own row first, so no writer holds the header and waits on an existing
  * line. Create and restore then count the header's LIVE lines under the lock
- * and refuse line N+1 by name (obligation 1).
+ * and refuse line N+1 by name (obligation 1). A record that only links to it
+ * takes the same lock, so that a rule reads a settled total, and is never
+ * counted or refused (TOTALS-FREE-1).
  */
 async function lockTotalledParents(
   client: PoolClient,
@@ -13183,6 +13188,9 @@ async function lockTotalledParents(
     if (!locked.rowCount) continue;
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
+    // TOTALS-FREE-1: only the lines of a document have a most. How many
+    // records link to one is no reason to refuse a save, nor to count them.
+    if (relation.ownership !== 'parentScopedChild') continue;
     const values: unknown[] = [parentId];
     const live = await client.query<{ lines: string }>(
       `SELECT count(*)::text AS lines
@@ -27272,8 +27280,13 @@ function resolveAggregatePlan(
     parentColumn: relation.relationColumn.physicalName,
     aggregandColumn,
     ...(aggregandTotal ? { aggregandTotal } : {}),
+    // TOTALS-FREE-1: of linked records there may be more than a design wrote
+    // down; their clocked time is added over as many as its function takes.
     ...(spec.maximumLines !== undefined
-      ? { maximumLines: spec.maximumLines }
+      ? {
+          maximumLines:
+            spec.source === 'link' ? MAXIMUM_TIMED_RECORDS : spec.maximumLines,
+        }
       : {}),
     operator: spec.operator,
     precision: spec.precision,
