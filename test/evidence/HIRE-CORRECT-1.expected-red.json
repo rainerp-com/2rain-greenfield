@@ -520,9 +520,9 @@
     {
       "name": "hc1-earlier-by-hand-forgotten",
       "claim": "What was billed by hand for a booking that was taken back is asked to be credited until it is.",
-      "file": "packages/postgres-provider/src/billing-generate.ts",
-      "original": "? await standingOn(earlier, told.earlier)",
-      "replacement": "? await standingOn(earlier, [])",
+      "file": "packages/postgres-provider/src/billing-corrected.ts",
+      "original": "    earlier.map((id) => handMark(id, plan.id)),",
+      "replacement": "    [],",
       "test": {
         "files": ["test/postgres/hire-corrections-owed.test.ts"],
         "namePattern": "^(?:what was billed belongs to its booking, and what of a credit is owed again is said by the day|billed by hand for a booking that was taken back and booked again: that it is to be credited is said until it is)$"

@@ -428,13 +428,17 @@ export async function billingPlannedPrice(
   /** What of it only a least amount or time of the rule added (`asksLeast`). */
   readonly least?: LeastAdded | undefined;
   /** Its lines that stand on issued invoices, without those of an earlier
-   * booking (`since`): also where it is priced as the next charge will be. */
+   * booking (`since`). */
   readonly issued: readonly PlannedLine[];
+  /** Every stored line of the rule, and which of them the price left out. */
+  readonly stored: readonly PlannedLine[];
+  readonly since: string | undefined;
+  readonly again: string | undefined;
   /** MONEY-ASKS-1: what each line that was let go counts as billed; null
    * where what its days cost now cannot be told. */
   readonly waived: ReadonlyMap<string, bigint | null>;
 }> {
-  const answer: PlannedAnswer = { issued: [] };
+  const answer: PlannedAnswer = { issued: [], stored: [] };
   await reviewService(pool, request, undefined, undefined, {
     ...planned,
     answer,
@@ -452,6 +456,9 @@ export async function billingPlannedPrice(
     parts: answer.parts ?? {},
     least: answer.least,
     issued: answer.issued,
+    stored: answer.stored,
+    since: answer.since,
+    again: answer.again,
     waived: answer.waived ?? new Map(),
   };
 }
@@ -465,6 +472,9 @@ interface PlannedAnswer {
   least?: LeastAdded | undefined;
   currency?: string;
   issued: readonly PlannedLine[];
+  stored: readonly PlannedLine[];
+  since?: string | undefined;
+  again?: string | undefined;
   waived?: ReadonlyMap<string, bigint | null> | undefined;
 }
 
@@ -903,12 +913,10 @@ async function reviewService(
         startOfIssued(billed.lines),
         ask,
       );
-      planned.answer.issued = stored.lines.filter(
-        (line) =>
-          line.issued &&
-          !line.released &&
-          !ofEarlierBooking(line, planned.since),
-      );
+      planned.answer.issued = issued;
+      planned.answer.stored = stored.lines;
+      planned.answer.since = since;
+      planned.answer.again = again;
       planned.answer.waived = ask?.counted;
       planned.answer.currency = p.currency;
       planned.answer.cents = cents;

@@ -3,7 +3,7 @@
  * DATES-PRICE-1 on PostgreSQL: the form that changes the dates of a booking
  * names what the next bill will ask, also after a hand-over that was billed was
  * taken back and the price changed since; what is billed too much or still owed
- * is reckoned beside it as before.
+ * is reckoned beside it (DATES-CREDIT-1: credit-of-new-dates.test.ts).
  *
  * Worked out by hand: 90.00 a day, then 100.00 a day; a cart also has one fee of
  * 20.00. Hires and carts are a test case only (rule 17).
@@ -84,8 +84,9 @@ const LONGER = { start: FIRST, end: '2026-06-08T09:00' };
 const STAYS = 'An invoice that was issued does not change.';
 const SETTLES =
   'An invoice that was issued does not change; the next charge settles the difference.';
-const OTHER_PRICES =
-  'What is invoiced is compared at the prices it was billed at; the next charge asks the price above.';
+/** DATES-CREDIT-1: what was billed for an earlier booking, in Generate's words. */
+const earlier = (cents: string) =>
+  `CAD ${cents} is billed for an earlier booking of this record whose hand-over was taken back: give a credit for CAD ${cents} on HI.`;
 /** What the form says of a rule by use; null: the price does not change. */
 const price = (
   { end }: { readonly end: string },
@@ -366,7 +367,10 @@ test(
             await now();
             await bookedAgain(moved);
             const { says } = await asBilled(moved, NEW, 3, 9000);
-            assert.equal(says, price(NEW, '300.00', '270.00', SETTLES));
+            assert.equal(
+              says,
+              price(NEW, '300.00', '270.00', `${STAYS} ${earlier('90.00')}`),
+            );
           },
         );
         await t.test('only a draft was made for the first one', async () => {
@@ -389,7 +393,15 @@ test(
           await now();
           await bookedAgain(loanMoved);
           const { says } = await asBilled(loanMoved, NEW, 3, 11000, LOANS);
-          assert.equal(says, price(NEW, '320.00', '290.00', SETTLES));
+          assert.equal(
+            says,
+            price(
+              NEW,
+              '320.00',
+              '290.00',
+              `${STAYS} ${earlier('20.00')} ${earlier('90.00')}`,
+            ),
+          );
         });
         await t.test(
           'the same booking, moved: the bill keeps the price it was billed at, and so does the form',
@@ -400,7 +412,7 @@ test(
           },
         );
         await t.test(
-          'for less than was billed: the balance stays, and what it is reckoned at is said',
+          'for less than was billed for another booking: all of it is to be credited, as Generate says',
           async () => {
             await now();
             await shorter.startAt(THIRD);
@@ -412,7 +424,7 @@ test(
                 TWO_DAYS,
                 '200.00',
                 '300.00',
-                `${STAYS} CAD 270.00 is invoiced (HI CAD 270.00 still stands). It costs CAD 180.00, and CAD 270.00 stands billed. That is CAD 90.00 too much: give a credit for CAD 90.00 on HI. ${OTHER_PRICES}`,
+                `${STAYS} ${earlier('270.00')}`,
               ),
             );
             assert.match(
@@ -422,7 +434,7 @@ test(
           },
         );
         await t.test(
-          'billed for two hand-overs that were both taken back: no price, and why',
+          'two hand-overs that were both taken back: no price, and why',
           async () => {
             await now();
             await bookedAgain(twice);
@@ -439,12 +451,12 @@ test(
               await done((await put(twice, 'never')).press());
             assert.equal(
               (await newDates(twice, NEW)).says,
-              'The price for these dates could not be worked out. It was billed for more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
+              'The price for these dates could not be worked out. It has more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
             );
           },
         );
         await t.test(
-          'billed by hand after a booking was taken back: every word of the balance stays',
+          'billed by hand after a booking was taken back: it counts, and the next charge bills all of the time',
           async () => {
             await now();
             await bookedAgain(handAgain);
@@ -455,7 +467,7 @@ test(
                 NEW,
                 '300.00',
                 '270.00',
-                `${STAYS} CAD 130.00 is invoiced (HI CAD 40.00, HI CAD 90.00 still stands). It costs CAD 270.00, and CAD 130.00 stands billed. The next charge bills CAD 180.00 by itself. That is CAD 40.00 too much: give a credit for CAD 40.00 on HI or HI. ${OTHER_PRICES}`,
+                `${STAYS} ${earlier('90.00')} CAD 40.00 is invoiced (HI CAD 40.00 still stands). It costs CAD 300.00, and CAD 40.00 stands billed. The next charge bills CAD 300.00 by itself. That is CAD 40.00 too much: give a credit for CAD 40.00 on HI.`,
               ),
             );
           },

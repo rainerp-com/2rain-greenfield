@@ -125,10 +125,12 @@ import {
 } from '../../canonical-model/src/let-go.js';
 import { letGoLines } from './let-go.js';
 import {
+  billedForEarlier,
   chargeBalance,
   correctedUse,
   datesCorrected,
   handMark,
+  leftOf,
   notBilledAgain,
   standingOf,
   type Standing,
@@ -1092,8 +1094,6 @@ export async function reviewChargeBinding(
         { entityId: entity.entityId, recordId },
       ),
     );
-  const leftOf = (one: Standing) =>
-    BigInt(one.issued) + BigInt(one.byHand) - sumOf(one.credits);
   const sumOf = (lines: readonly { readonly cents: string }[]) =>
     lines.reduce((sum, line) => sum + BigInt(line.cents), 0n);
   const money = (cents: bigint) => `${plan.currency} ${centsText(cents)}`;
@@ -1140,9 +1140,18 @@ export async function reviewChargeBinding(
       }
     : all;
   const reminder =
-    told?.earlier.length && all.lines.length
-      ? await standingOn(earlier, told.earlier)
-      : null;
+    told &&
+    (await o.onClient((client) =>
+      billedForEarlier(
+        client,
+        reads,
+        issued,
+        { entityId: entity.entityId, recordId },
+        plan,
+        all.lines,
+        told,
+      ),
+    ));
   // RATE-START-1 B3: before any price is looked up, so the refusal is this one
   // and not a price that is missing under the earlier form.
   // EARLY-OUT-1: nor time counted from the other kind of start.
@@ -1475,11 +1484,9 @@ export async function reviewChargeBinding(
         if (!creditDrafts.some((one) => one.recordId === recordId))
           creditDrafts.push({ entityId, recordId });
     };
-    if (reminder && leftOf(reminder) > 0n) {
-      named(reminder);
-      said.push(
-        `${money(leftOf(reminder))} is billed for an earlier booking of this record whose hand-over was taken back: ${creditWords(leftOf(reminder), reminder, plan.currency)}`,
-      );
+    if (reminder) {
+      named(reminder.standing);
+      said.push(reminder.words);
     }
     const standing =
       corrected && (await standingOn(stored.lines, [corrected.id]));

@@ -14,13 +14,19 @@ import {
   billingEvidenceQuery,
   type BillingPlan,
 } from '../../canonical-model/src/billing.js';
+import {
+  ofEarlierBooking,
+  type BillingCoverageLine,
+} from '../../canonical-model/src/billing-charge-set.js';
 import { BillingReviewRefusal } from '../../canonical-model/src/billing-evidence.js';
 import {
+  creditWords,
   owedOf,
   type ChargeBalance,
 } from '../../canonical-model/src/charge-balance.js';
 import type { LetGoLine } from '../../canonical-model/src/let-go.js';
 import type { SurfaceComposition } from '../../canonical-model/src/schemas.js';
+import { centsText } from '../../canonical-model/src/taken-billing-words.js';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
@@ -189,7 +195,7 @@ export function takenBack(
     return { since: next, again: undefined };
   if (earlier.length > 1)
     throw new CannotTell(
-      'It was billed for more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
+      'It has more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
     );
   return { since: undefined, again: next };
 }
@@ -423,6 +429,47 @@ export async function standingOf(
     loose: await looseCreditsOn(client, reads, item.entityId, [
       ...new Set(standing.map((row) => row.id)),
     ]),
+  };
+}
+
+/** What of it still stands billed, less every credit. */
+export const leftOf = (one: Standing): bigint =>
+  one.credits.reduce(
+    (left, { cents }) => left - BigInt(cents),
+    BigInt(one.issued) + BigInt(one.byHand),
+  );
+
+/** DATES-CREDIT-1: what of the earlier bookings of a record, whose hand-overs
+ * were all taken back, still stands billed, and the sentence that says it: for
+ * Generate and for a form that says the price before anything is saved. */
+export async function billedForEarlier(
+  client: PoolClient,
+  reads: CreditReads,
+  issue: OpenItemIssueBinding,
+  billed: Parameters<typeof standingOf>[6],
+  plan: { readonly id: string; readonly currency: string },
+  /** Every stored line of the rule on this record. */
+  lines: readonly (Pick<
+    BillingCoverageLine,
+    'lineId' | 'issued' | 'released' | 'fence'
+  > & { readonly counterpartyId: string })[],
+  { earlier, since }: Pick<CorrectedUse, 'earlier' | 'since'>,
+): Promise<{ readonly standing: Standing; readonly words: string } | null> {
+  if (!earlier.length || !lines.length) return null;
+  const standing = await standingOf(
+    client,
+    reads,
+    issue,
+    lines.filter((line) => ofEarlierBooking(line, since)),
+    earlier.map((id) => handMark(id, plan.id)),
+    [...new Set(lines.map((line) => line.counterpartyId))],
+    billed,
+  );
+  const left = leftOf(standing);
+  if (left <= 0n) return null;
+  return {
+    standing,
+    words: `${plan.currency} ${centsText(left)} is billed for an earlier booking of this record whose hand-over was taken back: ${creditWords(left, standing, plan.currency)}`,
   };
 }
 

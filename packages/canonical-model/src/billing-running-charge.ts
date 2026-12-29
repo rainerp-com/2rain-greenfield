@@ -182,9 +182,10 @@ export type DatesPrice =
       /** An invoice stands by a rule that credits time not used itself, and bills
        * a longer time itself (CREDIT-AHEAD-1), and some use is left. */
       readonly givesBack?: true;
-      /** DATES-PRICE-1: the balances are reckoned at the prices of what is
-       * billed, and the next charge asks others: those of `amounts`. */
-      readonly otherPrices?: true;
+      /** DATES-CREDIT-1: what still stands billed for an earlier booking whose
+       * hand-over was taken back, a sentence for each rule: Generate's own. It is
+       * in no balance. */
+      readonly earlier?: readonly string[];
     }
   | { readonly status: 'none' | 'withheld' }
   | { readonly status: 'refused'; readonly reason: string };
