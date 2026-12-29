@@ -144,10 +144,12 @@ export function createFormFillRoute(
         ]);
         answer(
           200,
-          await options.entry.run({ headers: request.headers }, (view) =>
-            url.searchParams.get('formFill') === 'here'
-              ? listed(view, url.searchParams)
-              : fill(view, request, url.searchParams, signal),
+          await options.entry.run<unknown>(
+            { headers: request.headers },
+            (view) =>
+              url.searchParams.get('formFill') === 'here'
+                ? listed(view, url.searchParams)
+                : fill(view, request, url.searchParams, signal),
           ),
         );
       } catch (error) {
