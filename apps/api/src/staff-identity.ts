@@ -38,6 +38,8 @@ import {
 } from '@simplewebauthn/server';
 import type pg from 'pg';
 import { customizeChangeTitle } from '@north-star/postgres-provider/change-title';
+import type { OutsideCount } from '../../../packages/postgres-provider/src/outside-door.js';
+import { outsideCountsSaid } from '../../web/src/outside-door.js';
 import { wakeStaffWorker } from '@north-star/postgres-provider/staff-worker-wake';
 
 function field(value: unknown, limit: number): string {
@@ -640,10 +642,28 @@ export class StaffIdentity {
       input.kind === 'release' || input.kind === 'customize'
         ? customerLinksEndSentence(await this.scoped(readOpenCustomerLinks))
         : '';
+    // OUTSIDE-1: beside what an owner signs, and no part of it.
+    const outside =
+      input.kind === 'openOutside'
+        ? await this.scoped(async (c) => {
+            const { rows } = await c.query<{ views: OutsideCount[] | null }>(
+              'SELECT platform.outside_door_counted($1,$2,$3) AS views',
+              [
+                this.realm.tenantId,
+                this.realm.environmentId,
+                selection(input).targets[0],
+              ],
+            );
+            return rows[0]?.views;
+          })
+        : null;
     return {
       ...reviewed,
       words: roleSentence(reviewed.terms, chosen),
       ...(links && { links }),
+      ...(outside?.length && {
+        counted: `Records that go out now with this yes: ${outsideCountsSaid(outside)}. This number changes with your records and is not part of what you sign.`,
+      }),
     };
   }
   async receipt(reference: unknown, identity: string) {

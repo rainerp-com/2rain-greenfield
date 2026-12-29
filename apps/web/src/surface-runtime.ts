@@ -19550,6 +19550,9 @@ export async function renderOutsidePreview(
     ? await outsideDoors![press === 'open' ? 'prepare' : 'close'](...at)
     : null;
   const doorShown = await outsideDoors?.shown(...at);
+  const doorCounts = doorShown?.mayOpen
+    ? await outsideDoors?.counts(...at)
+    : null;
   const customer = url.searchParams.get(CUSTOMER_PARAMETER);
   // One record of the view alone. A page has no records of its own.
   const only = url.searchParams.get('record');
@@ -19949,6 +19952,7 @@ export async function renderOutsidePreview(
           doorShown,
           page.audience,
           press && { press, refusal },
+          doorCounts,
         ),
       }),
     }),

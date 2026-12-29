@@ -413,3 +413,37 @@ test('a sweep login that cannot connect is reported once and the worker runs on 
   await sweeps.close();
   assert.equal(lines.length, 1);
 });
+
+test('sessions from outside are looked at by a clock of their own, one look at a time', async () => {
+  const { watchOutsideSessions } =
+    await import('../../apps/api/src/staff-sweeps.js');
+  const lines: string[] = [];
+  let looks = 0;
+  let inside = 0;
+  const pool = {
+    async query(sql: string) {
+      assert.equal(sql, 'SELECT platform.outside_sessions_end() AS ended');
+      inside += 1;
+      assert.equal(inside, 1);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      inside -= 1;
+      looks += 1;
+      if (looks < 3) throw new Error('database unreachable');
+      return { rows: [{ ended: looks === 3 ? 2 : 0 }] };
+    },
+  };
+  const watch = watchOutsideSessions(
+    pool as never,
+    (line) => lines.push(line),
+    5,
+  );
+  while (looks < 5) await new Promise((resolve) => setTimeout(resolve, 5));
+  await watch.close();
+  const [then, still] = [looks, inside];
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.deepEqual([looks, still], [then, 0]);
+  assert.deepEqual(lines, [
+    'STAFF_OUTSIDE_SESSIONS_FAILED {"reason":"database unreachable"}\n',
+    'STAFF_OUTSIDE_SESSIONS_ENDED 2\n',
+  ]);
+});

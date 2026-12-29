@@ -1,5 +1,6 @@
 import type { OutsideAudience } from '../../../packages/canonical-model/src/outside-view.js';
 import type {
+  OutsideDoorCounts,
   OutsideDoorLeftOut,
   OutsideDoorRefusal,
   OutsideDoorShown,
@@ -94,6 +95,10 @@ const LEFT_OUT: Readonly<
     `Left out, for pictures, lines and linked records cannot go out yet: ${names}.`,
 };
 
+/** “What we rent” 3, “For sale” 12 */
+export const outsideCountsSaid = (views: OutsideDoorCounts['views']) =>
+  views.map(({ label, records }) => `“${label}” ${String(records)}`).join(', ');
+
 export function outsideDoorWords(
   shown: OutsideDoorShown,
   audience: OutsideAudience,
@@ -102,6 +107,7 @@ export function outsideDoorWords(
     readonly press: OutsideDoorPress;
     readonly refusal: OutsideDoorRefusal | null;
   },
+  counts?: OutsideDoorCounts | null,
 ): OutsideDoorWords {
   const [sentence, open] = standing(shown);
   const left = shown.door?.leftOut ?? [];
@@ -111,6 +117,11 @@ export function outsideDoorWords(
     said: [
       ...(pressed?.refusal ? [refused(pressed.refusal)] : []),
       sentence,
+      ...(counts?.views.length
+        ? [
+            `${counts.open ? 'Records that go out now' : 'Records that would go out now'}: ${outsideCountsSaid(counts.views)}.`,
+          ]
+        : []),
       ...(
         ['waits', 'otherDoor', 'cost', 'workedOut', 'later'] as const
       ).flatMap((why) => {

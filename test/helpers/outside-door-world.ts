@@ -129,7 +129,15 @@ const message = (error: unknown) =>
 export const outcomeOf = (work: Promise<unknown>): Promise<string> =>
   work.then(() => 'ok', message);
 
-export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
+/** `made`: another design than the shop above, with its own storage. */
+export async function doorWorld(
+  admin: pg.Pool,
+  connection: pg.PoolConfig,
+  made: { readonly design: Json; readonly storage: Json } = {
+    design: DESIGN,
+    storage: storageOf(),
+  },
+) {
   const login = (user: string) => {
     const pool = new pg.Pool({ ...connection, user, max: 3 });
     pool.on('error', () => undefined);
@@ -160,7 +168,7 @@ export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
   );
 
   // The company's own record, in the table the release names.
-  const company = (storageOf().entities as Rows).find(
+  const company = (made.storage.entities as Rows).find(
     (one) => one.legalEntityMaster,
   )!;
   const table = String(company.physicalTableName);
@@ -238,7 +246,7 @@ export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
     [
       ...at,
       JSON.stringify(
-        (DESIGN.permissions as Rows).map((one) => [
+        (made.design.permissions as Rows).map((one) => [
           one.permissionId,
           (one.resource as Json).targetId,
         ]),
@@ -263,7 +271,7 @@ export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
    * the switch alone. */
   const live = async (
     of: Json,
-    { verified = true, kept = storageOf() } = {},
+    { verified = true, kept = made.storage } = {},
   ) => {
     fence += 1;
     const [release, revision, attempt] = [

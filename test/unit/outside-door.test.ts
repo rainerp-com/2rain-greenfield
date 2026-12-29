@@ -76,6 +76,22 @@ test('a change makes the items different that people would read differently, and
       ['field Price a day'],
     ],
     [
+      'the currency of an amount',
+      (of: Json) => {
+        (of.entities as Json[]).find(
+          ({ entityId }) => entityId === entity(MACHINE),
+        )!.reportSource = {
+          amounts: [
+            {
+              fieldId: PRICE,
+              currency: { kind: 'fixed', currencyCode: 'USD' },
+            },
+          ],
+        };
+      },
+      ['field Sell price'],
+    ],
+    [
       'the name of a choice',
       inFields(SIZE, (one) => {
         ((one.fieldType as Json).options as Json[])[0]!.label = 'Tiny';
@@ -312,6 +328,19 @@ test('the preview says whether the pages are open, why not, and what can be pres
     waits.buttons.map(({ label }) => label),
     ['Sign as it stands now', 'Close now'],
   );
+  const counted = (open: boolean) =>
+    outsideDoorWords(shown(), 'everyone', undefined, {
+      open,
+      views: [
+        { label: 'What we rent', records: 3 },
+        { label: 'For sale', records: 0 },
+      ],
+    }).said[1];
+  assert.equal(
+    counted(true),
+    'Records that go out now: “What we rent” 3, “For sale” 0.',
+  );
+  assert.match(counted(false)!, /^Records that would go out now: /u);
   const elsewhere = [{ item: 'x', label: 'Your account', why: 'otherDoor' }];
   assert.match(
     outsideDoorWords(shown({ leftOut: elsewhere as never }), 'everyone')

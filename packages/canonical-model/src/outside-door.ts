@@ -61,6 +61,17 @@ export interface OutsideItem {
   readonly only?: string;
   /** Of a view: each right it rests on, and what the right is about. */
   readonly needs?: readonly (readonly [string, string])[];
+  /** For the reader of records, by ID, and each of them bound by the digest: of
+   * a view the yes-or-no field and the stages' field that say which records; of
+   * a stage or a choice itself; of a field the currency or unit of its amount. */
+  readonly onlyField?: string;
+  readonly stateField?: string;
+  readonly of?: string;
+  readonly unit?: string;
+  /** Or the field of the record that holds the currency. */
+  readonly unitField?: string;
+  /** The place of a field in its view. The order is not signed. */
+  readonly at?: number;
 }
 export type OutsideItems = Readonly<Record<string, OutsideItem>>;
 export type OutsideNote = Readonly<Record<OutsideAudience, OutsideItems>> & {
@@ -211,6 +222,24 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       String(one.optionId),
       String(one.label),
     ]);
+  const amountsOf = new Map(
+    rows(def, 'entities')
+      .flatMap((one) => rows(one.reportSource, 'amounts'))
+      .map((one) => [String(one.fieldId), one.currency as Row]),
+  );
+  /** In what an amount or a quantity is counted: a number without it could be
+   * read as another. */
+  const unitOf = (fieldId: string): Pick<OutsideItem, 'unit' | 'unitField'> => {
+    const currency = amountsOf.get(fieldId);
+    if (currency?.kind === 'stored')
+      return { unitField: String(currency.fieldId) };
+    const type = fields.get(fieldId)?.fieldType as Row | undefined;
+    const unit =
+      currency?.currencyCode ??
+      type?.currencyCode ??
+      (type?.baseUnit && ref(type.baseUnit));
+    return unit === undefined ? {} : { unit: String(unit) };
+  };
   const rights = new Map(
     rows(def, 'permissions').map((one) => [
       String(one.permissionId),
@@ -250,7 +279,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
     const yes = view.only && type.yes.find((f) => f.id === view.only!.fieldId);
     const offered = [...type.fields, ...type.pictures, ...type.linked];
     let amounts = false;
-    for (const part of view.parts) {
+    for (const [at, part] of view.parts.entries()) {
       if (part.kind === 'lines') {
         items[`${above} lines ${part.relationId}`] = {
           kind: 'lines',
@@ -278,6 +307,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       const label = view.labels[place] ?? place;
       const amount = offered.find((one) => one.id === place)?.amount;
       amounts ||= amount === true;
+      const counted = kind === 'field' ? unitOf(part.fieldId) : {};
       items[key] = {
         kind,
         label,
@@ -286,9 +316,12 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           label,
           made(part.fieldId),
           kind === 'linked' ? made(part.relationId) : null,
+          counted,
         ]),
         above,
         fieldId: part.fieldId,
+        at,
+        ...counted,
         shows: [part.fieldId],
         ...(amount && { amount }),
       };
@@ -298,6 +331,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           label: choice[1]!,
           digest: digestOf(choice),
           above: key,
+          of: choice[0]!,
         };
     }
     for (const id of view.stateIds ?? []) {
@@ -307,6 +341,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         label,
         digest: digestOf([id, label]),
         above,
+        of: id,
       };
     }
     const lists = [view.links, view.lines?.links].flatMap((one) =>
@@ -334,6 +369,8 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       type: view.typeLabel,
       ...(view.customer && { whose: view.customer.label }),
       ...(yes && { only: yes.label }),
+      ...(view.only && { onlyField: view.only.fieldId }),
+      ...(view.stateFieldId && { stateField: view.stateFieldId }),
       needs: [
         ...new Map(
           [...needs, ...(amounts ? priceLists : [])].map((one) => [

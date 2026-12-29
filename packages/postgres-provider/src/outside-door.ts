@@ -60,6 +60,16 @@ export interface OutsideDoorShown {
     readonly leftOut: readonly OutsideDoorLeftOut[];
   } | null;
 }
+/** How many records of each view go out, by the reader's own condition; `open`:
+ * now, else by a yes to the design as it is. No part of what is signed. */
+export interface OutsideDoorCounts {
+  readonly open: boolean;
+  readonly views: readonly OutsideCount[];
+}
+export interface OutsideCount {
+  readonly label: string;
+  readonly records: number;
+}
 /** Why a door could not be written down, in the words of the migration. */
 export const OUTSIDE_DOOR_REFUSALS = [
   'ownerOnly',
@@ -79,6 +89,12 @@ export interface OutsideDoorsGateway {
     company: string,
     audience: OutsideAudience,
   ): Promise<OutsideDoorShown | null>;
+  /** For an owner who may read them; null for anybody else. */
+  counts(
+    view: never,
+    company: string,
+    audience: OutsideAudience,
+  ): Promise<OutsideDoorCounts | null>;
   /** Written down for the owner to sign on Decisions; it opens nothing. */
   prepare(
     view: never,
@@ -95,7 +111,7 @@ export interface OutsideDoorsGateway {
 export function createOutsideDoorsGateway(pool: Pool): OutsideDoorsGateway {
   const ask = <T>(
     view: never,
-    does: 'close' | 'prepare' | 'shown',
+    does: 'close' | 'counts' | 'prepare' | 'shown',
     company: string,
     audience: OutsideAudience,
   ) =>
@@ -125,9 +141,24 @@ export function createOutsideDoorsGateway(pool: Pool): OutsideDoorsGateway {
       ask(view, does, company, audience).then(() => null, refusalOf);
   return {
     shown: (view, company, audience) => ask(view, 'shown', company, audience),
+    counts: (view, company, audience) => ask(view, 'counts', company, audience),
     prepare: press('prepare'),
     close: press('close'),
   };
+}
+
+/**
+ * Staff worker: ends the sessions of the login for people outside that stand
+ * open too long (migration `outside_visitor` says how long, and whose). Run as
+ * the login that cleans up for the worker, which may end no session itself.
+ */
+export async function endOutsideSessions(
+  workflowWorker: Pick<Pool, 'query'>,
+): Promise<number> {
+  const { rows } = await workflowWorker.query<{ ended: number }>(
+    'SELECT platform.outside_sessions_end() AS ended',
+  );
+  return rows[0]!.ended;
 }
 
 /** Whole releases are read, so a pass that has many to catch up on goes on in
