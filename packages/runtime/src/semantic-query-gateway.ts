@@ -563,12 +563,13 @@ export interface SemanticQueryExecutionContext {
   /** SHOP-PLAN-1: the diary of a whole plan, asked by `readDiary` alone. */
   readonly wholePlanDiary?: true;
   /**
-   * LIST-SPEED-1: the server's own reader takes a list whole, up to this many
-   * rows, in one read instead of page by page; whatever a page asks of rights,
-   * filters and figures is asked here too. Server code only: it is no part of
-   * a request, whose pages stay as long as the query declares.
+   * LIST-SPEED-1: the server's own reader takes a whole list in portions of up
+   * to `LIST_PORTION` rows, or that many named records, where a page has as
+   * many as its query declares. Whatever a page asks of rights, filters and
+   * figures is asked of a portion too. Server code only: it is no part of a
+   * request, whose pages stay as they are.
    */
-  readonly wholeSet?: number;
+  readonly listPortions?: true;
 }
 
 export interface DiaryAsk {
@@ -2537,10 +2538,8 @@ export class SemanticQueryGateway {
       definition.exportMaximumResultCount !== undefined
         ? { exportMaximumResultCount: definition.exportMaximumResultCount }
         : {}),
-      maximumResultCount: Math.max(
-        definition.maximumResultCount,
-        executionContext.wholeSet ?? 0,
-      ),
+      maximumResultCount: definition.maximumResultCount,
+      ...(executionContext.listPortions && { portions: true }),
       queryId: definition.queryId,
     });
     if (listQuery && definition.queryType !== 'list') {

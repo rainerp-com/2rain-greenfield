@@ -25142,11 +25142,11 @@ async function listSharedRecords(
   const values: unknown[] = [];
   // LIST-SPEED-1: which records are kept, and in what order, needs only the
   // figures a view goes by, worked out for all of them together. What is shown
-  // is worked out for the rows of the page. A list of named records, or of
-  // those that hold one record, asks for each of its own by the index instead:
-  // it reads their lines, never those of the whole company.
+  // is worked out for the rows of the page. A list of a few named records, or
+  // of those that hold one record, asks for each of its own by the index
+  // instead: it reads their lines, never those of the whole company.
   const forAll = !(
-    list.query.recordIds ||
+    (list.query.recordIds?.length ?? Infinity) <= 100 ||
     list.query.parentScope ||
     list.query.referenceScope
   );

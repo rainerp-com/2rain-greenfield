@@ -46,6 +46,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import {
+  LIST_PORTION,
   requireSharedListResult,
   SHARED_LIST_QUERY_VERSION,
 } from '../../runtime/src/list-behavior/index.js';
@@ -146,15 +147,14 @@ const knownSuppliers = (facts: BuyingFacts) => [
 /** Once for one page: its rows, its boxes and what they start with. */
 const kept = new WeakMap<RequestRuntimeView, Map<string, Promise<NeedsRead>>>();
 
-/** Every row a stock list's view keeps, with that list's own figures; of more
- * than `most` the first ones, and how many there are. */
+/** Every row a stock list's view keeps, with that list's own figures. */
 export async function stockListRows(
   queries: Pick<SemanticQueryGateway, 'invoke'>,
   view: RequestRuntimeView,
   local: string,
   viewLocal: string,
   company: string,
-  most = MOST_ITEMS,
+  portion = LIST_PORTION,
 ): Promise<
   | {
       readonly namespace: string;
@@ -182,37 +182,45 @@ export async function stockListRows(
   if (!surface?.list || !kept || !query) return undefined;
   const figures = figuresArgument(surface.list, kept.band);
   const scope = query.legalEntityScope;
-  // LIST-SPEED-1: read once, whole. Which rows a view keeps is the dear part,
-  // and page by page it was worked out again for every hundred.
-  const read = requireSharedListResult<SemanticRecordDto>(
-    await queries.invoke(
-      view,
-      {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: query.queryId,
-        arguments: {
-          includeArchived: false,
-          list: {
-            cursor: null,
-            ...(figures && { figures }),
-            matchMode: 'substring',
-            pageSize: most,
-            relationLabels: [],
-            schemaVersion: SHARED_LIST_QUERY_VERSION,
-            search: '',
-            sort: [],
+  const rows: SemanticRecordDto[] = [];
+  // LIST-SPEED-1: which rows a view keeps is the dear part of a read, so the
+  // whole list comes in portions, not page by page.
+  for (let cursor: string | null = null; ;) {
+    const read: ReturnType<typeof requireSharedListResult<SemanticRecordDto>> =
+      requireSharedListResult(
+        await queries.invoke(
+          view,
+          {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: query.queryId,
+            arguments: {
+              includeArchived: false,
+              list: {
+                cursor,
+                ...(figures && { figures }),
+                matchMode: 'substring',
+                pageSize: portion,
+                relationLabels: [],
+                schemaVersion: SHARED_LIST_QUERY_VERSION,
+                search: '',
+                sort: [],
+              },
+              ...(scope && { [scope.operand.parameterId]: company }),
+            } as never,
           },
-          ...(scope && { [scope.operand.parameterId]: company }),
-        } as never,
-      },
-      { wholeSet: most },
-    ),
-  );
-  return {
-    namespace: surface.surfaceId.split(':')[0]!,
-    rows: read.records,
-    total: read.listCoverage.totalCount,
-  };
+          { listPortions: true },
+        ),
+      );
+    rows.push(...read.records);
+    const { totalCount, nextCursor } = read.listCoverage;
+    if (!nextCursor || !read.records.length)
+      return {
+        namespace: surface.surfaceId.split(':')[0]!,
+        rows,
+        total: totalCount,
+      };
+    cursor = nextCursor;
+  }
 }
 
 export function buyingNeeds(

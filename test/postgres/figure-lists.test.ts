@@ -14,6 +14,7 @@ import pg from 'pg';
 
 import type { StorageTargetPayloadV1 } from '../../packages/compiler/src/index.js';
 import { stockListRows } from '../../packages/postgres-provider/src/buying-needs.js';
+import { SharedListContractError } from '../../packages/runtime/src/list-behavior/index.js';
 import {
   BUYING,
   cursorAt,
@@ -605,7 +606,7 @@ test(
     await t.test(
       'the server reads a whole stock list at once, and nobody else does',
       async () => {
-        const of = (local: string, most?: number) =>
+        const of = (local: string, portion?: number) =>
           w.run(w.ana.actor, (view) =>
             stockListRows(
               w.world.runtime.queryGateway,
@@ -613,7 +614,7 @@ test(
               local,
               '_all',
               COMPANY,
-              most,
+              portion,
             ),
           );
         let all: Awaited<ReturnType<typeof of>>;
@@ -641,18 +642,46 @@ test(
         for (const one of all!.rows)
           assert.deepEqual(one.values, page.get(one.recordId)?.values);
         assert.equal(read.length, 1, 'the list was read page by page');
-        // More than it takes: said by the count, never by a cut list alone.
-        const cut = await of('item_stock_list', 250);
-        assert.deepEqual([cut!.rows.length, cut!.total], [250, all!.total]);
+        // A portion is no bound: whatever its size, the whole list comes.
+        const parts = await of('item_stock_list', 300);
+        assert.deepEqual(parts, all!);
+        const ids = [...truth.keys()];
+        const named = (portions: boolean, recordIds: readonly string[]) =>
+          w.run(w.ana.actor, (view) =>
+            listAsker(
+              {
+                invoke: (asker, request) =>
+                  w.world.runtime.queryGateway.invoke(
+                    asker,
+                    request,
+                    portions ? { listPortions: true } : {},
+                  ),
+              },
+              view,
+            )({
+              surface: KILNS,
+              view: 'Too much',
+              pageSize: 2_000,
+              narrow: { recordIds },
+            }),
+          );
+        const portion = await named(true, ids);
+        assert.equal(portion.records.length, short.length);
+        right(portion, 'a portion of named kilns');
 
-        // From outside a page stays a hundred, however it is asked for.
+        // From outside a page stays a hundred, and names a hundred at most.
         const wide = await ask(w.ana, { surface: STOCK, pageSize: 2_000 });
         assert.equal(wide.records.length, 100);
         assert.ok(wide.next);
-        for (const narrow of [{ wholeSet: 2_000 }, { outputMode: 'wholeSet' }])
+        await assert.rejects(named(false, ids.slice(0, 101)), /a hundred/u);
+        for (const narrow of [
+          { listPortions: true },
+          { portions: true },
+          { outputMode: 'listPortions' },
+        ])
           await assert.rejects(
             ask(w.ana, { surface: STOCK, pageSize: 2_000, narrow }),
-            /list/iu,
+            SharedListContractError,
           );
       },
     );
