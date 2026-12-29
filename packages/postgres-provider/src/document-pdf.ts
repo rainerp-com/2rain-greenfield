@@ -2,32 +2,41 @@ import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DocumentRequestError } from '../../runtime/src/document-gateway.js';
+import {
+  isLabelSize,
+  MAX_LABELS,
+  type LabelSize,
+} from '../../canonical-model/src/label-paper.js';
+import { LABEL_TOO_FULL, labelPoints, type DrawnCode } from './paper-code.js';
 
 export interface DocumentPdfInput {
   readonly name: string;
   readonly identity: string | null;
-  readonly paper: 'A4' | 'LETTER';
+  readonly paper: 'A4' | 'LETTER' | LabelSize;
   readonly ink: string;
   readonly accent: string;
   readonly logoDataUri: string | null;
   readonly pageNumbers: boolean;
-  readonly blocks: ReadonlyArray<
-    | { readonly kind: 'heading' | 'text'; readonly text: string }
-    | {
-        readonly kind: 'table';
-        readonly title: string;
-        readonly columns: readonly string[];
-        readonly rows: ReadonlyArray<readonly string[]>;
-        /** PAPERS-LINKED-1: one more row, under the last, in bold. */
-        readonly total?: readonly string[];
-        /** PAPERS-LINKED-1: the rows under each row, set in from the left. */
-        readonly under?: {
-          readonly columns: readonly string[];
-          readonly rows: ReadonlyArray<ReadonlyArray<readonly string[]>>;
-        };
-      }
-  >;
+  readonly blocks: readonly PdfBlock[];
+  /** SCAN-1: on a label size, one label each, instead of `blocks`. */
+  readonly labels?: ReadonlyArray<readonly PdfBlock[]>;
 }
+type PdfBlock =
+  | DrawnCode
+  | { readonly kind: 'heading' | 'text'; readonly text: string }
+  | {
+      readonly kind: 'table';
+      readonly title: string;
+      readonly columns: readonly string[];
+      readonly rows: ReadonlyArray<readonly string[]>;
+      /** PAPERS-LINKED-1: one more row, under the last, in bold. */
+      readonly total?: readonly string[];
+      /** PAPERS-LINKED-1: the rows under each row, set in from the left. */
+      readonly under?: {
+        readonly columns: readonly string[];
+        readonly rows: ReadonlyArray<ReadonlyArray<readonly string[]>>;
+      };
+    };
 
 export const DOCUMENT_PDF_MAX_BYTES = 1024 * 1024;
 
@@ -35,7 +44,11 @@ export async function renderDocumentPdf(
   input: DocumentPdfInput,
   signal: AbortSignal,
 ): Promise<Buffer> {
+  if (isLabelSize(input.paper) !== (input.labels !== undefined))
+    throw renderRefusal();
+  if ((input.labels?.length ?? 1) > MAX_LABELS) throw renderRefusal();
   const result = await runRenderer(input, signal);
+  if (result === 'full') throw new DocumentRequestError(422, LABEL_TOO_FULL);
   if (
     !(result instanceof Uint8Array) ||
     !result.length ||
@@ -77,6 +90,8 @@ async function runRenderer(
           resolveDependency('pdfkit/js/pdfkit.standalone.js'),
         ),
         input,
+        sheet:
+          input && isLabelSize(input.paper) ? labelPoints(input.paper) : null,
         outputLimit: DOCUMENT_PDF_MAX_BYTES,
       },
     },

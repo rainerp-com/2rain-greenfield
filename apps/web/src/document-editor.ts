@@ -19,6 +19,10 @@ import {
 } from './starting-value-words.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { ruleNotes } from './rule-notes.js';
+import {
+  lineCountField,
+  oneMore,
+} from '../../../packages/canonical-model/src/line-count.js';
 import { lineItemSetters } from '../../../packages/canonical-model/src/line-stock.js';
 import { pricedValues } from '../../../packages/canonical-model/src/starting-value-schema.js';
 import { namesField } from '../../../packages/canonical-model/src/item-costs.js';
@@ -52,6 +56,8 @@ import {
   ORDER_FOR_UNREAD,
   readOrderFor,
 } from './ordered-for.js';
+import { COUNT } from './scan-starts.js';
+import { scannedThing } from '../../../packages/runtime/src/record-codes.js';
 import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -182,6 +188,9 @@ type DraftRow = {
   /** NUMBERS-MANY-1: the numbers this one row stands for, one to a line; it
    * becomes a line for each when the document is saved. */
   numbers?: string;
+  /** SCAN-1: the units counted here by a scan, where the line has no box that
+   * keeps a number: each is counted once. */
+  scannedUnits?: string[];
 };
 type SaveStep = {
   label: string;
@@ -241,14 +250,42 @@ type Buffer = {
   focus: string | null;
   /** Save-time problems by control id, shown beside each control until the next action. */
   errors: Map<string, string>;
+  /** SCAN-1: what the last scan did to one line, until something else happens. */
+  scanned?: {
+    rowId: string;
+    added: boolean;
+    before: Values;
+    after: Values;
+    unit?: string;
+  };
   /** PART-FOR-JOB-1: the lines that order more than is needed, as last asked. */
   extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
 const buffers = new Map<string, Buffer>();
+/** SCAN-1: the units a scan counted on a saved line that has no box for their
+ * numbers, by the line: opened again, by whomever, the same unit is still on it.
+ * As long as this server runs, and of the last lines alone: no table holds it. */
+const scannedOnLines = new Map<string, readonly string[]>();
+const MOST_SCANNED_LINES = 10_000;
+const scannedLine = (view: RequestRuntimeView, lineId: string) =>
+  `${view.tenantId} ${view.environmentId} ${lineId}`;
+function rememberScanned(view: RequestRuntimeView, line: DraftRow): void {
+  if (!line.scannedUnits) return;
+  const key = scannedLine(view, line.id);
+  scannedOnLines.delete(key);
+  if (line.scannedUnits.length) scannedOnLines.set(key, [...line.scannedUnits]);
+  if (scannedOnLines.size > MOST_SCANNED_LINES)
+    scannedOnLines.delete(scannedOnLines.keys().next().value!);
+}
 /** NUMBERS-MANY-1: most lines one document gets from lists of numbers. */
 const MAXIMUM_NUMBERED_LINES = 200;
 const LIST_NUMBERS = 'numbers:';
 const TAKE_NUMBERS_OFF = 'numbersOff:';
+/** SCAN-1: a scanned record goes in the lines: `scan:<box>:<record>`, and
+ * `:<number>` where the code was one of a batch or unit of it. */
+const SCANNED = 'scan:';
+const UNDO_SCAN = 'undoScan';
+const MOST_LINES = 40;
 const numbersName = (line: { readonly id: string }) => `numbers:${line.id}`;
 /** Where a line keeps the number, the quantity and the item of goods that come
  * in: as the document's own action reads them, or as a stock count does. */
@@ -334,6 +371,12 @@ const unseenIn = (row: DraftRow, fieldId: string) =>
   row.record?.withheldFieldIds?.includes(fieldId) === true;
 const notShown = (id: string, name: string | null) =>
   `<span id="${h(id)}" class="draft-line__fixed" data-field-withheld${name === null ? '' : ` aria-label="${h(`${name}: ${NAME_NOT_SHOWN}`)}"`}>${NAME_NOT_SHOWN}</span>`;
+const NUMBERS: ReadonlySet<string> = new Set([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
 /** An exact decimal as units at its own scale, or `null`. */
 function exactDecimal(value: string): { units: bigint; scale: number } | null {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value.trim());
@@ -845,6 +888,8 @@ async function editorResponse(
         )
       ).map((value) => {
         const line = row(value);
+        const scanned = scannedOnLines.get(scannedLine(view, value.recordId));
+        if (scanned) line.scannedUnits = [...scanned];
         if (!lineItem) return line;
         const item =
           value.relationLabels?.[lineItem.relationId]?.recordId ?? null;
@@ -2346,7 +2391,7 @@ async function editorResponse(
   };
   const parseReferenceAction = (value: string | undefined) => {
     const match =
-      /^(search|more|select|clear|create):([0-9a-f-]{36}):(.+)$/u.exec(
+      /^(search|more|select|take|clear|create):([0-9a-f-]{36}):(.+)$/u.exec(
         value ?? '',
       );
     if (!match) return null;
@@ -2359,7 +2404,10 @@ async function editorResponse(
     for (const field of referenceFields) {
       if (rest === field.fieldId)
         return { verb, rowId, field, recordId: null as string | null };
-      if (verb === 'select' && rest.startsWith(`${field.fieldId}:`))
+      if (
+        (verb === 'select' || verb === 'take') &&
+        rest.startsWith(`${field.fieldId}:`)
+      )
         return {
           verb,
           rowId,
@@ -2585,6 +2633,327 @@ async function editorResponse(
     buffer.notice = warning({ code: 'OPERATION_INPUT_INVALID' });
     statusCode = 422;
   };
+  /** Numbers are compared as numbers: a copied price is 12.500000 before the
+   * page sends it back as 12.5. */
+  const same = (left: Values, right: Values) => {
+    const kinds = inputsOf(definition.lineFormSurfaceId);
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])].every(
+      (id) => {
+        const [a, b] = [String(left[id] ?? ''), String(right[id] ?? '')];
+        return (
+          a === b ||
+          (NUMBERS.has(kinds.get(id)?.kind ?? '') &&
+            exactDecimal(a) !== null &&
+            exactDecimal(b) !== null &&
+            compareExact(a, b) === 0)
+        );
+      },
+    );
+  };
+  /** SCAN-1: says what a scan did, with the way back. */
+  const scanNote = (words: string, undo?: string) =>
+    `<div role="status" class="draft-note" data-scan-did><p>${h(words)}</p>${undo ? `<button form="draft-editor-form" class="link-action" name="draftAction" value="${h(undo)}" formnovalidate>Undo</button>` : ''}</div>`;
+  const takenNote = async (
+    draft: DraftRow,
+    field: SurfaceDocumentEditor['headerFields'][number],
+    record: SemanticRecordDto,
+    previous: ImmutableJsonValue,
+  ) => {
+    const back = typeof previous === 'string' && previous ? previous : null;
+    if (back === record.recordId)
+      return scanNote(
+        `${field.label} is ${referenceText(field, record).label} already.`,
+      );
+    const was =
+      back && (await readSelectable(field, back, draft).catch(() => null));
+    return scanNote(
+      `${field.label}: ${referenceText(field, record).label}, by a scan.${was ? ` It was ${referenceText(field, was).label}.` : ''}`,
+      back
+        ? `take:${draft.id}:${field.fieldId}:${back}`
+        : `clear:${draft.id}:${field.fieldId}`,
+    );
+  };
+  /** The boxes of a line as the design has them: the page of somebody whose role
+   * is not shown one lacks it, and then another number would look like the only
+   * one there is. */
+  const designedLines = (): SurfaceDocumentEditor['lineFields'] =>
+    (
+      view.projections.surface.payload as {
+        readonly surfaces?: readonly {
+          readonly documentEditor?: SurfaceDocumentEditor;
+        }[];
+      }
+    ).surfaces?.find(
+      ({ documentEditor: own }) =>
+        own?.lineFormSurfaceId === definition.lineFormSurfaceId &&
+        own.headerFormSurfaceId === definition.headerFormSurfaceId,
+    )?.documentEditor?.lineFields ?? definition.lineFields;
+  /** The box of a line that says how many, where the design leaves no doubt. */
+  const countedBox = () => {
+    const { inputs, compiled } = shape(definition.lineFormSurfaceId);
+    return lineCountField(
+      (view.projections.operation.payload as { operations?: unknown })
+        .operations,
+      designedLines()
+        .filter(({ presentation }) => presentation?.kind !== 'derived')
+        .map(({ fieldId }) => ({
+          fieldId,
+          number:
+            ['exactDecimalFieldType', 'integerFieldType'].includes(
+              inputs.get(fieldId)?.kind ?? '',
+            ) &&
+            [undefined, 'decimal', 'quantity'].includes(
+              compiled.get(fieldId)?.logical?.logicalType as undefined,
+            ),
+          priced: designedLines().some(
+            (one) => tiersOf(one)?.rows.quantityFieldId === fieldId,
+          ),
+        })),
+    );
+  };
+  /** The box of a line that keeps the number of a batch or unit of what this
+   * box names, as an act of the design reads the two; null: it has none. */
+  const numberBox = (fieldId: string): string | null => {
+    const own = new Set(designedLines().map((one) => one.fieldId as string));
+    if (numbered?.item === fieldId) return numbered.number;
+    for (const operation of parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    )) {
+      const roles =
+        operation.lifecycle === 'active' && 'documentPosting' in operation
+          ? (
+              operation.documentPosting as
+                | { readonly roles?: Readonly<Record<string, string>> }
+                | undefined
+            )?.roles
+          : undefined;
+      if (
+        roles?.item === fieldId &&
+        roles.trackingNumber &&
+        own.has(roles.trackingNumber)
+      )
+        return roles.trackingNumber;
+    }
+    return null;
+  };
+  /**
+   * SCAN-1: one more of a record on the open line that has it, else a new line
+   * with 1. A line that stands for one unit by its number is never counted to
+   * 2, and a unit scanned by its own code is on the document once; a batch is
+   * counted on. Nothing is saved: it is the draft, as if the person had typed it.
+   */
+  const countScanned = async (asked: string) => {
+    const at = /^(.+?):([0-9a-f]{8}-[0-9a-f-]{27}(?::.*)?)$/u.exec(asked);
+    const fieldId = at?.[1];
+    const { recordId, trackingNumber: scannedNumber = null } =
+      scannedThing(at?.[2] ?? '') ?? {};
+    const field = lineInputFields.find(
+      (one) => one.fieldId === fieldId && one.reference?.getQueryId,
+    );
+    if (!field || !recordId) return invalidTarget();
+    const box = countedBox();
+    const label = (id: string) =>
+      designedLines().find((one) => one.fieldId === id)?.label ?? '';
+    if (box && !definition.lineFields.some(({ fieldId }) => fieldId === box)) {
+      buffer.notice = scanNote(
+        'The box that says how many is not shown to you, so what was scanned was not counted. No line was changed. Add the line by hand, or ask somebody who may see it.',
+      );
+      return;
+    }
+    // SCAN-1: the page locks a box that was fixed when its line was saved, and
+    // shows none for a value kept from this person; a save leaves both out. So
+    // neither is counted on, for each line by itself.
+    const { readOnly } = shape(definition.lineFormSurfaceId);
+    const closed = (line: DraftRow, fieldId: string) =>
+      unseenIn(line, fieldId)
+        ? 'hidden'
+        : readOnly(fieldId, line.record !== null)
+          ? 'fixed'
+          : null;
+    const open = buffer.lines.filter((line) => !line.removed);
+    const place = scannedNumber === null ? null : numberBox(field.fieldId);
+    // Only a batch is more than one thing.
+    const one =
+      scannedNumber !== null &&
+      (await gateways.stockNumbers?.modes(view as never, [recordId]))?.get(
+        recordId,
+      ) !== 'batch';
+    // A line that keeps back what it is of could be the very one.
+    if (open.some((line) => unseenIn(line, field.fieldId))) {
+      buffer.notice = scanNote(
+        `“${field.label}” of a line here is not shown to you, so it cannot be said which line this belongs to. Nothing was counted. Ask somebody who may see it, or add a line by hand.`,
+      );
+      return;
+    }
+    const mine = open.filter(
+      (line) => linkedTo(line, field.fieldId) === recordId,
+    );
+    if (
+      place &&
+      (!definition.lineFields.some(({ fieldId: id }) => id === place) ||
+        readOnly(place, false) !== undefined ||
+        mine.some((line) => unseenIn(line, place)))
+    ) {
+      buffer.notice = scanNote(
+        'A box of the line that this needs is not open to you, so what was scanned was not counted. No line was changed. Add the line by hand, or ask somebody who may fill it.',
+      );
+      return;
+    }
+    const sameNumber = (value: unknown) =>
+      typeof value === 'string' &&
+      canonicalStockTrackingNumber(value) ===
+        canonicalStockTrackingNumber(scannedNumber ?? '');
+    /** The numbers a line has: in its box, in its list, or from scans. */
+    const numbersOn = (line: DraftRow) => [
+      ...(place ? [line.values[place]] : []),
+      ...(line.numbers === undefined ? [] : namedNumbers(line.numbers)),
+      ...(line.scannedUnits ?? []),
+    ];
+    const its = scannedNumber
+      ? mine.find((line) => numbersOn(line).some(sameNumber))
+      : undefined;
+    if (its && (one || its.numbers !== undefined)) {
+      buffer.notice = scanNote(
+        `${scannedNumber!} is on this list already, on line ${String(buffer.lines.indexOf(its) + 1)}. It was not counted again.`,
+      );
+      return;
+    }
+    // Where a line keeps the number, another one is another line. The code of
+    // the item itself goes on a line that names no number, if there is one.
+    const theirs = place
+      ? its
+        ? [its]
+        : []
+      : numbered
+        ? mine.filter(
+            (line) =>
+              line.numbers === undefined && !line.values[numbered.number],
+          )
+        : [];
+    const among = place || theirs.length ? theirs : mine;
+    const has =
+      among.findLast((line) => box === null || !closed(line, box)) ??
+      among.at(-1);
+    const fresh = has ? null : await newRow(definition.lineFields);
+    // An empty line that waits for its first choice is used before a new one.
+    const waiting =
+      fresh &&
+      buffer.lines.find(
+        (line) =>
+          !line.removed &&
+          !line.record &&
+          line.numbers === undefined &&
+          !line.enteredValues?.size &&
+          same(line.values, fresh.values),
+      );
+    const line = has ?? waiting ?? fresh!;
+    const record = await readSelectable(field, recordId, line).catch(
+      () => null,
+    );
+    if (!record) {
+      buffer.notice = scanNote(
+        `What was scanned cannot be chosen as “${field.label}” here. No line was changed.`,
+      );
+      statusCode = 422;
+      return;
+    }
+    const name = [referenceText(field, record).label, scannedNumber]
+      .filter(Boolean)
+      .join(', ');
+    const before = { ...line.values };
+    const number = () => String(buffer.lines.indexOf(line) + 1);
+    if (has) {
+      const unit =
+        !place &&
+        numbered &&
+        (line.numbers !== undefined || line.values[numbered.number]);
+      const shut = box && !unit ? closed(line, box) : null;
+      if (box && shut) {
+        buffer.notice = scanNote(
+          shut === 'hidden'
+            ? `${name} is on line ${number()} already, and “${label(box)}” of that line is not shown to you. It was not counted.`
+            : `${name} is on line ${number()} already, and “${label(box)}” cannot be changed there any more. It was not counted. Add a line by hand for one more.`,
+        );
+        return;
+      }
+      const more = box && !unit ? oneMore(line.values[box]) : null;
+      if (!box || more === null) {
+        buffer.notice = scanNote(
+          unit
+            ? `${name} is on line ${number()} already, by its own number. It was not counted again.`
+            : `${name} is on line ${number()} already. ${box ? `“${label(box)}” is no number that can be counted on` : 'This page does not know which box says how many'}: change the line by hand.`,
+        );
+        return;
+      }
+      line.values[box] = more;
+      await followQuantities(new Map([[line.id, before]]));
+    } else {
+      if (!waiting && buffer.lines.length >= MOST_LINES) {
+        buffer.notice = scanNote(
+          `This document has ${String(MOST_LINES)} lines, and takes no more. ${name} was not added.`,
+        );
+        statusCode = 422;
+        return;
+      }
+      line.values[field.fieldId] = record.recordId;
+      const key = referenceKey(line.id, field.fieldId);
+      buffer.lookups.delete(key);
+      nextGeneration(key);
+      if (!waiting) buffer.lines.push(line);
+      await applyDerived(line, field.fieldId, record);
+      if (place) line.values[place] = scannedNumber;
+      if (box && !closed(line, box) && String(line.values[box] ?? '') === '') {
+        const priced = { ...line.values };
+        line.values[box] = '1';
+        await followQuantities(new Map([[line.id, priced]]));
+      }
+    }
+    if (one && !place) (line.scannedUnits ??= []).push(scannedNumber!);
+    buffer.scanned = {
+      rowId: line.id,
+      added: !has && !waiting,
+      before,
+      after: { ...line.values },
+      ...(one && !place && { unit: scannedNumber! }),
+    };
+    buffer.notice = scanNote(
+      `${name}: line ${number()}${box ? `, ${label(box)} ${String(line.values[box] ?? '')}` : ''}${has ? '' : ', added'}.${scannedNumber && !place ? ` The lines have no box for the number ${scannedNumber}, so it is not saved with them.` : ''}`,
+      UNDO_SCAN,
+    );
+  };
+  /** SCAN-1: a box that is locked, or whose value is kept from this person: a
+   * scan does not fill it. */
+  const takesNothing = (draft: DraftRow, fieldId: string) =>
+    unseenIn(draft, fieldId) ||
+    shape(
+      draft === buffer.header
+        ? definition.headerFormSurfaceId
+        : definition.lineFormSurfaceId,
+    ).readOnly(fieldId, draft.record !== null) !== undefined;
+  /** Takes back what the last scan did, unless the line was changed since. */
+  const undoScan = () => {
+    const did = buffer.scanned;
+    delete buffer.scanned;
+    const line = did && findRow(did.rowId);
+    if (!did || !line || !same(line.values, did.after)) {
+      buffer.notice = scanNote(
+        'That line was changed after the scan, so it was left as it is. Change it by hand.',
+      );
+      return;
+    }
+    if (did.added) buffer.lines = buffer.lines.filter((one) => one !== line);
+    else {
+      line.values = { ...did.before };
+      if (did.unit)
+        line.scannedUnits = (line.scannedUnits ?? []).filter(
+          (number) => number !== did.unit,
+        );
+      for (const { fieldId } of lineInputFields)
+        if (did.before[fieldId] !== did.after[fieldId])
+          nextGeneration(referenceKey(line.id, fieldId));
+    }
+    buffer.notice = scanNote('The last scan was taken back.');
+  };
   /** Search, page, select, clear or open create for one row's reference field. */
   const referenceAction = async (value: string | undefined) => {
     const parsed = parseReferenceAction(value);
@@ -2598,7 +2967,8 @@ async function editorResponse(
       !draft ||
       !rows.includes(draft) ||
       !fields.includes(field) ||
-      (draft.record !== null && fixedOnSaved(field.fieldId))
+      (draft.record !== null && fixedOnSaved(field.fieldId)) ||
+      (verb === 'take' && takesNothing(draft, field.fieldId))
     ) {
       invalidTarget();
       return true;
@@ -2627,10 +2997,14 @@ async function editorResponse(
           : `${controlId(rowId, field.fieldId)}-results`;
       return true;
     }
-    if (verb === 'select') {
-      // Only a record this field's own search offered, re-read through the exact
-      // get so the selection is one the principal can currently read.
-      if (!recordId || !buffer.lookups.get(key)?.offered.has(recordId)) {
+    if (verb === 'select' || verb === 'take') {
+      // Only a record this field's own search offered, or that a scan named
+      // (`take`), re-read through the exact get so the selection is one the
+      // principal can currently read and this field may hold.
+      if (
+        !recordId ||
+        (verb === 'select' && !buffer.lookups.get(key)?.offered.has(recordId))
+      ) {
         invalidTarget();
         return true;
       }
@@ -3155,6 +3529,14 @@ async function editorResponse(
       ? id + '-value'
       : id;
   };
+  /** SCAN-1: the record type a box takes, for a scan. */
+  const takesOf = ({
+    reference,
+  }: SurfaceDocumentEditor['headerFields'][number]) =>
+    reference?.getQueryId
+      ? registeredSemanticQueryFromPinnedView(view, reference.getQueryId)
+          ?.sourceEntityId
+      : undefined;
   const referenceContext = async (
     base: ReturnType<typeof valueContext>,
     draft: DraftRow,
@@ -3172,6 +3554,7 @@ async function editorResponse(
         !!field.reference!.create &&
         (await createOffered(field.reference!.create)),
       noun: field.label,
+      takes: takesOf(field),
       generation: buffer.generations.get(key) ?? 0,
       seq: buffer.seqs.get(key) ?? 0,
       // A follower that is itself a picker is replaced whole, like its field.
@@ -3453,7 +3836,15 @@ async function editorResponse(
     const { verb, rowId, recordId } = parsed;
     const draft = findRow(rowId);
     const { rows, fields } = rowsOf(parsed.field.fieldId);
-    if (!draft || !rows.includes(draft) || !fields.includes(parsed.field))
+    if (
+      !draft ||
+      !rows.includes(draft) ||
+      !fields.includes(parsed.field) ||
+      // A link of a saved line is shown, never offered, to a scan neither.
+      (parsed.verb === 'take' &&
+        ((draft.record !== null && fixedOnSaved(parsed.field.fieldId)) ||
+          takesNothing(draft, parsed.field.fieldId)))
+    )
       return answer([], warning({ code: 'OPERATION_INPUT_INVALID' }), 422);
     const declared = parsed.field;
     const key = referenceKey(rowId, declared.fieldId);
@@ -3494,7 +3885,7 @@ async function editorResponse(
         failure ? 422 : 200,
       );
     }
-    if (verb === 'select' || verb === 'clear') {
+    if (verb === 'select' || verb === 'take' || verb === 'clear') {
       if (lineSourceMoved(submission))
         return { html: '', statusCode: 409, fallback: true };
       const generation = buffer.generations.get(key) ?? 0;
@@ -3506,14 +3897,17 @@ async function editorResponse(
           note('This field changed meanwhile. It shows its current value.'),
         );
       let record: SemanticRecordDto | null = null;
-      if (verb === 'select') {
+      if (verb !== 'clear') {
+        // SCAN-1: a scan names its record itself; no search offered it.
+        const scanned = verb === 'take';
         const state = buffer.lookups.get(key);
         // Only a record this field's newest search offered.
         if (
           !recordId ||
-          !state ||
-          String(state.seq) !== submission.draftLookupSeq ||
-          !state.offered.has(recordId)
+          (!scanned &&
+            (!state ||
+              String(state.seq) !== submission.draftLookupSeq ||
+              !state.offered.has(recordId)))
         )
           return resync(409, note('Those results changed. Search again.'));
         const version = buffer.version;
@@ -3545,9 +3939,11 @@ async function editorResponse(
           buffer.create ||
           findRow(rowId) !== draft ||
           (buffer.generations.get(key) ?? 0) !== generation ||
-          newest !== state ||
-          buffer.seqs.get(key) !== state.seq ||
-          !newest.offered.has(recordId)
+          (!scanned &&
+            (!newest ||
+              newest !== state ||
+              buffer.seqs.get(key) !== newest.seq ||
+              !newest.offered.has(recordId)))
         )
           return resync(
             409,
@@ -3581,6 +3977,11 @@ async function editorResponse(
       buffer.lookups.delete(key);
       nextGeneration(key);
       await applyDerived(draft, declared.fieldId, record, new Set(), previous);
+      if (verb === 'take')
+        return answer(
+          await fieldParts(draft, declared.fieldId),
+          await takenNote(draft, declared, record!, previous),
+        );
       return answer(await fieldParts(draft, declared.fieldId));
     }
     // verb === 'create'
@@ -3918,12 +4319,19 @@ async function editorResponse(
               // changed only its own field.
             } else if (
               submission.draftAction === 'add' &&
-              buffer.lines.length < 40
+              buffer.lines.length < MOST_LINES
             ) {
               const added = await newRow(definition.lineFields);
               buffer.lines.push(added);
               const first = definition.lineFields[0];
               if (first) buffer.focus = controlId(added.id, first.fieldId);
+            } else if (submission.draftAction?.startsWith(SCANNED)) {
+              if (!refused)
+                await countScanned(
+                  submission.draftAction.slice(SCANNED.length),
+                );
+            } else if (submission.draftAction === UNDO_SCAN) {
+              undoScan();
             } else if (submission.draftAction?.startsWith(LIST_NUMBERS)) {
               const line = findRow(
                 submission.draftAction.slice(LIST_NUMBERS.length),
@@ -4146,6 +4554,7 @@ async function editorResponse(
                     break;
                   }
                   step.row.record = result.readBack;
+                  rememberScanned(view, step.row);
                   if (step.item !== undefined) step.row.item = step.item;
                   delete step.row.enteredValues;
                   if (step.row === buffer.header) {
@@ -4422,6 +4831,11 @@ async function editorResponse(
       }
     }
   }
+  // SCAN-1: opened with one more of something on its lines (`countLine`). It is
+  // the draft that is counted on, each time from what is saved.
+  const counted = submission ? null : url.searchParams.get(COUNT);
+  if (counted && buffer.withheld === 'none' && !buffer.pending)
+    await countScanned(counted);
   if (buffer.withheld === 'operation') return committed(buffer.said);
   if (buffer.withheld === 'partial') return partialCommitted();
   try {
@@ -4624,6 +5038,24 @@ async function editorResponse(
       : more
         ? `${first}<details class="draft-more form-field--wide"${more.includes('aria-invalid="true"') ? ' open' : ''}><summary>More details <span class="draft-more__names">${h(moreFields.map((field) => field.label).join(', '))}</span></summary><div class="form-fields draft-header">${more}</div></details>`
         : first;
+    /** SCAN-1: which boxes of a line a scan can fill, by what they take. */
+    const scanLines = () => {
+      const boxes = lineInputFields.flatMap((field) => {
+        const takes = takesOf(field);
+        return takes
+          ? [
+              {
+                field: field.fieldId,
+                takes,
+                label: `${definition.linesLabel ?? 'Lines'}: ${field.label}`,
+              },
+            ]
+          : [];
+      });
+      return boxes.length
+        ? ` data-scan-lines="${h(JSON.stringify(boxes))}"`
+        : '';
+    };
     // One aligned row per line under shared column headings. Each control keeps
     // an accessible name of its own ("Line 2 quantity"), so the headings are a
     // visual aid, never the only label.
@@ -4864,7 +5296,7 @@ async function editorResponse(
         view,
         headerFields.map((field) => field.fieldId),
       )}</form></section>`,
-        sections: `<section class="panel draft-lines-panel" aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, lineInputFields)}${ruleNotes(
+        sections: `<section class="panel draft-lines-panel"${frozen ? '' : scanLines()} aria-label="${h(definition.linesLabel ?? 'Lines')}"><div class="panel__heading"><h2>${h(definition.linesLabel ?? 'Lines')}</h2>${!frozen ? '<button form="draft-editor-form" class="secondary-action" name="draftAction" value="add" formnovalidate>Add line</button>' : ''}</div>${lines.join('')}${startsAsNotes(view, lineInputFields)}${ruleNotes(
           view,
           definition.lineFields.map((field) => field.fieldId),
         )}</section>`,

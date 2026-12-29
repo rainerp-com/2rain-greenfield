@@ -42,6 +42,7 @@
   "declareDocumentMatch",
   "declareDue",
   "declareFileImport",
+  "declareRecordCodes",
   "declareFirstPage",
   "declareFollower",
   "declareHeldMoney",

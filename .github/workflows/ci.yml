@@ -1719,7 +1719,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  postgres-d:
+  # BATCH-258: the other half of the shards. One matrix holds at most 256 jobs;
+  # with more, GitHub runs none of them (run 51253024542). Written whole by
+  # `node scripts/regen-shared.mjs` from `postgres` above: edit that one.
+  postgres-b:
     needs: select
     if: needs.select.outputs.promote == 'false' && needs.select.outputs.tier == 'full'
     name: PostgreSQL schema and isolation (shard ${{ matrix.shard }})
@@ -1734,25 +1737,26 @@ jobs:
         # 51633735107 (RUN-FASTER-1, scripts/ci-times.mjs).
         shard:
           [
-            4,
-            7,
-            687,
-            12,
-            16,
-            20,
-            24,
-            28,
-            32,
-            36,
-            40,
-            44,
-            46,
-            735,
-            53,
-            57,
-            61,
-            65,
-            69,
+            2,
+            732,
+            8,
+            11,
+            14,
+            18,
+            22,
+            26,
+            30,
+            34,
+            38,
+            42,
+            728,
+            48,
+            51,
+            55,
+            59,
+            63,
+            66,
+            70,
             73,
             77,
             79,

@@ -77,6 +77,14 @@ export interface TickAction {
   readonly target: TickedRowsTarget;
 }
 
+/** SCAN-1: whether a button over ticked rows names an act of an engine by the
+ * act's own name, and no operation. Such a button gives nobody a right: that is
+ * asked where a row is done, as behind the engine's button on a record. */
+export const isNamedAct = (operationId: string): boolean =>
+  Object.values(STEP_CATALOG).some(
+    ({ ticked }) => ticked?.named === operationId,
+  );
+
 /** Two buttons of one list are the same when a person reads them as the same. */
 export const tickButtonKey = (button: string): string =>
   button.trim().replaceAll(/\s+/gu, ' ').toLocaleLowerCase('en');
@@ -414,6 +422,7 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     const on = offer.entityId ?? offer.sourceId;
     // An act that rests on no operation is named by itself.
     const operationId =
+      ticked.named ??
       offer.operationIds[0] ??
       (offer.sourceId === undefined
         ? undefined
@@ -426,7 +435,12 @@ export function tickedTypes(def: unknown): ReadonlyMap<string, TickedType> {
     );
     if (ownAsks.length < all.length) continue;
     const contractVersion = layoutDigest({
-      entry: { kind, by: ticked.by, together: ticked.together },
+      entry: {
+        kind,
+        by: ticked.by,
+        together: ticked.together,
+        ...(ticked.opens && { opens: ticked.opens }),
+      },
       version,
       entityId: on,
       operationIds: offer.operationIds,
@@ -672,6 +686,8 @@ export interface CompiledTickAction {
   /** Rows of one press. */
   readonly most: number;
   readonly kind: StepKind;
+  /** It only opens this, and asks for no yes. */
+  readonly opens?: TickedRows['opens'];
   /** What it really does, beside the company's own word for it. */
   readonly does: string;
   readonly says: string;
@@ -729,6 +745,7 @@ export function bindTickActions(def: unknown): CompiledTickAction[] {
         })),
         most: Math.min(entry.ticked.most ?? MOST_TICKED, MOST_TICKED),
         kind: entry.kind,
+        ...(entry.ticked.opens && { opens: entry.ticked.opens }),
         does: entry.name,
         says: entry.ticked.says,
         effects: entry.effects,

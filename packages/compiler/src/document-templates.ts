@@ -25,6 +25,10 @@ import {
 } from '../../canonical-model/src/linked-names.js';
 import { addressComponents } from '../../canonical-model/src/address.js';
 import { DATE_TIME_COMPONENTS } from '../../canonical-model/src/date-time-field.js';
+import {
+  isLabel,
+  paperCodeRefusal,
+} from '../../canonical-model/src/label-paper.js';
 import type {
   DocumentTemplatePointer,
   DocumentTemplateRevision,
@@ -130,10 +134,11 @@ export function compileDocumentTemplates(
     const identity =
       revision.identityFieldId !== null &&
       selectedField(definition, header, revision.identityFieldId);
-    // Only a contract may go without a number (CONTRACT-DRAFT-1): the owner
+    // Only a contract (CONTRACT-DRAFT-1) or a label may go without a number: the owner
     // then prints none, and nothing they did not choose is disclosed.
     const numberless =
-      revision.identityFieldId === null && revision.documentKind === 'contract';
+      revision.identityFieldId === null &&
+      (revision.documentKind === 'contract' || isLabel(revision));
     if (
       !numberless &&
       (!identity ||
@@ -161,6 +166,7 @@ export function compileDocumentTemplates(
         'Money bindings use the currency declared by the field type.',
       );
     const linked =
+      paperCodeRefusal(definition, revision) ??
       linkedNamesRefusal(definition, revision, header) ??
       linkedPaperRefusal(definition, revision, header);
     if (linked) return refusal(revisionId, linked);

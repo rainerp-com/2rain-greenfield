@@ -209,6 +209,8 @@ export function bindDocumentEmails(
     };
     if (seen.has(entityId)) return no(`${type} already says how it is sent.`);
     seen.add(entityId);
+    if (template?.documentKind === 'label')
+      return no('A label is printed, never sent. Choose another paper.');
     if (template?.documentKind === 'customerStatement') {
       const surfaceId = String(
         (template.statementSource as Row | undefined)?.accountSurfaceId,
