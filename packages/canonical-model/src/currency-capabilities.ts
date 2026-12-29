@@ -1,0 +1,31 @@
+/**
+ * CURRENCY-1: what the ledger's capabilities for other currencies accept: their
+ * steps, capability ids and argument keys. The acts (`books-acts.ts`), the
+ * operations of the books and the executor read this one contract.
+ */
+export const CURRENCY_STEPS = ['setup', 'rate'] as const;
+export type CurrencyStep = (typeof CURRENCY_STEPS)[number];
+
+export const CURRENCY_CAPABILITY_IDS: Readonly<Record<CurrencyStep, string>> =
+  Object.freeze({
+    setup: 'northstar.ledger:capability.currency_setup',
+    rate: 'northstar.ledger:capability.currency_rate',
+  });
+
+/** The argument keys of each step, in input order. */
+export const CURRENCY_ARGUMENTS: Readonly<
+  Record<CurrencyStep, readonly string[]>
+> = Object.freeze({
+  setup: [
+    'homeCurrency',
+    'currencies',
+    'gainAccount',
+    'lossAccount',
+    'monthGainAccount',
+    'monthLossAccount',
+    'rateDays',
+    // Which set-up the person read; the review fills it.
+    'expectedSetup',
+  ],
+  rate: ['currency', 'date', 'rate', 'sure'],
+});

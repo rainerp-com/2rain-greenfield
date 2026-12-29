@@ -11,6 +11,10 @@
  * picture and from the services' source: a new one without a sentence turns it
  * red. No value of a refusal is ever shown, but the last closed day.
  */
+import {
+  CURRENCY_REFUSALS,
+  currencySentence,
+} from '../../../packages/canonical-model/src/currency-words.js';
 import { lineAccountSentence } from '../../../packages/canonical-model/src/said-account.js';
 import { costSpreadSentence } from '../../../packages/canonical-model/src/recognition.js';
 import {
@@ -395,10 +399,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The documents belong to different companies. Undo each one in its own company.',
   'ledger.rateInvalid':
     'The exchange rate cannot be read. Enter two different currencies, a day and a rate above 0.',
-  'ledger.rateMissing':
-    'There is no exchange rate for these currencies on that day. Enter one first.',
-  'ledger.rateStale':
-    'The last exchange rate for these currencies is more than five days older than that day. Enter a newer one first.',
   'ledger.settlementsUnknown':
     'A payment here cannot be followed to the paper it settled, or a kind of paper was taken out of the design. Nothing is told, because a figure without it would be too small. Ask whoever changes the design.',
   'ledger.goodsNotSaid':
@@ -1727,6 +1727,7 @@ const KIND_OF: ReadonlyMap<string, Kind> = new Map(
 /** For the architecture test: every code this list words itself. */
 export const LISTED_REFUSAL_CODES: readonly string[] = Object.freeze([
   ...Object.keys(OWN),
+  ...CURRENCY_REFUSALS,
   ...KIND_OF.keys(),
 ]);
 
@@ -1825,7 +1826,8 @@ export function refusalWords(error: unknown): RefusalWords | null {
       const closed = code === 'ledger.closedBooks';
       const own = closed
         ? closedBooksSentence(at.message)
-        : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
+        : (currencySentence(code === carried ? code : at.message) ??
+          (Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
           (code.includes('.') ? elsewhere(new Error(code)) : null));
       if (own) return { code, sentence: own, certain: true };
       const kind = KIND_OF.get(code);

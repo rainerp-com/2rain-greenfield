@@ -25,6 +25,10 @@ import {
   FIXED_ASSET_CAPABILITY_IDS,
 } from '../../canonical-model/src/fixed-asset-capabilities.js';
 import {
+  CURRENCY_ARGUMENTS,
+  CURRENCY_CAPABILITY_IDS,
+} from '../../canonical-model/src/currency-capabilities.js';
+import {
   STOCK_COST_ACTS,
   STOCK_COST_ARGUMENTS,
   STOCK_COST_CAPABILITIES,
@@ -250,6 +254,16 @@ export const LEDGER_ASSETS_DISPOSE_GRANT = Object.freeze({
   action: 'dispose',
   permissionId: 'northstar.ledger:permission.assets_dispose',
   resourceId: 'northstar.ledger:capability.fixed_assets',
+} as const satisfies CurrentPolicyPermissionBinding);
+
+/**
+ * CURRENCY-1: typing an exchange rate. Its own permission, given to nobody
+ * until a company names it on a role; no other ledger grant implies it.
+ */
+export const LEDGER_CURRENCY_RATES_GRANT = Object.freeze({
+  action: 'type',
+  permissionId: 'northstar.ledger:permission.currency_rates_write',
+  resourceId: 'northstar.ledger:capability.currency',
 } as const satisfies CurrentPolicyPermissionBinding);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -536,6 +550,25 @@ async function postFixedAssetRun(
   if (unexpected !== null) throw new Error(message, { cause: unexpected });
   refused(message);
 }
+
+/** CURRENCY-1: other currencies set up, and one rate typed. */
+const CURRENCY_ACTIONS: readonly LedgerAction[] = Object.freeze([
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.setup,
+    apply: 'platform.currency_apply_setup',
+    argumentKeys: CURRENCY_ARGUMENTS.setup,
+    engineGrants: Object.freeze([LEDGER_BOOKS_CONFIGURE_GRANT]),
+    target: 'company' as const,
+  }),
+  Object.freeze({
+    capabilityId: CURRENCY_CAPABILITY_IDS.rate,
+    apply: 'platform.currency_apply_rate',
+    argumentKeys: CURRENCY_ARGUMENTS.rate,
+    engineGrants: Object.freeze([LEDGER_CURRENCY_RATES_GRANT]),
+    explicitRoleOnly: true,
+    target: 'company' as const,
+  }),
+]);
 
 const BOOKS_START: LedgerAction = Object.freeze({
   capabilityId: LEDGER_BOOKS_START_CAPABILITY,
@@ -1665,6 +1698,7 @@ export const LEDGER_CAPABILITY_EXECUTOR_FACTORIES: readonly PostgresCapabilityOp
     ledgerFactory(INTERCOMPANY_POST),
     ledgerFactory(INTERCOMPANY_REVERSE),
     ...FIXED_ASSET_ACTIONS.map(ledgerFactory),
+    ...CURRENCY_ACTIONS.map(ledgerFactory),
     ...STOCK_COST_ACTIONS.map(ledgerFactory),
     ...GATHERED_COST_ACTIONS.map(ledgerFactory),
   ]);

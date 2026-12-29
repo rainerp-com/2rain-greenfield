@@ -1,0 +1,82 @@
+/**
+ * CURRENCY-1: what the books say about another currency, in whole sentences and
+ * with the figures of the refusal. One place for every door: a page, a button,
+ * the assistant and a workflow. Null for any other refusal.
+ */
+const MONTHS =
+  'January February March April May June July August September October November December'.split(
+    ' ',
+  );
+const day = (text: string) => {
+  const [year = '', month = '', date = ''] = text.split('-');
+  return `${String(Number(date))} ${MONTHS[Number(month) - 1] ?? month} ${year}`;
+};
+
+const DOES_NOT_ADD_UP =
+  'What this entry is worth in the currency of the books does not follow from its rate. Try again; if it stays, tell whoever looks after the program.';
+
+type Say = (told: readonly string[]) => string;
+const SENTENCES: Readonly<Record<string, Say>> = {
+  currencyNotSetUp: ([home, asked]) =>
+    asked && home && home !== 'none'
+      ? `These books are kept in ${home}. Set up ${asked} as another currency first, or write this in ${home}.`
+      : 'These books are kept in one currency. Set up other currencies first.',
+  currencyNotHere: ([home, asked]) =>
+    home && asked
+      ? `This cannot be booked in ${asked}: these books are kept in ${home}, and this kind of entry is in ${home} only.`
+      : 'This kind of entry is booked in the currency of the books only.',
+  currencyTax: () =>
+    'Tax on a paper in another currency is not booked yet: your accountant has to name the rate for tax first. Take the tax off, or write the paper in the currency of the books.',
+  currencyKept: ([home, account]) =>
+    home && account
+      ? `Account ${account} is kept in ${home} only. What stands there keeps what it was worth on the day it came.`
+      : 'This account is kept in the currency of the books only.',
+  currencyAccount: ([account, kind]) =>
+    `Account ${account && account !== 'none' ? account : 'without a code'} is not in use for ${kind === 'exchange_loss' ? 'exchange losses' : 'exchange gains'}. Put such an account first.`,
+  currencyUnknown: ([asked]) =>
+    `The books know no currency ${asked ? `“${asked}”` : 'of that name'}.`,
+  currencyIsHome: ([home]) =>
+    `${home ?? 'That currency'} is the currency of the books already. Name another one.`,
+  currencyNamed: () => 'Name the other currencies these accounts are for.',
+  homeCurrencyFrozen: ([home]) =>
+    home && home !== 'none'
+      ? `These books are kept in ${home}. That cannot change once they hold an entry.`
+      : 'These books hold more than one currency, and that cannot change any more.',
+  homeCurrencySeveral: ([held]) =>
+    `These books hold ${held ? held : 'several currencies'} without a rate, so they stay apart by currency. Start new books to use currencies.`,
+  homeAmountZero: () =>
+    'At that rate this comes to nothing in the currency of the books. Check the rate and the amount.',
+  homeAmountWrong: () => DOES_NOT_ADD_UP,
+  homeAmountMissing: () => DOES_NOT_ADD_UP,
+  homeUnbalanced: () => DOES_NOT_ADD_UP,
+  takesBackUnnamed: () =>
+    'What takes an entry in another currency back has to name it, so that it goes back at its own rate. Turn that entry back from its own page.',
+  rateDays: () => 'Say in whole days how old a rate may be, from 0 to 31.',
+  rateAhead: ([today]) =>
+    `A rate is of today or of an earlier day.${today ? ` Today is ${day(today)}.` : ''}`,
+  rateFarOff: ([typed, last, of]) =>
+    typed && last && of
+      ? `${typed} is more than a tenth away from the last rate, ${last} of ${day(of)}. If it is right, say so and go on.`
+      : 'That rate is more than a tenth away from the last one. If it is right, say so and go on.',
+  rateMissing: ([asked, of]) =>
+    asked && of
+      ? `There is no rate for ${asked} on or before ${day(of)}. Type one first.`
+      : 'There is no exchange rate for these currencies on that day. Enter one first.',
+  rateStale: ([asked, last, of]) =>
+    asked && last && of
+      ? `The last rate for ${asked} is of ${day(last)}. Type one for ${day(of)}.`
+      : 'The last exchange rate for these currencies is too old for that day. Enter a newer one first.',
+};
+
+const CODE = /^ledger\.([A-Za-z]+)(?:: ([\s\S]*))?$/u;
+
+/** By the message of a refusal, with or without its figures. */
+export function currencySentence(message: string): string | null {
+  const [, code = '', told = ''] = CODE.exec(message.trim()) ?? [];
+  return Object.hasOwn(SENTENCES, code)
+    ? SENTENCES[code]!(told ? told.split(', ') : [])
+    : null;
+}
+export const CURRENCY_REFUSALS: readonly string[] = Object.freeze(
+  Object.keys(SENTENCES).map((code) => `ledger.${code}`),
+);

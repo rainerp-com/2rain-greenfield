@@ -35,6 +35,7 @@ import {
 } from './bank-completion-review.js';
 import { bankDepositTaskInputReview } from './bank-deposit-review.js';
 import { booksRefused } from './books-refused.js';
+import { currencyTaskInputReview } from './currency-review.js';
 import { fixedAssetTaskInputReview } from './fixed-asset-review.js';
 import { intercompanyTaskInputReview } from './intercompany-review.js';
 import { recordChoices } from './record-choices.js';
@@ -116,6 +117,7 @@ export function companyActEngines(options: {
     bankDepositTaskInputReview(pool),
     intercompanyTaskInputReview(pool),
     fixedAssetTaskInputReview(pool),
+    currencyTaskInputReview(pool),
   );
 
   const operationOf = (

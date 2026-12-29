@@ -4,6 +4,8 @@
  * person is told that and why, and never a general error. Only the engines' own
  * refusals are read here; anything else is no refusal and stays an error.
  */
+import { currencySentence } from '../../canonical-model/src/currency-words.js';
+
 const CODE =
   /^(?:ledger|openItem|openItemPost|openItemTax|documentTax|tax|bank)\.([A-Za-z]+)(?=$|[: ])/u;
 
@@ -14,6 +16,8 @@ export function booksRefused(error: unknown): string | null {
     at instanceof Error && depth < 4;
     at = at.cause, depth += 1
   ) {
+    const said = currencySentence(at.message);
+    if (said) return `${said} Nothing was posted.`;
     const [, code] = CODE.exec(at.message.trim()) ?? [];
     if (code)
       return `The books refused it, and gave this reason: ${code.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase()}. Nothing was posted.`;

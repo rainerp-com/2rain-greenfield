@@ -6,6 +6,7 @@
  */
 import { BANK_CAPABILITY_IDS } from './ledger-bank.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
+import { CURRENCY_CAPABILITY_IDS } from './currency-capabilities.js';
 import { registerEnginePart } from './engine-parts.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
@@ -35,7 +36,10 @@ export type BooksActKind =
   | 'reverseRecognized'
   | 'chooseBetweenAccounts'
   | 'postBetweenCompanies'
-  | 'reverseBetweenCompanies';
+  | 'reverseBetweenCompanies'
+  | 'setUpCurrencies'
+  | 'sayCurrency'
+  | 'typeRate';
 
 export interface BooksAsk {
   /** Its ID, and the argument of the operation it answers. */
@@ -459,13 +463,67 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     posts: true,
     undo: 'Post the step again: it is reversed once.',
   },
+  // CURRENCY-1: other currencies.
+  {
+    kind: 'setUpCurrencies',
+    capabilityId: CURRENCY_CAPABILITY_IDS.setup,
+    label: 'Set up other currencies',
+    does: 'It names the other currencies a company may use in its books, the accounts for what a rate gains or loses, and how old a rate may be. The currency of the books itself cannot change once they hold an entry.',
+    asks: [
+      text('homeCurrency', 'Currency of the books (for example CAD)'),
+      text('currencies', 'Other currencies (for example USD)'),
+      text('gainAccount', 'Account for exchange gains (code)'),
+      text('lossAccount', 'Account for exchange losses (code)'),
+      text(
+        'monthGainAccount',
+        'Account for gains at the end of a month (empty: the same)',
+        true,
+      ),
+      text(
+        'monthLossAccount',
+        'Account for losses at the end of a month (empty: the same)',
+        true,
+      ),
+      text('rateDays', 'How many days old a rate may be (empty: 5)', true),
+    ],
+    found: [{ id: 'expectedSetup', label: 'Set up now' }],
+    undo: { entry: 'setUpCurrencies' },
+  },
+  {
+    kind: 'sayCurrency',
+    capabilityId: CURRENCY_CAPABILITY_IDS.setup,
+    label: 'Say the currency of the books',
+    does: 'It says in which currency a company keeps its books. It cannot change once they hold an entry.',
+    asks: [text('homeCurrency', 'Currency of the books (for example USD)')],
+    found: [{ id: 'expectedSetup', label: 'Set up now' }],
+    undo: 'Say another one, as long as nothing is recorded.',
+  },
+  {
+    kind: 'typeRate',
+    capabilityId: CURRENCY_CAPABILITY_IDS.rate,
+    label: 'Type an exchange rate',
+    does: 'It says what one unit of another currency is worth in the currency of the books on a day. A second one for the same day corrects the first; nothing that is posted changes.',
+    asks: [
+      text('currency', 'Currency (for example USD)'),
+      day('date', 'Day'),
+      text('rate', 'What 1 is worth (for example 1.35)'),
+      yesNo('sure', 'It is far from the last rate, and it is right', true),
+    ],
+    undo: { entry: 'typeRate' },
+  },
 ];
 /** The operations of a design whose act asks something: their input takes it,
  * whether or not a Task of a page binds it. */
-export const askedOperations = (design: unknown): readonly string[] => {
+export const askedOperations = (
+  design: unknown,
+  /** Only these acts, where a design says so. */
+  among?: ReadonlySet<string>,
+): readonly string[] => {
   const asking = new Set(
-    BOOKS_ACTS.flatMap(({ asks, proposed, capabilityId }) =>
-      asks.length && !proposed ? [capabilityId] : [],
+    BOOKS_ACTS.flatMap(({ kind, asks, proposed, capabilityId }) =>
+      asks.length && !proposed && (among?.has(kind) ?? true)
+        ? [capabilityId]
+        : [],
     ),
   );
   return rows(design, 'operations').flatMap((operation) =>
@@ -619,6 +677,19 @@ registerEnginePart({
   takenOff: [
     STAYS,
     'A step that was posted cannot be turned back here until this is back.',
+  ],
+  clock: 'none',
+});
+registerEnginePart({
+  partId: 'northstar.ledger:part.other_currencies',
+  label: 'Other currencies',
+  about:
+    'Papers and accounts in another currency than the books, at rates that somebody types.',
+  acts: ['setUpCurrencies', 'sayCurrency', 'typeRate'],
+  needs: BEGIN,
+  takenOff: [
+    STAYS,
+    'Papers in another currency that are open stay open and can still be paid from what is there, but a new payment needs a rate, and nobody can type one until this is back.',
   ],
   clock: 'none',
 });

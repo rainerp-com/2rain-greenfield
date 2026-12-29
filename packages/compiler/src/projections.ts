@@ -1,5 +1,8 @@
 import { askedOperations } from '../../canonical-model/src/books-acts.js';
-import { placedThingsOf } from '../../canonical-model/src/placed-things.js';
+import {
+  placedActs,
+  placedThingsOf,
+} from '../../canonical-model/src/placed-things.js';
 import {
   makesSourceChoice,
   SOURCE_CHOICE_SURFACE_READER,
@@ -2219,7 +2222,11 @@ function operationCatalogPayload(
   const argumentOperations = new Set([
     // BOOKS-PARTS-1: an act of the catalogue asks for them itself; no Task of a
     // page says so in a design that places its acts.
-    ...(placedThingsOf(original) ? askedOperations(original) : []),
+    // In a design of before the parts, that holds for the acts a button stands for.
+    ...askedOperations(
+      original,
+      placedThingsOf(original) ? undefined : placedActs(original),
+    ),
     ...original.surfaces
       .filter((surface) => surface.lifecycle === 'active')
       .flatMap((surface) => {
