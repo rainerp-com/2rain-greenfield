@@ -194,6 +194,9 @@ export function groupedAmount(value: string): string {
 
 /** APPROVAL-STEPS-1: said instead of what a step goes by. */
 export const STEP_NOT_SHOWN = 'This step goes by something you may not see.';
+/** Of a request that was asked before the approval took another form. */
+const STEP_OTHER_FORM =
+  'Not shown: the approval goes by something else since this was asked.';
 const shownValues = (
   values: readonly { readonly label: string; readonly shown: string }[] = [],
 ) => values.map(({ label, shown }) => `${label}: ${shown}`).join('; ');
@@ -416,9 +419,11 @@ export function approvalFactRows(
                     value:
                       request.amountUnread === 'missing'
                         ? 'The amount is missing.'
-                        : request.amountUnread
-                          ? 'Not shown: it could not be read just now.'
-                          : 'Not shown: you may not see it.',
+                        : request.amountUnread === 'otherForm'
+                          ? STEP_OTHER_FORM
+                          : request.amountUnread
+                            ? 'Not shown: it could not be read just now.'
+                            : 'Not shown: you may not see it.',
                     mark: { name: 'data-approval-amount-hidden' },
                   }
                 : {
@@ -441,10 +446,15 @@ export function approvalFactRows(
           ? [
               {
                 label: 'Why this is asked',
-                value: stepBecause({
-                  ...amountStep,
-                  ...(request.amountHidden ? { hidden: true as const } : {}),
-                }),
+                value:
+                  request.amountUnread === 'otherForm'
+                    ? STEP_OTHER_FORM
+                    : stepBecause({
+                        ...amountStep,
+                        ...(request.amountHidden
+                          ? { hidden: true as const }
+                          : {}),
+                      }),
                 mark: { name: 'data-approval-step-because' },
               },
             ]

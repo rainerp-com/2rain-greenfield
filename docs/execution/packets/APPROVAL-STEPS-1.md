@@ -8,7 +8,7 @@ Branch `packet/APPROVAL-STEPS-1` from `packet/BATCH-286`. Critical: rights, mone
 **RULE ZERO.** Which block? The approval of an action (`requireApproval`), widened; no second one, no page. Can a company build it without us? Yes, in Customize or by the assistant's draft, on every record type with actions. No code names a type, a field or a trade.
 
 ## What a company can do now
-In Customize, Approvals, "In steps": one to five steps. Each has who approves, the rows of the one condition form (own fields, the stage, days, amounts, totals of its own lines, fields of a record a link names; none = always asked), "at the same time as the step before", and "this yes stays when something else changes". One tick for all: "one person may give several steps". The assistant drafts the same member; both give the same bytes (`ai-builder-parity`).
+In Customize, Approvals, "In steps": one to five steps. Each has who approves, the rows of the one condition form (own fields, the stage of a linked record, days, amounts, totals of its own lines, fields of a record a link names; none = always asked), "at the same time as the step before", and "this yes stays when something else changes". One tick for all: "one person may give several steps". The assistant drafts the same member; both give the same bytes (`ai-builder-parity`).
 Older approvals (one approver, by amount, by a line) keep their bytes, requests and digests.
 
 ## What a person sees
@@ -22,6 +22,10 @@ On the record one table of the steps: asked now and who can answer; yes, by whom
 - One person gives one step; the tick lifts only that, never "asked for it". The sole owner as today. No AI, app or automation. Whoever gave a step and asks for another reads "Let somebody else ask."
 - A yes belongs to one passage: a named change of stage withdraws every unused one (`withdrawn_at`, once, final). A withdrawn request holds no line, no link and no list.
 - A go-live lets nothing through: what waits is asked again, said in the form and the review before. The form also names a step nobody could answer.
+- **The record's own Status is no condition**: not offered, and refused in words at compile. An action starts from one stage, so such a step would be asked always or never. "Only when it comes from Rework" is said by putting the approval on the action that starts in Rework.
+- **From one form to the other** (by amount or lines, in steps): what was approved in the older form is still billed. A request of another form than the live one tells its figure, currency, lines and values to nobody, also not to who may read them, and is asked again.
+- A visible step after a hidden one that was not asked says "Comes after the one before", whether the hidden one is needed or not.
+- While an approval stands, a link its total is worked out through does not change, also where only a step that was left out reads that total and would still not be needed: stricter than the rule for values, and safe.
 - Putting steps on an approval with a line limit is refused in words, never lost in silence.
 
 ## Closed
@@ -33,7 +37,9 @@ On a made-up company that burns pots (`approval-steps-design.ts`):
 - `approval-steps-people`: two at the same moment; the tick; another linked record; an old yes after a change of stage; after the action; a second company has none of it; a go-live while records wait.
 - `owner-clicks-approval-steps`: by hand in Customize. `approval-steps-assistant`: through the assistant's draft (scripted model), then taken off while a record waits.
 - `approval-steps-closed`: closed in SQL; withdrawn once; a list of every function that reads the requests, so the next one is not forgotten.
-- 11 controls in `test/evidence/APPROVAL-STEPS-1.expected-red.json`: what cannot be told skips; an old yes after a change; another linked record; an old yes after a change of stage; a skipped step raised after the action; the same person twice; the asker approves by the tick; the line limit lost; closed in the worker; closed in SQL; a withdrawn request decided.
+- `approval-steps-changed`: both changes of form, billed afterwards, the history read by four people; an approver who holds the role and may not read the linked value: table, list, history, Approve.
+- Unit `approval-steps`: own Status refused, linked Status stays; bytes and digests of three older approvals, worked out by the code of BATCH-286.
+- 12 controls in `test/evidence/APPROVAL-STEPS-1.expected-red.json`: what cannot be told skips; an old yes after a change; another linked record; an old yes after a change of stage; a skipped step raised after the action; the same person twice; the asker approves by the tick; the line limit lost; closed in the worker; closed in SQL; a withdrawn request decided; a request of another form told.
 - **Speed**, 10,000 waiting requests with steps beside 100,000 old: a page of the list 0.8 to 1.2 s (limit of a page: 2 s), 1.0 s for a person with two roles; one approval of three steps with its press 2.9 s. The first build took over 50 s: every request was compared with every other. Records whose steps stand alike now get one answer. The new text gave the same rows as the old one for five people on mixed data, also where nobody holds a role.
 
 ## Found on the way
@@ -48,10 +54,12 @@ To decide one request the server read every record that waited for that person, 
 - No steps on the approval of edits, no named stand-in, no asking again by itself.
 - **Next slice:** the line limit as the first step of the new form, so a supplier's bill can have both.
 
+- An amount asked for by one field, where the approval later goes by another field, is told by the right to read the new one: the request does not hold which field it was. So since APPROVE-BY-AMOUNT-1.
+
 ## Not checked
 - The whole suites: the full run of CI does that. Here green: both type projects, lint, architecture, the unit, compiler and integration files that touch approvals, conditions, drafts or reviews, and 27 PostgreSQL files around approvals (steps, amounts, lines, named approver, lists, notices, linked steps, bills, purchases, lines that move, undo, by hand in Customize). Four architecture tests need a real Docker and were not seen green here. Six older controls whose text moved into 0404 in other words were run and turn red; the others that moved word for word were not run again.
 - No live model wrote a draft; the assistant's proof is scripted. No measurement on a production machine.
 - `packet/BATCH-286` is merged up to 59997560e1.
 
 ## Reads
-Design: REVISE at 3e4d2b25c1, seven musts, all built as ruled; the small points above or built. Code: not read yet.
+Design: REVISE at 3e4d2b25c1, seven musts, all built as ruled; the small points above or built. Code: REVISE at ecef921e62, three musts and three small points, all built (`claude/review-APPROVAL-STEPS-1-code`). The difference is not read yet.

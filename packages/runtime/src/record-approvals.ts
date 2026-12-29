@@ -136,9 +136,10 @@ export interface RecordApprovalRequest {
   readonly amountHidden?: true;
   /**
    * Why, when it is not their right: `missing`: the record has no such amount
-   * now; `unavailable`: reading it failed, which concerns this request only.
+   * now; `unavailable`: reading it failed, which concerns this request only;
+   * `otherForm`: the approval goes by something else since this was asked.
    */
-  readonly amountUnread?: 'missing' | 'unavailable';
+  readonly amountUnread?: 'missing' | 'otherForm' | 'unavailable';
   /** The reader could decide it, but had a part in another step of it. */
   readonly viewerDecidedBefore?: true;
   /** Then: the step somebody else gives in their place, and who could now. */
@@ -541,6 +542,10 @@ export const APPROVAL_AMOUNT_MISSING_SENTENCE =
 export const APPROVAL_AMOUNT_UNAVAILABLE_SENTENCE =
   'The amount of this record could not be read just now, so this request cannot be approved. Try again in a moment. A record with more than a thousand lines cannot be read at once: split it into smaller ones and ask again.';
 
+/** The company changed what the approval goes by; nobody is told what it was. */
+export const APPROVAL_OTHER_FORM_SENTENCE =
+  'The approval went by something else when this was asked. What that was is not shown, and nobody can approve it any more. Ask for the approval again.';
+
 /** Why this person is offered no Approve for the amount, or null. */
 export function approvalAmountSentence(
   request: Pick<
@@ -549,6 +554,8 @@ export function approvalAmountSentence(
   >,
 ): string | null {
   if (!request.amountHidden) return null;
+  if (request.amountUnread === 'otherForm')
+    return `${APPROVAL_OTHER_FORM_SENTENCE}${request.status === 'PENDING' ? ' You can send it back.' : ''}`;
   if (request.amountStep?.inOrder)
     return `${
       request.amountUnread

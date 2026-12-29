@@ -571,13 +571,12 @@ export async function amountsChangedSince(
         });
       continue;
     }
-    if (!given.approved || given.amount === null) continue;
+    // An approval that names no amount now has none to compare an older yes
+    // with; what its steps ask is held by `keepApprovedAmount`.
+    const { amount } = move.effect.approval!;
+    if (!given.approved || given.amount === null || !amount) continue;
     const now = await amountOf(client, scope, move, held);
-    if (
-      same(given, now) ||
-      insideApproved(move.effect.approval!.amount!.kind, given, now)
-    )
-      continue;
+    if (same(given, now) || insideApproved(amount.kind, given, now)) continue;
     const changed =
       now.amount === null
         ? 'now without an amount'

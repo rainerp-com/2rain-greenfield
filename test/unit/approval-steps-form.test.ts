@@ -15,7 +15,11 @@ import {
   sameApproval,
   type StaffApprovalScreen,
 } from '../../apps/web/src/staff-approval-screen.js';
-import { approvalStepsHtml } from '../../apps/web/src/surface-composition.js';
+import {
+  approvalStepsHtml,
+  recordApprovalFacts,
+  recordApprovalForm,
+} from '../../apps/web/src/surface-composition.js';
 import {
   approvalStepValues,
   belongsToCompany,
@@ -306,6 +310,37 @@ test('whoever may not see what a step goes by is told neither the answer nor why
     }),
     /Yes: Ann, 2027-01-02/u,
   );
+});
+
+test('a request of before the approval took another form says so, with neither figure nor Approve', () => {
+  const request = {
+    approvalId: 'a',
+    kind: 'move',
+    recordId: 'r',
+    recordType: KILN,
+    companyId: null,
+    operationId: 'o',
+    requestedBy: 'p',
+    input: null,
+    status: 'PENDING',
+    decidedBy: null,
+    decisionReason: null,
+    viewerMayDecide: true,
+    amountHidden: true,
+    amountUnread: 'otherForm',
+  } as const;
+  for (const amountStep of [
+    { step: 1, of: 2, amount: null },
+    { step: 1, of: 2, inOrder: true as const },
+  ]) {
+    const facts = recordApprovalFacts({ ...request, amountStep }, new Map());
+    assert.match(facts, /goes by something else since this was asked/u);
+    assert.doesNotMatch(facts, /you may not see/u);
+    const form = recordApprovalForm([], { ...request, amountStep });
+    assert.match(form, /nobody can approve it any more/u);
+    assert.doesNotMatch(form, /value="APPROVED"/u);
+    assert.match(form, /value="DECLINED"/u);
+  }
 });
 
 test('a step nobody could answer is named before the go-live', async () => {

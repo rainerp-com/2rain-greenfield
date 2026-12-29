@@ -239,14 +239,15 @@ test('an older approval keeps its bytes and its digest', () => {
       'c1645bd0d58c4862730a96bace41ac3b32c8c2d3a1dcedb17249205ea36fa0c3',
     ],
   ] as const) {
-    const stored = approvalStepBinding(approval, at, step, step);
+    const older: Parameters<typeof approvalStepBinding>[0] = approval;
+    const stored = approvalStepBinding(older, at, step, step);
     assert.equal(JSON.stringify(stored), bytes);
     assert.equal(
       approvalArgumentsDigest('move', input, undefined, [], stored),
       digest,
     );
     assert.equal(
-      stepImage(approval, at, step, image, KILN, 'r', {
+      stepImage(older, at, step, image, KILN, 'r', {
         release: { releaseId: 'one' },
         pointer: { fence: '1' },
       } as never),

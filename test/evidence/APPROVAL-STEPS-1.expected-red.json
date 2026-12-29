@@ -204,6 +204,29 @@
           "expected": "APPROVAL-STEPS-1 withdrawn"
         }
       ]
+    },
+    {
+      "name": "as-other-form",
+      "claim": "A figure or value of a request asked in another form of the approval is told to nobody (permissions).",
+      "file": "packages/postgres-provider/src/move-approval-service.ts",
+      "original": "!asAskedNow(found.approval, target.amountStep)",
+      "replacement": "false",
+      "test": {
+        "files": ["test/postgres/approval-steps-changed.test.ts"],
+        "namePattern": "an approval goes from one form to the other while records stand on it"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/approval-steps-changed.test.ts",
+          "name": "an amount asked before is told to nobody once steps are live",
+          "expected": "APPROVAL-STEPS-1 form: a stored amount"
+        },
+        {
+          "file": "test/postgres/approval-steps-changed.test.ts",
+          "name": "what a step read is told to nobody once an amount is live",
+          "expected": "APPROVAL-STEPS-1 form: what a step read"
+        }
+      ]
     }
   ]
 }
