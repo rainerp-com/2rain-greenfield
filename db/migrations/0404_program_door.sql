@@ -110,7 +110,7 @@ DO $$ DECLARE x record; BEGIN
     THEN RAISE EXCEPTION ''program.needsAPerson'' USING ERRCODE = ''42501''; END IF;'),
     -- One ruling for a connection of any kind: only the owner makes one, says the yes that
     -- turns it on, and turns it on again. Whoever manages connections may still turn one
-    -- off: that harms nobody, and the owner may be asleep.
+    -- off, not end it: that harms nobody, and the owner may be asleep.
     ('platform', 'connection_add', 'north_star_internal.connection_guard(scope_company,''manage'')', 'north_star_internal.connection_owner(scope_company)'),
     ('platform', 'connection_set_status', 'PERFORM north_star_internal.connection_guard(scope_company,''manage'');',
       'PERFORM north_star_internal.connection_may_turn(scope_company, next_status);'),
@@ -316,7 +316,7 @@ CREATE FUNCTION north_star_internal.connection_may_turn(company uuid, next_statu
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE may record; BEGIN
   SELECT * INTO may FROM north_star_internal.program_app_rights(company);
-  IF may.owner OR (may.manages AND next_status <> 'active') THEN RETURN; END IF;
+  IF may.owner OR (may.manages AND next_status = 'paused') THEN RETURN; END IF;
   IF may.manages THEN RAISE EXCEPTION 'connection.ownerOnly' USING ERRCODE = '42501'; END IF;
   RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END $$;
 -- The yes with the passkey, for a connection of any kind: the owner, whose seat is of
@@ -534,10 +534,11 @@ CREATE TRIGGER program_change_attribution_guard BEFORE INSERT ON platform.trust_
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_change_attribution_guard();
 
 -- Beside that row the answering login writes nothing of the platform's: no posting, no
--- yes, no approval, no right, no setting, in nobody's name. It inherits the right to run
--- some two hundred functions that write as the person a setting names, so it is refused at
--- the tables, where the rights of a function do not help. Every table refuses it but these
--- three; a slice that lets a program do more takes a table off with its own read.
+-- yes, no approval, no right, no setting, in nobody's name. Section 7 gives it no function
+-- that writes any; this is the second net, for the day somebody makes it a member of the
+-- pages' login again: some two hundred functions there write as the person a setting names,
+-- so it is refused at the tables, where the rights of a function do not help. Every table
+-- refuses it but these three.
 -- A migration that makes a table calls this at its end (program-door.test.ts says so).
 CREATE FUNCTION north_star_internal.program_never_writes() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN

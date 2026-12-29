@@ -1,6 +1,6 @@
 # DOOR-1B: the app's login is held to its live call, then a company can use the door
 
-Status: CODE FINAL (first part of slice 1b: the tie, who connects, keys and calls; closed; joins when BATCH-286 is in main)
+Status: BUILT (first part of slice 1b: the tie, who connects, keys and calls; closed; accepted at 8002dd73b, `claude/review-DOOR-1B-code`, its four small points taken; joins when BATCH-286 is in main)
 CI tier: pull request
 Branch `packet/DOOR-1`, on 1a (accepted at 45ea837ca) and on `packet/BATCH-286` 5402467863 (BUILT). Migration `0404_program_door.sql`, one for 1a and this. The read of the design (`claude/review-DOOR-1B-design`) and the rulings of the orchestrator are taken in. Critical: company separation, rights, keys.
 
@@ -21,7 +21,8 @@ Nothing is open: no login has a password, nothing starts either process, and out
 | `trust_json_contains_exposed_classified_value`, and `nsm_unicode_case_fold_v1`, `nsm_search_key_v1` in the schema of the records | the same | Check that a trail row holds no secret; compare words without capitals. They read nothing. |
 | `program_app_put` | the pages | The owner writes down an app: its name, who made it, where the data goes. It gets nothing by that. |
 | `connection_key_put`, `connection_key_end`, `connection_key_end_all`, `connection_calls_list` | the pages | Only the owner makes a key and ends it, at once also where it was to end later, and sees refused calls. A mailbox takes no such key. |
-| `connection_add`, `connection_set_status`, `connection_staff_authority`, `connection_staff_terms`: bodies changed | as before | Only the owner connects, signs and turns on again. Who manages connections can still turn one off. The page of the yes says what the app may read. |
+| `connection_add`, `connection_set_status`, `connection_staff_authority`, `connection_staff_terms`: bodies changed | as before | Only the owner connects, signs and turns on again. Who manages connections can still turn one off, and no longer end it. The owner needs no right "manage connections" beside the seat. The page of the yes says what the app may read. |
+| `connection_set_service_principal` is gone | nobody | The account behind a connection is made with it and never changes. |
 | `program_app_rights`, `program_apps_read`, `program_key_made`, `program_refusals_read` | the reading half of the pages | The lists "Connected apps" (owner, and who manages connections) and "Refused calls of apps" (owner). |
 | `program_reads_table` | the builder of the tables (`north_star_module_materializer`) | New tables get the same rule as those that stand. |
 | the tick `shared_read_<type>`, one for each type | a role of an app | An app may read a type that all your companies share, with every field, also those you added. What items cost stays hidden without its own right. Off. |
@@ -77,7 +78,7 @@ The lists of rights in about 15 tests go back to what they were before 1a, becau
 The door serves the values that a record holds. What an engine works out (on hand, open amount, days booked), a total and a link are not among them. The answer names each such column in `notGiven`, by the words above it in the company's own list; it never says blank or zero for one.
 
 ## 7. What comes next (1c), not in here
-`program` as a part of a role in Customize: until then only a test gives an app its ticks, so in the demo an app reads nothing. Then reports, each function-backed one held to the scope first; the kit; the four additions for slice 2.
+`program` as a part of a role in Customize: until then only a test gives an app its ticks, so in the demo an app reads nothing. Before anything opens: ticks given after the yes, or more of them later, need a new yes of the owner that names them, also at "Turn on again". Then reports, each function-backed one asking for the live call and the tick before it is on the list; the kit; the four additions for slice 2.
 
 ## Done when
 `program-door.test.ts` (23), `program-apps.test.ts` (a company connects an app from lists it made itself, by HTTP, and the app reads through the door with the key from the page), `module-storage-older-tables.test.ts` (2), `connection-core.test.ts` (58), `fixed-assets.test.ts` (25).

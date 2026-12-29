@@ -213,7 +213,12 @@ async function open(
       async (client) => (await client.query<R>(sql, values)).rows,
     );
 
-  const activate = async (company: string, connection: string) => {
+  const activate = async (
+    company: string,
+    connection: string,
+    /** What happens after the owner read the page and before the yes. */
+    meanwhile: () => Promise<unknown> = () => Promise.resolve(),
+  ) => {
     const realm = {
       tenantId,
       environmentId,
@@ -227,6 +232,7 @@ async function open(
       realm,
       randomBytes(32),
     ).review({ kind, company, targets: [connection] }, session);
+    await meanwhile();
     const proof = await scoped(
       pools.identity,
       realm,

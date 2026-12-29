@@ -537,7 +537,7 @@
       "name": "door-1b-owner-turns-on",
       "claim": "Who manages connections turns one off; only the owner turns one on again.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "IF may.owner OR (may.manages AND next_status <> 'active') THEN RETURN; END IF;",
+      "original": "IF may.owner OR (may.manages AND next_status = 'paused') THEN RETURN; END IF;",
       "replacement": "IF may.owner OR may.manages THEN RETURN; END IF;",
       "test": {
         "files": ["test/postgres/connection-core.test.ts"]

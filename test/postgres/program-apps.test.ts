@@ -212,6 +212,19 @@ test('a company connects its own app from lists that it made itself', async (t) 
         ]);
         await world.member(principal[0]!.p, ticks, company);
         await world.zibbet('Alder');
+        // One list more, ticked after the owner read the page: that yes is no yes.
+        const later = await world.role(await world.reads(['item']));
+        await assert.rejects(
+          world.activate(company, row, () =>
+            world.member(principal[0]!.p, later, company),
+          ),
+          /changed/u,
+        );
+        assert.equal(await stands(), APP_STANDS.needsPasskey);
+        await pool.query(
+          'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE role_id=$1',
+          [later],
+        );
         const { terms } = await world.activate(company, row);
         const said = JSON.stringify(terms);
         for (const part of [
@@ -267,6 +280,16 @@ test('a company connects its own app from lists that it made itself', async (t) 
         );
         assert.equal(await door(key), 401);
         assert.equal(await stands(), APP_STANDS.off);
+        await assert.rejects(
+          world.as(world.pools.runtime, clerk, (client) =>
+            client.query(
+              `SELECT platform.connection_set_status($1,$2,'revoked',(SELECT revision FROM platform.connection_list($1) WHERE connection_id=$2))`,
+              [company, row],
+            ),
+          ),
+          /connection\.ownerOnly/u,
+          'who manages connections ended one',
+        );
         const no = await press('turnAppOn', {}, row, CLERK);
         assert.doesNotMatch(no.says, /is on again/u);
         assert.equal(await stands(), APP_STANDS.off);

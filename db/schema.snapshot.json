@@ -152623,7 +152623,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "void",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.connection_may_turn(company uuid, next_status text)\n RETURNS void\n LANGUAGE plpgsql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE may record; BEGIN\n  SELECT * INTO may FROM north_star_internal.program_app_rights(company);\n  IF may.owner OR (may.manages AND next_status <> 'active') THEN RETURN; END IF;\n  IF may.manages THEN RAISE EXCEPTION 'connection.ownerOnly' USING ERRCODE = '42501'; END IF;\n  RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.connection_may_turn(company uuid, next_status text)\n RETURNS void\n LANGUAGE plpgsql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE may record; BEGIN\n  SELECT * INTO may FROM north_star_internal.program_app_rights(company);\n  IF may.owner OR (may.manages AND next_status = 'paused') THEN RETURN; END IF;\n  IF may.manages THEN RAISE EXCEPTION 'connection.ownerOnly' USING ERRCODE = '42501'; END IF;\n  RAISE EXCEPTION 'connection.denied' USING ERRCODE = '42501'; END $function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,
