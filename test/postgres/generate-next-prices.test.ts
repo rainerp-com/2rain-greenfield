@@ -13,6 +13,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { OVER_BILLED_UNSEEN } from '../../packages/customization/src/rate-price-words.js';
+import { chargeReasons } from '../../packages/postgres-provider/src/record-merge.js';
+import { COMPANY } from '../agent/agent-world.js';
 import { put } from '../helpers/hire-corrections.js';
 import { hireInvoices } from '../helpers/hire-invoices.js';
 import { preparing } from '../helpers/prepared-bills.js';
@@ -213,6 +215,30 @@ test(
                 balance: TOO_MUCH + DRAFTED,
                 summary: OFF,
               });
+            },
+          );
+          await t.test(
+            'whoever joins the record with another one is told that a credit is owed first',
+            async () => {
+              const { revision } = await world.read(
+                TURNS.local,
+                drafted.on.recordId,
+              );
+              const read = await p.view((view) =>
+                app.runtime.chargesSoFar.read(view, {
+                  quoteQueryId: app.runtime.chargesSoFar.quoteFor(
+                    view,
+                    `${NS}entity.${TURNS.local}`,
+                  )!,
+                  records: [{ recordId: drafted.on.recordId, revision }],
+                  company: COMPANY,
+                  finished: true,
+                }),
+              );
+              assert.ok(read.status === 'read');
+              assert.deepEqual(chargeReasons(read.cells[drafted.on.recordId]), [
+                { kind: 'overBilled' },
+              ]);
             },
           );
           await t.test('the same with nothing drafted', async () => {
