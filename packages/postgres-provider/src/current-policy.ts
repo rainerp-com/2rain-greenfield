@@ -30,7 +30,7 @@ import {
   pressTickOf,
   ITEM_COST_POLICY_INPUT_KIND,
   sharedRecordPermissionId,
-  PROGRAM_SHARED_READ_PERMISSION_ID,
+  programSharedReadPermissionId,
   type PressTick,
   type SharedPressList,
 } from '@north-star/canonical-model';
@@ -213,7 +213,7 @@ const recordMarkFor = (
   !program
     ? recordMarkOf(binding)
     : binding.action === 'read' && binding.scopeMode !== 'membershipOnly'
-      ? PROGRAM_SHARED_READ_PERMISSION_ID
+      ? programSharedReadPermissionId(binding.resourceId)
       : null;
 
 /**

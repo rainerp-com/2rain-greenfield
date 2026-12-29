@@ -36,7 +36,12 @@ import { withOrderEntryFixture } from './order-entry-fixture.js';
 export const NS = 'northstar.app:';
 export const ZIBBETS = `${NS}query.custom_zibbet_list`;
 export const QUILLONS = `${NS}query.custom_quillon_list`;
-export const SHARED_READ = 'northstar.programs:permission.shared_read';
+/** The mark for one type that all companies share: its own for each type. */
+export const sharedRead = (type: string) =>
+  [
+    `northstar.programs:permission.shared_read_${type}`,
+    `${NS}entity.${type}`,
+  ] as const;
 const CONFIGURE = [
   'northstar.runtime:permission.connector_configure',
   'northstar.runtime:connector.connections',
@@ -238,11 +243,14 @@ async function open(
       company_id: company,
     });
   };
-  const newKey = async (program: Pick<Program, 'company' | 'connection'>) => {
+  const newKey = async (
+    program: Pick<Program, 'company' | 'connection'>,
+    oldUntil: Date | null = null,
+  ) => {
     const key = randomBytes(32).toString('base64url');
     const [row] = await byOwner<{ id: string }>(
-      'SELECT platform.connection_key_put($1,$2,$3) AS id',
-      [program.company, program.connection, sha(key)],
+      'SELECT platform.connection_key_put($1,$2,$3,$4) AS id',
+      [program.company, program.connection, sha(key), oldUntil],
     );
     return { key, id: row!.id };
   };
@@ -403,6 +411,36 @@ async function open(
     pools.program.query('SELECT platform.connection_call_close($1,NULL,NULL)', [
       held.handle,
     ]);
+  /** The table of a type in this customer's design. */
+  const tableOf = async (type: string): Promise<string> =>
+    (
+      await pool.query<{ t: string }>(
+        `SELECT 'north_star_module.'||(e->>'physicalTableName') AS t
+           FROM jsonb_array_elements(north_star_internal.connection_release_storage($1,$2)->'entities') e WHERE e->>'entityId'=$3`,
+        [...scope, `northstar.app:entity.${type}`],
+      )
+    ).rows[0]!.t;
+  /** The statement that copies the rows of customer $2 to customer $1. */
+  const copyFor = async (table: string): Promise<string> => {
+    const { rows } = await pool.query<{ c: string }>(
+      `SELECT quote_ident(attname) AS c FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped AND attgenerated='' AND attname<>'tenant_id'`,
+      [table],
+    );
+    const columns = rows.map(({ c }) => c).join(',');
+    return `INSERT INTO ${table}(tenant_id,${columns}) SELECT $1::uuid,${columns} FROM ${table} WHERE tenant_id=$2::uuid`;
+  };
+  /** The answering login is a member of nothing. What the tables themselves say to
+   * it, whatever it were let run, is asked while it is one of the pages' login. */
+  const asMember = async <T>(run: () => Promise<T>): Promise<T> => {
+    await pool.query(
+      'GRANT north_star_runtime TO north_star_program WITH INHERIT TRUE',
+    );
+    try {
+      return await run();
+    } finally {
+      await pool.query('REVOKE north_star_runtime FROM north_star_program');
+    }
+  };
   /** The limits are the tests' of one minute; everybody else starts anew. */
   const forgetCalls = () => pool.query('DELETE FROM platform.connection_calls');
 
@@ -445,6 +483,9 @@ async function open(
     take,
     taken,
     contextOf,
+    tableOf,
+    copyFor,
+    asMember,
     close,
     forgetCalls,
     staffList,

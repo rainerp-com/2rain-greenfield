@@ -376,6 +376,142 @@
           "expected": "strictly deep-equal"
         }
       ]
+    },
+    {
+      "name": "door-1b-tick-asked",
+      "claim": "The rule of a table asks what the owner gave this program.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  IF EXISTS (SELECT FROM platform.current_policy_memberships m\n",
+      "replacement": "  IF true OR EXISTS (SELECT FROM platform.current_policy_memberships m\n",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login reads for its live call alone, whatever its settings say",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-design-asks-the-call",
+      "claim": "The reader of the design is held to the live call.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "WHERE session_user <> ''north_star_program'' OR EXISTS (SELECT FROM north_star_internal.program_scope())",
+      "replacement": "WHERE true",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login reads for its live call alone, whatever its settings say",
+          "expected": "Expected values to be strictly equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-no-rule-for-everybody",
+      "claim": "No second rule opens a table that this login reads.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "GRANT SELECT, INSERT ON platform.trust_action_invocations TO north_star_program;",
+      "replacement": "GRANT SELECT, INSERT ON platform.trust_action_invocations TO north_star_program;\nCREATE POLICY everybody ON platform.customization_patches FOR SELECT USING (false);",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the logins hold exactly what the list for the owner says",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-member-of-nothing",
+      "claim": "The answering login is no member of the pages’ login.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "GRANT USAGE ON SCHEMA platform TO north_star_door, north_star_program;",
+      "replacement": "GRANT USAGE ON SCHEMA platform TO north_star_door, north_star_program;\nGRANT north_star_runtime TO north_star_program WITH INHERIT FALSE, SET TRUE;",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the logins hold exactly what the list for the owner says",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-tables-that-stand",
+      "claim": "The migration writes the rule on the tables that were there before it.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "    PERFORM north_star_internal.program_reads_table(x.tab, x.type, x.company, x.is_company);",
+      "replacement": "    PERFORM 1;",
+      "test": {
+        "files": ["test/postgres/module-storage-older-tables.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-older-tables.test.ts",
+          "name": "a store with tables from before the upgrade still goes live with a change",
+          "expected": "as the builder writes it"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-reads-only",
+      "claim": "No table of a record type gives this login a right to write; the check before a go-live says so.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  EXECUTE format('GRANT SELECT ON %s TO north_star_program', tab); END $$;",
+      "replacement": "  EXECUTE format('GRANT SELECT, UPDATE ON %s TO north_star_program', tab); END $$;",
+      "test": {
+        "files": ["test/postgres/module-storage-older-tables.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-older-tables.test.ts",
+          "name": "a store with tables from before the upgrade still goes live with a change",
+          "expected": "surplus managed table grant"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-rule-of-its-company",
+      "claim": "The rule of a table names the company; the check before a go-live says so.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "ELSE 's.tenant_id, s.environment_id, s.company_id' END,",
+      "replacement": "ELSE format('s.tenant_id, s.environment_id, %I', company) END,",
+      "test": {
+        "files": ["test/postgres/module-storage-older-tables.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/module-storage-older-tables.test.ts",
+          "name": "a store with tables from before the upgrade still goes live with a change",
+          "expected": "altered managed policy"
+        }
+      ]
+    },
+    {
+      "name": "door-1b-end-now",
+      "claim": "A key that was to end later can be ended now.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "(c.connection_id, ended) AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());",
+      "replacement": "(c.connection_id, ended) AND k.ends_at IS NULL;",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "only the owner makes and ends a key, and sees what was refused",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

@@ -18,9 +18,6 @@ CREATE ROLE north_star_door LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE
   CONNECTION LIMIT 5;
 CREATE ROLE north_star_program LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION
   CONNECTION LIMIT 10;
--- By inheritance, for this one membership: nobody switches to the other login, and a role
--- reset comes back to this one. The tables of the modules still take a switch (0008).
-GRANT north_star_runtime TO north_star_program WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
 GRANT USAGE ON SCHEMA platform TO north_star_door, north_star_program;
 -- A pass, a handle and what a record holds are parameters, and settings of a login are
 -- not inherited: neither writes a parameter into the server's log (as 0213).
@@ -204,15 +201,19 @@ DECLARE taken boolean := false; BEGIN
   IF to_regprocedure('north_star_internal.connection_key_logins()') IS NOT NULL THEN
     EXECUTE 'SELECT EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.connector_id = $1)' INTO taken USING connector; END IF;
   RETURN taken; END $$;
-CREATE FUNCTION platform.connection_key_put(scope_company uuid, scope_connection uuid, hash bytea) RETURNS uuid
+-- A new key ends the old one: now, or at a time the owner sets, so that a program can be
+-- changed over without standing still. Never more than two keys count.
+CREATE FUNCTION platform.connection_key_put(scope_company uuid, scope_connection uuid, hash bytea, old_until timestamptz DEFAULT NULL) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; made uuid; BEGIN
   c := north_star_internal.connection_row(scope_company, scope_connection, false);
   IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;
   IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN
     RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;
-  UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
-    WHERE k.connection_id = c.connection_id AND k.ends_at IS NULL;
+  IF old_until > clock_timestamp() + interval '7 days' THEN RAISE EXCEPTION 'connection.changeOver' USING ERRCODE = '22023'; END IF;
+  UPDATE platform.connection_keys k SET ended_by = p,
+      ends_at = CASE WHEN k.ends_at IS NULL THEN greatest(old_until, clock_timestamp()) ELSE clock_timestamp() END
+    WHERE k.connection_id = c.connection_id AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());
   INSERT INTO platform.connection_keys (tenant_id, environment_id, company_id, connection_id, key_hash, made_by)
     VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, hash, p) RETURNING key_id INTO made;
   RETURN made; END $$;
@@ -221,7 +222,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; BEGIN
   c := north_star_internal.connection_row(scope_company, scope_connection, false);
   UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
-    WHERE (k.connection_id, k.key_id) = (c.connection_id, ended) AND k.ends_at IS NULL;
+    WHERE (k.connection_id, k.key_id) = (c.connection_id, ended) AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());
   RETURN FOUND; END $$;
 CREATE FUNCTION platform.connection_calls_list(scope_company uuid)
 RETURNS TABLE (connection_id uuid, hour timestamptz, code text, refused bigint, last_at timestamptz, last_asked text)
@@ -430,5 +431,114 @@ DO $$ DECLARE fn regprocedure; BEGIN
 GRANT EXECUTE ON FUNCTION platform.connection_call_open(uuid, bytea, bytea), platform.connection_call_refused(uuid, text) TO north_star_door;
 GRANT EXECUTE ON FUNCTION platform.connection_pass_take(text, bytea), platform.connection_call_principal(uuid, uuid, text, text, boolean),
   platform.connection_call_close(text, text, text) TO north_star_program;
-GRANT EXECUTE ON FUNCTION platform.connection_key_put(uuid, uuid, bytea), platform.connection_key_end(uuid, uuid, uuid),
+GRANT EXECUTE ON FUNCTION platform.connection_key_put(uuid, uuid, bytea, timestamptz), platform.connection_key_end(uuid, uuid, uuid),
   platform.connection_calls_list(uuid) TO north_star_runtime;
+
+-- ---------------------------------------------------------------------------
+-- 7. What the answering login may read: rights of its own, held to its live call.
+-- ---------------------------------------------------------------------------
+-- It is a member of nothing. The company of the call is asked once for each table in a
+-- statement (an uncorrelated subquery) and comes from the row the door wrote: what a
+-- transaction sets only has to agree with it, or there is no call and no row.
+-- plpgsql, whose plans are kept: in sql each question would be planned again.
+CREATE FUNCTION north_star_internal.program_scope()
+RETURNS TABLE (tenant_id uuid, environment_id uuid, company_id uuid, principal_id uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER ROWS 1 SET search_path = pg_catalog, pg_temp AS $$
+DECLARE c platform.connections; BEGIN
+  c := north_star_internal.program_call(nullif(current_setting('north_star.tenant_id', true), '')::uuid,
+    nullif(current_setting('north_star.environment_id', true), '')::uuid,
+    nullif(current_setting('north_star.program_call', true), ''),
+    nullif(current_setting('north_star.program_request', true), ''), false);
+  IF c.connection_id IS NOT NULL THEN
+    RETURN QUERY SELECT c.tenant_id, c.environment_id, c.company_id, c.service_principal; END IF; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.program_scope() FROM PUBLIC;
+GRANT USAGE ON SCHEMA north_star_internal, north_star_module TO north_star_program;
+GRANT EXECUTE ON FUNCTION north_star_internal.program_scope(), platform.read_tenant_release_artifacts(uuid),
+  platform.trust_json_contains_exposed_classified_value(jsonb) TO north_star_program;
+-- The one reader with rights of its own that this login may run believes a setting.
+DO $$ DECLARE body text := pg_catalog.pg_get_functiondef('platform.read_tenant_release_artifacts(uuid)'::regprocedure); BEGIN
+  IF body !~ '\n   ORDER BY blob\.content_hash\n' THEN RAISE EXCEPTION 'program door: read_tenant_release_artifacts no longer asks what is exchanged here'; END IF;
+  EXECUTE replace(body, E'\n   ORDER BY blob.content_hash\n', E'\n   WHERE session_user <> ''north_star_program'' OR EXISTS (SELECT FROM north_star_internal.program_scope())\n   ORDER BY blob.content_hash\n'); END $$;
+DO $$ DECLARE tab text; BEGIN
+  -- Its own rights, and which release its customer runs. Nobody else's right is shown.
+  FOREACH tab IN ARRAY ARRAY['active_release_pointers', 'current_policy_epochs', 'customization_patches',
+      'fresh_tenant_install_evidence', 'fresh_tenant_intermediate_release_admissions', 'release_activation_swap_receipts',
+      'release_activation_verification_receipts', 'tenant_release_admissions', 'tenant_release_chunk_links',
+      'tenant_release_projection_links', 'tenant_releases'] LOOP
+    EXECUTE format('CREATE POLICY program_reads ON platform.%I FOR SELECT TO north_star_program USING
+      ((tenant_id, environment_id) = (SELECT s.tenant_id, s.environment_id FROM north_star_internal.program_scope() s))', tab);
+    EXECUTE format('GRANT SELECT ON platform.%I TO north_star_program', tab); END LOOP; END $$;
+CREATE POLICY program_reads ON platform.app_package_revisions FOR SELECT TO north_star_program
+  USING (tenant_id = (SELECT s.tenant_id FROM north_star_internal.program_scope() s));
+CREATE POLICY program_reads ON platform.current_policy_memberships FOR SELECT TO north_star_program
+  USING ((tenant_id, environment_id, principal_id) = (SELECT s.tenant_id, s.environment_id, s.principal_id FROM north_star_internal.program_scope() s));
+CREATE POLICY program_reads ON platform.current_policy_roles FOR SELECT TO north_star_program USING (EXISTS (
+  SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.role_id)
+    = (current_policy_roles.tenant_id, current_policy_roles.environment_id, current_policy_roles.role_id) AND m.revoked_at IS NULL));
+CREATE POLICY program_reads ON platform.current_policy_permission_grants FOR SELECT TO north_star_program USING (EXISTS (
+  SELECT FROM platform.current_policy_memberships m WHERE (m.tenant_id, m.environment_id, m.role_id)
+    = (current_policy_permission_grants.tenant_id, current_policy_permission_grants.environment_id, current_policy_permission_grants.role_id)
+    AND m.revoked_at IS NULL));
+CREATE POLICY program_reads ON platform.trust_action_invocations FOR SELECT TO north_star_program
+  USING ((tenant_id, environment_id, execution_principal_id) = (SELECT s.tenant_id, s.environment_id, s.principal_id FROM north_star_internal.program_scope() s));
+CREATE POLICY program_writes ON platform.trust_action_invocations FOR INSERT TO north_star_program
+  WITH CHECK ((tenant_id, environment_id, execution_principal_id) = (SELECT s.tenant_id, s.environment_id, s.principal_id FROM north_star_internal.program_scope() s));
+GRANT SELECT ON platform.app_package_revisions, platform.current_policy_memberships, platform.current_policy_roles,
+  platform.current_policy_permission_grants TO north_star_program;
+GRANT SELECT, INSERT ON platform.trust_action_invocations TO north_star_program;
+
+-- The records. The rule of a table asks for the tick of its type as well: what the owner
+-- gave this program, so that nothing else is there to be read. A type that all companies
+-- share wants its own mark beside the read, in one role, as current-policy.ts has it.
+CREATE FUNCTION north_star_internal.program_type(record_type text, of_all_companies boolean)
+RETURNS TABLE (tenant_id uuid, environment_id uuid, company_id uuid)
+LANGUAGE plpgsql STABLE SECURITY DEFINER ROWS 1 SET search_path = pg_catalog, pg_temp AS $$
+DECLARE s record; BEGIN
+  SELECT * INTO s FROM north_star_internal.program_scope();
+  IF EXISTS (SELECT FROM platform.current_policy_memberships m
+       JOIN platform.current_policy_roles r ON (r.tenant_id, r.environment_id, r.role_id) = (m.tenant_id, m.environment_id, m.role_id)
+       JOIN platform.current_policy_permission_grants g ON (g.tenant_id, g.environment_id, g.role_id) = (m.tenant_id, m.environment_id, m.role_id)
+      WHERE (m.tenant_id, m.environment_id, m.principal_id, m.legal_entity_id) = (s.tenant_id, s.environment_id, s.principal_id, s.company_id)
+        AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL
+        AND (g.permission_id, g.resource_id) = (replace(record_type, ':entity.', ':permission.') || '_read', record_type)
+        AND (NOT of_all_companies OR EXISTS (SELECT FROM platform.current_policy_permission_grants k
+          WHERE (k.tenant_id, k.environment_id, k.role_id, k.permission_id, k.resource_id)
+            = (m.tenant_id, m.environment_id, m.role_id, 'northstar.programs:permission.shared_read_' || split_part(record_type, ':entity.', 2), record_type) AND k.revoked_at IS NULL)))
+  THEN RETURN QUERY SELECT s.tenant_id, s.environment_id, s.company_id; END IF; END $$;
+-- One writer of the rule, for the builder of the tables and for the tables that stand.
+-- `company` is the column that says whose record it is; none, and all companies share it.
+-- Of the list of companies a program sees its own, whatever it was given.
+CREATE FUNCTION north_star_internal.program_reads_table(tab regclass, record_type text, company name, is_company boolean) RETURNS void
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_policy p WHERE p.polrelid = tab AND p.polname = 'program_reads') THEN
+    EXECUTE format('CREATE POLICY program_reads ON %s FOR SELECT TO north_star_program USING (%s = (SELECT %s FROM north_star_internal.%s s))', tab,
+      CASE WHEN company IS NULL THEN '(tenant_id, environment_id)' ELSE format('(tenant_id, environment_id, %I)', company) END,
+      CASE WHEN company IS NULL THEN 's.tenant_id, s.environment_id' ELSE 's.tenant_id, s.environment_id, s.company_id' END,
+      CASE WHEN is_company THEN 'program_scope()' ELSE format('program_type(%L, %L)', record_type, company IS NULL) END); END IF;
+  EXECUTE format('GRANT SELECT ON %s TO north_star_program', tab); END $$;
+-- Tables that were made before this migration: every design a customer has, live, past or
+-- refused, says of which type a table is. The locks of closed periods are nothing a
+-- program reads.
+CREATE FUNCTION north_star_internal.program_reads_tables() RETURNS integer
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE x record; made integer := 0; BEGIN
+  FOR x IN SELECT DISTINCT ON (e->>'physicalTableName') to_regclass(format('north_star_module.%I', e->>'physicalTableName')) AS tab, e->>'entityId' AS type,
+        CASE WHEN jsonb_typeof(e->'legalEntityMaster') = 'object' THEN e #>> '{recordIdentity,column}' ELSE e #>> '{legalEntity,column}' END AS company,
+        coalesce(jsonb_typeof(e->'legalEntityMaster') = 'object', false) AS is_company
+      FROM platform.release_artifact_blobs blob, LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') e
+     WHERE blob.artifact_kind = 'projectionChunk' AND blob.content_hash IN (SELECT chunk.chunk_hash FROM platform.tenant_release_chunk_links chunk
+         JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id, projection_instance_id)
+        WHERE projection.projection_family_id = 'northstar.compiler:projection-family.storage-target')
+       AND to_regclass(format('north_star_module.%I', e->>'physicalTableName')) IS NOT NULL AND coalesce(jsonb_typeof(e->'periodLock') <> 'object', true)
+     ORDER BY e->>'physicalTableName' LOOP
+    PERFORM north_star_internal.program_reads_table(x.tab, x.type, x.company, x.is_company);
+    made := made + 1; END LOOP;
+  FOR x IN SELECT p.oid::regprocedure AS fn FROM pg_catalog.pg_proc p WHERE p.pronamespace = 'north_star_module'::regnamespace
+      AND p.proname IN ('nsm_unicode_case_fold_v1', 'nsm_search_key_v1') LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO north_star_program', x.fn); END LOOP;
+  RETURN made; END $$;
+REVOKE ALL ON FUNCTION north_star_internal.program_type(text, boolean), north_star_internal.program_reads_table(regclass, text, name, boolean),
+  north_star_internal.program_reads_tables() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION north_star_internal.program_type(text, boolean) TO north_star_program;
+GRANT EXECUTE ON FUNCTION north_star_internal.program_reads_table(regclass, text, name, boolean) TO north_star_module_materializer;
+SELECT north_star_internal.program_reads_tables();

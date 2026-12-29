@@ -12,7 +12,6 @@ import {
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { submitSurfaceRuntimeIntent } from '../../apps/web/src/surface-runtime.js';
 import { LEDGER_REFUSAL_SENTENCES } from '../../apps/web/src/ledger-refusals.js';
-import { withoutTheMember } from '../helpers/member-login.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import {
@@ -1691,7 +1690,7 @@ test(
                 ],
               );
               assert.deepEqual(
-                withoutTheMember(rows.map((row) => row.entry)),
+                rows.map((row) => row.entry),
                 [
                   'north_star_runtime platform.ledger_apply_document_post(uuid,uuid,bigint,text,uuid,text,text,jsonb)',
                   'north_star_runtime platform.ledger_document_company(uuid,text,uuid)',

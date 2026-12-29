@@ -316,9 +316,9 @@ test('fixed assets and depreciation', async (t) => {
           )
         ).rows.map((l) => [l.account_id, l.side, Number(l.amount)]);
 
-      // DOOR-1: the login that answers a company's programs may run every one of
-      // these functions, and the person it names holds the right. It is refused
-      // at the books; the pages' login does the same and is not.
+      // DOOR-1: the login that answers a company's programs may run none of these
+      // functions. Let it run them all, for a person who holds the right, and it is
+      // refused at the books; the pages' login does the same and is not.
       await t.test(
         'the answering login of a program books nothing for a person who may',
         async () => {
@@ -363,6 +363,15 @@ test('fixed assets and depreciation', async (t) => {
               "SELECT set_config('north_star.tenant_id',$1,false),set_config('north_star.environment_id',$2,false),set_config('north_star.principal_id',$3,false)",
               [tenant, environment, owner],
             );
+            for (const [sql, values] of steps)
+              await assert.rejects(
+                program.query(`SELECT ${sql} AS r`, values),
+                /permission denied/u,
+                sql,
+              );
+            await admin.query(
+              'GRANT north_star_runtime TO north_star_program WITH INHERIT TRUE',
+            );
             for (const [sql, values] of steps) {
               const before = await entryCount(c);
               await assert.rejects(
@@ -375,6 +384,9 @@ test('fixed assets and depreciation', async (t) => {
             }
           } finally {
             await program.end();
+            await admin.query(
+              'REVOKE north_star_runtime FROM north_star_program',
+            );
           }
         },
       );

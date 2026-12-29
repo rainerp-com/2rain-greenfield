@@ -531,11 +531,6 @@ test('no runtime role holds a calendar table or an internal calendar function', 
   assert.deepEqual(
     granted.rows,
     [
-      // DOOR-1: a member of the next one, by inheritance.
-      {
-        role: 'north_star_program',
-        object: 'platform.business_calendar_read(uuid)',
-      },
       {
         role: 'north_star_runtime',
         object: 'platform.business_calendar_read(uuid)',

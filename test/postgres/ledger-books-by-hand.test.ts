@@ -9,7 +9,6 @@ import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/req
 import { rehearseRecordWrites } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
-import { withoutTheMember } from '../helpers/member-login.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -706,7 +705,7 @@ test(
                 ],
               );
               assert.deepEqual(
-                withoutTheMember(rows.map((row) => row.entry)),
+                rows.map((row) => row.entry),
                 [
                   'north_star_approval_issuer platform.ledger_attest_approval(uuid,text,uuid,uuid,uuid,uuid,uuid,bigint,text,uuid,jsonb,text)',
                   'north_star_runtime platform.ledger_apply_account_put(uuid,uuid,bigint,text,uuid,text,text,jsonb)',

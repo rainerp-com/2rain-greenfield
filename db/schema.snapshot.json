@@ -113034,6 +113034,16 @@
     },
     {
       "schema": "platform",
+      "relation": "active_release_pointers",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
       "relation": "ai_employee_accounts",
       "name": "scoped_ai_employee_accounts",
       "permissive": true,
@@ -113090,6 +113100,16 @@
       "roles": ["north_star_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid IS NOT NULL AND NULLIF(current_setting('north_star.principal_id'::text, true), ''::text)::uuid IS NOT NULL",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "app_package_revisions",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "tenant_id = (( SELECT s.tenant_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
       "check_expression": null
     },
     {
@@ -113194,12 +113214,32 @@
     },
     {
       "schema": "platform",
+      "relation": "current_policy_epochs",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
       "relation": "current_policy_memberships",
       "name": "current_policy_memberships_runtime_select",
       "permissive": true,
       "roles": ["north_star_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid AND principal_id = NULLIF(current_setting('north_star.principal_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "current_policy_memberships",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, principal_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.principal_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
       "check_expression": null
     },
     {
@@ -113214,12 +113254,32 @@
     },
     {
       "schema": "platform",
+      "relation": "current_policy_permission_grants",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "(EXISTS ( SELECT\n   FROM platform.current_policy_memberships m\n  WHERE m.tenant_id = current_policy_permission_grants.tenant_id AND m.environment_id = current_policy_permission_grants.environment_id AND m.role_id = current_policy_permission_grants.role_id AND m.revoked_at IS NULL))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
       "relation": "current_policy_roles",
       "name": "current_policy_roles_runtime_select",
       "permissive": true,
       "roles": ["north_star_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid AND (EXISTS ( SELECT 1\n   FROM platform.current_policy_memberships membership\n  WHERE membership.tenant_id = current_policy_roles.tenant_id AND membership.environment_id = current_policy_roles.environment_id AND membership.role_id = current_policy_roles.role_id AND membership.principal_id = NULLIF(current_setting('north_star.principal_id'::text, true), ''::text)::uuid AND membership.revoked_at IS NULL))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "current_policy_roles",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "(EXISTS ( SELECT\n   FROM platform.current_policy_memberships m\n  WHERE m.tenant_id = current_policy_roles.tenant_id AND m.environment_id = current_policy_roles.environment_id AND m.role_id = current_policy_roles.role_id AND m.revoked_at IS NULL))",
       "check_expression": null
     },
     {
@@ -113240,6 +113300,16 @@
       "roles": ["north_star_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "customization_patches",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
       "check_expression": null
     },
     {
@@ -113374,6 +113444,16 @@
     },
     {
       "schema": "platform",
+      "relation": "fresh_tenant_install_evidence",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
       "relation": "fresh_tenant_intermediate_release_admissions",
       "name": "fresh_tenant_intermediate_admissions_insert_trusted_context",
       "permissive": true,
@@ -113390,6 +113470,16 @@
       "roles": ["north_star_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "fresh_tenant_intermediate_release_admissions",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
       "check_expression": null
     },
     {
@@ -113755,6 +113845,16 @@
     {
       "schema": "platform",
       "relation": "release_activation_swap_receipts",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "release_activation_swap_receipts",
       "name": "release_activation_swap_receipts_insert_trusted_context",
       "permissive": true,
       "roles": ["north_star_runtime"],
@@ -113770,6 +113870,16 @@
       "roles": ["north_star_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid AND NULLIF(current_setting('north_star.principal_id'::text, true), ''::text)::uuid IS NOT NULL",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "release_activation_verification_receipts",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
       "check_expression": null
     },
     {
@@ -114065,6 +114175,16 @@
     {
       "schema": "platform",
       "relation": "tenant_release_admissions",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_release_admissions",
       "name": "tenant_release_admissions_insert_trusted_context",
       "permissive": true,
       "roles": ["north_star_runtime"],
@@ -114105,6 +114225,16 @@
     {
       "schema": "platform",
       "relation": "tenant_release_chunk_links",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_release_chunk_links",
       "name": "tenant_release_chunk_links_insert_trusted_context",
       "permissive": true,
       "roles": ["north_star_runtime"],
@@ -114125,6 +114255,16 @@
     {
       "schema": "platform",
       "relation": "tenant_release_projection_links",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_release_projection_links",
       "name": "tenant_release_projection_links_insert_trusted_context",
       "permissive": true,
       "roles": ["north_star_runtime"],
@@ -114140,6 +114280,16 @@
       "roles": ["north_star_runtime"],
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid AND NULLIF(current_setting('north_star.principal_id'::text, true), ''::text)::uuid IS NOT NULL",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_releases",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id) = ( SELECT s.tenant_id,\n    s.environment_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
       "check_expression": null
     },
     {
@@ -114251,6 +114401,26 @@
       "command": "r",
       "using_expression": "tenant_id = NULLIF(current_setting('north_star.tenant_id'::text, true), ''::text)::uuid AND environment_id = NULLIF(current_setting('north_star.environment_id'::text, true), ''::text)::uuid AND NULLIF(current_setting('north_star.principal_id'::text, true), ''::text)::uuid IS NOT NULL",
       "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "trust_action_invocations",
+      "name": "program_reads",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "r",
+      "using_expression": "((tenant_id, environment_id, execution_principal_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.principal_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))",
+      "check_expression": null
+    },
+    {
+      "schema": "platform",
+      "relation": "trust_action_invocations",
+      "name": "program_writes",
+      "permissive": true,
+      "roles": ["north_star_program"],
+      "command": "a",
+      "using_expression": null,
+      "check_expression": "((tenant_id, environment_id, execution_principal_id) = ( SELECT s.tenant_id,\n    s.environment_id,\n    s.principal_id\n   FROM north_star_internal.program_scope() s(tenant_id, environment_id, company_id, principal_id)))"
     },
     {
       "schema": "platform",
@@ -123674,7 +123844,7 @@
       "schema": "platform",
       "relation": "active_release_pointers",
       "grantor": "postgres",
-      "grantee": "north_star_runtime",
+      "grantee": "north_star_program",
       "privilege_type": "SELECT",
       "is_grantable": false
     },
@@ -123683,6 +123853,14 @@
       "relation": "active_release_pointers",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "active_release_pointers",
+      "grantor": "postgres",
+      "grantee": "north_star_runtime",
       "privilege_type": "UPDATE",
       "is_grantable": false
     },
@@ -124468,6 +124646,14 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "app_package_revisions",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -128914,6 +129100,14 @@
       "schema": "platform",
       "relation": "current_policy_epochs",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "current_policy_epochs",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "SELECT",
       "is_grantable": false
@@ -128978,6 +129172,14 @@
       "schema": "platform",
       "relation": "current_policy_memberships",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "current_policy_memberships",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "SELECT",
       "is_grantable": false
@@ -129042,6 +129244,14 @@
       "schema": "platform",
       "relation": "current_policy_permission_grants",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "current_policy_permission_grants",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "SELECT",
       "is_grantable": false
@@ -129106,6 +129316,14 @@
       "schema": "platform",
       "relation": "current_policy_roles",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "current_policy_roles",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "SELECT",
       "is_grantable": false
@@ -129500,6 +129718,14 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "customization_patches",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -131514,6 +131740,14 @@
       "schema": "platform",
       "relation": "fresh_tenant_install_evidence",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "fresh_tenant_install_evidence",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "SELECT",
       "is_grantable": false
@@ -131572,6 +131806,14 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "fresh_tenant_intermediate_release_admissions",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -136906,6 +137148,14 @@
       "schema": "platform",
       "relation": "release_activation_swap_receipts",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "release_activation_swap_receipts",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "INSERT",
       "is_grantable": false
@@ -136972,6 +137222,14 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "release_activation_verification_receipts",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -141914,6 +142172,14 @@
       "schema": "platform",
       "relation": "tenant_release_admissions",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_release_admissions",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "INSERT",
       "is_grantable": false
@@ -142058,6 +142324,14 @@
       "schema": "platform",
       "relation": "tenant_release_chunk_links",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_release_chunk_links",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "INSERT",
       "is_grantable": false
@@ -142130,6 +142404,14 @@
       "schema": "platform",
       "relation": "tenant_release_projection_links",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_release_projection_links",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "INSERT",
       "is_grantable": false
@@ -142196,6 +142478,14 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "tenant_releases",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -142788,6 +143078,22 @@
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "UPDATE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "trust_action_invocations",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "INSERT",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "relation": "trust_action_invocations",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "SELECT",
       "is_grantable": false
     },
     {
@@ -159892,6 +160198,44 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "program_reads_table",
+      "identity_arguments": "tab regclass, record_type text, company name, is_company boolean",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "void",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.program_reads_table(tab regclass, record_type text, company name, is_company boolean)\n RETURNS void\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$ BEGIN\n  IF NOT EXISTS (SELECT FROM pg_catalog.pg_policy p WHERE p.polrelid = tab AND p.polname = 'program_reads') THEN\n    EXECUTE format('CREATE POLICY program_reads ON %s FOR SELECT TO north_star_program USING (%s = (SELECT %s FROM north_star_internal.%s s))', tab,\n      CASE WHEN company IS NULL THEN '(tenant_id, environment_id)' ELSE format('(tenant_id, environment_id, %I)', company) END,\n      CASE WHEN company IS NULL THEN 's.tenant_id, s.environment_id' ELSE 's.tenant_id, s.environment_id, s.company_id' END,\n      CASE WHEN is_company THEN 'program_scope()' ELSE format('program_type(%L, %L)', record_type, company IS NULL) END); END IF;\n  EXECUTE format('GRANT SELECT ON %s TO north_star_program', tab); END $function$\n",
+      "security_definer": false,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "program_reads_tables",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "integer",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.program_reads_tables()\n RETURNS integer\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE x record; made integer := 0; BEGIN\n  FOR x IN SELECT DISTINCT ON (e->>'physicalTableName') to_regclass(format('north_star_module.%I', e->>'physicalTableName')) AS tab, e->>'entityId' AS type,\n        CASE WHEN jsonb_typeof(e->'legalEntityMaster') = 'object' THEN e #>> '{recordIdentity,column}' ELSE e #>> '{legalEntity,column}' END AS company,\n        coalesce(jsonb_typeof(e->'legalEntityMaster') = 'object', false) AS is_company\n      FROM platform.release_artifact_blobs blob, LATERAL jsonb_array_elements(convert_from(blob.canonical_bytes, 'UTF8')::jsonb->'entities') e\n     WHERE blob.artifact_kind = 'projectionChunk' AND blob.content_hash IN (SELECT chunk.chunk_hash FROM platform.tenant_release_chunk_links chunk\n         JOIN platform.tenant_release_projection_links projection USING (tenant_id, environment_id, release_id, projection_instance_id)\n        WHERE projection.projection_family_id = 'northstar.compiler:projection-family.storage-target')\n       AND to_regclass(format('north_star_module.%I', e->>'physicalTableName')) IS NOT NULL AND coalesce(jsonb_typeof(e->'periodLock') <> 'object', true)\n     ORDER BY e->>'physicalTableName' LOOP\n    PERFORM north_star_internal.program_reads_table(x.tab, x.type, x.company, x.is_company);\n    made := made + 1; END LOOP;\n  FOR x IN SELECT p.oid::regprocedure AS fn FROM pg_catalog.pg_proc p WHERE p.pronamespace = 'north_star_module'::regnamespace\n      AND p.proname IN ('nsm_unicode_case_fold_v1', 'nsm_search_key_v1') LOOP\n    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO north_star_program', x.fn); END LOOP;\n  RETURN made; END $function$\n",
+      "security_definer": false,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "program_row_allowed",
       "identity_arguments": "t uuid, e uuid, executor uuid, kind text, others uuid[], via text",
       "kind": "f",
@@ -159911,6 +160255,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "program_scope",
+      "identity_arguments": "",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "TABLE(tenant_id uuid, environment_id uuid, company_id uuid, principal_id uuid)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.program_scope()\n RETURNS TABLE(tenant_id uuid, environment_id uuid, company_id uuid, principal_id uuid)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER ROWS 1\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE c platform.connections; BEGIN\n  c := north_star_internal.program_call(nullif(current_setting('north_star.tenant_id', true), '')::uuid,\n    nullif(current_setting('north_star.environment_id', true), '')::uuid,\n    nullif(current_setting('north_star.program_call', true), ''),\n    nullif(current_setting('north_star.program_request', true), ''), false);\n  IF c.connection_id IS NOT NULL THEN\n    RETURN QUERY SELECT c.tenant_id, c.environment_id, c.company_id, c.service_principal; END IF; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "program_stands_in_its_company",
       "identity_arguments": "",
       "kind": "f",
@@ -159926,6 +160289,25 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "program_type",
+      "identity_arguments": "record_type text, of_all_companies boolean",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "TABLE(tenant_id uuid, environment_id uuid, company_id uuid)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.program_type(record_type text, of_all_companies boolean)\n RETURNS TABLE(tenant_id uuid, environment_id uuid, company_id uuid)\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER ROWS 1\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE s record; BEGIN\n  SELECT * INTO s FROM north_star_internal.program_scope();\n  IF EXISTS (SELECT FROM platform.current_policy_memberships m\n       JOIN platform.current_policy_roles r ON (r.tenant_id, r.environment_id, r.role_id) = (m.tenant_id, m.environment_id, m.role_id)\n       JOIN platform.current_policy_permission_grants g ON (g.tenant_id, g.environment_id, g.role_id) = (m.tenant_id, m.environment_id, m.role_id)\n      WHERE (m.tenant_id, m.environment_id, m.principal_id, m.legal_entity_id) = (s.tenant_id, s.environment_id, s.principal_id, s.company_id)\n        AND m.revoked_at IS NULL AND r.revoked_at IS NULL AND g.revoked_at IS NULL\n        AND (g.permission_id, g.resource_id) = (replace(record_type, ':entity.', ':permission.') || '_read', record_type)\n        AND (NOT of_all_companies OR EXISTS (SELECT FROM platform.current_policy_permission_grants k\n          WHERE (k.tenant_id, k.environment_id, k.role_id, k.permission_id, k.resource_id)\n            = (m.tenant_id, m.environment_id, m.role_id, 'northstar.programs:permission.shared_read_' || split_part(record_type, ':entity.', 2), record_type) AND k.revoked_at IS NULL)))\n  THEN RETURN QUERY SELECT s.tenant_id, s.environment_id, s.company_id; END IF; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1,
       "configuration": ["search_path=pg_catalog, pg_temp"]
     },
     {
@@ -172366,7 +172748,7 @@
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "boolean",
-      "definition": "CREATE OR REPLACE FUNCTION platform.connection_key_end(scope_company uuid, scope_connection uuid, ended uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; BEGIN\n  c := north_star_internal.connection_row(scope_company, scope_connection, false);\n  UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p\n    WHERE (k.connection_id, k.key_id) = (c.connection_id, ended) AND k.ends_at IS NULL;\n  RETURN FOUND; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.connection_key_end(scope_company uuid, scope_connection uuid, ended uuid)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; BEGIN\n  c := north_star_internal.connection_row(scope_company, scope_connection, false);\n  UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p\n    WHERE (k.connection_id, k.key_id) = (c.connection_id, ended) AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());\n  RETURN FOUND; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -172380,12 +172762,12 @@
     {
       "schema": "platform",
       "name": "connection_key_put",
-      "identity_arguments": "scope_company uuid, scope_connection uuid, hash bytea",
+      "identity_arguments": "scope_company uuid, scope_connection uuid, hash bytea, old_until timestamp with time zone",
       "kind": "f",
       "language": "plpgsql",
       "owner": "postgres",
       "result_type": "uuid",
-      "definition": "CREATE OR REPLACE FUNCTION platform.connection_key_put(scope_company uuid, scope_connection uuid, hash bytea)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; made uuid; BEGIN\n  c := north_star_internal.connection_row(scope_company, scope_connection, false);\n  IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;\n  IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN\n    RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;\n  UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p\n    WHERE k.connection_id = c.connection_id AND k.ends_at IS NULL;\n  INSERT INTO platform.connection_keys (tenant_id, environment_id, company_id, connection_id, key_hash, made_by)\n    VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, hash, p) RETURNING key_id INTO made;\n  RETURN made; END $function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.connection_key_put(scope_company uuid, scope_connection uuid, hash bytea, old_until timestamp with time zone DEFAULT NULL::timestamp with time zone)\n RETURNS uuid\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; made uuid; BEGIN\n  c := north_star_internal.connection_row(scope_company, scope_connection, false);\n  IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;\n  IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN\n    RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;\n  IF old_until > clock_timestamp() + interval '7 days' THEN RAISE EXCEPTION 'connection.changeOver' USING ERRCODE = '22023'; END IF;\n  UPDATE platform.connection_keys k SET ended_by = p,\n      ends_at = CASE WHEN k.ends_at IS NULL THEN greatest(old_until, clock_timestamp()) ELSE clock_timestamp() END\n    WHERE k.connection_id = c.connection_id AND (k.ends_at IS NULL OR k.ends_at > clock_timestamp());\n  INSERT INTO platform.connection_keys (tenant_id, environment_id, company_id, connection_id, key_hash, made_by)\n    VALUES (c.tenant_id, c.environment_id, c.company_id, c.connection_id, hash, p) RETURNING key_id INTO made;\n  RETURN made; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -179997,7 +180379,7 @@
       "language": "sql",
       "owner": "postgres",
       "result_type": "TABLE(artifact_kind text, content_hash text, domain_tag text, media_type text, canonical_bytes bytea)",
-      "definition": "CREATE OR REPLACE FUNCTION platform.read_tenant_release_artifacts(requested_release_id uuid)\n RETURNS TABLE(artifact_kind text, content_hash text, domain_tag text, media_type text, canonical_bytes bytea)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT blob.artifact_kind,\n         blob.content_hash,\n         blob.domain_tag,\n         blob.media_type,\n         blob.canonical_bytes\n    FROM platform.release_artifact_blobs AS blob\n    JOIN (\n      SELECT release.content_hash\n        FROM platform.tenant_releases AS release\n       WHERE release.tenant_id =\n               nullif(current_setting('north_star.tenant_id', true), '')::uuid\n         AND release.environment_id =\n               nullif(current_setting('north_star.environment_id', true), '')::uuid\n         AND nullif(current_setting('north_star.principal_id', true), '')::uuid\n               IS NOT NULL\n         AND release.release_id = requested_release_id\n      UNION\n      SELECT link.content_hash\n        FROM platform.tenant_release_artifact_links AS link\n       WHERE link.tenant_id =\n               nullif(current_setting('north_star.tenant_id', true), '')::uuid\n         AND link.environment_id =\n               nullif(current_setting('north_star.environment_id', true), '')::uuid\n         AND nullif(current_setting('north_star.principal_id', true), '')::uuid\n               IS NOT NULL\n         AND link.release_id = requested_release_id\n    ) AS visible ON visible.content_hash = blob.content_hash\n   ORDER BY blob.content_hash\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.read_tenant_release_artifacts(requested_release_id uuid)\n RETURNS TABLE(artifact_kind text, content_hash text, domain_tag text, media_type text, canonical_bytes bytea)\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT blob.artifact_kind,\n         blob.content_hash,\n         blob.domain_tag,\n         blob.media_type,\n         blob.canonical_bytes\n    FROM platform.release_artifact_blobs AS blob\n    JOIN (\n      SELECT release.content_hash\n        FROM platform.tenant_releases AS release\n       WHERE release.tenant_id =\n               nullif(current_setting('north_star.tenant_id', true), '')::uuid\n         AND release.environment_id =\n               nullif(current_setting('north_star.environment_id', true), '')::uuid\n         AND nullif(current_setting('north_star.principal_id', true), '')::uuid\n               IS NOT NULL\n         AND release.release_id = requested_release_id\n      UNION\n      SELECT link.content_hash\n        FROM platform.tenant_release_artifact_links AS link\n       WHERE link.tenant_id =\n               nullif(current_setting('north_star.tenant_id', true), '')::uuid\n         AND link.environment_id =\n               nullif(current_setting('north_star.environment_id', true), '')::uuid\n         AND nullif(current_setting('north_star.principal_id', true), '')::uuid\n               IS NOT NULL\n         AND link.release_id = requested_release_id\n    ) AS visible ON visible.content_hash = blob.content_hash\n   WHERE session_user <> 'north_star_program' OR EXISTS (SELECT FROM north_star_internal.program_scope())\n   ORDER BY blob.content_hash\n$function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -193257,6 +193639,33 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "program_reads_table",
+      "identity_arguments": "tab regclass, record_type text, company name, is_company boolean",
+      "grantor": "postgres",
+      "grantee": "north_star_module_materializer",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "program_reads_table",
+      "identity_arguments": "tab regclass, record_type text, company name, is_company boolean",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "program_reads_tables",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "program_row_allowed",
       "identity_arguments": "t uuid, e uuid, executor uuid, kind text, others uuid[], via text",
       "grantor": "postgres",
@@ -193266,8 +193675,44 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "program_scope",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "program_scope",
+      "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "program_stands_in_its_company",
       "identity_arguments": "",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "program_type",
+      "identity_arguments": "record_type text, of_all_companies boolean",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "program_type",
+      "identity_arguments": "record_type text, of_all_companies boolean",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -200917,7 +201362,7 @@
     {
       "schema": "platform",
       "name": "connection_key_put",
-      "identity_arguments": "scope_company uuid, scope_connection uuid, hash bytea",
+      "identity_arguments": "scope_company uuid, scope_connection uuid, hash bytea, old_until timestamp with time zone",
       "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
@@ -200926,7 +201371,7 @@
     {
       "schema": "platform",
       "name": "connection_key_put",
-      "identity_arguments": "scope_company uuid, scope_connection uuid, hash bytea",
+      "identity_arguments": "scope_company uuid, scope_connection uuid, hash bytea, old_until timestamp with time zone",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -207219,6 +207664,15 @@
       "name": "read_tenant_release_artifacts",
       "identity_arguments": "requested_release_id uuid",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "read_tenant_release_artifacts",
+      "identity_arguments": "requested_release_id uuid",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
       "is_grantable": false
@@ -211026,6 +211480,15 @@
       "name": "trust_json_contains_exposed_classified_value",
       "identity_arguments": "document jsonb",
       "grantor": "postgres",
+      "grantee": "north_star_program",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "trust_json_contains_exposed_classified_value",
+      "identity_arguments": "document jsonb",
+      "grantor": "postgres",
       "grantee": "north_star_runtime",
       "privilege_type": "EXECUTE",
       "is_grantable": false
@@ -212970,6 +213433,13 @@
       "schema": "north_star_internal",
       "grantor": "postgres",
       "grantee": "north_star_module_runtime",
+      "privilege_type": "USAGE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "grantor": "postgres",
+      "grantee": "north_star_program",
       "privilege_type": "USAGE",
       "is_grantable": false
     },

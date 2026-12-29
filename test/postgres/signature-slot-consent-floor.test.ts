@@ -556,10 +556,7 @@ test(
               ).rows;
               assert.ok(roles.some((r) => r.rolname === 'north_star_contact'));
               for (const r of roles) {
-                // DOOR-1: the second is a member of the first, by inheritance.
-                const allowed =
-                  r.rolname === 'north_star_runtime' ||
-                  r.rolname === 'north_star_program';
+                const allowed = r.rolname === 'north_star_runtime';
                 assert.equal(
                   r.floor,
                   allowed,

@@ -1436,6 +1436,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'Only an owner of this company can do this. Ask one of them.',
   'connection.principalFixed':
     'The account of a connection never changes. Make a new connection.',
+  'connection.changeOver':
+    'The old key can work beside the new one for at most 7 days. Choose an earlier day.',
   'connection.noProgram':
     'This connection is not for a program, so it takes no key. Make a new connection for the program.',
   // DOOR-1: a company's own program. The program reads none of these; whoever

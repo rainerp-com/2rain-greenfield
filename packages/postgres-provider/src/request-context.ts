@@ -1,6 +1,10 @@
 import type { MintedUuid } from '@north-star/platform-runtime';
 import { noteLostCommit } from '../../runtime/src/operation-fault.js';
-import { PROGRAM_LOGIN, RUNTIME_LOGIN } from './runtime-logins.js';
+import {
+  PROGRAM_LOGIN,
+  readsAsProgram,
+  RUNTIME_LOGIN,
+} from './runtime-logins.js';
 import { requestDeadline } from '../../runtime/src/request-deadline.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -1748,6 +1752,7 @@ async function setProgramIdentity(
     ],
   );
   if (!rowCount) throw new AuthenticationRequiredError('program call ended');
+  readsAsProgram(client);
 }
 
 /**

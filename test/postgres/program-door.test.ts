@@ -30,13 +30,33 @@ import {
   NS,
   QUILLONS,
   sha,
-  SHARED_READ,
+  sharedRead,
   withProgramDoorWorld,
   ZIBBETS,
 } from '../helpers/program-door-world.js';
 
 const NOTHING = { error: 'Nothing here that this app may use.' };
 const NOT_ACCEPTED = { error: 'Not accepted.' };
+/** What the answering login reads beside the records: which design its customer
+ * runs, and the rights and the trail of the program that calls. */
+const PROGRAM_READS = [
+  'active_release_pointers',
+  'app_package_revisions',
+  'current_policy_epochs',
+  'current_policy_memberships',
+  'current_policy_permission_grants',
+  'current_policy_roles',
+  'customization_patches',
+  'fresh_tenant_install_evidence',
+  'fresh_tenant_intermediate_release_admissions',
+  'release_activation_swap_receipts',
+  'release_activation_verification_receipts',
+  'tenant_release_admissions',
+  'tenant_release_chunk_links',
+  'tenant_release_projection_links',
+  'tenant_releases',
+  'trust_action_invocations',
+];
 
 test('a program reads one list through the door, and nothing else', async (t) => {
   await withProgramDoorWorld(async (world) => {
@@ -145,7 +165,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         const ask = () =>
           world.call(shop.connection, shop.key, { list: QUILLONS });
         assert.deepEqual((await ask()).body, NOTHING, 'the read alone');
-        const mark = [[SHARED_READ, `${NS}entity.custom_quillon`]] as const;
+        const mark = [sharedRead('custom_quillon')] as const;
         // In another role of the same program it adds nothing.
         const apart = await world.role(mark);
         await world.member(shop.principal, apart, companyA);
@@ -167,7 +187,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         // Nor on a type of ours, where a person's own tick would open it.
         const contacts = await world.role([
           ...(await world.reads(['party'])),
-          [SHARED_READ, `${NS}entity.party`],
+          sharedRead('party'),
         ]);
         const paul = randomUUID();
         await world.member(paul, contacts, companyA);
@@ -180,7 +200,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           SemanticQueryPolicyDeniedError,
           'a person was told by the tick of a program',
         );
-        await world.revoke(both, SHARED_READ);
+        await world.revoke(both, sharedRead('custom_quillon')[0]);
         assert.deepEqual((await ask()).body, NOTHING, 'the tick taken off');
       },
     );
@@ -481,321 +501,548 @@ test('a program reads one list through the door, and nothing else', async (t) =>
 
     await t.test(
       'the answering login leaves no trail row, yes or approval in the name of a person',
-      async () => {
-        await world.forgetCalls();
-        const denied = (work: Promise<unknown>, how: RegExp, what: string) =>
-          assert.rejects(
-            work,
-            (error: Error) => {
-              assert.match(error.message, how, what);
-              return true;
-            },
-            what,
-          );
-        const row = `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,channel,
+      () =>
+        world.asMember(async () => {
+          await world.forgetCalls();
+          const denied = (work: Promise<unknown>, how: RegExp, what: string) =>
+            assert.rejects(
+              work,
+              (error: Error) => {
+                assert.match(error.message, how, what);
+                return true;
+              },
+              what,
+            );
+          const row = `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,channel,
             outcome,correlation_id,release_id,release_content_hash,execution_principal_kind,execution_principal_id,initiating_human_id,
             policy_evidence_version,policy_decision,policy_version,policy_evaluator_version,policy_inputs,metadata,failure_code)
           SELECT $1,$2,gen_random_uuid(),'northstar.action-invocation/v1',current_setting('north_star.request_id')::uuid,'test:made.up',$3,'DENIED',
             gen_random_uuid(),r.release_id,r.content_hash,$4,$5,$6,'northstar.policy-decision-evidence/v1','DENY','v','v',$7::jsonb,'{}','TEST'
             FROM platform.active_release_pointers p JOIN platform.tenant_releases r USING (tenant_id,environment_id,release_id)
            WHERE (p.tenant_id,p.environment_id)=($1,$2)`;
-        const write = (
-          client: pg.PoolClient,
-          kind: string,
-          who: string,
-          person: string | null = null,
-          channel = 'API',
-          company?: string,
-        ) =>
-          client.query(row, [
-            tenant,
-            environment,
-            channel,
-            kind,
-            who,
-            person,
-            JSON.stringify(
-              company
-                ? {
-                    legalEntityId: {
-                      classification: 'INTERNAL',
-                      representation: 'VALUE',
-                      value: company,
-                    },
-                  }
-                : {},
-            ),
-          ]);
-        const { owner } = world;
-        // As a person; as the program without a call; on the pages' login.
-        await denied(
-          world.as(pools.program, owner, (c) =>
-            write(c, 'HUMAN', owner, owner, 'UI'),
-          ),
-          /program\.attribution/u,
-          'as the owner',
-        );
-        for (const login of [pools.program, pools.runtime])
+          const write = (
+            client: pg.PoolClient,
+            kind: string,
+            who: string,
+            person: string | null = null,
+            channel = 'API',
+            company?: string,
+          ) =>
+            client.query(row, [
+              tenant,
+              environment,
+              channel,
+              kind,
+              who,
+              person,
+              JSON.stringify(
+                company
+                  ? {
+                      legalEntityId: {
+                        classification: 'INTERNAL',
+                        representation: 'VALUE',
+                        value: company,
+                      },
+                    }
+                  : {},
+              ),
+            ]);
+          const { owner } = world;
+          // As a person; as the program without a call; on the pages' login.
           await denied(
-            world.as(login, planner.principal, (c) =>
-              write(c, 'SERVICE', planner.principal),
+            world.as(pools.program, owner, (c) =>
+              write(c, 'HUMAN', owner, owner, 'UI'),
             ),
-            /program\.notCalling/u,
-            'without a call',
+            /program\.attribution/u,
+            'as the owner',
           );
-        await denied(
-          world.as(pools.runtime, owner, (c) =>
-            write(c, 'HUMAN', owner, planner.principal, 'UI'),
-          ),
-          /program\.attribution/u,
-          'a program as the person who asked',
-        );
-        const held = await world.taken(planner);
-        const calling = async (
-          ...row: [string, string, (string | null)?, string?, string?]
-        ) =>
-          withTrustedRequestTransaction(
-            pools.program,
-            await world.contextOf(held),
-            (client) => write(client, ...row),
-          );
-        await calling('SERVICE', planner.principal, null, 'API', companyA);
-        await denied(
-          calling('HUMAN', planner.principal, null, 'API'),
-          /program\.attribution/u,
-          'as another kind',
-        );
-        await denied(
-          calling('SERVICE', planner.principal, owner, 'API'),
-          /program\.attribution/u,
-          'for a person',
-        );
-        await denied(
-          calling('SERVICE', planner.principal, null, 'UI'),
-          /program\.notCalling/u,
-          'on the channel of a page',
-        );
-        await denied(
-          calling('SERVICE', planner.principal, null, 'API', companyB),
-          /program\.otherCompany/u,
-          'for another company',
-        );
-
-        // In the owner's name, on the login of the answering process.
-        const program = (sql: string, values: unknown[]) =>
-          world.as(pools.program, owner, (client) => client.query(sql, values));
-        await denied(
-          program('SELECT platform.connection_key_put($1,$2,$3)', [
-            companyA,
-            planner.connection,
-            sha('mine'),
-          ]),
-          /connection\.ownerOnly/u,
-          'a key',
-        );
-        await denied(
-          program('SELECT * FROM platform.connection_calls_list($1)', [
-            companyA,
-          ]),
-          /connection\.ownerOnly/u,
-          'the list of refusals',
-        );
-        // An open ask of a run (stored past its foreign keys): on the pages' login
-        // the owner is a person and hears how it stands, on this one is nobody.
-        const ask = randomUUID();
-        const fixture = await pool.connect();
-        try {
-          await fixture.query('BEGIN');
-          await fixture.query("SET LOCAL session_replication_role='replica'");
-          const run = randomUUID();
-          await fixture.query(
-            `INSERT INTO platform.workflow_runs(tenant_id,environment_id,run_id,instance_id,workflow_id,pointer_id,release_id,release_root,initial_fence,execution_fence,status)
-             VALUES ($1,$2,$3,gen_random_uuid(),'test:workflow.made_up',gen_random_uuid(),gen_random_uuid(),repeat('a',64),1,1,'WAITING')`,
-            [tenant, environment, run],
-          );
-          await fixture.query(
-            `INSERT INTO platform.workflow_proposals(tenant_id,environment_id,run_id,cursor,proposal_id,workflow_id,company_id,act,record_type,record_id,plan,plan_digest,fence)
-             VALUES ($1,$2,$3,0,$4,'test:workflow.made_up',$5,'move','test:entity.made_up',gen_random_uuid(),'{}',encode(sha256('{}'),'hex'),1)`,
-            [tenant, environment, run, ask, companyA],
-          );
-          await fixture.query('COMMIT');
-        } finally {
-          fixture.release();
-        }
-        const decline = async (login: pg.Pool) =>
-          world.as(
-            login,
-            owner,
-            async (client) =>
-              (
-                await client.query<{ said: string }>(
-                  "SELECT platform.workflow_decline_proposal($1,encode(sha256('{}'),'hex'),'no') AS said",
-                  [ask],
-                )
-              ).rows[0]!.said,
-          );
-        assert.equal(await decline(pools.program), 'refused');
-        assert.equal(await decline(pools.runtime), 'lapsed');
-        for (const table of [
-          'confirmation_grants',
-          'ledger_approval_grants',
-          'open_item_approval_grants',
-          'booking_approval_grants',
-          'inventory_document_grants',
-          'custody_grants',
-          'record_move_approval_decisions',
-          'current_policy_memberships',
-          'current_policy_permission_grants',
-        ])
-          for (const act of [
-            `INSERT INTO platform.${table} DEFAULT VALUES`,
-            `UPDATE platform.${table} SET tenant_id=tenant_id`,
-          ])
+          for (const login of [pools.program, pools.runtime])
             await denied(
-              program(act, []),
-              /permission denied|program\.needsAPerson/u,
-              act,
+              world.as(login, planner.principal, (c) =>
+                write(c, 'SERVICE', planner.principal),
+              ),
+              /program\.notCalling/u,
+              'without a call',
             );
-        // Nor with the rights of a function that may, as the posting engines spend
-        // an approval: the guard is on the table and looks at who is connected.
-        await pool.query(`CREATE FUNCTION public.door_probe(tab regclass) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS
+          await denied(
+            world.as(pools.runtime, owner, (c) =>
+              write(c, 'HUMAN', owner, planner.principal, 'UI'),
+            ),
+            /program\.attribution/u,
+            'a program as the person who asked',
+          );
+          const held = await world.taken(planner);
+          const calling = async (
+            ...row: [string, string, (string | null)?, string?, string?]
+          ) =>
+            withTrustedRequestTransaction(
+              pools.program,
+              await world.contextOf(held),
+              (client) => write(client, ...row),
+            );
+          await calling('SERVICE', planner.principal, null, 'API', companyA);
+          await denied(
+            calling('HUMAN', planner.principal, null, 'API'),
+            /program\.attribution/u,
+            'as another kind',
+          );
+          await denied(
+            calling('SERVICE', planner.principal, owner, 'API'),
+            /program\.attribution/u,
+            'for a person',
+          );
+          await denied(
+            calling('SERVICE', planner.principal, null, 'UI'),
+            /program\.notCalling/u,
+            'on the channel of a page',
+          );
+          await denied(
+            calling('SERVICE', planner.principal, null, 'API', companyB),
+            /program\.otherCompany/u,
+            'for another company',
+          );
+
+          // In the owner's name, on the login of the answering process.
+          const program = (sql: string, values: unknown[]) =>
+            world.as(pools.program, owner, (client) =>
+              client.query(sql, values),
+            );
+          await denied(
+            program('SELECT platform.connection_key_put($1,$2,$3)', [
+              companyA,
+              planner.connection,
+              sha('mine'),
+            ]),
+            /connection\.ownerOnly/u,
+            'a key',
+          );
+          await denied(
+            program('SELECT * FROM platform.connection_calls_list($1)', [
+              companyA,
+            ]),
+            /connection\.ownerOnly/u,
+            'the list of refusals',
+          );
+          // An open ask of a run (stored past its foreign keys): on the pages' login
+          // the owner is a person and hears how it stands, on this one is nobody.
+          const ask = randomUUID();
+          const fixture = await pool.connect();
+          try {
+            await fixture.query('BEGIN');
+            await fixture.query("SET LOCAL session_replication_role='replica'");
+            const run = randomUUID();
+            await fixture.query(
+              `INSERT INTO platform.workflow_runs(tenant_id,environment_id,run_id,instance_id,workflow_id,pointer_id,release_id,release_root,initial_fence,execution_fence,status)
+             VALUES ($1,$2,$3,gen_random_uuid(),'test:workflow.made_up',gen_random_uuid(),gen_random_uuid(),repeat('a',64),1,1,'WAITING')`,
+              [tenant, environment, run],
+            );
+            await fixture.query(
+              `INSERT INTO platform.workflow_proposals(tenant_id,environment_id,run_id,cursor,proposal_id,workflow_id,company_id,act,record_type,record_id,plan,plan_digest,fence)
+             VALUES ($1,$2,$3,0,$4,'test:workflow.made_up',$5,'move','test:entity.made_up',gen_random_uuid(),'{}',encode(sha256('{}'),'hex'),1)`,
+              [tenant, environment, run, ask, companyA],
+            );
+            await fixture.query('COMMIT');
+          } finally {
+            fixture.release();
+          }
+          const decline = async (login: pg.Pool) =>
+            world.as(
+              login,
+              owner,
+              async (client) =>
+                (
+                  await client.query<{ said: string }>(
+                    "SELECT platform.workflow_decline_proposal($1,encode(sha256('{}'),'hex'),'no') AS said",
+                    [ask],
+                  )
+                ).rows[0]!.said,
+            );
+          assert.equal(await decline(pools.program), 'refused');
+          assert.equal(await decline(pools.runtime), 'lapsed');
+          for (const table of [
+            'confirmation_grants',
+            'ledger_approval_grants',
+            'open_item_approval_grants',
+            'booking_approval_grants',
+            'inventory_document_grants',
+            'custody_grants',
+            'record_move_approval_decisions',
+            'current_policy_memberships',
+            'current_policy_permission_grants',
+          ])
+            for (const act of [
+              `INSERT INTO platform.${table} DEFAULT VALUES`,
+              `UPDATE platform.${table} SET tenant_id=tenant_id`,
+            ])
+              await denied(
+                program(act, []),
+                /permission denied|program\.needsAPerson/u,
+                act,
+              );
+          // Nor with the rights of a function that may, as the posting engines spend
+          // an approval: the guard is on the table and looks at who is connected.
+          await pool.query(`CREATE FUNCTION public.door_probe(tab regclass) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS
           $$ BEGIN EXECUTE format('INSERT INTO %1$s SELECT * FROM %1$s WHERE false', tab);
              IF tab <> 'platform.custody_grants'::regclass THEN -- one is never changed, by anybody
                EXECUTE format('UPDATE %s SET tenant_id=tenant_id WHERE false', tab); END IF; END $$`);
-        const spend = (login: pg.Pool, table: string) =>
-          world.as(login, owner, (client) =>
-            client.query('SELECT public.door_probe($1::regclass)', [
-              `platform.${table}`,
-            ]),
-          );
-        for (const table of [
-          'confirmation_grants',
-          'ledger_approval_grants',
-          'open_item_approval_grants',
-          'booking_approval_grants',
-          'inventory_document_grants',
-          'custody_grants',
-        ]) {
-          await denied(
-            spend(pools.program, table),
-            /program\.needsAPerson/u,
-            `an approval in ${table}`,
-          );
-          await spend(pools.runtime, table);
-        }
-        await pool.query('DROP FUNCTION public.door_probe(regclass)');
-        await world.close(held);
-      },
+          const spend = (login: pg.Pool, table: string) =>
+            world.as(login, owner, (client) =>
+              client.query('SELECT public.door_probe($1::regclass)', [
+                `platform.${table}`,
+              ]),
+            );
+          for (const table of [
+            'confirmation_grants',
+            'ledger_approval_grants',
+            'open_item_approval_grants',
+            'booking_approval_grants',
+            'inventory_document_grants',
+            'custody_grants',
+          ]) {
+            await denied(
+              spend(pools.program, table),
+              /program\.needsAPerson/u,
+              `an approval in ${table}`,
+            );
+            await spend(pools.runtime, table);
+          }
+          await pool.query('DROP FUNCTION public.door_probe(regclass)');
+          await world.close(held);
+        }),
     );
 
     await t.test(
       'the answering login writes three tables of the platform and no other, whatever function it runs',
-      async () => {
-        const open = {
-          'platform.trust_action_invocations':
-            'the trail row of a program, held by its own guard',
-          'platform.connection_calls': 'its call: taken and closed',
-          'platform.connection_refusals': 'the count of what it refused',
-        };
-        const { rows: bare } = await pool.query<{ name: string }>(
-          `SELECT c.oid::regclass::text AS name FROM pg_class c
+      () =>
+        world.asMember(async () => {
+          const open = {
+            'platform.trust_action_invocations':
+              'the trail row of a program, held by its own guard',
+            'platform.connection_calls': 'its call: taken and closed',
+            'platform.connection_refusals': 'the count of what it refused',
+          };
+          const { rows: bare } = await pool.query<{ name: string }>(
+            `SELECT c.oid::regclass::text AS name FROM pg_class c
             WHERE c.relnamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace) AND c.relkind IN ('r','p')
               AND NOT EXISTS (SELECT FROM pg_trigger g WHERE g.tgrelid=c.oid AND g.tgname='program_never_writes' AND g.tgenabled='O')`,
-        );
-        assert.deepEqual(
-          bare.map((row) => row.name).sort(),
-          Object.keys(open).sort(),
-          'a new table: SELECT north_star_internal.program_guard_tables(); at the end of its migration',
-        );
-        // The same from the other side: every function with rights of its own
-        // that this login may run, and all that it writes.
-        const { rows: functions } = await pool.query<{
-          name: string;
-          source: string;
-          run: boolean;
-        }>(
-          `SELECT p.pronamespace::regnamespace||'.'||p.proname AS name, p.prosrc AS source,
+          );
+          assert.deepEqual(
+            bare.map((row) => row.name).sort(),
+            Object.keys(open).sort(),
+            'a new table: SELECT north_star_internal.program_guard_tables(); at the end of its migration',
+          );
+          // The same from the other side: every function with rights of its own
+          // that this login may run, and all that it writes.
+          const { rows: functions } = await pool.query<{
+            name: string;
+            source: string;
+            run: boolean;
+          }>(
+            `SELECT p.pronamespace::regnamespace||'.'||p.proname AS name, p.prosrc AS source,
               p.prosecdef AND p.prorettype<>'trigger'::regtype AND has_function_privilege('north_star_program',p.oid,'EXECUTE') AS run
              FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)`,
-        );
-        const writes = writesOf(functions);
-        const runs = [
-          ...new Set(
-            functions.filter(({ run }) => run).map(({ name }) => name),
-          ),
-        ].sort();
-        assert.ok(runs.length > 400, `only ${runs.length} were read`);
-        assert.ok(
-          writes('platform.fixed_asset_dispose').tables.includes(
-            'platform.ledger_entries',
-          ),
-          'what a called function writes is not read',
-        );
-        const known = new Set(
-          (
-            await pool.query<{ name: string }>(
-              `SELECT c.oid::regclass::text AS name FROM pg_class c WHERE c.relkind IN ('r','p')
+          );
+          const writes = writesOf(functions);
+          const runs = [
+            ...new Set(
+              functions.filter(({ run }) => run).map(({ name }) => name),
+            ),
+          ].sort();
+          assert.ok(runs.length > 400, `only ${runs.length} were read`);
+          assert.ok(
+            writes('platform.fixed_asset_dispose').tables.includes(
+              'platform.ledger_entries',
+            ),
+            'what a called function writes is not read',
+          );
+          const known = new Set(
+            (
+              await pool.query<{ name: string }>(
+                `SELECT c.oid::regclass::text AS name FROM pg_class c WHERE c.relkind IN ('r','p')
                 AND c.relnamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)`,
-            )
-          ).rows.map((row) => row.name),
-        );
-        assert.deepEqual(
-          runs.flatMap((name) =>
-            writes(name)
-              .tables.filter((table) => !known.has(table))
-              .map((table) => `${name} writes ${table}`),
+              )
+            ).rows.map((row) => row.name),
+          );
+          assert.deepEqual(
+            runs.flatMap((name) =>
+              writes(name)
+                .tables.filter((table) => !known.has(table))
+                .map((table) => `${name} writes ${table}`),
+            ),
+            [],
+            'a table that is not read as one',
+          );
+          // Records of the company's own types, whose table such a function puts
+          // together. Each writes a guarded table in the same call, so it is
+          // refused as a whole.
+          const records: Readonly<Record<string, string>> = {
+            'north_star_internal.credit_limit_begin':
+              'platform.credit_limit_starts',
+            'platform.card_prepare': 'platform.card_collections',
+            'platform.card_recover': 'platform.card_collections',
+            'platform.custody_append': 'platform.custody_grant_uses',
+            'platform.ledger_apply_document_post':
+              'platform.ledger_approval_grants',
+            'platform.ledger_apply_stock_setup':
+              'platform.ledger_approval_grants',
+          };
+          assert.deepEqual(
+            runs.filter((name) => writes(name).dynamic),
+            Object.keys(records),
+          );
+          for (const [name, table] of Object.entries(records))
+            assert.ok(writes(name).tables.includes(table), `${name}: ${table}`);
+        }),
+    );
+
+    await t.test(
+      'the answering login reads for its live call alone, whatever its settings say',
+      async () => {
+        await world.forgetCalls();
+        const other = randomUUID();
+        const [zibbets, quillons, companies] = await Promise.all(
+          ['custom_zibbet', 'custom_quillon', 'legal_entity'].map(
+            world.tableOf,
           ),
-          [],
-          'a table that is not read as one',
         );
-        // Records of the company's own types, whose table such a function puts
-        // together. Each writes a guarded table in the same call, so it is
-        // refused as a whole.
-        const records: Readonly<Record<string, string>> = {
-          'north_star_internal.credit_limit_begin':
-            'platform.credit_limit_starts',
-          'platform.card_prepare': 'platform.card_collections',
-          'platform.card_recover': 'platform.card_collections',
-          'platform.custody_append': 'platform.custody_grant_uses',
-          'platform.ledger_apply_document_post':
-            'platform.ledger_approval_grants',
-          'platform.ledger_apply_stock_setup':
-            'platform.ledger_approval_grants',
+        // Rows of another customer in the same tables, stored past their keys.
+        const fixture = await pool.connect();
+        try {
+          await fixture.query('BEGIN');
+          await fixture.query("SET LOCAL session_replication_role='replica'");
+          for (const table of [
+            zibbets!,
+            quillons!,
+            'platform.current_policy_epochs',
+          ])
+            await fixture.query(await world.copyFor(table), [other, tenant]);
+          await fixture.query('COMMIT');
+        } finally {
+          fixture.release(true);
+        }
+        const theirs = await world.connect(companyB, reader);
+        const [mine, second] = [
+          await world.taken(planner),
+          await world.taken(theirs),
+        ];
+        const { rows: tables } = await pool.query<{ name: string }>(
+          `SELECT c.oid::regclass::text AS name FROM pg_class c, LATERAL aclexplode(c.relacl) a
+            WHERE a.grantee='north_star_program'::regrole AND a.privilege_type='SELECT'`,
+        );
+        assert.ok(tables.length > 40, `only ${tables.length} are read`);
+        /** How many rows each table shows under these settings; those with none left out. */
+        const seen = async (
+          settings: Partial<
+            Record<'tenant' | 'environment' | 'handle' | 'request', string>
+          >,
+          held = mine,
+        ) => {
+          const client = await pools.program.connect();
+          try {
+            await client.query('BEGIN');
+            await client.query(
+              `SELECT set_config('north_star.tenant_id',$1,true),set_config('north_star.environment_id',$2,true),
+                 set_config('north_star.principal_id',$3,true),set_config('north_star.program_call',$4,true),set_config('north_star.program_request',$5,true)`,
+              [
+                settings.tenant ?? tenant,
+                settings.environment ?? environment,
+                world.owner,
+                settings.handle ?? held.handle,
+                settings.request ?? held.digest.toString('hex'),
+              ],
+            );
+            const { rows } = await client.query<{ name: string; n: number }>(
+              tables
+                .map(
+                  ({ name }) =>
+                    `SELECT '${name}' AS name, count(*)::int AS n FROM ${name}`,
+                )
+                .join(' UNION ALL '),
+            );
+            return new Map(
+              rows.filter(({ n }) => n > 0).map(({ name, n }) => [name, n]),
+            );
+          } finally {
+            await client.query('ROLLBACK');
+            client.release();
+          }
         };
+        const count = async (table: string, company?: string) =>
+          (
+            await pool.query<{ n: number }>(
+              `SELECT count(*)::int AS n FROM ${table} WHERE tenant_id=$1 AND ($2::uuid IS NULL OR to_jsonb(${table.split('.').pop()})->>'legal_entity_id'=$2::text)`,
+              [tenant, company ?? null],
+            )
+          ).rows[0]!.n;
+        const a = await seen({});
+        const b = await seen({}, second);
         assert.deepEqual(
-          runs.filter((name) => writes(name).dynamic),
-          Object.keys(records),
+          [a.get(zibbets!), b.get(zibbets!)],
+          [await count(zibbets!, companyA), await count(zibbets!, companyB)],
         );
-        for (const [name, table] of Object.entries(records))
-          assert.ok(writes(name).tables.includes(table), `${name}: ${table}`);
+        assert.ok(a.get(zibbets!)! > b.get(zibbets!)!);
+        // Of the records only what was ticked, and the company of the call itself:
+        // no invoice, no price, and no type that all companies share.
+        const records = (told: Map<string, number>) =>
+          [...told.keys()]
+            .filter((name) => name.startsWith('north_star_module.'))
+            .sort();
+        assert.deepEqual(records(a), [zibbets!, companies!].sort());
+        assert.equal(a.get(companies!), 1, 'the company of the call alone');
+        await world.close(second);
+        // The read of a shared type wants its own mark beside it, in one role; then
+        // the program sees this customer's, and never another's.
+        const readsQuillons = await world.role(
+          await world.reads(['custom_quillon']),
+        );
+        const marked = await world.role([sharedRead('custom_quillon')]);
+        const both = await world.role([
+          ...(await world.reads(['custom_quillon'])),
+          sharedRead('custom_quillon'),
+        ]);
+        const third = await world.connect(companyB, readsQuillons);
+        await world.member(third.principal, marked, companyB);
+        const asking = await world.taken(third);
+        assert.deepEqual(records(await seen({}, asking)), [companies!]);
+        await world.member(third.principal, both, companyB);
+        const whole = await seen({}, asking);
+        assert.equal(whole.get(quillons!), await count(quillons!));
+        assert.deepEqual(records(whole), [quillons!, companies!].sort());
+        await world.revoke(both, sharedRead('custom_quillon')[0]);
+        assert.deepEqual(records(await seen({}, asking)), [companies!]);
+        await world.close(asking);
+        assert.equal(a.get('platform.current_policy_memberships'), 1);
+        assert.equal(a.get('platform.active_release_pointers'), 1);
+        for (const [what, settings] of Object.entries({
+          'another customer': { tenant: other },
+          'another environment': { environment: randomUUID() },
+          'no call': { handle: '' },
+          'a made up call': { handle: 'a'.repeat(64) },
+          'another request': { request: 'a'.repeat(64) },
+          'the call of another customer’s program, under these settings': {
+            tenant: other,
+            handle: second.handle,
+            request: second.digest.toString('hex'),
+          },
+        }))
+          assert.deepEqual([...(await seen(settings))], [], what);
+        // The design is read by a function with rights of its own: the same.
+        const release = (
+          await pool.query<{ id: string }>(
+            'SELECT release_id AS id FROM platform.active_release_pointers WHERE tenant_id=$1',
+            [tenant],
+          )
+        ).rows[0]!.id;
+        const parts = (handle: string) =>
+          world.as(pools.program, world.owner, async (client) => {
+            await client.query(
+              `SELECT set_config('north_star.program_call',$1,true),set_config('north_star.program_request',$2,true)`,
+              [handle, mine.digest.toString('hex')],
+            );
+            return (
+              await client.query(
+                'SELECT 1 FROM platform.read_tenant_release_artifacts($1)',
+                [release],
+              )
+            ).rowCount!;
+          });
+        assert.ok((await parts(mine.handle)) > 0);
+        assert.equal(await parts(''), 0);
+        // It can change no record, with a call or without.
+        for (const change of [
+          `UPDATE ${zibbets} SET revision=revision`,
+          `INSERT INTO ${zibbets}(tenant_id) SELECT tenant_id FROM ${zibbets}`,
+          `DELETE FROM ${zibbets}`,
+        ])
+          await assert.rejects(
+            withTrustedRequestTransaction(
+              pools.program,
+              await world.contextOf(mine),
+              (client) => client.query(change),
+            ),
+            /permission denied/u,
+            change,
+          );
+        await world.close(mine);
+        assert.deepEqual([...(await seen({}))], [], 'a call that ended');
       },
     );
 
     await t.test(
       'the logins hold exactly what the list for the owner says',
       async () => {
+        // Every right written down for the two, in every schema there is.
         const { rows } = await pool.query<{ who: string; what: string }>(
-          `SELECT a.grantee::regrole::text AS who, p.proname AS what
-             FROM pg_proc p, LATERAL aclexplode(p.proacl) a
-            WHERE a.grantee IN ('north_star_door'::regrole,'north_star_program'::regrole)
-            UNION ALL SELECT a.grantee::regrole::text, c.oid::regclass::text FROM pg_class c, LATERAL aclexplode(c.relacl) a
-            WHERE a.grantee IN ('north_star_door'::regrole,'north_star_program'::regrole)
-            UNION ALL SELECT m.member::regrole::text, 'as '||m.roleid::regrole||' '||m.inherit_option||' '||m.admin_option FROM pg_auth_members m
-            WHERE m.member IN ('north_star_door'::regrole,'north_star_program'::regrole)
-            UNION ALL SELECT m.member::regrole::text, 'is '||m.roleid::regrole FROM pg_auth_members m
-            WHERE m.roleid IN ('north_star_door'::regrole,'north_star_program'::regrole) ORDER BY 1,2`,
+          `WITH both_of AS (SELECT oid FROM pg_roles WHERE rolname IN ('north_star_door','north_star_program'))
+            SELECT a.grantee::regrole::text AS who, 'runs '||p.proname AS what
+             FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' '||CASE WHEN c.relnamespace='north_star_module'::regnamespace
+                THEN 'records' ELSE c.oid::regclass::text END FROM pg_class c, LATERAL aclexplode(c.relacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' of a column of '||c.attrelid::regclass
+             FROM pg_attribute c, LATERAL aclexplode(c.attacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT a.grantee::regrole::text, a.privilege_type||' '||n.nspname FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a WHERE a.grantee IN (TABLE both_of)
+            UNION ALL SELECT m.member::regrole::text, 'as '||m.roleid::regrole FROM pg_auth_members m WHERE m.member IN (TABLE both_of)
+            UNION ALL SELECT m.roleid::regrole::text, 'is '||m.member::regrole FROM pg_auth_members m WHERE m.roleid IN (TABLE both_of)
+            UNION ALL SELECT o.refobjid::regrole::text, 'owns '||o.objid FROM pg_shdepend o WHERE o.deptype='o' AND o.refobjid IN (TABLE both_of)`,
         );
+        const said = [
+          ...new Set(rows.map(({ who, what }) => `${who}: ${what}`)),
+        ].sort();
         assert.deepEqual(
-          rows.map(({ who, what }) => `${who}: ${what}`),
+          said,
           [
-            'north_star_door: connection_call_open',
-            'north_star_door: connection_call_refused',
-            'north_star_program: as north_star_runtime true false',
-            'north_star_program: connection_call_close',
-            'north_star_program: connection_call_principal',
-            'north_star_program: connection_pass_take',
-          ],
+            'north_star_door: USAGE platform',
+            'north_star_door: runs connection_call_open',
+            'north_star_door: runs connection_call_refused',
+            ...[
+              'INSERT platform.trust_action_invocations',
+              ...PROGRAM_READS.map((table) => `SELECT platform.${table}`),
+              'SELECT records',
+              'USAGE north_star_internal',
+              'USAGE north_star_module',
+              'USAGE platform',
+              'runs connection_call_close',
+              'runs connection_call_principal',
+              'runs connection_pass_take',
+              'runs nsm_search_key_v1',
+              'runs nsm_unicode_case_fold_v1',
+              'runs program_scope',
+              'runs program_type',
+              'runs read_tenant_release_artifacts',
+              'runs trust_json_contains_exposed_classified_value',
+            ].map((what) => `north_star_program: ${what}`),
+          ].sort(),
         );
+        // And what is open to everybody, or comes in some other way: no table more,
+        // and no function that works with the rights of another but a trigger.
+        const { rows: more } = await pool.query<{ name: string }>(
+          `SELECT c.oid::regclass::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_' AND c.relkind IN ('r','p','v','m','f')
+              AND CASE WHEN c.relrowsecurity AND c.relforcerowsecurity AND has_table_privilege('north_star_program',c.oid,'SELECT')
+                    AND EXISTS (SELECT FROM aclexplode(c.relacl) a WHERE a.grantee='north_star_program'::regrole)
+                  THEN (n.nspname,c.relname)<>('platform','trust_action_invocations')
+                    AND (has_table_privilege('north_star_program',c.oid,'INSERT,UPDATE,DELETE,TRUNCATE') OR has_any_column_privilege('north_star_program',c.oid,'INSERT,UPDATE'))
+                  ELSE has_any_column_privilege('north_star_program',c.oid,'SELECT,INSERT,UPDATE') OR has_table_privilege('north_star_program',c.oid,'DELETE,TRUNCATE') END
+           UNION ALL SELECT p.oid::regprocedure::text FROM pg_proc p
+            WHERE p.prosecdef AND p.prorettype<>'trigger'::regtype AND has_function_privilege('north_star_program',p.oid,'EXECUTE')
+              AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee='north_star_program'::regrole)`,
+        );
+        assert.deepEqual(more, []);
+        // Rules add up, so each table it reads has exactly one that counts for it, one
+        // for everybody included, and that one asks for the live call. The table of
+        // rights asks by the memberships, which ask it.
+        const { rows: rules } = await pool.query<{ name: string; of: string }>(
+          `SELECT c.oid::regclass::text AS name, string_agg(coalesce(p.polname,'none'), ',') AS of
+             FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+             LEFT JOIN pg_policy p ON p.polrelid=c.oid AND p.polcmd IN ('r','*')
+              AND EXISTS (SELECT FROM unnest(p.polroles) x WHERE x=0 OR pg_has_role('north_star_program',x,'USAGE'))
+            WHERE a.grantee='north_star_program'::regrole AND a.privilege_type='SELECT'
+            GROUP BY c.oid HAVING count(*)<>1 OR NOT bool_and(p.polname='program_reads' AND pg_get_expr(p.polqual,p.polrelid)
+              ~ CASE WHEN c.relname IN ('current_policy_roles','current_policy_permission_grants') THEN 'platform\\.current_policy_memberships'
+                  WHEN c.relnamespace='north_star_module'::regnamespace THEN 'north_star_internal\\.program_(type|scope)\\('
+                  ELSE 'north_star_internal\\.program_scope\\(\\)' END)`,
+        );
+        assert.deepEqual(rules, []);
         await assert.rejects(
           pools.door.query('SELECT 1 FROM platform.connections'),
           /permission denied/u,
@@ -814,15 +1061,17 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           ]),
           /permission denied/u,
         );
-        // The tables of the records take a switch of role, as for the pages.
-        const { rows: tables } = await pool.query<{ name: string }>(
-          "SELECT c.oid::regclass::text AS name FROM pg_class c WHERE c.relnamespace='north_star_module'::regnamespace AND c.relkind='r' AND has_table_privilege('north_star_module_runtime',c.oid,'SELECT') AND NOT has_table_privilege('north_star_runtime',c.oid,'SELECT') LIMIT 1",
-        );
-        assert.equal(tables.length, 1);
-        await assert.rejects(
-          pools.program.query(`SELECT 1 FROM ${tables[0]!.name}`),
-          /permission denied/u,
-        );
+        for (const role of [
+          'north_star_runtime',
+          'north_star_module_runtime',
+          'north_star_module_materializer',
+          'north_star_identity',
+        ])
+          await assert.rejects(
+            pools.program.query(`SET ROLE ${role}`),
+            /permission denied/u,
+            role,
+          );
       },
     );
 
@@ -915,6 +1164,39 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         );
         assert.equal(ended!.ended, true);
         assert.equal(await status(key), 401);
+        // Changed over: the old one works beside the new until the time that was set.
+        const later = new Date(Date.now() + 3_600_000);
+        const first = await world.newKey(planner);
+        const next = await world.newKey(planner, later);
+        assert.deepEqual(
+          [await status(first.key), await status(next.key)],
+          [200, 200],
+        );
+        // Never three: a third ends the one that was ending.
+        const third = await world.newKey(planner, later);
+        assert.deepEqual(
+          [
+            await status(first.key),
+            await status(next.key),
+            await status(third.key),
+          ],
+          [401, 200, 200],
+        );
+        // "End now" ends one that was to end later.
+        await world.byOwner('SELECT platform.connection_key_end($1,$2,$3)', [
+          companyA,
+          planner.connection,
+          next.id,
+        ]);
+        assert.deepEqual(
+          [await status(next.key), await status(third.key)],
+          [401, 200],
+        );
+        await assert.rejects(
+          world.newKey(planner, new Date(Date.now() + 8 * 86_400_000)),
+          /connection\.changeOver/u,
+        );
+        assert.equal(await status(third.key), 200);
         // Another company's connection under this company's name is not there.
         await assert.rejects(
           world.byOwner('SELECT platform.connection_key_put($1,$2,$3)', [
@@ -963,123 +1245,127 @@ test('a program reads one list through the door, and nothing else', async (t) =>
 
     await t.test(
       'whatever asks for a login by name asks the answering one no less',
-      async () => {
-        const kinds: Readonly<Record<string, string>> = {
-          'north_star_internal.advance_semantic_aggregate_generation':
-            'its own scope: names it',
-          'north_star_internal.connection_guard':
-            'lets the connector worker pass; all others need a right',
-          'north_star_internal.inventory_base_unit_change_allowed':
-            'asks the module login only, as of the pages',
-          'north_star_internal.inventory_business_period':
-            'its own scope: names it',
-          'north_star_internal.is_not_a_person': 'names it',
-          'north_star_internal.program_call': 'for it alone',
-          'north_star_internal.program_guard_tables': 'refuses it',
-          'north_star_internal.program_row_allowed': 'names it',
-          'north_star_internal.staff_change_admission_written':
-            'writes down who it was',
-          'north_star_internal.staff_configure_store_writers':
-            'takes rights from the pages’ login, and so from its member',
-          'north_star_internal.staff_verification_provenance':
-            'writes down who it was',
-          'north_star_internal.workflow_manage_start': 'writes down who it was',
-          'platform.connection_call_close': 'for it alone',
-          'platform.connection_call_open': 'for the front alone',
-          'platform.connection_call_refused': 'for the front alone',
-          'platform.connection_inbound_target':
-            'for the connector worker alone',
-          'platform.connection_item_claim': 'for the connector worker alone',
-          'platform.connection_link_apply':
-            'lets the connector worker pass; all others need a right',
-          'platform.connection_pass_take': 'for it alone',
-          'platform.task_journal_write': 'for the pages’ login alone',
-        };
-        const { rows } = await pool.query<{ name: string }>(
-          `SELECT p.pronamespace::regnamespace||'.'||p.proname AS name FROM pg_proc p
+      () =>
+        world.asMember(async () => {
+          const kinds: Readonly<Record<string, string>> = {
+            'north_star_internal.advance_semantic_aggregate_generation':
+              'its own scope: names it',
+            'north_star_internal.connection_guard':
+              'lets the connector worker pass; all others need a right',
+            'north_star_internal.inventory_base_unit_change_allowed':
+              'asks the module login only, as of the pages',
+            'north_star_internal.inventory_business_period':
+              'its own scope: names it',
+            'north_star_internal.is_not_a_person': 'names it',
+            'north_star_internal.program_call': 'for it alone',
+            'north_star_internal.program_guard_tables': 'refuses it',
+            'north_star_internal.program_row_allowed': 'names it',
+            'north_star_internal.staff_change_admission_written':
+              'writes down who it was',
+            'north_star_internal.staff_configure_store_writers':
+              'takes rights from the pages’ login, and so from its member',
+            'north_star_internal.staff_verification_provenance':
+              'writes down who it was',
+            'north_star_internal.workflow_manage_start':
+              'writes down who it was',
+            'platform.connection_call_close': 'for it alone',
+            'platform.connection_call_open': 'for the front alone',
+            'platform.connection_call_refused': 'for the front alone',
+            'platform.connection_inbound_target':
+              'for the connector worker alone',
+            'platform.connection_item_claim': 'for the connector worker alone',
+            'platform.connection_link_apply':
+              'lets the connector worker pass; all others need a right',
+            'platform.connection_pass_take': 'for it alone',
+            'platform.read_tenant_release_artifacts':
+              'asks it for its live call',
+            'platform.task_journal_write': 'for the pages’ login alone',
+          };
+          const { rows } = await pool.query<{ name: string }>(
+            `SELECT p.pronamespace::regnamespace||'.'||p.proname AS name FROM pg_proc p
             WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace,'north_star_module'::regnamespace)
               AND p.prosrc ~ 'session_user|''north_star_(runtime|module_runtime)''' ORDER BY 1`,
-        );
-        assert.deepEqual(
-          rows.map((row) => row.name),
-          Object.keys(kinds),
-        );
-        // No row policy, trigger or check asks for a login by name; a policy for
-        // the pages' login holds for its member. What names CURRENT_USER gives the
-        // two projection writers their rows: both logins switch to those alike.
-        const { rows: others } = await pool.query(
-          `SELECT policyname AS name FROM pg_policies
+          );
+          assert.deepEqual(
+            rows.map((row) => row.name),
+            Object.keys(kinds),
+          );
+          // No row policy, trigger or check asks for a login by name; a policy for
+          // the pages' login holds for its member. What names CURRENT_USER gives the
+          // two projection writers their rows: both logins switch to those alike.
+          const { rows: others } = await pool.query(
+            `SELECT policyname AS name FROM pg_policies
              WHERE permissive='RESTRICTIVE' OR regexp_replace(coalesce(qual,'')||coalesce(with_check,''),
                'CURRENT_USER = ''north_star_(receipt|fulfillment)_projection_writer''','','g') ~* 'session_user|current_user|north_star_runtime'
            UNION ALL SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname<>'program_never_writes' AND pg_get_triggerdef(oid) ~* 'session_user|current_user|''north_star_(runtime|program)'
            UNION ALL SELECT conname FROM pg_constraint WHERE pg_get_constraintdef(oid) ~* 'session_user|current_user'`,
-        );
-        assert.deepEqual(others, []);
-        // One of each kind, on both logins. The scope: another customer's day.
-        await pool.query(`CREATE FUNCTION public.door_day(t uuid) RETURNS date LANGUAGE sql SECURITY DEFINER AS
+          );
+          assert.deepEqual(others, []);
+          // One of each kind, on both logins. The scope: another customer's day.
+          await pool.query(`CREATE FUNCTION public.door_day(t uuid) RETURNS date LANGUAGE sql SECURITY DEFINER AS
           'SELECT north_star_internal.inventory_business_period(t, now())'`);
-        for (const login of [pools.program, pools.runtime]) {
-          await assert.rejects(
-            world.as(login, world.owner, (client) =>
-              client.query('SELECT public.door_day($1)', [randomUUID()]),
-            ),
-            /INVENTORY_TRUSTED_SCOPE_MISMATCH/u,
-          );
-          // The row policies: another customer's rows are not there.
-          const seen = async (customer: string) =>
-            world.as(login, world.owner, async (client) => {
-              await client.query(
-                "SELECT set_config('north_star.tenant_id',$1,true)",
-                [customer],
-              );
-              return (
-                await client.query(
-                  'SELECT 1 FROM platform.active_release_pointers',
-                )
-              ).rowCount;
-            });
-          assert.deepEqual(
-            [await seen(tenant), await seen(randomUUID())],
-            [1, 0],
-          );
-          // A right: who holds none is refused.
-          await assert.rejects(
-            world.as(login, randomUUID(), (client) =>
-              client.query(
-                "SELECT platform.connection_add($1,'a-kite',1,NULL)",
-                [companyA],
+          for (const login of [pools.program, pools.runtime]) {
+            await assert.rejects(
+              world.as(login, world.owner, (client) =>
+                client.query('SELECT public.door_day($1)', [randomUUID()]),
               ),
+              /INVENTORY_TRUSTED_SCOPE_MISMATCH/u,
+            );
+            // The row policies: another customer's rows are not there.
+            const seen = async (customer: string) =>
+              world.as(login, world.owner, async (client) => {
+                await client.query(
+                  "SELECT set_config('north_star.tenant_id',$1,true)",
+                  [customer],
+                );
+                return (
+                  await client.query(
+                    'SELECT 1 FROM platform.active_release_pointers',
+                  )
+                ).rowCount;
+              });
+            assert.deepEqual(
+              [await seen(tenant), await seen(randomUUID())],
+              [1, 0],
+            );
+            // A right: who holds none is refused.
+            await assert.rejects(
+              world.as(login, randomUUID(), (client) =>
+                client.query(
+                  "SELECT platform.connection_add($1,'a-kite',1,NULL)",
+                  [companyA],
+                ),
+              ),
+              /connection\.denied/u,
+            );
+          }
+          await pool.query('DROP FUNCTION public.door_day(uuid)');
+          // For the pages' login alone.
+          await assert.rejects(
+            pools.program.query(
+              "SELECT platform.task_journal_write($1,$2,$3,NULL,false,'x',NULL,NULL,NULL,NULL,NULL,true,NULL)",
+              [tenant, environment, world.owner],
             ),
-            /connection\.denied/u,
+            /taskJournal\.refused/u,
           );
-        }
-        await pool.query('DROP FUNCTION public.door_day(uuid)');
-        // For the pages' login alone.
-        await assert.rejects(
-          pools.program.query(
-            "SELECT platform.task_journal_write($1,$2,$3,NULL,false,'x',NULL,NULL,NULL,NULL,NULL,true,NULL)",
-            [tenant, environment, world.owner],
-          ),
-          /taskJournal\.refused/u,
-        );
-        // Settings of a login are not inherited: it has each that its own has.
-        const { rows: settings } = await pool.query<{
-          who: string;
-          has: string[];
-        }>(
-          `SELECT setrole::regrole::text AS who, ARRAY(SELECT unnest(setconfig) ORDER BY 1) AS has FROM pg_db_role_setting
+          // Settings of a login are not inherited: it has each that its own has.
+          const { rows: settings } = await pool.query<{
+            who: string;
+            has: string[];
+          }>(
+            `SELECT setrole::regrole::text AS who, ARRAY(SELECT unnest(setconfig) ORDER BY 1) AS has FROM pg_db_role_setting
             WHERE setrole IN ('north_star_runtime'::regrole,'north_star_program'::regrole,'north_star_door'::regrole) ORDER BY 1`,
-        );
-        const silent = [
-          'log_parameter_max_length=0',
-          'log_parameter_max_length_on_error=0',
-        ];
-        assert.deepEqual(settings, [
-          { who: 'north_star_door', has: silent },
-          { who: 'north_star_program', has: silent },
-          { who: 'north_star_runtime', has: silent },
-        ]);
-      },
+          );
+          const silent = [
+            'log_parameter_max_length=0',
+            'log_parameter_max_length_on_error=0',
+          ];
+          assert.deepEqual(settings, [
+            { who: 'north_star_door', has: silent },
+            { who: 'north_star_program', has: silent },
+            { who: 'north_star_runtime', has: silent },
+          ]);
+        }),
     );
 
     await t.test(

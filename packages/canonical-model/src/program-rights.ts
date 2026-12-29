@@ -7,6 +7,9 @@
  * exactly that type together with the ordinary read, lets a program read it.
  * It is off until the owner ticks it, and it never lets a program change one.
  * A person's role gains nothing by it.
+ *
+ * One mark for each type: a role holds a permission on one resource only. The
+ * database asks for the same one (`program_type`, migration 0403).
  */
-export const PROGRAM_SHARED_READ_PERMISSION_ID =
-  'northstar.programs:permission.shared_read' as const;
+export const programSharedReadPermissionId = (entityId: string): string =>
+  `northstar.programs:permission.shared_read_${entityId.slice(entityId.indexOf(':entity.') + ':entity.'.length)}`;

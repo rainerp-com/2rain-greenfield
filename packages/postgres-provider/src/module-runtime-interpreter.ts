@@ -112,7 +112,12 @@ import {
   type WorkRow,
 } from './work-plan-read.js';
 import { whoActs } from '@north-star/runtime';
-import { isRuntimeLogin, worksAsRuntimeLogin } from './runtime-logins.js';
+import {
+  changesNoRole,
+  isRuntimeLogin,
+  moduleRoleOf,
+  worksAsRuntimeLogin,
+} from './runtime-logins.js';
 import { madeByPerson } from './line-maker.js';
 import {
   companyRoleKey,
@@ -28658,11 +28663,12 @@ function decodeCanonical(bytes: Uint8Array): Record<string, unknown> {
  */
 export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
   async assume(client: PoolClient, verify: boolean) {
-    await client.query('SET LOCAL ROLE north_star_module_runtime');
+    if (!changesNoRole(client))
+      await client.query('SET LOCAL ROLE north_star_module_runtime');
     if (!verify) return;
     const assumed = await roleFacts(client);
     if (
-      assumed.currentRole !== 'north_star_module_runtime' ||
+      assumed.currentRole !== moduleRoleOf(client) ||
       !isRuntimeLogin(assumed.sessionRole) ||
       assumed.superuser ||
       assumed.bypassRls
@@ -28674,7 +28680,7 @@ export const MODULE_RUNTIME_READ_ROLE: SnapshotRoleSwitch = Object.freeze({
     }
   },
   async restore(client: PoolClient, verify: boolean) {
-    await client.query('RESET ROLE');
+    if (!changesNoRole(client)) await client.query('RESET ROLE');
     if (!verify) return;
     const reset = await roleFacts(client);
     if (!worksAsRuntimeLogin(reset.currentRole, reset.sessionRole)) {
@@ -28728,10 +28734,12 @@ export async function withModuleRuntimeRole<T>(
   // follows the switch and is checked before any DML runs.
   const assumed = await roleFacts(
     client,
-    'SET LOCAL ROLE north_star_module_runtime',
+    changesNoRole(client)
+      ? undefined
+      : 'SET LOCAL ROLE north_star_module_runtime',
   );
   if (
-    assumed.currentRole !== 'north_star_module_runtime' ||
+    assumed.currentRole !== moduleRoleOf(client) ||
     !isRuntimeLogin(assumed.sessionRole) ||
     assumed.superuser ||
     assumed.bypassRls
@@ -28742,7 +28750,10 @@ export async function withModuleRuntimeRole<T>(
     );
   }
   const result = await run();
-  const reset = await roleFacts(client, 'RESET ROLE');
+  const reset = await roleFacts(
+    client,
+    changesNoRole(client) ? undefined : 'RESET ROLE',
+  );
   if (!worksAsRuntimeLogin(reset.currentRole, reset.sessionRole)) {
     throw failure(
       'MODULE_ROLE_RESET_FAILED',

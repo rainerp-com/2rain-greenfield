@@ -8,7 +8,6 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
-import { withoutTheMember } from '../helpers/member-login.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
 import { setClosedThroughAsOwner } from '../helpers/ledger-closed-through-fixture.js';
@@ -539,7 +538,7 @@ async function world(t: TestContext, part: 'core' | 'isolation') {
                 [[...READS, ...INTERNAL]],
               );
               assert.deepEqual(
-                withoutTheMember(rows.map((row) => row.entry)),
+                rows.map((row) => row.entry),
                 READS.map((f) => `north_star_runtime ${f}`).sort(),
                 'a ledger function is executable beyond its grant',
               );
