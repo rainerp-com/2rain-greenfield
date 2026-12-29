@@ -1,6 +1,6 @@
 # DEMAND-1 — What is likely to come, beside what is ordered: expected need in the one buying plan
 
-Status: CODE FINAL (all three slices; slice 1 alone stands at 2c0bd9cc7)
+Status: CODE FINAL (all three slices, ready for the read; slice 1 alone stands at 2c0bd9cc7)
 CI tier: pull request
 Branch `packet/DEMAND-1` from `packet/BATCH-286` 95b47e2644, with `packet/BUY-ENOUGH-1` 0195f3f0f2; BATCH-286 merged again at 59997560e, BUILT (tests and its record only). Critical by content: quantities on orders.
 **GRANTS: none. No migration (0480 stays free), no new right or role.** Closed: the new kind of change `declareExpectedNeed` stands on "waits for a review of its own". Three new acts over ticked rows: `keepExpected`, `takeSpare`, `takeOver`. Page readers 293 and 294 and suites 859 to 863, provisional.
