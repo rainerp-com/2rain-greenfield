@@ -895,6 +895,11 @@
           "file": "test/postgres/program-app-fields.test.ts",
           "name": "hidden after the yes and shown again, it waits as well",
           "expected": "rate, "
+        },
+        {
+          "file": "test/postgres/program-app-fields.test.ts",
+          "name": "the next yes names them, as they are at that moment",
+          "expected": "rate, "
         }
       ]
     },
