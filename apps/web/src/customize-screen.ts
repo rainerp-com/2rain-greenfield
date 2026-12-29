@@ -474,6 +474,7 @@ interface CustomizationStatus {
   readonly patches: readonly ScreenPatch[];
 }
 interface CustomizationTargets {
+  readonly keptBack?: ServiceTargets['keptBack'];
   /** CODE-READ-1: the company's own calculations and queries. */
   readonly programs?: readonly LogicBlockDefinition[] | undefined;
   readonly idlePrograms?: readonly string[] | undefined;
@@ -1020,6 +1021,8 @@ export async function renderCustomizeScreen(
   /** CODE-READ-1: a query's first rows, as the person looking at the form sees
    * them now. They are drawn and kept nowhere. */
   tryQuery?: QueryTrial,
+  /** COST-LATER-1: the fields that keep back what nothing copies any more. */
+  keptBack: NonNullable<ServiceTargets['keptBack']> = [],
 ): Promise<CustomizeScreenResponse> {
   // CODE-FLOW-1: one press beside a live workflow drafts that it is taken off.
   const submission: CustomizeScreenSubmission | null =
@@ -1030,7 +1033,10 @@ export async function renderCustomizeScreen(
   const drafted = renderDraft.bind(null, page, !service.review);
   const failure = renderFailure.bind(null, page);
   const url = new URL(requestUrl, 'http://surface-runtime.local');
-  const loadTargets = () => service.targets(actor);
+  const loadTargets = async () => {
+    const targets = await service.targets(actor);
+    return keptBack.length ? { ...targets, keptBack } : targets;
+  };
   try {
     // SIGNIN-PAGE-1: an editor opened by address meets the same list.
     const closed =
@@ -3805,6 +3811,7 @@ export const SIGNED_IN_FORMS: Readonly<
             )
             .join(''),
           false,
+          keptBackNote(targets),
         )
       : '',
   addMetricCard: metricPicker,
@@ -4227,12 +4234,26 @@ function fieldForm(targets: CustomizationTargets): string {
     costObjectForm(targets) +
     postingForms(targets) +
     lineAccountForms(targets) +
-    addFieldForm(options)
+    addFieldForm(options, true, keptBackNote(targets))
   );
 }
 
+/** COST-LATER-1: why a field of today keeps back what is typed into it. */
+function keptBackNote({
+  keptBack = [],
+  recordTypes,
+}: CustomizationTargets): string {
+  const lines = keptBack.map(({ entityId, label, by, until }) => {
+    const type = recordTypes.find((one) => one.entityId === entityId)?.label;
+    return `“${label}”${type ? ` of ${type}` : ''}: ${by} copied an amount into it${until ? ` until ${displayInstant(until)}` : ''}. What stands in it, and what is typed into it by hand, is still shown only to people who may see that amount. For an amount that others may see too, add a new field.`;
+  });
+  return lines.length
+    ? `<ul class="hint" data-kept-back>${lines.map((one) => `<li>${escapeHtml(one)}</li>`).join('')}</ul>`
+    : '';
+}
+
 /** `several` is false where the rows of one form cannot go in one change. */
-function addFieldForm(options: string, several = true): string {
+function addFieldForm(options: string, several = true, note = ''): string {
   return (
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <fieldset><legend>For a decimal, quantity or money field</legend>${measureInputs('field_1', 'Field')}</fieldset>` +
     // The field picker's "Pick from" label sits on its own line: the web
@@ -4241,6 +4262,7 @@ function addFieldForm(options: string, several = true): string {
     // On a line of its own: the no-SQL scan reads a <select> and a later
     // "from" on one line as SQL.
     `<p class="hint">Who sees it: everybody who may open the record. A customer, an item and a location are read in every company. Money you add to one of these three is shown only to people who may read price lists, with what formulas and totals work out from it and what a button copies onto a record of yours. Invoices and orders show their prices to whoever may open them, and a value that a calculation of your own writes is shown to whoever opens that record. Use Money, not a decimal number, for a price.</p>` +
+    note +
     `${several ? `<details><summary>Add more fields to this record type</summary><p class="hint">Review and activate all the fields together. Leave unused rows blank.</p>${fieldRows('additional')}</details>` : ''}<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addField"><p><button class="primary-action" type="submit">Draft fields</button></p></fieldset></form>`
   );
 }

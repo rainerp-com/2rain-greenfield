@@ -1,3 +1,4 @@
+import { heldByFormerCopy } from '../../../packages/runtime/src/agreed-prices.js';
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
 import {
   APPROVAL_SOURCES,
@@ -2099,6 +2100,10 @@ async function handleRequest(
                   trustedContextForRequestRuntimeView(view),
                   gateways?.companyQueries &&
                     queryTrial(view, gateways, gateways.companyQueries),
+                  heldByFormerCopy(view).map((one) => ({
+                    ...one,
+                    label: pageFieldLabels(view)(one.fieldId),
+                  })),
                 ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
@@ -3394,7 +3399,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany } from './surface-runtime.js';
+import { assistantCompany, pageFieldLabels } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 
