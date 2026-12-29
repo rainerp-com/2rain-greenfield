@@ -708,7 +708,7 @@ export const TECHNICIAN = {
  * An application holds 4 MiB of design, a change 100 members, and each change
  * is approved in one to two minutes here: what these days do not use is left
  * out, and the days that hire out have a company of their own, because one
- * company with everything took 25 minutes to go live.
+ * company with everything took 25 minutes to go live; so have those that build.
  */
 const NOT_NEEDED =
   /paper|What was agreed stays|What a project comes to|[Ww]ork order|^Payments$|^Deposits held|^Credit notes|^A filled-in credit|^The bill of another shop|says why it was closed|^The dates of a hire|^Down time|^The rent can stop|^The price rule|^Delivered |^Collected |^A collection job|^An invoice says|^Collect charges|^Repairs$|^Rule: |^Damaged opens/u;
@@ -762,10 +762,18 @@ const SHOP_STEPS: readonly Step[] = [
     draft: () => ({ kind: 'declareTimeCorrections', entity: entity(JOB) }),
   },
 ];
-/** What the days that repair, sell, build and bill use. */
-export const BUILDING_STEPS: readonly Step[] = [
-  ...SHOP_STEPS,
-  // Small ones first, so that two changes of at most 100 members hold all.
+const but = (steps: readonly Step[], ...names: readonly string[]) => {
+  for (const name of names)
+    assert.ok(
+      steps.some((step) => step.name === name),
+      name,
+    );
+  return steps.filter(({ name }) => !names.includes(name));
+};
+/** What the days that repair, sell and bill use: one change of at most 100
+ * members, and the one rule. */
+export const REPAIR_STEPS: readonly Step[] = [
+  ...but(SHOP_STEPS, 'An open job holds its parts', ordered.name),
   ...estimates,
   onHold,
   customers,
@@ -775,6 +783,12 @@ export const BUILDING_STEPS: readonly Step[] = [
   lessTen,
   withTax,
   ...STEPS.slice(4, 5),
+  ...mixed,
+  saleRule,
+];
+/** What the days that build use, and the plan of the shop. */
+export const BUILDING_STEPS: readonly Step[] = [
+  ...but(SHOP_STEPS, costs.name, billsCosts.name, 'Bill time'),
   ...needed(CONTRACT_STEPS)
     .map(sectionBill)
     .map((step) =>
@@ -784,8 +798,6 @@ export const BUILDING_STEPS: readonly Step[] = [
   ...ready,
   ...plan,
   readBill,
-  ...mixed,
-  saleRule,
 ];
 /** What the days that hire out use: one change of at most 100 members. */
 export const HIRING_STEPS: readonly Step[] = [
