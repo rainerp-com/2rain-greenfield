@@ -6456,6 +6456,82 @@ function withStandInNames(
 
 /** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
 
+/** PAGES-1: how a part stands on a page of the company's own: its place, and
+ * what a tile or a bar pressed does to the lists of that page. */
+export interface OwnPartMarks {
+  readonly mark: (key: string) => string;
+  readonly tile?: (key: string) => string;
+  readonly bar?: (key: string) => BarLink;
+}
+/** The attributes of a link on a bar; null where it leads nowhere. */
+type BarLink = (point: ChartPoint) => string | null;
+type PartGroup = 'tiles' | 'charts' | 'links' | 'panel';
+
+/** One part of a first page, or of a page of the company's own. */
+export function firstPagePart(
+  part: FirstPageShown,
+  view: SurfaceComponentContext['view'],
+  own?: OwnPartMarks,
+): readonly [PartGroup, string] {
+  const mark = (key: string) =>
+    own?.mark(key) ?? `data-first-page-part="${escapeHtml(key)}"`;
+  const tile = (
+    key: string,
+    label: string,
+    href: string,
+    value: string,
+    more = '',
+  ) =>
+    `<li><a class="launcher-tile" href="${escapeHtml(href)}" ${mark(key)}${own?.tile?.(key) ?? ''}><strong class="launcher-tile__label">${escapeHtml(label)}</strong><span class="launcher-tile__count">${escapeHtml(value)}</span>${more ? `<span class="launcher-tile__description">${escapeHtml(more)}</span>` : ''}</a></li>`;
+  switch (part.kind) {
+    case 'card':
+      return [
+        'tiles',
+        tile(
+          part.key,
+          part.label,
+          part.href,
+          part.value ?? 'Unavailable',
+          part.note,
+        ),
+      ];
+    case 'list':
+      if (part.drawing !== undefined)
+        return [
+          'panel',
+          `<section class="panel" ${mark(part.key)}><div class="panel__heading"><h2><a href="${escapeHtml(part.tile.href)}">${escapeHtml(part.tile.label)}</a></h2></div>${part.drawing}</section>`,
+        ];
+      return [
+        'panel',
+        `<div ${mark(part.key)}>${renderQueuePreview(
+          part.tile,
+          (record, fieldId, value) =>
+            displayFieldValue(view, record, fieldId, value),
+          {
+            table: 'review-pairs',
+            open: 'Open the list',
+            none: 'No records.',
+            unavailable:
+              'These records are unavailable. Open the list to try again.',
+          },
+        )}</div>`,
+      ];
+    case 'report':
+      // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
+      if (part.chart?.parts.length)
+        return [
+          'charts',
+          `<section class="panel first-page-chart" ${mark(part.key)}><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map(), own?.bar?.(part.key))}</section>`,
+        ];
+    // falls through
+    default:
+      return [
+        'links',
+        `<a ${part.kind === 'create' && own ? `data-own-open="${escapeHtml(part.href)}" ` : ''}class="${part.kind === 'create' ? 'primary-action' : 'secondary-action'}" ${mark(part.key)} href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a>`,
+      ];
+  }
+}
+
 /** FIRST-PAGE-1: a role's page; parts of one kind in a row stand together. */
 export function firstPageBody(
   title: string,
@@ -6468,66 +6544,9 @@ export function firstPageBody(
   missing: { readonly failed: boolean; readonly noCompany: boolean },
   view: SurfaceComponentContext['view'],
 ): string {
-  const tile = (
-    key: string,
-    label: string,
-    href: string,
-    value: string,
-    more = '',
-  ) =>
-    `<li><a class="launcher-tile" href="${escapeHtml(href)}" data-first-page-part="${escapeHtml(key)}"><strong class="launcher-tile__label">${escapeHtml(label)}</strong><span class="launcher-tile__count">${escapeHtml(value)}</span>${more ? `<span class="launcher-tile__description">${escapeHtml(more)}</span>` : ''}</a></li>`;
-  const one = (part: FirstPageShown): readonly [string, string] => {
-    switch (part.kind) {
-      case 'card':
-        return [
-          'tiles',
-          tile(
-            part.key,
-            part.label,
-            part.href,
-            part.value ?? 'Unavailable',
-            part.note,
-          ),
-        ];
-      case 'list':
-        if (part.drawing !== undefined)
-          return [
-            'panel',
-            `<section class="panel" data-first-page-part="${escapeHtml(part.key)}"><div class="panel__heading"><h2><a href="${escapeHtml(part.tile.href)}">${escapeHtml(part.tile.label)}</a></h2></div>${part.drawing}</section>`,
-          ];
-        return [
-          'panel',
-          `<div data-first-page-part="${escapeHtml(part.key)}">${renderQueuePreview(
-            part.tile,
-            (record, fieldId, value) =>
-              displayFieldValue(view, record, fieldId, value),
-            {
-              table: 'review-pairs',
-              open: 'Open the list',
-              none: 'No records.',
-              unavailable:
-                'These records are unavailable. Open the list to try again.',
-            },
-          )}</div>`,
-        ];
-      case 'report':
-        // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
-        if (part.chart?.parts.length)
-          return [
-            'charts',
-            `<section class="panel first-page-chart" data-first-page-part="${escapeHtml(part.key)}"><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map())}</section>`,
-          ];
-      // falls through
-      default:
-        return [
-          'links',
-          `<a class="${part.kind === 'create' ? 'primary-action' : 'secondary-action'}" data-first-page-part="${escapeHtml(part.key)}" href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a>`,
-        ];
-    }
-  };
   const groups: { group: string; html: string[] }[] = [];
   for (const part of parts) {
-    const [group, html] = one(part);
+    const [group, html] = firstPagePart(part, view);
     const last = groups.at(-1);
     if (last?.group === group && group !== 'panel') last.html.push(html);
     else groups.push({ group, html: [html] });
@@ -11905,6 +11924,8 @@ function reportChartHtml(
 function reportFigures(
   chart: ReportChart,
   rows: ReadonlyMap<string, string>,
+  /** PAGES-1: a bar that filters the lists of the page it stands on. */
+  own?: BarLink,
 ): string {
   const h = escapeHtml;
   const figureOf = (point: Pick<ChartPoint, 'unit' | 'value'>) =>
@@ -11914,6 +11935,9 @@ function reportFigures(
   // SCREENS-UPGRADE-1: a mark leads to its own row, where that row is on this
   // page; pointed at or reached by key it says what it is.
   const mark = (point: ChartPoint, html: string) => {
+    const filters = own?.(point);
+    if (filters)
+      return `<a ${filters} aria-label="${h(`${point.label}: ${figureOf(point)}`)}">${html}</a>`;
     const row = point.group === undefined ? undefined : rows.get(point.group);
     return row
       ? `<a href="#${h(row)}" aria-label="${h(`${point.label}: ${figureOf(point)}`)}">${html}</a>`

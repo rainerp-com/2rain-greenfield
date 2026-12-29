@@ -204,6 +204,28 @@ import {
   type FirstPage,
   type FirstPagePart,
 } from '../../../packages/canonical-model/src/first-page.js';
+import {
+  declaresOwnPages,
+  ownPagesOf,
+  type OwnPage,
+} from '../../../packages/canonical-model/src/own-page.js';
+import { pagePartKey } from '../../../packages/canonical-model/src/page-parts.js';
+import {
+  OWN_PAGE_PARAMETER,
+  OWN_PAGE_STYLESHEET_HREF,
+  PLACE_STATE,
+  PLACE_TYPING,
+  SHOWN_RECORD,
+  atPlace,
+  awayFromFrame,
+  drawAs,
+  drawnAs,
+  ownPageBody,
+  pageWords,
+  placeOf,
+  type OwnPart,
+} from './own-page.js';
+import { OWN_PAGE_SCRIPT } from './own-page-client.js';
 import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import {
   moveBillStopWarning,
@@ -414,6 +436,7 @@ import { labelOrName } from '../../../packages/canonical-model/src/called-by-num
 import { readMapSlots } from './map-view.js';
 import { reportRequest } from './grouped-report.js';
 import { reportChartOf } from '../../../packages/canonical-model/src/report-chart.js';
+import type { ChartPoint } from '../../../packages/runtime/src/report-chart.js';
 import { sourceChoicesOf } from '../../../packages/runtime/src/source-report.js';
 import { sourceReportHtml, sourceReportStatus } from './source-report.js';
 import { SOURCE_REPORT_VERSION } from '../../../packages/canonical-model/src/source-report.js';
@@ -671,6 +694,7 @@ import {
   openAccountsBody,
   taxReportBody,
   firstPageBody,
+  firstPagePart,
   taxSettingsBody,
   type FileImportLink,
   openItemAccountsHtml,
@@ -851,6 +875,7 @@ import {
   type EntityRelationAuthority,
   type SurfaceOperationIntent,
 } from './surface-contract.js';
+import { mayReadFigures } from './engine-list.js';
 import { NAVIGATION_ICONS, declaredIcon, svgIcon } from './navigation-icons.js';
 import type {
   StaffRefundChoice,
@@ -995,6 +1020,8 @@ export interface SurfaceRuntimeResponse {
    * is closed, so this is no page yet. */
   readonly drawing?: FrameRequest;
   readonly mapPage?: true;
+  /** PAGES-1: a company's own page, which holds the record beside it. */
+  readonly ownPage?: true;
   readonly html: string;
   readonly statusCode: number;
   readonly location?: string;
@@ -2191,9 +2218,20 @@ async function renderSurfaceRuntimeWithDataInContext(
     await reads?.finishReads();
     return render();
   };
+  const askedUrl = new URL(requestUrl, 'http://surface.local');
+  // PAGES-1: in a frame of ours stand records, their forms and the answers to
+  // their presses; any other page belongs in the whole window.
+  if (drawnAs() === 'frame' && !standsInFrame(view, requestUrl))
+    return awayFromFrame(askedUrl.pathname + askedUrl.search);
+  if (drawnAs() === undefined) {
+    const ownPage = askedUrl.searchParams.has(OWN_PAGE_PARAMETER)
+      ? await renderOwnPage(view, askedUrl, gateways, reads?.finishReads)
+      : null;
+    if (ownPage) return ownPage;
+  }
   const first = await renderFirstPage(
     view,
-    new URL(requestUrl, 'http://surface.local'),
+    askedUrl,
     gateways,
     reads?.finishReads,
   );
@@ -19137,6 +19175,45 @@ interface FirstPageGateways {
   readonly drawings?: DrawingGateway;
 }
 
+/**
+ * A list as this person may see it, as the list page does: without the fields
+ * kept from them, and without a view that one of them narrows. What rests on
+ * such a value would say something of it, if only that it is there.
+ */
+async function listAsSeen(
+  view: RuntimeViewContract.RequestRuntimeView,
+  queryGateway: SemanticQueryGateway,
+  surface: CompiledSurfaceDefinition,
+  company: string | null,
+  part: {
+    readonly view?: string | undefined;
+    readonly sumField?: string | undefined;
+  },
+) {
+  if (
+    surface.list?.source &&
+    !(await mayOpenList(view, queryGateway, surface, company))
+  )
+    return null;
+  const withheld = await hiddenInList(
+    view,
+    queryGateway,
+    surface,
+    readCompiledSurfaceDataBinding(view, surface).query.queryId,
+    company ? [company] : [],
+  );
+  const own = withheld.size
+    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
+    : surface;
+  const { list } = own;
+  const shown = list?.views.find((one) => one.viewId === part.view);
+  return !list ||
+    (part.view !== undefined && !shown) ||
+    (part.sumField !== undefined && withheld.has(part.sumField))
+    ? null
+    : { own, list, shown };
+}
+
 /** One part as this person meets it, null when it is not theirs to see, or
  * word that it belongs to a company and none is open to them. */
 async function shownPart(
@@ -19198,34 +19275,9 @@ async function shownPart(
     };
   }
   if (binding.query.legalEntityScope && !company) return 'noCompany';
-  // As the list page does: without the fields kept from this person, and
-  // without a view that one of them narrows. What rests on such a value would
-  // say something of it, if only that it is there.
-  if (
-    surface.list?.source &&
-    !(await mayOpenList(view, queryGateway, surface, company))
-  )
-    return null;
-  const withheld = await hiddenInList(
-    view,
-    queryGateway,
-    surface,
-    binding.query.queryId,
-    company ? [company] : [],
-  );
-  const own = withheld.size
-    ? shownInsteadOf(surface, surfaceWithoutFields(surface, withheld))
-    : surface;
-  const { list } = own;
-  const shown = list?.views.find((one) => one.viewId === part.view);
-  if (
-    !list ||
-    (part.view !== undefined && !shown) ||
-    (part.kind === 'card' &&
-      part.sumField !== undefined &&
-      withheld.has(part.sumField))
-  )
-    return null;
+  const seenAs = await listAsSeen(view, queryGateway, surface, company, part);
+  if (!seenAs) return null;
+  const { own, list, shown } = seenAs;
   const seen = surfaces.map((one) => (one === surface ? own : one));
   // Without a view all records are meant; a list opens its first view.
   const inView = part.view ?? (list.views.length ? 'all' : undefined);
@@ -19440,30 +19492,34 @@ async function renderFirstPage(
   if (
     !gateways.heldRoles ||
     (url.search !== '' && asked === null) ||
-    !declaresFirstPages(view.projections.surface.payload)
+    !(
+      declaresFirstPages(view.projections.surface.payload) ||
+      declaresOwnPages(view.projections.surface.payload)
+    )
   )
     return null;
   const selection = selectSurface(view, '/');
   if ('statusCode' in selection) return null;
-  const companies = await openAccountsCompanies(view, gateways.queryGateway);
-  const known = (id: string | null | undefined) =>
-    companies.find(({ recordId }) => recordId === id)?.recordId;
-  const wanted = url.searchParams.get('company');
-  if (wanted && !known(wanted))
-    return renderApplicationDiagnostic(422, {
-      code: 'WORKSPACE_COMPANY_UNAVAILABLE',
-    });
-  if (wanted) rememberCompany(view, wanted);
-  const company =
-    known(wanted) ??
-    known(rememberedCompany(view)) ??
-    (companies.find(({ main }) => main) ?? companies[0])?.recordId ??
-    null;
-  const pages = firstPagesFor(
-    view,
-    await gateways.heldRoles.read(view as never, company),
-  );
+  const chosenCompany = await companyOfPage(view, url, gateways.queryGateway);
+  if ('refused' in chosenCompany) return chosenCompany.refused;
+  const { company, companies } = chosenCompany;
+  const held = await gateways.heldRoles.read(view as never, company);
+  const pages = firstPagesFor(view, held);
   const person = workspacePrincipalKey(view);
+  // PAGES-1: one of the company's own pages may be what a role begins with.
+  const own = ownFirstPages(view, held);
+  const last = rememberedFirstPage(person);
+  const begins =
+    asked === null || !pages.some((one) => one.roleKey === asked)
+      ? (own.find((one) => one.pageId === last) ??
+        (pages.some((one) => one.roleKey === last) ? undefined : own[0]))
+      : undefined;
+  if (begins)
+    return {
+      statusCode: 303,
+      html: '',
+      location: ownPageHref(begins.pageId, company),
+    };
   if (asked && pages.some((one) => one.roleKey === asked))
     rememberFirstPage(person, asked);
   const first =
@@ -19514,11 +19570,18 @@ async function renderFirstPage(
       null,
       firstPageBody(
         page.label,
-        pages.map(({ roleKey, label }) => ({
-          label,
-          href: href(roleKey),
-          current: roleKey === page.roleKey,
-        })),
+        [
+          ...pages.map(({ roleKey, label }) => ({
+            label,
+            href: href(roleKey),
+            current: roleKey === page.roleKey,
+          })),
+          ...own.map(({ pageId, title }) => ({
+            label: title,
+            href: ownPageHref(pageId, company),
+            current: false,
+          })),
+        ],
         parts,
         found,
         view,
@@ -19540,6 +19603,631 @@ async function renderFirstPage(
     ),
     statusCode: 200,
   });
+}
+
+/** The company a page that belongs to no list is in: the one asked for, chosen
+ * last, or the main one, among those this person may open. */
+async function companyOfPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  queryGateway: SemanticQueryGateway,
+): Promise<
+  | { readonly refused: SurfaceRuntimeResponse }
+  | {
+      readonly company: string | null;
+      readonly companies: Awaited<ReturnType<typeof openAccountsCompanies>>;
+    }
+> {
+  const companies = await openAccountsCompanies(view, queryGateway);
+  const known = (id: string | null | undefined) =>
+    companies.find(({ recordId }) => recordId === id)?.recordId;
+  const wanted = url.searchParams.get('company');
+  if (wanted && !known(wanted))
+    return {
+      refused: renderApplicationDiagnostic(422, {
+        code: 'WORKSPACE_COMPANY_UNAVAILABLE',
+      }),
+    };
+  if (wanted) rememberCompany(view, wanted);
+  return {
+    companies,
+    company:
+      known(wanted) ??
+      known(rememberedCompany(view)) ??
+      (companies.find(({ main }) => main) ?? companies[0])?.recordId ??
+      null,
+  };
+}
+
+/* PAGES-1: a company's own pages. Each part is asked with the rights of the
+ * person looking, by the code of its own page; nothing here is a permission. */
+
+/** The pages of the release that one of these roles sees, by their names. */
+const ownPagesFor = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
+): readonly OwnPage[] =>
+  ownPagesOf(view.projections.surface.payload)
+    .filter(({ roles }) => roles.some((role) => held.includes(role)))
+    .sort((a, b) => a.title.localeCompare(b.title));
+/** Those of them that one of these roles begins with. */
+const ownFirstPages = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  held: readonly string[],
+): readonly OwnPage[] =>
+  ownPagesFor(view, held).filter((page) =>
+    page.opensFirstFor?.some((role) => held.includes(role)),
+  );
+const ownPageHref = (pageId: string, company: string | null): string =>
+  '/?' +
+  new URLSearchParams({
+    [OWN_PAGE_PARAMETER]: pageId,
+    ...(company && { company }),
+  }).toString();
+
+/** What the menu names: asked once for a page, and only where there are such
+ * pages. The roles are those of the company this person works in now. */
+async function ownPagesInMenu(
+  view: RuntimeViewContract.RequestRuntimeView,
+  { heldRoles }: Pick<SurfaceRuntimeGateways, 'heldRoles'>,
+): Promise<readonly OwnPage[]> {
+  if (!heldRoles || !declaresOwnPages(view.projections.surface.payload))
+    return [];
+  const held = await heldRoles
+    .read(view as never, rememberedCompany(view) ?? null)
+    .catch(() => []);
+  return ownPagesFor(view, held).filter(({ menu }) => menu !== undefined);
+}
+/** The page of the company's own that a request shows. */
+const shownOwnPage = new WeakMap<object, string>();
+const ownPageItem = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  page: OwnPage,
+): string =>
+  `<li class="navigation-node navigation-node--surface"><a href="${escapeHtml(ownPageHref(page.pageId, null))}"${shownOwnPage.get(view) === page.pageId ? ' aria-current="page"' : ''} data-nav-id="${escapeHtml(page.pageId)}"><span class="nav-icon" aria-hidden="true">${NAVIGATION_ICONS.page}</span><span>${escapeHtml(page.title)}</span><span class="nav-arrow" aria-hidden="true">›</span></a></li>`;
+/** The pages of one group of the menu, by the module it is of. */
+const ownPagesOfGroup = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  navigationId: string,
+): readonly OwnPage[] =>
+  (loadedShellMenus.get(view)?.ownPages ?? []).filter(
+    ({ menu }) => menu?.module === navigationId,
+  );
+/** Those that stand above the groups: placed there, or in a group that this
+ * menu does not have. */
+function ownPagesOnTop(
+  view: RuntimeViewContract.RequestRuntimeView,
+  entries: readonly CompiledNavigationEntry[],
+): readonly OwnPage[] {
+  const groups = new Set<string>();
+  const visit = (entry: CompiledNavigationEntry): void => {
+    if (entry.kind !== 'navigationGroup') return;
+    groups.add(entry.navigationId);
+    entry.children.forEach(visit);
+  };
+  entries.forEach(visit);
+  return (loadedShellMenus.get(view)?.ownPages ?? []).filter(
+    ({ menu }) => !menu?.module || !groups.has(menu.module),
+  );
+}
+
+/** Whether a frame of ours is answered with the page itself. */
+function standsInFrame(
+  view: RuntimeViewContract.RequestRuntimeView,
+  requestUrl: string,
+): boolean {
+  const url = new URL(requestUrl, 'http://surface.local');
+  if (!url.searchParams.has('surface') || url.searchParams.has('export'))
+    return false;
+  const selection = selectSurface(view, requestUrl);
+  return (
+    'statusCode' in selection ||
+    selection.selected.surfaceRole === 'record' ||
+    selection.selected.surfaceRole === 'form'
+  );
+}
+
+/** The parameter that names the company of a page: its own, or, for a record
+ * every company shares, the one its sections are read in. */
+function companyParameter(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surface: CompiledSurfaceDefinition,
+): string | undefined {
+  const own = readCompiledSurfaceDataBinding(view, surface).query
+    .legalEntityScope;
+  const entry = surface.workspace?.entry;
+  return (
+    own ??
+    (entry &&
+      registeredSemanticQueryFromPinnedView(view, entry.authorizationQueryId)
+        ?.legalEntityScope)
+  )?.operand.parameterId;
+}
+
+/**
+ * The address of a record or an empty form beside a page, in the page's
+ * company; null for anything else, and for one of another company.
+ */
+function besideAddress(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  asked: URLSearchParams,
+): string | null {
+  const surface = surfaces.find(
+    (one) => one.surfaceId === asked.get('surface'),
+  );
+  if (
+    !surface ||
+    (surface.surfaceRole !== 'form' &&
+      !(surface.surfaceRole === 'record' && asked.has('record')))
+  )
+    return null;
+  const parameter = companyParameter(view, surface);
+  const named = parameter ? asked.getAll(parameter) : [];
+  if (named.some((one) => one !== company)) return null;
+  const to = new URLSearchParams(asked);
+  if (parameter && company) to.set(parameter, company);
+  return `/?${to.toString()}`;
+}
+
+/** How a list of a page is read: what its address may say of it. */
+const readingNames = (list: SurfaceList): readonly string[] => [
+  ...['view', 'q', 'sort', 'dir', 'page', 'group', 'column', 'archived'],
+  ...list.filters.map(({ filterId }) => filterId),
+];
+type OwnListPart = Extract<OwnPage['parts'][number], { kind: 'list' }>;
+interface ListAt {
+  readonly part: OwnListPart;
+  readonly surface: CompiledSurfaceDefinition;
+  readonly list: SurfaceList;
+  /** As it is read now, with nothing that is as the page has it. */
+  readonly state: URLSearchParams;
+}
+const partView = (part: OwnListPart, list: SurfaceList) =>
+  part.view ?? (list.views.length ? 'all' : undefined);
+/** What of an address says how this list is read, in the list's own words;
+ * what is as the page has it is left out. */
+function listAt(
+  view: RuntimeViewContract.RequestRuntimeView,
+  part: OwnListPart,
+  surface: CompiledSurfaceDefinition,
+  company: string | null,
+  said: string | null,
+): ListAt {
+  const list = surface.list!;
+  const given = new URLSearchParams(said ?? '');
+  const names = new Set(readingNames(list));
+  const url = new URL('http://list.local/');
+  const parameter = readCompiledSurfaceDataBinding(view, surface).query
+    .legalEntityScope?.operand.parameterId;
+  const stored = partView(part, list);
+  if (stored) url.searchParams.set('view', stored);
+  // The state of another list, or of this one in another company, is dropped.
+  const theirs =
+    (given.has('surface') && given.get('surface') !== surface.surfaceId) ||
+    (parameter !== undefined &&
+      given.getAll(parameter).some((one) => one !== company));
+  if (!theirs)
+    for (const name of new Set(given.keys()))
+      if (names.has(name)) {
+        url.searchParams.delete(name);
+        for (const value of given.getAll(name))
+          url.searchParams.append(name, value);
+      }
+  const state = declaredListParameters(
+    readDeclaredListState(list, url),
+    new URLSearchParams(),
+  );
+  if (state.get('view') === (stored ?? null)) state.delete('view');
+  return { part, surface, list, state };
+}
+
+/** What narrows a list beyond what the page has, in words. */
+function narrowedWords({ list, state }: ListAt): string {
+  const view = state.get('view');
+  return [
+    ...(view
+      ? [
+          view === 'all'
+            ? 'All records'
+            : (list.views.find(({ viewId }) => viewId === view)?.label ?? ''),
+        ]
+      : []),
+    ...list.filters.flatMap(({ filterId, label, options }) => {
+      const value = state.get(filterId);
+      const option = options.find((one) => one.value === value);
+      return option ? [`${label}: ${option.label}`] : [];
+    }),
+    ...(state.get('q') ? [`Found by “${state.get('q')!}”`] : []),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The page of the company's own at an address, or word that it is not there:
+ * the same for one that does not exist and one that is not this person's. */
+async function renderOwnPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  url: URL,
+  gateways: SurfaceRuntimeGateways,
+  finishReads: (() => Promise<void>) | undefined,
+): Promise<SurfaceRuntimeResponse> {
+  const selection = selectSurface(view, '/');
+  if ('statusCode' in selection) return selection;
+  const { surfaces, navigation } = selection;
+  const landing = landingSurface(navigation, surfaces);
+  const chosen = await companyOfPage(view, url, gateways.queryGateway);
+  if ('refused' in chosen) return chosen.refused;
+  const { company, companies } = chosen;
+  const held = (await gateways.heldRoles?.read(view as never, company)) ?? [];
+  const pageId = url.searchParams.get(OWN_PAGE_PARAMETER);
+  const pages = ownPagesFor(view, held);
+  const page = pages.find((one) => one.pageId === pageId);
+  const shell = (body: string, title: string, of?: OwnPage): string =>
+    shellDocument(
+      view,
+      surfaces,
+      navigation,
+      null,
+      body,
+      landing && company
+        ? Object.freeze({
+            options: companies,
+            parameterId: 'company',
+            preservedParameters: Object.freeze(
+              of
+                ? [Object.freeze([OWN_PAGE_PARAMETER, of.pageId] as const)]
+                : [],
+            ),
+            selectedRecordId: company,
+            targetSurfaceId: landing.surfaceId,
+          })
+        : null,
+      of !== undefined,
+      null,
+      title,
+    );
+  if (!page) {
+    await loadShellMenu(view, gateways);
+    return {
+      statusCode: 404,
+      html: shell(
+        '<section class="panel" role="alert" data-own-gone><h1>This page is not available</h1><p>It is not there, or it is not for a role you have in this company.</p></section>',
+        'Not available',
+      ),
+    };
+  }
+  shownOwnPage.set(view, page.pageId);
+  // The way to begin the day stays the one this person used last.
+  const first = ownFirstPages(view, held);
+  if (first.includes(page))
+    rememberFirstPage(workspacePrincipalKey(view), page.pageId);
+  const now = gateways.clock?.() ?? new Date();
+  const lists = page.parts.flatMap((part) => {
+    const surface =
+      part.kind === 'list' &&
+      surfaces.find((one) => one.surfaceId === part.surface);
+    return part.kind === 'list' && surface && surface.list
+      ? [
+          listAt(
+            view,
+            part,
+            surface,
+            company,
+            url.searchParams.get(PLACE_STATE + pagePartKey(part)),
+          ),
+        ]
+      : [];
+  });
+  const show = url.searchParams.get(SHOWN_RECORD);
+  const beside =
+    show === null
+      ? null
+      : besideAddress(view, surfaces, company, new URLSearchParams(show));
+  const address = new URLSearchParams({
+    [OWN_PAGE_PARAMETER]: page.pageId,
+    ...(company && { company }),
+  });
+  for (const { part, state } of lists)
+    if (state.size)
+      address.set(PLACE_STATE + pagePartKey(part), state.toString());
+  if (beside) address.set(SHOWN_RECORD, beside.slice('/?'.length));
+  const mark = (key: string) =>
+    `data-own-place="${placeOf(key)}" data-first-page-part="${escapeHtml(key)}"`;
+  /** A link that reads these lists of the page otherwise; pressed again, as the
+   * page has them. A link opened in a tab leads to the same. */
+  const filters = (
+    change: (at: ListAt) => URLSearchParams | null,
+  ): { readonly attributes: string; readonly href: string } | null => {
+    const changed = lists.flatMap((at) => {
+      const next = change(at);
+      return next ? [{ at, next }] : [];
+    });
+    if (!changed.length) return null;
+    const on = changed.every(
+      ({ at, next }) =>
+        at.state.size > 0 && at.state.toString() === next.toString(),
+    );
+    const says = new URLSearchParams();
+    const to = new URLSearchParams(address);
+    for (const { at, next } of changed) {
+      const name = PLACE_STATE + pagePartKey(at.part);
+      const state = on ? '' : next.toString();
+      says.set(name, state);
+      if (state) to.set(name, state);
+      else to.delete(name);
+    }
+    return {
+      attributes: ` data-own-filters="${escapeHtml(says.toString())}"${on ? ' aria-current="true"' : ''}`,
+      href: `/?${to.toString()}`,
+    };
+  };
+  const shown: (FirstPageShown | OwnPart)[] = [];
+  let noCompany = false;
+  let drawings = 0;
+  for (const part of page.parts) {
+    if (part.kind === 'words') {
+      const key = `words ${part.text}`;
+      shown.push({
+        key,
+        group: 'panel',
+        html: `<div class="own-words" data-own-place="${placeOf(key)}">${pageWords(part.text)}</div>`,
+      });
+      continue;
+    }
+    const key = pagePartKey(part);
+    if (part.kind === 'page') {
+      const to = pages.find((one) => one.pageId === part.pageId);
+      if (to)
+        shown.push({
+          key,
+          group: 'links',
+          html: `<a class="secondary-action" ${mark(key)} href="${escapeHtml(ownPageHref(to.pageId, company))}">${escapeHtml(to.title)}</a>`,
+        });
+      continue;
+    }
+    try {
+      const one =
+        part.kind === 'list'
+          ? await listPiece(
+              view,
+              lists.find((at) => at.part === part),
+              surfaces,
+              company,
+              gateways,
+              url.searchParams.get(PLACE_TYPING + key),
+            )
+          : await shownPart(
+              view,
+              part,
+              surfaces,
+              company,
+              gateways,
+              now,
+              drawings,
+            );
+      if (one === 'noCompany') noCompany = true;
+      else if (one) {
+        if ('drawn' in one && one.drawn) drawings += 1;
+        shown.push(one);
+      }
+    } catch {
+      // It never takes the page with it. Which one it is is not said to
+      // somebody who may not see it: its place is a number of its own.
+      shown.push({
+        key,
+        group: 'panel',
+        html: `<p role="status" data-own-place="${placeOf(key)}" data-own-failed>A part of this page could not be read just now. Try again.</p>`,
+      });
+    }
+  }
+  await loadShellMenu(view, gateways);
+  await finishReads?.();
+  const read = await withReportCharts(
+    view,
+    shown.filter((one): one is FirstPageShown => 'kind' in one),
+    company,
+    gateways,
+  );
+  const { groupedReports = [] } = view.projections.query.payload as unknown as {
+    readonly groupedReports?: readonly RegisteredReport[];
+  };
+  const parts = shown.map((one): OwnPart => {
+    if (!('kind' in one)) return one;
+    const part = read.find(({ key }) => key === one.key) ?? one;
+    const stored = page.parts.find(
+      (candidate) =>
+        candidate.kind !== 'words' && pagePartKey(candidate) === part.key,
+    );
+    const tile =
+      stored?.kind === 'card'
+        ? filters(({ part: at, list }) => {
+            if (at.surface !== stored.surface) return null;
+            const wanted = stored.view ?? (list.views.length ? 'all' : '');
+            return wanted === (partView(at, list) ?? '')
+              ? new URLSearchParams()
+              : new URLSearchParams({ view: wanted });
+          })
+        : null;
+    const report =
+      stored?.kind === 'report'
+        ? groupedReports.find((r) => r.surfaceId === stored.surface)
+        : undefined;
+    const [group, html] = firstPagePart(
+      tile && part.kind === 'card' ? { ...part, href: tile.href } : part,
+      view,
+      {
+        mark,
+        ...(tile && { tile: () => tile.attributes }),
+        ...(report && {
+          bar: () => (point) => {
+            const at = filters((one) => barFilter(view, report, one, point));
+            return at && `href="${escapeHtml(at.href)}"${at.attributes}`;
+          },
+        }),
+      },
+    );
+    return { key: part.key, group, html };
+  });
+  const entry = landing && companyParameter(view, landing);
+  const firstPages = firstPagesFor(view, held);
+  const choice =
+    first.includes(page) && first.length + firstPages.length > 1
+      ? `<div class="launcher-tiles"><nav class="surface-heading__actions" data-first-page-choice aria-label="Your first pages">${[
+          ...firstPages.map(({ roleKey, label }) => ({
+            label,
+            href:
+              '/?' +
+              new URLSearchParams({
+                [FIRST_PAGE_PARAMETER]: roleKey,
+                ...(company && { company }),
+              }).toString(),
+            current: false,
+          })),
+          ...first.map((one) => ({
+            label: one.title,
+            href: ownPageHref(one.pageId, company),
+            current: one === page,
+          })),
+        ]
+          .map(
+            ({ label, href, current }) =>
+              `<a class="list-view" href="${escapeHtml(href)}"${current ? ' aria-current="page"' : ''}>${escapeHtml(label)}</a>`,
+          )
+          .join('')}</nav></div>`
+      : '';
+  return Object.freeze({
+    ownPage: true as const,
+    ...((drawings > 0 ||
+      parts.some(({ html }) => html.includes('class="drawing-frame"'))) && {
+      holdsDrawing: true as const,
+    }),
+    statusCode: 200,
+    html: shell(
+      ownPageBody({
+        pageId: page.pageId,
+        title: page.title,
+        choice,
+        parts,
+        noCompany,
+        address: `/?${address.toString()}`,
+        // The assistant is told the page and its company, never the address: a
+        // long one is no way to lose a conversation.
+        tells: `?${new URLSearchParams({ [OWN_PAGE_PARAMETER]: page.pageId, ...(entry && company && { [entry]: company }) }).toString()}`,
+        show: beside,
+      }),
+      page.title,
+      page,
+    ),
+  });
+}
+
+/** The filters of a list that keep the records a bar stands for; null where
+ * the list has not all of them, or shows other records. */
+function barFilter(
+  view: RuntimeViewContract.RequestRuntimeView,
+  report: RegisteredReport,
+  { surface, list }: ListAt,
+  point: ChartPoint,
+): URLSearchParams | null {
+  const source = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) => one.surfaceId === report.revision.body.source.listSurfaceId,
+  );
+  if (
+    point.group === undefined ||
+    !source ||
+    surface.list?.source ||
+    surfaceSourceEntityId(view, source) !== surfaceSourceEntityId(view, surface)
+  )
+    return null;
+  const [, keys] = JSON.parse(point.group) as [unknown, readonly unknown[]];
+  const state = new URLSearchParams();
+  for (const [at, dimension] of report.revision.body.dimensions.entries()) {
+    const value = keys[at];
+    const filter =
+      dimension.kind === 'direct'
+        ? list.filters.find(({ field }) => field === dimension.fieldId)
+        : undefined;
+    if (!filter?.options.some((option) => option.value === value)) return null;
+    state.set(filter.filterId, String(value));
+  }
+  return state.size ? state : null;
+}
+
+/**
+ * A list as a part of a page: its own page, drawn by its own code, asked for as
+ * a piece. Null where it is not this person's to see.
+ */
+async function listPiece(
+  view: RuntimeViewContract.RequestRuntimeView,
+  at: ListAt | undefined,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  company: string | null,
+  gateways: SurfaceRuntimeGateways,
+  typing: string | null,
+): Promise<(OwnPart & { readonly drawn: boolean }) | 'noCompany' | null> {
+  if (!at) return null;
+  const { part, surface, list, state } = at;
+  const { queryGateway } = gateways;
+  const { query } = readCompiledSurfaceDataBinding(view, surface);
+  const parameter = query.legalEntityScope?.operand.parameterId;
+  if (parameter && !company) return 'noCompany';
+  if (
+    (!list.source &&
+      (await queryGateway.previewEligibility(view, query.queryId, company)) !==
+        'eligible') ||
+    !(await mayReadFigures(view, queryGateway, surface, company))
+  )
+    return null;
+  const seen = await listAsSeen(view, queryGateway, surface, company, part);
+  if (!seen) return null;
+  const key = pagePartKey(part);
+  const place = placeOf(key);
+  const address = new URLSearchParams({
+    surface: surface.surfaceId,
+    ...(parameter && company && { [parameter]: company }),
+  });
+  const stored = partView(part, list);
+  if (stored) address.set('view', stored);
+  for (const name of new Set(state.keys())) address.delete(name);
+  for (const [name, value] of state) address.append(name, value);
+  const asked = new URLSearchParams(address);
+  // A row somebody opened to type in, by a press of theirs just now.
+  for (const [name, value] of new URLSearchParams(typing ?? ''))
+    if (name === 'typing' || name === 'cell') asked.set(name, value);
+  const answer = await drawAs('piece', () =>
+    renderSurfaceRuntimeWithDataInContext(
+      view,
+      `/?${asked.toString()}`,
+      gateways,
+    ),
+  );
+  if (answer.statusCode !== 200) throw new Error('List of a page unavailable');
+  const names = readingNames(list);
+  const words = narrowedWords(at);
+  const name = seen.shown
+    ? `${surface.label}, ${seen.shown.label}`
+    : surface.label;
+  return {
+    key,
+    group: 'panel',
+    drawn: answer.holdsDrawing === true,
+    html: `<section data-own-place="${place}" data-first-page-part="${escapeHtml(key)}" data-own-list="${escapeHtml(surface.surfaceId)}" data-own-names="${escapeHtml(JSON.stringify(names))}" aria-label="${escapeHtml(name)}">${words ? `<p class="own-narrowed" role="status">${escapeHtml(words)} <a data-own-reads href="${escapeHtml(`/?${new URLSearchParams({ surface: surface.surfaceId }).toString()}`)}">Show all</a></p>` : ''}${atPlace(
+      answer.html,
+      {
+        place,
+        address: `/?${address.toString()}`,
+        surfaceId: surface.surfaceId,
+        reads: new Set([
+          ...names,
+          ...['surface', 'typing', 'cell', 'saved'],
+          ...(parameter ? [parameter] : []),
+        ]),
+        opens: (link) => besideAddress(view, surfaces, company, link),
+      },
+    )}</section>`,
+  };
 }
 
 /** The record page of one record, for the merge page's links. */
@@ -20098,6 +20786,9 @@ function shellDocument(
   worklistTitle?: string,
 ): string {
   const title = worklistTitle ?? selected?.label ?? diagnosticEyebrow();
+  const drawn = drawnAs();
+  if (drawn === 'piece') return body;
+  if (drawn === 'frame') return framedDocument(view, title, body);
   const navigation = navigationEntries(surfaces, compiledNavigation);
   const activeDestination = currentNavigationDestination(
     view,
@@ -20182,7 +20873,7 @@ function shellDocument(
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>${escapeHtml(title)} · 2rain</title>
-    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}${selected?.calendarResourceRows ? `<link rel="stylesheet" href="${selected.calendarResourceRows.body.sources[0]?.kind === 'plannedWork' ? workPlanStylesheetHref : timelineStylesheetHref}">` : ''}${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}${body.includes('data-own-page="') ? `<link rel="stylesheet" href="${OWN_PAGE_STYLESHEET_HREF}">` : ''}
   </head>
   <body>
     <a class="skip-link" href="#surface-content">Skip to content</a>
@@ -20210,10 +20901,33 @@ function shellDocument(
         ${surfaceContent(body)}
       </div>
     </div>
-    ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}
+    ${enhance ? `<script>${SURFACE_CLIENT_SCRIPT}</script>` : ''}${body.includes('data-own-page="') ? `<script>${OWN_PAGE_SCRIPT}</script>` : ''}
   </body>
 </html>`;
 }
+
+/** PAGES-1: a record's page in a frame of ours: the same body without the menu,
+ * the top bar, the clock, the tour and the assistant. */
+const framedDocument = (
+  view: RuntimeViewContract.RequestRuntimeView,
+  title: string,
+  body: string,
+): string => `<!doctype html>
+<html lang="en"${lookAttributes(view)} data-own-frame>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="data:,">
+    <title>${escapeHtml(title)} · 2rain</title>
+    <link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}">${brandLink(view)}<link rel="stylesheet" href="${OWN_PAGE_STYLESHEET_HREF}">${body.includes('<div class="drawing-stand"') ? `<link rel="stylesheet" href="${drawingStylesheetHref}">` : ''}
+  </head>
+  <body>
+    <nav hidden data-principal="${escapeHtml(view.principalId)}"></nav>
+    <div class="workspace">${surfaceContent(body)}</div>
+    <script>${SURFACE_CLIENT_SCRIPT}</script>
+  </body>
+</html>`;
 
 /** SCREENS-UPGRADE-1: the company's look, where it chose one of its own. */
 function lookAttributes(view: RuntimeViewContract.RequestRuntimeView): string {
@@ -20402,7 +21116,9 @@ function navigationItem(
     // name -- unless the destination was placed in the group from another
     // module (the Custom group's one record type): the group then keeps its
     // heading and the destination its own name (LOOK-1 round 2).
+    const pages = ownPagesOfGroup(view, entry.navigationId);
     const only =
+      pages.length === 0 &&
       entry.children.length === 1 &&
       entry.children[0]?.kind === 'navigationSurface'
         ? surfaceForNavigation(surfaces, entry.children[0])
@@ -20413,8 +21129,11 @@ function navigationItem(
       .map((child) =>
         navigationItem(view, child, surfaces, selected, workspaceContext),
       )
+      .concat(pages.map((page) => ownPageItem(view, page)))
       .join('');
-    return `<li class="navigation-node navigation-node--group"><details class="navigation-group"${current ? ' data-current="true"' : ''}><summary><span class="nav-icon" aria-hidden="true">${declaredIcon(entry.icon) ?? NAVIGATION_ICONS.group}</span><span class="nav-text"><span class="nav-group-label">${escapeHtml(entry.label)}</span>${destination && destination !== entry.label ? `<small>${escapeHtml(destination)}</small>` : ''}</span><span class="nav-arrow" aria-hidden="true">›</span></summary><ul class="navigation-children">${items}</ul></details></li>`;
+    const shows =
+      current || pages.some(({ pageId }) => shownOwnPage.get(view) === pageId);
+    return `<li class="navigation-node navigation-node--group"><details class="navigation-group"${shows ? ' data-current="true"' : ''}><summary><span class="nav-icon" aria-hidden="true">${declaredIcon(entry.icon) ?? NAVIGATION_ICONS.group}</span><span class="nav-text"><span class="nav-group-label">${escapeHtml(entry.label)}</span>${destination && destination !== entry.label ? `<small>${escapeHtml(destination)}</small>` : ''}</span><span class="nav-arrow" aria-hidden="true">›</span></summary><ul class="navigation-children">${items}</ul></details></li>`;
   }
   const surface = surfaceForNavigation(surfaces, entry);
   return `<li class="navigation-node navigation-node--surface">${navigationLink(view, surface, selected, navigationLabel(surface), workspaceContext, surfaces)}</li>`;
@@ -20460,7 +21179,9 @@ function renderSidebarNavigation(
   const open = settings.some((entry) =>
     navigationEntryIsCurrent(view, entry, surfaces, selected),
   );
-  return `<ul class="navigation-tree">${tree.map(item).join('')}</ul>${
+  return `<ul class="navigation-tree">${ownPagesOnTop(view, tree)
+    .map((page) => ownPageItem(view, page))
+    .join('')}${tree.map(item).join('')}</ul>${
     settings.length > 0
       ? `<details class="navigation-settings"${open ? ' open' : ''}><summary><span class="nav-icon" aria-hidden="true">${declaredIcon('settings') ?? NAVIGATION_ICONS.group}</span><span>Settings</span></summary><ul class="navigation-children">${settings.map(item).join('')}</ul></details>`
       : ''
@@ -20765,7 +21486,7 @@ async function loadQueueCounts(
   // The landing launcher (the first in navigation order: Today) declares the
   // day's queues. Without one, a page shows none.
   const launcher = landingSurface(navigation, surfaces)?.launcher;
-  if (!launcher) return;
+  if (!launcher || drawnAs()) return;
   const counted = countedQueueTileIds(launcher);
   // Every tile is checked for eligibility (without a read or a denial); the
   // first three are counted. A tile left out is a queue not shown.
@@ -20810,7 +21531,13 @@ async function loadShellCalls(
 ): Promise<void> {
   const surface = callingList(view, surfaces);
   const source = sourceOfList(view, surface?.list);
-  if (!surface?.list || !source || !company || loadedShellCalls.has(view))
+  if (
+    !surface?.list ||
+    !source ||
+    !company ||
+    loadedShellCalls.has(view) ||
+    drawnAs()
+  )
     return;
   const { query } = readCompiledSurfaceDataBinding(view, surface);
   const scope = query.legalEntityScope;
@@ -20902,6 +21629,8 @@ interface ShellMenu {
   readonly dailyStock?: DailyStockShown;
   /** SOURCES-MORE-1: a company can make a list over an engine's rows here. */
   readonly listsAreMade: boolean;
+  /** PAGES-1: the company's own pages this person finds in the menu. */
+  readonly ownPages: readonly OwnPage[];
 }
 const loadedShellMenus = new WeakMap<object, ShellMenu>();
 /**
@@ -20915,6 +21644,7 @@ export async function loadShellMenu(
   gateways: Pick<
     SurfaceRuntimeGateways,
     | 'dailyStock'
+    | 'heldRoles'
     | 'listsAreMade'
     | 'ownResult'
     | 'queryGateway'
@@ -20922,7 +21652,8 @@ export async function loadShellMenu(
     | 'taxSettings'
   >,
 ): Promise<void> {
-  if (loadedShellMenus.has(view)) return;
+  // PAGES-1: a piece and a page in a frame have no menu.
+  if (loadedShellMenus.has(view) || drawnAs()) return;
   const dailyStock = await gateways.dailyStock
     ?.shown(view as never)
     .catch(() => undefined);
@@ -20950,6 +21681,7 @@ export async function loadShellMenu(
     ).catch(() => new Set<string>()),
     ...(dailyStock && { dailyStock }),
     listsAreMade: gateways.listsAreMade === true,
+    ownPages: await ownPagesInMenu(view, gateways),
   });
 }
 

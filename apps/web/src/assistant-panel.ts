@@ -109,6 +109,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     root.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     remember('-open', open ? '1' : '0');
+    if (open) document.dispatchEvent(new Event('northstar-assistant-open'));
     if (focus) (open ? input : toggle).focus();
   };
   toggle.addEventListener('click', () => setOpen(root.hidden, true));
@@ -117,10 +118,19 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
 
   // A signed-in page's own token; the demo's pages have none.
   const csrf = document.querySelector('meta[name="erp-csrf"]')?.content;
+  // PAGES-1: a page of the company's own says itself what the assistant is told
+  // of it: the record beside it, or the page and its company. Its address can
+  // be longer than any the assistant takes.
+  const where = () => {
+    const own = document.querySelector('[data-assistant-page]');
+    if (!own) return location.search;
+    const shown = document.querySelector('[data-own-panel]:not([hidden])') && new URLSearchParams(location.search).get('show');
+    return shown ? '?' + shown : own.getAttribute('data-assistant-page');
+  };
   const post = (action, body) => fetch('/?assistant=' + action, {
     method: 'POST',
     headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', 'x-northstar-assistant': '1' },
-    body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(location.search).get('surface') }, ...body, page: location.search }),
+    body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(where()).get('surface') }, ...body, page: where() }),
     keepalive: action === 'ask',
   });
   const element = (tag, text, cls) => {
@@ -456,7 +466,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     busy(true);
     label.textContent = 'Starting';
     try {
-      const params = new URLSearchParams(location.search);
+      const params = new URLSearchParams(where());
       const response = await post('ask', {
         conversation, startId, text, employee: employee || undefined,
         screen: params.get('surface') ? { surfaceId: params.get('surface'), recordId: params.get('record') } : null,
