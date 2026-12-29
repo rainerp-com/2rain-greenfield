@@ -705,8 +705,8 @@ export function staffCustomize(
             );
           },
         }),
-      targets,
       today: () => source.today(person),
+      targets,
       async status() {
         const [status, ids] = await Promise.all([
           source.status(person),

@@ -148,7 +148,7 @@
       "name": "quotient-inside-a-rounded-calculation-refused",
       "claim": "Review S1: a division under +, -, x or another division inside a round would be rounded twice (half up at its own places, then the owner's mode does nothing); the compile refuses it with an owner sentence.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "      if (term.operator === 'divide' && inRound && !rounded) return true;",
+      "original": "      if (term.operator === 'divide' && inRound && !rounded && !isWhole(term))\n        return true;",
       "replacement": "      if (false) return true;",
       "test": {
         "files": ["test/unit/universal-calculations.test.ts"]

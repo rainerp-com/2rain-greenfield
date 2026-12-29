@@ -6,8 +6,8 @@
       "name": "old-formula-keeps-its-value",
       "claim": "An amount of a formula that stands stays empty where the value it asks about is empty; only a formula typed from now on answers no. Without the mark being read, stored amounts would change at the next save.",
       "file": "packages/canonical-model/src/line-totals.ts",
-      "original": "    const holds = asked(term.when, term.emptyIs === 'no');\n    if (typeof holds === 'boolean') return holds;",
-      "replacement": "    const holds = asked(term.when, true);\n    if (typeof holds === 'boolean') return holds;",
+      "original": "    const holds = asked(term.when, term.emptyIs === 'no', whole);\n    if (typeof holds === 'boolean') return holds;",
+      "replacement": "    const holds = asked(term.when, true, whole);\n    if (typeof holds === 'boolean') return holds;",
       "test": {
         "files": ["test/unit/formula-before-after.test.ts"],
         "namePattern": "every formula of the repository gives what it gave, to the last digit"
