@@ -36,11 +36,17 @@ import {
   sourceReportTargets,
   type DraftingModel,
 } from '../../packages/customization/src/index.js';
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { historyRelease } from '../helpers/change-history-fixture.js';
 import { groupOf } from '../../packages/postgres-provider/src/ledger-groups.js';
 import { holdsClosedPart } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { choosesKinds, kindChoice } from '../helpers/drafting-kind-choice.js';
 import { booksChain, type Json } from '../helpers/monthly-books-designs.js';
-import { sentForm } from '../helpers/source-report-designs.js';
+import {
+  sentForm,
+  sourceReportPatch,
+} from '../helpers/source-report-designs.js';
 import {
   AUTHORED,
   COUNTED,
@@ -287,4 +293,21 @@ void test('every kind of income and of cost stands on one of the two sides', () 
 void test('it is closed in the real sign-in, by what already closes a source', () => {
   for (const report of [COUNTED, PLANNED])
     assert.equal(holdsClosedPart(report as never), true);
+});
+
+void test('a release with a second side asks for its own reader, one without does not', () => {
+  const floor = (...reports: readonly Json[]) =>
+    parseCompiledApplication(
+      historyRelease([...TYPES, ...reports]),
+    ).application.compiled.bundle.releaseManifest.projections.find(
+      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!.requiredRuntimeCapability.minimumVersion;
+  const alone = sourceReportPatch(
+    AUTHORED,
+    list('voyage'),
+    { reads: records('voyage') },
+    { label: 'Plans', 'by0.column': field('voyage_name') },
+  );
+  assert.ok(floor(COUNTED) >= BESIDE_SURFACE_READER);
+  assert.ok(floor(alone) < BESIDE_SURFACE_READER);
 });
