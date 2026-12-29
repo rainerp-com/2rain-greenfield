@@ -85,7 +85,7 @@ DECLARE h platform.agent_runs; BEGIN
 
 -- Puts a question in one person's list, in the transaction in which the run began to wait for it. The wait is one for a
 -- person, never one for a yes. `asked` false: `gone`, they cannot be asked here now; `many`, 100 questions of assistants
--- wait for them already.
+-- of this company wait for them already.
 CREATE FUNCTION platform.agent_run_ask(run uuid,ask uuid,person uuid,body jsonb,until_ms bigint) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE h platform.agent_runs; many integer; oldest timestamptz; BEGIN
@@ -101,7 +101,7 @@ DECLARE h platform.agent_runs; many integer; oldest timestamptz; BEGIN
   -- Two runs that ask the same person at once count each other.
   PERFORM pg_advisory_xact_lock(hashtextextended('person_asks:'||h.tenant_id||':'||h.environment_id||':'||person,0));
   SELECT count(*),min(q.proposed_at) INTO many,oldest FROM platform.workflow_proposals q
-    WHERE (q.tenant_id,q.environment_id,q.asked_of,q.status,q.asked_by)=(h.tenant_id,h.environment_id,person,'open','agent');
+    WHERE (q.tenant_id,q.environment_id,q.company_id,q.asked_of,q.status,q.asked_by)=(h.tenant_id,h.environment_id,h.company_id,person,'open','agent');
   IF many<100 THEN
     INSERT INTO platform.workflow_proposals (tenant_id,environment_id,proposal_id,company_id,asked_by,agent_run_id,asked_of,until_at,ask_body)
       VALUES (h.tenant_id,h.environment_id,ask,h.company_id,'agent',run,person,until_ms,body); END IF;

@@ -21,7 +21,7 @@ import type { ToolCall } from './model.js';
 import { toolEntries, type ChatHand } from './run-chats.js';
 import type { AiMay } from './run-rights.js';
 import type { RunState } from './run-state.js';
-import type { TalkWord, TalkWordOf } from './run-talk.js';
+import { doubtOf, type TalkWord, type TalkWordOf } from './run-talk.js';
 import type { HeldRun, WorkEntry } from './run-worker.js';
 import type { ModelToolDefinition } from './tools.js';
 
@@ -355,12 +355,14 @@ export class RunAsks {
         throw new Not(
           `not asked: ${name} may not see ${refused.map(({ shown, label }) => `“${shown}” (${label})`).join(', ')}. Ask without it`,
         );
-      const again = doubted.filter((one) => !talk.askDoubts.has(one));
+      const again = doubted.filter(
+        (one) => !talk.askDoubts.has(doubtOf(personId, one)),
+      );
       if (again.length > 0)
         throw new Not(
           `not asked yet: ${again.map((one) => `“${one}”`).join(', ')} stands nowhere that ${name} may look. Leave it out, or say where they can see it`,
           {},
-          [{ what: 'askDoubt', body: { figures: again } }],
+          [{ what: 'askDoubt', body: { personId, figures: again } }],
         );
     }
     // Before each question, of all that was read by then: each kind once for

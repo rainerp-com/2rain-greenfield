@@ -1165,12 +1165,32 @@ test(
                   "UPDATE platform.staff_accounts SET status='inactive' WHERE principal_id=$1",
                   [other],
                 );
-                // From many chats together: 501 stand there, and none more comes.
-                await w.pool.query(
-                  `INSERT INTO platform.workflow_proposals(tenant_id,environment_id,proposal_id,company_id,asked_by,agent_run_id,asked_of,until_at,ask_body)
+                // Another company's do not count, and nothing is told of them.
+                const elsewhere = randomUUID();
+                const fill = (company: string) =>
+                  w.pool.query(
+                    `INSERT INTO platform.workflow_proposals(tenant_id,environment_id,proposal_id,company_id,asked_by,agent_run_id,asked_of,until_at,ask_body)
                SELECT $1,$2,gen_random_uuid(),$3,'agent',$4,$5,9999999999999,'{"question":"Filled in","kind":"done"}' FROM generate_series(1,501)`,
-                  [scope.tenant_id, scope.environment_id, COMPANY, first, ben],
+                    [
+                      scope.tenant_id,
+                      scope.environment_id,
+                      company,
+                      first,
+                      ben,
+                    ],
+                  );
+                await fill(elsewhere);
+                const few = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([COUNT])}`,
                 );
+                await until('buyer', few, waits);
+                assert.doesNotMatch(
+                  (await answersOf('buyer', few))[0]!,
+                  /5\d\d other open questions/u,
+                );
+                // From many chats together: 501 stand there, and none more comes.
+                await fill(COMPANY);
                 const many = await begin(
                   'buyer',
                   `ask ${JSON.stringify([COUNT])}`,

@@ -126,8 +126,11 @@ export interface TalkWords {
     readonly personId: string;
     readonly kinds: readonly string[];
   };
-  /** Amounts of which it was asked once where they may be seen. */
-  readonly askDoubt: { readonly figures: readonly string[] };
+  /** Amounts of which it was asked once where this person may see them. */
+  readonly askDoubt: {
+    readonly personId: string;
+    readonly figures: readonly string[];
+  };
   /**
    * By the worker, when the talk gets too long for the model: `text` stands
    * for all but the newest `keep` entries from here on.
@@ -318,6 +321,9 @@ function newest(all: readonly SessionNews[]): SessionNews {
   };
 }
 
+export const doubtOf = (personId: string, figure: string): string =>
+  `${personId} ${figure}`;
+
 export class RunTalk {
   readonly #entries: ConversationEntry[] = [];
   /** Which model said an entry: another one cannot read its own notes. */
@@ -353,6 +359,7 @@ export class RunTalk {
   readonly asks = new Map<string, TalkAsk>();
   /** What the AI was told is kept from whom: kinds of thing, by person. */
   readonly askTold = new Map<string, readonly string[]>();
+  /** `doubtOf`: an amount, and to whom it would go. */
   readonly askDoubts = new Set<string>();
   /** What the chat that opened this one was called. */
   openedBy = '';
@@ -525,7 +532,8 @@ export class RunTalk {
         ]);
         break;
       case 'askDoubt':
-        for (const one of word.body.figures) this.askDoubts.add(one);
+        for (const one of word.body.figures)
+          this.askDoubts.add(doubtOf(word.body.personId, one));
         break;
       case 'askEnd': {
         const ask = this.asks.get(word.body.askId);

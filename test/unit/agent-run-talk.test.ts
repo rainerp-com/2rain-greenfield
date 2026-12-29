@@ -7,6 +7,7 @@ import type { ModelAdapter } from '../../packages/operations-agent/src/model.js'
 import { sumUp, tooLong } from '../../packages/operations-agent/src/run-sum.js';
 import {
   planText,
+  doubtOf,
   RunTalk,
   takeNewWords,
   type TalkWord,
@@ -389,6 +390,7 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
     },
     { seq: 4, what: 'askTold', body: { personId: 'p', kinds: ['Suppliers'] } },
     { seq: 5, what: 'askTold', body: { personId: 'p', kinds: ['Pay rates'] } },
+    { seq: 6, what: 'askDoubt', body: { personId: 'p', figures: ['31 %'] } },
   ]);
   const waits = [
     {
@@ -411,6 +413,9 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
     assert.match(others!, /Ben Cole.*Pay them today/u);
     assert.doesNotMatch(one.request, /Pay them/u);
     assert.deepEqual([...one.askTold], [['p', ['Suppliers', 'Pay rates']]]);
+    // Said of one person, and not of the next.
+    assert.ok(one.askDoubts.has(doubtOf('p', '31 %')));
+    assert.ok(!one.askDoubts.has(doubtOf('q', '31 %')));
   }
   // Saved before anybody could be asked: it is taken up all the same.
   const { asks, askTold, askDoubts, ...before } = JSON.parse(
