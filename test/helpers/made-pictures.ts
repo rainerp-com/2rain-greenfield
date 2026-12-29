@@ -1,13 +1,21 @@
 /** Pictures a test makes itself, with whatever a camera or a stranger would
  * write into the file. */
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
-import type * as Jpeg from 'jpeg-js';
-
-const jpeg = createRequire(
-  new URL('../../packages/postgres-provider/package.json', import.meta.url),
-)('jpeg-js') as typeof Jpeg;
+interface Points {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}
+/** The library of the package that makes the small copies. */
+const jpeg = createRequire(resolve('packages/postgres-provider/package.json'))(
+  'jpeg-js',
+) as {
+  encode(points: Points, quality: number): Points;
+  decode(bytes: Uint8Array, options: { useTArray: true }): Points;
+};
 
 type Colour = readonly [red: number, green: number, blue: number];
 export const RED: Colour = [220, 30, 30];

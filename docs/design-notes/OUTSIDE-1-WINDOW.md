@@ -224,10 +224,12 @@ A page of 24 out of 100,000 records takes about 10 ms, so no index is made. An a
 - **Each new login's own test runs on the joined tree:** the lists show a right too many, only that test shows one too few.
 - Made again there: the schema snapshot, the picture of a fresh installation, the lists in `ci.yml`, the count of controls and `refusal-words.ts`. Then one full run.
 
+Answered by piece 5 (`0397`, `OUTSIDE-1-PICTURES.md`): `jpeg-js` writes JPEG here. An ordinary PNG is read with node's own zlib, without new software. A visitor's own question compares the digest of the picture that stands there now, so no
+trigger is needed when one changes. Copies are made for an open door, and for one an owner wrote down in the last hour, so that they see them before their yes.
+
 - **Before the installer's word `outsideDoor` is stored for any company:** the whole general list of what a design writes into a field
   (`packet/COST-FOLLOW-1`, `design-writes.ts`) is in, and `copiesOf` and `fillsOf` read it. A way of writing that is added later changes the
   digests and asks every owner for a new yes. `describeFieldId` of a bill comes first, and in any case before lines open, for it can name an employee.
 - **Before a price goes out:** each reason that names a price list, an agreed price, a stage or how many are booked reads "Ask us".
 - Every place where a record's ID is made: company code, outside connections and all engines were not read.
 - Whether the limits of section 3 are right for real visitors; every size in section 11; how long the walk through old releases takes for a company with hundreds (it is kept for each process, as today).
-- Writing JPEG here.

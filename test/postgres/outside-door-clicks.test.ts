@@ -46,15 +46,15 @@ import {
 } from '../helpers/staff-browser-sign-in.js';
 import { setStaffPart } from '../helpers/staff-parts.js';
 
-/** And a page that shows jobs, so that not all a door shows is on one page. */
-/** The machines as in the other tests, with one picture of each. */
 const { machine: PICTURE } = PICTURES;
+/** The machines as in the other tests, with one picture of each; and a page that
+ * shows jobs, so that not all a door shows is on one page. */
 const SHOWN: Parameters<typeof shop> = [
   ...CHANGES.flatMap((one) =>
-    'title' in one && one.title === machinesView.title
+    (one as Json).title === machinesView.title
       ? [
           { kind: 'changeSet', patches: PICTURE.members },
-          { ...one, fields: [NAME, PRICE, SIZE, PICTURE.fieldId] },
+          { ...(one as Json), fields: [NAME, PRICE, SIZE, PICTURE.fieldId] },
         ]
       : [one],
   ),
