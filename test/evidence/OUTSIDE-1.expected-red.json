@@ -124,7 +124,7 @@
         {
           "file": "test/postgres/outside-door.test.ts",
           "name": "another company and another tenant are never meant",
-          "expected": "\\+ true"
+          "expected": "true !== false"
         }
       ]
     },
@@ -142,7 +142,7 @@
         {
           "file": "test/postgres/outside-door.test.ts",
           "name": "another company and another tenant are never meant",
-          "expected": "\\+ true"
+          "expected": "true !== false"
         }
       ]
     },
@@ -322,7 +322,7 @@
         {
           "file": "test/postgres/outside-door.test.ts",
           "name": "the restore number: a changed one closes every door",
-          "expected": "\\+ null"
+          "expected": "null !== 'restored'"
         }
       ]
     },
@@ -358,7 +358,7 @@
         {
           "file": "test/postgres/outside-door.test.ts",
           "name": "without the installer’s word nothing is offered, written down or signed",
-          "expected": "\\+ null"
+          "expected": "null !== 'word'"
         }
       ]
     },
@@ -412,7 +412,7 @@
         {
           "file": "test/postgres/outside-door.test.ts",
           "name": "only an owner writes down, signs and closes",
-          "expected": "outside_doors_opened|actual: 'ok'|did not match"
+          "expected": "\\+ 'ok'"
         }
       ]
     },

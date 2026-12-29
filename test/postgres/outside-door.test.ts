@@ -189,15 +189,25 @@ shopTest('only an owner writes down, signs and closes', async (w) => {
     await outcomeOf(w.desk.review(w.ben, w.west, door)),
     'decision target unavailable',
   );
-  // Neither does a row that says so make it live.
+  // Neither does a row that says so make it live, nor the yes to another door.
+  await w.open(w.ana, w.east);
+  assert.equal(
+    await outcomeOf(
+      w.admin.query(
+        `UPDATE platform.outside_doors SET state='live', opened_at=now(),
+           proof_id=(SELECT proof_id FROM platform.outside_doors WHERE company_id=$2 AND state='live') WHERE door_id=$1`,
+        [door, w.east],
+      ),
+    ),
+    'outside.proofRequired',
+  );
   for (const sql of [
-    "UPDATE platform.outside_doors SET state='live', opened_at=now(), proof_id=(SELECT proof_id FROM platform.staff_decision_proofs LIMIT 1) WHERE door_id=$1",
     'INSERT INTO platform.outside_doors SELECT (jsonb_populate_record(d, \'{"state":"live"}\')).* FROM platform.outside_doors d WHERE door_id=$1',
     'DELETE FROM platform.outside_doors WHERE door_id=$1',
   ])
     assert.match(
       await outcomeOf(w.admin.query(sql, [door])),
-      /outside\.(?:proofRequired|onlyEnds)|outside_doors_opened/u,
+      /outside\.(?:proofRequired|onlyEnds)/u,
       sql,
     );
 });
