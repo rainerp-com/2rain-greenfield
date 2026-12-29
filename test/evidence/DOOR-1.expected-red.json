@@ -644,8 +644,8 @@
       "name": "door-1c-waiting-gives-nothing",
       "claim": "What the owner chose and did not sign gives nothing.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": " AND y.proof_id IS NOT NULL ORDER BY y.signed_at DESC, y.choice_id LIMIT 1), '[]'); END $$;",
-      "replacement": " ORDER BY y.signed_at DESC, y.choice_id LIMIT 1), '[]'); END $$;",
+      "original": " AND y.proof_id IS NOT NULL ORDER BY y.signed_at DESC, y.choice_id LIMIT 1), '[]');",
+      "replacement": " ORDER BY y.signed_at DESC, y.choice_id LIMIT 1), '[]');",
       "test": {
         "files": ["test/postgres/program-app-rights.test.ts"]
       },
