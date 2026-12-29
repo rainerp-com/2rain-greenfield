@@ -104,8 +104,8 @@
       "name": "going-out-figures-only-to-readers",
       "claim": "Who may not read the bills is told no figure of them.",
       "file": "packages/postgres-provider/src/bills-paid-fact.ts",
-      "original": "  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(\n    names.mayRead,\n  );",
-      "replacement": "  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(\n    () => true,\n  );",
+      "original": "heldReadQueryIds].every(names.mayRead) &&",
+      "replacement": "heldReadQueryIds].every(() => true) &&",
       "test": {
         "files": ["test/postgres/going-out-paid.test.ts"]
       },
