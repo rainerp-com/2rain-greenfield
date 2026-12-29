@@ -37,7 +37,7 @@
         {
           "file": "test/postgres/tax-in-cost-rights.test.ts",
           "name": "not the job: the amount, never which",
-          "expected": "The input did not match the regular expression"
+          "expected": "falsy value"
         }
       ]
     },
@@ -92,7 +92,7 @@
       "kills": [
         {
           "file": "test/postgres/tax-in-cost.test.ts",
-          "name": "F2. a part billed, then the rest",
+          "name": "a return line of two bills with tax is refused",
           "expected": "Missing expected rejection"
         }
       ]

@@ -145,13 +145,7 @@ test('TAX-IN-COST-1: tax not claimed back follows the goods', async (t) => {
       });
       assert.deepEqual(await told(item), ['10', 'CAD 128.40', 'CAD 12.84']);
       assert.equal(await w.agree('F2'), '0');
-      // Each bill gives back the tax it bore, and a return line stands on one.
-      const eight = await w.draftReturn(lot, [{ quantity: '8' }]);
-      await assert.rejects(
-        w.confirm(eight.id, op.sendBack),
-        /Send back at most 6 on this line, and the rest on another return after it\./u,
-      );
-      await w.dropReturn(eight);
+      // Each bill gives back the tax it bore.
       for (const [quantity, amount, tax, all] of [
         ['6', '72', 360, 8064],
         ['4', '48', 240, 5376],
@@ -363,6 +357,26 @@ test('TAX-IN-COST-1: tax not claimed back follows the goods', async (t) => {
         w.voidIt(T.bill, again),
         /took their part of the difference in price, or of the tax that is not claimed back, with them/u,
       );
+    });
+
+    // Last: a return that went through would wait for its credit ever after.
+    await t.test('a return line of two bills with tax is refused', async () => {
+      const lot = await w.lot(await w.item('TWOBILLS'), '10', '12');
+      for (const [quantity, amount] of [
+        ['6', '72'],
+        ['4', '48'],
+      ] as const)
+        await w.confirm(
+          await taxed(lot, quantity, '12', amount, 'A-AND-B'),
+          op.issueBill,
+        );
+      const before = await w.balances();
+      const eight = await w.draftReturn(lot, [{ quantity: '8' }]);
+      await assert.rejects(
+        w.confirm(eight.id, op.sendBack),
+        /Send back at most 6 on this line, and the rest on another return after it\./u,
+      );
+      assert.deepEqual(await w.balances(), before);
     });
   });
 });
