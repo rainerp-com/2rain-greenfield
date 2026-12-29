@@ -39,7 +39,11 @@ import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
-import { expectedCreateOf, expectedNumbersOf } from './expected-design.js';
+import {
+  expectedCreateOf,
+  expectedNumbersOf,
+  spareOfNumbers,
+} from './expected-design.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { writeOffOffers } from './write-off.js';
 import {
@@ -97,6 +101,7 @@ export type StepEngineKind =
   | 'orderItems'
   | 'draftNeeds'
   | 'keepExpected'
+  | 'takeSpare'
   | 'settle'
   | 'approveRequest'
   | 'sendBackRequest'
@@ -1401,6 +1406,33 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
           ? [{ entityId: one.thingEntityId, operationIds: [create] }]
           : [];
       }),
+  ),
+  // DEMAND-1: how far off the numbers were, taken as the spare amount.
+  takeSpare: drafting(
+    'takeSpare',
+    'Take what was most short as the spare amount',
+    [
+      {
+        id: 'spare',
+        label: 'Spare amount',
+        type: 'quantity',
+        required: true,
+        starts: 'now',
+      },
+    ],
+    'The spare amount of each ticked one becomes the number you read, in place of the one that stands there. What must be ordered counts it from then on. Nothing is ordered, sent or posted.',
+    (def) => {
+      const spare = spareOfNumbers(def);
+      return spare
+        ? [
+            {
+              entityId: spare.planned.thingEntityId,
+              operationIds: [spare.update],
+            },
+          ]
+        : [];
+    },
+    'northstar.app:act.take_spare',
   ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',
@@ -3261,6 +3293,8 @@ function drafting(
   asks: readonly StepAsk[],
   says: string,
   offered: NonNullable<TickedRows['offered']>,
+  /** Where its operation is that of another act too. */
+  named?: string,
 ): StepCatalogEntry {
   return {
     kind,
@@ -3272,7 +3306,15 @@ function drafting(
     notAStep: 'a person reads the drafts of several items together',
     button:
       'It puts several records together: put it over the ticked rows of a list.',
-    ticked: { by: 'link', together: ['all'], label, asks, says, offered },
+    ticked: {
+      by: 'link',
+      together: ['all'],
+      label,
+      asks,
+      says,
+      offered,
+      ...(named && { named }),
+    },
     refusals: CHANGED,
   };
 }

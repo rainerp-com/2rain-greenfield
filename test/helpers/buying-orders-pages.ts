@@ -64,7 +64,7 @@ export function withBuyingList(
     { kind: 'changeSet', patches: [...members(change), ...members(list)] },
   ];
 }
-type Buying = 'order' | 'plan' | 'expected';
+type Buying = 'order' | 'plan' | 'expected' | 'misses';
 const LISTS = {
   order: {
     source: TO_ORDER_SOURCE,
@@ -81,6 +81,15 @@ const LISTS = {
     surface: 'custom_what_is_likely_to_come',
     button: 'Keep as expected',
     asks: [],
+    once: [],
+    over: OUTLOOK,
+  },
+  // DEMAND-1: how far off the numbers were, taken as the spare amount.
+  misses: {
+    source: expectedSourceIds(entity(OUTLOOK)).misses,
+    surface: 'custom_how_far_off',
+    button: 'Take as spare amount',
+    asks: ['spare'],
     once: [],
     over: OUTLOOK,
   },

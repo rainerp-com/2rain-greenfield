@@ -363,3 +363,98 @@ export function laidOut(
     });
   return pieces;
 }
+
+/** One write of an expected number, as its stored record says it. */
+export interface NumberWrite {
+  readonly at: string;
+  /** Its counted fields as they were after it. */
+  readonly day: string | null;
+  readonly likely: string | null;
+  readonly until: string | null;
+  /** The thing it was about. */
+  readonly thing: string | null;
+  /** Somebody else's program wrote it for a person: the assistant. */
+  readonly byAssistant: boolean;
+}
+export interface NumberHistory {
+  readonly recordId: string;
+  readonly writes: readonly NumberWrite[];
+  /** The press “Keep as expected” made it. */
+  readonly byPress: boolean;
+  readonly method: string | null;
+  readonly archived: string | null;
+}
+export type NumberMaker = 'method' | 'person' | 'assistant';
+/** The number that counted for a thing when a week or month began, and who made
+ * it; none that was kept, changed or archived afterwards. */
+export function countedAt(
+  histories: readonly NumberHistory[],
+  every: ExpectedEvery,
+  thing: string,
+  from: string,
+  began: string,
+): {
+  readonly recordId: string;
+  readonly likely: string;
+  readonly maker: NumberMaker;
+  readonly method: string | null;
+} | null {
+  const makers = new Map<string, NumberMaker>();
+  const then = histories.flatMap((one): KeptNumber[] => {
+    if (one.archived !== null && one.archived <= began) return [];
+    const writes = one.writes.filter(({ at: when }) => when <= began);
+    const last = writes.at(-1);
+    if (!last || last.thing !== thing || !last.day || last.likely === null)
+      return [];
+    const [first] = one.writes;
+    const same =
+      one.byPress &&
+      first!.thing === last.thing &&
+      first!.day === last.day &&
+      first!.until === last.until &&
+      first!.likely !== null &&
+      exactUnits(first!.likely) === exactUnits(last.likely);
+    makers.set(
+      one.recordId,
+      same ? 'method' : last.byAssistant ? 'assistant' : 'person',
+    );
+    return [
+      {
+        recordId: one.recordId,
+        day: last.day,
+        likely: last.likely,
+        until: last.until,
+        method: same ? (one.method ?? '') : null,
+        made: last.at,
+      },
+    ];
+  });
+  const found = standingNumbers(then, every, [from]).get(from)?.number;
+  return found
+    ? {
+        recordId: found.recordId,
+        likely: found.likely,
+        maker: makers.get(found.recordId)!,
+        method: found.method || null,
+      }
+    : null;
+}
+/** The most that came beyond what was expected in so many weeks or months in a
+ * row: what a spare amount would have had to cover while goods were on the way.
+ * `misses`: what came less what was expected, the earliest first, null where no
+ * number stood. */
+export function mostShort(
+  misses: readonly (bigint | null)[],
+  inARow: number,
+): bigint {
+  let most = 0n;
+  for (let first = 0; first < misses.length; first += 1) {
+    let sum = 0n;
+    for (const one of misses.slice(first, first + Math.max(1, inARow))) {
+      if (one === null) break;
+      sum += one;
+      if (sum > most) most = sum;
+    }
+  }
+  return most;
+}

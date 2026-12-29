@@ -27,6 +27,7 @@ import {
   TIMES_BACK,
   type ExpectedOfItem,
   type KeptNumber,
+  type NumberHistory,
   type StandingNumber,
 } from '../../canonical-model/src/expected-need.js';
 import {
@@ -56,10 +57,11 @@ import { withTrustedRequestRead } from './request-context.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { unitCode, unitFactors } from './unit-factors-read.js';
 
-type Queries = Pick<
+export type ExpectedQueries = Pick<
   SemanticQueryGateway,
   'previewEligibility' | 'previewOwnRecordsOnly' | 'previewWithheldFields'
 >;
+type Queries = ExpectedQueries;
 /** Sums or numbers one read gives. More are never left out in silence. */
 const MOST = 1_000_000;
 /** More sums than one read gives: nothing of it is told. */
@@ -335,20 +337,35 @@ export async function thingsOf(
   entityId: string,
   company: string,
 ): Promise<
-  ReadonlyMap<string, { readonly name: string; readonly unit: string }>
+  ReadonlyMap<
+    string,
+    {
+      readonly name: string;
+      readonly unit: string;
+      readonly leadDays: number | null;
+    }
+  >
 > {
   const entity = entityOf(target, entityId);
   const { title, code } = recordLabelFields(view as never, entityId);
-  const [name, short, unit] = [title, code, fieldOf(entityId, 'base_unit')].map(
-    (id) => columnOf(entity, id),
-  );
+  const [name, short, unit, lead] = [
+    title,
+    code,
+    fieldOf(entityId, 'base_unit'),
+    fieldOf(entityId, 'lead_time_days'),
+  ].map((id) => columnOf(entity, id));
   const text = (column: string | undefined) =>
     column ? `nullif(trim(t.${quote(column)}::text), '')` : 'NULL::text';
   const { rows } = await moduleRead(pool, view, (client) =>
-    client.query<{ id: string; name: string; unit: string }>(
+    client.query<{
+      id: string;
+      name: string;
+      unit: string;
+      lead: string | null;
+    }>(
       `SELECT t.${quote(entity.recordIdentity.column)}::text AS id,
               concat_ws(' · ', ${text(short)}, ${text(name)}) AS name,
-              coalesce(${text(unit)}, '') AS unit
+              coalesce(${text(unit)}, '') AS unit, ${text(lead)} AS lead
          FROM ${tableOf(entity)} t WHERE ${live(entity, 't', '$1::uuid')}`,
       [company],
     ),
@@ -356,7 +373,11 @@ export async function thingsOf(
   return new Map(
     rows.map((row) => [
       row.id,
-      { name: row.name || 'One without a name', unit: row.unit },
+      {
+        name: row.name || 'One without a name',
+        unit: row.unit,
+        leadDays: row.lead === null ? null : Number(row.lead),
+      },
     ]),
   );
 }
@@ -458,31 +479,44 @@ interface Written {
   /** When its thing, day, number or last day was last written. */
   readonly last: string;
 }
-/** What the stored records of its writes say of each number. */
-async function writtenOf(
+interface Write {
+  readonly at: string;
+  /** The first write, and it was that of the press. */
+  readonly byPress: boolean;
+  readonly byAssistant: boolean;
+  /** The counted fields it wrote. */
+  readonly values: ReadonlyMap<string, string | null>;
+}
+const countedOf = (numbers: ExpectedNumbers) => [
+  numbers.thing,
+  numbers.day,
+  numbers.likely,
+  ...(numbers.until ? [numbers.until] : []),
+];
+/** The stored records of the writes that made or changed a number, in order. */
+async function writesOf(
   client: PoolClient,
   view: RequestRuntimeView,
   numbers: ExpectedNumbers,
   recordIds: readonly string[],
-): Promise<ReadonlyMap<string, Written>> {
+): Promise<ReadonlyMap<string, readonly Write[]>> {
   if (!recordIds.length) return new Map();
-  const counted = [
-    numbers.thing,
-    numbers.day,
-    numbers.likely,
-    ...(numbers.until ? [numbers.until] : []),
-  ];
+  const counted = countedOf(numbers);
   const { rows } = await client.query<{
     id: string;
     revision: string;
     request: string;
     at: Date;
+    agent: boolean;
     values: Record<string, string | null>;
   }>(
     `SELECT d.record_id AS id, d.revision::text AS revision,
             d.request_id::text AS request, d.recorded_at AS at,
+            bool_or(d.execution_principal_kind = 'AGENT' OR i.channel = 'AGENT') AS agent,
             jsonb_object_agg(c.value->>'fieldId', c.value#>>'{newState,value}') AS values
        FROM platform.trust_business_change_documents d
+       JOIN platform.trust_action_invocations i
+         ON (i.tenant_id, i.environment_id, i.invocation_id) = (d.tenant_id, d.environment_id, d.invocation_id)
       CROSS JOIN LATERAL jsonb_array_elements(d.changes) c(value)
       WHERE d.tenant_id = $1 AND d.environment_id = $2 AND d.record_type = $3
         AND d.record_id = ANY($4::text[]) AND d.invocation_outcome = 'SUCCEEDED'
@@ -498,26 +532,40 @@ async function writtenOf(
       counted.map(auditFieldId),
     ],
   );
-  const found = new Map<string, Written>();
+  const found = new Map<string, Write[]>();
   for (const row of rows) {
-    const at = row.at.toISOString();
-    const known = found.get(row.id);
-    found.set(
-      row.id,
-      known
-        ? { ...known, last: at }
-        : {
-            byPress:
-              row.revision === '1' && row.request === keptRequestOf(row.id),
-            first: new Map(
-              counted.map((id) => [id, row.values[auditFieldId(id)] ?? null]),
-            ),
-            last: at,
-          },
-    );
+    const own = found.get(row.id) ?? [];
+    found.set(row.id, own);
+    own.push({
+      at: row.at.toISOString(),
+      byPress: row.revision === '1' && row.request === keptRequestOf(row.id),
+      byAssistant: row.agent,
+      values: new Map(
+        counted.flatMap((id) => {
+          const audited = auditFieldId(id);
+          return audited in row.values || row.revision === '1'
+            ? [[id, row.values[audited] ?? null] as const]
+            : [];
+        }),
+      ),
+    });
   }
   return found;
 }
+/** What the stored records of its writes say of each number. */
+const writtenOf = async (
+  ...asked: Parameters<typeof writesOf>
+): Promise<ReadonlyMap<string, Written>> =>
+  new Map(
+    [...(await writesOf(...asked))].map(([id, writes]) => [
+      id,
+      {
+        byPress: writes[0]!.byPress,
+        first: writes[0]!.values,
+        last: writes.at(-1)!.at,
+      },
+    ]),
+  );
 
 /** Whose number counts, as every list and every sum says it. */
 export function whoseWords({ number, others }: StandingNumber): string {
@@ -645,6 +693,8 @@ export async function readReal(
   company: string,
   running: RunningTime,
   units: ReadonlyMap<string, string>,
+  /** The weeks or months that are looked at, the earliest first. */
+  times: readonly Pick<RunningTime, 'from' | 'began'>[] = [running],
 ): Promise<{
   readonly real: readonly PlanNeed[];
   /** Items with a line nobody can count, and that line in words. */
@@ -687,8 +737,8 @@ export async function readReal(
           pool,
           trustedContextForRequestRuntimeView(view),
           (client) =>
-            client.query<{ id: string }>(
-              `SELECT record_id AS id FROM platform.trust_business_change_documents
+            client.query<{ id: string; at: Date }>(
+              `SELECT record_id AS id, recorded_at AS at FROM platform.trust_business_change_documents
                 WHERE tenant_id = $1 AND environment_id = $2
                   AND record_type = ANY($3::text[]) AND revision = 1
                   AND recorded_at >= $4::timestamptz`,
@@ -696,42 +746,63 @@ export async function readReal(
                 view.tenantId,
                 view.environmentId,
                 [one.entityId, one.lineEntityId],
-                running.began,
+                times[0]!.began,
               ],
             ),
-        ).then(({ rows }) => rows.map(({ id }) => id))
+        ).then(({ rows }) => rows)
       : [];
-    const { rows } = await moduleRead(pool, view, (client) =>
-      client.query<{
-        item: string;
-        day: string | null;
-        unit: string | null;
-        makes: string | null;
-        quantity: string;
-      }>(
-        `SELECT l.${storage.relation(line, one.flow.itemRelationId)}::text AS item,
-                ${day}::text AS day,
-                ${unit ? `nullif(trim(l.${quote(unit)}::text), '')` : 'NULL::text'} AS unit,
-                ${one.making && plan ? `h.${storage.relation(host, plan.makes)}::text` : 'NULL::text'} AS makes,
-                trim_scale(sum(greatest(l.${storage.column(line, one.flow.quantityFieldId)}::numeric, 0)))::text AS quantity
-           ${from}
-            AND (${day} >= $3::date OR (${day} IS NULL
-              AND (l.${storage.id(line)} = ANY($4::uuid[]) OR h.${storage.id(host)} = ANY($4::uuid[]))))
-          GROUP BY 1, 2, 3, 4`,
-        [company, one.not, running.from, written],
-      ),
+    /** The first day of the week or month each was written in. */
+    const writtenIn = new Map(
+      written.map(({ id, at }) => [
+        id,
+        times.findLast(({ began }) => began <= at)!.from,
+      ]),
     );
-    for (const { item, quantity, makes, ...rest } of rows)
-      if (quantity !== '0')
-        found.push({
-          itemId: item,
-          quantity,
-          ...rest,
-          // Without a day it is of the running time, whatever it makes.
-          ...(makes !== null && rest.day !== null && { makes }),
-        });
+    const columns = `l.${storage.relation(line, one.flow.itemRelationId)}::text AS item,
+                ${unit ? `nullif(trim(l.${quote(unit)}::text), '')` : 'NULL::text'} AS unit`;
+    const quantity = `greatest(l.${storage.column(line, one.flow.quantityFieldId)}::numeric, 0)`;
+    interface RealRow {
+      readonly item: string;
+      readonly unit: string | null;
+      readonly quantity: string;
+    }
+    const { dated, old } = await moduleRead(pool, view, async (client) => ({
+      dated: await client.query<
+        RealRow & { readonly day: string; readonly makes: string | null }
+      >(
+        `SELECT ${columns}, ${day}::text AS day,
+                ${one.making && plan ? `h.${storage.relation(host, plan.makes)}::text` : 'NULL::text'} AS makes,
+                trim_scale(sum(${quantity}))::text AS quantity
+           ${from} AND ${day} >= $3::date
+          GROUP BY 1, 2, 3, 4`,
+        [company, one.not, times[0]!.from],
+      ),
+      old: writtenIn.size
+        ? await client.query<
+            RealRow & { readonly line: string; readonly host: string }
+          >(
+            `SELECT ${columns}, l.${storage.id(line)}::text AS line,
+                    h.${storage.id(host)}::text AS host,
+                    trim_scale(${quantity})::text AS quantity
+               ${from} AND ${day} IS NULL
+                AND (l.${storage.id(line)} = ANY($3::uuid[]) OR h.${storage.id(host)} = ANY($3::uuid[]))`,
+            [company, one.not, [...writtenIn.keys()]],
+          )
+        : { rows: [] },
+    }));
+    for (const { item, makes, ...rest } of dated.rows)
+      found.push({ itemId: item, ...rest, ...(makes !== null && { makes }) });
+    // Without a day it is of the time it was written in, whatever it makes.
+    for (const { item, line: id, host: of, ...rest } of old.rows)
+      found.push({
+        itemId: item,
+        ...rest,
+        day: writtenIn.get(id) ?? writtenIn.get(of)!,
+      });
   }
-  const wanted = found.filter(({ itemId }) => units.has(itemId));
+  const wanted = found.filter(
+    ({ itemId, quantity }) => units.has(itemId) && quantity !== '0',
+  );
   const factorOf = await unitFactors(
     pool,
     queries,
@@ -751,4 +822,69 @@ export async function readReal(
     return quantity === null ? [] : [{ ...one, quantity }];
   });
   return { real, uncounted };
+}
+
+/** Every write of every number of a company, archived ones too, by the thing
+ * each was about. A number put there past the program has no stored write and
+ * says nothing of what counted when. */
+export async function readHistories(
+  pool: Pool,
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  numbers: ExpectedNumbers,
+  company: string,
+): Promise<ReadonlyMap<string, readonly NumberHistory[]>> {
+  const entity = entityOf(target, numbers.entityId);
+  const { rows } = await moduleRead(pool, view, (client) =>
+    client.query<{ id: string; made_by: string | null; gone: Date | null }>(
+      `SELECT r.${quote(entity.recordIdentity.column)}::text AS id,
+              nullif(trim(r.${quote(columnOf(entity, numbers.madeBy)!)}::text), '') AS made_by,
+              r.${quote(entity.archive.archivedAtColumn)} AS gone
+         FROM ${tableOf(entity)} r
+        WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
+          AND r.environment_id = north_star_internal.trusted_environment_id()
+          AND r.${quote(entity.legalEntity!.column)} = $1::uuid
+        LIMIT ${String(MOST + 1)}`,
+      [company],
+    ),
+  );
+  if (rows.length > MOST) throw new TooMuchPast();
+  const written = await withTrustedRequestRead(
+    pool,
+    trustedContextForRequestRuntimeView(view),
+    (client) =>
+      writesOf(
+        client,
+        view,
+        numbers,
+        rows.map(({ id }) => id),
+      ),
+  );
+  const found = new Map<string, NumberHistory[]>();
+  for (const { id, made_by: method, gone } of rows) {
+    const own = written.get(id);
+    if (!own) continue;
+    const now = new Map<string, string | null>();
+    const history: NumberHistory = {
+      recordId: id,
+      method,
+      archived: gone?.toISOString() ?? null,
+      byPress: own[0]!.byPress,
+      writes: own.map(({ values, at, byAssistant }) => {
+        for (const [field, value] of values) now.set(field, value);
+        return {
+          at,
+          byAssistant,
+          thing: now.get(numbers.thing) ?? null,
+          day: now.get(numbers.day) ?? null,
+          likely: now.get(numbers.likely) ?? null,
+          until: (numbers.until && now.get(numbers.until)) ?? null,
+        };
+      }),
+    };
+    for (const thing of new Set(history.writes.map((one) => one.thing)))
+      if (thing !== null)
+        found.set(thing, [...(found.get(thing) ?? []), history]);
+  }
+  return found;
 }

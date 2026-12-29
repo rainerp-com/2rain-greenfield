@@ -54,6 +54,7 @@ import {
   type EngineRelation,
   type EngineRow,
 } from './engine-source-reads.js';
+import { judgedRows } from './expected-misses.js';
 import {
   expectedNumbersIn,
   keptRequestOf,
@@ -364,8 +365,19 @@ registerEngineSourceReader({
       Object.values(expectedSourceIds(one.entityId)).includes(sourceId),
     );
     if (!numbers) return { kind: 'rows', rows: [] };
+    const ids = expectedSourceIds(numbers.entityId);
     let all: ExpectedRead;
     try {
+      if (sourceId === ids.judged || sourceId === ids.misses)
+        return await judgedRows(
+          pool,
+          queryGateway,
+          view,
+          target,
+          numbers,
+          company,
+          sourceId,
+        );
       all = await readOnce(pool, queryGateway, view, target, numbers, company);
     } catch (error) {
       if (error instanceof TooMuchPast) return { kind: 'tooMany' };
@@ -378,10 +390,7 @@ registerEngineSourceReader({
     return {
       kind: 'rows',
       ownTime: true,
-      rows:
-        sourceId === expectedSourceIds(numbers.entityId).times
-          ? timeRows(all, by)
-          : thingRows(all),
+      rows: sourceId === ids.times ? timeRows(all, by) : thingRows(all),
     };
   },
 });

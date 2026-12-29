@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  countedAt,
   expectedFrom,
+  mostShort,
   pastOf,
   timeAfter,
   timeOf,
   whyExpected,
+  type NumberHistory,
 } from '../../packages/canonical-model/src/expected-need.js';
 import { exactUnits } from '../../packages/canonical-model/src/buying-orders.js';
 
@@ -131,4 +134,76 @@ test('two a year keep their decimals', () => {
   const average = expectedFrom(units([1, 0, 1, 0, 1, 1, 0]), 'week', 1, 2);
   assert.ok(!('short' in average));
   assert.notEqual(average.ahead[0]!.likely, '1');
+});
+
+test('the number that counted when a week began is judged, none kept afterwards', () => {
+  const week = '2027-03-01';
+  const began = '2027-03-01T05:00:00.000Z';
+  const number = (
+    recordId: string,
+    likely: string,
+    at: string,
+    more: Partial<NumberHistory> = {},
+  ): NumberHistory => ({
+    recordId,
+    byPress: true,
+    method: 'Average of the last year',
+    archived: null,
+    writes: [
+      { at, day: week, likely, until: null, thing: 'Clay', byAssistant: false },
+    ],
+    ...more,
+  });
+  const at = (...all: NumberHistory[]) =>
+    countedAt(all, 'week', 'Clay', week, began);
+  const early = number('a', '10', '2027-02-01T00:00:00.000Z');
+  assert.deepEqual(at(early), {
+    recordId: 'a',
+    likely: '10',
+    maker: 'method',
+    method: 'Average of the last year',
+  });
+  // Kept on the Tuesday, when the week showed what it was.
+  assert.equal(
+    at(early, number('b', '14', '2027-03-02T00:00:00.000Z'))!.likely,
+    '10',
+  );
+  assert.equal(at(number('b', '14', '2027-03-02T00:00:00.000Z')), null);
+  // Changed by a person before it began, and by nobody's leave after it.
+  const [first] = early.writes;
+  const changed = number('a', '10', first!.at, {
+    writes: [
+      first!,
+      { ...first!, at: '2027-02-20T00:00:00.000Z', likely: '12' },
+      { ...first!, at: '2027-03-05T00:00:00.000Z', likely: '99' },
+    ],
+  });
+  assert.deepEqual([at(changed)!.likely, at(changed)!.maker], ['12', 'person']);
+  // The assistant drafted it, a person said yes.
+  const drafted = number('d', '20', '2027-02-10T00:00:00.000Z', {
+    byPress: false,
+    method: null,
+  });
+  assert.equal(
+    at({ ...drafted, writes: [{ ...drafted.writes[0]!, byAssistant: true }] })!
+      .maker,
+    'assistant',
+  );
+  // Archived before the week it counts nowhere; archived later it did count.
+  assert.equal(at({ ...early, archived: '2027-02-15T00:00:00.000Z' }), null);
+  assert.equal(
+    at({ ...early, archived: '2027-04-15T00:00:00.000Z' })!.likely,
+    '10',
+  );
+});
+
+test('most short is what came beyond the numbers while goods were on the way', () => {
+  const misses = [2, -2, 5, 4, -9].map((n) => BigInt(n));
+  assert.equal(mostShort(misses, 1), 5n);
+  assert.equal(mostShort(misses, 2), 9n);
+  // 2 - 2 + 5 + 4 is no more than 5 + 4.
+  assert.equal(mostShort(misses, 4), 9n);
+  // A week without a number says nothing, and nothing goes on over it.
+  assert.equal(mostShort([5n, null, 4n], 3), 5n);
+  assert.equal(mostShort([-1n, -2n], 2), 0n);
 });

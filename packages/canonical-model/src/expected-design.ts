@@ -5,7 +5,7 @@
  * what its orders are made of, the numbers feed the one plan (`made-plan.ts`).
  */
 import { buyingOrdersOf } from './buying-orders.js';
-import { neededOnOf } from './enough.js';
+import { enoughDeclared, neededOnOf } from './enough.js';
 import { itemFlowsOf } from './item-flow.js';
 import { madePlanDeclared } from './made-plan.js';
 import { TIMES_A_YEAR, type ExpectedEvery } from './expected-need.js';
@@ -120,6 +120,25 @@ export const orderTypesOf = (def: unknown, thingEntityId: string) => {
       : [];
   });
 };
+/** Where the spare amount of what the numbers are about stands, and the edit
+ * that writes it; null where the design keeps none for them. */
+export function spareOfNumbers(def: unknown) {
+  const planned = plannedNumbersOf(def);
+  const spare = planned && enoughDeclared(def)?.spare;
+  if (!planned || !spare) return null;
+  const entityId = target(
+    rows(def, 'fields').find((one) => one.fieldId === spare.field)?.entity,
+  );
+  const update = rows(def, 'operations').find(
+    (operation) =>
+      active(operation) &&
+      (operation.effect as Json | undefined)?.kind === 'updateRecordEffect' &&
+      target((operation.effect as Json).entity) === entityId &&
+      operation.operationId ===
+        `${entityId.replace(':entity.', ':operation.')}_update`,
+  )?.operationId as string | undefined;
+  return update ? { planned, spare, entityId, update } : null;
+}
 export const expectedCreateOf = (def: unknown, entityId: string) =>
   rows(def, 'operations').find(
     (operation) =>

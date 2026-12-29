@@ -5,14 +5,22 @@
  * design has them for each record type that holds expected numbers, whatever the
  * company called it and whatever the thing is.
  */
-import { expectedNumbersOf, type ExpectedNumbers } from './expected-design.js';
+import type { Condition } from './condition.js';
+import { enoughDeclared } from './enough.js';
+import {
+  expectedNumbersOf,
+  plannedNumbersOf,
+  type ExpectedNumbers,
+} from './expected-design.js';
+import { itemFlowsOf } from './item-flow.js';
+import { madePlanDeclared } from './made-plan.js';
 import {
   registerEngineSourceProvider,
   type EngineColumnDeclaration,
   type EngineRests,
   type EngineSourceDeclaration,
 } from './engine-sources.js';
-import { active, rows } from './record-fact.js';
+import { active, rows, target } from './record-fact.js';
 
 const P = 'northstar.expected';
 export const EXPECTED_PROVIDER = P;
@@ -41,23 +49,45 @@ export const EXPECTED_TIME = {
   counts: column('time_counts'),
   whose: column('time_whose'),
 } as const;
+/** Was it right: a row for each number whose week or month is over. */
+export const JUDGED_TIME = {
+  number: column('judged_number'),
+  title: column('judged_name'),
+  unit: column('judged_unit'),
+  from: column('judged_from'),
+  likely: column('judged_expected'),
+  came: column('judged_came'),
+  miss: column('judged_miss'),
+  maker: column('judged_maker'),
+  how: column('judged_how'),
+} as const;
+/** The same for each thing, with the spare amount its misses ask for. */
+export const JUDGED_THING = {
+  thing: column('misses_thing'),
+  title: column('misses_name'),
+  unit: column('misses_unit'),
+  times: column('misses_times'),
+  all: column('misses_all'),
+  method: column('misses_method'),
+  person: column('misses_person'),
+  assistant: column('misses_assistant'),
+  short: column('misses_most_short'),
+  spare: column('misses_spare'),
+  remark: column('misses_remark'),
+  can: column('misses_can'),
+} as const;
+export const MAKERS = {
+  method: `${P}:maker.method`,
+  person: `${P}:maker.person`,
+  assistant: `${P}:maker.assistant`,
+} as const;
 const local = (entityId: string) => entityId.split(':entity.')[1]!;
 export const expectedSourceIds = (entityId: string) => ({
   things: `${P}:source.things_${local(entityId)}`,
   times: `${P}:source.times_${local(entityId)}`,
+  judged: `${P}:source.judged_${local(entityId)}`,
+  misses: `${P}:source.misses_${local(entityId)}`,
 });
-/** Which record type of numbers a source is about, and which of its lists. */
-export function expectedSourceOf(
-  def: unknown,
-  sourceId: string,
-): { readonly numbers: ExpectedNumbers; readonly times: boolean } | null {
-  for (const numbers of expectedNumbersOf(def)) {
-    const ids = expectedSourceIds(numbers.entityId);
-    if (sourceId === ids.things || sourceId === ids.times)
-      return { numbers, times: sourceId === ids.times };
-  }
-  return null;
-}
 /** Every row there is: they are worked out at once, and the list pages them. */
 const ROWS_LIMIT = 1_000_000;
 
@@ -263,6 +293,261 @@ function sourcesOf(
               ],
             },
           ],
+        },
+      ],
+    },
+    ...judgedSources(revision, numbers, { rests, list, text, quantity, thing }),
+  ];
+}
+
+/** Was it right: rests on the numbers and on what they stand for: the orders
+ * that are named, else the past itself. */
+function judgedSources(
+  revision: unknown,
+  numbers: ExpectedNumbers,
+  {
+    rests: own,
+    list,
+    text,
+    quantity,
+    thing,
+  }: {
+    readonly rests: EngineRests;
+    readonly list: (entityId: string) => string;
+    readonly text: (columnId: string, label: string) => EngineColumnDeclaration;
+    readonly quantity: (
+      columnId: string,
+      label: string,
+      unit: string,
+    ) => EngineColumnDeclaration;
+    readonly thing: (
+      columnId: string,
+      title: string,
+    ) => EngineColumnDeclaration;
+  },
+): EngineSourceDeclaration[] {
+  const { every, entityId } = numbers;
+  const label = (id: string) =>
+    String(
+      rows(revision, 'entities').find((one) => one.entityId === id)?.label,
+    );
+  const making = madePlanDeclared(revision)?.figure;
+  const orders = itemFlowsOf(revision).filter(
+    (flow) =>
+      flow.direction === 'demand' &&
+      (flow.figureId === making
+        ? numbers.everything === true
+        : numbers.eats.some(
+            ({ entity }) => list(entity) === flow.recordQueryId,
+          )),
+  );
+  const whole = orders.length
+    ? [
+        list(entityId),
+        ...orders.flatMap((flow) => [flow.lineQueryId, flow.recordQueryId]),
+      ]
+    : own.queryIds;
+  const spare =
+    plannedNumbersOf(revision)?.entityId === entityId
+      ? enoughDeclared(revision)?.spare
+      : undefined;
+  const spareType = target(
+    rows(revision, 'fields').find((one) => one.fieldId === spare?.field)
+      ?.entity,
+  );
+  const rests: EngineRests = {
+    queryIds: whole,
+    wholeQueryIds: whole,
+    readQueryIds: own.readQueryIds ?? [],
+    fieldIds: orders.length
+      ? own.fieldIds.filter(
+          (id) => id !== numbers.past.amount && id !== numbers.past.day,
+        )
+      : own.fieldIds,
+  };
+  const what = label(numbers.thingEntityId);
+  const holder = label(entityId);
+  const ids = expectedSourceIds(entityId);
+  const both = {
+    speaksOf: 'now' as const,
+    companies: 'one' as const,
+    ownStep: true as const,
+    limits: { rows: ROWS_LIMIT },
+    explains: `Each number whose ${every} is over, at most a year back. The number that counted when that ${every} began is judged; one that was kept, changed or archived afterwards is not. “Came” is ${orders.length ? 'what was really ordered in it, whole lines, open or finished' : `what stands in “${label(numbers.pastEntityId)}”`}. A miss above none: more came than was expected.`,
+  };
+  const by = (maker: keyof typeof MAKERS): Condition => ({
+    kind: 'comparison',
+    schemaVersion: 'v6',
+    operator: 'equal',
+    left: {
+      kind: 'engine',
+      schemaVersion: 'v6',
+      valueId: JUDGED_TIME.maker,
+    },
+    right: {
+      kind: 'literal',
+      schemaVersion: 'v6',
+      scalar: { kind: 'text', value: MAKERS[maker] },
+    },
+  });
+  const columns = [
+    JUDGED_TIME.title,
+    JUDGED_TIME.from,
+    JUDGED_TIME.likely,
+    JUDGED_TIME.came,
+    JUDGED_TIME.miss,
+    JUDGED_TIME.maker,
+    JUDGED_TIME.how,
+  ];
+  return [
+    {
+      ...both,
+      sourceId: ids.judged,
+      label: `Was it right: ${holder}`,
+      row: `One expected number of one “${what}” whose ${every} is over.`,
+      columns: [
+        {
+          columnId: JUDGED_TIME.number,
+          label: 'Opens',
+          value: {
+            kind: 'record',
+            typeIds: [entityId],
+            title: { columnId: JUDGED_TIME.title },
+          },
+        },
+        text(JUDGED_TIME.title, what),
+        text(JUDGED_TIME.unit, 'Unit'),
+        {
+          columnId: JUDGED_TIME.from,
+          label: every === 'week' ? 'Week from' : 'Month from',
+          value: { kind: 'date' },
+        },
+        quantity(JUDGED_TIME.likely, 'Expected', JUDGED_TIME.unit),
+        quantity(JUDGED_TIME.came, 'Came', JUDGED_TIME.unit),
+        quantity(JUDGED_TIME.miss, 'Miss', JUDGED_TIME.unit),
+        {
+          columnId: JUDGED_TIME.maker,
+          label: 'Made by',
+          value: {
+            kind: 'choice',
+            options: [
+              { optionId: MAKERS.method, label: 'Worked out' },
+              { optionId: MAKERS.person, label: 'A person' },
+              { optionId: MAKERS.assistant, label: 'The assistant' },
+            ],
+          },
+        },
+        text(JUDGED_TIME.how, 'How'),
+      ],
+      standsFor: { columnId: JUDGED_TIME.number },
+      parts: [
+        {
+          partId: `${P}:part.judged_${local(entityId)}`,
+          label: 'Was it right',
+          rests,
+        },
+      ],
+      order: [
+        { columnId: JUDGED_TIME.from, direction: 'descending' },
+        { columnId: JUDGED_TIME.title, direction: 'ascending' },
+      ],
+      ready: [
+        {
+          label: 'Was it right',
+          views: [
+            { label: 'All', columns },
+            { label: 'Worked out', columns, conditions: by('method') },
+            { label: 'By people', columns, conditions: by('person') },
+            {
+              label: 'By the assistant',
+              columns,
+              conditions: by('assistant'),
+            },
+          ],
+        },
+      ],
+    },
+    {
+      ...both,
+      sourceId: ids.misses,
+      label: `How far off: ${holder}`,
+      row: `One “${what}” with expected numbers whose ${every} is over.`,
+      explains: `${both.explains} On average each ${every} is wrong by so much, whichever way. “Most short” is the most that came beyond what was expected in as many ${every}s in a row as goods are on the way, at least one.`,
+      columns: [
+        thing(JUDGED_THING.thing, JUDGED_THING.title),
+        text(JUDGED_THING.title, what),
+        text(JUDGED_THING.unit, 'Unit'),
+        {
+          columnId: JUDGED_THING.times,
+          label: every === 'week' ? 'Weeks' : 'Months',
+          value: { kind: 'count', unit: every },
+        },
+        quantity(JUDGED_THING.all, 'Wrong by', JUDGED_THING.unit),
+        quantity(JUDGED_THING.method, 'Worked out', JUDGED_THING.unit),
+        quantity(JUDGED_THING.person, 'By people', JUDGED_THING.unit),
+        quantity(JUDGED_THING.assistant, 'By the assistant', JUDGED_THING.unit),
+        quantity(JUDGED_THING.short, 'Most short', JUDGED_THING.unit),
+        ...(spare
+          ? [quantity(JUDGED_THING.spare, 'Spare now', JUDGED_THING.unit)]
+          : []),
+        text(JUDGED_THING.remark, 'Remarks'),
+        {
+          columnId: JUDGED_THING.can,
+          label: 'Another spare amount to take',
+          value: { kind: 'yesNo' },
+        },
+      ],
+      standsFor: { columnId: JUDGED_THING.thing },
+      actsWhen: { columnId: JUDGED_THING.can },
+      parts: [
+        {
+          partId: `${P}:part.misses_${local(entityId)}`,
+          label: 'How far off',
+          rests: spare
+            ? {
+                ...rests,
+                fieldIds: [...rests.fieldIds, spare.field],
+                ...(spareType !== numbers.thingEntityId && {
+                  queryIds: [...rests.queryIds, list(spareType)],
+                  wholeQueryIds: [...rests.queryIds, list(spareType)],
+                }),
+              }
+            : rests,
+        },
+      ],
+      order: [
+        { columnId: JUDGED_THING.can, direction: 'descending' },
+        { columnId: JUDGED_THING.title, direction: 'ascending' },
+      ],
+      ready: [
+        {
+          label: 'How far off',
+          views: [
+            {
+              label: 'All',
+              columns: [
+                JUDGED_THING.title,
+                JUDGED_THING.times,
+                JUDGED_THING.all,
+                JUDGED_THING.method,
+                JUDGED_THING.person,
+                JUDGED_THING.assistant,
+                JUDGED_THING.short,
+                ...(spare ? [JUDGED_THING.spare] : []),
+                JUDGED_THING.remark,
+              ],
+            },
+          ],
+          ...(spare && {
+            buttons: [
+              {
+                label: 'Take as spare amount',
+                does: 'takeSpare',
+                together: 'all' as const,
+                asksInRow: ['ask.spare'],
+              },
+            ],
+          }),
         },
       ],
     },
