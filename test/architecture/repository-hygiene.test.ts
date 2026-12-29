@@ -134,6 +134,7 @@ const suiteDefinitions = [
       'test/unit/change-title.test.ts',
       'test/unit/charge-page.test.ts',
       'test/unit/charge-so-far.test.ts',
+      'test/unit/choice-memory.test.ts',
       'test/unit/ci-times.test.ts',
       'test/unit/clearing-relief.test.ts',
       'test/unit/clock-asks.test.ts',
