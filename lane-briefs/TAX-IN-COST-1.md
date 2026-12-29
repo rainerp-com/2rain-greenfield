@@ -39,3 +39,11 @@ THE READ OF THE DESIGN: REVISE at 24166b6de (28 December, 21:55Z). The full text
 Because each cure is given, there is NO second read of the design: put them into it and build. The read of the code asks for each by its test. Push CODE FINAL TAX-IN-COST-1 when the gates of what you touched are green.
 
 FOR THE JOIN WITH BILL-FIRST-1: it writes `movements` in `open_item_post_claimed` too. Both changes must stand after the join; if `movements` is lost, every bill with its goods in one press is refused.
+
+THE READ OF THE CODE: REVISE at 47d8c5d0d (29 December, 01:55Z). Full text: `git show origin/claude/review-TAX-IN-COST-1-code`. All else is right. Three cures:
+- F1. Where every weight of a tax within a credit is 0 and its unclaimed part is not, share by the unrounded tax. Test with the review's amounts (50.00 claimed in full, 53.50 by half, 7 %), in both orders, to the cent, and with the void.
+- F2. `stock_return_one_bill` asks about every bill of the arrival, not only the chosen one (leave out the third argument). Test: bill 1 without tax, bill 2 with, 8 of 10 go back: refused with the number that may go, then both returns and both credits to the cent.
+- F3. RULING: take the better cure NOW, because one return in four of an item without other stock would meet it. The return that takes the LAST of an item's stock takes what stock holds, when that differs from the bill's share only by rounding (bound: one cent for each movement of that item since the arrival, never more); the difference goes where the credit already puts it, Price difference. One rule, the same in the TypeScript and in the database's check, with its own test (10 at 12.50 with 8.75, 1 used, 9 back; 8 at 19.99, 4 used; and one with a larger difference that is still refused) and one control. For the larger difference (the 0.50 after 3 taken and 2 back) the refusal names tax that is not claimed back beside freight, and says the way out for each. The record says both cases with their amounts.
+- Take along 4 and 5 stay as the record has them. Say in the record what the review writes about 2.02 and 2.52.
+NOT YOURS: the join notes in the review; the orchestrator keeps them for the batch.
+Then CODE FINAL AGAIN TAX-IN-COST-1 with only the gates of what you touched; the same reader reads only the difference.
