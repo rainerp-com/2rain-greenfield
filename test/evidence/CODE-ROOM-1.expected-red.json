@@ -1,7 +1,7 @@
 {
   "version": 1,
   "packet": "CODE-ROOM-1",
-  "controls": [
+  "entries": [
     {
       "name": "room-silence-is-yes",
       "claim": "Whoever has not said where company code runs, runs none: with `here` as the word of silence a process that holds logins runs a company's program beside them.",
