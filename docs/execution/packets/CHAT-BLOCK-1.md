@@ -2,7 +2,7 @@
 
 Status: BUILT, all five slices; joined with PAGES-1 and AI-BASE-1. The full CI has not run on it
 CI tier: pull request
-Branch `packet/CHAT-BLOCK-1`, joined with `packet/AI-BASE-1` at 555236cce4 and `packet/PAGES-1` at c563d73d57. Migrations 0490 to 0493 are not used. Readers 295 (rows by their form) and 296 (a page at the side) are provisional. Design accepted at be9f489e1 with six points (section 12).
+Branch `packet/CHAT-BLOCK-1`, joined with `packet/AI-BASE-1` at 62ef5e1a36 (accepted) and `packet/PAGES-1` at c563d73d57. Migrations 0490 to 0493 are not used. Readers 295 (rows by their form) and 296 (a page at the side) are provisional. Design accepted at be9f489e1 with six points (section 12).
 
 **GRANTS FOR THE OWNER: none.** No table, function, role or right. The real sign-in stays closed as it is.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The part that shows rows of any source (RECORD-PARTS-1, "What the system knows") and the parts of a role's first page, each widened by three ways to show rows: as a talk, by where they stand, and to tick off. Yes: by hand and by talking, on a page of its own, on types it made itself. The panel at the right becomes a place that holds such parts. `assistant-panel.ts` is gone, and its exception of 17 November 2026 is struck from the skill.
@@ -143,7 +143,7 @@ Green: types, eslint and prettier on what changed, `regen-shared --check`, `chec
 
 **Names:** the three marks of PAGES-1 had the assistant in their names, and a block names no engine: `northstar-assistant-open`, `northstar-assistant-did` and `data-assistant-page` are `northstar-side-open`, `northstar-changed` and `data-page-tells`. Tests of PAGES-1 changed in names only.
 **Not in a frame:** a record beside a page has no live part; "Open it in the whole window" shows them.
-Migrations 0398 and 0399 of AI-BASE-1 are 0403 and 0404 here, unchanged; both database pictures made anew are the same. The control `ba2-right-of-the-answer` quotes the joined line. `workflow-record-created-approval` (two red types), `kept-at-change` and `customization-validation-record-button` are as in batch 286. Left for ASK-PERSON-1: its cards "Asked" and "Answer of" go into `live-parts-client.ts`.
+Migrations 0398 and 0399 of AI-BASE-1 are word for word as they are there. They stand as 0403 and 0404, because PAGES-1 brings a 0398 and a 0399 of its own; both database pictures made anew are the same. The control `ba2-right-of-the-answer` quotes the joined line. `workflow-record-created-approval` (two red types), `kept-at-change` and `customization-validation-record-button` are as in batch 286. **Red on PAGES-1's own tip c563d73d57, cured here:** `own-pages`, "a list that finds the one exact record": its last test makes two clients, and the older one counted the rows of the list after its own. Left for ASK-PERSON-1: its cards "Asked" and "Answer of" go into `live-parts-client.ts`.
 
 ## 17. Slice 5: a company arranges the panel
 **Which blocks, and can a company do it without us?** The page form of PAGES-1, by hand and by talking; no second form, no new kind of change. `ownPages` has one word more, `side`.
@@ -151,9 +151,12 @@ Migrations 0398 and 0399 of AI-BASE-1 are 0403 and 0404 here, unchanged; both da
 - **Any part of an own page may stand in it.** The talk, its list and its tasks stay together as today; the rest stands above and below in the company's order. A list shows its first rows. Not offered, and the form says why: a view that a program of the company draws, for it has a width of its own.
 - **Nothing arranged:** the panel is as it was, to the byte, and no statement more is asked (`side-page` unit; the design alone is looked at).
 - **Emptied** ("Nothing"): no panel and no button, said before the yes. Today point e refuses it, because the AI's talk has to stay; it opens by itself once no talk asks for a yes in itself alone.
+- **Every chat can be reached.** Where a talk stands without the list of its talks, in the panel or on a page, it offers "Other chats" itself, with the number that need an answer; the list opens in its place, and what runs is stopped there. It goes by the form (`others` in `servedBy`: a door with many talks, and the list whose rows open them), for any source. The button in the top bar has the number too.
+- The sentences of the door write a day as the pages do ("from Oct 1, 2026 on").
 - What the server draws is asked for when the panel is open, for the company of the page and with the person's rights, and again when a talk changed something.
 - **A release while somebody writes:** the words stay, also after the page is loaded again.
 - **Behind the real sign-in** nothing opens: the change kind is closed there, and a server whose doors serve the panel alone draws it as it comes.
-**Tests by clicking:** `test/postgres/side-page-clicks.test.ts`, on a made-up type and engine: a list above the talk, two roles, two companies, 390 px, the keyboard, by hand and by talking. Pictures: `claude/ai-base-pictures`, `pictures/panel/`.
+**Tests by clicking:** `test/postgres/side-page-clicks.test.ts`, on a made-up type and engine: a list above the talk, two roles, two companies, 390 px, the keyboard, by hand and by talking, and a closed chat that asks for a yes, found and answered by the keyboard at 390 px in the panel with the talk alone. Pictures: `claude/ai-base-pictures`, `pictures/panel/`.
+**Seen, and not of this lane:** the form of own pages (PAGES-1) is long with eight empty texts and up to twelve times "Nothing"; it should show what is filled and one "Add".
 GATES17
 **Test it yourself:** in the demo, Customize, "Arrange a form or record page", choose a page, add "A chat with the AI" and "My chats with the AI", make it live. Write in it, open the same page as the other person: it is empty for them. Then "A page of your own, or the first of a role", "The panel at the right, for a role": a name, your role, a list, "Talk: A chat with the AI"; make it live and open any page.
