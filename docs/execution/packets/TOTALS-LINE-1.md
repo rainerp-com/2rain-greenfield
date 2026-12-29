@@ -2,7 +2,7 @@
 
 Status: BUILT
 CI tier: pull request
-Branch `packet/TOTALS-LINE-1` from `packet/BATCH-286` de8fb89785, with `packet/PROVE-1` and later batch 286 at 5402467863 merged. No migration, no change kind, no package. Critical by its reads: what a person may not see.
+Branch `packet/TOTALS-LINE-1` from `packet/BATCH-286` de8fb89785, with `packet/PROVE-1` and later batch 286 as BUILT, 95b47e2644, merged. No migration, no change kind, no package. Critical by its reads: what a person may not see.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Two blocks that exist are widened: the part "What the system knows" of a record page (its `page:lines` and `page:linked` entries offer totals as columns) and the shown total. Yes: on any record type, added, named, ordered and taken off in "Arrange a form or record page".
 
@@ -63,7 +63,9 @@ Customize said "One record that names this one as its “undefined”": a link's
 - Unit, integration, agent and compiler: every file once; every file that reads the pages or the gateway once more on the final code: 2,451 tests, 0 failed.
 - Architecture: green but for what needs a real Docker or a user who is not root, for the orchestrator: the three `matrix pre-lock guard ...` / `refuses to start when a recent planted container remains`, `matrix lock and legacy-process waits fail busy`, `the matrix refuses to run when it cannot record its lease`.
 
-**Red on batch 286 too, not mine:** `page-budget` (home 58 parses for 52, stock by item 79 for 76: the same figures without this packet) and `unit-parts` "almost every unit file has a time of its own" (12 files of the base have none, 10 are allowed; mine has its time).
+After the last join with batch 286: types, lint, the shared lists, 179 tests of the lists, pages and parts, `totals-line` 7/7 and `prove-1-frame-order` 6/6 once more; the rest was not repeated.
+
+**Red without this packet too:** `page-budget` (home 58 parses for 52, stock by item 79 for 76; the same figures on batch 286 at 5402467863).
 
 ## Not checked
 The real sign-in; the assistant with a real model (its lines hold the same columns, by a unit test); an archived server; GitHub's Docker database.
