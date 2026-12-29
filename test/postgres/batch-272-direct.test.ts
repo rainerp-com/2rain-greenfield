@@ -3,12 +3,15 @@
  * BATCH-272, the second join: the supplier delivers straight to the customer
  * (DROP-SHIP-1) and bills it with tax (SALES-TAX-T7A). Tax that is claimed back
  * is no cost: the job costs 80.00 before and after, and nothing is on the shelf.
+ * Tax that is not claimed back is one (TAX-IN-COST-1).
  * Invented: tax A 10 % claimed back, tax B 4 % not.
  *
  * | step                          | to be billed | owed   | tax A | cost  |
  * | delivered at 80.00            |        80.00 |        |       | 80.00 |
  * | billed, 80.00 and tax A 8.00  |         0.00 |  88.00 |  8.00 | 80.00 |
  * | the bill is taken back        |        80.00 |   0.00 |  0.00 | 80.00 |
+ * | billed with tax B 3.20 too    |         0.00 |  91.20 |  8.00 | 83.20 |
+ * | that bill is taken back       |        80.00 |   0.00 |  0.00 | 80.00 |
  * | the delivery is taken back    |         0.00 |   0.00 |  0.00 |  0.00 |
  *
  * And the customer's side: delivered at 80.00, billed at 120.00 with both taxes,
@@ -27,7 +30,6 @@ import {
   directBooks,
   directSteps,
   RECEIVE,
-  refusal,
   SEND_BACK,
   stockDifference,
 } from '../helpers/direct-delivery-world.js';
@@ -104,12 +106,31 @@ test(
               '80',
             );
           const issue = `${ns}operation.${BILL}_action_issue`;
-          assert.match(
-            await refusal(w.posted(issue, await bill('BOTH'))),
-            /Tax B/u,
-            'tax that is not claimed back went onto delivered goods',
+          const taken = async (recordId: string) =>
+            w.succeeded(
+              await w.press(`${ns}operation.${BILL}_action_void`, {
+                recordId,
+                expectedRevision: (await w.world.read(BILL, recordId)).revision,
+                arguments: {},
+              }),
+            );
+          // TAX-IN-COST-1: tax B, 4 % of 80.00, is a cost of the goods, and
+          // they are at the customer: the job costs 83.20.
+          const both = await bill('BOTH');
+          await w.posted(issue, both);
+          assert.deepEqual(
+            await nonZero(),
+            { 1300: '8.00', 2000: '-91.20', 5000: '83.20' },
+            'the tax that is not claimed back is no cost of what was delivered',
           );
-          assert.deepEqual(await nonZero(), delivered);
+          assert.equal(await d.cost(job.recordId), '83.20');
+          assert.equal(await d.onHand(item), 0);
+          assert.deepEqual(await stockDifference(w, pool), [
+            { difference: '0', first: null },
+          ]);
+          await taken(both);
+          assert.deepEqual(await nonZero(), delivered, 'not back to the cent');
+          assert.equal(await d.cost(job.recordId), '80.00');
           const good = await bill('ONLY-A');
           await w.posted(issue, good);
           assert.deepEqual(
@@ -124,13 +145,7 @@ test(
           ]);
 
           // Both taken back, the later one first.
-          w.succeeded(
-            await w.press(`${ns}operation.${BILL}_action_void`, {
-              recordId: good,
-              expectedRevision: (await w.world.read(BILL, good)).revision,
-              arguments: {},
-            }),
-          );
+          await taken(good);
           assert.deepEqual(await nonZero(), delivered, 'not back to the cent');
           await d.confirm(
             SEND_BACK,

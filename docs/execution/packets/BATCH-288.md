@@ -64,3 +64,4 @@ A supplier's bill of 10 at 12.00 comes first, 4.20 of its tax cannot be claimed:
 ## The full run (52618715403)
 - `owner-clicks-purchase`, `owner-clicks-part-purchase`: BILL-FIRST-1 gave a field of Customize new words; the shared helper asks by them now.
 - `standing-authority`: `cost_waits.principal_id` (MADE-COST-1) stood in neither list. It says who carried the press out; the press uses up a person's signed yes before it writes. Named in the list with that reason; no program text changed.
+- `batch-272-direct`: it expected the refusal of tax that is not claimed back on goods delivered straight to the customer. TAX-IN-COST-1 took that refusal away (the owner's yes): such tax is a cost of the goods. The test now holds the figures, worked out by hand: 80.00 and 3.20 of tax make the job cost 83.20, 91.20 is owed, stock and books agree, and the bill taken back leaves 80.00. No program text changed.
