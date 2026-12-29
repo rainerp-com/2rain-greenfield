@@ -21,6 +21,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { withButtons } from '../helpers/scan-buttons.js';
+import { holdAnswers, scanKeys } from '../helpers/scanner-keys.js';
 
 const N = 'northstar.app:';
 const [KETTLES, WALKS] = ['custom_kettles', 'custom_walks'] as const;
@@ -132,8 +133,6 @@ test(
               url: app.baseUrl,
             },
           ]);
-          const scan = (page: Page, code: string) =>
-            page.keyboard.type(code).then(() => page.keyboard.press('Enter'));
           const walkPage = `${app.baseUrl}/?surface=${N}surface.${WALKS}_detail&record=${walk}&${N}parameter.${WALKS}_get_legal_entity_scope=${COMPANY}`;
           const list = `${app.baseUrl}/?surface=${N}surface.${KETTLES}_list&${N}parameter.${KETTLES}_list_legal_entity_scope=${COMPANY}`;
           const opened = async (address: string) => {
@@ -170,34 +169,15 @@ test(
             return rows;
           };
           const said = (page: Page) => page.locator('[data-scan-said]');
-          /** Holds back every answer whose address has this in it. */
-          const hold = async (page: Page, part: string) => {
-            let release = () => {};
-            let seen = () => {};
-            const free = new Promise<void>((resolve) => (release = resolve));
-            const asked = new Promise<void>((resolve) => (seen = resolve));
-            const which = (url: URL) => url.search.includes(part);
-            await page.route(which, async (route) => {
-              seen();
-              await free;
-              await route.continue().catch(() => undefined);
-            });
-            return {
-              asked,
-              release: () => release(),
-              end: () => page.unroute(which),
-            };
-          };
-
           await t.test(
             'scans made while the form opens are on it, in their order',
             async () => {
               const page = await opened(walkPage);
-              const held = await hold(page, 'start=');
-              await scan(page, 'KT-100');
-              await held.asked;
-              await scan(page, 'KT-200');
-              await scan(page, 'KT-100');
+              const held = await holdAnswers(page, 'start=');
+              await scanKeys(page, 'KT-100');
+              await held.asked();
+              await scanKeys(page, 'KT-200');
+              await scanKeys(page, 'KT-100');
               held.release();
               await page.waitForURL('**count=**');
               assert.deepEqual(
@@ -218,11 +198,11 @@ test(
             'three at once, with the first not looked up yet',
             async () => {
               const page = await opened(walkPage);
-              const held = await hold(page, 'scanned=KT-100');
-              await scan(page, 'KT-100');
-              await held.asked;
-              await scan(page, 'KT-200');
-              await scan(page, 'KT-300');
+              const held = await holdAnswers(page, 'scanned=KT-100');
+              await scanKeys(page, 'KT-100');
+              await held.asked();
+              await scanKeys(page, 'KT-200');
+              await scanKeys(page, 'KT-300');
               held.release();
               await page.waitForURL('**count=**');
               assert.deepEqual(await until(page, (rows) => rows.length === 3), [
@@ -238,11 +218,11 @@ test(
             'a page that has no place for it names it, and is not left',
             async () => {
               const page = await opened(list);
-              const held = await hold(page, `record=${red}`);
-              await scan(page, 'KT-100');
-              await held.asked;
-              await scan(page, 'KT-200');
-              await scan(page, 'NO-SUCH');
+              const held = await holdAnswers(page, `record=${red}`);
+              await scanKeys(page, 'KT-100');
+              await held.asked();
+              await scanKeys(page, 'KT-200');
+              await scanKeys(page, 'NO-SUCH');
               held.release();
               await page.waitForURL(`**record=${red}**`);
               await said(page).getByText('NO-SUCH').waitFor();
@@ -261,10 +241,10 @@ test(
             'a person who leaves the page reads what was not taken',
             async () => {
               const page = await opened(walkPage);
-              const held = await hold(page, 'scanned=');
-              await scan(page, 'KT-100');
-              await held.asked;
-              await scan(page, 'KT-200');
+              const held = await holdAnswers(page, 'scanned=');
+              await scanKeys(page, 'KT-100');
+              await held.asked();
+              await scanKeys(page, 'KT-200');
               await page.goto(list);
               held.release();
               await said(page)
@@ -318,7 +298,7 @@ test(
               );
               const asks = page.url();
               await page.locator('button').first().focus();
-              await scan(page, 'KT-100');
+              await scanKeys(page, 'KT-100');
               await page
                 .getByText('“KT-100” was not taken: this page takes no scan.')
                 .waitFor();

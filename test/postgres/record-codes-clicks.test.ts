@@ -27,6 +27,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { scanKeys } from '../helpers/scanner-keys.js';
 
 const N = 'northstar.app:';
 const KETTLES = 'custom_kettles';
@@ -149,11 +150,7 @@ test(
           /** Types as a handheld scanner does: the signs, then Enter. */
           const typed = async (box: Locator, code: string, on: Page = page) => {
             await box.click();
-            await on.keyboard.type(code);
-            await Promise.all([
-              on.waitForNavigation(),
-              on.keyboard.press('Enter'),
-            ]);
+            await Promise.all([on.waitForNavigation(), scanKeys(on, code)]);
           };
           const scan = (code: string, on: Page = page) =>
             typed(on.locator('.shell-search input[name="scan"]'), code, on);
@@ -525,8 +522,7 @@ test(
               await pool.query(`ALTER TABLE ${table} RENAME TO items_away`);
               try {
                 await page.locator('h1').first().click();
-                await page.keyboard.type('KT-850');
-                await page.keyboard.press('Enter');
+                await scanKeys(page, 'KT-850');
                 await page
                   .locator('[data-scan-said]', {
                     hasText: 'could not be looked up',

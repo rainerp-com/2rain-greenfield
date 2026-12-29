@@ -24,6 +24,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { scanKeys } from '../helpers/scanner-keys.js';
 
 const N = 'northstar.app:';
 const KETTLES = 'custom_kettles';
@@ -145,7 +146,7 @@ test(
             );
           /** What a scanner sends: keys as fast as they come, then Enter. */
           const scan = (code: string, end: 'Enter' | 'Tab' = 'Enter') =>
-            page.keyboard.type(code).then(() => page.keyboard.press(end));
+            scanKeys(page, code, end);
           /** Every form that is sent from here on. */
           const sent: string[] = [];
           page.on('request', (request) => {

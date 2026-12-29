@@ -24,6 +24,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { scanKeys, type ScanEnd } from '../helpers/scanner-keys.js';
 
 const N = 'northstar.app:';
 const KETTLES = 'custom_kettles';
@@ -185,11 +186,8 @@ test(
               .click();
             await page.waitForURL(/_detail/u);
           };
-          const scan = (code: string, ...ends: string[]) =>
-            page.keyboard.type(code).then(async () => {
-              for (const end of ends.length ? ends : ['Enter'])
-                await page.keyboard.press(end);
-            });
+          const scan = (code: string, ...ends: ScanEnd[]) =>
+            scanKeys(page, code, ...ends);
           const nowhere = () => page.locator('h1').first().click();
           const sent: string[] = [];
           page.on('request', (request) => {
@@ -395,7 +393,7 @@ test(
               for (const ends of [
                 ['Enter', 'Enter'],
                 ['Tab', 'Enter'],
-              ]) {
+              ] as const) {
                 await form(LOANS);
                 sent.length = 0;
                 await page.getByLabel(/^Name/u).fill('');

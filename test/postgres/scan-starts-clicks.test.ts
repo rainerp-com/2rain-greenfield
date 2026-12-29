@@ -21,6 +21,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { scanKeys } from '../helpers/scanner-keys.js';
 
 const N = 'northstar.app:';
 const [KETTLES, GUIDES, TOURS] = [
@@ -146,8 +147,7 @@ test(
             page.waitForLoadState('load', { timeout: 180_000 });
           const said = async () =>
             (await page.locator('main').innerText()).replace(/\s+/gu, ' ');
-          const scan = (code: string) =>
-            page.keyboard.type(code).then(() => page.keyboard.press('Enter'));
+          const scan = (code: string) => scanKeys(page, code);
           const home = () =>
             page.goto(`${app.baseUrl}/?surface=${N}surface.${KETTLES}_list`);
           const record = (of: string, id: string) =>

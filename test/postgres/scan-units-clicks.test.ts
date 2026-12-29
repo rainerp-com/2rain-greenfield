@@ -30,6 +30,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { buttonOn } from '../helpers/scan-buttons.js';
+import { scanKeys } from '../helpers/scanner-keys.js';
 
 const BASKETS = 'custom_baskets';
 const design = (): Json => {
@@ -125,8 +126,7 @@ test(
 
           /** Scans and reads what is said of it, on the page or by the page. */
           const scan = async (code: string, words: RegExp) => {
-            await page.keyboard.type(code);
-            await page.keyboard.press('Enter');
+            await scanKeys(page, code);
             const told = page
               .locator('[data-scan-did], [data-scan-said]')
               .filter({ hasText: words })
