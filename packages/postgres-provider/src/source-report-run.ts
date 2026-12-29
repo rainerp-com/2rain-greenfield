@@ -290,7 +290,7 @@ export async function runSourceReport(
   const moved: string[] = [];
   if (hasPeriod(source, choices)) {
     const first = firstPeriod(choices, asked, now.day, yearFrom);
-    const { from, through } = first.period;
+    const { from } = first.period;
     moved.push(...first.moved);
     times.push(first.period);
     if (choices.compare)

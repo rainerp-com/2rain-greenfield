@@ -26,7 +26,12 @@ import {
 } from '../../canonical-model/src/source-report-read.js';
 import { isFigureColumn } from '../../canonical-model/src/source-report-columns.js';
 import type { SourceReportChoices } from '../../canonical-model/src/source-report.js';
-import { NOT_SHOWN_TO_YOU, parts, type SqlInput } from './source-report-sql.js';
+import {
+  figureSqlText,
+  NOT_SHOWN_TO_YOU,
+  parts,
+  type SqlInput,
+} from './source-report-sql.js';
 
 /** One side: the choices of a report on it alone, and what was read for it. */
 export interface BesideSql {
@@ -280,8 +285,8 @@ export async function besideStatement(
       FROM set_apart GROUP BY ${keys},x,pair,lower(per COLLATE "default"))`;
   const told = `told AS (SELECT w.*,bool_or(pair=0 AND (x<>'' OR ${differsSql(input, bind)})) OVER (PARTITION BY ${keys},x) AS shown FROM (
       SELECT *,sum(an) OVER (PARTITION BY ${keys},x,pair) AS ka,sum(bn) OVER (PARTITION BY ${keys},x,pair) AS kb FROM added) w)`;
-  const cells = `pair,per,a::text AS a,an,au,b::text AS b,bn,bu`;
-  const summed = `pair,max(per),sum(a)::text,sum(an),sum(au),sum(b)::text,sum(bn),sum(bu),''::text,NULL::text,NULL::bigint,NULL::bigint`;
+  const cells = `pair,per,${figureSqlText('a')} AS a,an,au,${figureSqlText('b')} AS b,bn,bu`;
+  const summed = `pair,max(per),${figureSqlText('sum(a)')},sum(an),sum(au),${figureSqlText('sum(b)')},sum(bn),sum(bu),''::text,NULL::text,NULL::bigint,NULL::bigint`;
   const array = (name: string) =>
     `ARRAY[${list(n, (i) => `${name}${String(i)}::text`).join(',')}]`;
   // What stands under a name for rows without an answer, of both sides.
@@ -447,9 +452,9 @@ export async function openedStatement(
         ${value} AS value,${per} AS per,${day === undefined ? 'NULL::text' : p.text(day)} AS day,r.row_id
       FROM (${p.from}) r WHERE ${where.join(' AND ')}),
     added AS (SELECT coalesce(jsonb_agg(jsonb_build_object('per',per,'value',value) ORDER BY per COLLATE "C"),'[]') AS sums FROM (
-      SELECT max(per) AS per,sum(value)::text AS value FROM behind WHERE value IS NOT NULL GROUP BY lower(per COLLATE "default")) s)
+      SELECT max(per) AS per,${figureSqlText('sum(value)')} AS value FROM behind WHERE value IS NOT NULL GROUP BY lower(per COLLATE "default")) s)
     SELECT b.*,(SELECT count(*) FROM behind)::int AS every,added.sums FROM added LEFT JOIN (
-      SELECT record,cells,value::text AS value,per,row_id,day FROM behind
+      SELECT record,cells,${figureSqlText('value')} AS value,per,row_id,day FROM behind
       ORDER BY day COLLATE "C" NULLS LAST,row_id COLLATE "C" LIMIT ${String(most)} OFFSET ${String(from)}) b ON true
     ORDER BY b.day COLLATE "C" NULLS LAST,b.row_id COLLATE "C"`,
     values,

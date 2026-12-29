@@ -364,7 +364,6 @@ export async function runBeside(
     composeBeside({
       choices,
       ours: source,
-      theirs,
       reading,
       partly,
       hidden: kept,

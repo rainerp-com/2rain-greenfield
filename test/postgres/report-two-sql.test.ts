@@ -226,7 +226,6 @@ async function run(
   const part = composeBeside({
     choices,
     ours: OURS,
-    theirs: THEIRS,
     reading,
     partly: new Set(partly),
     hidden: new Set(kept.map((side) => hiddenFigure(side, 0))),

@@ -131,7 +131,6 @@ export type Side = 'ours' | 'theirs';
 export interface BesideInput {
   readonly choices: SourceReportChoices;
   readonly ours: EngineSourceDeclaration;
-  readonly theirs: EngineSourceDeclaration;
   readonly reading: BesideReading;
   /** Sides of which this person is not shown everything. */
   readonly partly: ReadonlySet<Side>;
@@ -187,7 +186,6 @@ function writer(sums: readonly BesideSum[], money: readonly boolean[]) {
 export function composeBeside({
   choices,
   ours,
-  theirs,
   reading,
   partly,
   hidden,

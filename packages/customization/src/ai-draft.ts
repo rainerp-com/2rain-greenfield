@@ -2270,7 +2270,7 @@ function sourceReportLines(
         `- ${sourceId} — ${source.label}: ${source.row}; ${source.speaksOf}; ${source.columns
           .map(
             ({ columnId, label, value, adds }) =>
-              `${columnId} "${label}" ${value.kind}${adds ? '+' : ''}${
+              `${columnId} "${label}" ${value.kind}${value.kind === 'record' && value.code ? ' with code' : ''}${adds ? '+' : ''}${
                 value.kind === 'choice'
                   ? ` (${value.options.map((o) => `${o.optionId} "${o.label}"`).join(', ')})`
                   : ''

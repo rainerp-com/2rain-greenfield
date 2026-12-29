@@ -204,18 +204,17 @@ export function sourceReportProblem(
   choices: SourceReportChoices,
   sourceOf: SourceOf,
 ): string | null {
-  const own = oneSideProblem(choices, sourceOf);
   const theirs = theirChoices(choices);
-  if (own !== null || !theirs) {
+  if (!theirs)
     return (
-      own ??
+      oneSideProblem(choices, sourceOf) ??
       (choices.figures.some((one) => one.turned)
         ? 'A figure is shown with the other sign only beside another list; a named line can be turned by itself.'
         : null)
     );
-  }
   return (
     besideProblem(choices) ??
+    oneSideProblem(choices, sourceOf) ??
     oneSideProblem(theirs, sourceOf) ??
     sidesProblem(
       choices,
