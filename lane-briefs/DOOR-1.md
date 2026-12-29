@@ -33,3 +33,9 @@ THE SECOND READ OF THE DESIGN: ACCEPT at 4220e59b2 (29 December, 02:35Z), with f
 FROM THE READ OF THE OUTSIDE PAGES' DOOR (another packet): an app's account counts as "not a person" on every path that asks for the owner there too (opening, closing, being named as a holder: the functions outside_door_*). If that packet is under you when you are final, one test of yours proves it; if not, write it in the record as owed at the join.
 
 FOR SLICE 2, FROM ASK-PERSON-1 (packet/ASK-PERSON-1; it lands first): it widens `workflow_proposals` with `asked_by` (open kind; you add `app` to the CHECK that names the columns of each kind, and keep "exactly one asker"), `proposal_id` as the key ((run, cursor) stays unique), and rows that want an ANSWER instead of a yes, never both. Yours: the list's new name "Waits for a yes" must also fit rows that want an answer, your reasons for a lapse, and your list of kinds. Take the shape as it stands there; do not make a second one.
+
+
+## FROM THE READ OF MAIL-1, 29 December (take along)
+- `north_star_program` inherits the rights of the page login under another name: look for every guard and function that asks "is it `north_star_runtime`" (by name, `session_user` or `current_user`) and would ask your login NOTHING; the program is asked at least as much as a person. List them in your record, a test of each kind. MAIL-1 turns its own guard round.
+- `connection_key_put` refuses connections whose kind belongs to another login (mail).
+- For the join: `INT-1a.expected-red.json` is changed by both of you: keep both.
