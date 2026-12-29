@@ -163,6 +163,22 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           }),
           SemanticQueryPolicyDeniedError,
         );
+        // Nor on a type of ours, where a person's own tick would open it.
+        const contacts = await world.role([
+          ...(await world.reads(['party'])),
+          [SHARED_READ, `${NS}entity.party`],
+        ]);
+        const paul = randomUUID();
+        await world.member(paul, contacts, companyA);
+        await assert.rejects(
+          world.app.runtime.queryGateway.invoke(await personView(paul), {
+            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+            queryId: `${NS}query.party_list`,
+            arguments: { includeArchived: false },
+          }),
+          SemanticQueryPolicyDeniedError,
+          'a person was told by the tick of a program',
+        );
         await world.revoke(both, SHARED_READ);
         assert.deepEqual((await ask()).body, NOTHING, 'the tick taken off');
       },

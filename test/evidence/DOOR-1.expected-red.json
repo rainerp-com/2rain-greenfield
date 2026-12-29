@@ -253,7 +253,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "a type that all companies share is told by its own tick alone",
-          "expected": "Missing expected rejection"
+          "expected": "a person was told by the tick of a program"
         }
       ]
     }
