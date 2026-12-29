@@ -2,7 +2,7 @@
 /**
  * COST-HOME-1, code review B1: stock is in the books and the built-in orders
  * are gone. A record type that brought goods in at a cost is taken out by a
- * rollback. Its cost is told to nobody, and work goes on: goods of the other
+ * rollback. Its cost is told to who could read it, and work goes on: goods of the other
  * type go back to the supplier and come in again, booked to the cent.
  */
 import assert from 'node:assert/strict';
@@ -17,6 +17,7 @@ import {
   centsOf,
   deliver,
   PEOPLE,
+  roleOf,
   valueOf,
 } from '../helpers/cost-home-world.js';
 import { type Json, ns } from '../helpers/part-for-record-designs.js';
@@ -62,10 +63,16 @@ test(
           );
           const stock = async () => (await c.balances()).inventory_asset;
           const item = await c.item('PUMP');
-          const hidden = async () => {
-            const told = await valueOf(w.runtime, PEOPLE.MANAGER, item);
-            assert.ok(typeof told === 'object', String(told));
-            assert.equal(told.inventory_value, null, 'the cost is told');
+          const hidden = async (value: string) => {
+            const { BUYER, MANAGER } = PEOPLE;
+            for (const [who, stated] of [
+              [MANAGER, value],
+              [BUYER, null],
+            ] as const) {
+              const told = await valueOf(w.runtime, who, item);
+              assert.ok(typeof told === 'object', String(told));
+              assert.equal(told.inventory_value, stated, 'the cost is told');
+            }
           };
           const lot = await c.buy(await c.supplier('ACME'), item, [
             { quantity: '10', cost: '8' },
@@ -83,9 +90,11 @@ test(
             assert.equal(rollbackAvailable, true);
             assert.match(
               String(rollbackHides),
-              /^This takes out “Deliveries” and “.+”\. If goods came in by them at a cost, average costs and stock values are then shown to nobody, you included,/u,
+              /^This takes out “Deliveries” and “.+”\. If goods came in by them at a cost, average costs and stock values are then shown only to who may read them today:/u,
             );
           });
+          // Everything the owner has, but the read of the type that goes.
+          await (await roleOf(w, pool))([`${DELIVERY}_read`]);
           const rolled = await w.service.rollback();
           assert.equal(rolled.status, 'rolledBack', JSON.stringify(rolled));
           assert.equal((await w.service.status()).rollbackHides, undefined);
@@ -103,7 +112,7 @@ test(
           await t.test('1 of the 8.00 goes back: 192.00 stays', async () => {
             await sendBack();
             assert.equal(await stock(), '19200');
-            await hidden();
+            await hidden('CAD 192.00');
           });
           await t.test('a billed one too, and it comes in again', async () => {
             const bill = await c.draftBill(lot, [
@@ -120,7 +129,7 @@ test(
             assert.equal(await centsOf(pool, again), '800');
             assert.equal(await stock(), '19200');
             await c.agree('after goods came in again');
-            await hidden();
+            await hidden('CAD 192.00');
           });
           await t.test(
             'with the type back the value is told again',
