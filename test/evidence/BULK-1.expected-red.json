@@ -201,6 +201,29 @@
           "expected": "1 !== 2"
         }
       ]
+    },
+    {
+      "name": "bulk-shipped-stock-in-its-order",
+      "claim": "Many of the shipped stock documents are posted in the order of their own dates, so that a piece missing once is taken off stock once.",
+      "file": "packages/canonical-model/src/inventory-document-posting.ts",
+      "original": "  legacyPostsBy: legacyInventoryPostsBy,\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/bulk-stock-days.test.ts"],
+        "namePattern": "twenty days, in the books|twenty counts of one shelf"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-stock-days.test.ts",
+          "name": "one piece that went to and fro on twenty days, in the books",
+          "expected": "projects stock below zero"
+        },
+        {
+          "file": "test/postgres/bulk-stock-days.test.ts",
+          "name": "twenty counts of one shelf, and a piece that was missing once",
+          "expected": "-   '19',"
+        }
+      ]
     }
   ]
 }

@@ -167,14 +167,14 @@ test(
         // The first count takes the missing piece off. The later ones were read
         // before that and would take it off again, so each is to be read anew.
         const one = await counted('19');
-        assert.deepEqual(one.tally, ['done', 1, 0, DAYS - 1]);
-        for (const { why } of one.left)
-          assert.match(why!, /review the count again/u);
         assert.deepEqual(await counts.value(one.item), [
           '19',
           'CAD 190.00',
           '0',
         ]);
+        assert.deepEqual(one.tally, ['done', 1, 0, DAYS - 1]);
+        for (const { why } of one.left)
+          assert.match(why!, /review the count again/u);
       },
       true,
       'purchases',

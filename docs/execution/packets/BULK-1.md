@@ -1,6 +1,6 @@
 # BULK-1: one change to many records, said once
 
-Status: CODE FINAL, 29 December 2026: accepted at 8cfc6830b5; the two small steps after it are done. In the local demo only; behind the real sign-in it is closed.
+Status: CODE FINAL, 29 December 2026: accepted at 15c6ae57c9; the one step after it is done and waits for its read. In the local demo only; behind the real sign-in it is closed.
 CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** One general job for any record type. The AI and a company's own button on a list describe it in the same words; it names an operation of the design, so it works on a type that was made this morning. The button is the one that exists (`tickedRows`): Customize adds, changes and takes it off.
@@ -37,7 +37,7 @@ CI tier: pull request
 
 **1. One by one, in the order of the moment that is posted by.** The stock engine refuses a slip dated before one of the same part that was already posted. So a job goes by that moment, then by id.
 
-- **Where the moment comes from:** the operation's own declaration (`postsBy`): the role `effectiveAt` or `date` of a posted document, or the document date of an item that is issued. No type and no field is named. Any other operation declares none and stays in the order of the ids: also the built-in receipt, shipment, count and stock movement, whose engine knows the date but whose operation does not say it.
+- **Where the moment comes from:** the operation's own declaration (`postsBy`): the role `effectiveAt` or `date` of a posted document, or the document date of an item that is issued. No type and no field is named. Any other operation declares none and stays in the order of the ids. For the shipped count and stock movement see the last step below.
 - **Fixed when the job is gathered**, as a number of its own beside each record. The order of the ids stays for all that is shown. The server reads the date itself, because who may post a slip may not always see it; the number is in no answer. What cannot be hidden: whoever watches a running job sees which records are done first.
 - **Where three go beside each other:** only records of the *same* moment do. The next moment begins when all of the earlier one have ended. When two do the same job at once (a page and the worker), the database gives nothing out while a record of an earlier moment is with somebody else. If an answer was lost, nothing later goes until it is known, two minutes at most.
 - **The rest** is gathered anew and has the same order. **Undo** goes the other way round; no operation that posts can be undone by a job today, so that is tested on the database function alone.
@@ -49,13 +49,41 @@ CI tier: pull request
 | 200 slips of 40 parts on 5 days, worst order of ids | 40 done, 160 refused, 11 s | 200 done, 44 s |
 | the same 200, where the ids happen to be in the right order | 200 done, 35 and 38 s | 200 done, 41 s |
 
-So it is about a tenth slower than three beside each other with luck: slips stood in each other's way before too, by the company's one book of costs. Invoices of many different days now go one after another; that was not measured.
+So it is about a tenth slower than three beside each other with luck: slips stood in each other's way before too, by the company's one book of costs. Invoices of many days: measured in the last step below.
 
-**2. The two true reasons.** A slip whose review cannot be read is tried once and says "Its review could not be read, so nothing was done to it: it has no lines, or somebody did this to it meanwhile." A running job of somebody who no longer works in the company is paused by the worker's function with that reason, so its 90 days run; the owner's list says it, and whoever comes back goes on where it was.
+**2. The two true reasons.** A slip whose review cannot be read is tried once and says "Its review could not be read, so nothing was done to it: it has no lines, or it is no longer in the state for this." A running job of somebody who no longer works in the company is paused by the worker's function with that reason, so its 90 days run; the owner's list says it, and whoever comes back goes on where it was.
 
 **Tests:** `document-stock-valued` (twenty slips; the review that cannot be read), `bulk-rest` (bills by their day, the rest, two at once, a lost answer, no day, one day beside each other; undo; somebody who left), `bulk-change` (the declaration). Seen red: the twenty slips before the cure; two at once with the condition of the database taken out; both reasons with their cure taken out. The 200 slips were measured by hand and are no test.
 
 **What ran:** whole files on real PostgreSQL: `document-stock-valued` 8, `bulk-rest` 15, `bulk-jobs` 16 (3,000 records: 7.9 ms each; one by one 19 ms, as before), `bulk-agent` 12, `bulk-list` 4; unit `bulk-change` 9. Types of the whole project, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red`; the database picture was made anew. Not run: the controls, the other files.
+
+## The one step after the fourth read (ACCEPT at 15c6ae57c9)
+
+**1. The shipped stock operations say by which moment they post.** The stock engine has one list of its own operations (`inventory-legacy-routes.json`, read by the compiler, the runtime and the database side). Each that books by a date now names it there (`postsBy`); every posting engine can, and the job asks the engines, no type. A movement (adjustment, transfer): its date and time. A count: the moment it was counted.
+
+- **Not in the design itself, and why:** a company's own document says it in the operation, with a role. The same key on a shipped operation would change the design and every fingerprint of it, need a new reader number, and meet BUILT-IN-OUT-1, which replaces that design. In the engine's list it also holds at once for designs that are published already.
+- **The built-in receipt and shipment** are left as they are: they go away with BUILT-IN-OUT-1.
+- **An operation without a date of its own:** of what the design ships with after that packet, none that books something is left without one (a unit test lists all three that book: movement, count, journal draft). So no sentence was added to the review of a job; there is no case in which anybody could read it.
+
+**2. By hand and as a test, on the shipped operations, the last day with the lowest id** (`bulk-stock-days`):
+
+| Twenty of one item on twenty days | Before | After |
+|---|---|---|
+| transfers of one piece, to and fro, in the books | 1 done, 19 refused | 20 done; 1 on hand, CAD 33.33, the account the same, and 0.00 after it is taken |
+| counts of one shelf, nothing missing, outside the books | not run | 20 done; 20 on hand, CAD 200.00 |
+| counts of one shelf, one of 20 missing, all read before any was posted, outside the books | **20 done, 0 on hand: the one piece was taken off twenty times** (18 and 19 times in other runs, because three go beside each other) | 1 done, 19 on hand, CAD 190.00; 19 say "review the count again" |
+
+The last row is a fault that nobody was told of, so it has a control.
+
+**3. 500 invoices of a company's own type**, one line each: on 30 days 39.0 s; on one day 36.7 and 39.3 s. No slower: those of one day still go three beside each other. Measured by hand, no test.
+
+**4. From the read:** the sentence of a review that cannot be read (above); "no longer works in this company" is asked again when it is shown, so it is gone once the person is back (`bulk-rest`); an index on what is `begun`. For the second, one more function that nobody can call, `bulk_job_left`; the worker's function asks it too, in place of its own copy.
+
+**What ran**, whole files on real PostgreSQL, all green: `bulk-stock-days` 2, `bulk-rest` 15, `bulk-jobs` 16 (3,000 records: 5.6 ms each), `bulk-agent` 12, `document-stock-valued` with `count-books-together` 16, `transfer-in-books` with `bulk-list` 11. Unit, compiler and architecture files that touch it: 64. Types of the whole project, eslint and prettier on touched files, `regen-shared --check`, `check-expected-red`, `check:schema` with the picture made anew. The new control was seen red and put back by the official runner. Not run: the other ten controls, the other files; `check-records.sh` cannot run here, because this clone has no older history. BUILT-IN-OUT-1 is not merged here; its design was read.
+
+**Limits**
+- **Between two jobs there is no order.** Receipts of 1 to 5 May are posted first; an issue of 2 May in a second job is then refused, and named.
+- **Adjustments and counts of a company that keeps its stock in the books cannot be posted by a job**: each is refused with "Nobody has read yet what this would book", since a person reads its figures first. That was so before and is not a matter of order. Transfers can.
 
 ## For the owner: everything new in the database (migration `0400_bulk_jobs.sql`)
 
@@ -77,11 +105,11 @@ Fourteen functions can be called, thirteen by the pages and one by the worker. A
 | `bulk_job_take`, `bulk_job_mark` | gives out the next records, **since the third read** in the order of posting, and writes down what became of them |
 | `bulk_job_undo` | makes the job that puts another one back; it refuses while the last piece is ending |
 | `bulk_job_look`, `bulk_jobs_mine`, `bulk_job_rows`, `bulk_job_reasons` | how far it is, my jobs, examples and what was not done, counted reasons |
-| **new:** `bulk_jobs_company` | for an owner of the business alone: which jobs run in the company, whose, with what operation, how many and how far. No value, no search, no record |
+| **new:** `bulk_jobs_company` | for an owner of the business alone: which jobs run in the company, whose, with what operation, how many and how far. No value, no search, no record. **Changed after the fourth read:** that its person left is told only while it is so |
 | **new:** `bulk_job_company_stop` | for an owner of the business alone: stops one of them. What was done stays done |
 | `bulk_jobs_due` (worker only) | which jobs run, whose, in which company; not what they do. **Changed after the second read:** each time it also stops one job that was paused for 90 days, and empties one job whose time is over. **Changed after the third read:** and it pauses the jobs of whoever no longer works in the company |
 
-They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Three more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over; **changed after the second read:** it also sets the 90 days when a job is paused). The number 0400 is provisional.
+They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Four more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_left` (**new after the fourth read:** whether its person no longer works there), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over; **changed after the second read:** it also sets the 90 days when a job is paused). The number 0400 is provisional.
 
 ## WHAT OTHERS MAY USE
 
@@ -151,7 +179,7 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - `test/postgres/bulk-list.test.ts`: the button by clicking, in a browser.
 - `test/unit/bulk-change.test.ts`: the values and the AI's words.
 - `test/postgres/bulk-rest.test.ts` (new): the cures B1 to B3 and S1, the two rulings, on the running application with a bill and two more types a company made; the owner's list and button by their pages.
-- **Controls** (`test/evidence/BULK-1.expected-red.json`), ten. The tenth is of the second read: a slip written again after a deadlock is asked again. Of the nine, four are new: lines changed since the yes; the rest holds only what was not done; undo beside a piece; an owner alone. Two were pointed at the new code: a limit after the start, an amount changed by a line. The six new or changed ones, and "what was sent is not sent again", were seen red for their own reason and put back by the official runner; the other two stand on lines that did not change.
+- **Controls** (`test/evidence/BULK-1.expected-red.json`), eleven; the eleventh is of the last step. The tenth is of the second read: a slip written again after a deadlock is asked again. Of the nine, four are new: lines changed since the yes; the rest holds only what was not done; undo beside a piece; an owner alone. Two were pointed at the new code: a limit after the start, an amount changed by a line. The six new or changed ones, and "what was sent is not sent again", were seen red for their own reason and put back by the official runner; the other two stand on lines that did not change.
 
 **What ran on the merged tree.** Types of the whole project; eslint and prettier on touched files; `regen-shared --check`; `check-expected-red`; the database picture made anew. PostgreSQL: `bulk-rest` 11, `bulk-agent` 11, `agent-limits-amount` 18, `agent-run-worker` 25, `agent-run-store` 11, `ai-limits-button` 4, `bulk-jobs` 15 (there with 300 records in place of 3,000). On the cures before the merge: `bulk-jobs` with 3,000 and `bulk-list` 3. `test/agent` 111; all 54 files of architecture; the 327 unit, integration and compiler files that touch what changed. Not run: the other unit files and the browser specs.
 
