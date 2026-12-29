@@ -22,7 +22,7 @@ export function priceAnswer(
 ): RecordPartAnswer {
   if (price.status === 'withheld')
     return notTold(TIME_PRICE_SOURCE, 'withheld');
-  const { parts, said, total, currency } = price;
+  const { parts, said, inIt = [], total, currency } = price;
   // One line alone is its own total.
   const alone = parts.length === 1 && parts[0]!.name === null;
   return {
@@ -34,17 +34,18 @@ export function priceAnswer(
           TIME_PRICE_COLUMNS,
           part.recordId,
           [part.name ?? 'This record', part.amount, part.currency],
-          part.said,
+          alone ? [...inIt, ...part.said] : part.said,
         ),
       ),
       ...(total === undefined || alone
         ? []
         : [
-            row(TIME_PRICE_COLUMNS, `${recordId} total`, [
-              'Total',
-              total,
-              currency,
-            ]),
+            row(
+              TIME_PRICE_COLUMNS,
+              `${recordId} total`,
+              ['Total', total, currency],
+              inIt,
+            ),
           ]),
     ],
     say: said,

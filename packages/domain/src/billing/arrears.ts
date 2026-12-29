@@ -17,6 +17,7 @@ import {
   ServiceUseSnapshotSchema,
 } from '../../../canonical-model/src/service-evidence.js';
 import { BillingCalendar, instant, iso } from './calendar.js';
+import { decimal, Fraction, integer, one, zero } from './fraction.js';
 import {
   occurrences,
   openedOccurrences,
@@ -385,6 +386,8 @@ export function reviewArrearsCharges(
           cents?: string;
           /** The same by part of the rule. */
           parts?: Readonly<Record<string, string>>;
+          /** OUTSIDE-1: what of it only a least amount or time added. */
+          least?: LeastAdded;
         }
       | undefined;
     /** PAUSE-RENT-1: the same with its pauses counted as use, only when it has
@@ -607,7 +610,11 @@ function wholePrice(
   evidence: BillingQuoteEvidence,
   use: ServiceUseInput | undefined,
   until: string,
-): { readonly cents: string; readonly parts: Record<string, string> } {
+): {
+  readonly cents: string;
+  readonly parts: Record<string, string>;
+  readonly least: LeastAdded;
+} {
   const end = evidence.serviceEnd ?? until;
   const { lines } = quoteBillingCycle(
     plan,
@@ -631,7 +638,81 @@ function wholePrice(
       Object.values(parts).reduce((sum, cents) => sum + BigInt(cents), 0n),
     ),
     parts,
+    least: leastAdded(plan, evidence, use, lines, until),
   };
+}
+
+/** OUTSIDE-1: what a least amount or a least time of a rule added to its whole
+ * price, in the cents of its lines. */
+export interface LeastAdded {
+  /** By part of the rule; null where a least one is stated and what it added
+   * cannot be told apart. */
+  readonly parts: Readonly<Record<string, string | null>>;
+  /** Its least time ends after what is agreed, and all of it is charged. */
+  readonly longer?: true;
+}
+/** Read from what the calculation says of its own lines; nothing is priced
+ * again, and what it does not say is null. */
+function leastAdded(
+  plan: BillingPlan,
+  evidence: BillingQuoteEvidence,
+  use: ServiceUseInput | undefined,
+  lines: ReturnType<typeof quoteBillingCycle>['lines'],
+  until: string,
+): LeastAdded {
+  const term = evidence.noMinimum ? undefined : use?.earlyReturn?.minimumTerm;
+  const parts: Record<string, string | null> = {};
+  for (const c of plan.components) {
+    if (c.kind !== 'time' || !(c.minimumMoney || c.minimumDuration)) continue;
+    let added: bigint | null = 0n;
+    for (const line of lines.filter((one) => one.componentId === c.id)) {
+      const cents = withoutLeast(line.derivation);
+      added =
+        added === null || cents === null
+          ? null
+          : added + BigInt(line.entitlementCents) - cents;
+    }
+    if (added !== 0n) parts[c.id] = added === null ? null : String(added);
+  }
+  return {
+    parts,
+    ...(term &&
+      minimumTermEnd(evidence, term) > instant(until) && {
+        longer: true as const,
+      }),
+  };
+}
+/** A fraction as `Fraction.toString` writes it, or a decimal of a price. */
+const fractionOf = (text: string) => {
+  const [n, d] = text.split('/');
+  return d === undefined ? decimal(text) : new Fraction(BigInt(n!), BigInt(d));
+};
+/** What a time line comes to by its windows alone, before a least amount;
+ * null where one of them was priced another way. */
+function withoutLeast(derivation: readonly unknown[]): bigint | null {
+  let sum = zero;
+  for (const window of derivation as readonly Readonly<
+    Record<string, unknown>
+  >[]) {
+    const { raw, cap, quantity, discountRate } = window;
+    if (
+      typeof raw !== 'string' ||
+      typeof quantity !== 'string' ||
+      window.agreed
+    )
+      return null;
+    const price = fractionOf(raw);
+    const kept =
+      typeof discountRate === 'string'
+        ? one.minus(decimal(discountRate).over(integer(100)))
+        : one;
+    sum = sum.plus(
+      (typeof cap === 'string' ? price.min(fractionOf(cap)) : price)
+        .times(kept)
+        .times(fractionOf(quantity)),
+    );
+  }
+  return sum.cents();
 }
 
 /** More is billed than the time until the review costs. */

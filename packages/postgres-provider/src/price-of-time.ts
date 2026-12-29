@@ -32,7 +32,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { liveBookings } from './billing-corrected.js';
+import { correctedUse, liveBookings } from './billing-corrected.js';
 import {
   bindingRefusal,
   refuseStoppedCharge,
@@ -89,6 +89,9 @@ export type PriceOfTime =
       readonly total?: string;
       readonly currency?: string;
       readonly parts: readonly PricedPart[];
+      /** Beside the total: what of it is not the time itself, and what no bill
+       * asks. The amounts named add up to the total. */
+      readonly inIt?: readonly string[];
       /** About the whole: when it was asked, what is not in it, why no total. */
       readonly said: readonly string[];
     };
@@ -98,7 +101,7 @@ const CONCURRENCY = 4;
 const TOGETHER = 50;
 /** How long a page of records is worked out before the rest say so. */
 const PAGE_MS = 2_000;
-/** How many lines without a price are called by name. */
+/** How many lines without a price, or fees, are called by name. */
 const NAMED = 6;
 const HIDDEN =
   'Not everything on this record is shown to you, so there is no total.';
@@ -109,10 +112,108 @@ const HANDED_OVER =
 const FOR_ONE =
   'Nothing is booked on it yet: this is for one, in the dates agreed here.';
 
+/** What an amount is made of, by the calculation that made it. */
+interface Made {
+  /** The time by itself. */
+  readonly time: bigint;
+  /** What a least amount added to it, by the name of its rule. */
+  readonly least: ReadonlyMap<string, bigint>;
+  /** Each fee, deposit or percentage. */
+  readonly fees: ReadonlyMap<string, bigint>;
+  /** What is so of a rule and has no amount of its own. */
+  readonly also: ReadonlySet<string>;
+  /** Of all of it: what no button drafts. */
+  readonly unbilled: bigint;
+}
+/** What one rule's price is made of. Its main part is called as the rule is,
+ * a further one by its own name. */
+function madeOf(
+  { plan, bindings }: Rule,
+  { cents, parts, least }: Awaited<ReturnType<typeof billingPlannedPrice>>,
+): Made {
+  let time = 0n;
+  const added = new Map<string, bigint>();
+  const fees = new Map<string, bigint>();
+  const also = new Set<string>();
+  for (const [k, { id, kind }] of plan.components.entries()) {
+    const name = k ? id.replace(/_/gu, ' ') : plan.id;
+    const own = BigInt(parts[id] ?? '0');
+    if (kind !== 'time') {
+      if (own) fees.set(name, own);
+      continue;
+    }
+    const more = least.parts[id];
+    if (more === null) also.add(leastUnknown(name));
+    if (more) added.set(name, BigInt(more));
+    time += own - BigInt(more ?? '0');
+  }
+  if (least.longer) also.add(leastTime(plan.id));
+  return {
+    time,
+    least: added,
+    fees,
+    also,
+    unbilled: bindings.drafts ? 0n : BigInt(cents),
+  };
+}
+function addedUp(all: readonly Made[]): Made {
+  const sum = (of: (one: Made) => bigint) =>
+    all.reduce((total, one) => total + of(one), 0n);
+  const byName = (of: (one: Made) => ReadonlyMap<string, bigint>) => {
+    const names = new Map<string, bigint>();
+    for (const [name, cents] of all.flatMap((one) => [...of(one)]))
+      names.set(name, (names.get(name) ?? 0n) + cents);
+    return names;
+  };
+  return {
+    time: sum((one) => one.time),
+    least: byName((one) => one.least),
+    fees: byName((one) => one.fees),
+    also: new Set(all.flatMap((one) => [...one.also])),
+    unbilled: sum((one) => one.unbilled),
+  };
+}
+const leastUnknown = (rule: string) =>
+  `“${rule}” has a least amount or a least time, which may count here.`;
+const leastTime = (rule: string) =>
+  `“${rule}” has a least time that is longer than what is agreed here, and all of it is charged.`;
+/** Beside an amount: nothing where all of it is the time itself. Whoever is
+ * told an amount may read every rule and every line in it (`mayRead`). */
+function inItWords({ time, least, fees, also, unbilled }: Made): string[] {
+  const named = [
+    ...[...least].map(
+      ([rule, cents]) =>
+        [cents, `added by the least amount of “${rule}”`] as const,
+    ),
+    ...[...fees].map(([name, cents]) => [cents, `for “${name}”`] as const),
+  ];
+  const rest = named.slice(NAMED).reduce((sum, [cents]) => sum + cents, 0n);
+  const all = [
+    ...(time ? [[time, 'for the time itself'] as const] : []),
+    ...named.slice(0, NAMED),
+    ...(rest ? [[rest, 'for others'] as const] : []),
+  ];
+  return [
+    ...(named.length
+      ? [
+          `In it: ${all.map(([cents, what]) => `${centsAmount(cents)} ${what}`).join(', ')}.`,
+        ]
+      : []),
+    ...also,
+    ...(unbilled
+      ? [`Of this, ${centsAmount(unbilled)} is not billed by a button.`]
+      : []),
+  ];
+}
+
+/** The page took its time: this part was not worked out. */
+class OutOfTime extends Error {}
+
 /** A booking as the history of its record tells it last. */
 const BookedInHistory = z.object({
   bookings: z.array(
     z.object({
+      bookingId: z.string(),
       slotId: z.string(),
       state: z.string(),
       quantity: z.string().nullish(),
@@ -224,7 +325,35 @@ const isSnapshotLost = (error: unknown) =>
   error instanceof ReadSnapshotIntegrityError ||
   error instanceof ReadSnapshotScopeError;
 
+/** Why no amount can be told, in words of its own. */
+class CannotTell extends Error {}
+/** Which bills count no more once it goes out: Generate tells them by the
+ * change that begins the use, and that one is still to come. All that was
+ * billed was for hand-overs that were taken back: of other bookings (`since`)
+ * or of the one that stands (`again`). */
+function takenBack(
+  earlier: readonly string[],
+  {
+    bookingId,
+    neverOut,
+  }: {
+    readonly bookingId?: string;
+    readonly neverOut: Awaited<ReturnType<typeof readServiceUse>>;
+  },
+) {
+  if (!earlier.length) return null;
+  const next = String(BigInt(neverOut.snapshot.cursor) + 1n);
+  if (bookingId === undefined || !earlier.includes(bookingId))
+    return { since: next, again: undefined };
+  if (earlier.length > 1)
+    throw new CannotTell(
+      'It was billed for more than one hand-over that was taken back, so what its next charge keeps cannot be told.',
+    );
+  return { since: undefined, again: next };
+}
+
 function whyNot(error: unknown): string {
+  if (error instanceof CannotTell) return error.message;
   const stopped = stoppedSentence(error);
   if (stopped !== null) return stopped;
   const why = bindingRefusal(error);
@@ -285,6 +414,8 @@ export function priceOfTime(
     | { readonly refused: string }
     | {
         readonly dates: { readonly start: string; readonly end: string } | null;
+        /** The booking they are of; absent where nothing is booked. */
+        readonly bookingId?: string;
         /** What was read to know it, for the price of the same record. */
         readonly neverOut: Awaited<ReturnType<typeof readServiceUse>>;
       }
@@ -353,6 +484,7 @@ export function priceOfTime(
     };
     return {
       dates: { start: iso(booked.agreed.start), end: iso(booked.agreed.end) },
+      bookingId: booked.bookingId,
       neverOut,
     };
   }
@@ -362,10 +494,12 @@ export function priceOfTime(
     company: string,
     rule: Rule,
     { result, record, args }: Read,
+    beforeWork: () => void,
   ): Promise<
     | { readonly refused: string }
     | {
         readonly cents: bigint;
+        readonly made: Made;
         readonly currency: string;
         readonly asOf: string;
         readonly forOne: boolean;
@@ -389,10 +523,21 @@ export function priceOfTime(
         record: {},
         booked: booked ? (booked.dates ?? 'asAgreed') : null,
         ...(booked && { neverOut: booked.neverOut }),
+        beforeWork,
+        asCharged: async () => {
+          if (!booked) return null;
+          const { earlier = [] } =
+            (await correctedUse(
+              { view, queryGateway, company, recordId: record.recordId },
+              rule,
+            )) ?? {};
+          return takenBack(earlier, booked);
+        },
       },
     );
     return {
       cents: BigInt(price.cents),
+      made: madeOf(rule, price),
       currency: price.currency,
       asOf: price.asOf,
       forOne: booked?.dates === null,
@@ -447,9 +592,12 @@ export function priceOfTime(
   type Told =
     | null
     | 'none'
+    /** It was not reached in time. */
+    | 'late'
     | {
         readonly shown: PricedPart;
         readonly cents?: bigint;
+        readonly made?: Made;
         readonly asOf: readonly string[];
         readonly zone: string | null;
       };
@@ -507,6 +655,7 @@ export function priceOfTime(
     company: string,
     storage: StorageTargetPayloadV1,
     { name, entity, record, rules: priced, stops }: Part,
+    beforeWork: () => void,
   ): Promise<Told> {
     // First of all, whether this person may read it: the lines were found
     // without asking that.
@@ -523,14 +672,18 @@ export function priceOfTime(
     if (stop !== null)
       return { shown: { ...base, said: [stop] }, asOf: [], zone: null };
     if (!rules.length) return 'none';
-    const amounts: { readonly cents: bigint; readonly currency: string }[] = [];
+    const amounts: {
+      readonly cents: bigint;
+      readonly currency: string;
+      readonly made: Made;
+    }[] = [];
     const asOf: string[] = [];
     const why = new Set<string>();
     let zone: string | null = null;
     let forOne = false;
     for (const { rule, read } of rules)
       try {
-        const price = await priceBy(view, company, rule, read);
+        const price = await priceBy(view, company, rule, read, beforeWork);
         if ('refused' in price) why.add(price.refused);
         else {
           amounts.push(price);
@@ -540,6 +693,7 @@ export function priceOfTime(
         }
       } catch (error) {
         if (isSnapshotLost(error)) throw error;
+        if (error instanceof OutOfTime) return 'late';
         why.add(whyNot(error));
       }
     const currency = amounts[0]?.currency;
@@ -556,6 +710,7 @@ export function priceOfTime(
         said: forOne ? [FOR_ONE] : [],
       },
       cents,
+      made: addedUp(amounts.map(({ made }) => made)),
       asOf,
       zone,
     };
@@ -565,7 +720,7 @@ export function priceOfTime(
     view: RequestRuntimeView,
     company: string,
     found: Found,
-    told: readonly Told[],
+    told: readonly Exclude<Told, 'late'>[],
   ): Promise<PriceOfTime> {
     // One part that is not theirs to read: no part of it is named either.
     if (told.includes(null)) return refused(HIDDEN);
@@ -574,9 +729,12 @@ export function priceOfTime(
       .sort((a, b) => byLineName(a.shown, b.shown));
     const shown = parts.map((one) => one.shown);
     const without = await withoutPrice(view, company, found);
+    // Without a total each amount says itself what is in it.
     const none = (why: string): PriceOfTime => ({
       status: 'refused',
-      parts: shown,
+      parts: parts.map(({ shown, made }) =>
+        made ? { ...shown, said: [...shown.said, ...inItWords(made)] } : shown,
+      ),
       said: [why, ...without],
     });
     const [first] = parts;
@@ -594,11 +752,13 @@ export function priceOfTime(
       );
     const asked = parts.flatMap(({ asOf }) => asOf).sort();
     const zone = parts.find((one) => one.zone !== null)?.zone ?? null;
+    const inIt = inItWords(addedUp(parts.map(({ made }) => made!)));
     return {
       status: 'price',
       total: centsAmount(parts.reduce((sum, { cents }) => sum + cents!, 0n)),
       currency: currency!,
       parts: shown,
+      ...(inIt.length && { inIt }),
       said: [
         `Before tax, at the prices known on ${companyMomentWords(asked.at(-1)!, zone)}. A price published later may change it.`,
         ...without,
@@ -738,6 +898,11 @@ export function priceOfTime(
         );
         const told = new Map<string, Told>();
         const until = now() + PAGE_MS;
+        // A record is worked out whole or not at all, and the first one always:
+        // one group holds many records, and one of them can take a second.
+        const inTime = (id: string) => () => {
+          if (!id.startsWith('0.') && now() > until) throw new OutOfTime();
+        };
         for (let from = 0; from < rows.length; from += TOGETHER) {
           // The first record is always worked out.
           if (from >= of[0]!.parts.length && now() > until) break;
@@ -747,7 +912,7 @@ export function priceOfTime(
           for (const [id, one] of await readPageRows(
             [...some.keys()],
             CONCURRENCY,
-            (id) => tellPart(view, company, storage, some.get(id)!),
+            (id) => tellPart(view, company, storage, some.get(id)!, inTime(id)),
           ))
             told.set(id, one);
         }
@@ -755,7 +920,7 @@ export function priceOfTime(
         for (const [k, { record, own, parts, many }] of of.entries()) {
           const its = parts.flatMap((_, n) => {
             const one = told.get(`${String(k)}.${String(n)}`);
-            return one === undefined ? [] : [one];
+            return one === undefined || one === 'late' ? [] : [one];
           });
           answers.set(
             record.recordId,
@@ -774,6 +939,7 @@ export function priceOfTime(
 /** What stands beside the figure of a list: each reason once, with its line. */
 const noteOf = (price: Exclude<PriceOfTime, { status: 'withheld' }>): string =>
   [
+    ...(price.inIt ?? []),
     ...price.said,
     ...price.parts.flatMap(({ name, said }) =>
       said.map((words) => (name === null ? words : `${name}: ${words}`)),
