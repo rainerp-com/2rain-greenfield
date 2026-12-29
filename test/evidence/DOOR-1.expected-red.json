@@ -101,6 +101,11 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
           "expected": "error: 'a key'"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "whatever asks for a login by name asks the answering one no less",
+          "expected": "north_star_internal\\.is_not_a_person"
         }
       ]
     },
