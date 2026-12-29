@@ -315,26 +315,43 @@ test(
                 /Bolt: line 2, How many 1, added\. Found as 4711 at Bo\./u,
               );
               assert.equal(await lines.count(), 2);
-              // The same in a pop-up over it.
-              await box('Line 2 bulb').click();
-              await page.getByRole('option', { name: '+ New bulb' }).click();
-              await page.locator('dialog[open]').waitFor();
-              await page
-                .locator('dialog[open]')
-                .getByLabel(/^Name/u)
-                .press('Tab');
-              await scannerTypes(page, '4712', 'Enter');
-              await told.filter({ hasText: '4712' }).waitFor();
-              assert.match(
-                await told.innerText(),
-                /“4712” is only a part of a name or number\. Nothing was changed/u,
-              );
-              // On its own page, which has no form.
+              // On its own page, which has no form, and in a pop-up over it:
+              // the box of one, as every pop-up shows a link to choose.
               await page.goto(
                 `${app.baseUrl}/?surface=${N}surface.custom_crate_detail&record=${saved}&${N}parameter.custom_crate_get_legal_entity_scope=${COMPANY}`,
               );
               await scan('4712');
               await told.filter({ hasText: '4712' }).waitFor();
+              assert.match(await told.innerText(), /Nothing was changed/u);
+              await page.evaluate(
+                ([takes, ...bulbs]) => {
+                  const popup = document.createElement('dialog');
+                  const select = document.createElement('select');
+                  select.id = 'over-it';
+                  select.dataset.takes = takes!;
+                  select.dataset.takesLabel = 'Bulb';
+                  select.append(new Option('None', ''));
+                  for (const one of bulbs) {
+                    const [id, name] = one.split(' ');
+                    select.append(new Option(name, id));
+                  }
+                  popup.append(select);
+                  document.body.append(popup);
+                  popup.showModal();
+                },
+                [entity('bulb'), `${hinge} Hinge`, `${bolt} Bolt`],
+              );
+              const over = page.locator('#over-it');
+              await over.focus();
+              await scannerTypes(page, '4711', 'Enter');
+              await told
+                .filter({ hasText: 'Bulb: Bolt. Found as 4711 at Bo.' })
+                .waitFor();
+              assert.equal(await over.inputValue(), bolt);
+              await over.selectOption('');
+              await scannerTypes(page, '4712', 'Enter');
+              await told.filter({ hasText: '4712' }).waitFor();
+              assert.equal(await over.inputValue(), '');
               // Where nobody is named, the note says whose code it was.
               const free = await add('crate', { name: 'Free' });
               await add(
