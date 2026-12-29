@@ -1,0 +1,15 @@
+# CURRENCY-1: other currencies (THE DESIGN ONLY, no program code yet)
+
+**A company adds this by** naming a second currency, its accounts for gains and losses, and who types the rates, **sees then** a currency on its papers and accounts, **and without it** nothing speaks of currencies.
+
+BLOCKS-ROUND.md holds for you whole (its base does not); in BOOKS-PLAN.md "Rules for every piece" and the paragraph of your piece hold. READ FIRST what was found: `git show d88e3d9fad:docs/execution/packets/BOOKS-CHECK-0.md`, the part of your piece and "Every place where a payment is put on its paper today". Do not search again for what stands there; say where it is wrong. Branch packet/CURRENCY-1 from 8533dff33061cb69aa05f08d4bb337fedd2c6684 (packet/BATCH-288). Migration number for now: 0426. The page side hangs on BOOKS-PARTS-1 (packet/BOOKS-PARTS-1, being designed): offer your buttons, lists and tasks through the shared catalogues, never in bookkeeping/workspace.ts. Test of every piece: a company without it has the same screens as before; one that has it takes it off again and its history stays.
+
+**You write the design,** docs/execution/packets/CURRENCY-1.md, at most 200 lines. Critical: every posting. Quarry: FX-LANDING-1 (its seven rulings stand at the end of BOOKS-CHECK-0; its writer is old, never take it).
+
+**Decided by the owner:** US dollars go on. The company names the accounts for gains and losses. A rate typed by a person and the gain or loss land together, never the first alone. Tax on papers in another currency stays refused until the accountant names the rate. No rate feed now. **From the standard (IAS 21):** a bill of 100.00 USD booked at 135.00 and paid at 138.00 costs 3.00, in the period in which it is paid; open amounts are worked out again at the month's end and turned back.
+
+**The design settles,** each with its reason and its cost: the home currency of a company (none is stored today; it cannot change once books hold entries); the home amount on every line and balance, also for the entries that exist, without touching a posted entry; one entry with two currencies; rounding when a bill is paid in parts, so that the parts end at zero; who types a rate, for which day, how old it may be, how it is corrected; bank accounts in dollars; the month's end; every reader of the books that adds amounts today and must never add two currencies; the list of today's refusals of a second currency and which of them fall; the change to ADR-0093; "the one place" where a payment is put on its paper, agreed with packet/BANK-MATCH-1 (read its design; write to it through your record); a company in another currency in the combined statements later.
+
+**Give the figures by hand:** 1,000.00 USD at 1.35 paid at 1.38 is a loss of 30.00 CAD; paid in two halves it adds up to the same; three uneven parts end at zero; one month's end between; a missing and an old rate refuse. Then the slices, each landing whole, with tests, migrations, functions and rights for the owner's list.
+
+First line of the commit: DESIGN READY CURRENCY-1. One read follows, then its cures; the build starts by a new brief. Open no pull request.
