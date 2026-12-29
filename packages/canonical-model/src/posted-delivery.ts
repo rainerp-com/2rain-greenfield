@@ -147,7 +147,7 @@ export const loneDeliveries = (
       ].flatMap((line) => loneDeliveryPath(revision, line) ?? []);
 
 /** The links of such an arrival that can say who supplied it. One added later
- * is optional; an arrival that leaves it empty has no bill (0402). */
+ * is optional; an arrival that leaves it empty has no bill (0407). */
 export const deliveryAccounts = (
   model: VersionedNormalizedApplicationPackage,
   deliveryEntityId: string,

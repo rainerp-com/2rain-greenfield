@@ -451,7 +451,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   takeOffFiles   a file is taken off a record with a reason, and put back
  * and DROP-SHIP-1, stock and money (migration 0311):
  *   directDelivery the supplier delivers to the customer: goods in and out at once
- * and BILL-FIRST-1, money (migration 0402):
+ * and BILL-FIRST-1, money (migration 0407):
  *   billArrivalAlone a supplier's bill is compared with its arrival, without an order
  */
 export const STAFF_PARTS_OPENABLE = Object.freeze([

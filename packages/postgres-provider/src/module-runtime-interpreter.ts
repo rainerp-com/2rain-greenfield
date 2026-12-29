@@ -6719,7 +6719,7 @@ export class PostgresModuleRuntimeInterpreter
       recordId,
       all,
     );
-    // An arrival in a list stands in the books or not at all (0402).
+    // An arrival in a list stands in the books or not at all (0407).
     if (goods)
       await client.query(
         "SELECT set_config('north_star.goods_in_list','yes',true)",

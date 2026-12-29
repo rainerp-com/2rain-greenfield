@@ -16,11 +16,8 @@ import {
   type RegisteredCapabilityOperationDefinition,
 } from '../../runtime/src/semantic-operation-gateway.js';
 import { documentStockBinding, readDocumentStock } from './document-stock.js';
-import {
-  fulfillmentQuantity,
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as identifier,
-} from './fulfillment.js';
+import { exactQuantity } from './exact-quantity.js';
+import { quotedIdentifier as identifier, recordTable } from './record-table.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import {
   generationsOf,
@@ -47,7 +44,7 @@ export interface MovedGoods {
   readonly leaves: boolean;
 }
 /** Where the paper does not say how much: whoever waits is locked. */
-const ALL_OF_THEM = fulfillmentQuantity('1000000000');
+const ALL_OF_THEM = exactQuantity('1000000000');
 
 export async function goodsMoved(
   { client, storage, view, context, company, under }: GoodsAt,
@@ -89,7 +86,7 @@ export async function goodsMoved(
         ...(image?.lines ?? []).map((line) => ({
           item: line.itemId,
           location: line.locationId,
-          quantity: fulfillmentQuantity(line.quantity),
+          quantity: exactQuantity(line.quantity),
           leaves,
         })),
       );
@@ -136,7 +133,7 @@ export async function goodsMoved(
       }>(
         `SELECT ${column(source.item)} AS item, ${column(source.place)} AS location,
                 ${quantity ? `l.${identifier(quantity)}::text` : 'NULL'} AS quantity
-           FROM ${fulfillmentTable(lines)} l JOIN ${fulfillmentTable(header)} h
+           FROM ${recordTable(lines)} l JOIN ${recordTable(header)} h
              ON (h.tenant_id,h.environment_id,h.record_id)=(l.tenant_id,l.environment_id,l.${identifier(parent.relationColumn.physicalName)})
           WHERE l.tenant_id=$1 AND l.environment_id=$2 AND h.record_id=$3 AND l.archived_at IS NULL`,
         [context.tenantId, context.environmentId, from],
@@ -147,9 +144,7 @@ export async function goodsMoved(
         moved.push({
           item: row.item,
           location: row.location,
-          quantity: row.quantity
-            ? fulfillmentQuantity(row.quantity)
-            : ALL_OF_THEM,
+          quantity: row.quantity ? exactQuantity(row.quantity) : ALL_OF_THEM,
           leaves,
         });
   }

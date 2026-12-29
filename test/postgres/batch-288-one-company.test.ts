@@ -231,7 +231,7 @@ test(
             'the bill comes before the goods, a part of its tax is not claimed',
             async () => {
               const first = await paper(filter, 'A-AND-HALF');
-              await press(R.paper, first, 'check');
+              await w.move(R.paper, first, 'check');
               await quiet({});
               // One press, one yes: the goods of the day they came, and the bill.
               await press(R.paper, first, 'book_it');
@@ -554,6 +554,7 @@ test(
                   unit: 'EA',
                   unit_cost: '12',
                   amount: '120',
+                  tax_code: 'JUST-B',
                 },
                 { parent: arrived, product: part, stock_location: w.main },
               );

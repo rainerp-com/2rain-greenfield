@@ -13,10 +13,7 @@ import { dateTimeWriteAt } from '../../canonical-model/src/date-time-field.js';
 import type { CompiledLinkedStep } from '../../canonical-model/src/linked-step.js';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import type { PressStepAnswer } from '../../runtime/src/semantic-operation-gateway.js';
-import {
-  fulfillmentTable,
-  quoteFulfillmentIdentifier as identifier,
-} from './fulfillment.js';
+import { quotedIdentifier as identifier, recordTable } from './record-table.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import {
   catalogOf,
@@ -64,7 +61,7 @@ async function lastMoved(
     client.query<{ item: string; at: Date }>(
       `SELECT ${column('itemId')}::text AS item, max(${effectiveAt}) AS at FROM ${table} m
         WHERE (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
-          AND ${column('itemId')} IN (SELECT l.${identifier(item.relationColumn.physicalName)} FROM ${fulfillmentTable(lines)} l
+          AND ${column('itemId')} IN (SELECT l.${identifier(item.relationColumn.physicalName)} FROM ${recordTable(lines)} l
             WHERE l.tenant_id=$1 AND l.environment_id=$2 AND l.archived_at IS NULL
               AND l.${identifier(parent.relationColumn.physicalName)}=$4)
         GROUP BY 1 ORDER BY 2 DESC,1 LIMIT 1`,
@@ -154,8 +151,8 @@ async function goodsOfBill(
       `SELECT max(${effectiveAt}) AS at,
               bool_or(round(${cell(lines, 'l', item.lines!.amountFieldId)},$5)
                 <>round(${cell(lines, 'l', goods.quantityFieldId)}*${cell(came, 'a', cost)},$5)) AS other
-         FROM ${fulfillmentTable(lines)} l
-         JOIN ${fulfillmentTable(came)} a ON (a.tenant_id,a.environment_id)=($1,$2)
+         FROM ${recordTable(lines)} l
+         JOIN ${recordTable(came)} a ON (a.tenant_id,a.environment_id)=($1,$2)
           AND a.${identifier(came.recordIdentity.column)}=l.${identifier(link.relationColumn.physicalName)}
          JOIN ${table} m ON (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
           AND ${column('sourceLine')}=a.${identifier(came.recordIdentity.column)}::text

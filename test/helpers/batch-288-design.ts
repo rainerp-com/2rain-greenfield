@@ -12,7 +12,6 @@ import {
   salesTaxTargets,
 } from '../../packages/customization/src/index.js';
 import {
-  billFirstDesign,
   bookIt,
   D,
   id,
@@ -22,6 +21,7 @@ import {
   looseReturns,
   make,
   makes,
+  papers,
   PLAIN,
   R,
 } from './bill-first-design.js';
@@ -84,13 +84,7 @@ const BOOKED = [
 export function togetherDesign(): Json {
   let design = looseReturns(
     looseBills(
-      looseArrivals(
-        billFirstDesign({
-          from: withCreditAndInvoice(madeCostDesign()),
-          taxed: true,
-        }),
-        true,
-      ),
+      looseArrivals(papers(withCreditAndInvoice(madeCostDesign()), true), true),
     ),
   );
   design = changed(design, {
@@ -114,9 +108,8 @@ export function togetherDesign(): Json {
       }),
     );
   }
-  for (const patch of [link(D.bill, 'Arrival', D.arrival, false)])
-    design = changed(design, patch);
   for (const patch of [
+    link(D.bill, 'Arrival', D.arrival, false),
     make(
       'Make the arrival at once',
       R.paper,

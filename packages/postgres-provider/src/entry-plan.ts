@@ -101,7 +101,7 @@ export function listEntries(
     if (isOpenItemIssue(binding)) {
       if (!binding.item.posting) continue;
       // BILL-FIRST-1: a supplier's bill beside the arrival it clears, which
-      // this list makes; the database reads which one it is (0402).
+      // this list makes; the database reads which one it is (0407).
       if (
         !issuePlanned(
           binding.item,

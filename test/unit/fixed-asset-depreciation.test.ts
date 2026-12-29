@@ -203,7 +203,7 @@ test('every journal mirror reason code is one the fixed-asset register knows', (
     // COUNT-BOOKS-1 (0299): mirrors a count, scrap or damage, whose lines are
     // on Inventory and Stock differences only (asserted below).
     'stock.differenceMirror',
-    // MADE-COST-1 (0402): mirrors a piece that became own equipment. That entry
+    // MADE-COST-1 (0406): mirrors a piece that became own equipment. That entry
     // IS the cost of an asset, so the act withdraws the asset first, in the same
     // transaction, and the guard refuses it while the asset stands.
     'stock.ownUseMirror',

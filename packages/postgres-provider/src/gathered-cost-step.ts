@@ -2,7 +2,7 @@
  * MADE-COST-1: the three acts of a record's gathered cost, behind the
  * catalogue: which costs its company uses, what it cost so far put on the
  * account where it waits, and that taken back. The ledger works every figure
- * out and asks every right (migration 0402); this half reads its answer to the
+ * out and asks every right (migration 0406); this half reads its answer to the
  * person and gives it their yes. It knows no record type and no account.
  */
 import type { Pool } from 'pg';

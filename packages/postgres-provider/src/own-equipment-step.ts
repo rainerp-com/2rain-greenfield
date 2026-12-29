@@ -2,7 +2,7 @@
  * MADE-COST-1: a piece of stock becomes the company's own equipment, and goes
  * back into stock, on every type whose record stands for a unit in stock. The
  * database works it out and asks every right (`own_equipment_review`,
- * `own_equipment_apply`, migration 0402); this half reads its answer to the
+ * `own_equipment_apply`, migration 0406); this half reads its answer to the
  * person, and with their yes makes and posts the one stock document of it in
  * the transaction of the whole. It knows no record type.
  */
@@ -23,7 +23,10 @@ import {
 import type { SemanticQueryGateway } from '../../runtime/src/semantic-query-gateway.js';
 import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { BOOKED_STOCK_CODE } from './booked-stock-refusal.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  HELD_FOR_SOMEBODY,
+  InventoryPostingError,
+} from './inventory-posting-error.js';
 import {
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
@@ -177,7 +180,7 @@ export function ownEquipmentEngines(options: {
         said,
       );
     if (posting instanceof InventoryPostingError) {
-      if (posting.code === 'FULFILLMENT_RESERVATION_SHORTAGE')
+      if (posting.code === HELD_FOR_SOMEBODY)
         return no('refused', 'This piece is held for a sale.');
       if (posting.code === 'INVENTORY_STOCK_NEGATIVE')
         return no(

@@ -92,7 +92,7 @@ const ordering = (authored: Json, withPlace: boolean) => {
 };
 
 /** The paper: what the supplier sent, line by line. */
-const papers = (authored: Json, taxed: boolean) =>
+export const papers = (authored: Json, taxed = false) =>
   changed(authored, {
     kind: 'changeSet',
     patches: [
@@ -246,14 +246,8 @@ const saysHowMuch = (authored: Json) =>
     .reduce<Json>(changed, authored);
 
 /** The four record types and their three buttons, as a company makes them. */
-export function billFirstDesign({
-  parts = false,
-  /** Another design of the same company, which these types join. */
-  from = base(),
-  /** The lines of a paper say a tax code. */
-  taxed = false,
-} = {}): Json {
-  let design = bills(arrivals(ordering(papers(from, taxed), true)));
+export function billFirstDesign({ parts = false } = {}): Json {
+  let design = bills(arrivals(ordering(papers(base()), true)));
   if (parts) design = saysHowMuch(design);
   const part: Pairs = parts
     ? [

@@ -5,7 +5,7 @@
     {
       "name": "cb1-another-company",
       "claim": "A report by when it was paid tells the money of its own company alone. The mutant reads the entries of every company.",
-      "file": "db/migrations/0404_when_paid.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "= (scope.t, scope.e, company)\n      WHERE x.accounting_date BETWEEN since_day AND through_day\n",
       "replacement": "= (scope.t, scope.e, x.company_id)\n      WHERE x.accounting_date BETWEEN since_day AND through_day\n",
       "test": {
@@ -49,7 +49,7 @@
     {
       "name": "cb1-goods-twice",
       "claim": "Goods that count when they are paid for do not count again when they are sold. The mutant lets the cost of what was sold stand beside the bill.",
-      "file": "db/migrations/0404_when_paid.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "WHEN n.even AND n.stock AND asked = 'paid' THEN 'left'",
       "replacement": "WHEN n.even AND n.stock AND n.reason = 'none' THEN 'left'",
       "test": {
@@ -140,7 +140,7 @@
     {
       "name": "cb1-other-debt-never",
       "claim": "A cost written against another debt, such as wages to pay, counts once, on the day it is written. The mutant lets it wait for a payment that is no cost, so it never counts.",
-      "file": "db/migrations/0404_when_paid.sql",
+      "file": "db/migrations/0406_made_cost.sql",
       "original": "ELSE l.kind IN ('accrued_liability', 'deferred_revenue', 'prepaid_expense') END AS waits",
       "replacement": "ELSE l.kind IN ('accrued_liability', 'deferred_revenue', 'prepaid_expense', 'other_current_asset', 'other_current_liability') END AS waits",
       "test": {

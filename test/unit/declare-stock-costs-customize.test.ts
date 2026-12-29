@@ -351,7 +351,7 @@ test('every refusal of the ledger is a sentence', () => {
     ),
   );
   codes.delete('stockCost.reviewChanged');
-  // TAX-IN-COST-1 (0402) took this refusal out: no live function raises it.
+  // TAX-IN-COST-1 (0405) took this refusal out: no live function raises it.
   codes.delete('stockCost.taxed');
   assert.ok(codes.size > 20);
   for (const code of codes)

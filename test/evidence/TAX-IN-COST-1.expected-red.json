@@ -132,7 +132,7 @@
     {
       "name": "tic-issue-locks-the-goods",
       "claim": "Issue of a bill that only adds tax waits for whoever takes the same goods.",
-      "file": "db/migrations/0405_tax_in_cost.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(north_star_internal.bill_tax_claims(facts->'billClaims',taxed->'allocations',facts->>'currency')) c WHERE c ? 'lineCostMinor'));\n",
       "replacement": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n",
       "test": {

@@ -32,7 +32,10 @@ import {
   type CompanyMoveNames,
 } from './company-move-words.js';
 import { BOOKED_STOCK_CODE } from './booked-stock-refusal.js';
-import { InventoryPostingError } from './inventory-posting-error.js';
+import {
+  HELD_FOR_SOMEBODY,
+  InventoryPostingError,
+} from './inventory-posting-error.js';
 import {
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
@@ -735,7 +738,7 @@ export function createCompanyMoveGateway(options: {
         !!prepared && 'undoes' in prepared.asked,
       );
       return said(
-        posting.code === 'FULFILLMENT_RESERVATION_SHORTAGE'
+        posting.code === HELD_FOR_SOMEBODY
           ? words.replace(
               'held for somebody',
               `held for ${reservedForWords(await reservedFor(queryGateway, view, error.company, posting))}`,
