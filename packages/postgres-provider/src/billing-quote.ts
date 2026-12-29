@@ -64,6 +64,7 @@ import {
 import { newestOnRecord } from '../../canonical-model/src/billing-selection.js';
 import { wayToEdit } from '../../runtime/src/way-to-edit.js';
 import type {
+  LeastAdded,
   OwedThrough,
   TimeSoFar,
 } from '../../canonical-model/src/billing-cover.js';
@@ -99,7 +100,6 @@ import { serviceUseFence } from './service-use-fence.js';
 import {
   dueArrearsCycle,
   reviewArrearsCharges,
-  type LeastAdded,
 } from '../../domain/src/billing/arrears.js';
 import {
   bandsWithoutCalledOff,

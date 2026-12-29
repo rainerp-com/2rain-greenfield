@@ -45,6 +45,7 @@ import { owedThrough } from './running-total.js';
 import { digest } from './terms.js';
 import {
   periodKind,
+  type LeastAdded,
   type OwedThrough,
   type TimeSoFar,
 } from '../../../canonical-model/src/billing-cover.js';
@@ -662,15 +663,6 @@ function wholePrice(
   };
 }
 
-/** OUTSIDE-1: what a least amount or a least time of a rule added to its whole
- * price, in the cents of its lines. */
-export interface LeastAdded {
-  /** By part of the rule; null where a least one is stated and what it added
-   * cannot be told apart. */
-  readonly parts: Readonly<Record<string, string | null>>;
-  /** Its least time ends after what is agreed, and all of it is charged. */
-  readonly longer?: true;
-}
 /** Read from what the calculation says of its own lines; nothing is priced
  * again, and what it does not say is null. */
 function leastAdded(
