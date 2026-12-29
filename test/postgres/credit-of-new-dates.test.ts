@@ -73,6 +73,10 @@ interface Dates {
 const AGAIN: Dates = { start: '2026-06-03T16:00', end: '2026-06-06T15:00' };
 /** The new dates: three days, two days, and three days of a third booking. */
 const THREE: Dates = { start: '2026-06-03T17:00', end: '2026-06-06T17:00' };
+/** The first booking, two days instead of three, while a day still costs 90.00:
+ * from the hour its wrong hand-over was taken back, because hours that are over
+ * are refused. */
+const SHORTER: Dates = { start: '2026-06-03T14:30', end: '2026-06-05T14:30' };
 const TWO: Dates = { start: AGAIN.start, end: '2026-06-05T09:00' };
 const THIRD_BOOKING: Dates = {
   start: '2026-06-05T09:00',
@@ -94,6 +98,12 @@ const price = (
   rest: string,
 ) =>
   `Price if it comes back on ${end.replace('T', ' ')}: CAD ${then} before tax. ${now === null ? 'That is the same as for the dates now.' : `For the dates now: CAD ${now}.`} It is billed by when it really goes out and comes back. ${rest}`;
+/** The two invoices of one sentence in one order, whichever was numbered first. */
+const sorted = (said: string) =>
+  said.replace(
+    'HI CAD 170.00, HI CAD 40.00 still stands',
+    'HI CAD 40.00, HI CAD 170.00 still stands',
+  );
 /** Without the number of an invoice, which is made as it comes. */
 const unnumbered = (said: string) => said.replace(/HI-\d+/gu, 'HI');
 const sum = (all: readonly number[]) => all.reduce((a, b) => a + b, 0);
@@ -175,15 +185,15 @@ test(
         const now = () => at(3.5);
         const step = async (on: Hire, verb: string, args: object) =>
           on.ref(await on.step(verb, args as never));
-        const standing = async (on: Hire) => {
+        const standing = async (on: Hire, states = ['confirmed', 'inUse']) => {
           const { rows } = await pool.query<{
             bookingId: string;
             revision: number;
           }>(
             `SELECT f.booking_id::text AS "bookingId",f.revision FROM platform.booking_commitments f
                JOIN platform.booking_owner_cursors o USING (tenant_id,environment_id,owner_key)
-              WHERE o.record_id=$1 AND f.state IN ('confirmed','inUse')`,
-            [on.recordId],
+              WHERE o.record_id=$1 AND f.state=ANY($2)`,
+            [on.recordId, states],
           );
           return rows[0]!;
         };
@@ -247,6 +257,40 @@ test(
           ).issue();
           stay.credited += amount * 100;
         };
+        /** 40.00 by hand on an invoice of its own, for its booking. */
+        const billByHand = async (
+          stay: Stay,
+          states?: Parameters<typeof standing>[1],
+        ) => {
+          const mark = handMark(
+            (await standing(stay.on, states)).bookingId,
+            STAYS.rule,
+          );
+          const [invoice, line] = [randomUUID(), randomUUID()];
+          const field = (name: string) => `${NS}field.${HIRE_INVOICE}_${name}`;
+          await books.invoke(`${HIRE_INVOICE}_create`, {
+            recordId: invoice,
+            legalEntityId: COMPANY,
+            values: { [field('currency')]: 'CAD' },
+            relations: {
+              [`${NS}relation.${HIRE_INVOICE}_customer`]: stay.party,
+            },
+          });
+          await books.invoke(`${HIRE_INVOICE}_lines_create`, {
+            recordId: line,
+            legalEntityId: COMPANY,
+            values: {
+              [field('lines_item')]: `By hand ${mark}`,
+              [field('lines_line_number')]: '1',
+              [field('lines_amount')]: '40',
+            },
+            relations: {
+              [`${NS}relation.${HIRE_INVOICE}_lines_parent`]: invoice,
+            },
+          });
+          await books.issue({ invoice, line }, '2026-06-03', '40');
+          stay.bills.push({ invoice, line, cents: 4000 });
+        };
         /** Out and back, and what Generate says and bills then. */
         const outAndBilled = async (
           { on, bills }: Stay,
@@ -283,18 +327,22 @@ test(
         };
 
         await dayPrice('90', '2024-01-01');
-        const [whole, partly, same, sameCredited, stays, unseen] = [
+        const [whole, partly, same, sameCredited, stays, unseen, mixed] = [
           await billed('Whole'),
           await billed('Partly'),
           await billed('Same'),
           await billed('Same, credited'),
           await billed('Dates stay'),
           await billed('Unseen'),
+          await billed('Same, by hand'),
         ] as const;
         const third = await billed('Third', THIRD);
         const byHand = await billed('By hand', THIRD);
+        await billByHand(mixed, ['returned']);
+        await credit(mixed, 100);
         await at(2);
         for (const stay of [
+          mixed,
           whole,
           partly,
           same,
@@ -305,6 +353,30 @@ test(
           byHand,
         ])
           await takeBack(stay);
+        await t.test(
+          'the same booking out again, 100.00 credited and 40.00 by hand: the next charge bills 10.00, and the customer ends at 180.00',
+          async () => {
+            const asked = await newDates(mixed.on, SHORTER);
+            const invoiced =
+              'CAD 310.00 is invoiced (HI CAD 40.00, HI CAD 170.00 still stands) and CAD 100.00 of it was credited (HC CAD 100.00). It costs CAD 180.00, and CAD 210.00 stands billed. The next charge bills CAD 10.00 by itself. That is CAD 40.00 too much: give a credit for CAD 40.00 on HI or HI.';
+            assert.equal(
+              sorted(asked.says.replace(/HC-\d+/gu, 'HC')),
+              price(SHORTER, '180.00', '270.00', `${STANDS} ${invoiced}`),
+            );
+            await asked.press();
+            const { shown, bill } = await outAndBilled(mixed, 3, 43);
+            assert.ok(
+              sorted(unnumbered(shown).replace(/HC-\d+/gu, 'HC')).includes(
+                invoiced,
+              ),
+              shown,
+            );
+            assert.equal(bill, '10.00');
+            await credit(mixed, 40, 1);
+            await issue(mixed);
+            assert.equal(ends(mixed), '180.00');
+          },
+        );
         await dayPrice('100', utc('2026-06-03T14:00'));
 
         await t.test(
@@ -430,34 +502,7 @@ test(
           async () => {
             await now();
             await bookedAgain(byHand);
-            const mark = handMark(
-              (await standing(byHand.on)).bookingId,
-              STAYS.rule,
-            );
-            const [invoice, line] = [randomUUID(), randomUUID()];
-            const field = (name: string) =>
-              `${NS}field.${HIRE_INVOICE}_${name}`;
-            await books.invoke(`${HIRE_INVOICE}_create`, {
-              recordId: invoice,
-              legalEntityId: COMPANY,
-              values: { [field('currency')]: 'CAD' },
-              relations: {
-                [`${NS}relation.${HIRE_INVOICE}_customer`]: byHand.party,
-              },
-            });
-            await books.invoke(`${HIRE_INVOICE}_lines_create`, {
-              recordId: line,
-              legalEntityId: COMPANY,
-              values: {
-                [field('lines_item')]: `By hand ${mark}`,
-                [field('lines_line_number')]: '1',
-                [field('lines_amount')]: '40',
-              },
-              relations: {
-                [`${NS}relation.${HIRE_INVOICE}_lines_parent`]: invoice,
-              },
-            });
-            await books.issue({ invoice, line }, '2026-06-03', '40');
+            await billByHand(byHand);
             const asked = await newDates(byHand.on, THREE);
             assert.equal(
               asked.says,

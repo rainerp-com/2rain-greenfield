@@ -36,6 +36,11 @@
           "file": "test/postgres/credit-of-new-dates.test.ts",
           "name": "the dates stay as they are: Generate bills what the form names for the dates now",
           "expected": "the next charge settles the difference"
+        },
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "the same booking out again, 100.00 credited and 40.00 by hand: the next charge bills 10.00, and the customer ends at 180.00",
+          "expected": "That is CAD 30\\.00 too much"
         }
       ]
     },
@@ -73,6 +78,40 @@
           "file": "test/postgres/credit-of-new-dates.test.ts",
           "name": "the dates stay as they are: Generate bills what the form names for the dates now",
           "expected": "CAD 270\\.00 is of an earlier booking"
+        }
+      ]
+    },
+    {
+      "name": "dates-credit-again-alone",
+      "claim": "What was credited of a hand-over of the same booking that was taken back is billed again by the next charge, so the balance counts it as not billed (silent harm: 30.00 given back where 40.00 is due, and the customer ends at 190.00 instead of 180.00). Only `again` is taken off the balance; `since` stays.",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "      const { issued: lines, stored, since, again } = next;",
+      "replacement": "      const { issued: lines, stored, since } = next;\n      const again = undefined;",
+      "test": {
+        "files": ["test/postgres/credit-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "the same booking out again, 100.00 credited and 40.00 by hand: the next charge bills 10.00, and the customer ends at 180.00",
+          "expected": "That is CAD 30\\.00 too much"
+        }
+      ]
+    },
+    {
+      "name": "dates-credit-prices-of-the-next-charge",
+      "claim": "The balance on the form is reckoned at the prices of the next charge, not at those a waiting draft was made with (silent harm: 900.00 named as the next charge that bills 800.00).",
+      "file": "packages/postgres-provider/src/charge-so-far.ts",
+      "original": "                    : Promise.resolve(next.get(planId)!),",
+      "replacement": "                    : (async () => {\n                        const args = {\n                          recordId,\n                          [quote.legalEntityScope!.operand.parameterId]:\n                            company,\n                        };\n                        return billingPlannedPrice(\n                          pool,\n                          {\n                            view,\n                            definition: quote,\n                            arguments: args,\n                            result: await queryGateway.invoke(view, {\n                              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,\n                              queryId: quote.queryId,\n                              arguments: args,\n                            }),\n                            gateway: queryGateway,\n                          },\n                          {\n                            record: last.record,\n                            booked: byUse ? last.booked : null,\n                            ...(byUse && use !== undefined && { use }),\n                            ...(byUse && moment && { moment }),\n                            since: told?.since,\n                            again: told?.again,\n                          },\n                        );\n                      })(),",
+      "test": {
+        "files": ["test/postgres/credit-of-new-dates.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/credit-of-new-dates.test.ts",
+          "name": "a draft of 900.00 waits while 800.00 was agreed: the next charge bills 800.00",
+          "expected": "CAD 900\\.00"
         }
       ]
     }
