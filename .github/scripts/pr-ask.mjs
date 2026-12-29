@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   mkdtempSync,
   readFileSync,
@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
+import { setTimeout as pause } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 // CI-ONCE-4: what would a push of the local HEAD to this pull request run?
 //
@@ -19,21 +21,24 @@ import console from 'node:console';
 // It merges HEAD with main in a scratch worktree and asks the very scripts that
 // the select job of that merge would run, in their order. Nothing is pushed and
 // no run is started. GitHub is asked through `gh`, which keeps its own token.
+// No branch moves, origin/main neither. The scratch worktree goes away, also
+// after Ctrl-C; one loose commit stays, which Git clears by itself.
 
 const ghGet = (repository) => async (path) => {
   try {
-    return JSON.parse(
-      execFileSync('gh', ['api', `repos/${repository}/${path}`], {
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }),
+    const { stdout } = await promisify(execFile)(
+      'gh',
+      ['api', `repos/${repository}/${path}`],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
+    return JSON.parse(stdout);
   } catch (error) {
     const status = /HTTP (\d{3})/u.exec(String(error.stderr))?.[1];
     throw new Error(status ? `HTTP ${status}` : 'gh did not answer');
   }
 };
+
+const STOPS = ['SIGINT', 'SIGTERM'];
 
 const repositoryOf = (url) =>
   /[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/u.exec(url.trim())?.[1];
@@ -51,9 +56,16 @@ export async function ask({ number, cwd = process.cwd(), get, fetchBase }) {
   const ghRead = get ?? ghGet(repository);
   const pr = await ghRead(`pulls/${number}`);
   if (pr.state !== 'open') return `Pull request ${number} is not open.`;
+  if (pr.head.repo?.full_name !== repository)
+    return `Pull request ${number} comes from a fork: this cannot tell what a push to it would run.`;
   const base = (await ghRead(`git/ref/heads/${pr.base.ref}`)).object.sha;
   if (fetchBase) fetchBase(base);
-  else git('fetch', '-q', '--no-tags', 'origin', pr.base.ref);
+  // An empty refmap: origin/main stays where it is.
+  else
+    git(
+      ...['fetch', '-q', '--no-tags', '--no-write-fetch-head', '--refmap='],
+      ...['origin', pr.base.ref],
+    );
   const head = git('rev-parse', 'HEAD');
   const notes = [];
   if (git('status', '--porcelain'))
@@ -70,6 +82,20 @@ export async function ask({ number, cwd = process.cwd(), get, fetchBase }) {
   );
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'ci-ask-')));
   const files = join(scratch, 'tree');
+  const clear = () => {
+    try {
+      git('worktree', 'remove', '--force', files);
+    } catch {
+      // Not added, or half: without its folder, prune forgets it.
+    }
+    rmSync(scratch, { recursive: true, force: true });
+    git('worktree', 'prune');
+  };
+  const stop = (signal) => {
+    clear();
+    process.exit(signal === 'SIGINT' ? 130 : 143);
+  };
+  for (const signal of STOPS) process.on(signal, stop);
   try {
     git('worktree', 'add', '-q', '--detach', files, merge);
     const event = {
@@ -161,12 +187,10 @@ export async function ask({ number, cwd = process.cwd(), get, fetchBase }) {
       ...narrow.files.map((path) => `- ${path}`),
     );
   } finally {
-    try {
-      git('worktree', 'remove', '--force', files);
-    } catch {
-      git('worktree', 'prune');
-    }
-    rmSync(scratch, { recursive: true, force: true });
+    // A stop that came during a Git command is heard here, before any answer.
+    await pause(10);
+    for (const signal of STOPS) process.off(signal, stop);
+    clear();
   }
 }
 

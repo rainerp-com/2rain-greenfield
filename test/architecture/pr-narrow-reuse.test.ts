@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -10,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as pause } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
 
 import { quickSelection } from '../helpers/quick-ci.js';
@@ -755,6 +759,51 @@ test('the roll-up asks for each repeated job and its evidence', () => {
   }
 });
 
+test('the step that runs the selected tests and the roll-up choose the same files', () => {
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const step = ci
+    .split(/\n(?= {6}- )/u)
+    .find((text) => text.includes('run-quick-node.mjs'))!;
+  const rollUp = ci
+    .slice(ci.indexOf('\n  reachability:\n'))
+    .split('steps:')[0]!;
+  const agent = reachabilityProducers
+    .find(({ id }) => id === 'agent')!
+    .argv.find((path) => path.endsWith('.test.ts'))!;
+  const database = 'test/postgres/address-connector.test.ts';
+  const outputs: Record<string, string> = {
+    files: JSON.stringify([agent, database]),
+  };
+  const names = ['CI_FILES', 'CI_REPEAT'];
+  const before = names.map((name) => process.env[name]);
+  // Each chooses with what its own part of ci.yml hands it, nothing more.
+  const chosen = (text: string) => {
+    for (const name of names) {
+      const output = new RegExp(
+        `^ +${name}: \\$\\{\\{ needs\\.select\\.outputs\\.(\\w+) \\}\\}$`,
+        'mu',
+      ).exec(text)?.[1];
+      if (output) process.env[name] = outputs[output];
+      else delete process.env[name];
+    }
+    return quickSelection().nodeFiles;
+  };
+  try {
+    for (const [repeat, expected] of [
+      ['["language-coverage","node-suites"]', [database]],
+      ['[]', [agent, database]],
+    ] as const) {
+      outputs.repeat = repeat;
+      assert.deepEqual(chosen(step), expected, 'the step');
+      assert.deepEqual(chosen(rollUp), expected, 'the roll-up');
+    }
+  } finally {
+    for (const [at, name] of names.entries())
+      if (before[at] === undefined) delete process.env[name];
+      else process.env[name] = before[at];
+  }
+});
+
 test('a push can be asked beforehand: full, small, draft; nothing stays behind', async (t) => {
   const w = world(t);
   const dir = w.raw('rev-parse', '--show-toplevel');
@@ -782,6 +831,7 @@ test('a push can be asked beforehand: full, small, draft; nothing stays behind',
     'docs/execution/packets/LANE.md': 'Status: BUILT\n',
   });
   let draft = false;
+  let repo = 'owner/repo';
   const asked = async (head: string) => {
     w.raw('checkout', '-q', '--detach', head);
     const answer = await ask({
@@ -793,7 +843,7 @@ test('a push can be asked beforehand: full, small, draft; nothing stays behind',
           return Promise.resolve({
             state: 'open',
             draft,
-            head: { ref: 'packet/LANE', repo: { full_name: 'owner/repo' } },
+            head: { ref: 'packet/LANE', repo: { full_name: repo } },
             base: { ref: 'main' },
           });
         if (path === 'git/ref/heads/main')
@@ -811,6 +861,110 @@ test('a push can be asked beforehand: full, small, draft; nothing stays behind',
   assert.match(await asked(cure), /^SMALL: [^]*- job postgres-install$/u);
   draft = true;
   assert.match(await asked(cure), /^QUICK: [^]*gate stays red/u);
+  repo = 'somebody/repo';
+  assert.match(await asked(cure), /from a fork: this cannot tell/u);
+});
+
+test('--ask moves no branch, and stopped halfway it leaves no worktree', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-ask-stop-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const place = (name: string) => {
+    mkdirSync(join(root, name), { recursive: true });
+    return join(root, name);
+  };
+  const [server, clone, bin, temporary] = [
+    place('owner/repo'),
+    place('clone'),
+    place('bin'),
+    place('tmp'),
+  ];
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        ...['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'],
+        ...['-c', 'commit.gpgsign=false', ...args],
+      ],
+      { cwd, encoding: 'utf8', stdio: 'pipe' },
+    ).trim();
+  git(server, 'init', '-qb', 'main');
+  for (const path of execFileSync(
+    'git',
+    ['ls-files', '.github/scripts/*.mjs', '.github/workflows/ci.yml'],
+    { encoding: 'utf8' },
+  )
+    .trim()
+    .split('\n')
+    .concat('AGENTS.md', 'package.json')) {
+    mkdirSync(dirname(join(server, path)), { recursive: true });
+    writeFileSync(join(server, path), readFileSync(path));
+  }
+  git(server, 'add', '.');
+  git(server, 'commit', '-qm', 'one');
+  git(root, 'clone', '-q', `file://${server}`, clone);
+  const known = git(clone, 'rev-parse', 'origin/main');
+  mkdirSync(join(clone, 'packages'));
+  writeFileSync(join(clone, 'packages/a.ts'), 'export {};\n');
+  git(clone, 'add', '.');
+  git(clone, 'commit', '-qm', 'change');
+  const refs = git(clone, 'for-each-ref');
+  // Main moved since; `gh` knows it and then keeps the question waiting.
+  git(server, 'commit', '-q', '--allow-empty', '-m', 'two');
+  const main = git(server, 'rev-parse', 'HEAD');
+  const pull = {
+    state: 'open',
+    draft: false,
+    head: { ref: 'topic', repo: { full_name: 'owner/repo' } },
+    base: { ref: 'main' },
+  };
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/bin/sh
+case "$2" in
+  */pulls/${PR}) echo '${JSON.stringify(pull)}';;
+  */git/ref/heads/main) echo '{"object":{"sha":"${main}"}}';;
+  *) echo x > ${root}/waiting; exec sleep 60;;
+esac
+`,
+  );
+  chmodSync(join(bin, 'gh'), 0o755);
+  for (const [signal, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const) {
+    rmSync(join(root, 'waiting'), { force: true });
+    // Its own group, so that the signal reaches `gh` too, as Ctrl-C does.
+    const child = spawn(
+      process.execPath,
+      [resolve('.github/scripts/pr-narrow-reuse.mjs'), '--ask', String(PR)],
+      {
+        cwd: clone,
+        detached: true,
+        env: {
+          ...process.env,
+          TMPDIR: temporary,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+        },
+      },
+    );
+    let said = '';
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (text: Buffer) => (said += text.toString()));
+    const ended = new Promise((done) => child.on('close', done));
+    for (let i = 0; i < 600 && !existsSync(join(root, 'waiting')); i++) {
+      if (child.exitCode !== null) break;
+      await pause(50);
+    }
+    assert.ok(existsSync(join(root, 'waiting')), said);
+    assert.equal(git(clone, 'worktree', 'list').split('\n').length, 2);
+    process.kill(-child.pid!, signal);
+    assert.equal(await ended, code, said);
+    assert.equal(said, '', 'a stopped question is no answer');
+    assert.equal(git(clone, 'worktree', 'list').split('\n').length, 1);
+    assert.deepEqual(readdirSync(temporary), []);
+    assert.equal(git(clone, 'rev-parse', 'origin/main'), known);
+    assert.equal(git(clone, 'for-each-ref'), refs);
+  }
 });
 
 test('a red queue run of an older head is history once a full run began after it', async (t) => {

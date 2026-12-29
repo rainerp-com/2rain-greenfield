@@ -59,12 +59,13 @@ env:
   # in all). actions/checkout then finds the commit there and keeps it. The same
   # commit, the same address and the same read-only token as that action's.
   # CI-ONCE-4: the speed limit above cut all four tries of one slow machine (run
-  # 52505655511, shard 78). For `one`, tries 1 and 2 are as before. Try 3 takes
+  # 52505655511, shard 78). For `one`, tries 1 and 2 crawl for 30 seconds at
+  # most, because another road follows. Try 3 takes
   # the commit and its folders from Git (0.5 MB) and the files from GitHub's
   # archive, another server; they count only when they make exactly the tree
   # that the commit names. Try 4 has no speed limit but 140 seconds. After a try
-  # of 30 seconds or more the pause is 5 seconds, so a slow machine is through in
-  # 60 + 60 + 95 + 140 + 15 = 370 seconds: the longest job leaves 380.
+  # of 10 seconds or more the pause is 5 seconds, so a slow machine is through in
+  # 30 + 30 + 95 + 140 + 15 = 310 seconds: the longest job leaves 380.
   CI_COMMIT: ${{ inputs.merge_sha || github.sha }}
   DOWNLOAD: |
     set -uo pipefail
@@ -101,6 +102,7 @@ env:
           timeout 140 git fetch -q --no-recurse-submodules "${want[@]}"
         return
       fi
+      if [ "$1" = one ]; then export GIT_HTTP_LOW_SPEED_TIME=30; fi
       git fetch -q --no-recurse-submodules "${want[@]}"
     }
     try=1
@@ -110,7 +112,7 @@ env:
         exec git checkout -q --force --detach "$CI_COMMIT"
       fi
       if [ "$pause" = 0 ]; then break; fi
-      if [ "$1" = one ] && [ $((SECONDS - began)) -ge 30 ]; then pause=5; fi
+      if [ "$1" = one ] && [ $((SECONDS - began)) -ge 10 ]; then pause=5; fi
       try=$((try + 1))
       echo "The download of $CI_COMMIT failed; try $try of 4 starts in $pause seconds."
       sleep "$pause"
@@ -687,6 +689,8 @@ jobs:
         if: needs.select.outputs.tier == 'quick'
         env:
           CI_FILES: ${{ needs.select.outputs.files }}
+          # The roll-up leaves out what a repeated job runs itself: so must this.
+          CI_REPEAT: ${{ needs.select.outputs.repeat }}
         run: node --import tsx .github/scripts/run-quick-node.mjs
       - name: Install Chromium for selected specs
         if: needs.select.outputs.browser == 'true'

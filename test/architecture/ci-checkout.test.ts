@@ -326,20 +326,20 @@ function downloadOf(
       archive === 'right' ? tested : commits[1]!,
     );
   const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  const clock = slow ? 'SECONDS=$((SECONDS + 60))\n' : '';
+  const clock = slow ? 'SECONDS=$((SECONDS + 30))\n' : '';
   writeFileSync(join(bin, 'sleep'), `#!/bin/sh\necho "$1" >> ${root}/waits\n`);
   writeFileSync(
     join(bin, 'git'),
     `#!/bin/sh
 if [ "$1" = fetch ]; then
-  echo "$GIT_HTTP_LOW_SPEED_LIMIT $*" >> ${root}/tries
+  echo "$GIT_HTTP_LOW_SPEED_LIMIT/$GIT_HTTP_LOW_SPEED_TIME $*" >> ${root}/tries
   case " ${gitFails.join(' ')} " in *" $(wc -l < ${root}/tries | tr -d ' ') "*) exit 128;; esac
 fi
 exec ${real} "$@"
 `,
   );
   for (const name of ['sleep', 'git']) chmodSync(join(bin, name), 0o755);
-  // A slow try: its minute passes on the shell's own clock.
+  // A slow try: its half minute passes on the shell's own clock.
   const text = slow
     ? download.replace('began=$SECONDS\n', `began=$SECONDS\n${clock}`)
     : download;
@@ -351,6 +351,7 @@ exec ${real} "$@"
       CI_COMMIT: tested,
       GH_TOKEN: 'invented',
       GIT_HTTP_LOW_SPEED_LIMIT: '500000',
+      GIT_HTTP_LOW_SPEED_TIME: '60',
       GITHUB_API_URL: `file://${api}`,
       GITHUB_REPOSITORY: 'server',
       GITHUB_SERVER_URL: `file://${root}`,
@@ -398,9 +399,9 @@ test('an archive with other files, or none, is never run: the last try asks Git,
     try {
       assert.equal(run.status, 0, run.stderr);
       assert.equal(tries.length, 4, archive);
-      assert.match(tries[3]!, /^0 fetch /u);
+      assert.match(tries[3]!, /^0\/0 fetch /u);
       assert.doesNotMatch(tries[3]!, /filter/u);
-      for (const one of tries.slice(0, 3)) assert.match(one, /^500000 /u);
+      for (const one of tries.slice(0, 3)) assert.match(one, /^500000\/30 /u);
       assert.equal(git(job, 'rev-parse', 'HEAD'), tested);
       assert.equal(readFileSync(join(job, 'file.txt'), 'utf8'), 'three');
       assert.equal(git(job, 'status', '--porcelain'), '');
@@ -429,13 +430,14 @@ test('a slow machine is through its four tries within what the longest job leave
   }
   const cap = (pattern: RegExp) => Number(pattern.exec(download)![1]);
   const worst =
-    2 * Number(/GIT_HTTP_LOW_SPEED_TIME: '(\d+)'/u.exec(workflow)![1]) +
+    2 * cap(/export GIT_HTTP_LOW_SPEED_TIME=(\d+)/u) +
     cap(/timeout (\d+) git fetch .*--filter/u) +
     cap(/--max-time (\d+)/u) +
     cap(/timeout (\d+) git fetch -q --no-recurse-submodules "\$\{want/u) +
     3 * 5;
   // The advancement suite took 1,420 of its 1,800 seconds in run 52495818653.
-  assert.ok(worst <= 1800 - 1420, String(worst));
+  // A minute is left for the checkout and the archive's files.
+  assert.ok(worst <= 1800 - 1420 - 60, String(worst));
 });
 
 test('the download is tried four times with growing pauses, or stops the job', () => {

@@ -1,6 +1,6 @@
 # CI-ONCE-4: a red job is repeated by itself, and a push can be asked beforehand
 
-Status: BUILT (tests green; one independent read of the checks is owed before it lands)
+Status: BUILT (tests green; the independent read asked for one cure, made below)
 CI tier: pull request
 Branch `packet/CI-ONCE-4` from `packet/BATCH-286` at 0d9effdda6. Only checks: no page, block, right, grant or migration.
 
@@ -19,8 +19,12 @@ Full run 52495818653: two reds, both cured in test files, and then all jobs agai
 4. **A job that ran nothing** (download failed, or skipped) is repeated by itself, whatever its steps.
 5. **Language coverage** is skipped when a unit test is red. It is now repeated with the integration, agent and contract tests that it reads; 400 s are counted for these.
 6. **The roll-up** asks for every repeated job: its success, its evidence and each of its files. An unknown job, or a condition that names another job, is refused.
-7. **The download.** Tries 1 and 2 as before; 3 by the archive; 4 without the speed rule, 140 s. A slow machine is through in 370 s, inside the 380 s the longest job leaves. A try that is fast but long is not cut, as before. `whole` history keeps its own way.
-8. **`node .github/scripts/pr-narrow-reuse.mjs --ask <pr>`** answers FULL, SMALL, QUICK or WAITS, with the reason. It merges local HEAD with main in a scratch worktree and asks that merge's own scripts. GitHub is read through `gh`; the script never holds the token.
+7. **The download.** Tries 1 and 2 as before, but a crawl is cut after 30 s; 3 by the archive; 4 without the speed rule, 140 s. A slow machine is through in 310 s; the longest job leaves 380, so more than 60 s remain for the checkout. A try that is fast but long is not cut, as before. `whole` history keeps its own way.
+8. **`node .github/scripts/pr-narrow-reuse.mjs --ask <pr>`** answers FULL, SMALL, QUICK or WAITS, with the reason. It merges local HEAD with main in a scratch worktree and asks that merge's own scripts. GitHub is read through `gh`; the script never holds the token. It does not move `origin/main`, takes its worktree away also after Ctrl-C, and says of a fork that it cannot tell.
+
+## The read (REVISE at e3e00044eb, one must), cured
+The step "Run the selected node tests" did not get `CI_REPEAT`, so with `node-suites` repeated it ran agent tests that the roll-up did not expect, and the run was red for nothing. It gets it now. A test lets the step and the roll-up each choose with what ci.yml hands them; without the line it is red.
+The small points named with it are in 7 and 8 above. Left as they are: a red language coverage or observability job that did run, and the guide's words on a lost download.
 
 ## How each road proves the commit
 - Tries 1, 2, 4: Git asks for the commit by its name, checks every object against its name, and checks out that name.
@@ -45,7 +49,7 @@ Downloads: 81 jobs were cut at least once, 109 cuts in all (61 once, 13 twice, 6
 Shard 1, also when only its download failed: it is part of a matrix and checks the schema as well. A red observability job, compiler/integration/agent job or language coverage job that did run. A roll-up that is red alone. Observability had no red in the 30 runs.
 
 ## Gates
-- `pr-narrow-reuse` 31 of 31, `ci-checkout` 12 of 12, `pr-records-reuse` 19, `proven-reuse` 10, `ci-tiers` 17, `main-push` 8, `test-reachability` 25: green. Typecheck, ESLint, Prettier, `regen-shared --check` and the expected-red check: green.
+- `pr-narrow-reuse` 33 of 33, `ci-checkout` 12 of 12, `pr-records-reuse` 19, `proven-reuse` 10, `ci-tiers` 17, `main-push` 8, `test-reachability` 25: green. Typecheck, ESLint, Prettier, `regen-shared --check` and the expected-red check: green.
 - Tests asked for: a red suite alone; with a red shard; with a product change; with a helper that reaches it; a suite with a step of its own; a stopped job; a second attempt. All there.
 - `repository-hygiene`: one test red here ("matrix lock and legacy-process waits"), because this machine has no Docker. Everything else in it is green.
 
