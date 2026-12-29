@@ -1,6 +1,6 @@
 # OUTSIDE-1-CUSTOMER — the customer's login, who was let in, and what they may ask
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
 
 ## FOR THE OWNER, one sentence each, checked against migration `0398_outside_customer.sql`
@@ -42,7 +42,16 @@ CI tier: pull request
 100,000 jobs and 100,000 machines of 1,000 customers, 1,000,000 lines; milliseconds in the sandbox: a page of 24 warm 15 (worst 20), one record with 10 lines and its links 16 (24), a view without a stage 14 (18). The first look on a new connection 24 to 31, right after the server
 started 28 to 37. With the machine's own file cache emptied too 70 to 118: that is PostgreSQL reading its catalogues from disk, and the statement itself takes 1 to 5; connections that stay open avoid it. Records are found by the index each link has (100 rows, then sorted). No index is made.
 
-@@TESTS@@
+## Tests and controls
+- **PostgreSQL on `f193691629`, 28 files, 313 cases, all green** but one case, cured on `f6dfecb67f`: `outside-customer` 28 and `outside-customer-preview` 2 (new), `outside-door` 33, `outside-door-clicks` 1, `outside-former-costs` 4, `outside-lines` 16, `outside-lines-preview` 1, `outside-preview` 30, `outside-visitor` 24;
+  `customer-link-browser` 1, `-days` 10, `-decisions` 30, `-uploads` 1, `-views` 1; `contract-signatures` 28, `contract-sign-browser` 1, `link-set-open-links` 6, `merge-running-time` 13; `staff-signin` 10, `application-grants` 4, `migrations` 10, `trust-substrate` 3, `standing-authority` 15, `standing-authority-run` 6,
+  `companies-together-rights` 10, `role-reads` 12, `-approvals` 11, `-clicks` 2. The one case, in `outside-door`, still expected a customer's lines to stay in; it now names them, and the file ran again whole: 33. The program changed after that by one sentence for a refusal (`939de5149a`).
+- **Older expectations that changed, because the brief changes them:** a customer's lines are signed (`outside-door`, `outside-lines`, unit `outside-door`), and in `outside-preview` an empty link and another customer's record read "Not available" on a customer's page.
+- **37 controls, each red for its own reason alone and back, on `3c83159e52`** (migration and engine are the same since): the 22 new `outside-customer-*` (customer of the record; of a linked record, from a record and from a line; one that is itself a customer; each filled link fits; one is filled; the access at each read; the stored end; session ended, run out; passkey;
+  restore number of access and of session; company of records, door and customer; tenant; the second question; no door without a customer; the closed list; the job; the right to the lists that say whose) and the 15 older ones whose lines now stand in `0398`.
+- **Unit:** the 27 files that read what changed, 330 cases, and `refusal-words` again after its sentence. **Quick checks on `939de5149a`:** both parts of the types, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`; the schema snapshot is made anew.
+- **Architecture, all 54 files on `f6dfecb67f`:** green but for what needs a real Docker, for the orchestrator: three "matrix ..." in `dependency-boundaries`, "matrix lock and legacy-process waits" in `repository-hygiene`; `test-lock-observability` as in the records before: its 8th test red, and it stands still at its 15th.
+  Two reds were mine and are cured on `939de5149a`: the new refusal had no sentence, and one control had to be classified by hand; both files ran again green.
 
 ## What slice 7 and the join must know
 - **Slice 7.** The declared link from contact to customer goes into `outside_customer_now` and nowhere else: a test plays it and sees moved, moved back and archived. Then the place it is given must also say where contacts stand. The sign-in proves the passkey, THEN calls
@@ -52,5 +61,5 @@ started 28 to 37. With the machine's own file cache emptied too 70 to 118: that 
 - The rest of the join stands in `OUTSIDE-1-WINDOW.md`, section 13. This login takes no advisory lock and makes no temporary table, so it needs no line in `lock-rights.txt`.
 
 ## Not checked
-- The full combination run and the pairs of blocks: GitHub's. Many customers at once. A real merge through its page of a record with an access: the application refuses it.
+- The full combination run and the pairs of blocks: GitHub's. Storage and materializer files: no policy of a record table changed. The picture of a fresh installation was not made again, for the same reason. Many customers at once. A real merge through its page of a record with an access: the application refuses it.
 - Points A to E of the review of the lines belong to the join and are untouched.
