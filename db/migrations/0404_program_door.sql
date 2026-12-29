@@ -399,23 +399,26 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
    WHERE f->>'lifecycle' IS DISTINCT FROM 'retired' AND pairs @> jsonb_build_array(jsonb_build_array(one.read_right, f #>> '{entity,targetId}'))
 $$;
 -- What these rights let an app write without asking, in the release as it runs now.
-CREATE FUNCTION north_star_internal.program_does(t uuid, e uuid, pairs jsonb) RETURNS TABLE (act text, act_right text, part text, sets_off jsonb, first_stage boolean)
+CREATE FUNCTION north_star_internal.program_does(t uuid, e uuid, pairs jsonb) RETURNS TABLE (act text, act_right text, part text, sets_off jsonb, first_stage boolean, only_own boolean)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
-  SELECT a.act, a.act_right, part, coalesce(a.alone->'setsOff', '[]'), a.alone ? 'while' OR a.alone ? 'parents'
+  SELECT a.act, a.act_right, part, coalesce(a.alone->'setsOff', '[]'), a.alone ? 'while' OR a.alone ? 'parents', a.alone ? 'onlyOwn'
     FROM platform.active_release_pointers p CROSS JOIN LATERAL north_star_internal.program_alone(t, e, p.release_id) a
     CROSS JOIN LATERAL jsonb_array_elements_text((a.alone->'fields') || (a.alone->'links')) part
    WHERE (p.tenant_id, p.environment_id) = (t, e) AND EXISTS (SELECT FROM jsonb_array_elements(pairs) g WHERE g->>0 = a.act_right)
 $$;
--- In the words of the company: what an app does alone, or what it asks a person for.
-CREATE FUNCTION north_star_internal.program_acts_told(t uuid, e uuid, pairs jsonb, by_itself boolean) RETURNS text
+-- In the words of the company: what an app does alone, or what it asks a person for. Only
+-- acts with their fields that are among `parts` (the `does` of a yes): what the design would
+-- let it do is not what somebody signed.
+CREATE FUNCTION north_star_internal.program_acts_told(t uuid, e uuid, pairs jsonb, by_itself boolean, parts jsonb) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH design AS (SELECT platform.document_app(t, e, a.release_id) AS d FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id) = (t, e)),
     words AS (SELECT x->>'permissionId' AS id, x->>'label' AS label FROM design, LATERAL jsonb_array_elements(d->'permissions') x
       UNION ALL SELECT x->>'fieldId', x->>'label' FROM design, LATERAL jsonb_array_elements(d->'fields') x),
-    does AS (SELECT * FROM north_star_internal.program_does(t, e, pairs))
+    does AS (SELECT * FROM north_star_internal.program_does(t, e, pairs) d WHERE parts ? (d.act || ' ' || d.part))
   SELECT CASE WHEN by_itself THEN (SELECT string_agg(one.told, '; ' ORDER BY one.told) FROM (
         SELECT coalesce(max(w.label), does.act_right) || ' (' || string_agg(DISTINCT coalesce(f.label, replace(split_part(does.part, '.', 3), '_', ' ')), ', ') || ')'
             || CASE WHEN bool_or(does.first_stage) THEN ', in the first stage only' ELSE '' END
+            || CASE WHEN bool_or(does.only_own) THEN ', under a record that it made itself and that nobody changed' ELSE '' END
             || CASE WHEN max(does.sets_off::text) <> '[]' THEN ', which starts: ' || (SELECT string_agg(s, ', ') FROM jsonb_array_elements_text(max(does.sets_off::text)::jsonb) s) ELSE '' END AS told
           FROM does LEFT JOIN words w ON w.id = does.act_right LEFT JOIN words f ON f.id = does.part GROUP BY does.act, does.act_right) one)
     ELSE (SELECT string_agg(DISTINCT coalesce(w.label, g->>0), ', ') FROM jsonb_array_elements(pairs) g
@@ -472,10 +475,10 @@ DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platfor
   y platform.connection_program_rights; proof platform.staff_decision_proofs; BEGIN
   c := north_star_internal.connection_row(scope_company, scope_connection, false);
   IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;
+  PERFORM north_star_internal.program_design_held(c.tenant_id, c.environment_id);
   SELECT * INTO role FROM north_star_internal.staff_role_catalog(c.tenant_id, c.environment_id) r WHERE r.version = chosen;
   IF role.version IS NULL OR NOT role.grants @> '[["northstar.programs:permission.app_role"]]' THEN
     RAISE EXCEPTION 'connection.roleNotForApps' USING ERRCODE = '42704'; END IF;
-  PERFORM north_star_internal.program_design_held(c.tenant_id, c.environment_id);
   last := north_star_internal.program_last_yes(c.connection_id);
   DELETE FROM platform.connection_program_rights x WHERE x.connection_id = c.connection_id AND x.proof_id IS NULL;
   INSERT INTO platform.connection_program_rights (tenant_id, environment_id, company_id, connection_id, role_version, role_key, label, grants, fields, chosen_by)
@@ -519,9 +522,12 @@ DECLARE facts jsonb := north_star_internal.connection_staff_terms_any(t, e, p, c
   IF y.choice_id IS NOT NULL THEN now_fields := north_star_internal.program_fields_now(t, e, y.role_key, y.grants); END IF;
   RETURN facts || jsonb_strip_nulls(jsonb_build_object('app', x.name, 'madeBy', x.made_by, 'dataGoesTo', x.data_goes, 'role', y.label, 'choice', y.choice_id,
     'itMayRead', CASE WHEN y.choice_id IS NULL THEN 'Nothing. Lists that you choose for it later need a yes of their own.' ELSE north_star_internal.program_reads_told(t, e, y.grants) END,
-    'itDoesAlone', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, true) END,
-    'itAsksAPersonFor', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, false) END,
-    'untilNowItDid', CASE WHEN before.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, before.grants, true) END,
+    'itDoesAlone', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, true, now_fields->'does') END,
+    -- An act or a field that no yes named, also one that was lost and is back.
+    'newItDoesAlone', CASE WHEN y.choice_id IS NOT NULL AND before.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, true,
+      (SELECT coalesce(jsonb_agg(d), '[]') FROM jsonb_array_elements_text(now_fields->'does') d WHERE NOT before.fields->'does' ? d)) END,
+    'itAsksAPersonFor', CASE WHEN y.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, y.grants, false, now_fields->'does') END,
+    'untilNowItDid', CASE WHEN before.choice_id IS NOT NULL THEN north_star_internal.program_acts_told(t, e, before.grants, true, before.fields->'does') END,
     'untilNowItReads', CASE WHEN before.choice_id IS NOT NULL THEN north_star_internal.program_reads_told(t, e, before.grants) END,
     'itReadsNoMore', (SELECT CASE WHEN count(*) > 0 THEN north_star_internal.program_reads_told(t, e, jsonb_agg(gone)) END
       FROM jsonb_array_elements(before.grants) gone WHERE y.choice_id IS NOT NULL AND NOT y.grants @> jsonb_build_array(gone) AND gone->>0 LIKE '%\_read'),
@@ -613,15 +619,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       (SELECT max(h.recorded_at) FROM platform.connections_history h WHERE h.connection_id = c.connection_id),
       k.made_at, u.used_at, o.ends_at,
       -- What counts: signed, and held by the role it has by now.
-      north_star_internal.program_reads_told(c.tenant_id, c.environment_id, now_it.pairs), north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, true),
-      north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, false),
+      north_star_internal.program_reads_told(c.tenant_id, c.environment_id, now_it.pairs), north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, true, now_it.does),
+      north_star_internal.program_acts_told(c.tenant_id, c.environment_id, now_it.pairs, false, now_it.does),
       (SELECT 'The owner’s passkey, for ' || y.label FROM platform.connection_program_rights y
         WHERE y.connection_id = c.connection_id AND y.proof_id IS NULL)
     FROM north_star_internal.program_app_rights(company) may
     JOIN platform.connections c ON (c.tenant_id, c.environment_id, c.company_id)
       = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), company)
     JOIN platform.connection_programs x USING (connection_id)
-    CROSS JOIN LATERAL (SELECT coalesce(jsonb_agg(jsonb_build_array(g.permission_id, g.resource_id)), '[]') AS pairs
+    CROSS JOIN LATERAL (SELECT coalesce(jsonb_agg(jsonb_build_array(g.permission_id, g.resource_id)), '[]') AS pairs,
+           coalesce((north_star_internal.program_last_yes(c.connection_id)).fields->'does', '[]') AS does
          FROM platform.current_policy_memberships m JOIN platform.current_policy_permission_grants g USING (tenant_id, environment_id, role_id)
         WHERE (m.tenant_id, m.environment_id, m.principal_id) = (c.tenant_id, c.environment_id, c.service_principal) AND m.revoked_at IS NULL AND g.revoked_at IS NULL
           AND north_star_internal.program_signed(c.tenant_id, c.service_principal) @> jsonb_build_array(jsonb_build_array(g.permission_id, g.resource_id))) now_it

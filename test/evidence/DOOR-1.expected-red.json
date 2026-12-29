@@ -1077,6 +1077,57 @@
           "expected": "the platform writes it"
         }
       ]
+    },
+    {
+      "name": "door-2-today-is-signed",
+      "claim": "What an app does by itself is told from what was signed, not from what the design would let it do.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "d WHERE parts ? (d.act || ' ' || d.part))",
+      "replacement": "d)",
+      "test": {
+        "files": ["test/postgres/program-app-acts.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-acts.test.ts",
+          "name": "a field that comes later is not in the yes",
+          "expected": "The input did not match"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-app-opens-the-gate",
+      "claim": "A field that a move waits for is never written alone.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "        gates.has(id) ||\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "what a move waits for is the answer of a person, on a new record too",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-a-box-becomes-a-piece",
+      "claim": "On a record that is there an app never changes a currency, a unit or a tax.",
+      "file": "packages/canonical-model/src/app-alone.ts",
+      "original": "          (NO_MEASURE.has(kindOf(field)) && !ofAList.has(id))) &&",
+      "replacement": "          true) &&",
+      "test": {
+        "files": ["test/unit/app-alone.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/app-alone.test.ts",
+          "name": "of a record that is there an app never changes what it amounts to",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }
