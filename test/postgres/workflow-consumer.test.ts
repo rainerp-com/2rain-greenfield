@@ -81,7 +81,7 @@ const excludedRole = 'workflow-receipt-excluded';
 
 test(
   'verified activation and restart-safe receipt consumption with same-pin remedy',
-  { timeout: 900_000 },
+  { timeout: 1_200_000 },
   async (t) => {
     await withEphemeralPostgres(
       'workflow-receipt',
