@@ -54,3 +54,6 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 - **BULK-1** ACCEPT cc67407b22. At its join, words alone: Limits say "Two counts of one shelf in two jobs, or by hand, the later one first: the difference is booked twice, without a word, in a company that does not keep its stock in the books" (until COUNT-ORDER-1); in the books a count is posted on the day of the yes.
 
 - **TOTALS-RULE-1** ACCEPT b5c48e006b, **TOTALS-LINE-1** ACCEPT 93acb9a57b (+ TOTALS-ROOM-1). At their join: the warning on the card names, beside totals, a field that must be "still empty" and that the action itself fills in (such a rule can never pass); one test for "a busy record is not a refused starting value"; run the three re-pointed older controls once.
+
+- **REPORT-TWO-1** ACCEPT 878bb123f9. Two cures of it ride in BATCH-288. At its join: a journal taken back, a credit and a closed period in the books example; a total with a currency on one side only; it holds MADE-COST-1.
+- **BUILT-IN-OUT-1** ACCEPT 508600ce60 (program), d7fd3d9f38 (tests).
