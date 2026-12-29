@@ -25,3 +25,12 @@ THE READ OF THE DESIGN: REVISE at 4ec79337c (29 December, 02:20Z). Full text: `g
 - The owner's list gets what the read says is missing, each step in plain words: the shared group, the unit file, the two kinds of server where it will not start, the named owner and deputy, and what stays open.
 - The owner's yes of 28 December goes into both ADRs as told before.
 Then CODE FINAL CODE-ROOM-1 when the gates of what you touched are green.
+
+
+## THE CODE READ, 29 December: REVISE at 1549fa4e4: two cures and the ten small ones, then done
+The whole read: claude/review-CODE-ROOM-1-code. The walls hold; the shipped service would not start on common servers.
+1. The two shared-memory settings that need Linux 6.9 may fail quietly on an older one, and only then: the keeper has already refused a service without a memory limit, and that limit covers this memory. The proof at start says which of the two ways holds. The guide keeps 5.14.
+2. The unit file gets PrivateTmp=yes, and one test in ci.yml, in the job that loads the profile, starts THE SHIPPED FILE itself on a clean account and runs `staff room-check`: red when it does not listen.
+3. The ten small ones of the read, all. A caller that goes away ends its room, with a test for that caller. "No room" while an upgrade is staged is a wait, never a refusal. The list for the owner gets the step that sets CODE_ROOM_SOCKET and restarts.
+4. My ruling on test:integration: on a machine without root the wall tests are SKIPPED BY NAME with one line that says why; where CODE_ROOM_TEST=unit is set (GitHub) a missing wall stays red. A laptop that cannot make rooms must not be red for ever.
+Push CODE FINAL AGAIN CODE-ROOM-1; the same reader looks at the changed lines only.
