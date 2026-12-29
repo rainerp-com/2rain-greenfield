@@ -25,3 +25,12 @@ B2. "What to order" does not see what is being made. Cure: the open and draft jo
 RULING on the 2,000: no such wall. A list over more items used in the period works in portions and stays whole, sorted and paged; it never shuts itself and never tells somebody to archive items. The same for the plan of made parts. Show it on 10,000 items, 5,000 of them used, with its time.
 The four smaller points of the read, all. The tests it misses: a return, a voided shipment, a move and a count stay out of use; a real person without the right to movements reads "withheld".
 NOT YOURS: the 18 to 20 seconds of the two older stock lists; lane LIST-SPEED-1 has them. Push CODE FINAL AGAIN BUY-ENOUGH-1.
+
+
+## ROUND 2 IS READ at ca9621d9c, 29 December: two cures (claude/review-BUY-ENOUGH-1-code-2)
+The bought goods, both lists, two people at once and the 2,000 are cured. Left:
+- R1: a job from the plan with a part that has no day is due on the first day it can be ready; what is missing without a day is counted once and never proposed again when the job is opened. The example of the read as a test (7 days, 3 a day, spare 5, 26 there, 30 without a day, 40 on day 40: 49 made, not 58), and the same shape for bought goods.
+- R2: the minimum is judged by the corrected figures; where they cannot be known (an open order in another unit) the item stays on the list and is named, as before. Test with use and with spare set.
+- Small: a made item's minimum gives the same number on both lists.
+- RULING for the join: this packet's `listRows` is the only way to read whole lists; LIST-SPEED-1's wider ask becomes its portion (2,000 in place of 100), never a bound on the whole. Leave that to the join; say in the record what `maximumResultCount` needs.
+Push CODE FINAL AGAIN BUY-ENOUGH-1; the same reader looks at R1 and R2 alone.
