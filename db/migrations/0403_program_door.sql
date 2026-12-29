@@ -241,15 +241,18 @@ DECLARE c platform.connections; k platform.connection_keys; made text; oldest ti
     RETURN QUERY SELECT 'refused'::text, NULL::text, NULL::integer; RETURN; END IF;
   -- One after another for each company, so that two calls at once are both counted.
   PERFORM pg_advisory_xact_lock(hashtextextended('north_star.connection_calls:' || c.tenant_id || ':' || c.environment_id || ':' || c.company_id, 0));
+  -- A call may run for 60 seconds after it waited 30 for its taker, so what runs is
+  -- looked for further back than what counts for the minute.
   SELECT CASE
-      WHEN count(*) FILTER (WHERE y.connection_id = c.connection_id) >= 120 THEN min(y.opened_at) FILTER (WHERE y.connection_id = c.connection_id)
-      WHEN count(*) >= 600 THEN min(y.opened_at)
-      WHEN count(*) FILTER (WHERE y.connection_id = c.connection_id AND y.running) >= 2 OR count(*) FILTER (WHERE y.running) >= 3
+      WHEN count(*) FILTER (WHERE y.recent AND y.own) >= 120 THEN min(y.opened_at) FILTER (WHERE y.recent AND y.own)
+      WHEN count(*) FILTER (WHERE y.recent) >= 600 THEN min(y.opened_at) FILTER (WHERE y.recent)
+      WHEN count(*) FILTER (WHERE y.own AND y.running) >= 2 OR count(*) FILTER (WHERE y.running) >= 3
         THEN clock_timestamp() - interval '59 seconds' END INTO oldest
-    FROM (SELECT x.connection_id, x.opened_at, x.closed_at IS NULL AND coalesce(x.deadline, x.take_by) > clock_timestamp() AS running
+    FROM (SELECT x.opened_at, x.connection_id = c.connection_id AS own, x.opened_at > clock_timestamp() - interval '1 minute' AS recent,
+          x.closed_at IS NULL AND coalesce(x.deadline, x.take_by) > clock_timestamp() AS running
         FROM platform.connection_calls x
        WHERE (x.tenant_id, x.environment_id, x.company_id) = (c.tenant_id, c.environment_id, c.company_id)
-         AND x.opened_at > clock_timestamp() - interval '1 minute') y;
+         AND x.opened_at > clock_timestamp() - interval '2 minutes') y;
   IF oldest IS NOT NULL THEN
     PERFORM north_star_internal.connection_refused(c, 'tooMany', NULL);
     RETURN QUERY SELECT 'tooMany'::text, NULL::text,

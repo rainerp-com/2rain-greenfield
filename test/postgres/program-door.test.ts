@@ -260,6 +260,15 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           ],
           ['open', 'open', 'tooMany', 'open', 'tooMany'],
         );
+        // One that was taken late still runs when its minute is over.
+        await world.forgetCalls();
+        const long = [await world.taken(planner), await world.taken(planner)];
+        await pool.query(
+          "UPDATE platform.connection_calls SET opened_at=opened_at-interval '70 seconds',deadline=clock_timestamp()+interval '10 seconds'",
+        );
+        assert.equal(await outcome(planner), 'tooMany');
+        await world.close(long[0]!);
+        assert.equal(await outcome(planner), 'open');
         await world.forgetCalls();
         for (let time = 0; time < 120; time += 1)
           await world.close(await world.taken(planner));
