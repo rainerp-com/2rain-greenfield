@@ -72,6 +72,7 @@ import {
   takeOffCleaningRule,
   type Row,
 } from '../helpers/company-rule-fixture.js';
+import { withoutDrawnIds } from '../helpers/drawn-ids.js';
 
 const id = (local: string) => `northstar.app:${local}`;
 const RAISE = id('operation.custom_hire_extra_charge_generate');
@@ -142,13 +143,7 @@ test('no word, form or choice changes for customer B: the form’s offers, the a
     createHash('sha256').update(text).digest('hex');
   assert.deepEqual(
     {
-      // A list that comes ready brings buttons, whose new IDs are drawn anew.
-      targets: digest(
-        JSON.stringify(targets).replace(
-          /("revisionId":"|:action\.custom_)[0-9a-f]{8}-[0-9a-f-]{27}/gu,
-          '$1new',
-        ),
-      ),
+      targets: digest(withoutDrawnIds(targets)),
       prompt: digest(draftingSystemPrompt(targets)),
       schema: digest(
         JSON.stringify(

@@ -192,7 +192,9 @@ const NO_RECORD = [
   ...words(
     `
     active_release_pointers address_installation_history
-    address_installations address_quota ai_employee_accounts
+    address_installations address_quota agent_limits agent_messages
+    agent_run_contents agent_run_events agent_run_saves agent_runs
+    agent_task_contents agent_task_events agent_task_lists ai_employee_accounts
     ai_employee_decisions ai_employee_issuances ai_settings
     analysis_budget_counters analysis_leases analysis_reservations
     analysis_run_controls analysis_runs app_package_revisions

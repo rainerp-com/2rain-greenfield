@@ -269,23 +269,26 @@ function noted<
     shows: (method: string) => boolean,
     key: 'operationId' | 'queryId',
   ): T =>
-    new Proxy(gateway, {
-      get(target, name) {
-        const value = Reflect.get(target, name, target) as unknown;
-        if (typeof value !== 'function') return value;
-        const call = value.bind(target) as (...input: unknown[]) => unknown;
-        if (typeof name !== 'string' || !shows(name)) return call;
-        return (...input: unknown[]) => {
-          const asked = input[1];
-          const id =
-            typeof asked === 'string'
-              ? asked
-              : (asked as Record<string, unknown> | undefined)?.[key];
-          note(typeof id === 'string' ? id : '?');
-          return call(...input);
-        };
-      },
-    });
+    // A host that has none reads nothing.
+    (gateway as T | undefined) === undefined
+      ? gateway
+      : new Proxy(gateway, {
+          get(target, name) {
+            const value = Reflect.get(target, name, target) as unknown;
+            if (typeof value !== 'function') return value;
+            const call = value.bind(target) as (...input: unknown[]) => unknown;
+            if (typeof name !== 'string' || !shows(name)) return call;
+            return (...input: unknown[]) => {
+              const asked = input[1];
+              const id =
+                typeof asked === 'string'
+                  ? asked
+                  : (asked as Record<string, unknown> | undefined)?.[key];
+              note(typeof id === 'string' ? id : '?');
+              return call(...input);
+            };
+          },
+        });
   return {
     ...runtime,
     operationGateway: watched(
@@ -590,14 +593,17 @@ export class OperationsAgentSession {
   readonly #newTouched = new Set<string>();
   readonly #newCurrencies = new Set<string>();
   constructor(options: OperationsAgentSessionOptions) {
-    this.#options = {
-      ...options,
-      runtime: noted(options.runtime, (id) => {
-        if (this.#used.has(id)) return;
-        this.#used.add(id);
-        this.#newUsed.add(id);
-      }),
-    };
+    // What the host changes in its options later still counts.
+    this.#options = Object.create(options, {
+      runtime: {
+        enumerable: true,
+        value: noted(options.runtime, (id) => {
+          if (this.#used.has(id)) return;
+          this.#used.add(id);
+          this.#newUsed.add(id);
+        }),
+      },
+    }) as OperationsAgentSessionOptions;
     this.#usable = options.eligibility ?? new Map();
     this.#mint = options.mintId ?? randomUUID;
   }
