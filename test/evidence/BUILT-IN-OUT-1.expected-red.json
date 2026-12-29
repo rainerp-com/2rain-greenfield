@@ -55,7 +55,7 @@
         {
           "file": "test/postgres/credit-hold-own.test.ts",
           "name": "agreed work stays, and cannot become worth more",
-          "expected": "accepted"
+          "expected": "operation precondition does not hold"
         },
         {
           "file": "test/postgres/credit-hold-own.test.ts",
