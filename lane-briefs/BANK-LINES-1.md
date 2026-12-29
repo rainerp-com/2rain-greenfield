@@ -1,0 +1,15 @@
+# BANK-LINES-1: bank lines as a list, and any statement file
+
+**A company adds this by** putting the bank part on a page in Customize and naming an account, **sees then** the lines of that account and a way to bring in a statement, **and without it** there is no trace of it.
+
+BLOCKS-ROUND.md holds for you whole (its base does not); in BOOKS-PLAN.md "Rules for every piece" and the paragraph of your piece hold. READ FIRST what was found: `git show d88e3d9fad:docs/execution/packets/BOOKS-CHECK-0.md`, the part of your piece and "Every place where a payment is put on its paper today". Do not search again for what stands there; say where it is wrong. Branch packet/BANK-LINES-1 from 8533dff33061cb69aa05f08d4bb337fedd2c6684 (packet/BATCH-288). Migration number for now: 0420. The page side hangs on BOOKS-PARTS-1 (packet/BOOKS-PARTS-1, being designed): offer your buttons, lists and tasks through the shared catalogues, never in bookkeeping/workspace.ts. Test of every piece: a company without it has the same screens as before; one that has it takes it off again and its history stays.
+
+**Build.** A bank or card account as a source of lines and balances, apart from the reconciliation; a reconciliation then points at lines. "All lines" and "balances" join the source of unmatched lines that is there (0402). Files: CSV with any columns, told once and remembered per account (one signed column, or money out and in; the common ways of writing days); OFX and QFX; PDF through "Fill from file". Use the reader of EXCEL-IN-1 (packet/EXCEL-IN-1, accepted) for columns and big files, make no second one. Quarry: ACCT-BANK-1-S1 (`parseBankCsv`, `parseBankOfx`, their tests).
+
+**Settle in the design.** What "the same line" is without a bank's own number: two equal lines on one day are both real, the same file twice brings nothing, an overlapping file brings only the new ones, and what cannot be told is asked, never dropped. A line that changes or is withdrawn later (a live connection needs it). What a finished reconciliation freezes. What happens to the reconciliations and lines of today, in the same migration. An account that owes (a card) has the same shape. A PDF is never called certain: opening plus lines must equal closing.
+
+**Done when.** The same file twice brings nothing in twice. A PDF whose lines do not add up from opening to closing is refused with the difference. 5,000 lines come in, in one press, and the list opens as fast as today. Two people bringing the same file at once: once. Every reconciliation test of today stays green with the same figures.
+
+BANK-MATCH-1 is designed at the same time on packet/BANK-MATCH-1 and stands on your tables: push their shape early and answer its questions in your record.
+
+First the design, at most 120 lines, first line of the commit DESIGN READY BANK-LINES-1; one read answers by a note, go on with what does not depend on it. End with CODE FINAL BANK-LINES-1. New kinds stay closed in the real sign-in; new functions, rights and logins are listed on top, none taken as given. Open no pull request.
