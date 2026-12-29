@@ -448,10 +448,14 @@ test(
                 0,
               );
               assert.equal(
-                await part('Codes').getByRole('button').count(),
+                await part('Codes').locator('td button').count(),
                 2,
                 await part('Codes').innerText(),
               );
+              // As beside any row: what does not fit stands in its “…”.
+              await part('Codes')
+                .locator('summary[aria-label^="More for"]')
+                .click();
               await press(/^Move to another record: KT-800$/u);
               await typed(page.getByLabel('Search To'), 'Blue kettle');
               await page
