@@ -5,7 +5,7 @@
     {
       "name": "br1-void-counts-as-in",
       "claim": "A payment taken back is taken off where it stood, not shown as money that came in. The mutant takes it for a new one.",
-      "file": "db/migrations/0387_report_sources.sql",
+      "file": "db/migrations/0405_report_two.sql",
       "original": "x.reverses_entry_id IS NOT NULL OR coalesce(x.reason_code, '') IN ('openItem.void', 'openItem.carryInVoid', 'postingRule.reverse')",
       "replacement": "x.reverses_entry_id IS NOT NULL",
       "test": {

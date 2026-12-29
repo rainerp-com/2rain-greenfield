@@ -196,8 +196,9 @@ test('hours planned against hours clocked', { timeout: 600_000 }, async (t) => {
         [w.tenant],
       );
       const page = await read({ from: '2031-01-01', through: '2031-06-03' });
-      // The plan names a job, and jobs are not all theirs: no report at all, or a
-      // part that says so. Never 5.00 less what they may see.
+      // The clock tells them of the gearbox alone; the plan is a list of its own.
+      assert.equal(page.kind, 'source', page.text);
+      assert.equal(page.rows.length, 3);
       for (const row of page.rows) {
         assert.doesNotMatch(row.join(' '), /Not there/u);
         assert.ok(
@@ -205,6 +206,7 @@ test('hours planned against hours clocked', { timeout: 600_000 }, async (t) => {
           `a difference was worked out from a part: ${row.join(' | ')}`,
         );
       }
+      assert.match(page.text, /Not everything of “The clock” is shown to you/u);
       assert.doesNotMatch(page.text, /1 row only in/u);
     },
   );

@@ -332,9 +332,35 @@ test(
           },
         );
 
+        /** What the database answers this person, before any page looks. */
+        const marks = async () => {
+          const rows = await w.trusted<{ shop: string | null }>([
+            [
+              "SELECT set_config('north_star.principal_id',$1,true)",
+              [w.principal],
+            ],
+            [
+              `SELECT DISTINCT l.marks->>'shop' AS shop FROM platform.active_release_pointers p
+                 CROSS JOIN LATERAL north_star_internal.ledger_source_lines($3,p.release_id,p.fence,'northstar.current-policy/'||coalesce(
+                   (SELECT policy_version::text FROM platform.current_policy_epochs e WHERE (e.tenant_id,e.environment_id)=($1,$2)),'0'),
+                   '2025-01-01','2025-12-31') l
+                WHERE (p.tenant_id,p.environment_id)=($1,$2) AND l.marks ? 'shop'`,
+              [...w.scope, owner],
+            ],
+          ]);
+          return rows.map(({ shop }) => shop);
+        };
         await t.test(
           'the function says a mark only as hidden, and one login runs it',
           async () => {
+            assert.deepEqual(await marks(), [north]);
+            await w.withoutShopRead(async () => {
+              assert.deepEqual(
+                await marks(),
+                ['hidden'],
+                'a shop was told without the right to read shops',
+              );
+            });
             const { rows } = await w.pool.query<{ who: string }>(
               `SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS who
                FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
