@@ -1,6 +1,6 @@
 # BUILT-IN-OUT-1 — The application ships no order, slip, invoice, bill or payment of its own
 
-Status: BUILT (gates green in lane; program ACCEPTED at 508600ce6, test half at d7fd3d9f3; the full run and the owner's yes are still owed)
+Status: BUILT (gates green in lane; program ACCEPTED at 2db8f127c, test half at d7fd3d9f3; the owner said yes on 29 December 2026; lands with batch 287 in one full run)
 CI tier: pull request
 Branch `packet/BUILT-IN-OUT-1`, on main `5d5a975dd` (batches 282 to 285 and the screens), with batch 287 at `1144b0554` (batch 286 in it) and `packet/BUILT-IN-OUT-1-TESTS` at `d7fd3d9f3` joined. With TESTS-MOVE-1. Owner, 2026-12-12: nothing built in; 2026-12-26: "just take them out right now".
 
@@ -39,7 +39,8 @@ The list holds 227 names. All 227 ran in the sandbox: 218 green at once, 9 red, 
 
 **For the owner to know.**
 - **A credit hold stops only new agreement.** What was agreed before can still be handed out and billed, as with the old orders. **Nobody can pass a hold,** also not who may let one through over the limit: somebody releases it first. It counts only for the record types on which the company set the credit rule; the ready-made set has that as a step to take.
-- **In a new company an opening stock with a cost cannot be entered** until a type that brings goods in at a cost is live; so with the amounts of a count. The database decides that (`stock_difference_costs_read`, 0342) and tells the owner too "Ask somebody with that right". The way round: make that type live first. FINISH-COST-1 cures it, a lane of its own, after this lands.
+- **In a new company an opening stock with a cost cannot be entered** until a type that brings goods in at a cost is live; so with the amounts of a count. The database decides that (`stock_difference_costs_read`, 0342) and tells the owner too "Ask somebody with that right". The way round: make that type live first, before anything is entered: stock can be put in the books only while such a type is live, and stock that has moved cannot be put there afterwards. FINISH-COST-1 cures the right to the amounts and FIRST-STOCK-1 the books; both are lanes of their own and land after this.
+- **When a company rolls back the type that brought its goods in at a cost,** finishing goods and undoing a finish are refused until it is active again; it is said before the rollback, and nothing is lost.
 - **"+ New ..." beside a link in a form is gone** until a block for it is built (NEW-BESIDE-1).
 - **Who sees costs.** An average cost, freight or what a finish cost asks now for the right to read the company's own arrivals, no longer for old bills and orders: who receives goods and may read no bill sees average costs.
 - **An old trial database is not taken over.** Nothing in it changes and it goes on with its old release, but the hand-made parts of its receiving and sales pages left the program: do not work in one, set the company up again. Whoever installs reads so (`release-from-before`), and that what was built in Customize has to be made again. List the trial companies before this lands.
@@ -64,7 +65,7 @@ OWN-NAMES-1, COST-FOLLOW-1 and CASH-BASIS-1 needed no cure in the program: their
 
 ## Not done here
 - The posting code still recognises old receipts, shipments, invoices and bills (`inventory-posting-service`, `goods-receipt`, `fulfillment*`, `receiving*`, `settlement*`, the payables and receivables executors, the commercial and shipment cost reads). No shipped page reaches it. It reads its names from `domain/src/retired-order-bindings.ts`, which may only shrink.
-- 456 tests, named in `test/architecture/frozen-design-users.json` (a list that may only lose lines), run on a frozen design, `test/fixtures/orders-design`, that never ships and is never edited. A test asks for it with one first import, `use-orders-design`.
+- 459 tests, named in `test/architecture/frozen-design-users.json` (a list that may only lose lines), run on a frozen design, `test/fixtures/orders-design`, that never ships and is never edited. A test asks for it with one first import, `use-orders-design`.
 - 82 expected-red controls went, with the tests or pages they ran on: all of ORDER-BINDINGS-2, ORDER-FIELDS-RUNTIME-1, ORDER-RELEASE-1, ORDER-STOCK-BOOKS-1, ORDER-STOCK-FIELDS-1, RECEIVE-ROLES-1, SECTION-BLOCKS-s1 and SHIP-ROLES-1, and some of ORDER-COST-FIELDS-1, ORDER-COST-READS-1, ORDER-RECEIPT-ORIGIN-1, RECEIPT, COST-HOME-1, BOM-5 and REPORTS-1-s2. Most guarded the old posting code named above, which no shipped page reaches; that code has no executable evidence for those claims until it goes. `receipt-binding-action-drifted` (auth) now reads a bookkeeping right.
 - Releases recorded on the frozen design (`company-rule-pins.json`, `stored-reads/`) were taken again. Before that, both tests passed on it with its full 21-entry history; only release roots and what holds them moved, and no engine read did.
 

@@ -62,8 +62,9 @@ test('SUPPLIER-CREDIT-1: the Price difference account is in the newest starter o
       // credit for goods sent back, and the check at its commit, name the role.
       // The income statement by shop (0327) names it as well: it only reads the
       // booked amounts and puts these under goods. So does the result a person
-      // may read of their own shop (ONE-SHOP-ROLE-1), and income and costs when
-      // paid (CASH-BASIS-1), which reads it as a cost of goods.
+      // may read of their own shop (ONE-SHOP-ROLE-1).
+      // The books by when money moved (0404, CASH-BASIS-1) read the role too, to
+      // put its amounts under goods; every function of that file is STABLE.
       assert.deepEqual(
         (
           await db.query(
