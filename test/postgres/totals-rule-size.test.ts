@@ -63,7 +63,10 @@ const lines = (of: string) => [
     kind: 'addLineTable',
     entity: id(`entity.custom_${of}`),
     label: 'Lines',
-    fields: [{ label: 'Quantity', type: 'decimal', scale: 2, required: true }],
+    fields: [
+      { label: 'What', type: 'text' },
+      { label: 'Quantity', type: 'decimal', scale: 2, required: true },
+    ],
   },
   {
     kind: 'addLink',
@@ -250,7 +253,7 @@ test(
           }
           console.log(`TOTALS-RULE-1 one press, ${times.join(', ')}`);
 
-          const of = await add('pool', { name: 'Fifty', quantity: '99951' });
+          const of = await add('pool', { name: 'Fifty', quantity: '99901' });
           const plan = await add('plan', { name: 'Fifty', quantity: '1' });
           for (let line = 1; line <= 50; line += 1)
             await add(
@@ -265,7 +268,7 @@ test(
             { parent: call, pool: of },
           );
           // Room for two presses of fifty, and not for a third.
-          await copies('call_lines', old, 99_850);
+          await copies('call_lines', old, 99_800);
           const make = async () =>
             world.invoke('custom_plan_call_generate', {
               recordId: plan,

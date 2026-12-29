@@ -3070,6 +3070,7 @@ export class PostgresModuleRuntimeInterpreter
           const generated: string[] = [];
           const startReads = this.#startReads({ view, context });
           const totals = this.#totalsReader(writer);
+          const counted: LiveLines = new Map();
           for (const row of preview.rows) {
             const id = randomUUID();
             const seed = parseMutationInput(
@@ -3119,6 +3120,7 @@ export class PostgresModuleRuntimeInterpreter
               line,
               request.create,
               derived.input,
+              counted,
             );
             const reads = await this.#decideOnWrite(client, context, () =>
               this.#authorizeValidationReads(
@@ -5394,6 +5396,7 @@ export class PostgresModuleRuntimeInterpreter
                   }[],
                 ): Promise<void> => {
                   const { line, create } = target;
+                  const counted: LiveLines = new Map();
                   for (const row of rows) {
                     const given = parseMutationInput(
                       create,
@@ -5426,6 +5429,7 @@ export class PostgresModuleRuntimeInterpreter
                       line,
                       create,
                       seed,
+                      counted,
                     );
                     const derivedLine = await deriveStoredDecimals(
                       client,
@@ -13401,6 +13405,12 @@ async function rederiveLine(
     : prepared.changes;
 }
 
+/** TOTALS-RULE-1: the live lines of each header, by link and record, while one
+ * list of new lines is written. The header stays locked from the first to the
+ * last, so only the list itself adds to them: they are counted once, and not
+ * for each line again, which takes long where 100,000 are counted. */
+type LiveLines = Map<string, number>;
+
 /**
  * ADR-0094 obligation 9. A write of a line on a totalled relation takes the
  * header row FOR NO KEY UPDATE once, before any path read, so later FOR SHARE
@@ -13419,6 +13429,7 @@ async function lockTotalledParents(
     | RegisteredRecordOperationDefinition
     | RegisteredTransitionOperationDefinition,
   input: MutationInput,
+  counted?: LiveLines,
 ): Promise<void> {
   const totalled = definition.inputContract?.totalledRelations;
   if (!totalled?.length) return;
@@ -13524,17 +13535,23 @@ async function lockTotalledParents(
     if (!locked.rowCount) continue;
     if (kind !== 'createRecordEffect' && kind !== 'restoreRecordEffect')
       continue;
-    const values: unknown[] = [parentId];
-    const live = await client.query<{ lines: string }>(
-      `SELECT count(*)::text AS lines
-         FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE tenant_id = north_star_internal.trusted_tenant_id()
-          AND environment_id = north_star_internal.trusted_environment_id()
-          AND ${parentColumn} = $1${approvalCompanyPredicate(entity, company, values)}
-          AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
-      values,
-    );
-    if (Number(live.rows[0]?.lines ?? 0) >= maximumLines)
+    const at = `${relationId} ${parentId.toLowerCase()}`;
+    let lines = counted?.get(at);
+    if (lines === undefined) {
+      const values: unknown[] = [parentId];
+      const live = await client.query<{ lines: string }>(
+        `SELECT count(*)::text AS lines
+           FROM north_star_module.${quoted(entity.physicalTableName)}
+          WHERE tenant_id = north_star_internal.trusted_tenant_id()
+            AND environment_id = north_star_internal.trusted_environment_id()
+            AND ${parentColumn} = $1${approvalCompanyPredicate(entity, company, values)}
+            AND ${quoted(entity.archive.archivedAtColumn)} IS NULL`,
+        values,
+      );
+      lines = Number(live.rows[0]?.lines ?? 0);
+    }
+    counted?.set(at, lines + 1);
+    if (lines >= maximumLines)
       throw failure(
         'MODULE_LINE_MAXIMUM_EXCEEDED',
         `a record holds at most ${String(maximumLines)} lines`,

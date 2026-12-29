@@ -505,8 +505,13 @@ test(
               const before = await circles();
               const later = (ms: number) =>
                 new Promise((then) => setTimeout(then, ms));
-              const one = (local: string) =>
-                add(local, { name: 'A', load: '1' }, { bank, quay });
+              // New records of a company wait for each other anyway; saved ones
+              // do not, so two are archived.
+              const saved = async (local: string) =>
+                at(
+                  local,
+                  await made(local, { name: 'A', load: '1' }, { bank, quay }),
+                );
               const stored = await pool.query<{ name: string }>(
                 `SELECT format('%I.%I', table_schema, table_name) AS name
                    FROM information_schema.tables
@@ -515,6 +520,10 @@ test(
                 [physicalNameFor('table', id('entity.custom_bank'))],
               );
               for (let round = 0; round < 3; round += 1) {
+                const [first, second] = [
+                  await saved('ferry'),
+                  await saved('barge'),
+                ];
                 // While somebody has the bank, a ferry waits for it, and then a
                 // barge comes: it must not take the quay and wait for the bank.
                 const other = await pool.connect();
@@ -524,13 +533,13 @@ test(
                     `SELECT 1 FROM ${stored.rows[0]!.name} WHERE record_id = $1 FOR UPDATE`,
                     [bank],
                   );
-                  const ferry = one('ferry');
+                  const ferry = tried('custom_ferry_archive', first);
                   await later(700);
-                  const barge = one('barge');
+                  const barge = tried('custom_barge_archive', second);
                   await later(700);
                   await other.query('COMMIT');
                   assert.deepEqual(
-                    [(await ferry).said, (await barge).said],
+                    [await ferry, await barge],
                     ['done', 'done'],
                   );
                 } finally {
@@ -538,8 +547,8 @@ test(
                 }
               }
               assert.equal(await circles(), before);
-              assert.equal(await shown('bank', bank, 'by_ferry'), '3.00');
-              assert.equal(await shown('quay', quay, 'by_barge'), '3.00');
+              assert.equal(await shown('bank', bank, 'by_ferry'), '0');
+              assert.equal(await shown('quay', quay, 'by_barge'), '0');
             },
           );
 

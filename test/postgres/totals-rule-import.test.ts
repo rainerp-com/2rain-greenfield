@@ -120,7 +120,11 @@ test('a row that takes too much is named, and the others are kept', async () => 
     });
     assert.equal(raised.outcome, 'succeeded');
     const looked = await behind(() => w.press('custom_draw', 'check', more));
-    assert.match(said(looked.html), /2 of 2 rows are good/u, said(looked.html));
+    assert.match(
+      said(looked.html),
+      /Rows ready to add 2 Rows that are wrong 0/u,
+      said(looked.html),
+    );
     const token = hidden(looked.html, 'confirmToken');
     assert.ok(token);
     const went = await behind(() =>
