@@ -427,6 +427,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
           said?: string;
           changes?: unknown[];
           record?: string;
+          twice?: true;
         } = {},
       ) =>
         past(async (client) => {
@@ -440,24 +441,27 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
             [act('create'), key, pointer, release, fence],
           );
           await write(client, record, null, { [name]: 'Rowan' });
-          await client.query(
-            `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,channel,outcome,correlation_id,release_id,release_content_hash,
+          const row = (id: string) =>
+            client.query(
+              `INSERT INTO platform.trust_action_invocations(tenant_id,environment_id,invocation_id,invocation_version,request_id,action_id,channel,outcome,correlation_id,release_id,release_content_hash,
                execution_principal_kind,execution_principal_id,policy_evidence_version,policy_decision,policy_version,policy_evaluator_version,policy_inputs,metadata,failure_code,change_document_id,domain_event_id,outbox_id)
              SELECT i.tenant_id,i.environment_id,$2,i.invocation_version,current_setting('north_star.request_id')::uuid,i.action_id,i.channel,$3,gen_random_uuid(),$4,$5,
                i.execution_principal_kind,i.execution_principal_id,i.policy_evidence_version,CASE $3 WHEN 'DENIED' THEN 'DENY' ELSE 'ALLOW' END,i.policy_version,i.policy_evaluator_version,i.policy_inputs,i.metadata,
                CASE $3 WHEN 'SUCCEEDED' THEN NULL ELSE 'NOT_ALLOWED' END,$6,$7,$8
                FROM platform.trust_action_invocations i WHERE i.action_id=$1 AND i.outcome='SUCCEEDED' LIMIT 1`,
-            [
-              act('create'),
-              invocation,
-              wrong.outcome ?? 'SUCCEEDED',
-              release,
-              released[0]!.hash,
-              ...(wrong.outcome
-                ? [null, null, null]
-                : [document, event, outbox]),
-            ],
-          );
+              [
+                act('create'),
+                id,
+                wrong.outcome ?? 'SUCCEEDED',
+                release,
+                released[0]!.hash,
+                ...(wrong.outcome
+                  ? [null, null, null]
+                  : [document, event, outbox]),
+              ],
+            );
+          await row(invocation);
+          if (wrong.twice) await row(randomUUID());
           await client.query('SELECT platform.program_act_close($1)', [
             JSON.stringify({
               invocationId: invocation,
@@ -496,6 +500,7 @@ test('an app does alone what was signed, once, and asks for the rest', async (t)
       await assert.rejects(told({ changes: [honest, honest] }), falsely);
       await assert.rejects(told({ record: made }), falsely);
       await assert.rejects(told({ outcome: 'DENIED' }), falsely);
+      await assert.rejects(told({ twice: true }), falsely, 'told twice');
       assert.equal(await count(), before);
       assert.deepEqual(
         (

@@ -219,7 +219,9 @@ export function createProgramDoor(options: ProgramDoorOptions): Server {
       opened.pass,
       body,
     ).catch(() => null);
-    if (!answered) return sendRefusal(response, 'notNow');
+    // An act that was handed on may be done, whatever became of the answer.
+    if (!answered)
+      return sendRefusal(response, path.endsWith('/do') ? 'unknown' : 'notNow');
     sendJson(
       response,
       answered.status,

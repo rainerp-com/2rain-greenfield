@@ -1,9 +1,19 @@
 /** DOOR-1: what the front and the answering process decide without a database. */
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
-import { callTurns, readListAsked } from '../../apps/api/src/program-answer.js';
 import {
+  callTurns,
+  readActAsked,
+  readListAsked,
+} from '../../apps/api/src/program-answer.js';
+import {
+  createProgramDoor,
   refusedCallCounter,
   sourceOf,
 } from '../../apps/api/src/program-door.js';
@@ -127,4 +137,84 @@ test('two logins and no other work with the rights of the application', () => {
     worksAsRuntimeLogin('north_star_module_runtime', 'north_star_program'),
     false,
   );
+});
+
+test('an act names itself, a key, one record and values, and nobody who says yes', () => {
+  const read = (value: unknown) =>
+    readActAsked(new TextEncoder().encode(JSON.stringify(value)));
+  const record = '11111111-1111-4111-8111-111111111111';
+  const act = 'a.b:operation.c';
+  const key = 'order-0001';
+  assert.deepEqual(read({ act, key, values: { 'a.b:field.d': '1' } }), {
+    act,
+    key,
+    record: null,
+    values: { 'a.b:field.d': '1' },
+    links: {},
+  });
+  assert.deepEqual(read({ act, key, record, revision: 2 })?.record, {
+    id: record,
+    revision: 2,
+  });
+  for (const wrong of [
+    { act },
+    { act, key: 'short' },
+    { act, key: 'with a space' },
+    { act, key: 'x'.repeat(201) },
+    { act, key, record },
+    { act, key, revision: 1 },
+    { act, key, record, revision: 0 },
+    { act, key, record: 'mine', revision: 1 },
+    { act, key, values: { a: { b: 1 } } },
+    { act, key, values: ['a'] },
+    { act, key, links: { a: 'not an id' } },
+    { act, key, company: record },
+    { act, key, onBehalfOf: record },
+    { act, key, approvedBy: record },
+    [act],
+    null,
+  ])
+    assert.equal(read(wrong), null, JSON.stringify(wrong));
+});
+
+test('an answer that is lost after an act was handed on is told as unknown', async () => {
+  const place = await mkdtemp(join(tmpdir(), 'lost-'));
+  const socket = join(place, 'answer');
+  // It takes the call and breaks off, as a part that dies in the middle.
+  const broken = createServer((held) => {
+    held.once('data', () => held.destroy());
+  });
+  await new Promise<void>((done) => broken.listen(socket, done));
+  const door = createProgramDoor({
+    pool: {
+      query: () =>
+        Promise.resolve({
+          rows: [{ outcome: 'open', pass: 'a'.repeat(64), wait_seconds: null }],
+        }),
+    } as never,
+    answerSocket: socket,
+  });
+  await new Promise<void>((done) => door.listen(0, '127.0.0.1', done));
+  try {
+    const said = async (path: string) => {
+      const answer = await fetch(
+        `http://127.0.0.1:${String((door.address() as AddressInfo).port)}/v1/11111111-1111-4111-8111-111111111111/${path}`,
+        {
+          method: 'POST',
+          headers: { authorization: `Bearer ${'k'.repeat(43)}` },
+          body: '{}',
+        },
+      );
+      return [answer.status, await answer.text()] as const;
+    };
+    const [status, words] = await said('do');
+    assert.equal(status, 503);
+    assert.match(words, /Send the same again with the same key/u);
+    assert.match((await said('list'))[1], /No answer now/u);
+  } finally {
+    door.closeAllConnections();
+    door.close();
+    broken.close();
+    await rm(place, { recursive: true, force: true });
+  }
 });

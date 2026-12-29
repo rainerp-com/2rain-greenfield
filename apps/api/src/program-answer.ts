@@ -42,6 +42,7 @@ import {
   AuthenticationRequiredError,
   type TrustedRequestContext,
 } from '../../../packages/runtime/src/request-context.js';
+import { operationFaultOf } from '../../../packages/runtime/src/operation-fault.js';
 import { requestDeadline } from '../../../packages/runtime/src/request-deadline.js';
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
@@ -331,7 +332,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
             operationMediation.issueInvocation(view, 'API'),
           )
           .catch((error: unknown) => {
-            throw actRefusal(error, stand.may) ?? error;
+            throw (
+              actRefusal(error, stand.may) ??
+              (operationFaultOf(error) === 'unknown'
+                ? new Refused('unknown', 'failed')
+                : error)
+            );
           });
       });
     });
@@ -463,7 +469,12 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
   return createServer((request, response) => {
     answer(request, response).catch(() => {
       if (response.headersSent) response.destroy();
-      else sendRefusal(response, 'failed');
+      // The act was over and only its answer is missing, or it was not begun.
+      else
+        sendRefusal(
+          response,
+          request.url?.endsWith('/do') ? 'unknown' : 'failed',
+        );
     });
   });
 }

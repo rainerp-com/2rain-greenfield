@@ -34,6 +34,11 @@ export const PROGRAM_REFUSALS = {
   /** Nobody but a person does it, on this record as it is now. */
   needsAPerson: [409, 'This needs a person’s yes. Ask for it instead.'],
   /** The revision it named is not the one that is there. */
+  /** The answer was lost on the way: it may be done, and it may not. */
+  unknown: [
+    503,
+    'We do not know whether this was done. Send the same again with the same key.',
+  ],
   changed: [409, 'Somebody changed this record. Read it again.'],
   sameKey: [
     409,

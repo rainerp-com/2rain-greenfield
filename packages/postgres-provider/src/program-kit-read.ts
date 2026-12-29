@@ -33,6 +33,8 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
     'The act is not in what this app does by itself, or not with these fields, or the record is not in its first stage any more. A person of the company does it.',
   changed:
     'The “revision” you sent is older than the record. Read the record again, look whether your change still fits, and send it with a new “key”.',
+  unknown:
+    'The connection broke, or it took too long. Send exactly the same again: if it was done, you read the first answer; if not, it is done now.',
   sameKey:
     'Send a “key” again only with exactly the same content: then you read the first answer, and nothing is done twice.',
   wrongValue:
@@ -41,8 +43,7 @@ const MEANS: Readonly<Record<ProgramRefusal, string>> = {
   answerTooLarge: 'Ask again with a smaller “most”.',
   tooMany:
     'More than 2 calls at once or 120 in a minute, or 3 at once for all apps of the company. Wait as many seconds as “Retry-After” says.',
-  failed:
-    'It went wrong on our side. Try again later. After an act send the same “key”: whether it was done or not, it is then done once.',
+  failed: 'It went wrong on our side, and nothing was done. Try again later.',
   notNow:
     'The design is just being changed, or it is too busy. Try again in a moment.',
 };

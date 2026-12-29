@@ -42,12 +42,14 @@ The role block, the acts and stages of the design, and the lists of 1b. No type 
 | One act for a call; without a key refused; the same key the first answer | by the handle of the call; a key has 8 to 200 signs; another app's same key is another key |
 
 - **A new line only under a record that this app made and nobody else changed since**, nor a line of it. Whoever changes one now waits for the lock of that record. "Nobody" is strict: a workflow of the company that changed it counts as well.
+- **That something was done is said once**, only of the act that wrote just now: a second trail row, or one without an act, is refused.
+- **"Unknown" is a word of its own.** When the answer is lost after an act was handed on, the app reads: "We do not know whether this was done. Send the same again with the same key." The same key then gives the first answer, or does it now.
 - **At the commit** a check wants the act closed and the key still alive. A key that ends in the middle: nothing stays.
 - The reads of the writer take no row locks on this login (it has no right to); the function that writes takes them.
 - An act that works with something this login may not touch is told as "needs a person's yes", not as an error.
 
 ## 3. Tried (`program-app-do.test.ts`, 13 steps, by real go-lives and HTTP)
-A draft made once by three equal calls and by two at once; the same key for something else; a change at an old revision; an amount on a record that is there; another company's record, no record, an act not given: one answer; an archive; a finished record; a field that came after the yes; the example on the page for programmers, sent as it stands. An order and its lines: the number after ours, the price as a colleague gets it, a line under a colleague's order and under one that a colleague touched, a price nobody let it give. Past the gateway, on the login itself: another field, stage, column, company, revision; a second act, a second record; no history; a false value, one left out, one twice, "joined with another record", a refused trail row, another record's history; a key that ends in the middle.
+A draft made once by three equal calls and by two at once; the same key for something else; a change at an old revision; an amount on a record that is there; another company's record, no record, an act not given: one answer; an archive; a finished record; a field that came after the yes; the example on the page for programmers, sent as it stands. An order and its lines: the number after ours, the price as a colleague gets it, a line under a colleague's order and under one that a colleague touched, a price nobody let it give. Past the gateway, on the login itself: another field, stage, column, company, revision; a second act, a second record; no history; a false value, one left out, one twice, "joined with another record", a refused trail row, a second one, another record's history; a key that ends in the middle.
 
 Time of one call here (4 cores, 40 calls): a list 22 ms, a new draft 82, a change 92, the same key again 42. A colleague's draft without the door: 27. Asking how an act stands: 7 ms, for reading the stored release.
 

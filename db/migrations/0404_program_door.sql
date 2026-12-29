@@ -836,16 +836,22 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 CREATE FUNCTION north_star_internal.program_attribution_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE own platform.connections; written text; BEGIN
+DECLARE own platform.connections; written text; act platform.connection_acts; BEGIN
   own := north_star_internal.program_row_allowed(NEW.tenant_id, NEW.environment_id, NEW.execution_principal_id,
     NEW.execution_principal_kind, ARRAY[NEW.subject_principal_id, NEW.initiating_human_id, NEW.approving_human_id,
       NEW.delegating_principal_id, NEW.delegated_to_principal_id], NEW.channel);
   IF own.connection_id IS NULL OR NEW.channel = 'IMPORT' THEN RETURN NEW; END IF;
   written := CASE WHEN NEW.policy_inputs #>> '{legalEntityId,representation}' = 'VALUE'
     THEN NEW.policy_inputs #>> '{legalEntityId,value}' END;
-  -- An act that is open says the company itself (section 8).
-  IF (written IS NOT NULL OR (NEW.outcome = 'SUCCEEDED' AND (north_star_internal.program_act_now()).act_id IS NULL)) AND written IS DISTINCT FROM own.company_id::text THEN
+  IF written IS DISTINCT FROM own.company_id::text AND written IS NOT NULL THEN
     RAISE EXCEPTION 'program.otherCompany' USING ERRCODE = '42501'; END IF;
+  -- That something was done is said once, and only of the act that wrote just now (section
+  -- 8), which knows its company itself.
+  IF NEW.outcome = 'SUCCEEDED' THEN
+    act := north_star_internal.program_act_now();
+    IF act.act_id IS NULL OR act.stands <> 'written' OR act.line ? 'trail' OR NEW.action_id IS DISTINCT FROM act.operation THEN
+      RAISE EXCEPTION 'program.falseHistory' USING ERRCODE = '42501'; END IF;
+    UPDATE platform.connection_acts x SET line = x.line || jsonb_build_object('trail', NEW.invocation_id) WHERE x.act_id = act.act_id; END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER program_attribution_guard BEFORE INSERT ON platform.trust_action_invocations
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_attribution_guard();
@@ -1203,7 +1209,7 @@ DECLARE a platform.connection_acts := north_star_internal.program_act_now(); i p
   SELECT * INTO i FROM platform.trust_action_invocations t WHERE (t.tenant_id, t.environment_id, t.invocation_id) = (a.tenant_id, a.environment_id, (history->>'invocationId')::uuid);
   IF i.outcome IS DISTINCT FROM 'SUCCEEDED' OR i.action_id IS DISTINCT FROM a.operation OR i.release_id IS DISTINCT FROM a.release_id
     OR i.execution_principal_id IS DISTINCT FROM north_star_internal.program_act_principal(a)
-    OR (history->>'recordId')::uuid IS DISTINCT FROM a.record_id OR (history->>'key')::uuid IS DISTINCT FROM a.act_key THEN RAISE EXCEPTION 'program.falseHistory' USING ERRCODE = '42501'; END IF;
+    OR a.line->>'trail' IS DISTINCT FROM history->>'invocationId' OR (history->>'recordId')::uuid IS DISTINCT FROM a.record_id OR (history->>'key')::uuid IS DISTINCT FROM a.act_key THEN RAISE EXCEPTION 'program.falseHistory' USING ERRCODE = '42501'; END IF;
   target := north_star_internal.program_act_target(a);
   -- Each line once, and of a field that the record has: no other fact is told of it.
   IF EXISTS (SELECT FROM jsonb_array_elements(history->'changes') c GROUP BY c->>'fieldId' HAVING count(*) > 1) OR EXISTS (SELECT FROM jsonb_array_elements(history->'changes') c
