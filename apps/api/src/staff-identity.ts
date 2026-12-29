@@ -648,12 +648,19 @@ export class StaffIdentity {
     // OUTSIDE-1: beside what an owner signs, and no part of it.
     const outside =
       input.kind === 'openOutside'
-        ? await countOrUnknown<OutsideCount[] | null>(
+        ? await countOrUnknown<{
+            /** Null: a table was held just then. */
+            readonly views: OutsideCount[] | null;
+            /** What this yes leaves off, for they may not read it now. */
+            readonly off: string[];
+          } | null>(
             (work) => this.scoped(work),
             async (c) => {
               const { company, targets } = selection(input);
-              const { rows } = await c.query<{ views: OutsideCount[] | null }>(
-                'SELECT platform.outside_door_counted($1,$2,$3,$4,$5) AS views',
+              const { rows } = await c.query<{
+                beside: { views: OutsideCount[] | null; off: string[] } | null;
+              }>(
+                'SELECT platform.outside_door_counted($1,$2,$3,$4,$5) AS beside',
                 [
                   this.realm.tenantId,
                   this.realm.environmentId,
@@ -662,7 +669,7 @@ export class StaffIdentity {
                   targets[0],
                 ],
               );
-              return rows[0]!.views;
+              return rows[0]!.beside;
             },
           )
         : null;
@@ -670,13 +677,20 @@ export class StaffIdentity {
       ...reviewed,
       words: roleSentence(reviewed.terms, chosen),
       ...(links && { links }),
-      ...(outside === 'unknown' && {
+      ...((outside === 'unknown' || (outside && !outside.views)) && {
         counted:
           'How many records go out with this yes is not known now. The number is not part of what you sign.',
       }),
+      ...(outside === 'unknown' && {
+        off: 'Whether a part stays off because you may not read it is not known now either. Look again in a moment.',
+      }),
       ...(outside !== 'unknown' &&
-        outside?.length && {
-          counted: `Records that go out now with this yes: ${outsideCountsSaid(outside)}. This number changes with your records and is not part of what you sign.`,
+        outside?.views?.length && {
+          counted: `Records that go out now with this yes: ${outsideCountsSaid(outside.views)}. This number changes with your records and is not part of what you sign.`,
+        }),
+      ...(outside !== 'unknown' &&
+        outside?.off.length && {
+          off: `Stays off with this yes, for you may not read it now: ${outside.off.join(', ')}. It is shown when you may. This is not part of what you sign.`,
         }),
     };
   }

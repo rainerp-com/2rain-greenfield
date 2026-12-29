@@ -78,6 +78,8 @@ export type OutsideShown =
       /** `unread`: they failed, or are not this person's to see. */
       readonly lines: readonly (readonly OutsideValue[])[] | 'unread';
       readonly more: boolean;
+      /** For staff who look at the preview: which lines do not go out. */
+      readonly note?: string;
     }
   | { readonly kind: 'page'; readonly title: string; readonly href: string };
 
@@ -265,8 +267,10 @@ function lines(part: Extract<OutsideShown, { kind: 'lines' }>): string {
       ? quiet(UNREAD)
       : first
         ? table(title, [first, ...rest])
-        : quiet('There are no lines.');
-  return `<section class="outside-lines" data-outside-part="lines"><h2>${h(title)}</h2>${body}${part.more ? quiet(MORE) : ''}</section>`;
+        : part.more
+          ? ''
+          : quiet('There are no lines.');
+  return `<section class="outside-lines" data-outside-part="lines"><h2>${h(title)}</h2>${body}${part.more ? quiet(MORE) : ''}${part.note ? `<aside class="outside-quiet" aria-label="For staff only">For staff only: ${h(part.note)}</aside>` : ''}</section>`;
 }
 
 function records(part: Extract<OutsideShown, { kind: 'records' }>): string {

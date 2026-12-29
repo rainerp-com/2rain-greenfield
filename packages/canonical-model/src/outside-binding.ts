@@ -1,10 +1,12 @@
 import {
+  linesNaming,
   linksNaming,
   outsideLinesPart,
   outsideRecordParts,
   outsideTypes,
   outsideViewsOf,
   placeOf,
+  totalsCountingAll,
   type OutsideLinesPart,
   type OutsideLinkedChoice,
   type OutsideRecordPart,
@@ -58,6 +60,12 @@ export interface BoundOutsideView extends OutsideView {
     readonly queryId: string;
     readonly numberFieldId?: string;
     readonly parts: OutsideLinesPart['parts'];
+    /** On a page for customers, of a kind that can name one: by which links, each
+     * with the list that says whom, null where none can; `itself` where a line
+     * is a customer. A line goes out if each is empty or names this one. */
+    readonly whose?: Readonly<Record<string, string | null>>;
+    /** Fields of this view that total the lines, those left out included. */
+    readonly totals?: readonly string[];
     readonly links?: BoundOutsideLinks;
   };
   /** Only for a view that shows a field of a linked record. */
@@ -126,6 +134,18 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
     const part = outsideLinesPart(one);
     const lines =
       part && type.lines.find((l) => l.relationId === part.relationId)!;
+    const whose =
+      lines && owner && linesNaming(def, lines.relationId, owner.typeId);
+    const totals = lines
+      ? totalsCountingAll(
+          def,
+          lines.relationId,
+          whose,
+          outsideRecordParts(one).flatMap((part) =>
+            part.kind === 'field' ? [part.fieldId] : [],
+          ),
+        )
+      : [];
     return {
       ...one,
       typeLabel: type.label,
@@ -151,6 +171,8 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
           queryId: lines.queryId,
           ...(lines.numberFieldId && { numberFieldId: lines.numberFieldId }),
           parts: part.parts,
+          ...(whose && { whose }),
+          ...(totals.length > 0 && { totals }),
           ...linksOf(part.parts, lines.linked, lines.queryId, whoseOf),
         },
       }),

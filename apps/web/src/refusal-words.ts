@@ -1490,6 +1490,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is no page for these people with something that can go out.',
   'outside.notOpenedHere':
     'Showing pages outside is not open here yet. Ask whoever set this system up.',
+  'outside.notTheirCustomer':
+    'This person does not belong to that customer any more, or one of the two was archived. Choose the customer again.',
   'outside.onlyEnds':
     'What was signed for these pages can only be ended, not changed. Close them and sign again.',
   'outside.ownerOnly': 'Only an owner can do this.',

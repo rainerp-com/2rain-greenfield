@@ -11,6 +11,7 @@ import {
   costPartsOf,
   costsAfter,
   costsAndWhatTellsThem,
+  fillsOf,
   NO_FORMER_COSTS,
   type FormerCosts,
 } from './outside-costs.js';
@@ -18,6 +19,7 @@ import {
   outsideLinesPart,
   outsideRecordParts,
   placeOf,
+  type OutsideAudience,
   type OutsideRecordPart,
   type OutsideView,
 } from './outside-view-schema.js';
@@ -56,11 +58,40 @@ export const outsideViewsOf = (def: unknown) =>
 export const declaresOutsideViews = (def: unknown): boolean =>
   outsideViewsOf(def).length > 0;
 
+/** A text that is nothing but an ID of a record or of a design tells people
+ * outside no name, so their reader leaves it out (migration `outside_visitor`
+ * holds the same rule), and with it one that a person typed like that. */
+export const LOOKS_LIKE_ID =
+  /^(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*)$/u;
+const LIKE_THIS = 'looks like an internal ID, such as “shop.north:gate”';
+/** Where a company chooses what is shown, and beside such a value. */
+export const ID_TEXTS_LEFT_OUT = `A text that ${LIKE_THIS}, is left out for people outside.`;
+export const ID_TEXT_LEFT_OUT = `Left out for people outside: it ${LIKE_THIS}`;
+
+/** The same place, where a field of a linked record can be chosen for everyone:
+ * the reader asks nothing of that record but that it is there. */
+export const LINKED_SHOWN_ANYWAY =
+  'A field of a linked record is shown there also when that record is not on the site itself. To stop that, take the field off this view, or empty the link on the record.';
+
+/** Of the lines on a page for customers: said to staff and in the terms an owner
+ * signs (migration `outside_customer` says the same). */
+export const OTHERS_LINES_LEFT_OUT =
+  'A line that names another customer is left out, and the customer reads that there are more lines.';
+export const LINES_NOBODY_TELLS =
+  'No list says which customer a line names, so no line is shown, and the customer reads that there are more lines.';
+
+/** Beside a total of the record on such a page, where some of its lines may be
+ * left out (migration `outside_customer` says the same). */
+export const TOTAL_COUNTS_ALL =
+  'The total also counts lines that this customer does not see.';
+
 export interface OutsideChoice {
   readonly id: string;
   readonly label: string;
   /** Money or a number with decimals, so it could be a cost. */
   readonly amount?: true;
+  /** An address, by the kind of the field: it can be somebody's home. */
+  readonly address?: true;
 }
 /** A field of a linked record: `id` is its place (`placeOf`). */
 export interface OutsideLinkedChoice extends OutsideChoice {
@@ -259,6 +290,85 @@ export function linksNaming(
   );
 }
 
+/** In what says whom a line names: it is a customer itself. */
+export const ITSELF = 'itself';
+/** The same of the lines of a record, by the link that makes them its lines:
+ * that link names the record and no customer. Null for lines of a kind that can
+ * name none. */
+export function linesNaming(
+  def: unknown,
+  relationId: string,
+  typeId: string,
+): Readonly<Record<string, string | null>> | null {
+  const line = ref(
+    rows(def, 'relations').find((r) => r.relationId === relationId)
+      ?.sourceEntity,
+  );
+  const by = {
+    ...(line === typeId && {
+      [ITSELF]: String(wholeList(def, line)?.queryId),
+    }),
+    ...linksNaming(def, line, typeId),
+  };
+  return Object.keys(by).length > 0 ? by : null;
+}
+/** What staff read of such lines, and an owner in the terms. */
+export const leftOutOf = (
+  by: Readonly<Record<string, string | null>>,
+): string =>
+  Object.values(by).includes(null) ? LINES_NOBODY_TELLS : OTHERS_LINES_LEFT_OUT;
+
+/** The fields that total the lines of a record, by the link that makes them its
+ * lines: worked out over them, worked out of such a total, or filled from one by
+ * the design. What a person types there is not known. */
+export function totalsOf(
+  def: unknown,
+  relationId: string,
+): ReadonlySet<string> {
+  const made = [
+    ...WORKED_OUT.flatMap((section) => rows(def, section)).map(
+      (row) => [String(row.fieldId), row] as const,
+    ),
+    ...fillsOf(def).map(({ to, by }) => [to, by] as const),
+  ];
+  const totals = new Set(
+    rows(def, 'rollups')
+      .filter((row) => row.relationId === relationId)
+      .map((row) => String(row.fieldId)),
+  );
+  const told = (value: unknown): boolean =>
+    typeof value === 'string'
+      ? totals.has(value)
+      : typeof value === 'object' &&
+        value !== null &&
+        Object.values(value).some(told);
+  for (let before = -1; before !== totals.size;) {
+    before = totals.size;
+    for (const [to, by] of made)
+      if (!totals.has(to) && told(by)) totals.add(to);
+  }
+  return totals;
+}
+/** Of a view for customers, which of these fields total lines that can be left
+ * out; none for lines of a kind that names no customer. */
+export const totalsCountingAll = (
+  def: unknown,
+  relationId: string,
+  naming: Readonly<Record<string, string | null>> | null | undefined | false,
+  fieldIds: readonly string[],
+): readonly string[] => {
+  if (!naming) return [];
+  const totals = totalsOf(def, relationId);
+  return fieldIds.filter((id) => totals.has(id));
+};
+
+/** Both, beside the lines or in a sentence about them. */
+export const leftOutNote = (
+  naming: Readonly<Record<string, string | null>>,
+  totals: readonly string[] | undefined,
+): string =>
+  [leftOutOf(naming), ...(totals?.length ? [TOTAL_COUNTS_ALL] : [])].join(' ');
+
 /** Every record type that can be shown outside, and what may be chosen of it.
  * `former`: what held a cost in the releases that were live before. */
 export function outsideTypes(
@@ -290,7 +400,17 @@ export function outsideTypes(
   ];
   const names = fieldLabels(def);
   const isAmount = amounts(def);
-  const amount = (id: string) => isAmount(id) && { amount: true as const };
+  const addresses = new Set(
+    rows(def, 'fields')
+      .filter(
+        (f) => (f.fieldType as Row | undefined)?.kind === 'addressFieldType',
+      )
+      .map((f) => String(f.fieldId)),
+  );
+  const amount = (id: string) => ({
+    ...(isAmount(id) && { amount: true as const }),
+    ...(addresses.has(id) && { address: true as const }),
+  });
   const relations = rows(def, 'relations').filter(active);
   const lines = new Set(
     relations
@@ -458,9 +578,10 @@ export function outsideTypes(
   });
 }
 
-/** The amounts of a record, its lines and the records they name that go out by
- * a view, in its order. Nobody but a person can say that none is a cost. */
-export function amountsShown(
+/** What of a record, its lines and the records they name goes out by a view and
+ * is one of these, in its order. */
+function shownOf(
+  what: 'address' | 'amount',
   type: OutsideType | undefined,
   one: Pick<OutsideView, 'parts'>,
 ): readonly OutsideChoice[] {
@@ -473,7 +594,7 @@ export function amountsShown(
   ) =>
     parts.flatMap((part) =>
       [...(from?.fields ?? []), ...(from?.linked ?? [])]
-        .filter((c) => c.amount && c.id === placeOf(part))
+        .filter((c) => c[what] && c.id === placeOf(part))
         .map((c) => ({ ...c, label: `${before}${c.label}` })),
     );
   return [
@@ -481,6 +602,26 @@ export function amountsShown(
     ...of(lines?.parts ?? [], table, `${table?.label ?? ''}: `),
   ];
 }
+/** Nobody but a person can say that none of the amounts is a cost. */
+export const amountsShown = (
+  type: OutsideType | undefined,
+  one: Pick<OutsideView, 'parts'>,
+) => shownOf('amount', type, one);
+/** And the addresses, by the kind of the field and never by its name. */
+export const addressesShown = (
+  type: OutsideType | undefined,
+  one: Pick<OutsideView, 'parts'>,
+) => shownOf('address', type, one);
+/** Of each address that goes out who can read it. The terms an owner signs say
+ * the same (migration `outside_customer`). */
+export const addressSentences = (
+  shown: readonly { readonly label: string }[],
+  audience: OutsideAudience,
+): readonly string[] =>
+  shown.map(
+    ({ label }) =>
+      `“${label}” is an address. ${audience === 'everyone' ? 'Everybody who opens the page can read it.' : 'The customer can read it.'}`,
+  );
 
 export interface OutsideViewProblem {
   readonly subject: string;

@@ -1,10 +1,15 @@
 import {
+  addressesShown,
+  addressSentences,
   amountsShown,
+  leftOutNote,
+  linesNaming,
   outsideLinesPart,
   outsideRecordParts,
   outsideTypes,
   outsideViewsOf,
   placeOf,
+  totalsCountingAll,
   type OutsideLinkedChoice,
   type OutsideRecordPart,
   type OutsideView,
@@ -39,6 +44,11 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       audience.kind === 'everyone'
         ? 'everyone, also people nobody knows'
         : `the customer it belongs to, by its link “${name('owners', audience.relationId)}”`;
+    const owner =
+      audience.kind === 'customer' &&
+      type?.owners.find(({ id }) => id === audience.relationId);
+    const naming =
+      lines && owner && linesNaming(def, lines.relationId, owner.typeId);
     return [
       `“${one.title}” may show ${type?.label ?? one.entityId} outside the company to ${who}`,
       `: ${outsideRecordParts(one)
@@ -66,6 +76,19 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
         ? '; a linked record of another customer is not shown'
         : '',
       '.',
+      naming
+        ? ` ${leftOutNote(
+            naming,
+            totalsCountingAll(
+              def,
+              lines.relationId,
+              naming,
+              outsideRecordParts(one).flatMap((part) =>
+                part.kind === 'field' ? [part.fieldId] : [],
+              ),
+            ),
+          )}`
+        : '',
     ].join('');
   };
   const of = (def: unknown) =>
@@ -87,6 +110,15 @@ export function outsideViewSentences(from: unknown, to: unknown): string[] {
       out.push(
         `Amounts that go out by “${one.title}”: ${quoted(amounts)}. Check that none of them is a cost.`,
       );
+    out.push(
+      ...addressSentences(
+        addressesShown(
+          outsideTypes(to).find((t) => t.entityId === one.entityId),
+          one,
+        ),
+        one.audience.kind,
+      ),
+    );
   }
   if (out.length)
     out.push(

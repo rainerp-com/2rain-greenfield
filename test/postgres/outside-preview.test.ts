@@ -13,6 +13,7 @@ import {
   outsidePagesOf,
   outsideViewsOf,
   sharedRecordPermissionId,
+  OTHERS_LINES_LEFT_OUT,
 } from '../../packages/canonical-model/src/index.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { documentPaperPermission } from '../../packages/canonical-model/src/documents.js';
@@ -43,6 +44,7 @@ import {
   TASK,
   TECHNICIAN,
 } from '../helpers/role-reads-fixture.js';
+import { smallPictureOf } from '../../packages/postgres-provider/src/small-picture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
 type Json = Record<string, unknown>;
@@ -587,6 +589,33 @@ test('a picture is the one the company chose, by the rights to files', async () 
   // A photo of the workshop is not shown because there is no other.
   await add('Digger <b>', PHOTOS!);
   await w.holdsOnly(w.ben, all);
+  // The file itself is never shown there, only the small copy of it.
+  const waiting = await look(viewId('With pictures'));
+  assert.doesNotMatch(waiting.html, /<img/u);
+  assert.match(waiting.html, /Not made yet/u);
+  /** As the worker keeps what came of the picture of the Loader. */
+  const keep = async (copy: Buffer | null, why: string | null) => {
+    await w.admin.query('DELETE FROM platform.outside_pictures');
+    const { rowCount } = await w.admin.query(
+      `INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, copy, why)
+       SELECT tenant_id, environment_id, $1, record_id, field_id, digest, $2, $3 FROM platform.document_versions WHERE link_id = $4`,
+      [COMPANY, copy, why, chosen.linkId],
+    );
+    assert.equal(rowCount, 1);
+  };
+  for (const [why, words] of [
+    ['kind', /This kind of picture cannot be made small/u],
+    ['broken', /This file is broken, or is no picture/u],
+    ['large', /This picture is too large to be made small/u],
+  ] as const) {
+    await keep(null, why);
+    const { html } = await look(viewId('With pictures'));
+    assert.match(html, words);
+    assert.doesNotMatch(html, /<img/u);
+  }
+  const made = await smallPictureOf(PIXEL);
+  assert.ok('copy' in made);
+  await keep(made.copy, null);
   const page = await look(viewId('With pictures'));
   assert.deepEqual(page.names, ['Digger &lt;b&gt;', 'Loader']);
   const images = [
@@ -601,8 +630,20 @@ test('a picture is the one the company chose, by the rights to files', async () 
     headers: { cookie: 'northstar-demo-actor=buyer' },
   });
   assert.equal(image.status, 200);
-  assert.equal(image.headers.get('content-type'), 'image/png');
-  assert.deepEqual(Buffer.from(await image.arrayBuffer()), PIXEL);
+  assert.equal(image.headers.get('content-type'), 'image/jpeg');
+  assert.equal(image.headers.get('content-disposition'), null);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), made.copy);
+  // By another company's pages there is no such copy.
+  assert.equal(
+    (
+      await fetch(
+        app.baseUrl +
+          images[0]!.src.replace(/outside=[^&]*/u, `outside=${randomUUID()}`),
+        { headers: { cookie: 'northstar-demo-actor=buyer' } },
+      )
+    ).status,
+    404,
+  );
   // Whoever may not open files is told that something is kept, by no address.
   await w.holdsOnly(w.ben, {
     key: OFFICE,
@@ -1094,6 +1135,8 @@ const jobOf = async (
   return id;
 };
 let bridge: string;
+/** What a customer reads of a link that leads to nothing they may see. */
+const GONE = 'Not available';
 const fact = (html: string, label: string) =>
   new RegExp(`<dt>${label}</dt><dd>([^<]*)</dd>`, 'u').exec(html)?.[1];
 
@@ -1115,19 +1158,19 @@ test('the records that links name are told beside a record and on its lines', as
   assert.equal(fact(page.html, 'Machine · Show on the site'), 'Yes');
   assert.deepEqual(page.rows, [
     ['Dig', 'Loader', 'Crane permit'],
-    // It is the permit of another customer.
-    ['Lift', 'Old press', 'Not shown to you'],
-    ['By hand', '–', '–'],
+    // It is the permit of another customer, who reads the same of an empty one.
+    ['Lift', 'Old press', GONE],
+    ['By hand', GONE, GONE],
   ]);
   assert.doesNotMatch(page.html, /Road permit/u);
-  assert.match(page.html, /so not everything is shown/u);
+  assert.doesNotMatch(page.html, /not everything is shown/u);
   assert.match(page.lines!, /<th scope="col">Used machine · Name<\/th>/u);
   // A price of the machine is nowhere, nor the ID of anything that is linked.
   assert.doesNotMatch(page.html, /1250|777/u);
   assert.ok(!page.html.includes(machine.get('Loader')!));
-  // An empty link is empty, and nothing is kept.
+  // Of an empty link the same words, and nothing is kept.
   const none = await alone(LINKS, plain, mine);
-  assert.equal(fact(none.html, 'Machine · Name'), '–');
+  assert.equal(fact(none.html, 'Machine · Name'), GONE);
   assert.doesNotMatch(none.html, /Not shown|not everything is shown/u);
   // The list reads them too.
   const list = await look(viewId(LINKS), mine);
@@ -1200,7 +1243,7 @@ test('linked records are read together, however many lines name them', async () 
     );
   await assert.rejects(within(0), { name: 'TimeoutError' });
   const inTime = (await within(10_000)).get(link)?.get(many);
-  assert.ok(inTime && inTime !== 'kept');
+  assert.ok(inTime && typeof inTime !== 'string');
   assert.equal(inTime.values[field(`${MACHINE}_name`)], 'Loader');
 });
 
@@ -1248,7 +1291,7 @@ test('a linked record keeps to the rights of the person', async () => {
   assert.deepEqual(own.rows, [
     ['Dig', 'Loader', 'Crane permit'],
     ['Lift', 'Old press', 'Not shown to you'],
-    ['By hand', '–', '–'],
+    ['By hand', GONE, GONE],
   ]);
   assert.doesNotMatch(own.html, /Road permit/u);
   assert.match(own.html, /so not everything is shown/u);
@@ -1265,8 +1308,8 @@ test('a linked record keeps to the rights of the person', async () => {
     without.rows.map(([, used, under]) => [used, under]),
     [
       ['Not shown to you', 'Crane permit'],
-      ['Not shown to you', 'Not shown to you'],
-      ['Not shown to you', '–'],
+      ['Not shown to you', GONE],
+      ['Not shown to you', GONE],
     ],
   );
   assert.doesNotMatch(without.html, /Digger|Loader|Old press/u);
@@ -1317,18 +1360,18 @@ const benSees = async (
 };
 const jobFor = (name: string, technician?: string) =>
   w.made(JOB, { name, value: '80' }, technician ? { technician } : {});
-const KEPT = 'Not shown to you';
 
 test('a record of another customer that a link of the record names is not shown', async () => {
   const hers = await benSees(await jobFor('Job of Ana', w.ana.worker));
-  assert.equal(hers.job, KEPT);
+  assert.equal(hers.job, GONE);
   assert.doesNotMatch(hers.html, /Job of Ana/u);
-  assert.match(hers.html, /so not everything is shown/u);
+  // It is kept from the customer, and not from whoever looks.
+  assert.doesNotMatch(hers.html, /not everything is shown/u);
   const own = await benSees(await jobFor('Job of Ben', w.ben.worker));
   assert.equal(own.job, 'Job of Ben');
   assert.doesNotMatch(own.html, /not everything is shown/u);
-  // An empty link is empty.
-  assert.equal((await benSees(null)).job, '–');
+  // An empty link says the same.
+  assert.equal((await benSees(null)).job, GONE);
 });
 
 test('a record of another customer that a line names is not shown', async () => {
@@ -1336,25 +1379,29 @@ test('a record of another customer that a line names is not shown', async () => 
     { permit: await permitOf('For Ben', { holder: w.ben.worker }) },
     { permit: await permitOf('For Ana', { holder: w.ana.worker }) },
   ]);
-  assert.deepEqual(seen.permits, ['For Ben', KEPT]);
+  assert.deepEqual(seen.permits, ['For Ben', GONE]);
   assert.doesNotMatch(seen.html, /For Ana/u);
 });
 
 test('a link to a customer shows the customer of the page and no other', async () => {
-  const { who, settled } = await benSees(null, [
+  const { who, settled, html } = await benSees(null, [
     { settled_with: w.ben.worker },
     { settled_with: w.ana.worker },
     {},
   ]);
   assert.match(who!, /^Ben /u);
-  assert.deepEqual(settled, [who, KEPT, '–']);
+  // The line that names another customer is left out, and it is said that there
+  // are more; one that names none is theirs, for the record is.
+  assert.deepEqual(settled, [who, GONE]);
+  assert.match(html, /There are more\. Ask us\./u);
+  assert.ok(html.includes(OTHERS_LINES_LEFT_OUT));
 });
 
 test('a record that could name a customer and names none is not shown', async () => {
   const seen = await benSees(await jobFor('Job of nobody'), [
     { permit: await permitOf('For nobody') },
   ]);
-  assert.deepEqual([seen.job, ...seen.permits], [KEPT, KEPT]);
+  assert.deepEqual([seen.job, ...seen.permits], [GONE, GONE]);
   assert.doesNotMatch(seen.html, /of nobody|For nobody/u);
 });
 
@@ -1364,7 +1411,7 @@ test('of several links to a customer each that is filled names this one', async 
     { permit: await permitOf('Ana pays', { holder: ben, payer: ana }) },
     { permit: await permitOf('Ben pays', { holder: ben, payer: ben }) },
   ]);
-  assert.deepEqual(seen.permits, [KEPT, 'Ben pays']);
+  assert.deepEqual(seen.permits, [GONE, 'Ben pays']);
 });
 
 test('linked records that could not be read are never told as none', async () => {

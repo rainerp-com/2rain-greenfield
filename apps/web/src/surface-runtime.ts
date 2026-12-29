@@ -207,6 +207,10 @@ import {
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
   formerCostsShown,
+  ID_TEXT_LEFT_OUT,
+  ITSELF,
+  leftOutNote,
+  LOOKS_LIKE_ID,
   outsideRecordParts,
   placeOf,
   type OutsideRecordPart,
@@ -19570,9 +19574,18 @@ async function outsideRecord(
   }
 }
 
-/** What a files field for one picture keeps, as its address with us: null when
- * there is none, `kept` when its files are not this person's to see. Two are
- * there only when the field kept several before; none is chosen for them. */
+/** OUTSIDE-1: why a picture has no small copy, for staff. */
+const NO_SMALL_PICTURE = {
+  waits: 'Not made yet',
+  kind: 'This kind of picture cannot be made small. Use a JPEG or an ordinary PNG',
+  broken: 'This file is broken, or is no picture',
+  large: 'This picture is too large to be made small',
+} as const;
+
+/** What people outside get of the picture a files field keeps: the address with
+ * us of its small copy, or why there is none; null when no picture is there,
+ * `kept` when its files are not this person's to open. Two are there only when
+ * the field kept several before; none is chosen for them. */
 async function outsidePicture(
   view: RuntimeViewContract.RequestRuntimeView,
   { queryId }: BoundOutsideView,
@@ -19580,7 +19593,13 @@ async function outsidePicture(
   company: string,
   fieldId: string,
   documents: DocumentGateway | undefined,
-): Promise<string | null | 'kept' | 'several'> {
+): Promise<
+  | { readonly address: string }
+  | { readonly why: keyof typeof NO_SMALL_PICTURE }
+  | 'kept'
+  | 'several'
+  | null
+> {
   const surfaceId = readCompiledSurfaceManifest(view).surfaces.find(
     (one) =>
       one.surfaceRole === 'record' &&
@@ -19594,7 +19613,8 @@ async function outsidePicture(
   )?.legalEntityScope;
   const target = { surfaceId, recordId, companyId: scoped ? company : null };
   let after: string | null = null;
-  let address: string | null = null;
+  let found: { readonly linkId: string; readonly versionId: string } | null =
+    null;
   try {
     for (;;) {
       const files = await documents.list(view, target, {
@@ -19605,19 +19625,36 @@ async function outsidePicture(
       for (const one of files) {
         if (one.fieldId !== fieldId || !one.contentType.startsWith('image/'))
           continue;
-        if (address) return 'several';
-        address = `/documents?${new URLSearchParams({
-          mode: 'picture',
-          surface: surfaceId,
-          record: recordId,
-          ...(scoped && { company }),
-          link: one.linkId,
-          version: one.versionId,
-        }).toString()}`;
+        if (found) return 'several';
+        found = one;
       }
-      if (files.length < DOCUMENT_PAGE_SIZE) return address;
+      if (files.length < DOCUMENT_PAGE_SIZE) break;
       after = files.at(-1)!.linkId;
     }
+    if (!found) return null;
+    const { linkId, versionId } = found;
+    const small = await documents.smallPicture?.(
+      view,
+      target,
+      company,
+      linkId,
+      versionId,
+      true,
+    );
+    if (!small) return 'kept';
+    return 'why' in small
+      ? small
+      : {
+          address: `/documents?${new URLSearchParams({
+            mode: 'picture',
+            surface: surfaceId,
+            record: recordId,
+            ...(scoped && { company }),
+            outside: company,
+            link: linkId,
+            version: versionId,
+          }).toString()}`,
+        };
   } catch (error) {
     if (
       error instanceof DocumentRequestError &&
@@ -19642,9 +19679,12 @@ async function outsideLines(
   recordId: string,
   company: string,
   queryGateway: SemanticQueryGateway,
+  /** Where a page of a hundred ended, for the next. */
+  cursor: string | null = null,
 ): Promise<{
   readonly records: readonly SemanticRecordDto[];
   readonly more: boolean;
+  readonly next: string | null;
   readonly unordered: boolean;
 } | null> {
   const definition = registeredSemanticQueryFromPinnedView(view, queryId);
@@ -19680,7 +19720,7 @@ async function outsideLines(
           includeArchived: false,
           list: {
             schemaVersion: SHARED_LIST_QUERY_VERSION,
-            cursor: null,
+            cursor,
             matchMode: 'substring',
             pageSize: OUTSIDE_LINES,
             search: '',
@@ -19700,7 +19740,12 @@ async function outsideLines(
       listCoverage.parentScope.recordId !== recordId
     )
       throw new Error('The lines were not narrowed to their record');
-    return { records, more: listCoverage.hasMore, unordered };
+    return {
+      records,
+      more: listCoverage.hasMore,
+      next: listCoverage.nextCursor,
+      unordered,
+    };
   } catch (error) {
     if (error instanceof SemanticQueryPolicyDeniedError) return null;
     throw error;
@@ -19814,6 +19859,44 @@ export async function renderOutsidePreview(
           withinMs: end - performance.now(),
         })
       : new Map();
+  /** Of these lines those that go out to this customer: each link by which one
+   * names a customer is empty or names them. Null when this person may not see
+   * whom one names. */
+  const theirLines = async (
+    { queryId, whose }: NonNullable<BoundOutsideView['lines']>,
+    records: readonly SemanticRecordDto[],
+  ): Promise<readonly SemanticRecordDto[] | null> => {
+    if (!whose || records.length === 0) return records;
+    const lists: Record<string, string> = {};
+    for (const [by, list] of Object.entries(whose)) {
+      // Where no list of the design can say it, it is nobody's.
+      if (list === null) return [];
+      if (by !== ITSELF) lists[by] = list;
+    }
+    const links = Object.keys(lists);
+    const named = links.length
+      ? await linkedOf(
+          {
+            queryId,
+            lists,
+            whose: Object.fromEntries(links.map((by) => [by, ITSELF])),
+          },
+          records,
+        )
+      : new Map<string, never>();
+    const says = (id: string) => links.map((by) => named.get(by)?.get(id));
+    if (
+      records.some(({ recordId }) =>
+        says(recordId).some((one) => one === undefined || one === 'kept'),
+      )
+    )
+      return null;
+    return records.filter(
+      ({ recordId }) =>
+        (!(ITSELF in whose) || recordId === customer) &&
+        !says(recordId).includes('gone'),
+    );
+  };
   /** A part as people read it, of the record itself or of one it names; of a
    * line, with the record it is a line of. */
   const valueOf = (
@@ -19829,8 +19912,10 @@ export async function renderOutsidePreview(
       part.kind === 'linked'
         ? linked.get(part.relationId)?.get(record.recordId)
         : record;
-    // An empty link names nothing.
-    if (from === null) return { label, text: null };
+    // People outside read the same words whether a link names nothing or
+    // something that may not be shown (outside_lines): the words tell neither.
+    if (from === 'gone' || from === null)
+      return { label, text: 'Not available' };
     const value =
       from === undefined || from === 'kept' ? undefined : from.values[fieldId];
     // Absent is not empty: it is kept from this person.
@@ -19838,13 +19923,20 @@ export async function renderOutsidePreview(
       kept = true;
       return { label, text: 'Not shown to you' };
     }
-    return {
-      label,
-      text:
-        value === null || value === ''
-          ? null
-          : displayFieldValue(view, from, fieldId, value, header),
-    };
+    const text =
+      value === null || value === ''
+        ? null
+        : displayFieldValue(view, from, fieldId, value, header);
+    // An address goes out as its one line of text, by the same rule.
+    if (
+      text !== null &&
+      LOOKS_LIKE_ID.test(typeof value === 'string' ? value : text) &&
+      ['addressFieldType', 'textFieldType'].includes(
+        String(presentedField(view, fieldId)?.kind),
+      )
+    )
+      return { label, text: ID_TEXT_LEFT_OUT };
+    return { label, text };
   };
   /** What a view shows; `unread` when it failed or took too long. Of `only`
    * one record that one, and none when the view does not show it. */
@@ -19951,7 +20043,13 @@ export async function renderOutsidePreview(
               text: 'More than one is kept. Take one off.',
               picture: null,
             };
-          return { label, text: null, picture };
+          if (picture && 'why' in picture)
+            return {
+              label,
+              text: NO_SMALL_PICTURE[picture.why],
+              picture: null,
+            };
+          return { label, text: null, picture: picture?.address ?? null };
         }
         return {
           ...valueOf(one, record, part, linked),
@@ -19999,17 +20097,35 @@ export async function renderOutsidePreview(
       if (lines) {
         const linesOf = async () => {
           if (linesKept) return null;
-          const read = await outsideLines(
-            view,
-            lines,
-            only,
-            company.recordId,
-            queryGateway,
-          );
-          if (read && late()) return undefined;
-          if (!read) return null;
-          const linked = await linkedOf(lines.links, read.records);
-          return late() ? undefined : { ...read, linked };
+          const records: SemanticRecordDto[] = [];
+          let more = false;
+          let unordered = false;
+          // As the reader for people outside: a hundred that go out, and that
+          // there are more, also where one of them all was left out.
+          for (let cursor: string | null = null; ;) {
+            const read = await outsideLines(
+              view,
+              lines,
+              only,
+              company.recordId,
+              queryGateway,
+              cursor,
+            );
+            if (read && late()) return undefined;
+            const theirs = read && (await theirLines(lines, read.records));
+            if (!read || !theirs) return null;
+            records.push(...theirs);
+            unordered = read.unordered;
+            more ||= theirs.length < read.records.length;
+            cursor = read.next;
+            if (records.length >= OUTSIDE_LINES || !read.more) {
+              more ||= read.more || records.length > OUTSIDE_LINES;
+              break;
+            }
+          }
+          records.splice(OUTSIDE_LINES);
+          const linked = await linkedOf(lines.links, records);
+          return late() ? undefined : { records, more, unordered, linked };
         };
         const read = late()
           ? undefined
@@ -20025,6 +20141,9 @@ export async function renderOutsidePreview(
               ),
             ) ?? 'unread',
           more: read?.more ?? false,
+          ...(lines.whose && {
+            note: leftOutNote(lines.whose, lines.totals),
+          }),
         });
       }
     }

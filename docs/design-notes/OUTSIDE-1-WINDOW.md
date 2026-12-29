@@ -1,6 +1,6 @@
 # OUTSIDE-1, slice 5 · The window, the two logins, opening and closing
 
-Status: DESIGN, 28 December 2026. An independent security read said "change first"; this is the corrected text. Pieces 1 and 2 are built, and what building piece 2 taught is written in here. Tier: **Critical** (outside access, company separation). Read on `packet/OUTSIDE-1` 2033ef3df0; batch 283 on
+Status: DESIGN, 28 December 2026. An independent security read said "change first"; this is the corrected text. Pieces 1 to 4 and 6 are built, and what building them taught is written in here. Tier: **Critical** (outside access, company separation). Read on `packet/OUTSIDE-1` 2033ef3df0; batch 283 on
 ca55169412, not merged. `pp` = `packages/postgres-provider/src`, `cm` = `packages/canonical-model/src`, `rt` = `packages/runtime/src`; four digits and a line = `db/migrations`.
 
 ## 1. In short
@@ -41,8 +41,8 @@ design's parts hang together. So the note is trusted, and the login of the staff
 
 | Login | May run, and nothing else |
 |---|---|
-| `north_star_visitor` | `outside_records(door, view, after)` · `outside_record(door, view, record)` · `outside_lines(door, view, record, after)` · `outside_picture(door, view, record, field)` |
-| `north_star_customer` | The same four, each with the session of the signed-in person (section 7) |
+| `north_star_visitor` | `outside_records(door, view, after)` · `outside_record(door, view, record)`, with its lines · `outside_picture(door, view, record, field)` |
+| `north_star_customer` | `customer_records(door, session, view, after)` · `customer_record(door, session, view, record)`, with its lines (section 7) · `customer_picture(door, session, view, record, mark)` (section 9) |
 
 - **What a page may send:** the name of the door, of a view, a record, a field with a picture, and where to go on. Never a company, customer, order or condition. The functions take tenant and company from the door, ignore what the connection carries,
   and leave neither behind on it. The process also gives the restore number, as contacts do (`0116:480-488`).
@@ -129,6 +129,16 @@ the record, the release, the version of rights and its age. **Two sentences of `
   ask all of it again and then for one record; the picture also whether this view shows that field. "What waits for you" is a question of its own in slice 7, not a filter of these.
 - **Lines and linked records** (visitors too): lines come only through their record, after it was found, by their number, at most 100. A linked record is one step away, in the same tenant, in this company or shared, and not archived; only its chosen
   fields come along.
+- **As built by piece 4 (`0397`).** The lines are a part of `outside_record` and no function of their own: one question, one moment, one look before and one after. Of more than a hundred it is said that there are more; there is no next page. A part
+  whose right the holder lacks is off, and the page stays. A link that names nothing and one that names what may not be shown answer the same, so the words do not tell that something is linked.
+  A linked record needs no yes of its own; the words an owner signs and the form say so. What stays off because the signer lacks a right is said beside the terms before the yes, and is not signed, for it changes with their rights alone
+  (`OUTSIDE-1-PARTS`). An address goes out as its one line of text, by the rule for every text; its other parts, the place on a map among them, never.
+- **As built by piece 6 (`0399`).** The same reader and the same window, with one condition more: the record's link names this customer. No `customer_lines`: lines are a part of the record, as for visitors. The access (`outside_accesses`) says which account
+  stands for which customer of which company, and only ends; the session (`outside_sessions`) hangs on that access and on the passkey. Which customer a contact belongs to is said by ONE function, `outside_customer_now`: today the contact's own record. Slice 7 follows
+  the declared link there, and the end in the same commit, the question at each read and the question at the letting-in all follow. A read writes nothing: the process says once in a while that somebody was here (`customer_session_seen`), and that is written at most once a day.
+- **A line of another customer.** A line goes out only if each of its links to the customers' type is empty or names this customer: an empty one takes nothing away, for the record says whose it is. A line that is itself of that type must be that customer. Where no
+  list says whom such a link names, that view shows no lines. The customer reads that there are more lines, without a number or a reason; the owner reads the rule in the form and in the terms, staff beside the lines of the preview.
+  Where the view also shows a number that totals those lines, all three say that the total counts them too. Customize offers no total that is worked out when it is read, so this is a number that a button or a step fills with one.
 - **A linked record of another customer.** In a view for customers: if the linked record's own type names a customer of the same type, it must name **the same** customer; if it is itself of that type, it must **be** that customer. Otherwise "not
   available", also when it is reached from a line. With several such links, each one that is filled must fit, and one must be filled. What this costs: where customers and suppliers are one type, an item that names its supplier is not available to a
   customer. Customize says so when the part is chosen; the way out is a field on the line that is filled from the item.
@@ -149,8 +159,13 @@ the record, the release, the version of rights and its age. **Two sentences of `
 - **Never the original.** A small copy (longest side 800 points) is made from the pixels, so the place and the device that a phone writes into a photo do not go along. Today a picture is sent as it was put in (`OUTSIDE-1` record, Limits).
 - `jpeg-js` is already here and reads JPEG (`pp/document-content.ts:2`, `:76`); it can write them too (*not tried*). PNG is only checked here, not turned into pixels: until piece 5 has a way without new software, such a picture is left out, and staff
   are told. The staff worker makes the copies, never a visitor's request; until one is there, its place is empty.
+- **The worker looks in small steps:** one door and at most 500 files, one company and at most 500 copies, then a rest of ten times as long. A picture that is hidden is out of reach at once, with the commit; the row of its copy is taken away
+  later, when the round comes to it (`OUTSIDE-1-PICTURES` record, Times). While many copies are being made that takes some 20 to 30 minutes, and longer with more open doors and copies in the whole installation. Whoever builds a real erasing of
+  files must take the copy away in the same commit (`platform.outside_pictures`).
 - **The address** is made of door, view, record (enciphered, section 3) and field: no file name and no company in it. Each request asks the door, whether the record is shown, and whether this view shows that field. A browser keeps it five minutes at
   most.
+- **For customers (`0399`, `OUTSIDE-1-WHOLE`).** `customer_picture` goes through the same window: session, access and customer first, then the record by the one reader, the copy, the record once more, and all of the first again. The worker makes a copy only for a record
+  whose link names a customer for whom somebody is let in at that company, whatever sessions there are: nobody could ask for another, so it reads no such file, and the copy goes when nobody is left. Until somebody is let in, the preview therefore says "Not made yet".
 
 ## 10. What can go silently wrong
 
@@ -214,6 +229,13 @@ Answered by piece 3 (`OUTSIDE-1-VISITOR.md`): the policy holds a function with i
 same commit. The clean-up login of the staff worker may run the job; the job's function has an owner with that power over the visitor's login alone. Which logins need the lock functions stands in `test/postgres/lock-rights.txt`.
 A page of 24 out of 100,000 records takes about 10 ms, so no index is made. An amount carries its currency, which is part of its digest. Left as they are: the text of functions and the estimates in PostgreSQL's catalogues; nothing rests on them.
 
+Answered by piece 4 (`0397`, `OUTSIDE-1-LINES.md`): a page of 24 with a linked record each takes about 18 ms, one record with 10 lines about 12, among 100,000 records and 1,000,000 lines, by the indexes each table has already.
+
+Answered by the join of customers, pictures and lines (`OUTSIDE-1-WHOLE.md`): how many records all customers together could see is not told beside the terms. Nobody sees that sum, and the reader would have to read without a customer.
+
+Answered by piece 6 (`0399`, `OUTSIDE-1-CUSTOMER.md`): company and customer stand together in the condition of the record, and the customer in that of each linked record. Of 100,000 records of 1,000 customers a page of 24 takes about 15 ms, one record with 10 lines
+about 16, by the index each link has already.
+
 **For the join** (from the review of piece 3):
 
 - **Order.** The door's migration first, then the visitor's, both after everything that is on main by then; the numbers 0395 and 0396 are taken there. The paths in both evidence files change with them.
@@ -224,10 +246,12 @@ A page of 24 out of 100,000 records takes about 10 ms, so no index is made. An a
 - **Each new login's own test runs on the joined tree:** the lists show a right too many, only that test shows one too few.
 - Made again there: the schema snapshot, the picture of a fresh installation, the lists in `ci.yml`, the count of controls and `refusal-words.ts`. Then one full run.
 
+Answered by piece 5 (`0398`, `OUTSIDE-1-PICTURES.md`): `jpeg-js` writes JPEG here. An ordinary PNG is read with node's own zlib, without new software. A visitor's own question compares the digest of the picture that stands there now, so no
+trigger is needed when one changes. Copies are made for an open door, and for one an owner wrote down in the last hour, so that they see them before their yes.
+
 - **Before the installer's word `outsideDoor` is stored for any company:** the whole general list of what a design writes into a field
   (`packet/COST-FOLLOW-1`, `design-writes.ts`) is in, and `copiesOf` and `fillsOf` read it. A way of writing that is added later changes the
   digests and asks every owner for a new yes. `describeFieldId` of a bill comes first, and in any case before lines open, for it can name an employee.
 - **Before a price goes out:** each reason that names a price list, an agreed price, a stage or how many are booked reads "Ask us".
 - Every place where a record's ID is made: company code, outside connections and all engines were not read.
 - Whether the limits of section 3 are right for real visitors; every size in section 11; how long the walk through old releases takes for a company with hundreds (it is kept for each process, as today).
-- Writing JPEG here.

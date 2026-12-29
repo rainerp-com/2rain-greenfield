@@ -177,14 +177,14 @@ shopTest('one yes opens what was read, item by item', async (w) => {
   const theirs = await w.open(w.ben, w.west, 'customer');
   assert.deepEqual(await w.out(theirs), [
     'custom_jobs_done',
+    'custom_jobs_lines_parent',
+    'custom_jobs_lines_what',
     'custom_jobs_name',
     'custom_jobs_value',
   ]);
   assert.deepEqual(
-    (await w.shown(w.ana, w.west, 'customer'))!.door!.leftOut.map(
-      ({ why }) => why,
-    ),
-    ['later'],
+    (await w.shown(w.ana, w.west, 'customer'))!.door!.leftOut,
+    [],
   );
 });
 
@@ -1099,16 +1099,23 @@ test('each login may run its own few functions of the door, and touch no table',
       'north_star_identity outside_door_holders',
       'north_star_identity outside_door_offered',
       'north_star_outside_reader outside_read',
+      'north_star_outside_reader outside_which',
       'north_star_runtime outside_door_close',
       'north_star_runtime outside_door_counts',
       'north_star_runtime outside_door_prepare',
       'north_star_runtime outside_door_shown',
+      'north_star_runtime outside_picture_preview',
+      'north_star_visitor outside_picture',
       'north_star_visitor outside_record',
       'north_star_visitor outside_records',
       // Its owner may end that login's sessions, so it has that login's rights.
+      'north_star_visitor_sessions outside_picture',
       'north_star_visitor_sessions outside_record',
       'north_star_visitor_sessions outside_records',
       'north_star_visitor_sessions outside_sessions_end',
+      'north_star_workflow_worker outside_picture_due',
+      'north_star_workflow_worker outside_picture_gone',
+      'north_star_workflow_worker outside_picture_keep',
       'north_star_workflow_worker outside_sessions_end',
     ],
   );

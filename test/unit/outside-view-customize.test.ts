@@ -10,19 +10,31 @@ import {
   costPartsOf,
   costsAfter,
   formerCostsShown,
+  leftOutNote,
+  LINES_NOBODY_TELLS,
   newFormerCostProblem,
   NO_FORMER_COSTS,
+  OTHERS_LINES_LEFT_OUT,
   OUTSIDE_VIEW_SURFACE_READER,
   normalizeApplicationPackage,
+  TOTAL_COUNTS_ALL,
   outsideTypes,
   outsideViewProblem,
   outsideViewsOf,
 } from '../../packages/canonical-model/src/index.js';
+import { bindOutsideViews } from '../../packages/canonical-model/src/outside-binding.js';
 import { outsideViewKind } from '../../packages/customization/src/change-kinds/index.js';
-import type { OutsideViewOffer } from '../../packages/customization/src/change-kinds/declare-outside-view.js';
+import {
+  outsideViewOffers,
+  type OutsideViewOffer,
+} from '../../packages/customization/src/change-kinds/declare-outside-view.js';
 import { renderChangeKindForm } from '../../apps/web/src/customize-screen.js';
 import * as customization from '../../packages/customization/src/index.js';
-import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
+import { outsideNoteOf } from '../../packages/canonical-model/src/outside-door.js';
+import {
+  addressFieldMember,
+  documentFieldMembers,
+} from '../../packages/customization/src/field-member-draft.js';
 import { outsideViewSentences } from '../../packages/customization/src/outside-view-words.js';
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
@@ -931,6 +943,34 @@ test('the approver and the form name every amount that goes out, by its type', (
     page(plain, undefined),
     /<p>Amounts you can choose: [^<]*“Sell price”[^<]*choose none that is a cost/u,
   );
+  // Where fields are chosen it says which text of them stays in.
+  for (const form of [page(chosen, 'What we rent'), page(plain, undefined)])
+    assert.match(
+      form,
+      /A text that looks like an internal ID, such as “shop\.north:gate”, is left out for people outside\./u,
+    );
+  // And that a linked record needs no yes of its own, with the ways out; only
+  // where one can be chosen.
+  const anyway =
+    /A field of a linked record is shown there also when that record is not on the site itself\. To stop that, take the field off this view, or empty the link on the record\./u;
+  const offers = customization.changeKindOffers(
+    outsideViewKind,
+    targetsOf(chosen),
+  ) as readonly OutsideViewOffer[];
+  for (const [at, { audience, fields, lines }] of offers.entries())
+    assert.equal(
+      anyway.test(
+        renderChangeKindForm(outsideViewKind, targetsOf(chosen) as never, at),
+      ),
+      audience === 'everyone' &&
+        [...fields, ...lines].some(({ id }) => id.includes('>')),
+    );
+  assert.ok(
+    offers.some(
+      ({ audience, fields }) =>
+        audience === 'everyone' && fields.some(({ id }) => id.includes('>')),
+    ),
+  );
   // And the assistant is told to say it.
   assert.match(
     outsideViewKind.drafter.guidance,
@@ -1320,6 +1360,226 @@ test('a view for the customer says whose the records are that its links name', (
   assert.match(
     outsideViewSentences(made(usedMachine, earlier), made(...steps)).join(' '),
     /; only in the stages Done; a linked record of another customer is not shown\./u,
+  );
+});
+
+test('that a line of another customer is left out is said in the form and to the approver, and only where a line can name one', () => {
+  const askedBy = {
+    ...usedMachine,
+    entity: entity(TASK),
+    label: 'Asked by',
+    target: 'northstar.app:entity.party',
+  };
+  const asked = relation(`${TASK}_asked_by`);
+  const withTasks = (now: Json) => ({
+    ...jobs(now),
+    lines: [field(`${TASK}_what`)],
+  });
+  const lines = (...steps: Parameters<typeof made>) =>
+    (
+      pageManifest(...steps).payload.outsideViews as {
+        lines: { whose?: Json };
+      }[]
+    )[0]!.lines;
+  const said = (design: Json) =>
+    outsideViewSentences({}, design).join(' ') +
+    outsideViewOffers(design)
+      .filter((one) => one.entity === entity(JOB))
+      .map((one) => outsideViewKind.builder.note!(one))
+      .join(' ');
+  const names = (text: string) => [
+    text.split(OTHERS_LINES_LEFT_OUT).length - 1,
+    text.split(LINES_NOBODY_TELLS).length - 1,
+  ];
+  assert.ok(!('whose' in lines(withTasks)));
+  assert.deepEqual(names(said(made(withTasks))), [0, 0]);
+  assert.deepEqual(lines(askedBy, withTasks).whose, {
+    [asked]: 'northstar.app:query.party_list',
+  });
+  const design = made(askedBy, withTasks);
+  // Once to the approver, and in the form of a new view and of this one; for
+  // everyone there is no such word.
+  assert.deepEqual(names(said(design)), [3, 0]);
+  for (const one of outsideViewOffers(design))
+    assert.equal(
+      one.leftOut !== undefined,
+      one.entity === entity(JOB) && one.audience === 'customer',
+    );
+  // No list says it: the lines do not go out at all, and that is said.
+  for (const query of design.queries as Json[])
+    if (query.queryId === 'northstar.app:query.party_list')
+      query.lifecycle = 'retired';
+  assert.deepEqual(names(said(design)), [0, 3]);
+});
+
+test('that a chosen field is an address is said by its kind, and who can read it', () => {
+  // By their kind: one is called as no address is, and a text as one is.
+  const members = [
+    addressFieldMember(entity(JOB), 'Where'),
+    addressFieldMember(entity(MACHINE), 'Home'),
+  ];
+  const [at, home] = members.map(({ fieldId }) => fieldId) as [string, string];
+  const kept = [
+    usedMachine,
+    { kind: 'changeSet', patches: members },
+    {
+      kind: 'addField',
+      entity: entity(JOB),
+      field: { label: 'Address', type: 'text' },
+    },
+  ];
+  const linked = `${relation(`${TASK}_used_machine`)}>${home}`;
+  const text = field(`${JOB}_address`);
+  // Customize puts no address on a line; a design that has one says it too.
+  const asAddress = (design: Json) => {
+    const copy = structuredClone(design);
+    (copy.fields as Json[]).find(({ fieldId }) => fieldId === WHAT)!.fieldType =
+      (copy.fields as Json[]).find(({ fieldId }) => fieldId === at)!.fieldType;
+    return copy;
+  };
+  const view =
+    (more: Json, fields: readonly string[], lines?: readonly string[]) =>
+    (now: Json) => ({ ...jobs(now), fields, ...(lines && { lines }), ...more });
+  const plain = asAddress(made(...kept));
+  const said = (design: Json) => outsideViewSentences(plain, design).join(' ');
+  const note = (design: Json, audience: string, stands: boolean) =>
+    String(
+      outsideViewKind.builder.note!(
+        outsideViewOffers(design).find(
+          (one) =>
+            one.entity === entity(JOB) &&
+            one.audience === audience &&
+            (one.now !== undefined) === stands,
+        )!,
+      ),
+    );
+  const all = [at, text];
+  const customer = asAddress(made(...kept, view({}, all, [WHAT, linked])));
+  const told = [
+    '“Where” is an address. The customer can read it.',
+    '“Tasks: What” is an address. The customer can read it.',
+    '“Tasks: Used machine · Home” is an address. The customer can read it.',
+  ];
+  const count = (words: string) => words.split(' is an address.').length - 1;
+  for (const one of told)
+    assert.ok(note(customer, 'customer', true).includes(one), one);
+  assert.equal(count(note(customer, 'customer', true)), 3);
+  assert.equal(count(said(customer)), 3);
+  assert.match(said(customer), /“Where” is an address\. The customer can/u);
+  // Before they are chosen the form names them, for they can be.
+  assert.match(
+    note(plain, 'customer', false),
+    /Addresses you can choose: “Where”, “Machine · Home”, “Tasks: What”, “Tasks: Used machine · Home”\./u,
+  );
+  const everyone = made(
+    ...kept,
+    view({ audience: 'everyone', ownBy: undefined }, all),
+  );
+  assert.ok(
+    note(everyone, 'everyone', true).includes(
+      '“Where” is an address. Everybody who opens the page can read it.',
+    ),
+  );
+  assert.equal(count(said(everyone)), 1);
+  // Without one there is no such word; a text that is called so is none.
+  const without = made(...kept, view({}, [text], [WHAT]));
+  assert.equal(count(said(without)), 0);
+  assert.equal(count(note(without, 'customer', true)), 0);
+  // What an owner signs knows it too, and it is no other item by that.
+  const shown = Object.values(
+    outsideNoteOf(
+      asAddress(
+        made(...kept, view({}, all, [WHAT, linked]), (now: Json) => ({
+          kind: 'declareOutsidePage',
+          audience: 'customer',
+          title: 'Yours',
+          parts: [`cards ${viewId(now, 'Your jobs')}`],
+        })),
+      ),
+      new Map(),
+    ).customer,
+  );
+  assert.deepEqual(
+    shown.filter(({ isAddress }) => isAddress).map(({ label }) => label),
+    ['Where', 'What', 'Used machine · Home'],
+  );
+  assert.match(
+    outsideViewKind.drafter!.guidance,
+    /a name of staff or an address/u,
+  );
+});
+
+test('that a total counts lines that are left out is said only where both are so', () => {
+  const asked = {
+    ...usedMachine,
+    entity: entity(TASK),
+    label: 'Asked by',
+    target: 'northstar.app:entity.party',
+  };
+  const view = (fields: readonly string[], lines: readonly string[]) => {
+    return (now: Json) => ({ ...jobs(now), fields, lines });
+  };
+  const name = field(`${JOB}_name`);
+  const what = field(`${TASK}_what`);
+  /** Hours of the tasks, worked out; and a button that keeps them in a field. */
+  const HOURS_DONE = field(`${JOB}_hours_done`);
+  const button = (from: string) => ({
+    popupActions: [
+      {
+        status: 'active',
+        label: { text: 'Bill' },
+        inputs: [
+          { binding: VALUE, source: { kind: 'recordField', fieldId: from } },
+        ],
+      },
+    ],
+  });
+  const told = (design: Json, from: string | null = HOURS_DONE) => {
+    const of = structuredClone(design);
+    if (from) (of.surfaces as Json[]).push(button(from));
+    const times = (text: string) => text.split(TOTAL_COUNTS_ALL).length - 1;
+    return [
+      times(outsideViewSentences({}, of).join(' ')),
+      ...outsideViewOffers(of)
+        .filter((one) => one.entity === entity(JOB))
+        .map((one) => times(String(outsideViewKind.builder.note!(one)))),
+      bindOutsideViews(of)[0]!.lines?.totals ?? null,
+    ];
+  };
+  const both = made(asked, view([name, VALUE], [what]));
+  // The approver; everyone, a new view and this one in the form; the reader.
+  assert.deepEqual(told(both), [1, 0, 1, 1, [VALUE]]);
+  // What staff read beside the lines of the preview, by what is bound.
+  const by = { [relation(`${TASK}_asked_by`)]: 'a list' };
+  assert.equal(
+    leftOutNote(by, [VALUE]),
+    `${OTHERS_LINES_LEFT_OUT} ${TOTAL_COUNTS_ALL}`,
+  );
+  assert.equal(leftOutNote(by, undefined), OTHERS_LINES_LEFT_OUT);
+  // A number that people type, or that is filled from another number.
+  assert.deepEqual(told(both, null), [0, 0, 0, 0, null]);
+  assert.deepEqual(told(both, field(`${JOB}_estimate`)), [0, 0, 0, 0, null]);
+  // The view does not show it: the form alone names it, for it can be chosen.
+  const without = made(asked, view([name], [what]));
+  assert.deepEqual(told(without), [0, 0, 1, 1, null]);
+  // No line can name a customer, so none is left out.
+  assert.deepEqual(told(made(view([name, VALUE], [what]))), [0, 0, 0, 0, null]);
+  // Worked out from such a total and passed on once more it is one as well.
+  const passed = structuredClone(both);
+  (passed.surfaces as Json[]).push(button(ESTIMATE));
+  passed.documentGenerations = [
+    { target: { header: [{ from: HOURS_DONE, to: ESTIMATE }] } },
+  ];
+  assert.deepEqual(told(passed, null), [1, 0, 1, 1, [VALUE]]);
+  assert.match(
+    String(
+      outsideViewKind.builder.note!(
+        outsideViewOffers(passed).find(
+          (one) => one.entity === entity(JOB) && one.audience === 'customer',
+        )!,
+      ),
+    ),
+    /When “Value”, “Estimate” is shown beside them: The total also counts/u,
   );
 });
 

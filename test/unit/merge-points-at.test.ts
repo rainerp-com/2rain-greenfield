@@ -31,6 +31,9 @@ const ASKED: Answers = {
   'a customer sign-in and a live customer link: `require_record_archivable`':
     words(`
     contact_accounts contact_grants`),
+  'who was let in for a customer: it ends in the commit that merges them away, `outside_access_lapsed`':
+    words(`
+    outside_accesses`),
   'a connected system that keeps the record: `require_record_archivable`':
     words(`
     connection_links`),
@@ -125,6 +128,8 @@ const HISTORY: Answers = {
     document_versions personal_inbox`),
   'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
     words('record_codes'),
+  'a small copy of a file for outside; the worker takes it away once its record is archived':
+    words(`outside_pictures`),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
     document_email_events document_email_queue document_email_signatures
@@ -233,7 +238,7 @@ const NO_RECORD = [
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
-    outside_doors outside_notes outside_plans
+    outside_doors outside_notes outside_plans outside_sessions
     paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts
