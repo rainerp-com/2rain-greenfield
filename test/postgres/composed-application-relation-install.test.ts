@@ -498,7 +498,7 @@ test(
           await runtime.close();
         }
       },
-      // It installs a release and then the next one, as the test above.
+      // As above: the design grew past the default 256 MB (53100, batch 286).
       LINEAGE_INSTALL_VOLUME,
     );
   },

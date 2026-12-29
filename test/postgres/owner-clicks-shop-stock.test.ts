@@ -20,6 +20,7 @@ import {
   PICKS,
   sheetRows,
 } from '../helpers/daily-stock-world.js';
+import { lineStockMember } from '../helpers/line-stock-fixture.js';
 import {
   NS,
   prepareLineStockWorld,
@@ -45,7 +46,24 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {
       const w = await prepareLineStockWorld(connection, pool, 'shop-clicks', {
-        before: [LOTS, PICKS, lotButtons()],
+        lineStock: false,
+        // One change: each that goes live by itself takes more than a minute.
+        before: [
+          {
+            kind: 'changeSet',
+            patches: [
+              LOTS,
+              PICKS,
+              ...lotButtons().patches,
+              {
+                kind: 'addField',
+                entity: `${NS}entity.custom_repair_order`,
+                field: { label: 'Needed by', type: 'date' },
+              },
+              lineStockMember({ noun: 'parts' }),
+            ],
+          },
+        ],
       });
       const browser = await chromium.launch({
         ...(existsSync('/usr/bin/google-chrome') ? { channel: 'chrome' } : {}),
@@ -58,11 +76,7 @@ test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
         const owner = await managerIsOwner(w, pool, scope);
         await switchStockTracking(pool, scope, owner, COMPANY);
         await openDailyStock(pool, scope, ['lotExpiry', 'pickList']);
-        await w.ship({
-          kind: 'addField',
-          entity: `${NS}entity.custom_repair_order`,
-          field: { label: 'Needed by', type: 'date' },
-        });
+        await w.reloadPlan();
         const flour = await itemsOf(w)('batch', 'FLOUR');
         await comesIn(w.world, flour, w.van, [
           ['Y', '8'],
