@@ -2982,6 +2982,7 @@ export class PostgresCustomizationService {
       {
         check,
         definition,
+        servesForm: this.options.servesForm,
         ...(scope && { kinds: scope.kinds }),
         ...(refund && {
           refundReadable: refund.readable,

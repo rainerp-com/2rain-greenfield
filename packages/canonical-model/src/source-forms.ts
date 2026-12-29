@@ -45,6 +45,12 @@ export type TalkEntryKind = (typeof TALK_ENTRIES)[number];
 interface ColumnRef {
   readonly columnId: string;
 }
+/**
+ * A talk is read from its end, and a page that has it open asks for what came
+ * after the last row it saw. So its source needs an order in which a new row
+ * comes last (a number, or a moment nobody sets back): one that sorts before is
+ * seen only when the page is opened again.
+ */
 export interface TalkForm {
   readonly kind: 'talk';
   /** Which talk a row belongs to; the source can be narrowed by it. */

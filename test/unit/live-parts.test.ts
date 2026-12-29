@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { createLiveDoor } from '../../apps/web/src/live-door.js';
 import {
   renderLivePart,
   withLiveParts,
@@ -343,6 +344,10 @@ test('what is served: the one talk alone where chats are not kept, and nothing w
   // Without a model no door names the AI's: the general one cannot read them.
   const chats = formedSources(made()).get(AI_CHATS_SOURCE)!;
   assert.equal(servedBy([general]).of(AI_CHATS_SOURCE, chats), undefined);
+  // And the door itself says so, not only one made here.
+  const real = createLiveDoor({} as never);
+  assert.equal(servedBy([real]).of(AI_CHATS_SOURCE, chats), undefined);
+  assert.equal(servedBy([real]).of(RADIO, radio)!.door, real.name);
   assert.equal(servedBy([door, general]).of(RADIO, radio)!.door, 'all');
   assert.equal(servedBy([door, general]).of(AI_CHATS_SOURCE, chats), undefined);
   const drawn = renderLivePart(

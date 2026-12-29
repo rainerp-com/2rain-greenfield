@@ -787,6 +787,9 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     firstRow = answer.entries[0].id;
     shown += answer.entries.length;
     older = answer.more;
+    // Made anew, also when it says the same as before: the button that was
+    // pressed is off.
+    log.querySelector('[data-live-before]').remove();
     before(words);
     log.scrollTop = top + log.scrollHeight - height;
     (log.querySelector('[data-live-older]') || log).focus({ preventScroll: true });

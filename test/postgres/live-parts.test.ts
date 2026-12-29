@@ -5,7 +5,7 @@
  * puts the harbour radio on a mooring's page as a talk, and takes it off again.
  * A role's page holds a person's pumps, their errands and their chats with the
  * AI. Ana and Ben open the same pages: each has their own, and the radio has the
- * calls of both, each with who made it. Of 201 and of 230 calls the last ones
+ * calls of both, each with who made it. Of 201, 230 and 430 calls the last ones
  * stand there, with a way to the older. A second company has none of it. Ben's
  * right ends while his page is open: the next reading shows nothing.
  */
@@ -183,6 +183,7 @@ test(
           const north = await mooring('North 4');
           const south = await mooring('South 1');
           const east = await mooring('East 2');
+          const west = await mooring('West 6');
           const abroad = await mooring('Abroad 9', second);
 
           const faults: string[] = [];
@@ -362,7 +363,7 @@ test(
           });
 
           await t.test(
-            'of 201 calls and of 230 the last ones stand there; the older ones are a press away; one that comes meanwhile is seen once',
+            'of 201 calls, of 230 and of 430 the last ones stand there; the older ones are a press away, or two; one that comes meanwhile is seen once',
             async () => {
               const radio = part(hers, 'Radio of this mooring');
               const words = () => radio.locator('.live-words').allInnerTexts();
@@ -381,6 +382,7 @@ test(
               for (const [at, many] of [
                 [south, 201],
                 [east, 230],
+                [west, 430],
               ] as const) {
                 const call = (no: number) =>
                   calls.push({
@@ -417,6 +419,20 @@ test(
                 assert.deepEqual(await words(), upTo(many - 199, many + 1));
                 // By the keyboard: the place stays, and the button goes.
                 await older.press('Enter');
+                if (many > 400) {
+                  await until('some of the older ones', async () =>
+                    (await words()).includes(`Call ${String(many - 399)}.`),
+                  );
+                  assert.deepEqual(await words(), upTo(many - 399, many + 1));
+                  // There are more: the button is on again, with the keyboard.
+                  assert.ok(await older.isEnabled());
+                  assert.ok(
+                    await older.evaluate(
+                      (one) => one === document.activeElement,
+                    ),
+                  );
+                  await hers.keyboard.press('Enter');
+                }
                 await until('the older ones', async () =>
                   (await words()).includes('Call 1.'),
                 );
@@ -450,6 +466,7 @@ test(
               const box = part(hers, 'Radio of this mooring').getByLabel(
                 'Call the harbour',
               );
+              await open(hers, east);
               await box.fill('Only for East');
               await open(hers, south);
               assert.equal(await box.inputValue(), '');
