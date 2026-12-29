@@ -17,3 +17,10 @@ PROOF BY HAND, on made-up types no code names:
 CONTROLS, for silent harm: expected and ordered counted twice; a number tried on months it had seen; a person's number overwritten; an estimate over records the person may not read in full shown as whole; a second company.
 SPEED: 2,000 things by 52 weeks from 200,000 rows of history: say time and memory; the page of a plan opens as fast as today.
 Push DESIGN READY DEMAND-1, later CODE FINAL DEMAND-1 (say after which slice; slice 1 may be read alone).
+
+
+## THE DESIGN IS READ at 94f2636db3, 29 December: the way is right, seven musts (claude/review-DEMAND-1-design). THE SEVEN PROPOSED RULINGS HOLD, word for word as they stand there. Take them into the design and build; no second read of the design.
+In one line each: (1) the past is for the estimate only; the order types that eat the expected number are named in the set-up, by whole lines, open or finished, by the plan's own day, without a day by the time they were written; parts only under "Everything that goes out". (2) Two stretches, then added: 41, not 25. (3) What is left of a time is laid out in pieces of at most seven days; a week stays as designed; the sum says it. (4) Two passes: far numbers only hand needs down. (5) Who approves reads what the lists will rest on and who loses them; rights before every other answer. (6) Whose number it is comes from the stored press, never from the text. (7) The plan link is set at the making and never changed; an archived plan's numbers count nowhere.
+Each example with numbers in the review is a test; 1, 2, 4, 6 and 7 with a control.
+The eight small ones: all of them. On small 7, one step more if it is small, else say so in Limits: a company may name one link of the numbers (a customer, a channel) by which numbers stand side by side: one number for each value of it, and the plan adds them; without it the newest counts, as designed.
+Slice 1 may be pushed as CODE FINAL DEMAND-1 (slice 1) and is read alone; then slices 2 and 3 on the same branch.
