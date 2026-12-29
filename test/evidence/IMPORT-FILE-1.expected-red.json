@@ -74,8 +74,8 @@
       "name": "import-rows-twice",
       "claim": "A row corrected in the file that was given back is the same row in the first file: it is never added twice.",
       "file": "packages/postgres-provider/src/record-file-read.ts",
-      "original": "  if (at < 0 || csv.headers.length === 1) return csv;",
-      "replacement": "  if (at < 99 || csv.headers.length === 1) return csv;",
+      "original": "  const at = csv.headers.length > 1 ? csv.headers.indexOf(REASON_COLUMN) : -1;",
+      "replacement": "  const at = csv.headers.length > 99 ? csv.headers.indexOf(REASON_COLUMN) : -1;",
       "test": {
         "files": ["test/postgres/file-import.test.ts"]
       },
