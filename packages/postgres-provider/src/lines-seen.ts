@@ -110,3 +110,31 @@ export async function linesSeen(
     ]),
   );
 }
+
+/**
+ * A day or a moment of these records, as a number to put them in order by; one
+ * that has none is not in the answer. As the role of the modules, whoever asks:
+ * it is for the order in which a job does them, and is told to nobody.
+ */
+export async function momentsOf(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+  fieldId: string,
+  recordIds: readonly string[],
+): Promise<ReadonlyMap<string, number>> {
+  const entity = entityOf(storage, entityId);
+  const column = entity.columns.find(
+    ({ canonicalFieldId }) => canonicalFieldId === fieldId,
+  );
+  if (!column) throw new Error('The record type stores no such field');
+  const id = quoted(entity.recordIdentity.column);
+  const at = quoted(column.physicalName);
+  const { rows } = await client.query<{ id: string; at: number }>(
+    `SELECT r.${id}::text AS id, extract(epoch FROM r.${at})::float8 AS at
+       FROM north_star_module.${quoted(entity.physicalTableName)} AS r
+      WHERE ${mine('r')} AND r.${id} = ANY($1::uuid[]) AND r.${at} IS NOT NULL`,
+    [recordIds],
+  );
+  return new Map(rows.map((row) => [row.id, row.at]));
+}

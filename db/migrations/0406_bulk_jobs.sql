@@ -11,7 +11,8 @@
 -- for an owner of the business alone, who sees which jobs run in the company, without a value, and may stop one; and
 -- `bulk_jobs_due` by the worker's (north_star_workflow_worker), which says which jobs wait and nothing else.
 -- Values are kept as long as a job can be put back, at most 90 days after it ended. Then they go, and the counts stay.
--- A job that was paused for 90 days is stopped, so that its time begins to run.
+-- A job that was paused for 90 days is stopped, so that its time begins to run. One of a person who has left the company is
+-- paused.
 
 CREATE TABLE platform.bulk_jobs (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, job_id uuid NOT NULL,
@@ -62,6 +63,11 @@ CREATE TABLE platform.bulk_job_records (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, job_id uuid NOT NULL,
   -- By record id, so that two jobs over the same records lock them in the same order.
   ordinal integer NOT NULL CHECK (ordinal>=1),
+  -- What goes by itself goes by this number first. It is the place of the moment that the operation posts the record by,
+  -- the same for records of one moment; a record is given out only when none with a lower number is under way with somebody
+  -- else (`bulk_job_take`). No function tells it to a page: not everybody who may post may see the date. Empty: the
+  -- operation declares no moment, and no record waits for another.
+  wave integer CHECK (wave>=1),
   record_id uuid NOT NULL, revision bigint NOT NULL CHECK (revision>=1), label text CHECK (length(label)<=300),
   before jsonb NOT NULL CHECK (jsonb_typeof(before)='object'), after jsonb NOT NULL CHECK (jsonb_typeof(after)='object'),
   -- A digest of all that the yes was given to and that the revision does not tell: lines, amount, review.
@@ -77,7 +83,9 @@ CREATE TABLE platform.bulk_job_records (
   CHECK (left_revision IS NULL OR state='done'),
   FOREIGN KEY (tenant_id,environment_id,job_id) REFERENCES platform.bulk_jobs(tenant_id,environment_id,job_id)
 );
-CREATE INDEX bulk_job_records_left ON platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal) WHERE state IN ('open','alone','begun');
+CREATE INDEX bulk_job_records_left ON platform.bulk_job_records(tenant_id,environment_id,job_id,wave,ordinal) WHERE state IN ('open','alone','begun');
+-- Asked at each piece: whether one of an earlier moment is still under way.
+CREATE INDEX bulk_job_records_begun ON platform.bulk_job_records(tenant_id,environment_id,job_id,wave) WHERE state='begun';
 CREATE INDEX bulk_job_records_not_done ON platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal) WHERE state IN ('skipped','failed');
 
 -- What was meant never changes, and what has become of a record stays. Only when their time is over do the values go,
@@ -146,6 +154,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
     'madeAt',j.made_at,'beganAt',j.began_at,'endedAt',j.ended_at) $$;
 REVOKE ALL ON FUNCTION north_star_internal.bulk_job_said(platform.bulk_jobs) FROM PUBLIC;
 
+-- Whether its person no longer works in its company, as it is now. `stock_part_person` asks the same of whoever is signed in.
+CREATE FUNCTION north_star_internal.bulk_job_left(j platform.bulk_jobs) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  SELECT NOT EXISTS(SELECT FROM platform.current_policy_memberships m JOIN platform.current_policy_roles ro USING (tenant_id,environment_id,role_id)
+    WHERE (m.tenant_id,m.environment_id,m.principal_id)=(j.tenant_id,j.environment_id,j.owner_principal_id) AND m.revoked_at IS NULL AND ro.revoked_at IS NULL
+      AND (m.legal_entity_id IS NULL OR m.legal_entity_id=j.company_id)) $$;
+REVOKE ALL ON FUNCTION north_star_internal.bulk_job_left(platform.bulk_jobs) FROM PUBLIC;
+
 -- A new job, still without records. It does nothing until it is begun. `rest`: the stopped job whose rest it does.
 CREATE FUNCTION platform.bulk_job_make(c uuid,job uuid,what jsonb,asked text,at_once boolean,rest uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -167,14 +183,14 @@ DECLARE who uuid:=north_star_internal.agent_caller(c); d platform.bulk_jobs; BEG
   INSERT INTO platform.bulk_jobs(tenant_id,environment_id,job_id,company_id,owner_principal_id,description,contract,together,rest_of)
     VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),job,c,who,what,asked,at_once,rest); END $$;
 
--- Records of a job that is still being put together. `records`: [{id, revision, label, before, after, seen, state, why}].
+-- Records of a job that is still being put together. `records`: [{id, wave, revision, label, before, after, seen, state, why}].
 CREATE FUNCTION platform.bulk_job_gather(c uuid,job uuid,first integer,records jsonb) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,true); n integer; BEGIN
   IF j.state<>'gathering' OR EXISTS(SELECT FROM jsonb_array_elements(records) r WHERE r->>'state' NOT IN ('open','skipped'))
     THEN RAISE EXCEPTION 'bulk.state' USING ERRCODE='55000'; END IF;
-  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,record_id,revision,label,before,after,seen,state,why)
-    SELECT j.tenant_id,j.environment_id,job,first+o::integer-1,(r->>'id')::uuid,(r->>'revision')::bigint,r->>'label',r->'before',r->'after',r->>'seen',r->>'state',r->>'why'
+  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,wave,record_id,revision,label,before,after,seen,state,why)
+    SELECT j.tenant_id,j.environment_id,job,first+o::integer-1,(r->>'wave')::integer,(r->>'id')::uuid,(r->>'revision')::bigint,r->>'label',r->'before',r->'after',r->>'seen',r->>'state',r->>'why'
       FROM jsonb_array_elements(records) WITH ORDINALITY x(r,o);
   GET DIAGNOSTICS n=ROW_COUNT; RETURN n; END $$;
 
@@ -191,7 +207,8 @@ DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,true); BEGIN
 
 -- The job that puts another one back: the old values of what that one did, each at the revision it left. A record
 -- whose old value was not to be read cannot be put back; it is named, with `unread` as the reason. A record that an earlier
--- undo put back, or left because it had changed, is not taken again; one that an earlier undo did not get to is.
+-- undo put back, or left because it had changed, is not taken again; one that an earlier undo did not get to is. What
+-- was done in the order of its moments is put back the other way round: the last one first.
 CREATE FUNCTION platform.bulk_job_undo(c uuid,of_job uuid,job uuid,asked text,at_once boolean,unread text) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE d platform.bulk_jobs:=north_star_internal.bulk_job_of(c,of_job,true); BEGIN
@@ -206,8 +223,8 @@ DECLARE d platform.bulk_jobs:=north_star_internal.bulk_job_of(c,of_job,true); BE
     EXCEPTION WHEN lock_not_available THEN RAISE EXCEPTION 'bulk.ending' USING ERRCODE='55000'; END still_held;
   INSERT INTO platform.bulk_jobs(tenant_id,environment_id,job_id,company_id,owner_principal_id,description,contract,together,undo_of)
     VALUES(d.tenant_id,d.environment_id,job,c,d.owner_principal_id,d.description,asked,at_once,of_job);
-  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,record_id,revision,label,before,after,state,why)
-    SELECT d.tenant_id,d.environment_id,job,r.ordinal,r.record_id,coalesce(r.left_revision,r.revision),r.label,
+  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,wave,record_id,revision,label,before,after,state,why)
+    SELECT d.tenant_id,d.environment_id,job,r.ordinal,CASE WHEN NOT at_once THEN d.total+1-r.wave END,r.record_id,coalesce(r.left_revision,r.revision),r.label,
         CASE WHEN x.known THEN r.after ELSE '{}' END,CASE WHEN x.known THEN r.before ELSE '{}' END,
         CASE WHEN x.known THEN 'open' ELSE 'skipped' END,CASE WHEN NOT x.known THEN unread END
       FROM platform.bulk_job_records r CROSS JOIN LATERAL (SELECT r.left_revision IS NOT NULL AND r.after<>'{}'
@@ -241,22 +258,28 @@ DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,true); BEGIN
   RETURN north_star_internal.bulk_job_said(j); END $$;
 
 -- The next records to do. Many together: they are held for this transaction, in which they are changed and marked.
--- By itself: it is written down first that they are sent, for `hold` seconds; `again` says that this was so before.
+-- By itself: it is written down first that they are sent, for `hold` seconds; `again` says that this was so before. The
+-- job's row is held for that, so that of two who ask at once the second sees what the first was given; and none is given
+-- out while one of an earlier moment is still under way with somebody else. Who gets several keeps their order.
 CREATE FUNCTION platform.bulk_job_take(c uuid,job uuid,alone boolean,most integer,hold integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,false); held integer[]; found jsonb; BEGIN
+DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,alone); held integer[]; found jsonb; first_away integer; BEGIN
   PERFORM north_star_internal.agent_may_lock();
   IF j.state<>'running' OR (NOT alone AND NOT j.together) THEN RETURN '[]'; END IF;
+  IF alone THEN SELECT min(e.wave) INTO first_away FROM platform.bulk_job_records e
+    WHERE (e.tenant_id,e.environment_id,e.job_id,e.state)=(j.tenant_id,j.environment_id,job,'begun') AND e.held_until>=clock_timestamp(); END IF;
   SELECT array_agg(x.ordinal ORDER BY x.ordinal) INTO held FROM (SELECT r.ordinal FROM platform.bulk_job_records r
     WHERE (r.tenant_id,r.environment_id,r.job_id)=(j.tenant_id,j.environment_id,job) AND r.state IN ('open','alone','begun')
       AND CASE WHEN alone THEN (r.state='alone' OR (r.state='open' AND NOT j.together) OR (r.state='begun' AND r.held_until<clock_timestamp()))
-        ELSE r.state='open' END ORDER BY r.ordinal LIMIT most FOR UPDATE SKIP LOCKED) x;
+        ELSE r.state='open' END
+      AND (r.wave IS NULL OR first_away IS NULL OR r.wave<=first_away)
+      ORDER BY r.wave,r.ordinal LIMIT most FOR UPDATE SKIP LOCKED) x;
   -- Asked once more now that they are held: whoever stops the job after this finds them held (`bulk_job_undo`,
   -- `bulk_job_make`), and whoever stopped it before is seen here.
   j:=north_star_internal.bulk_job_of(c,job,false);
   IF j.state<>'running' THEN RETURN '[]'; END IF;
-  SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',r.ordinal,'recordId',r.record_id,'revision',r.revision,'before',r.before,'after',r.after,'seen',r.seen,
-      'again',r.state='begun') ORDER BY r.ordinal),'[]') INTO found FROM platform.bulk_job_records r
+  SELECT coalesce(jsonb_agg(jsonb_build_object('ordinal',r.ordinal,'wave',r.wave,'recordId',r.record_id,'revision',r.revision,'before',r.before,'after',r.after,'seen',r.seen,
+      'again',r.state='begun') ORDER BY r.wave,r.ordinal),'[]') INTO found FROM platform.bulk_job_records r
     WHERE (r.tenant_id,r.environment_id,r.job_id)=(j.tenant_id,j.environment_id,job) AND r.ordinal=ANY(held);
   IF alone THEN UPDATE platform.bulk_job_records r SET state='begun',held_until=clock_timestamp()+make_interval(secs=>hold)
     WHERE (r.tenant_id,r.environment_id,r.job_id)=(j.tenant_id,j.environment_id,job) AND r.ordinal=ANY(held); END IF;
@@ -325,13 +348,13 @@ DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,false); BEGI
       AND r.state IN ('skipped','failed') GROUP BY r.state,r.why ORDER BY n DESC,r.why LIMIT 50) x); END $$;
 
 -- For an owner of the business: which jobs run or wait in this company, whose, with what operation and how far. No value,
--- no search, no record. `agent_limit_owner` is the one place that asks who is an owner; an AI, an automation and a robot never are.
+-- no search, no record. That its person left is told only while it is so. `agent_limit_owner` is the one place that asks who is an owner; an AI, an automation and a robot never are.
 CREATE FUNCTION platform.bulk_jobs_company(c uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$ BEGIN
   PERFORM north_star_internal.agent_limit_owner(c);
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('jobId',x.job_id,'ownerId',x.owner_principal_id,'name',(SELECT a.display_name FROM platform.staff_accounts a
       WHERE (a.tenant_id,a.environment_id,a.principal_id)=(x.tenant_id,x.environment_id,x.owner_principal_id)),'operationId',x.description->>'operationId',
-      'byAi',x.deed IS NOT NULL,'state',x.state,'why',x.why,'total',x.total,'done',x.done,'skipped',x.skipped,'failed',x.failed,'beganAt',x.began_at)
+      'byAi',x.deed IS NOT NULL,'state',x.state,'why',CASE WHEN x.why='left' AND NOT north_star_internal.bulk_job_left(x) THEN NULL ELSE x.why END,'total',x.total,'done',x.done,'skipped',x.skipped,'failed',x.failed,'beganAt',x.began_at)
       ORDER BY x.began_at DESC,x.job_id),'[]') FROM (SELECT b.* FROM platform.bulk_jobs b
         WHERE (b.tenant_id,b.environment_id,b.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
           AND b.state IN ('running','paused') ORDER BY b.began_at DESC,b.job_id LIMIT 1000) x); END $$;
@@ -346,12 +369,16 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
   RETURN FOUND; END $$;
 
 -- For the worker of this installation: jobs that run, and whose they are. No word of what they do. Each time it is asked,
+-- the jobs of whoever no longer works in the company are paused, so that nobody tries them again and their time runs;
 -- one job that was paused for 90 days is stopped, and the values of one job whose time is over go; what was counted stays,
 -- and which records they were.
 CREATE FUNCTION platform.bulk_jobs_due() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); old uuid; BEGIN
   IF session_user<>'north_star_workflow_worker' THEN RAISE EXCEPTION 'bulk.unavailable' USING ERRCODE='42501'; END IF;
+  UPDATE platform.bulk_jobs b SET state='paused',why='left' WHERE (b.tenant_id,b.environment_id)=(t,e) AND b.job_id IN
+    (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'running') AND north_star_internal.bulk_job_left(x)
+      FOR UPDATE SKIP LOCKED);
   UPDATE platform.bulk_jobs b SET state='stopped',why='waited',ended_at=clock_timestamp() WHERE (b.tenant_id,b.environment_id,b.job_id)=(t,e,
     (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'paused') AND x.emptied_at IS NULL
       AND x.keep_until<=clock_timestamp() ORDER BY x.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED));

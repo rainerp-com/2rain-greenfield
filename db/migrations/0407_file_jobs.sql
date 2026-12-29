@@ -57,11 +57,11 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS
 DECLARE j platform.bulk_jobs:=north_star_internal.bulk_job_of(c,job,true); n integer; BEGIN
   IF j.state<>'gathering' OR EXISTS(SELECT FROM jsonb_array_elements(records) r WHERE r->>'state' NOT IN ('open','skipped') AND NOT (r->>'state'='alone' AND j.description ? 'file'))
     THEN RAISE EXCEPTION 'bulk.state' USING ERRCODE='55000'; END IF;
-  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,record_id,revision,label,before,after,seen,state,why)
-    SELECT j.tenant_id,j.environment_id,job,first+o::integer-1,(r->>'id')::uuid,(r->>'revision')::bigint,r->>'label',r->'before',r->'after',r->>'seen',r->>'state',r->>'why'
+  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,wave,record_id,revision,label,before,after,seen,state,why)
+    SELECT j.tenant_id,j.environment_id,job,first+o::integer-1,(r->>'wave')::integer,(r->>'id')::uuid,(r->>'revision')::bigint,r->>'label',r->'before',r->'after',r->>'seen',r->>'state',r->>'why'
       FROM jsonb_array_elements(records) WITH ORDINALITY x(r,o)
       -- Only a row of a file is written twice (`bulk_job_kept` refuses every other).
-      ON CONFLICT (tenant_id,environment_id,job_id,ordinal) DO UPDATE SET record_id=excluded.record_id,revision=excluded.revision,label=excluded.label,
+      ON CONFLICT (tenant_id,environment_id,job_id,ordinal) DO UPDATE SET wave=excluded.wave,record_id=excluded.record_id,revision=excluded.revision,label=excluded.label,
         before=excluded.before,after=excluded.after,seen=excluded.seen,state=excluded.state,why=excluded.why;
   GET DIAGNOSTICS n=ROW_COUNT; RETURN n; END $$;
 
@@ -81,8 +81,8 @@ DECLARE d platform.bulk_jobs:=north_star_internal.bulk_job_of(c,of_job,true); fi
   INSERT INTO platform.bulk_jobs(tenant_id,environment_id,job_id,company_id,owner_principal_id,description,contract,together,undo_of)
     VALUES(d.tenant_id,d.environment_id,job,c,d.owner_principal_id,d.description,asked,at_once,of_job);
   SELECT max(r.ordinal) INTO last FROM platform.bulk_job_records r WHERE (r.tenant_id,r.environment_id,r.job_id)=(d.tenant_id,d.environment_id,of_job);
-  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,record_id,revision,label,before,after,state,why)
-    SELECT d.tenant_id,d.environment_id,job,CASE WHEN file THEN last+1-r.ordinal ELSE r.ordinal END,r.record_id,coalesce(r.left_revision,r.revision),r.label,
+  INSERT INTO platform.bulk_job_records(tenant_id,environment_id,job_id,ordinal,wave,record_id,revision,label,before,after,state,why)
+    SELECT d.tenant_id,d.environment_id,job,CASE WHEN file THEN last+1-r.ordinal ELSE r.ordinal END,CASE WHEN NOT at_once THEN d.total+1-r.wave END,r.record_id,coalesce(r.left_revision,r.revision),r.label,
         CASE WHEN NOT x.known THEN '{}' WHEN file THEN r.after-ARRAY['w','c'] ELSE r.after END,CASE WHEN x.known THEN r.before ELSE '{}' END,
         CASE WHEN x.known THEN 'open' ELSE 'skipped' END,CASE WHEN NOT x.known THEN unread END
       FROM platform.bulk_job_records r CROSS JOIN LATERAL (SELECT r.left_revision IS NOT NULL AND r.after<>'{}'
@@ -109,6 +109,9 @@ CREATE OR REPLACE FUNCTION platform.bulk_jobs_due() RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); old uuid; BEGIN
   IF session_user<>'north_star_workflow_worker' THEN RAISE EXCEPTION 'bulk.unavailable' USING ERRCODE='42501'; END IF;
+  UPDATE platform.bulk_jobs b SET state='paused',why='left' WHERE (b.tenant_id,b.environment_id)=(t,e) AND b.job_id IN
+    (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'running') AND north_star_internal.bulk_job_left(x)
+      FOR UPDATE SKIP LOCKED);
   UPDATE platform.bulk_jobs b SET state='stopped',why='waited',ended_at=clock_timestamp() WHERE (b.tenant_id,b.environment_id,b.job_id)=(t,e,
     (SELECT x.job_id FROM platform.bulk_jobs x WHERE (x.tenant_id,x.environment_id,x.state)=(t,e,'paused') AND x.emptied_at IS NULL
       AND x.keep_until<=clock_timestamp() ORDER BY x.keep_until LIMIT 1 FOR UPDATE SKIP LOCKED));
