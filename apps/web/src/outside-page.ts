@@ -6,6 +6,7 @@ import type {
   OutsideLinked,
   OutsideRecords,
 } from '../../../packages/postgres-provider/src/outside-records-read.js';
+export type { OutsideLinked } from '../../../packages/postgres-provider/src/outside-records-read.js';
 import { DESIGN_TOKENS } from './design-tokens.js';
 import type { OutsideDoorWords } from './outside-door.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';

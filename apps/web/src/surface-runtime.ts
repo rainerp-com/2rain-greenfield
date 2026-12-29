@@ -211,9 +211,11 @@ import {
   placeOf,
   type OutsideRecordPart,
 } from '../../../packages/canonical-model/src/outside-view.js';
-import type { OutsideDoorsGateway } from '../../../packages/postgres-provider/src/outside-door.js';
-import type { OutsideLinked } from '../../../packages/postgres-provider/src/outside-records-read.js';
-import { outsideDoorWords, type OutsideDoorPress } from './outside-door.js';
+import {
+  outsideDoorWords,
+  type OutsideDoorPress,
+  type OutsideDoorsGateway,
+} from './outside-door.js';
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
@@ -223,6 +225,7 @@ import {
   type OutsideRecordsPageGateway,
   type OutsideShown,
   type OutsideValue,
+  type OutsideLinked,
 } from './outside-page.js';
 import {
   declaresFirstPages,

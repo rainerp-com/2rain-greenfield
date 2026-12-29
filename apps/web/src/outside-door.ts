@@ -5,6 +5,7 @@ import type {
   OutsideDoorRefusal,
   OutsideDoorShown,
 } from '../../../packages/postgres-provider/src/outside-door.js';
+export type { OutsideDoorsGateway } from '../../../packages/postgres-provider/src/outside-door.js';
 import { refusalWords } from './refusal-words.js';
 
 /** What the preview says of the door of one company, and what can be pressed. */
