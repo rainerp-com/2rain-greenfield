@@ -581,7 +581,9 @@
     ["raise.once","stage.plain","step.follows","record.codes","approval.values"],
     ["record.codes","books.bill","booking.tracked","price.booked","view.charge"],
     ["stage.plain","paper.template","paper.decideDays","record.codes","paper.email","paper.decide"],
-    ["record.codes","booking.tracked","booking.dates","booking.late","form.farDates"]
+    ["record.codes","booking.tracked","booking.dates","booking.late","form.farDates"],
+    ["place.plan","role.firstPage","place.fits","stage.plain","record.field","record.lineField","record.billField","record.itemField","record.choice","record.moment","record.address","link.later","link.line","line.second","line.fill","line.structure","stage.more","stage.second","stage.cancels","stage.editable","stage.editableJob","stage.lines","rule.value","rule.linked","rule.linkedWarns","rule.lineAnswers","rule.creditLimit","kept.while","kept.links","link.changes","rule.linkedHere","approval.unit"],
+    ["place.plan","books.bill","owed.payment","owed.held","owed.heldPrice","place.fits","stage.locked","approval.order","approval.job","booking.tracked","rule.notBooked","booking.line","booking.job","booking.stages","booking.exchange","booking.dates","booking.late","booking.period","booking.blocked","booking.capacity","booking.hours","booking.eligible","booking.class","stock.stage","rule.partsBack","stock.planned","stock.bought","stock.costPlan","stock.madePlan","count.delivered","rule.counted","time.job"]
   ],
   "alone": [
     ["approval.edits","booking.stock"],
@@ -3324,7 +3326,29 @@
     ["rule.billsPaid","view.charge"],
     ["rule.billsPaid","step.handOver"],
     ["rule.billsPaid","step.return"],
-    ["rule.billsPaid","view.plan"]
+    ["rule.billsPaid","view.plan"],
+    ["rule.notBooked","place.plan"],
+    ["rule.notBooked","place.fits"],
+    ["booking.tracked","place.plan"],
+    ["booking.tracked","place.fits"],
+    ["booking.stages","place.plan"],
+    ["booking.stages","place.fits"],
+    ["booking.exchange","place.plan"],
+    ["booking.exchange","place.fits"],
+    ["booking.dates","place.plan"],
+    ["booking.dates","place.fits"],
+    ["booking.late","place.plan"],
+    ["booking.late","place.fits"],
+    ["booking.period","place.plan"],
+    ["booking.period","place.fits"],
+    ["booking.blocked","place.plan"],
+    ["booking.blocked","place.fits"],
+    ["booking.capacity","place.plan"],
+    ["booking.capacity","place.fits"],
+    ["booking.hours","place.plan"],
+    ["booking.hours","place.fits"],
+    ["booking.eligible","place.plan"],
+    ["booking.eligible","place.fits"]
   ],
   "refused": [
     {"first":"approval.edits","second":"paper.decide","at":"paper.decide","where":"compiler","says":"“Order for the customer” lets a customer decide on Orders with “Agree”, and edits of Orders in the stage it leads to need an approval. What a customer agreed to is not edited afterwards. Take the approval of edits off, or choose another action for the customer."},

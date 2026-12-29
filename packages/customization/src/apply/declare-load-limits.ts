@@ -63,8 +63,9 @@ function said(
     if (patch.remove) {
       if (!plan.does) return 'Nothing is said about it to take off.';
       if (plan.carriers.length) return 'Take off first what a load stands on.';
-      const { does: _, ...rest } = plan;
-      return rest;
+      const without = { ...plan };
+      delete without.does;
+      return without;
     }
     const [brings, collects, reloads] = [
       patch.brings ?? [],

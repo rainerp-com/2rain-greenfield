@@ -393,7 +393,7 @@ test('five thousand stops are worked out, and more is refused in words', async (
   });
   const stop = await w.make(
     'House calls',
-    { name: 'One of many', turn: 1, takes: 5, where: pinned(1) },
+    { name: 'One of many', turn: 777, takes: 5, where: pinned(1) },
     { goes_with: trip },
   );
   await w.many(trip, stop, 990, 5);

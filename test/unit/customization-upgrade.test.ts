@@ -871,7 +871,10 @@ declaration(
   'entityId',
   id('entity.custom_repair_order'),
 ).lifecycle = 'retired';
-const goneTo = placed(base as never, placeTypes(HAULAGE)) as typeof repairOrders;
+const goneTo = placed(
+  base as never,
+  placeTypes(HAULAGE),
+) as typeof repairOrders;
 const plannedGoneTo = placed(goneTo as never, [
   placePlan(HAULAGE),
 ]) as typeof repairOrders;

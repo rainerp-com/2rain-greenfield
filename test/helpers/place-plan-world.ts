@@ -79,7 +79,7 @@ export async function placeWorld(name: string, release = placeRelease()) {
   const rows = async (
     trade: PlaceTrade,
     who: Person = w.ana,
-    company = COMPANY,
+    company: string = COMPANY,
     view = 'All',
   ) => {
     const answer = await w.run(who.actor, (request) =>
@@ -112,7 +112,7 @@ export async function placeWorld(name: string, release = placeRelease()) {
     values: Row,
     links: Record<string, string> = {},
     who: Person = w.ana,
-    company = COMPANY,
+    company: string = COMPANY,
   ) =>
     w.made(
       `custom_${local(type)}`,
@@ -160,7 +160,8 @@ export async function placeWorld(name: string, release = placeRelease()) {
     }
     throw new Error('the record is stored nowhere');
   };
-  /** So many more trips like this one, each with so many stops like that. */
+  /** So many more trips like this one, each with so many stops like that one,
+   * whose turn is 777. */
   const many = async (
     tripId: string,
     stopId: string,
@@ -178,7 +179,9 @@ export async function placeWorld(name: string, release = placeRelease()) {
         )
       ).rows.map(({ c }) => c);
     const link = Object.entries(stop.row).find(([, v]) => v === tripId)![0];
-    const turn = Object.entries(stop.row).find(([c]) => /turn/u.test(c))![0];
+    const turn = Object.entries(stop.row).find(
+      ([, v]) => String(v) === '777',
+    )![0];
     const copy = async (
       { name, id }: { name: string; id: string },
       from: string,
