@@ -11,8 +11,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { CREDITED_BESIDE_UNSEEN } from '../../packages/customization/src/rate-price-words.js';
 import { pauseSteps } from '../helpers/pause-steps.js';
-import { hireInvoices, publishedEarlier } from '../helpers/hire-invoices.js';
+import {
+  hireInvoices,
+  publishedEarlier,
+  withoutInvoices,
+} from '../helpers/hire-invoices.js';
 import {
   controls,
   DAY,
@@ -158,6 +163,13 @@ test(
             // the 60.00, because no bill counts a credit.
             const byHand =
               '60.00 of the earlier bills was credited, and no later bill counts a credit. If it was for time that was marked as down, bill 60.00 by hand';
+            // OUTSIDE-1: no amount for who may not read the invoices.
+            for (const unseen of await withoutInvoices({ pool }, async () =>
+              on.prepare().then(({ shown }) => shown),
+            )) {
+              assert.ok(unseen.includes(CREDITED_BESIDE_UNSEEN), unseen);
+              assert.doesNotMatch(unseen, /60\.00/u);
+            }
             const review = await on.generate();
             assert.ok(review.includes(byHand), review.slice(-900));
             assert.ok(words(await on.get()).includes(byHand));

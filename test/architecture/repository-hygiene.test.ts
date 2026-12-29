@@ -447,6 +447,7 @@ const suiteDefinitions = [
       'test/unit/prepaid-costs.test.ts',
       'test/unit/prepared-template.test.ts',
       'test/unit/press-undo.test.ts',
+      'test/unit/pressed-words.test.ts',
       'test/unit/price-days.test.ts',
       'test/unit/price-kind-forms.test.ts',
       'test/unit/price-kind.test.ts',

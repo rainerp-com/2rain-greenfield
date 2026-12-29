@@ -327,6 +327,8 @@ export async function planUnusedTime(
     },
     days: false,
     precondition: undefined,
+    // Each note says what it takes to read it (`about`), and is judged by that.
+    invoicesSeen: true,
     // What was billed ahead is owed back in whatever stage the record is.
     anyStage: true,
     onClient: (run) => run(client),

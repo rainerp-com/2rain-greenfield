@@ -421,6 +421,17 @@ export const OVER_BILLED_UNSEEN =
  * the invoices it is about. */
 export const BY_HAND_UNSEEN =
   'Something is still to be done by hand about what was invoiced. Ask somebody who may see the invoices to look at it.';
+/** OUTSIDE-1: time charged again after a credit, and a credit beside down time,
+ * for the same person. */
+export const CHARGED_AGAIN_UNSEEN =
+  'Time that was billed and credited is charged again. Ask somebody who may see the invoices whether any of that credit was goodwill.';
+export const CREDITED_BESIDE_UNSEEN =
+  'Some of the earlier bills was credited, and no later bill counts a credit. Ask somebody who may see the invoices whether something is to be billed by hand.';
+/** And of a record that never was handed over: what still stands of it. */
+export const NEVER_OUT_UNSEEN =
+  'It was never handed over, and something is still billed for it. Ask somebody who may see the invoices to look at it.';
+export const neverOutDraftUnseen = (made: string): string =>
+  `A draft invoice made on ${made} still asks something for it and can no longer be issued: somebody who may see the invoices must archive that draft, its lines first.`;
 /** BILL-AT-CAP-1: why the period now running is not due, and from when. */
 export function nextDueWords(
   plan: Pick<AuthoredBillingPlan, 'bindings'>,

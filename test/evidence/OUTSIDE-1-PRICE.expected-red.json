@@ -150,8 +150,8 @@
       "name": "outside-price-cancelled-never-out",
       "claim": "A record whose rule bills by use, that was cancelled and never went out, comes to nothing whenever its agreed start was (silent harm: 100.00 told where nothing is billed).",
       "file": "packages/postgres-provider/src/billing-quote.ts",
-      "original": "  if (neverOut && calledOffSince(evidence) !== null)\n",
-      "replacement": "  if (neverOut && calledOffSince(evidence) === undefined)\n",
+      "original": "  if (neverOut && calledOffSince(evidence) !== null) return nothing;\n",
+      "replacement": "  if (neverOut && calledOffSince(evidence) === undefined) return nothing;\n",
       "test": {
         "files": ["test/postgres/price-of-time-cancelled.test.ts"]
       },

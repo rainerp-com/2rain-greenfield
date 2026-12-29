@@ -432,6 +432,37 @@ test('a picture is shown from a field that keeps one, and never alone', () => {
   assert.match(outsideViewProblem(several)!.rule, /no field for one picture/u);
 });
 
+test('a picture that holds or held what an item costs is offered no more than a field is', () => {
+  const photo = {
+    kind: 'changeSet',
+    patches: documentFieldMembers(entity(MACHINE), 'Site picture', {
+      maxCount: 1,
+      accepted: 'images',
+    }),
+  };
+  const off = made(photo);
+  const of = (design: Json, ...before: readonly Json[]) =>
+    outsideTypes(
+      design,
+      before.length ? lived(...before, design) : undefined,
+    ).find((t) => t.entityId === entity(MACHINE))!;
+  const [picture] = of(off).pictures;
+  const COST = field('item_standard_cost_cad');
+  const on = {
+    ...off,
+    ownCompanyBills: [{ copies: [{ from: COST, to: picture!.id }] }],
+  };
+  assert.deepEqual(of(on).pictures, []);
+  // Nor when that is off again, and what put it there is said.
+  const later = of(off, off, on);
+  assert.deepEqual(later.pictures, []);
+  assert.equal(
+    later.once.find(({ id }) => id === picture!.id)?.by,
+    'the bill to an own company',
+  );
+  assert.deepEqual(of(off, off).pictures, [picture]);
+});
+
 const [WHAT, HOURS, RATE] = ['what', 'hours', 'rate'].map((one) =>
   field(`${TASK}_${one}`),
 ) as [string, string, string];

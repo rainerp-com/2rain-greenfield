@@ -752,6 +752,7 @@ export function chargesSoFar(
         },
         days: charges.some((charge) => goneForDays(charge, drafted)),
         precondition,
+        invoicesSeen: !unseen,
         ...(records.length === 1 &&
           !input.due &&
           !input.finished && { saysRhythm: true as const }),

@@ -376,9 +376,10 @@ export function outsideTypes(
   former: FormerCosts = NO_FORMER_COSTS,
 ): readonly OutsideType[] {
   const released = asReleased(def);
+  const costs = costsAndWhatTellsThem(def);
   // Files are pictures or nothing, and another record's number says nothing.
   const kept = new Set([
-    ...costsAndWhatTellsThem(def),
+    ...costs,
     ...evidenceOf(def),
     ...recordNumberFieldIds(released),
     ...rows(def, 'documentFields').map((f) => String(f.fieldId)),
@@ -533,15 +534,20 @@ export function outsideTypes(
     if (fields.length === 0) return [];
     const list = wholeList(def, entityId);
     const [linked, far] = apart(linkedOf(entityId, list), (c) => c.fieldId);
+    // A photo of a price is one too, where the design says what it holds.
+    const [pictures, seen] = apart(
+      pictureFields(def, entityId).filter(({ id }) => !costs.has(id)),
+      ({ id }) => id,
+    );
     return [
       {
         entityId,
         label,
         fields,
         linked,
-        once: [...once, ...far],
+        once: [...once, ...far, ...seen],
         ...(linked.length > 0 && { linkQueryId: String(list!.queryId) }),
-        pictures: pictureFields(def, entityId),
+        pictures,
         lines: linesOf(entityId),
         owners: relations
           .filter(

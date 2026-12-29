@@ -411,6 +411,7 @@ export const reachabilityProducers = [
     'test/unit/own-page-drawn.test.ts',
     'test/unit/ready-made-set-sources.test.ts',
     'test/unit/stock-source-own-documents.test.ts',
+    'test/unit/pressed-words.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
