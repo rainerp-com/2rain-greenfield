@@ -205,6 +205,7 @@ import {
   unusedTimeWords,
   type RatedShare,
   type RatedTime,
+  BY_HAND_UNSEEN,
   OVER_BILLED_UNSEEN,
 } from '../../customization/src/rate-price-words.js';
 import { ratePlanDigest } from './billing-terms.js';
@@ -1513,6 +1514,14 @@ export async function reviewChargeBinding(
           again: told?.again,
           booked: corrected.booked,
           byNow: corrected.out,
+          // DATES-CREDIT-2: at the prices of the charge it is about to make, as
+          // the form asks them: a draft from before a change counts no more.
+          asCharged: () =>
+            Promise.resolve({
+              since: told?.since,
+              again: told?.again,
+              cursor: current.cursor,
+            }),
         }),
       (period) =>
         periodInWords(b.agreedInterval!.zone, {
@@ -2568,6 +2577,19 @@ function lineRefused(error: unknown, name: string): unknown {
   );
 }
 
+/** DATES-CREDIT-2: what is invoiced too much, or still to be billed by hand, for
+ * a person who may not read the invoices: no amount and no paper. */
+const withoutInvoices = ({
+  overBilled,
+  byHand,
+}: {
+  readonly overBilled: string | undefined;
+  readonly byHand: string | undefined;
+}) => ({
+  overBilled: overBilled && OVER_BILLED_UNSEEN,
+  byHand: byHand && BY_HAND_UNSEEN,
+});
+
 /** The lines taken off, on the first invoice that is written. */
 const withTaken = <Invoice extends { readonly withdraw: readonly string[] }>(
   invoices: readonly (Invoice & {
@@ -2799,10 +2821,15 @@ function generateExecutor(
         ctx.queryGateway,
         company,
         [
+          issued.item.entityId,
           issued.item.lines!.entityId,
           ...family.lines.map((table) => table.entity.entityId),
         ],
       );
+      const invoicesReadable = [
+        issued.item.entityId,
+        issued.item.lines!.entityId,
+      ].every((type) => linesReadable.has(type));
       const mutation = new PostgresTrustService(
         ctx.pool,
       ).executeIdempotentAcceptedMutation(
@@ -3324,6 +3351,7 @@ function generateExecutor(
               inReadingOrder(reviews).flatMap(({ m, charges }) =>
                 charges.map((charge) => ({
                   ...charge,
+                  ...(!invoicesReadable && withoutInvoices(charge)),
                   ...(m.line !== undefined && {
                     line: names.get(m.recordId)!,
                   }),

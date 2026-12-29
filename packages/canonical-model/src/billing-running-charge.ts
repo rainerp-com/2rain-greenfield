@@ -285,10 +285,17 @@ export function chargeSoFarOf(rules: readonly ReviewedCharge[]): ChargeSoFar {
       overBilled: rules.flatMap((rule) => rule.overBilled ?? []),
     }),
     ...(rules.some((rule) => rule.creditDrafts?.length) && {
-      creditDrafts: rules.flatMap((rule) => rule.creditDrafts ?? []),
+      creditDrafts: eachOnce(rules.flatMap((rule) => rule.creditDrafts ?? [])),
     }),
   };
 }
+
+/** DATES-CREDIT-2: one credit drafted for several rules or lines is one paper. */
+export const eachOnce = <T extends { readonly recordId: string }>(
+  papers: readonly T[],
+): readonly T[] => [
+  ...new Map(papers.map((one) => [one.recordId, one] as const)).values(),
+];
 
 /** Why a figure may still be 0.00 or incomplete, in words; empty when all of
  * it is worked out as time passes. */

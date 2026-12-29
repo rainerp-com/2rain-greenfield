@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { OVER_BILLED_UNSEEN } from '../../packages/customization/src/rate-price-words.js';
 import { put } from '../helpers/hire-corrections.js';
 import { hireInvoices } from '../helpers/hire-invoices.js';
 import { preparing } from '../helpers/prepared-bills.js';
@@ -62,9 +63,6 @@ const GIVE = 'give a credit for CAD 100.00 on HI.';
 const OFF =
   'CAD 900.00 already on a draft invoice is taken off it, because it is not due now.';
 const COMES_OFF = `Nothing new to charge. ${OFF}`;
-/** Said today where nobody owes it: the credit is the 100.00 that was too much. */
-const BY_HAND =
-  /It costs CAD 900\.00, and CAD 800\.00 stands billed\. No charge bills what was credited again: bill CAD 100\.00 by hand/u;
 
 test(
   'DATES-CREDIT-2: Generate says what it is about to charge, and bills what it did',
@@ -205,15 +203,15 @@ test(
             forms.set(one, await right(one, 'handOver', '2026-06-29T10:00'));
 
           await t.test(
-            '100.00 of credit drafted: the form says 100.00 too much, Generate says nothing of it, and nothing is billed',
+            '100.00 of credit drafted: Generate says 100.00 too much and names the draft, as the form does',
             async () => {
               assert.match(
                 forms.get(drafted)!,
                 /It costs CAD 800\.00.*That is CAD 100\.00 too much: A credit for CAD 100\.00 is drafted/u,
               );
               assert.deepEqual(await said(drafted), {
-                balance: null,
-                summary: COMES_OFF,
+                balance: TOO_MUCH + DRAFTED,
+                summary: OFF,
               });
             },
           );
@@ -223,17 +221,19 @@ test(
               /That is CAD 100\.00 too much: give a credit for CAD 100\.00 on HI\./u,
             );
             assert.deepEqual(await said(nothing), {
-              balance: null,
-              summary: COMES_OFF,
+              balance: TOO_MUCH + GIVE,
+              summary: OFF,
             });
           });
           await t.test(
-            'the same after the credit was issued: 100.00 is asked by hand that nobody owes',
+            'the same after the credit was issued: nothing is owed, and nothing is said',
             async () => {
               assert.match(forms.get(given)!, /Nothing more is owed\./u);
-              const { balance: shown, summary } = await said(given);
-              assert.match(shown!, BY_HAND);
-              assert.equal(summary, OFF);
+              // At the prices of the old draft it asked for 100.00 by hand.
+              assert.deepEqual(await said(given), {
+                balance: null,
+                summary: COMES_OFF,
+              });
             },
           );
           await t.test(
@@ -254,7 +254,7 @@ test(
             },
           );
           await t.test(
-            'the day’s run bills nothing for them, and its list names only the one that owes nothing',
+            'the day’s run bills nothing for them, and its list names each that is billed too much once, with its drafted credit',
             async () => {
               const before = await Promise.all(
                 [...late, other].map((one) => cents(one.on)),
@@ -264,11 +264,34 @@ test(
                 await Promise.all([...late, other].map((one) => cents(one.on))),
                 before,
               );
-              for (const one of [drafted, nothing, byRun, unseen, other])
+              for (const [one, sentence, paper] of [
+                [drafted, DRAFTED, note.id],
+                [byRun, DRAFTED, second.id],
+                [unseen, DRAFTED, hidden.id],
+                [nothing, GIVE, null],
+              ] as const) {
+                const rows = await left(one.on);
+                assert.equal(rows.length, 1);
+                assert.ok(
+                  unnumbered(words(rows[0]!)).includes(TOO_MUCH + sentence),
+                );
+                assert.equal(
+                  rows[0]!.includes('Open the drafted credit'),
+                  paper !== null,
+                );
+                if (paper) assert.ok(rows[0]!.includes(paper));
+              }
+              for (const one of [given, other])
                 assert.deepEqual(await left(one.on), []);
-              const [row, ...more] = await left(given.on);
-              assert.equal(more.length, 0);
-              assert.match(words(row!), BY_HAND);
+              // "Ready to bill" says what is too much, and of the old draft that
+              // it is not owed: two things to do.
+              const rows = (await ready.pages())
+                .flatMap((html) => html.match(/<tr>[\s\S]*?<\/tr>/gu) ?? [])
+                .filter((row) => row.includes(drafted.on.recordId))
+                .map((row) => unnumbered(words(row)));
+              assert.equal(rows.length, 2);
+              assert.ok(rows[0]!.includes(TOO_MUCH + DRAFTED));
+              assert.match(rows[1]!, /not owed as it stands/u);
             },
           );
           await t.test(
@@ -306,7 +329,7 @@ test(
             },
           );
           await t.test(
-            'a return put right, 40.00 credited: bills 800.00, and says 1,800.00, 900.00 and 40.00 by hand',
+            'a return put right, 40.00 credited: bills 800.00, and says 1,700.00, 800.00 and 40.00 by hand',
             async () => {
               await (await credit(owed, '40', '2026-07-02')).issue();
               await back(owed, 55 * DAY);
@@ -316,15 +339,12 @@ test(
               await agreed(owed, '2026-07-27T09:30:00-06:00');
               await owed.on.elapsed(57 * DAY);
               const form = await right(owed, 'back', '2026-07-25T10:00');
-              assert.match(
-                form!,
-                /It costs CAD 1700\.00, and CAD 860\.00 stands billed\. The next charge bills CAD 800\.00 by itself\..* bill CAD 40\.00 by hand/u,
-              );
               const { balance: shown, summary } = await said(owed);
-              assert.match(
-                shown!,
-                /It costs CAD 1800\.00, and CAD 860\.00 stands billed\. The next charge bills CAD 900\.00 by itself\..* bill CAD 40\.00 by hand/u,
-              );
+              for (const one of [form, shown])
+                assert.match(
+                  one!,
+                  /It costs CAD 1700\.00, and CAD 860\.00 stands billed\. The next charge bills CAD 800\.00 by itself\..* bill CAD 40\.00 by hand/u,
+                );
               assert.equal(
                 summary,
                 'These charges are drafted onto one invoice. Total CAD 800.00. They replace CAD 900.00 already on a draft invoice.',
@@ -369,19 +389,32 @@ test(
                   await change('NULL');
                 }
               };
-              for (const permission of [
-                `${TURNS.local}%billing_quote`,
-                'custom_hire_invoice_read',
-                'custom_hire_credit_read',
-              ]) {
+              for (const [permission, tells] of [
+                [`${TURNS.local}%billing_quote`, 'nothing'],
+                ['custom_hire_invoice_read', 'no amount'],
+                ['custom_hire_invoice_lines_read', 'no amount'],
+                ['custom_hire_credit_read', 'no paper'],
+              ] as const) {
                 const { page, list, generate } = await without(permission);
-                for (const seen of [words(page), words(list), generate])
-                  assert.doesNotMatch(
-                    seen,
-                    /too much|is invoiced/u,
-                    permission,
-                  );
                 assert.ok(!(page + list).includes(hidden.id), permission);
+                if (tells === 'no paper')
+                  for (const seen of [words(page), words(list), generate])
+                    assert.ok(
+                      unnumbered(seen).includes(TOO_MUCH + DRAFTED),
+                      permission,
+                    );
+                else
+                  for (const seen of [words(page), words(list), generate])
+                    assert.doesNotMatch(
+                      seen,
+                      /too much|is invoiced|CAD 100\.00|H[IC]-\d/u,
+                      permission,
+                    );
+                assert.equal(
+                  generate.includes(OVER_BILLED_UNSEEN),
+                  tells === 'no amount',
+                  permission,
+                );
               }
             },
           );

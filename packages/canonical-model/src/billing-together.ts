@@ -1,5 +1,6 @@
 import {
   centsAmount,
+  eachOnce,
   type ChargeSoFar,
   type DueNow,
 } from './billing-running-charge.js';
@@ -64,7 +65,9 @@ export function chargeTogether(
   const waits = [...said((charge) => charge.waits), ...leftOut];
   const byHand = said((charge) => charge.byHand);
   const overBilled = said((charge) => charge.overBilled);
-  const creditDrafts = parts.flatMap(({ charge }) => charge.creditDrafts ?? []);
+  const creditDrafts = eachOnce(
+    parts.flatMap(({ charge }) => charge.creditDrafts ?? []),
+  );
   const ends = parts.map(({ charge }) => charge.atEnd);
   const due = dueTogether(parts, left);
   const unbilledOn = parts.flatMap(({ name, charge }) =>

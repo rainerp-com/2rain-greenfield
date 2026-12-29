@@ -222,16 +222,30 @@ test(
         await w.clock('2027-07-02T00:00');
         for (const { line } of such) await right(line);
 
+        /** Once in the day's list, each line with its reason, and the credit. */
+        const listed = async (one: Order, names: readonly string[]) => {
+          const [row, ...more] = await left(one);
+          assert.equal(more.length, 0);
+          for (const name of names)
+            assert.ok(unnumbered(words(row!)).includes(tooMuch(name)));
+          assert.ok(row!.includes(notes.get(one)!));
+        };
         await t.test(
-          'by hand: 900.00 of the second line is asked, the third is left out, and nothing is said of the first',
+          'by hand: 900.00 of the second line is asked, the third is left out, and the first is named with its 100.00 too much',
           async () => {
-            assert.equal(await said(byHand), `${TOTAL} ${WAITS}`);
+            assert.equal(
+              await said(byHand),
+              `${TOTAL} ${WAITS} ${tooMuch('Unit 1, M-11')}`,
+            );
           },
         );
         await t.test(
           'the day’s run bills the second line on the draft of the record, and the draft of the first comes off',
           async () => {
-            assert.equal(await said(byRun), `${TOTAL} ${WAITS}`);
+            assert.equal(
+              await said(byRun),
+              `${TOTAL} ${WAITS} ${tooMuch('Unit 1, M-21')}`,
+            );
             await p.run(scheduleId);
             assert.deepEqual(await cents(byRun), [['90000'], ['90000'], []]);
             assert.equal(
@@ -242,17 +256,17 @@ test(
           },
         );
         await t.test(
-          'two lines billed too much, one credit drafted for both: the day’s list does not name the record',
+          'two lines billed too much, one credit drafted for both: the day’s list names the record once',
           async () => {
             assert.equal(
               await said(both),
-              'Nothing new to charge. CAD 1800.00 already on a draft invoice is taken off it, because it is not due now.',
+              `CAD 1800.00 already on a draft invoice is taken off it, because it is not due now. ${tooMuch('Unit 1, M-31')} ${tooMuch('Unit 2, M-32')}`,
             );
             assert.deepEqual(await cents(both), [
               ['90000', '90000'],
               ['90000', '90000'],
             ]);
-            assert.deepEqual(await left(both), []);
+            await listed(both, ['Unit 1, M-31', 'Unit 2, M-32']);
           },
         );
         await t.test(
@@ -269,22 +283,12 @@ test(
           },
         );
         await t.test(
-          'the next day each stands in the list; one credit for two lines makes two rows',
+          'the next day each stands in the list; one credit for two lines is one row',
           async () => {
             await p.run(scheduleId);
-            for (const [one, times, names] of [
-              [byHand, 1, ['Unit 1, M-11']],
-              [byRun, 1, ['Unit 1, M-21']],
-              [both, 2, ['Unit 1, M-31', 'Unit 2, M-32']],
-            ] as const) {
-              const rows = await left(one);
-              assert.equal(rows.length, times);
-              for (const row of rows) {
-                for (const name of names)
-                  assert.ok(unnumbered(words(row)).includes(tooMuch(name)));
-                assert.ok(row.includes(notes.get(one)!));
-              }
-            }
+            await listed(byHand, ['Unit 1, M-11']);
+            await listed(byRun, ['Unit 1, M-21']);
+            await listed(both, ['Unit 1, M-31', 'Unit 2, M-32']);
           },
         );
         await t.test('and goes when the credit is issued', async () => {
