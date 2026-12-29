@@ -171,6 +171,7 @@ export const reachabilityProducers = [
     'test/unit/route-wishes.test.ts',
     'test/unit/declare-place-plan-customize.test.ts',
     'test/unit/place-plan-route.test.ts',
+    'test/unit/booking-set-times-customize.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
