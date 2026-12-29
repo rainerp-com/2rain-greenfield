@@ -12,6 +12,7 @@ import {
   type EngineSourceName,
   type EngineValue,
 } from './engine-sources.js';
+import { logicalUnitId } from './logical-field.js';
 import { reportOfferV2 } from './declared-report-v2.js';
 import {
   baseReportOffer,
@@ -76,7 +77,10 @@ export function recordColumnLinks(columnId: string): readonly string[] | null {
 type Offer = NonNullable<ReturnType<typeof reportOfferV2>>;
 type Field = Offer['fields'][number];
 
-function columnOf(field: Field): EngineColumnDeclaration | null {
+function columnOf(
+  definition: unknown,
+  field: Field,
+): EngineColumnDeclaration | null {
   const { operand } = field;
   const via = operand.via ?? [];
   const id = (fieldId: string, path: readonly string[]) =>
@@ -114,7 +118,7 @@ function columnOf(field: Field): EngineColumnDeclaration | null {
             : operand.type === 'quantity' ||
                 operand.type === 'integer' ||
                 operand.type === 'decimal'
-              ? { kind: 'quantity', unit: unitWord(operand.unitId) }
+              ? { kind: 'quantity', unit: unitWord(definition, operand.unitId) }
               : null;
   if (!value) return null;
   return {
@@ -128,8 +132,18 @@ function columnOf(field: Field): EngineColumnDeclaration | null {
       (currency || operand.type === 'quantity') && { adds: true as const }),
   };
 }
-const unitWord = (unitId: string | undefined) =>
-  unitId === undefined ? '' : (unitId.split('.').at(-1)?.toUpperCase() ?? '');
+/** A unit as the company wrote it, and one of ours by the end of its ID. */
+const unitWord = (definition: unknown, unitId: string | undefined): string => {
+  if (unitId === undefined) return '';
+  const written = rows(definition, 'logicalFields').find(
+    ({ logicalType, unitLabel }) =>
+      logicalType === 'quantity' &&
+      logicalUnitId(unitId.split(':')[0]!, String(unitLabel)) === unitId,
+  );
+  return written
+    ? String(written.unitLabel).trim()
+    : (unitId.split('.').at(-1)?.toUpperCase() ?? '');
+};
 
 /** The columns of one list, worked out when the list is chosen. */
 export function recordSource(
@@ -142,7 +156,7 @@ export function recordSource(
   if (!offer) return null;
   const parent = offer.links.find((l) => l.parent);
   const direct = offer.fields.flatMap((field) => {
-    const column = columnOf(field);
+    const column = columnOf(definition, field);
     return column
       ? [
           {
@@ -172,7 +186,7 @@ export function recordSource(
       // A link nobody lists cannot be asked for, so nothing beyond it is told.
       if (lists.length < link.via.length) return [];
       return fields.flatMap((field) => {
-        const column = columnOf(field);
+        const column = columnOf(definition, field);
         return column
           ? [
               {
