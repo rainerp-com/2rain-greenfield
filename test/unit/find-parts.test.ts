@@ -173,7 +173,7 @@ describe('findParts', () => {
     );
     const found = find(21000, '9011 9021 9031 9041 9051 9061', rows);
     assert.equal(found.answers[0]?.parts.length, 6);
-    assert.equal(found.sure, 'exact');
+    assert.deepEqual(found.unsure, { why: 'manyParts' });
   });
 
   it('proposes a piece of a larger amount, and asks', () => {
@@ -184,22 +184,98 @@ describe('findParts', () => {
     assert.deepEqual(found.unsure, { why: 'piece' });
   });
 
-  it('is not exact where not all was given or not all was tried', () => {
+  it('asks where two answers lie within the allowed difference', () => {
     const own = { party: 'p', names: ['Alder Works'] };
-    const one = [open('a', 85000, own)];
+    const why = (amount: number, rows: readonly OpenAmount[]) =>
+      find(amount, 'ALDER WORKS', rows, { allowedDifference: 250 }).unsure;
+    const several = { why: 'several', answers: 2 };
+    assert.deepEqual(
+      why(49750, [open('a', 50000, own), open('b', 49900, own)]),
+      several,
+    );
+    // To the cent beside one with a difference.
+    assert.deepEqual(
+      why(50000, [open('a', 50000, own), open('b', 50100, own)]),
+      several,
+    );
+    // One amount beside a set that is a little off.
+    assert.deepEqual(
+      why(50000, [
+        open('a', 50000, own),
+        open('b', 20000, own),
+        open('c', 30100, own),
+      ]),
+      several,
+    );
+    assert.equal(
+      why(50000, [open('a', 50000, own), open('b', 50251, own)]),
+      null,
+    );
+  });
+
+  it('holds another line to the allowed difference too', () => {
+    const rows = [open('a', 50000, { names: ['Alder Works'] })];
+    const sure = (amount: number) =>
+      find(50000, 'ALDER WORKS', rows, {
+        allowedDifference: 250,
+        otherLines: [{ amount, day: DAY }],
+      }).sure;
+    assert.deepEqual([49750, 49749].map(sure), ['ask', 'exact']);
+  });
+
+  it('is not exact where not all was given', () => {
+    const one = [open('a', 85000, { names: ['Alder Works'] })];
     assert.deepEqual(
       find(85000, 'ALDER WORKS', one, { notAllGiven: true }).unsure,
       { why: 'notAllGiven' },
     );
-    const many = Array.from({ length: 24 }, (_, n) =>
-      open(`m${String(n)}`, 2 * (3000 + n * 7), own),
-    );
-    // An odd amount no other set can make: only a whole search knows that.
-    const found = find(85001, 'ALDER WORKS', [open('a', 85001, own), ...many], {
-      steps: 10,
+  });
+
+  it('looks for other answers of up to four parts, and of no more', () => {
+    const own = { party: 'p', names: ['Alder Works'] };
+    const why = (sizes: readonly number[]) =>
+      find(10000, 'ALDER WORKS', [
+        open('a', 10000, own),
+        ...sizes.map((size, n) => open(`m${String(n)}`, size, own)),
+      ]).unsure;
+    assert.deepEqual(why([1000, 2000, 3000, 4000]), {
+      why: 'several',
+      answers: 2,
     });
-    assert.deepEqual(ids(found), ['a']);
-    assert.deepEqual(found.unsure, { why: 'notAllTried' });
+    assert.equal(why([1000, 1500, 2100, 2500, 2900]), null);
+  });
+
+  it('meets every set of up to four parts, as trying them all one by one does', () => {
+    let seed = 11;
+    const next = () => (seed = (seed * 48271) % 2147483647);
+    const met = { one: 0, several: 0 };
+    for (let round = 0; round < 200; round += 1) {
+      const sizes = Array.from({ length: 9 }, () => 100 + (next() % 400));
+      const total = 500 + (next() % 500);
+      const within = round % 3 === 0 ? 0 : 2;
+      let sets = 0;
+      for (let mask = 1; mask < 512; mask += 1) {
+        const taken = sizes.filter((_, n) => mask & (1 << n));
+        const sum = taken.reduce((all, size) => all + size, 0);
+        if (taken.length <= 4 && Math.abs(sum - total) <= within) sets += 1;
+      }
+      const { answers, unsure } = find(
+        total,
+        'ALDER WORKS',
+        sizes.map((size, n) =>
+          open(`m${String(n)}`, size, { party: 'p', names: ['Alder Works'] }),
+        ),
+        { allowedDifference: within },
+      );
+      // The best answer may be a larger set; then a person is asked anyway.
+      if (sets === 0 || sets >= 20 || answers[0]!.parts.length > 4) continue;
+      met[sets === 1 ? 'one' : 'several'] += 1;
+      assert.deepEqual(
+        unsure,
+        sets === 1 ? null : { why: 'several', answers: sets },
+      );
+    }
+    assert.ok(met.one > 10 && met.several > 10, JSON.stringify(met));
   });
 
   it('puts what was chosen before first, and still asks', () => {

@@ -64,6 +64,8 @@ export function waitsWords(
       return `${days(waits.apart)} apart, you allow ${String(waits.allowed)}.`;
     case 'piece':
       return 'This would be a part of a larger amount.';
+    case 'manyParts':
+      return 'It fits, in more than four parts. A person says yes to that.';
     case 'notAllGiven':
       return 'You do not see everything that is open, so there may be another answer.';
     case 'notAllTried':

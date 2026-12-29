@@ -8,8 +8,9 @@
  *
  * An answer is EXACT only when all four hold: it is the only possible one, it
  * agrees to the cent, every part is named (or a rule of the company says so),
- * and every day is within the company's days. Where the search was cut short
- * nobody knows whether there is another answer, so nothing is exact.
+ * and every day is within the company's days. Other answers are looked for
+ * among sets of up to four parts (`PROOF_PARTS`); an answer of more parts is
+ * proposed and never exact.
  */
 export interface Wanted {
   /** Whole cents, with its sign. */
@@ -77,6 +78,7 @@ export type Unsure =
   | { readonly why: 'notNamed' }
   | { readonly why: 'days'; readonly apart: number; readonly allowed: number }
   | { readonly why: 'piece' }
+  | { readonly why: 'manyParts' }
   | { readonly why: 'notAllGiven' }
   | { readonly why: 'notAllTried' };
 
@@ -93,7 +95,9 @@ export const ANSWERS_SHOWN = 5;
 const STEPS = 200_000;
 /** Enough to know that there are several. */
 const SETS_KEPT = 20;
-const SEVERAL_PARTIES_PARTS = 4;
+/** An exact proof looks for other answers of up to so many parts. A set of more
+ * is proposed, and a person says yes. */
+export const PROOF_PARTS = 4;
 /** Above this, sets of several parties are not tried: they are only a guess. */
 const SEVERAL_PARTIES_FROM = 300;
 
@@ -152,14 +156,13 @@ interface Row {
   readonly namedBy: NamedBy;
 }
 
-/** Every set of two or more of these rows that comes to `total`. */
+/** Sets of any size that come to `total`, as many as `steps` allows. */
 function setsOf(
   rows: readonly Row[],
   total: number,
   steps: number,
 ): {
   readonly sets: readonly (readonly Row[])[];
-  readonly all: boolean;
   readonly left: number;
 } {
   const sorted = rows
@@ -172,7 +175,6 @@ function setsOf(
   const dead = new Set<string>();
   const taken: Row[] = [];
   let left = steps;
-  let all = true;
   // True where a set was found below this point, or the search was cut short.
   const walk = (from: number, open: number): boolean => {
     if (open === 0) {
@@ -183,7 +185,6 @@ function setsOf(
     const key = `${String(from)}:${String(open)}`;
     if (dead.has(key)) return false;
     if (left <= 0 || sets.length >= SETS_KEPT) {
-      all = false;
       return true;
     }
     left -= 1;
@@ -199,63 +200,69 @@ function setsOf(
     return found;
   };
   walk(0, total);
-  return { sets, all, left };
+  return { sets, left };
 }
 
-/** Sets of two to four rows, whoever they belong to. The likeliest come first. */
-function setsOfSeveral(
+interface Sum {
+  readonly sum: number;
+  /** The places of its rows, ascending. */
+  readonly at: readonly number[];
+}
+
+/**
+ * Sets of two to four rows that come to `total`, or as near as `within`. The
+ * likeliest come first. `all` is false where there were more than are kept.
+ */
+function smallSets(
   rows: readonly Row[],
   total: number,
+  within: number,
 ): { readonly sets: readonly (readonly Row[])[]; readonly all: boolean } {
-  const sorted = [...rows]
-    .filter(({ size }) => size < total)
+  const sorted = rows
+    .filter(({ size }) => size < total + within)
     .sort(
       (a, b) =>
         Number(b.namedBy !== null) - Number(a.namedBy !== null) ||
         Math.abs(a.apart) - Math.abs(b.apart),
     );
-  if (sorted.length > SEVERAL_PARTIES_FROM) return { sets: [], all: false };
-  const single = new Map<number, number[]>();
-  const pairs = new Map<number, [number, number][]>();
-  sorted.forEach(({ size }, i) =>
-    single.set(size, [...(single.get(size) ?? []), i]),
-  );
+  const bySum = (a: Sum, b: Sum) => a.sum - b.sum;
+  const singles: Sum[] = sorted.map(({ size }, i) => ({ sum: size, at: [i] }));
+  const pairs: Sum[] = [];
   for (let i = 0; i < sorted.length; i += 1)
     for (let j = i + 1; j < sorted.length; j += 1) {
       const sum = sorted[i]!.size + sorted[j]!.size;
-      if (sum >= total) continue;
-      const known = pairs.get(sum);
-      if (known) known.push([i, j]);
-      else pairs.set(sum, [[i, j]]);
+      if (sum <= total + within) pairs.push({ sum, at: [i, j] });
     }
   const sets: Row[][] = [];
-  const add = (...at: number[]): boolean => {
-    const set = at.map((i) => sorted[i]!);
-    // A set of one party was found, and counted, as such.
-    if (
-      set[0]!.open.party == null ||
-      set.some((r) => r.open.party !== set[0]!.open.party)
-    )
-      sets.push(set);
-    return sets.length < SETS_KEPT;
+  // What is missing beside `first`, from `rest`, and only of later rows: so
+  // every set is met once.
+  const complete = (first: readonly Sum[], rest: readonly Sum[]): boolean => {
+    for (const { sum, at } of first) {
+      const least = total - within - sum;
+      let low = 0;
+      let high = rest.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (rest[middle]!.sum < least) low = middle + 1;
+        else high = middle;
+      }
+      for (; low < rest.length; low += 1) {
+        const other = rest[low]!;
+        if (other.sum > total + within - sum) break;
+        if (other.at[0]! <= at[at.length - 1]!) continue;
+        if (sets.length >= SETS_KEPT) return false;
+        sets.push([...at, ...other.at].map((i) => sorted[i]!));
+      }
+    }
+    return true;
   };
-  for (let size = 2; size <= SEVERAL_PARTIES_PARTS; size += 1)
-    for (let i = 0; i < sorted.length; i += 1)
-      if (size === 2) {
-        for (const j of single.get(total - sorted[i]!.size) ?? [])
-          if (j > i && !add(i, j)) return { sets, all: false };
-      } else
-        for (let j = i + 1; j < sorted.length; j += 1) {
-          const open = total - sorted[i]!.size - sorted[j]!.size;
-          if (open <= 0) continue;
-          if (size === 3) {
-            for (const k of single.get(open) ?? [])
-              if (k > j && !add(i, j, k)) return { sets, all: false };
-          } else
-            for (const [k, l] of pairs.get(open) ?? [])
-              if (k > j && !add(i, j, k, l)) return { sets, all: false };
-        }
-  return { sets, all: true };
+  const sortedSingles = [...singles].sort(bySum);
+  const sortedPairs = [...pairs].sort(bySum);
+  const all =
+    complete(singles, sortedSingles) &&
+    complete(pairs, sortedSingles) &&
+    complete(pairs, sortedPairs);
+  return { sets, all };
 }
 
 const keyOf = (answer: Answer): string =>
@@ -337,20 +344,23 @@ export function findParts(
         ...(parties.get(row.open.party) ?? []),
         row,
       ]);
-  let allTried = true;
   let steps = options.steps ?? STEPS;
   for (const [, own] of parties) {
     if (own.length < 2) continue;
-    const { sets, all, left } = setsOf(own, total, steps);
-    steps = left;
-    allTried &&= all;
-    sets.forEach((set) => keep(answer(set)));
+    for (const within of new Set([0, allowed]))
+      smallSets(own, total, within).sets.forEach((set) => keep(answer(set)));
+    const large = setsOf(own, total, steps);
+    steps = large.left;
+    large.sets.forEach((set) => keep(answer(set)));
     if (fits(own)) keep(answer(own));
   }
   // What the text itself names, however many and whoever they belong to.
   const byNumber = near.filter(({ namedBy }) => namedBy === 'number');
   if (byNumber.length > 1 && fits(byNumber)) keep(answer(byNumber));
-  const several = setsOfSeveral(near, total);
+  const several =
+    near.length > SEVERAL_PARTIES_FROM
+      ? { sets: [], all: false }
+      : smallSets(near, total, 0);
   several.sets.forEach((set) => keep(answer(set)));
   for (const row of near)
     if (row.size > total + allowed && row.namedBy !== null)
@@ -417,15 +427,16 @@ export function findParts(
       allowed: far.allowed,
     });
   }
-  // Another possible answer, whatever its name: with this amount to the cent,
-  // or as far off as this one is allowed to be. Sets of several parties come
+  if (best.parts.length > PROOF_PARTS) return ask({ why: 'manyParts' });
+  // Another possible answer, whatever its name, to the cent or within the
+  // allowed difference. Sets of several parties come
   // together by chance, so they count only beside one of their own.
   const others = ranked.filter(
     (one) =>
       one !== best &&
       one.how === 'whole' &&
       isNear(one) &&
-      (one.difference === 0 || best.difference !== 0) &&
+      one.parts.length <= PROOF_PARTS &&
       (one.parties === 'one' || best.parties === 'several' || isNamed(one)),
   );
   if (others.length > 0)
@@ -433,7 +444,10 @@ export function findParts(
   if (
     (options.otherLines ?? []).some((line) =>
       best.parts.some(({ id, amount }) => {
-        if (line.amount !== wanted.amount && line.amount !== amount)
+        if (
+          Math.abs(line.amount - wanted.amount) > allowed &&
+          Math.abs(line.amount - amount) > allowed
+        )
           return false;
         const { day, days } = daysOf.get(id)!.open;
         const apart = dayNumber(day) - dayNumber(line.day);
@@ -444,7 +458,7 @@ export function findParts(
     return ask({ why: 'otherLine' });
   if (!isNamed(best)) return ask({ why: 'notNamed' });
   if (options.notAllGiven) return ask({ why: 'notAllGiven' });
-  if (!allTried || (best.parties === 'several' && !several.all))
+  if (best.parties === 'several' && !several.all)
     return ask({ why: 'notAllTried' });
   return {
     answers,
