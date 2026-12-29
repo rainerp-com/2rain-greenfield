@@ -2771,16 +2771,16 @@ export class SemanticQueryGateway {
       // that adds up totals of such records stays withheld.
       const kept = new Map<string, readonly OwnRecordsPlan[]>();
       const whole = await authorizedTotals(definition, new Map());
-      const source = definition.sourceEntityId;
+      const outer = definition.sourceEntityId;
       for (const total of totalsBehind(definition, openTotal.fieldId))
         if (
           rollups.withheld.includes(total.fieldId) &&
           whole?.authorized.includes(total.fieldId) &&
           opensRecords(total) &&
-          readsOthersRecords(own, source, total.lineEntityId) &&
+          readsOthersRecords(own, outer, total.lineEntityId) &&
           !(
             total.aggregandTotal &&
-            readsOthersRecords(own, source, total.aggregandTotal.lineEntityId)
+            readsOthersRecords(own, outer, total.aggregandTotal.lineEntityId)
           )
         )
           kept.set(total.fieldId, own.get(total.lineEntityId)!);
