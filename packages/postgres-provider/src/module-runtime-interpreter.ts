@@ -608,7 +608,11 @@ import {
   throughRefusal,
 } from './credit-limit-fact.js';
 import { fieldsWithheldFrom } from '../../runtime/src/agreed-prices.js';
-import { hasOwnRecords, ownRecordsFor } from '../../runtime/src/role-reads.js';
+import {
+  hasOwnRecords,
+  ownRecordsFor,
+  type OwnRecords,
+} from '../../runtime/src/role-reads.js';
 import {
   RULE_READ_REFUSED,
   RULE_READ_UNSURE,
@@ -678,6 +682,9 @@ const mayReadForRule = (
   isUnitOfItem(path.targetEntityId, path.fieldId) || reads.has(ruleField(path));
 /** BOOKING-EDGES-1: the holders' reads this person was granted for a write. */
 const holderReads = new WeakMap<object, ReadonlySet<string>>();
+/** BILL-FIRST-1: the types of which this person sees only their own records,
+ * beside the reads they were granted. Absent: not known, so nothing is theirs. */
+const ownAmong = new WeakMap<ReadonlySet<string>, OwnRecords>();
 /** SELL-HOME-1: of a linked step's own request, the record that is pressed. */
 const pressedOn = new WeakMap<
   object,
@@ -6820,7 +6827,7 @@ export class PostgresModuleRuntimeInterpreter
     });
     // One that began to wait before its record was locked here would be waited
     // for behind the books.
-    if (goods && hosts.length) {
+    if (goods) {
       const locked = new Set(hosts.map(({ recordId: id }) => id));
       const now = await under(() => goodsHosts(goods.at, goods.moved));
       if (now.some(({ recordId: id }) => !locked.has(id)))
@@ -7678,6 +7685,12 @@ export class PostgresModuleRuntimeInterpreter
         if (decision.decision === 'ALLOW' && current(decision.policyVersion))
           authorized.add(queryId);
       }
+      ownAmong.set(
+        authorized,
+        hasOwnRecords(view)
+          ? await ownRecordsFor(policy, view, company === null ? [] : [company])
+          : new Map(),
+      );
       // An amount that is worked out from an agreed rate is not told in a
       // limit's figures either (EXT-FIELDS-1).
       const rules = creditLimitRules(view.projections.operation.payload);
@@ -18903,6 +18916,14 @@ function recordNames(
   return {
     own: (entityId, recordId) => own(entityId, recordId),
     mayRead: (queryId) => readable.has(queryId),
+    isTheirs: async (entityId, recordId) => {
+      const own = ownAmong.get(readable);
+      const plans = own?.get(entityId);
+      return (
+        own !== undefined &&
+        (!plans || (await isOwnRecord(client, storage, recordId, plans)))
+      );
+    },
     type: (entityId) =>
       String(
         labels?.entities.find((e) => e.entityId === entityId)?.label ??

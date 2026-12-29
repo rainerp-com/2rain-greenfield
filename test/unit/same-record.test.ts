@@ -28,7 +28,7 @@ const base = billFirstDesign();
 /** Asked of a database that answers these rows, one statement after another. */
 const asked = (
   answers: readonly (readonly object[])[],
-  { reads = true, title = 'P-7' as string | null } = {},
+  { reads = true, theirs = true, title = 'P-7' as string | null } = {},
 ) => {
   let at = 0;
   return noOtherFact({
@@ -75,6 +75,7 @@ const asked = (
       type: () => 'Reed paper',
       state: () => 'Booked',
       mayRead: () => reads,
+      isTheirs: () => Promise.resolve(theirs),
       title: () => Promise.resolve(title),
     },
   } as unknown as Parameters<typeof noOtherFact>[0]);
@@ -87,7 +88,12 @@ test('which one it is, is told only to a person who may read it', async () => {
     (await asked([SAYS, [{ mine: true }], OTHER]))?.sentence,
     'Another Reed paper record with this Supplier and Number is Booked already (P-7).',
   );
-  for (const less of [{ reads: false }, { title: null }]) {
+  for (const less of [
+    { reads: false },
+    // Of these records the person sees only their own, and this is none.
+    { theirs: false },
+    { title: null },
+  ]) {
     const told = await asked([SAYS, [{ mine: true }], OTHER], less);
     assert.deepEqual(told, {
       sentence: 'Another one is Booked already.',

@@ -184,6 +184,9 @@ export interface ConditionNames {
   readonly state: (entityId: string, stateId: string) => string;
   /** Whether the person may read records through this get. */
   readonly mayRead: (queryId: string) => boolean;
+  /** BILL-FIRST-1: whether a record of a type they may read is one of those
+   * they see, where their role sees only its own. Absent: it is not. */
+  readonly isTheirs?: (entityId: string, recordId: string) => Promise<boolean>;
 }
 
 /** What a fact is asked of, by whom. */

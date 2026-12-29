@@ -150,9 +150,14 @@ export async function noOtherFact({
       names.state(condition.entityId, other.state),
       title,
     );
-  if (!names.mayRead(condition.readQueryId)) return hidden(words(undefined));
+  // A person who sees only their own of these is told no more of another one
+  // than who may read none (READ-SCOPE-1).
+  if (
+    !names.mayRead(condition.readQueryId) ||
+    !(await names.isTheirs?.(condition.entityId, other.id))
+  )
+    return hidden(words(undefined));
   const title = await names.title(condition.entityId, other.id);
-  // One that this person sees only some of: this one may be none of theirs.
   return title === null
     ? hidden(words(undefined))
     : tells(words(title), condition.entityId, 1, [

@@ -2,7 +2,8 @@
 /**
  * BILL-FIRST-1 on PostgreSQL: one paper of a supplier comes into stock and into
  * the books once: also after its bill was made void, after it was done by hand,
- * and when two people book the same one at the same moment.
+ * and when two people book the same one at the same moment. And a person who sees
+ * only their own records is refused like anybody, and told of no other's.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,6 +17,14 @@ import {
   R,
 } from '../helpers/bill-first-design.js';
 import { ago, dayOf, withBillFirst } from '../helpers/bill-first-world.js';
+import {
+  entity,
+  field,
+  JOB,
+  ownJobs,
+  roleReadsRelease,
+} from '../helpers/role-reads-fixture.js';
+import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
 const book = id('operation', `${R.paper}_action_book_it`);
 
@@ -146,4 +155,76 @@ test('BILL-FIRST-1: the same paper twice', async (t) => {
       });
     },
   );
+});
+
+test('BILL-FIRST-1: who sees only their own records is told of no other one', async () => {
+  // Ben's role sees the jobs that name him; one number is dealt with once.
+  const w = await roleReadsWorldOf(
+    'bill-first-own-records',
+    roleReadsRelease(
+      ownJobs,
+      {
+        kind: 'addField',
+        entity: entity(JOB),
+        field: { label: 'Number', type: 'text' },
+      },
+      {
+        kind: 'guardMove',
+        entity: entity(JOB),
+        action: 'Finish',
+        requires: {
+          kind: 'noOther',
+          same: [field(`${JOB}_number`)],
+          states: ['Done'],
+        },
+      },
+    ),
+  );
+  const job = (name: string, number: string, worker?: string) =>
+    w.made(
+      JOB,
+      { name, value: '1', number },
+      worker === undefined ? {} : { technician: worker },
+    );
+  const done = async (name: string, number: string, worker?: string) => {
+    const id = await job(name, number, worker);
+    const finished = await w.act(w.ana, JOB, 'action_finish', id);
+    assert.equal(finished.outcome, 'succeeded');
+    return id;
+  };
+  /** All that a refused press tells, as text; the job stays as it was. */
+  const refused = async (who: typeof w.ben, id: string) => {
+    const before = await w.get(w.ana, JOB, id);
+    let told = '';
+    await assert.rejects(
+      w.act(who, JOB, 'action_finish', id),
+      (error: Error & { details?: unknown }) => {
+        told = JSON.stringify([error.message, error.details, error]);
+        return true;
+      },
+    );
+    assert.deepEqual(await w.get(w.ana, JOB, id), before);
+    return told;
+  };
+  const mine = await done('Own letter', 'F-1', w.ben.worker);
+  assert.match(
+    await refused(w.ben, await job('Second', 'F-1', w.ben.worker)),
+    /Another Jobs? record with this Number is Done already \(Own letter\)\./u,
+  );
+  assert.ok(mine);
+  for (const [number, worker] of [
+    ['F-2', w.ana.worker],
+    ['F-3', undefined],
+  ] as const) {
+    const other = await done('First letter', number, worker);
+    const later = await job('Later', number, w.ben.worker);
+    const told = await refused(w.ben, later);
+    assert.match(told, /Another one is Done already\./u);
+    assert.ok(
+      !told.includes('First letter') && !told.includes(other),
+      `a record of somebody else was named: ${told}`,
+    );
+    // Who sees every job is told which one it is.
+    assert.match(await refused(w.ana, later), /already \(First letter\)\./u);
+  }
 });

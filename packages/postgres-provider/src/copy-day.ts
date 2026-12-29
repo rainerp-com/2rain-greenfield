@@ -158,7 +158,7 @@ async function goodsOfBill(
          JOIN ${fulfillmentTable(came)} a ON (a.tenant_id,a.environment_id)=($1,$2)
           AND a.${identifier(came.recordIdentity.column)}=l.${identifier(link.relationColumn.physicalName)}
          JOIN ${table} m ON (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
-          AND ${column('sourceLine')}::text=a.${identifier(came.recordIdentity.column)}::text
+          AND ${column('sourceLine')}=a.${identifier(came.recordIdentity.column)}::text
         WHERE (l.tenant_id,l.environment_id)=($1,$2) AND l.archived_at IS NULL
           AND l.${identifier(parent.relationColumn.physicalName)}=$4`,
       [scope.tenantId, scope.environmentId, company, recordId, item.scale],
