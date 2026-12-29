@@ -153,8 +153,8 @@
       "name": "be-jobs-not-seen",
       "claim": "What is being made counts on the list of what to order as in the plan (silent harm: bought beside what is made).",
       "file": "packages/postgres-provider/src/buying-needs.ts",
-      "original": "const page = madePage(items, facts.facts, plan, plans);",
-      "replacement": "const page = madePage(items, facts.facts, planning || 'refused' in plan ? plan : { ...plan, makes: [] }, plans);",
+      "original": "const page = madePage(items, facts.facts, plan, plans, counts);",
+      "replacement": "const page = madePage(items, facts.facts, planning || 'refused' in plan ? plan : { ...plan, makes: [] }, plans, counts);",
       "test": {
         "files": ["test/postgres/buy-enough-again.test.ts"]
       },
@@ -163,23 +163,28 @@
           "file": "test/postgres/buy-enough-again.test.ts",
           "name": "what is being made counts on both lists, and both say one number",
           "expected": "being made on"
+        },
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what is missing without a day is made once, and bought once",
+          "expected": "'49 EA'"
         }
       ]
     },
     {
       "name": "be-minimum-forgets-jobs",
       "claim": "What is being made covers a minimum as well (silent harm: bought beside what is made).",
-      "file": "packages/postgres-provider/src/buying-figures.ts",
-      "original": "    ? exactUnits(enough.onTheWay) - exactUnits(onOrder)\n",
-      "replacement": "    ? 0n\n",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "    const level = toLevel(item, making);\n",
+      "replacement": "    const level = toLevel(item, 0n);\n",
       "test": {
-        "files": ["test/postgres/buy-enough-again.test.ts"]
+        "files": ["test/unit/enough.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/buy-enough-again.test.ts",
-          "name": "what is being made counts on both lists, and both say one number",
-          "expected": "'28 EA'"
+          "file": "test/unit/enough.test.ts",
+          "name": "a minimum counts in the plan too, by what will really be there",
+          "expected": "'75'"
         }
       ]
     },
@@ -231,6 +236,45 @@
           "file": "test/unit/enough-customize.test.ts",
           "name": "who may not read what it rests on, or only their own of it, is told so and gets no smaller number",
           "expected": "request runtime view must be issued"
+        }
+      ]
+    },
+    {
+      "name": "be-undated-made-twice",
+      "claim": "A job for what is partly wanted without a day is due when it can be ready (silent harm: the same is made again once it is opened).",
+      "file": "packages/canonical-model/src/made-plan.ts",
+      "original": "      settled(undated) > 0n &&\n",
+      "replacement": "      settled(undated) < 0n &&\n",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what is missing without a day is made once, and bought once",
+          "expected": "'9 EA'"
+        }
+      ]
+    },
+    {
+      "name": "be-minimum-in-another-unit",
+      "claim": "A minimum is judged by an open order in its true quantity (silent harm: an item that is short disappears without a word).",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
+      "original": "        projected: exactDecimal(exactUnits(row.projected) - promisedMore),\n",
+      "replacement": "        projected: exactDecimal(exactUnits(item.projected) - promisedMore),\n",
+      "test": {
+        "files": ["test/postgres/buy-enough-units.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-units.test.ts",
+          "name": "without a plan for made parts",
+          "expected": "SPARE disappeared"
+        },
+        {
+          "file": "test/postgres/buy-enough-units.test.ts",
+          "name": "with one, and both lists say one number",
+          "expected": "SPARE disappeared"
         }
       ]
     }
