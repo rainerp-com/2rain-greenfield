@@ -45,7 +45,28 @@
       "test": {
         "files": ["test/postgres/line-stock-sets-shelf.test.ts"]
       },
-      "kills": []
+      "kills": [
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "a set in a set, by item: 3 wheels each, 15 for 5; the plain goods beside it leave once",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "dropped, both let go of what they held",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "7 wheels and 9 frames are 3 whole sets, for each place by itself",
+          "expected": "strictly"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-shelf.test.ts",
+          "name": "taken off again, the parts stay plain lines",
+          "expected": "strictly"
+        }
+      ]
     },
     {
       "name": "sets-right-on-parts",
@@ -77,7 +98,7 @@
         {
           "file": "test/postgres/line-stock-sets-shelf.test.ts",
           "name": "a second company that sells the same item knows nothing of its list",
-          "expected": "deep"
+          "expected": "strictly deep-equal"
         }
       ]
     }
