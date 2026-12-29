@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   ID_TEXTS_LEFT_OUT,
   LINKED_SHOWN_ANYWAY,
+  leftOutOf,
+  linesNaming,
   MAX_OUTSIDE_LINE_FIELDS,
   MAX_OUTSIDE_PARTS,
   MAX_OUTSIDE_STAGES,
@@ -32,6 +34,8 @@ export interface OutsideViewOffer {
   readonly owners: OutsideType['owners'];
   readonly stages: OutsideType['stages'];
   readonly yes: OutsideType['yes'];
+  /** For the customer: which lines do not go out, by the link that is chosen. */
+  readonly leftOut?: readonly string[];
   /** Not offered, for they once held what an item costs; and by what. */
   readonly once?: OutsideType['once'];
   readonly now?: {
@@ -92,6 +96,23 @@ export function outsideViewOffers(
             })),
           ),
         ];
+        const leftOut =
+          audience === 'customer'
+            ? type.lines.flatMap((table) =>
+                type.owners.flatMap((owner) => {
+                  const by = linesNaming(
+                    definition,
+                    table.relationId,
+                    owner.typeId,
+                  );
+                  return by
+                    ? [
+                        `When “${owner.label}” says whose a record is, of the lines “${table.label}”: ${leftOutOf(by)}`,
+                      ]
+                    : [];
+                }),
+              )
+            : [];
         const offer = {
           entity: type.entityId,
           label: type.label,
@@ -114,6 +135,7 @@ export function outsideViewOffers(
           owners: audience === 'customer' ? type.owners : [],
           stages: type.stages,
           yes: type.yes,
+          ...(leftOut.length && { leftOut }),
           ...(once.length && { once }),
         };
         return [
@@ -159,10 +181,17 @@ const now = (offer: unknown) => (offer as OutsideViewOffer).now;
 const byWhat = (all: NonNullable<OutsideViewOffer['once']>) =>
   all.map(({ label, by }) => `“${label}” (by ${by})`).join(', ');
 /** What is not offered for its past, first what goes out all the same; the
- * amounts that go out now, and those that can be chosen beside them; and which
- * text of a chosen field, of a line or of a linked record stays in. */
+ * amounts that go out now, and those that can be chosen beside them; which
+ * lines do not go out to a customer; and which text of a chosen field, of a line or of a linked record stays in. */
 const offerNote = (offer: unknown): string => {
-  const { audience, fields, lines, now, once = [] } = offer as OutsideViewOffer;
+  const {
+    audience,
+    fields,
+    lines,
+    now,
+    once = [],
+    leftOut = [],
+  } = offer as OutsideViewOffer;
   const amounts = [...fields, ...lines].filter(({ amount }) => amount);
   const chosen = new Set([...(now?.fields ?? []), ...(now?.lines ?? [])]);
   const [out, more] = [true, false].map((is) =>
@@ -183,6 +212,7 @@ const offerNote = (offer: unknown): string => {
     audience === 'everyone' &&
       [...fields, ...lines].some(({ id }) => id.includes('>')) &&
       LINKED_SHOWN_ANYWAY,
+    ...leftOut,
     ID_TEXTS_LEFT_OUT,
   ]
     .filter(Boolean)

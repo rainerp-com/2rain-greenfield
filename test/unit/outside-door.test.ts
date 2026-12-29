@@ -402,12 +402,70 @@ test('each field of the lines and of a linked record is an item, with the rights
     [by('What').amount, by('What').asks],
     [undefined, undefined],
   );
-  // None of a customer's page says its type, so none goes out yet.
+  // Those of a customer's page say their type too.
   const theirs = Object.values(before.customer).filter(
     ({ kind }) => kind === 'lines' || kind === 'linked',
   );
   assert.ok(theirs.length > 0);
-  assert.ok(theirs.every(({ entityId }) => entityId === undefined));
+  assert.ok(theirs.every(({ entityId }) => entityId !== undefined));
+  // And a view for customers by which link a record names whom.
+  const own = Object.values(before.customer).find(
+    ({ kind }) => kind === 'view',
+  )!;
+  assert.deepEqual(
+    [own.ofLink, own.ofType],
+    [relation(`${JOB}_technician`), entity('party')],
+  );
+});
+
+test('lines that can name a customer say by which links, with the right to what says whom', () => {
+  const lines = (
+    change?: (of: Json) => void,
+    audience = 'customer' as const,
+  ) => {
+    const of = design((copy) => {
+      (copy.relations as Json[]).push({
+        ...(copy.relations as Json[]).find(
+          ({ relationId }) => relationId === relation(`${JOB}_technician`),
+        )!,
+        relationId: relation(`${TASK}_asked_by`),
+        label: 'Asked by',
+        sourceEntity: { targetId: entity(TASK) },
+      });
+      change?.(copy);
+    });
+    return Object.values(outsideNoteOf(of, new Map())[audience]).find(
+      ({ kind }) => kind === 'lines',
+    )!;
+  };
+  const plain = Object.values(before.customer).find(
+    ({ kind }) => kind === 'lines',
+  )!;
+  assert.ok(!('theirs' in plain));
+  const asked = lines();
+  assert.deepEqual(asked.theirs, [relation(`${TASK}_asked_by`)]);
+  assert.deepEqual(asked.asks, [
+    ...plain.asks!,
+    ['northstar.app:permission.party_read', entity('party'), 'all'],
+  ]);
+  assert.notEqual(asked.digest, plain.digest);
+  // No list says whom: another item to sign, by which no line goes out.
+  const nobody = lines((of) => {
+    for (const query of of.queries as Json[])
+      if (query.queryId === 'northstar.app:query.party_list')
+        query.lifecycle = 'retired';
+  });
+  assert.deepEqual([nobody.theirs, nobody.asks], [[], plain.asks]);
+  assert.notEqual(nobody.digest, asked.digest);
+  // Lines that are customers themselves: the record's link leads to them.
+  const itself = lines((of) => {
+    const own = (of.relations as Json[]).find(
+      ({ relationId }) => relationId === relation(`${JOB}_technician`),
+    )!;
+    own.targetEntity = { targetId: entity(TASK) };
+  });
+  assert.deepEqual(itself.theirs, ['itself']);
+  assert.deepEqual(itself.asks, plain.asks);
 });
 
 test('an item of the lines is another when people would read it differently', () => {

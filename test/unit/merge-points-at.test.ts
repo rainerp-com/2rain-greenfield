@@ -31,6 +31,9 @@ const ASKED: Answers = {
   'a customer sign-in and a live customer link: `require_record_archivable`':
     words(`
     contact_accounts contact_grants`),
+  'who was let in for a customer: it ends in the commit that merges them away, `outside_access_lapsed`':
+    words(`
+    outside_accesses`),
   'a connected system that keeps the record: `require_record_archivable`':
     words(`
     connection_links`),
@@ -233,7 +236,7 @@ const NO_RECORD = [
     ledger_hand_tax_lines ledger_intercompany_accounts ledger_intercompany_reversals
     ledger_intercompany_transactions ledger_origin_accounts
     ledger_recognition_postings ledger_scheduled_reversals open_item_approval_grants
-    outside_doors outside_notes outside_plans
+    outside_doors outside_notes outside_plans outside_sessions
     paper_openings pick_list_sources
     open_item_number_counters progress_chain_releases receipt_key_events
     receipt_signing_keys record_creation_batches record_import_artifacts

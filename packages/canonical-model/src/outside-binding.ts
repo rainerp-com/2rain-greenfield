@@ -1,4 +1,5 @@
 import {
+  linesNaming,
   linksNaming,
   outsideLinesPart,
   outsideRecordParts,
@@ -58,6 +59,10 @@ export interface BoundOutsideView extends OutsideView {
     readonly queryId: string;
     readonly numberFieldId?: string;
     readonly parts: OutsideLinesPart['parts'];
+    /** On a page for customers, of a kind that can name one: by which links, each
+     * with the list that says whom, null where none can; `itself` where a line
+     * is a customer. A line goes out if each is empty or names this one. */
+    readonly whose?: Readonly<Record<string, string | null>>;
     readonly links?: BoundOutsideLinks;
   };
   /** Only for a view that shows a field of a linked record. */
@@ -126,6 +131,8 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
     const part = outsideLinesPart(one);
     const lines =
       part && type.lines.find((l) => l.relationId === part.relationId)!;
+    const whose =
+      lines && owner && linesNaming(def, lines.relationId, owner.typeId);
     return {
       ...one,
       typeLabel: type.label,
@@ -151,6 +158,7 @@ export function bindOutsideViews(def: unknown): readonly BoundOutsideView[] {
           queryId: lines.queryId,
           ...(lines.numberFieldId && { numberFieldId: lines.numberFieldId }),
           parts: part.parts,
+          ...(whose && { whose }),
           ...linksOf(part.parts, lines.linked, lines.queryId, whoseOf),
         },
       }),

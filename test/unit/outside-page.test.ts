@@ -396,6 +396,7 @@ test('a record alone is headed by its name, and its lines are a table', () => {
       { kind: 'lines' }
     >['lines'],
     more = false,
+    note?: string,
   ) =>
     outsideDocument(
       { title: evil },
@@ -411,7 +412,7 @@ test('a record alone is headed by its name, and its lines are a table', () => {
             { label: 'Empty', text: null },
           ],
         },
-        { kind: 'lines', title: evil, lines, more },
+        { kind: 'lines', title: evil, lines, more, ...(note && { note }) },
       ],
       PREVIEW,
     );
@@ -448,6 +449,11 @@ test('a record alone is headed by its name, and its lines are a table', () => {
   // None is told as none, and what could not be read never is.
   assert.match(page([]), /There are no lines\./u);
   assert.doesNotMatch(page([]), /There are more|cannot be shown/u);
+  // Where all were left out there are more, and it is not said that there are
+  // none; staff read why beside them, a customer never.
+  assert.doesNotMatch(page([], true), /There are no lines|For staff/u);
+  assert.match(page([], true), /There are more\. Ask us\./u);
+  assert.ok(page([], true, evil).includes(`For staff only: ${said}</aside>`));
   assert.match(page('unread'), /cannot be shown just now/u);
   assert.doesNotMatch(page('unread'), /no lines/u);
 });

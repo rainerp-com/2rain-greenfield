@@ -811,7 +811,7 @@ export function repositoryClassified(): number {
 // RESOURCE-ALLOCATION-1 review fix: 0197 replaces the unit exclusion by name
 // (booking_unit_one_at_a_time); the controls that mutated the unnamed 0059 and
 // 0088 exclusions now target it and are classified.
-const CLASSIFIED = 2687;
+const CLASSIFIED = 2707;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
@@ -842,6 +842,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'outside-customer-closed-list', // GRANT (0399 two functions to the customers' login; no later migration grants it more)
   'outside-door-rights-per-login', // GRANT (0395 outside_note_write to the worker's verifier login only)
   'outside-pictures-no-login-more', // GRANT (0398 the three functions of the small copies to the worker's clean-up login only)
   'outside-visitor-effective-rights', // GRANT (0396 the schema to the visitor's login; no later migration grants it more)

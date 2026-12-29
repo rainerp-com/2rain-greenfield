@@ -57,13 +57,21 @@ export interface OutsideItem {
   readonly shows?: readonly string[];
   readonly amount?: true;
   /** Of a view, of lines and of a linked record: the record type, and what that
-   * is called. Of a page for customers the last two have none yet, and so they
-   * stay in: whose record a link may name is asked by the customers' reader. */
+   * is called. */
   readonly entityId?: string;
   readonly type?: string;
   /** Of a view, in words: whose records it shows, and which of them. */
   readonly whose?: string;
   readonly only?: string;
+  /** Of a view for customers: the link that says whose a record is, and the
+   * type of record a customer is. */
+  readonly ofLink?: string;
+  readonly ofType?: string;
+  /** Of a linked record on a page for customers: it is a customer `itself`, or
+   * the links by which it names one; none where no list can say whom. None at
+   * all for a type that names no customer. Of lines there the same, and each is
+   * asked: `itself` stands among the links then. */
+  readonly theirs?: 'itself' | readonly string[];
   /** Of a view or a picture: each right it rests on, and what the right is
    * about. */
   readonly needs?: readonly (readonly [string, string])[];
@@ -371,10 +379,15 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       const amount = amounts.has(place);
       const counted = kind === 'field' ? unitOf(part.fieldId, line) : {};
       const to = part.kind === 'linked' ? typeOf(part.relationId, 'to') : null;
+      const whose =
+        part.kind === 'linked' ? from?.whose?.[part.relationId] : undefined;
+      const says = typeof whose === 'object' ? Object.values(whose) : [];
       const asked = [
         ...(part.kind === 'linked' && from
           ? [from.queryId, from.lists[part.relationId]!].flatMap(asks)
           : []),
+        // Whom it names is told by lists of their own.
+        ...says.flatMap((list) => (list === null ? [] : asks(list))),
         ...(amount && (line || to) ? priceLists : []),
       ];
       items[key] = {
@@ -387,9 +400,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           part.kind === 'linked' ? made(part.relationId) : null,
           counted,
           // What a link leads to, and whose record that must be.
-          ...(part.kind === 'linked'
-            ? [to, from?.whose?.[part.relationId] ?? null]
-            : []),
+          ...(part.kind === 'linked' ? [to, whose ?? null] : []),
         ]),
         above,
         fieldId: part.fieldId,
@@ -398,7 +409,15 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         shows: [part.fieldId],
         ...(amount && { amount }),
         ...(part.kind === 'linked' && { relationId: part.relationId }),
-        ...(to && audience === 'everyone' && to),
+        ...to,
+        ...(whose !== undefined && {
+          theirs:
+            typeof whose === 'string'
+              ? whose
+              : says.includes(null)
+                ? []
+                : Object.keys(whose),
+        }),
         ...(asked.length > 0 && { asks: once(asked) }),
         ...(kind === 'picture' && {
           files: {
@@ -426,7 +445,8 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         addPart(part, at, above, view.links);
         continue;
       }
-      const { label, queryId, numberFieldId, links } = view.lines!;
+      const { label, queryId, numberFieldId, links, whose } = view.lines!;
+      const says = Object.values(whose ?? {});
       const { relationId } = part;
       const of = typeOf(relationId, 'from');
       const key = `${above} lines ${relationId}`;
@@ -440,12 +460,21 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           of,
           made(relationId),
           numberFieldId ?? null,
+          // By which links a line names a customer, and what says whom.
+          ...(whose ? [whose] : []),
         ]),
         above,
         relationId,
         ...(numberFieldId && { numberField: numberFieldId }),
-        ...(audience === 'everyone' && of),
-        asks: once(asks(queryId)),
+        ...of,
+        ...(whose && {
+          theirs: says.includes(null) ? [] : Object.keys(whose),
+        }),
+        asks: once(
+          [queryId, ...says].flatMap((list) =>
+            list === null ? [] : asks(list),
+          ),
+        ),
       };
       for (const [n, one] of part.parts.entries())
         addPart(one, n, key, links, { relationId, entityId: view.entityId });
@@ -475,7 +504,11 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       ]),
       entityId: view.entityId,
       type: view.typeLabel,
-      ...(view.customer && { whose: view.customer.label }),
+      ...(view.customer && {
+        whose: view.customer.label,
+        ...(link && { ofLink: link }),
+        ofType: view.customer.typeId,
+      }),
       ...(yes && { only: yes.label }),
       ...(view.only && { onlyField: view.only.fieldId }),
       ...(view.stateFieldId && { stateField: view.stateFieldId }),

@@ -80,8 +80,9 @@ export type OutsideRecords =
 
 /** By link, then by the record it stands on: the record that is named, null
  * where the link is empty, `kept` where it is not this person's to see, and
- * `gone` where it was archived, as the one that goes is by a merge too: people
- * outside get nothing of it, though staff still open it. */
+ * `gone` where people outside get nothing of it, though staff still open it: it
+ * was archived, as the one that goes is by a merge too, or it names another
+ * customer than the one whose page this is. */
 export type OutsideLinked = ReadonlyMap<
   string,
   ReadonlyMap<string, SemanticRecordDto | 'gone' | 'kept' | null>
@@ -92,7 +93,7 @@ export interface OutsideRecordsGateway {
   formerCosts(view: RequestRuntimeView): Promise<FormerCosts>;
   /** The records that the links of these records name, read as for a paper: by
    * the person's own rights and a hundred at once. One that names another
-   * customer than this one, or should name one and does not, is `kept`. Whatever goes wrong, or
+   * customer than this one, or should name one and does not, is `gone`. Whatever goes wrong, or
    * takes longer than `withinMs`, is thrown. */
   linked(
     view: RequestRuntimeView,
@@ -266,7 +267,10 @@ export function createOutsideRecordsGateway(options: {
         );
       }
       const askable = naming.filter((one) => one !== null);
-      // A link that cannot be asked could name another customer.
+      // A link that cannot be asked could name another customer. Where no list
+      // of this design can say it, it is nobody's, whoever looks.
+      const nobodys =
+        typeof whose === 'object' && Object.values(whose).includes(null);
       const found =
         list && ids.length > 0 && askable.length === naming.length
           ? await reads.records(list, ids, askable)
@@ -286,8 +290,9 @@ export function createOutsideRecordsGateway(options: {
           [...named].map(([id, to]) => {
             const row = to === null ? undefined : found.get(to);
             if (to === null) return [id, null];
-            if (!row || !theirs(row)) return [id, 'kept'];
-            return [id, row.archived ? 'gone' : row];
+            if (nobodys) return [id, 'gone'];
+            if (!row) return [id, 'kept'];
+            return [id, row.archived || !theirs(row) ? 'gone' : row];
           }),
         ),
       );

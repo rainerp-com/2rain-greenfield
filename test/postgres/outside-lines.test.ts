@@ -704,16 +704,16 @@ linesTest(
   },
 );
 
-linesTest('the lines of a customer’s page stay in', async (w) => {
-  const door = await w.open(w.ana, w.west, 'customer');
-  const shown = (await w.shown(w.ana, w.west, 'customer'))!.door!;
-  assert.deepEqual(
-    shown.leftOut.map(({ label, why }) => [label, why]),
-    [['Tasks', 'later']],
-  );
-  assert.ok(
-    !Object.keys((await w.goesOut(door))!).some((item) =>
-      item.includes(' lines '),
-    ),
-  );
-});
+linesTest(
+  'the lines of a customer’s page are signed like any other',
+  async (w) => {
+    const door = await w.open(w.ana, w.west, 'customer');
+    const shown = (await w.shown(w.ana, w.west, 'customer'))!.door!;
+    assert.deepEqual(shown.leftOut, []);
+    assert.ok(
+      Object.keys((await w.goesOut(door))!).some((item) =>
+        item.includes(' lines '),
+      ),
+    );
+  },
+);

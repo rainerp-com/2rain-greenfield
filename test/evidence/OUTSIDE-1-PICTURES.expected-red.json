@@ -41,7 +41,7 @@
     {
       "name": "outside-pictures-record-of-the-company",
       "claim": "A visitor gets no picture of a record of another company.",
-      "file": "db/migrations/0397_outside_lines.sql",
+      "file": "db/migrations/0399_outside_customer.sql",
       "original": "format(' AND r.%I = $3', place->>'company')",
       "replacement": "''",
       "test": {
