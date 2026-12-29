@@ -2185,7 +2185,8 @@ test('100 record types and 100 buttons: the design is walked once for all entrie
     () => {
       const offers = buttonOffers(def);
       assert.equal(offers.size, always + 101);
-      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 3);
+      // With what stands on every page of its own: a message (AI-SEND-1).
+      assert.equal(offers.get(`${N}entity.${types[1]!}`)!.length, 4);
       assert.equal(offers.get('made.up:source.rows')!.length, 1);
     },
   );
