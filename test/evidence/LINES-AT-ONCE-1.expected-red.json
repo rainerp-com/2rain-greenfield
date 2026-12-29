@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "packet": "LINES-AT-ONCE-1",
+  "entries": [
+    {
+      "name": "given-record-placed-by-hand",
+      "claim": "A record somebody placed under a source's own key is never taken for the record of that source.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "      if (!madeHere(made)) continue;",
+      "replacement": "      if (!madeHere(made) && made.key === null) continue;",
+      "test": {
+        "files": ["test/postgres/record-with-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines.test.ts",
+          "name": "one source gives one record, whoever presses",
+          "expected": "ready|there"
+        }
+      ]
+    },
+    {
+      "name": "given-record-other-company",
+      "claim": "A key or a source of one company says nothing about a record to another.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "    company.toLowerCase(),",
+      "replacement": "    company.length,",
+      "test": {
+        "files": ["test/postgres/record-with-lines-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-people.test.ts",
+          "name": "a second company finds nothing of it",
+          "expected": "ready|there"
+        }
+      ]
+    },
+    {
+      "name": "given-record-right",
+      "claim": "Whoever may not add a record or a kind of its lines is told so before anything else, and makes nothing.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "        )) !== 'eligible'\n",
+      "replacement": "        )) === ('never' as string)\n",
+      "test": {
+        "files": ["test/postgres/record-with-lines-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-people.test.ts",
+          "name": "a person makes only what their role may",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "given-record-not-as-read",
+      "claim": "What a person did not read is never made: another price since the look stops the press.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": ") !== seen\n",
+      "replacement": ") === ''\n",
+      "test": {
+        "files": ["test/postgres/record-with-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines.test.ts",
+          "name": "prices are asked anew, and what differs is shown",
+          "expected": "made|changed"
+        }
+      ]
+    },
+    {
+      "name": "given-record-rule-read",
+      "claim": "A value a rule of the company reads, changed between the look and the press, stops the press.",
+      "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
+      "original": "  noteRuleReads(() => [\n    source.entityId,",
+      "replacement": "  if (!source.entityId) noteRuleReads(() => [\n    source.entityId,",
+      "test": {
+        "files": ["test/postgres/record-with-lines-rules.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-rules.test.ts",
+          "name": "what a rule reads is a part of the yes",
+          "expected": "changed|made"
+        }
+      ]
+    },
+    {
+      "name": "given-record-whole",
+      "claim": "A line that is refused takes the record and every other line with it.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "          throw new RefusedAt(record, error);",
+      "replacement": "          if (record.place.line !== 17) throw new RefusedAt(record, error);",
+      "test": {
+        "files": ["test/postgres/record-with-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines.test.ts",
+          "name": "line 17 is wrong: nothing is made, and it is named",
+          "expected": "doubts|made|changed"
+        }
+      ]
+    },
+    {
+      "name": "given-record-two-presses",
+      "claim": "Two presses of one form wait for each other: one makes the record and the other is told which.",
+      "file": "packages/postgres-provider/src/record-with-lines.ts",
+      "original": "        lock(client, view, request),",
+      "replacement": "        lock(client, view, { ...request, key: randomUUID(), source: undefined as never }),",
+      "test": {
+        "files": ["test/postgres/record-with-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines.test.ts",
+          "name": "thirty lines, once under two presses at once",
+          "expected": "there|doubts|busy"
+        }
+      ]
+    }
+  ]
+}

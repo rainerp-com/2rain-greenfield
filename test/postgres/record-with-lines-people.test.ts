@@ -1,0 +1,174 @@
+// postgres-suite: postgres-901 (estimate 120 s)
+/**
+ * LINES-AT-ONCE-1: whose record it is. A second company finds nothing of it, a
+ * person makes only what their role may, a source whose record was archived may
+ * come again, and five hundred lines go in at once.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import type { RecordWithLinesReady } from '../../packages/runtime/src/record-with-lines.js';
+import {
+  FESTIVAL,
+  KITES,
+  kites,
+  of,
+  STALLS,
+  stalls,
+  withFestival,
+} from '../helpers/given-record-world.js';
+import { rolesOf } from '../helpers/item-cost-people.js';
+
+test('a record with its lines: companies, rights, again, and five hundred', async (t) => {
+  await withFestival(async (w) => {
+    const second = await w.secondCompany();
+    const buyer = await rolesOf(
+      w.f.pool,
+      w.f.app.runtime.identity,
+      w.principals.buyer,
+    );
+    await w.add('custom_kite_maker', { name: 'Breeze Works', code: 'BW' });
+    await w.counts();
+    const source = { kind: 'basket', id: 'B-17' };
+    const small = {
+      source,
+      lines: [
+        { entityId: KITES, rows: kites(2) },
+        { entityId: STALLS, rows: stalls(1) },
+      ],
+    };
+    const press = async (request: ReturnType<typeof w.ask>) => {
+      const seen = await w.look(request);
+      assert.equal(seen.status, 'ready', JSON.stringify(seen));
+      const made = await w.make(request, (seen as RecordWithLinesReady).seen);
+      assert.ok(made.status === 'made', JSON.stringify(made));
+      return made;
+    };
+
+    await t.test('a second company finds nothing of it', async () => {
+      const mine = await press(w.ask(small));
+      // The same source there is another record: it is told of none.
+      const there = w.ask({ ...small, company: second });
+      const theirs = await w.look(there);
+      assert.equal(theirs.status, 'ready', JSON.stringify(theirs));
+      // Our key in their company is not our record either.
+      const key = w.ask(small).key;
+      await press(w.ask({ ...small, key, source: { kind: 'x', id: '1' } }));
+      assert.equal(
+        (await w.look(w.ask({ company: second, key }))).status,
+        'ready',
+      );
+      // Their line cannot name our maker, by name, by code or by ID.
+      const { recordId } = await w.add('custom_kite_maker', { name: 'Ours' });
+      for (const name of ['Breeze Works', 'BW', recordId]) {
+        const rows = kites(1);
+        rows[0]!.links[of(KITES, 'relation', 'maker')] = name;
+        const refused = await w.look(
+          w.ask({ company: second, lines: [{ entityId: KITES, rows }] }),
+        );
+        assert.equal(refused.status, 'doubts', name);
+        assert.doesNotMatch(JSON.stringify(refused), /11\.50|Harbour/u);
+      }
+      // And a press of theirs makes theirs, beside ours.
+      const made = await w.make(there, (theirs as RecordWithLinesReady).seen);
+      assert.equal(made.status, 'made');
+      assert.notEqual(made.status === 'made' && made.recordId, mine.recordId);
+      const rows = await w.live(FESTIVAL);
+      const companyOf = (id: unknown) =>
+        rows.find((row) => row.record_id === id)?.legal_entity_id;
+      assert.equal(companyOf(made.status === 'made' && made.recordId), second);
+      assert.equal(companyOf(mine.recordId), w.f.scope);
+    });
+
+    await t.test('a person makes only what their role may', async () => {
+      const before = await w.counts();
+      const request = w.ask({ ...small, source: { kind: 'x', id: '2' } });
+      const seen = (await w.look(request)) as RecordWithLinesReady;
+      for (const [change, words] of [
+        [{ company: second }, /^You may not add Kite festival/u],
+        [
+          { company: w.f.scope, without: ['custom_kite_festival_create'] },
+          /^You may not add Kite festival/u,
+        ],
+        [
+          {
+            company: w.f.scope,
+            without: ['custom_kite_festival_stalls_create'],
+          },
+          /^You may not add .*stalls/iu,
+        ],
+      ] as const) {
+        await buyer(change as Parameters<typeof buyer>[0]);
+        for (const answer of [
+          await w.look(request, 'buyer'),
+          await w.make(request, seen.seen, 'buyer'),
+          // Not even that this source has its record is told to them.
+          await w.look(w.ask(small), 'buyer'),
+        ]) {
+          assert.equal(answer.status, 'refused', JSON.stringify(answer));
+          assert.match((answer as { reason: string }).reason, words);
+        }
+      }
+      assert.deepEqual(await w.counts(), before, 'made without the right');
+      await buyer({ company: w.f.scope });
+      assert.equal((await w.look(request, 'buyer')).status, 'ready');
+    });
+
+    await t.test('an archived record lets its source come again', async () => {
+      const again = w.ask({ ...small, source: { kind: 'x', id: '3' } });
+      const first = await press(again);
+      const other = w.ask({ ...small, source: { kind: 'x', id: '3' } });
+      assert.equal((await w.look(other)).status, 'there');
+      for (const { entityId, recordIds } of [
+        ...first.lines,
+        { entityId: FESTIVAL, recordIds: [first.recordId] },
+      ])
+        for (const recordId of recordIds) {
+          const local = entityId.split(':entity.')[1]!;
+          const row = (await w.live(entityId)).find(
+            (one) => one.record_id === recordId,
+          )!;
+          await w.f.invoke(`${local}_archive`, {
+            recordId,
+            expectedRevision: Number(row.revision),
+          });
+        }
+      const next = await press(other);
+      assert.notEqual(next.recordId, first.recordId);
+      // The first form, sent once more, is still the first.
+      const late = await w.look(again);
+      assert.ok(late.status === 'there' && late.by === 'key');
+      assert.equal(late.record?.recordId, first.recordId);
+    });
+
+    await t.test('five hundred lines at once, and not one more', async () => {
+      const before = await w.counts();
+      const lines = [
+        { entityId: KITES, rows: kites(300) },
+        { entityId: STALLS, rows: stalls(200) },
+      ];
+      const request = w.ask({ lines });
+      let at = performance.now();
+      const seen = await w.look(request);
+      const looked = performance.now() - at;
+      assert.equal(seen.status, 'ready', JSON.stringify(seen).slice(0, 900));
+      at = performance.now();
+      const made = await w.make(request, (seen as RecordWithLinesReady).seen);
+      t.diagnostic(
+        `500 lines: look ${String(Math.round(looked))} ms, press ${String(Math.round(performance.now() - at))} ms`,
+      );
+      assert.equal(made.status, 'made', JSON.stringify(made).slice(0, 900));
+      assert.deepEqual(
+        await w.counts(),
+        before.map((n, i) => n + [1, 300, 200][i]!),
+      );
+      const more = await w.look(
+        w.ask({ lines: [lines[0]!, { entityId: STALLS, rows: stalls(201) }] }),
+      );
+      assert.deepEqual(more, {
+        status: 'refused',
+        reason: 'At most 500 lines can be made at once; these are 501.',
+      });
+    });
+  });
+});

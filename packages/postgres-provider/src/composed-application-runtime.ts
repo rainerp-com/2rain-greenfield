@@ -24,6 +24,7 @@ import type { DueAgainGateway } from './due-again-read.js';
 import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
+import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
@@ -371,6 +372,8 @@ export interface ComposedApplicationRuntime {
   readonly recordChanges: RecordChangesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
+  /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
+  readonly recordWithLines: RecordWithLinesGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -713,6 +716,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       fileImports,
+      recordWithLines,
       pressTold,
       recordMerges,
       companyMoves,
@@ -787,6 +791,7 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       fileImport: fileImports(randomBytes(32)),
+      recordWithLines,
       pressTold,
       recordMerges,
       companyMoves,

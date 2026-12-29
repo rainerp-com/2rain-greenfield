@@ -425,6 +425,7 @@ import {
   writeTogether,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { noteRuleReads } from './rule-reads.js';
 import {
   mapPageBinding,
   finishMapPage,
@@ -12354,6 +12355,7 @@ async function applyLogicBlocksToWrite(
       stateFieldId,
       added,
     );
+  noteRuleReads(() => [entity.entityId, input.recordId, added]);
   if (!Object.keys(added).length) return { ...none, prior, operations };
   return {
     input: Object.freeze({
@@ -15606,6 +15608,12 @@ async function loadFormulaPaths(
         ),
       );
   }
+  noteRuleReads(() => [
+    source.entityId,
+    input.recordId,
+    relationKeys,
+    pathValues,
+  ]);
   return { pathValues, previousRelationKeys, relationKeys, unseen };
 }
 

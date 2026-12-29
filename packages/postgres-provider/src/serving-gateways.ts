@@ -102,6 +102,7 @@ import {
   moveEngine,
 } from './open-item-step-engines.js';
 import { recordFileImport } from './record-file-import.js';
+import { recordWithLines } from './record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
@@ -1066,6 +1067,13 @@ export function composeServingGateways(
           (await servingFor(releaseId)).storageTarget,
       },
     );
+  // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
+  const withLines = recordWithLines(
+    runtimePool,
+    operationGateway,
+    queryGateway,
+    operationMediation,
+  );
   // LOST-UNIT-2: who was faster, and which roles may.
   const pressTold = createPressTold({
     pool: runtimePool,
@@ -1266,6 +1274,7 @@ export function composeServingGateways(
     ownResult,
     recordChanges,
     fileImports,
+    recordWithLines: withLines,
     pressTold,
     recordMerges,
     companyMoves,

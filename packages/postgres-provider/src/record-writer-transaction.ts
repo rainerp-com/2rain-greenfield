@@ -729,6 +729,35 @@ function insideWhole(pool: Pool, context: TrustedRequestContext): boolean {
   return recordWriterAttempt(pool, context)?.whole === true;
 }
 
+/** LINES-AT-ONCE-1: a record with up to 500 lines, each through its own create
+ * (measured in that record). One statement waits no longer than in any list. */
+export const GIVEN_RECORD_LIMITS: WriterAttemptLimits = {
+  statementMs: 10_000,
+  lockMs: 9_500,
+  totalMs: 60_000,
+};
+/** Whole, as a confirmed list is; the look at it is undone at its end. */
+const givenRecord =
+  (mode: RecordWriterMode) =>
+  <T>(
+    pool: Pool,
+    context: TrustedRequestContext,
+    attemptId: string,
+    work: () => Promise<T>,
+  ): Promise<T> => {
+    assertUuid(attemptId, 'attemptId');
+    return runRecordWriterAttempt(
+      mode,
+      pool,
+      context,
+      attemptId,
+      () => work(),
+      GIVEN_RECORD_LIMITS,
+    );
+  };
+export const rehearseGivenRecord = givenRecord('rehearsal');
+export const commitGivenRecord = givenRecord('commit');
+
 /** Several confirmed operations of one person, all or none. */
 export function commitConfirmedSteps<T>(
   pool: Pool,

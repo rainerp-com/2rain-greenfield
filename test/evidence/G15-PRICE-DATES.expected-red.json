@@ -311,7 +311,7 @@
     {
       "name": "g15-default-date-input",
       "claim": "A UTC pricing default displays an instant on the company day that preview and save use.",
-      "file": "apps/web/src/control-semantics.ts",
+      "file": "packages/runtime/src/typed-values.ts",
       "original": "return pricingDate ? date.start : date.day + 'T00:00:00.000Z';",
       "replacement": "return date.day + 'T00:00:00.000Z';",
       "test": {
