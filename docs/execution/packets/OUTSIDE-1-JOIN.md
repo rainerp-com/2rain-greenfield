@@ -2,48 +2,47 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626; it becomes batch 289. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
+Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626; it is the first half of batch 289, whose record is `OUTSIDE-1-NEXT.md`. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
 no password, process, page or address, and the installer's word `outsideDoor` is stored for no company, also not in a seed or the demo.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The join adds no block, page or engine. The pages are the blocks of PAGES-1 and OUTSIDE-1; the proofs are on made-up types.
 
 ## Heads in it (merged as merges, in this order)
 batch 286 `8362754479`, `5402467863`, `95b47e2644` · PAGES-1 `c563d73d57` · OUTSIDE-1-VISITOR (the door in it) `9ad58de98c`, as built `9ac35638e0` · OUTSIDE-1-PRICE `f93ef867be` · COST-FOLLOW-1 `2728ffd23e` ·
-batch 287 `e254341536` · **BUILT-IN-OUT-1 `2db8f127c3`**, exactly that commit (it holds batch 287 at `1144b05546`). Not in it: `packet/DATES-PRICE-1`, `packet/OUTSIDE-1-PICTURES`, batch 288.
+batch 287 `e254341536` · BUILT-IN-OUT-1 `2db8f127c3` (it holds batch 287 at `1144b05546`) · **batch 288 `ddb98f5aaf`**, exactly that commit (it holds BUILT-IN-OUT-1 at `a41513f106` and CI-GATE-1). Not in it: `packet/DATES-PRICE-1`, `packet/OUTSIDE-1-PICTURES`. `packet/OUTSIDE-1-NEXT` takes this merge, brings the rest and does the long runs, for all of it once; so the merge is finished here and the status stays BUILDING until that branch has run.
 Accepted before BUILT-IN-OUT-1: `d07ddd0491` (`claude/review-OUTSIDE-1-JOIN-code-2`). What was settled and cured up to there stands in this file at that commit.
 
 ## What an owner can put on an outside page of the application as it ships
 Words, links to other outside pages, and records of the customers and suppliers, items and locations (once the company adds the yes-or-no field that says which ones), of its companies and of journal drafts by stage.
 No shipped record type has a link to a customer, and none is an order, slip, invoice, bill or payment: a page for one customer shows records only of types that the company makes itself, with that link.
 
-## The merge of BUILT-IN-OUT-1
+## The merge of batch 288 (`ddb98f5aaf`)
+The two merges before it (BUILT-IN-OUT-1, and what the read of `d07ddd0491` asked) stand in this file at `4898231969`, with what ran then.
 | Place | How it was settled |
 |---|---|
-| `ci.yml`, `package.json`, `reachability-producers.ts` | BUILT-IN-OUT-1's side, with the tests of both in the lists; then `regen-shared --after-merge`, `pack-postgres-shards`. 863 shards; no job, shard or file twice. |
-| `company-rule-pins.json` | Three digests are new. Taken apart by kind of change, all 105 read as on one of the two sides, none as on neither: ours are `declareFirstPage`, `declareOutsideView`, `declareOutsidePage`, the starting value and the set; theirs `addField` and `saveWorkflow`. What the form offers is each side's additions beside each other; the prompt is theirs. |
-| picture of a fresh installation, shipped and frozen design | Made anew. On the frozen design our migrations add the same 81 entries as before the merge. On the shipped one they add 45: one right and one policy less for each of the 18 record types that went. |
-| recorded pages (`section-blocks-s1`) | Taken anew. Our page script and style sheet differ in 104 lines, the same as before this merge; PAGES-1 had left them. |
+| `ci.yml`, `package.json`, `run-matrix.sh`, `reachability-producers.ts`, `CLASSIFIED`, table count | Batch 288's side with the tests of both, then `regen-shared --after-merge` and `pack-postgres-shards` (3 files moved). 863 shards; no job, shard or file twice. |
+| `staff-review-kinds.ts` | Both words stand: `billArrivalAlone` and `outsideDoor`; so do the kinds of both. |
+| `billing-drafts-fixture.ts`, `module-storage-transition.test.ts` | Batch 288's text; ours asked the same with another moment and another comment. |
+| `assert-composed-inventory.ts` | Git kept the same two lines from both sides, which the types refuse. They stand once. |
+| `company-rule-pins.json` | Three digests are new. Taken apart by kind of change, all 106 read as on one of the two sides, but for the set, which names the kinds of both. Theirs: `addLinkedStep`, `guardMove`, `declareLabourCost`, `declareFarDates`, `declareCostLines`. Ours: `declareFirstPage`, `declareOutsideView`, `declareOutsidePage` and the words of the starting value. What the form offers is each side's own; the prompt is theirs. |
+| database pictures | Made anew: 409 migrations. Against batch 288 they add exactly the lines that ours added before the merge, in all three. |
 
-**Read where git merged alone; nothing that runs had to change after the merge:**
-- `surface-runtime.ts`, `component-registry.ts`, `app-server.ts`, both composition roots: nothing of ours used the seam for the old pages, and no trace of it is left. A page of the company's own, its frames and the panel never went through it.
-- `outside-costs.ts`, `design-writes.ts`, `item-costs.ts`, `agreed-prices.ts`: what a cost is follows from the item's own fields and from copies, never from an old document. That a typed cost is now told to the owner before the first arrival (BUILT-IN-OUT-1) changes nothing outside: a standard cost is offered to nobody there, and the form asks the design, not the person.
-- **Cured, older than this merge:** the page runtime named the database layer for two types of the outside pages, which a web contract refuses. It takes them from `outside-door.ts` and `outside-page.ts` now, as other blocks do; types alone.
-- `apply.ts`, `targets.ts`, `customization-service.ts`, `upgrade-replay.ts`, `serving-gateways.ts`, `composed-application-runtime.ts`, `scan-client.ts`: both sides' lines stand, each once. The price of time and "Charge so far" name no built-in document.
+**Functions written whole by both: none.** Compared by name: the 24 of 0408 and the 12 of 0409, all `outside_*` but `database_rights`, against the 93 names that 0405, 0406 and 0407 write. No name is on both sides, no trigger and no view either, so nothing had to be put together. The one function that 0406 drops, `labour_rate_in_force`, is called by nothing of ours.
+**Rights, both ways:** batch 288 makes no login, no role and no table of records; its four new tables are closed to everybody and none is in the reader's reach. Its locks are the transaction locks that the staff login has already in `lock-rights.txt`. The lists of the visitor's rights and of the locks did not change, and `outside-visitor` compares them on the joined database.
 
-**Tests that rested on what went, claims unchanged:**
-- `outside-view-customize`, "the number of another record": the lines of a type that a company prices from its price lists itself. Each field of evidence is now asked by the rule that names it.
-- `price-of-time-meter`: its fixture took the type of a moment from the old order; it takes the same type from a stock transaction.
-- `module-storage-transition` (red on `2db8f127c3` too): the pages of the holds belong to the Stock module; `assert-composed-inventory` says so. The seven other files that ask it ran.
-- On the frozen design, by BUILT-IN-OUT-1 and in its list: `communication-threads`, `customization-upgrade`, `design-writes`. No line was added to `frozen-design-users.json`.
-
-**Looked at for tests that stay green and prove nothing:** every file of ours, and what it loads, for a name that only the old design has. Found: the one above in `outside-view-customize`. The rights `vendor_bill_read` that `role-shown-prices`, `item-cost-hidden`, `role-line`
-and `mark-up` take away exist on the frozen design they run on. `outside-visitor`, `outside-preview`, `outside-former-costs`, `own-pages*`, `first-page*`, `engine-figures`, `price-of-time*` and the unit tests of the pages ask types made in the test, or the item. The assistant's cases (`build-eval-cases`) for old orders are BUILT-IN-OUT-1's to replace.
+**Read where git merged alone:**
+- **Cured, red first: a number that goes into the cost of what is made.** Batch 288 lets a company say on a finish which number of its record is a cost. Outside pages offered that number like any other. `outside-costs.ts` reads it from the finish now (`costLineFields`), so it is kept back like an item's cost, with all that is copied or worked out from it, also after the line is taken off. The test uses the made-up jobs of MADE-COST-1; control `outside-made-cost-line`.
+- The other new ways to a cost bring no field: hours, an amount an hour and a percentage stand in tables of the engine, tax in cost and own equipment too, and no outside page reads those. The day that a step copies is in the one list of copies.
+- As before, and the approver is told: the price that an arrival or a supplier's bill names is an amount somebody typed. It is offered with the sentence that names each amount. An arrival without an order (batch 288) is the same kind of record.
+- The price of time and "Charge so far" read what a customer pays, never a pay rate; the new rates by kind of work do not reach them. Hours that are in the books already are said beside the cost, not beside the price.
+- The faster lists: the pages of the company's own ask the same reader and the same rights. Reading in portions and leaving out the count are asked by the server's own code alone (`buying-needs.ts`, `list-told.ts`), never by a page.
 
 ## Numbers
-Migrations are `0408_outside_door` and `0409_outside_visitor`, after 0405 to 0407 of batch 288, renamed by `node scripts/regen-shared.mjs --after-merge` with the evidence files and records that name them; their text did not change.
-Page reader 300 stays. CLASSIFIED and tables are counted by the tool.
+Migrations are `0408_outside_door` and `0409_outside_visitor`, after 0405 to 0407 of batch 288, renamed by `node scripts/regen-shared.mjs --after-merge` with the evidence files and records that name them; their text did not change, nor did the three of batch 288. Page reader 300 stays; batch 288 has 285 to 289. CLASSIFIED and tables are counted by the tool.
 
 ## FOR THE OWNER: every new login, role, function, right and job of the whole, checked against 0408 and 0409
-PAGES-1, the price, COST-FOLLOW-1 and BUILT-IN-OUT-1 bring none, and no migration. Batches 286 and 287, and what BUILT-IN-OUT-1 changes for the owner, have their own lists and ask their own yes.
+**The list that counts is the one in `OUTSIDE-1-NEXT.md`, for the whole batch, `0408` to `0412`.** This one says what stood here when this half was finished.
+PAGES-1, the price, COST-FOLLOW-1 and BUILT-IN-OUT-1 bring none, and no migration. Batches 286, 287 and 288, and what BUILT-IN-OUT-1 changes for the owner, have their own lists and their own yes.
+The merge of batch 288 changes nothing in this list but the two numbers.
 - **Login** `north_star_visitor`: no password, no table, no group; at most 6 connections and 64 MB of temporary files. No process uses it. It may run `outside_records` and `outside_record`.
 - **Role** `north_star_outside_reader`: cannot sign in; owns the one function that reads (`outside_read`), with one right to read and one policy on each record table.
 - **Role** `north_star_visitor_sessions`: cannot sign in; may end sessions of the visitor's login only, and holds that login's rights, which it needs for that. **Job** `outside_sessions_end`, every 5 seconds, run by `north_star_workflow_worker`.
@@ -54,17 +53,13 @@ PAGES-1, the price, COST-FOLLOW-1 and BUILT-IN-OUT-1 bring none, and no migratio
 - **Passkey kind** `openOutside`, behind the installer's word `outsideDoor`, which is off everywhere.
 - **Taken away from everybody:** PostgreSQL's lock functions (each login has only its own, `lock-rights.txt`), temporary tables, and functions that make large objects. No right of a person or a company's role changes.
 
-## Tests (sandbox, Node 22.22.2, PostgreSQL 16)
-All on the program text of the merge; after them only the two types above moved, and the page runtime is the same but for one comma. What the merge was red on was cured and ran again whole.
-- **PostgreSQL, 80 files, 736 cases, all green:** every `outside-*`, `own-pages*`, `first-page*`, `price-of-time*`, `charge-so-far*`, `billing-binding-*`, `cancelled-charges*`, `role-reads*`, `item-cost-hidden*`, `when-paid-*`, `module-storage-*`, `starter-complete*`;
-  `billing-drafts`, `-exchange`, `-terms-compiler`, `-many-possession`, `several-units-bills`, `role-shown-prices`, `added-line-costs`, `engine-figures`, `source-rights-everywhere`, `credit-hold-own`, `company-moves-step`, `open-accounts`, `application-grants`,
-  `migrations`, `trust-substrate`, `storage-payload-family`, `communication-threads`, `companies-together-rights`, `scan-starts-clicks`, `standing-authority`, `inventory-backup-restore` (with a stand-in for Docker that runs `pg_dump`), and six more that ask the helper of the holds.
-- **On a busy machine three ran out of time, green when repeated on a quieter one:** `own-pages-talk` (a click, 15 s), `starter-complete-last` and the unit file `compile-perf-combined` (a compile, 90 s).
-- **Unit without the pairs of blocks:** 634 files, 6,716 cases, all green, each file by itself. Compiler and assistant 30 files, integration 31, the web contracts 94 cases: all green.
-- **Architecture, 55 files:** 530 green, 6 red, the six that need a real Docker or a user who is not root, for the orchestrator: three in `dependency-boundaries` ("matrix pre-lock guard" twice, "matrix refuses to start"),
-  one in `repository-hygiene` ("matrix lock and legacy-process waits"), two in `test-lock-observability` ("cannot record its lease", "its own lease").
-- **Quick checks:** both parts of the types, lint whole with `new-document-names`, prettier, boundaries, `regen-shared --check`, `check-expected-red.sh` (8,721), shard packing, language coverage, the application and demo release checks, the schema picture (406 migrations).
-- **Controls:** no quoted line of the outside packets or PAGES-1 moved. Three whose test files changed ran red and were restored: outside-door-steps-fill-a-field, outside-price-may-read, outside-price-meter-named.
+## Tests of this merge (sandbox, Node 22.22.2, PostgreSQL 16)
+The order for this merge asks for these and leaves the rest to `packet/OUTSIDE-1-NEXT`. Each ran once, at most three database files at a time, on the last program text.
+- **PostgreSQL, 29 files, 286 cases, all green:** `migrations`, `application-grants`, `trust-substrate`, `outside-door`, `outside-visitor`, `outside-former-costs`, `module-storage-transition`, `item-cost-hidden`, `item-cost-hidden-clicks`, the four `tax-in-cost*`, the three `made-cost*`, `own-equipment`, `own-equipment-beside`, `rate-asks`, the eight `bill-first-*`, `batch-288-check`, `batch-288-one-company`.
+- **Unit and architecture, 26 files, 484 cases, all green:** the unit files that both sides changed, those of the outside pages, the own pages, the costs and the pins; `ci-checkout`, `ci-tiers`, `general-blocks`, `tenant-completeness`, `expected-red-live-target`.
+- **Quick checks, green:** both parts of the types, lint whole with `new-document-names`, prettier of the changed files, `regen-shared --check`, shard packing, `check-expected-red.sh`, the schema picture (409 migrations).
+- **Control:** `outside-made-cost-line` ran red and was restored.
 
-## Not checked
-The pairs of blocks, the full combination run, the browser specs of `apps/web/test/browser`, the controls and the other database tests of BUILT-IN-OUT-1 and batch 287, the demo by eye. A cancelled line of a pool still reads "Nothing is booked on it yet": no amount, but not the reason.
+## Not checked here, for OUTSIDE-1-NEXT
+The other database files of the outside pages, the own pages, the price of time and the bills on the joined tree; the lists and counts of batch 288; the other unit, compiler and integration files, the pairs of blocks, the rest of the architecture suite, release and demo checks, language coverage, the backup, the browser specs, the demo by eye.
+Six architecture cases want a real Docker or a user who is not root: three in `dependency-boundaries`, one in `repository-hygiene`, two in `test-lock-observability`. A cancelled line of a pool still reads "Nothing is booked on it yet": no amount, but not the reason.
