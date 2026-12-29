@@ -1,4 +1,4 @@
-// postgres-suite: postgres-854 (estimate 170 s)
+// postgres-suite: postgres-758 (estimate 170 s)
 /**
  * LOT-TRACE-1: every way out of the built-in documents, by hand. Paint lots X
  * (10) and Y (10) and 10 rags without a number lie at one place. X is held.

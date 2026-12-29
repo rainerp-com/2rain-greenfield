@@ -1,3 +1,4 @@
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   trustedContextForRequestRuntimeView,
@@ -111,7 +112,7 @@ export async function mayReadMovements(
   company: string,
 ): Promise<boolean> {
   const movement = storage.entities.find((entity) =>
-    entity.entityId.endsWith(':entity.inventory_movement'),
+    STOCK_PART.move.is(entity.entityId),
   );
   if (!movement) return false;
   const query = registeredSemanticQueryFromPinnedView(
@@ -392,7 +393,7 @@ function onePageNumbers(
         return 'withheld';
       const binding = stockHoldBinding(storage);
       const movement = storage.entities.find((entity) =>
-        entity.entityId.endsWith(':entity.inventory_movement'),
+        STOCK_PART.move.is(entity.entityId),
       )!;
       const m = (name: string) =>
         q(fulfillmentColumn(movement, `inventory_movement_${name}`));

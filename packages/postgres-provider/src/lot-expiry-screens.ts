@@ -1,3 +1,4 @@
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
   trustedContextForRequestRuntimeView,
@@ -211,7 +212,7 @@ interface HeldLot {
 /** The namespace of the supplied stock records. */
 const namespaceOf = (storage: StorageTargetPayloadV1) =>
   storage.entities
-    .find((e) => e.entityId.endsWith(':entity.inventory_movement'))!
+    .find((e) => STOCK_PART.move.is(e.entityId))!
     .entityId.split(':')[0]!;
 
 const SET_DAY = 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5,$6,$7,$8)';
@@ -248,7 +249,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
     itemIds: readonly string[],
   ) => {
     const movement = storage.entities.find((e) =>
-      e.entityId.endsWith(':entity.inventory_movement'),
+      STOCK_PART.move.is(e.entityId),
     )!;
     const m = (name: string) =>
       q(fulfillmentColumn(movement, `inventory_movement_${name}`));

@@ -4,6 +4,7 @@
  * engine's own two places for them (`lotValue`, `freeAtIdentities`); nothing is
  * worked out a second way. It writes nothing, and it knows no report.
  */
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import {
   MOVED_BY_ROLE,
   STOCK_CAME_IN_SOURCE,
@@ -50,7 +51,7 @@ const standing = (lot: string) =>
 /** The movements of the company, with the names of what they move. */
 function base(at: Pick<EngineReadAt, 'view' | 'storage' | 'companies'>) {
   const movement = at.storage.entities.find((e) =>
-    e.entityId.endsWith(':entity.inventory_movement'),
+    STOCK_PART.move.is(e.entityId),
   );
   if (!movement?.legalEntity) throw new Error('There is no stock here');
   const ns = movement.entityId.split(':')[0]!;

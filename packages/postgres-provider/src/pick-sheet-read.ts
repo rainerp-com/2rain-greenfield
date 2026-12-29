@@ -5,6 +5,7 @@
  * who may see all of it: somebody who may not gets a sentence and no part of
  * it. It writes nothing and holds nothing.
  */
+import { STOCK_PART } from '../../canonical-model/src/stock-part-ids.js';
 import type { Pool } from 'pg';
 
 import { inOwnUnit } from '../../canonical-model/src/buying-orders.js';
@@ -329,8 +330,8 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
     const ns = chosen[0]!.entityId.split(':')[0]!;
     if (!(await may(getOf(`${ns}:entity.item`))))
       return nobody('You may not read the items this list names.');
-    for (const type of ['reservation', 'posted_stock_balance']) {
-      const queryId = queryOf(`${ns}:entity.${type}`);
+    for (const type of [STOCK_PART.kept, STOCK_PART.lies]) {
+      const queryId = queryOf(type.in(ns));
       if (!(await may(queryId)) || (await own(queryId))) return NO_STOCK;
     }
     return null;
@@ -360,7 +361,7 @@ export function pickSheetRead(pool: Pool, queries: SemanticQueryGateway) {
   ): Promise<ReadonlyMap<string, string>> => {
     if (!shelves.length) return new Map();
     const movement = target.entities.find((e) =>
-      e.entityId.endsWith(':entity.inventory_movement'),
+      STOCK_PART.move.is(e.entityId),
     )!;
     const m = (name: string) =>
       `m.${q(fulfillmentColumn(movement, `inventory_movement_${name}`))}`;
