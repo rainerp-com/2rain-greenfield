@@ -842,6 +842,7 @@ const PINNED_UNCLASSIFIED = [
   'ledger-no-table-grant', // GRANT (0071)
   'ledger-op-execute', // GRANT (0074)
   'ledger-put-execute', // GRANT (0074)
+  'outside-customer-closed-list', // GRANT (0398 two functions to the customers' login; no later migration grants it more)
   'outside-door-rights-per-login', // GRANT (0395 outside_note_write to the worker's verifier login only)
   'outside-visitor-effective-rights', // GRANT (0396 the schema to the visitor's login; no later migration grants it more)
   'outside-visitor-lock-functions', // DO-block dynamic SQL (0396 each login may run only what it needs)
