@@ -21555,6 +21555,17 @@ export interface AssistantCompany {
   readonly label: string;
 }
 
+/** CHAT-BLOCK-1: the type whose records a page of the release shows. */
+export function typeOfPage(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaceId: string,
+): string | undefined {
+  const surface = readCompiledSurfaceManifest(view).surfaces.find(
+    (one) => one.surfaceId === surfaceId,
+  );
+  return (surface && surfaceSourceEntityId(view, surface)) ?? undefined;
+}
+
 export async function assistantCompany(
   view: RuntimeViewContract.RequestRuntimeView,
   queryGateway: SemanticQueryGateway,

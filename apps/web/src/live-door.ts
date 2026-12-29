@@ -50,12 +50,12 @@ export interface LiveDoorOptions {
   ) => string | undefined;
 }
 
-type Body = Readonly<Record<string, unknown>>;
+type Sent = Readonly<Record<string, unknown>>;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
 const text = (value: unknown, most: number): string | undefined =>
   typeof value === 'string' && value.length <= most ? value : undefined;
 
-async function readBody(request: IncomingMessage): Promise<Body> {
+async function readBody(request: IncomingMessage): Promise<Sent> {
   if (
     !String(request.headers['content-type'] ?? '').startsWith(
       'application/json',
@@ -73,7 +73,7 @@ async function readBody(request: IncomingMessage): Promise<Body> {
   try {
     const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     return typeof parsed === 'object' && parsed !== null
-      ? (parsed as Body)
+      ? (parsed as Sent)
       : {};
   } catch {
     return {};
@@ -81,7 +81,7 @@ async function readBody(request: IncomingMessage): Promise<Body> {
 }
 
 /** What a page asks for, as the act it is; `watch` and `list` only read. */
-function actOf(what: string, body: Body): [FormActKind, FormActAsk] | null {
+function actOf(what: string, body: Sent): [FormActKind, FormActAsk] | null {
   const rowId = text(body.task ?? body.conversation, 200);
   const row = rowId === undefined ? {} : { rowId };
   switch (what) {
@@ -198,7 +198,7 @@ export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
   async function work(
     view: RequestRuntimeView,
     what: string,
-    body: Body,
+    body: Sent,
   ): Promise<
     | { readonly status: number; readonly body?: unknown }
     | { readonly lines: readonly unknown[] }
@@ -303,7 +303,7 @@ export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
   function talkLines(
     form: Extract<SourceForm, { kind: 'talk' }>,
     rows: readonly LiveRow[],
-    { after }: Body,
+    { after }: Sent,
   ): readonly unknown[] {
     const had =
       typeof after === 'number' && Number.isSafeInteger(after) && after >= 0

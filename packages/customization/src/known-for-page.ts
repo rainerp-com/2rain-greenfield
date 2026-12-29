@@ -3,6 +3,7 @@ import {
   narrowsTo,
   shownColumns,
   type EngineCatalogue,
+  type ProvidedSource,
   sourcesByRecordType,
   standsAnywhere,
 } from '../../canonical-model/src/engine-sources.js';
@@ -48,22 +49,26 @@ export function knownForPages(
   const anywhere = [...catalogue.sources.values()].filter(standsAnywhere);
   return (surface) => {
     const typeId = typeOf.get(target(surface.dataSource)) ?? '';
+    const known = (
+      source: ProvidedSource,
+    ): KnownForPage['sources'][number] => ({
+      sourceId: source.sourceId,
+      label: source.label,
+      row: source.row,
+      // Which record it is asked about is said by the page.
+      columns: shownColumns(source)
+        .filter(({ columnId }) => columnId !== narrowsTo(source, typeId))
+        .map(({ columnId, label }) => ({ columnId, label })),
+      ...(source.ways && { ways: source.ways }),
+      ...(source.stays && { stays: source.stays }),
+      ...(source.form && { form: source.form.kind }),
+      ...(standsAnywhere(source) && { formOnly: true as const }),
+    });
     return {
       sources: [
-        ...[...(byType.get(typeId) ?? []), ...anywhere].map((source) => ({
-          sourceId: source.sourceId,
-          label: source.label,
-          row: source.row,
-          // Which record it is asked about is said by the page.
-          columns: shownColumns(source)
-            .filter(({ columnId }) => columnId !== narrowsTo(source, typeId))
-            .map(({ columnId, label }) => ({ columnId, label })),
-          ...(source.ways && { ways: source.ways }),
-          ...(source.stays && { stays: source.stays }),
-          ...(source.form && { form: source.form.kind }),
-          ...(standsAnywhere(source) && { formOnly: true as const }),
-        })),
+        ...(byType.get(typeId) ?? []).map(known),
         ...own(typeId),
+        ...anywhere.map(known),
       ],
       values: partValues(definition, typeId),
     };

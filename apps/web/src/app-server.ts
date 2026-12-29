@@ -111,10 +111,6 @@ import {
 } from './side-place.js';
 import { LIVE_PARTS_CSP_HASH } from './live-parts-client.js';
 import { withLiveParts } from './live-parts.js';
-import {
-  readCompiledSurfaceManifest,
-  surfaceSourceEntityId,
-} from './surface-contract.js';
 import { createLiveDoor, type LiveDoorOptions } from './live-door.js';
 import { DESIGN_CONTROLS, staffDesignChoice } from './staff-design-screen.js';
 import { staticAsset, type StaticAsset } from './surface-assets.js';
@@ -3433,7 +3429,11 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
+import {
+  assistantCompany,
+  nameRecordApprovals,
+  typeOfPage,
+} from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { LiveDoor } from './side-place.js';
 
@@ -3448,12 +3448,7 @@ export const liveDoorOver = (
     ...options,
     sameOrigin: sameOriginRequest,
     company: (view, page) => assistantCompany(view, options.queryGateway, page),
-    typeOf: (view, surfaceId) => {
-      const surface = readCompiledSurfaceManifest(view).surfaces.find(
-        (one) => one.surfaceId === surfaceId,
-      );
-      return (surface && surfaceSourceEntityId(view, surface)) ?? undefined;
-    },
+    typeOf: typeOfPage,
   });
 export type { FormFillEndpoint } from './form-fill.js';
 

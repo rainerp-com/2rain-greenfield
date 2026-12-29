@@ -115,6 +115,8 @@
     "'queryRows'": "Customize: a query tried with the first rows of the person who writes it",
     "'copy'": "Customize: a calculation or query opened again as a new one",
     "'looks'": "Customize itself: which page or list the form for looks and rules is about",
+    "LIVE_DOOR": "the parts that show rows of any source by their form (a talk, what runs, tasks): what a page asks of the one door they share; proof test/postgres/live-parts.test.ts",
+    "apps/web/src/side-place.ts#*": "the same parts: which of the doors an address asks for, by the name each door gives itself; proof test/postgres/live-parts.test.ts",
     "'group'": "the list block: the column a person groups any list by",
     "'column'": "the list block: the columns a person keeps in sight on any list",
     "'typing'": "the list block: the row of any list a person types into",
