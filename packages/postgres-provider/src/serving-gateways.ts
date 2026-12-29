@@ -151,6 +151,10 @@ import { giveNumbersEngine } from './give-numbers-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
+import { AgentLimitsOfPerson } from './agent-limits.js';
+import { aiLimitEngines } from './ai-limits-action.js';
+import { bulkJobEngines } from './bulk-jobs-action.js';
+import { BulkJobsOfCompany } from './bulk-jobs.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
@@ -1279,6 +1283,34 @@ export function composeServingGateways(
     }),
     issueEngine({ ...acting, pool: runtimePool }),
     ledgerFileEngine({ files: ledgerFiles, queryGateway }),
+    // AI-BASE-1: the local demo only, as the runs they are about.
+    ...(options.localDemoIdentity
+      ? aiLimitEngines(
+          (view, companyId) =>
+            new AgentLimitsOfPerson(
+              runtimePool,
+              trustedContextForRequestRuntimeView(view),
+              companyId,
+            ),
+        )
+      : []),
+    // BULK-1: where the jobs are.
+    ...(options.localDemoIdentity
+      ? bulkJobEngines((view, companyId) => {
+          const person = trustedContextForRequestRuntimeView(view);
+          const jobs = new BulkJobsOfCompany(runtimePool, person, companyId);
+          return {
+            list: () => jobs.list(),
+            stop: (jobId) => jobs.stop(jobId),
+            mayChange: () =>
+              new AgentLimitsOfPerson(
+                runtimePool,
+                person,
+                companyId,
+              ).mayChange(),
+          };
+        })
+      : []),
     moveEngine({ ...acting, pool: runtimePool }),
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),

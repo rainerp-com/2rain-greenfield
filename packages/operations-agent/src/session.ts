@@ -1,7 +1,6 @@
 import { reachWords } from '../../canonical-model/src/source-list.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
-import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   isOpenItemIssue,
@@ -61,6 +60,10 @@ import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { ComposedApplicationRuntime } from '../../postgres-provider/src/composed-application-runtime.js';
+import {
+  recordLabelFields,
+  recordNumberAndName,
+} from '../../postgres-provider/src/record-labels.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -71,7 +74,6 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
-  letsGoOfOthers,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -100,6 +102,7 @@ import {
   type MetricCard,
   type PinnedCatalog,
   type QueryCatalogEntry,
+  warnsBeforeMove,
 } from './catalog.js';
 import {
   businessDayAt,
@@ -128,13 +131,39 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
+import { sumSentence } from './limit-words.js';
+import {
+  deedAmount,
+  deedMay,
+  kindsOf,
+  planMay,
+  whyNot,
+  type AiDeed,
+  type AiLimit,
+  type AiMay,
+  type DoneDeed,
+} from './run-rights.js';
 import {
   asData,
-  OPERATIONS_AGENT_TOOLS,
-  OPERATIONS_AGENT_TOOLS_WITH_LINES,
+  operationsAgentTools,
   type ModelToolDefinition,
   type OperationsAgentToolId,
 } from './tools.js';
+import {
+  bothConditions,
+  bulkConditions,
+  bulkExamples,
+  bulkLeft,
+  bulkReview,
+  bulkSentence,
+  bulkStanding,
+  bulkTerm,
+  type PlannedBulk,
+} from './bulk-plan.js';
+import type {
+  BulkJob,
+  BulkPreview,
+} from '../../postgres-provider/src/bulk-jobs.js';
 
 // Tenant-defined scalar lookups are release-specific. Only the active
 // compiled catalog can extend the exact-identity requirement.
@@ -169,7 +198,11 @@ export type AgentRuntime = Pick<
   Partial<
     Pick<
       ComposedApplicationRuntime,
-      'recordTemplates' | 'documentSends' | 'recordWithLines'
+      | 'recordTemplates'
+      | 'documentSends'
+      | 'recordWithLines'
+      | 'partOfTypes'
+      | 'bulkJobs'
     >
   >;
 
@@ -194,11 +227,109 @@ export interface PlanForApproval {
     /** BOOKING-EDGES-1: the owner's warnings before this move. */
     readonly warnings?: readonly string[];
     readonly target: string;
-    /** The target's number or name as the host read it at planning. */
+    /** The target's number and name as the host read them at planning. */
     readonly targetLabel: string | null;
+    /**
+     * The record as a person reads it, never by its id: `null` for one that is
+     * only made. Absent in plans kept before there was one.
+     */
+    readonly targetText?: string | null;
+    /** The type of an existing target, for the link to its page. */
+    readonly targetEntityId?: string;
     readonly confirmation: 'humanRequired' | 'none';
     readonly inputs: Readonly<Record<string, ImmutableJsonValue>>;
   }[];
+}
+
+/** AI-BASE-1: what the limits of a company are asked about one step. */
+export interface DeedFacts {
+  readonly kind: ConfirmationClass;
+  /** Its own type, and for a line the types it is part of, up to the top. */
+  readonly recordTypeIds: readonly string[];
+  /** What it moves, where the operation declares an amount; else `null`. Of
+   * many records it is all of them together, never less than the largest. */
+  readonly amount: AiDeed['amount'];
+  /** BULK-1: one deed that changes many records. */
+  readonly bulk?: true;
+}
+
+/** One step of a plan, as it is written down before the gateway is called. */
+export interface PlannedDeed extends DeedFacts {
+  readonly planId: string;
+  readonly step: number;
+  readonly operationId: string;
+  readonly input: Readonly<Record<string, ImmutableJsonValue>>;
+  /** A person said yes to exactly this plan, or pressed Undo. */
+  readonly byPerson: boolean;
+  /** Its amount as it was on the card; `null`: it was not known then. */
+  readonly shown: AiDeed['amount'];
+}
+
+/**
+ * AI-BASE-1: a host that keeps plans and deeds, so that both outlive this
+ * process. With it a plan is not asked about here: it is done at once, or it
+ * waits (`waiting`) until the host brings the person's answer (`decide`), and
+ * the host carries it out (`carryOut`). Every deed is written down first.
+ */
+export interface DeedKeeper {
+  /** What the company's limits say to a plan with these steps, read now. */
+  may(steps: readonly DeedFacts[]): Promise<AiMay>;
+  /** The key to do it under and the input it had the first time, or why not. */
+  begin(deed: PlannedDeed): Promise<
+    | {
+        readonly key: string;
+        readonly input: PlannedDeed['input'];
+        /** BULK-1: the limits whose sums stood on the card of its yes. */
+        readonly showed: readonly string[];
+      }
+    | { readonly refused: string }
+  >;
+  /**
+   * Writes down how it ended. The answer is how it did end: a deed that looked
+   * failed may stand in the books all the same.
+   */
+  ended(planId: string, result: StepResult): Promise<StepResult>;
+}
+
+/**
+ * What the keeper could not write, or a deed of which nobody can say now
+ * whether it was done. It ends the turn; it is never an answer to the model.
+ */
+export class DeedNotKept extends Error {
+  override readonly name = 'DeedNotKept';
+  constructor(options: ErrorOptions) {
+    super('What the AI did could not be written down.', options);
+  }
+}
+
+/** A plan as the host keeps it. `steps` are the session's own. */
+export interface KeptPlan {
+  readonly planId: string;
+  readonly steps: readonly PlanStep[];
+  readonly release: PlanRelease;
+  readonly digest: string;
+  readonly riskClass: RiskClass;
+  /** What the person reads on the card. */
+  readonly shown: PlanForApproval;
+  /** The change that this plan takes back, for an Undo. */
+  readonly undoes?: string;
+}
+
+export interface KeptPlanState {
+  readonly status: 'waiting' | 'approved' | 'declined';
+  readonly byPerson: boolean;
+  /** The steps of which it is known how they ended, in their order. */
+  readonly results: readonly StepResult[];
+  /** Every step has ended or will not be done. */
+  readonly over: boolean;
+  readonly verified: boolean;
+}
+
+/** What this session learned about records, to give to the one after it. */
+export interface SessionNews {
+  readonly identities: readonly (readonly [string, 'candidate' | 'exact'])[];
+  readonly currencies: readonly string[];
+  readonly touched: readonly TouchedRecord[];
 }
 
 /** The person's answer to a plan. The model never supplies it. */
@@ -238,6 +369,22 @@ export interface OperationsAgentSessionOptions {
    */
   readonly immediateEdits: readonly ImmediateEditDeclaration[];
   readonly mintId?: () => string;
+  /** AI-BASE-1: a host that keeps plans and deeds; `approve` is not used then. */
+  readonly keeper?: DeedKeeper;
+  /**
+   * AI-BASE-1: the limits of the company, for a session without a keeper; one
+   * that has a keeper asks it. Read live, for each plan and before each deed. A
+   * limit only takes away: what it asks, no setting of an AI employee answers.
+   */
+  readonly limits?: {
+    read(): Promise<readonly AiLimit[]>;
+    somebodyThere(): boolean;
+  };
+  /**
+   * AI-BASE-1: the answers of the eligibility previews, shared by the sessions
+   * of one process. Each is for one person, company, policy and release.
+   */
+  readonly eligibility?: Map<string, Map<string, boolean>>;
   /** Upper bound on one tool result's serialized size, in characters. */
   readonly maximumResultCharacters?: number;
 }
@@ -274,9 +421,10 @@ export interface ApprovalRecord {
   /**
    * Who approved: the person (their yes, or their Undo click), or the plan's
    * risk class (a reversible in-app change runs at once), or the owner's
-   * AI-employee setting for the plan's class. Never two of them.
+   * AI-employee setting for the plan's class, or (AI-BASE-1) that no limit of
+   * the company is about it. Never two of them.
    */
-  readonly by: 'person' | 'riskClass' | 'setting';
+  readonly by: 'person' | 'riskClass' | 'setting' | 'noLimit';
   readonly riskClass: RiskClass;
   /** AI-EMPLOYEE-S1: the plan's confirmation class, when an AI employee planned it. */
   readonly confirmationClass?: ConfirmationClass;
@@ -301,9 +449,14 @@ export type UndoOutcome =
   | { readonly outcome: 'refused'; readonly reason: string };
 
 type StepRef = string | { readonly fromStep: number };
+type PartOfTypes = (entityId: string) => readonly string[];
+
+/** So long the AI does a job itself before it says that it runs on. */
+const BULK_WAIT_MILLISECONDS = 10_000;
 
 interface PlanStep {
-  readonly issue?: { grant: string; review: OperationReview };
+  /** AI-BASE-1: a kept plan has no `grant`: it is a key, made when it is used. */
+  readonly issue?: { grant?: string; review: OperationReview };
   readonly lineFillReview?: string;
   readonly templateRequest?: { key: string; label: string };
   readonly step: number;
@@ -322,7 +475,7 @@ interface PlanStep {
    * yes binds them; execution re-reads them and refuses on any drift.
    */
   readonly children?: readonly ChildSnapshot[];
-  /** The existing target's number or name, read by the host at planning. */
+  /** The existing target's number and name, read by the host at planning. */
   readonly targetLabel?: string | null;
   /** For an update of an existing record: the patched fields' values before. */
   readonly prior?: Readonly<Record<string, ImmutableJsonValue>>;
@@ -340,6 +493,8 @@ interface PlanStep {
    * release's declared labels (X16); null when it has no business word.
    */
   readonly noun?: string | null;
+  /** AI-BASE-1: the amount that the operation goes by, as the record has it. */
+  readonly amount?: { readonly currency: string; readonly total: string };
   /** A role this plan adds to a record it also makes: its step. */
   readonly partOf?: number;
   /** LINES-AT-ONCE-1: a record with its lines, made in one transaction. */
@@ -349,6 +504,8 @@ interface PlanStep {
     /** The create of each kind of lines. */
     readonly operations: readonly RegisteredOperationDefinition[];
   };
+  /** BULK-1: a job over many records; `recordId` is then the job's. */
+  readonly bulk?: PlannedBulk;
 }
 
 interface ChildSnapshot {
@@ -371,7 +528,7 @@ export function committedNotes(result: ImmutableJsonValue | undefined): {
     : {};
 }
 
-interface StepResult {
+export interface StepResult {
   readonly step: number;
   readonly operationId: string;
   readonly outcome: 'succeeded' | 'unsupported' | 'failed' | 'not-run';
@@ -386,12 +543,19 @@ interface StepResult {
   /** PRICED-SUPPLY-1: what the press said (lines left out or taken off). */
   readonly notes?: readonly string[];
   readonly error?: string;
+  /** BULK-1: how far the job was when this was written. */
+  readonly bulk?: ImmutableJsonValue;
 }
 
 /** The release a plan was made on: approval binds it, execution checks it. */
 interface PlanRelease {
   readonly releaseId: string;
   readonly contentHash: string;
+}
+
+/** A deed done here, and the limits whose sums a yes has answered about it. */
+interface CountedDeed extends DoneDeed {
+  readonly answered: Set<string>;
 }
 
 interface StoredPlan {
@@ -402,8 +566,14 @@ interface StoredPlan {
   readonly riskClass: RiskClass;
   readonly approvalSignal?: AbortSignal;
   /** Whether the person's own yes approved it (not a class or a setting). */
-  readonly approvedByPerson: boolean;
-  status: 'approved' | 'declined' | 'executed' | 'failed';
+  approvedByPerson: boolean;
+  status: 'waiting' | 'approved' | 'declined' | 'executed' | 'failed';
+  readonly shown: PlanForApproval;
+  undoes?: string;
+  /** Without a keeper: the limits whose sums stood on its card. */
+  readonly showed?: ReadonlySet<string>;
+  /** Of a kept plan: steps of which it is already known how they ended. */
+  known?: readonly StepResult[];
   execution?: {
     readonly key: string;
     readonly results: readonly StepResult[];
@@ -455,11 +625,13 @@ export class OperationsAgentSession {
   readonly #plans = new Map<string, StoredPlan>();
   readonly #mint: () => string;
   /** Eligibility decisions by principal, policy version and release. */
-  readonly #usable = new Map<string, Map<string, boolean>>();
+  readonly #usable: Map<string, Map<string, boolean>>;
   readonly toolCalls: ToolCallRecord[] = [];
   readonly approvals: ApprovalRecord[] = [];
   readonly #touched = new Map<string, TouchedRecord>();
   readonly #undoPlans = new Set<string>();
+  /** Without a keeper: what was done here, for the limits that add up. */
+  readonly #done: CountedDeed[] = [];
   /** A candidate permits a lookup. Only a matching get establishes identity. */
   readonly #identities = new Map<string, 'candidate' | 'exact'>();
   /** Currency codes held by records the host returned. */
@@ -472,16 +644,31 @@ export class OperationsAgentSession {
   /** Executions in commit order, and the plans the host has verified. */
   #sequence = 0;
   readonly #verified = new Set<string>();
+  /** Keys of `#identities` and `#touched` that nobody has fetched yet. */
+  readonly #newIdentities = new Set<string>();
+  readonly #newTouched = new Set<string>();
+  readonly #newCurrencies = new Set<string>();
   constructor(options: OperationsAgentSessionOptions) {
     this.#options = options;
+    this.#usable = options.eligibility ?? new Map();
     this.#mint = options.mintId ?? randomUUID;
   }
 
   /** The five tools as this host has them. */
   get tools(): readonly ModelToolDefinition[] {
-    return this.#options.runtime.recordWithLines
-      ? OPERATIONS_AGENT_TOOLS_WITH_LINES
-      : OPERATIONS_AGENT_TOOLS;
+    return operationsAgentTools(
+      this.manyAtOnce,
+      this.#recordWithLines !== undefined,
+    );
+  }
+
+  /** A run that is taken up after a restart looks a deed up by the receipt of
+   * its operation, and a record with its lines has none under that key: a chat
+   * that is kept therefore makes it step by step. */
+  get #recordWithLines() {
+    return this.#options.keeper
+      ? undefined
+      : this.#options.runtime.recordWithLines;
   }
 
   /** Every plan this session executed, with its step results. */
@@ -500,14 +687,25 @@ export class OperationsAgentSession {
   async call(
     tool: string,
     input: unknown,
-    options: { readonly signal?: AbortSignal } = {},
+    options: {
+      readonly signal?: AbortSignal;
+      /** BULK-1: this process ends. What only waits is left as it was asked,
+       * so that the next one waits for it. */
+      readonly leave?: AbortSignal;
+    } = {},
   ): Promise<ToolOutcome> {
     let outcome: ToolOutcome;
     try {
       if (!isRecord(input)) throw new ToolInputError('input must be an object');
-      const content = await this.#dispatch(tool, input, options.signal);
+      const content = await this.#dispatch(
+        tool,
+        input,
+        options.signal,
+        options.leave,
+      );
       outcome = { content: this.#bounded(content), isError: false };
     } catch (error) {
+      if (error instanceof DeedNotKept) throw error;
       outcome = {
         content: {
           error:
@@ -533,6 +731,7 @@ export class OperationsAgentSession {
     tool: string,
     input: Record<string, ImmutableJsonValue>,
     signal?: AbortSignal,
+    leave?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
     switch (tool as OperationsAgentToolId) {
       case 'erp_discover':
@@ -544,7 +743,7 @@ export class OperationsAgentSession {
       case 'erp_execute':
         return this.#execute(input, signal);
       case 'erp_verify':
-        return this.#verify(input);
+        return this.#verify(input, signal, leave);
       default:
         throw new ToolInputError(`no such tool ${tool}`);
     }
@@ -576,13 +775,15 @@ export class OperationsAgentSession {
     view: RequestRuntimeView,
     catalog: PinnedCatalog,
   ): Promise<{ operations: Set<string>; queries: Set<string> }> {
-    const key = `${view.principalId}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}`;
+    const company = this.#options.companyId;
+    const key = `${view.tenantId}|${view.environmentId}|${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}|${view.release.contentHash}`;
     let known = this.#usable.get(key);
     if (!known) {
       known = new Map();
+      while (this.#usable.size >= 200)
+        this.#usable.delete(this.#usable.keys().next().value!);
       this.#usable.set(key, known);
     }
-    const company = this.#options.companyId;
     const { operationGateway, queryGateway } = this.#options.runtime;
     const pending: (() => Promise<void>)[] = [];
     for (const operation of catalog.operations) {
@@ -893,7 +1094,13 @@ export class OperationsAgentSession {
 
   #noteCandidate(entity: string, id: string): void {
     const key = `${entity}/${id.toLowerCase()}`;
-    if (!this.#identities.has(key)) this.#identities.set(key, 'candidate');
+    if (!this.#identities.has(key)) this.#identify(key, 'candidate');
+  }
+
+  #identify(key: string, evidence: 'candidate' | 'exact'): void {
+    if (this.#identities.get(key) === evidence) return;
+    this.#identities.set(key, evidence);
+    this.#newIdentities.add(key);
   }
 
   #learn(
@@ -903,7 +1110,7 @@ export class OperationsAgentSession {
   ): void {
     for (const record of records) {
       const key = `${entityId}/${record.recordId}`;
-      if (record.recordId === exactId) this.#identities.set(key, 'exact');
+      if (record.recordId === exactId) this.#identify(key, 'exact');
       else this.#noteCandidate(entityId, record.recordId);
       for (const [fieldId, value] of Object.entries(record.values)) {
         if (typeof value !== 'string' || value === '') continue;
@@ -914,7 +1121,10 @@ export class OperationsAgentSession {
           this.#noteCandidate(target, value);
         if (localName(fieldId).endsWith('_currency')) {
           const code = currencyCode(value);
-          if (code) this.#recordCurrencies.add(code);
+          if (code && !this.#recordCurrencies.has(code)) {
+            this.#recordCurrencies.add(code);
+            this.#newCurrencies.add(code);
+          }
         }
       }
     }
@@ -944,7 +1154,7 @@ export class OperationsAgentSession {
       ))
     )
       return false;
-    this.#identities.set(key, 'exact');
+    this.#identify(key, 'exact');
     return true;
   }
 
@@ -1046,7 +1256,7 @@ export class OperationsAgentSession {
     operation: RegisteredOperationDefinition,
     intent: Record<string, ImmutableJsonValue>,
   ): Promise<PlanStep | { readonly reason: string }> {
-    const { recordWithLines } = this.#options.runtime;
+    const recordWithLines = this.#recordWithLines;
     const where = `step 1 (${localName(operation.operationId)})`;
     if (!recordWithLines)
       throw new ToolInputError(`${where}: this operation takes no lines`);
@@ -1178,7 +1388,7 @@ export class OperationsAgentSession {
   ): Promise<StepResult> {
     const { request, ready } = step.together!;
     const at = { step: step.step, operationId: step.operation.operationId };
-    const writer = this.#options.runtime.recordWithLines!;
+    const writer = this.#recordWithLines!;
     let made: RecordWithLinesMade | RecordWithLinesLook;
     try {
       made = await writer.make(view, request, ready.seen);
@@ -1273,6 +1483,21 @@ export class OperationsAgentSession {
   }
 
   async undo(changeId: string, signal?: AbortSignal): Promise<UndoOutcome> {
+    // Done before a restart, and nobody was told yet.
+    const undone = [...this.#plans.values()].find(
+      (plan) => plan.undoes === changeId && this.#undone.has(changeId),
+    );
+    if (undone) {
+      const again = await this.#verify({
+        operationSessionId: undone.planId,
+      }).catch(() => null);
+      const change = this.changes().find((one) => one.changeId === changeId);
+      return {
+        outcome: 'undone',
+        summary: `Undid: ${change?.summary ?? 'the change'}`,
+        verified: isRecord(again) && again.verified === true,
+      };
+    }
     const latest = this.latestChange();
     if (!latest?.undoable || latest.changeId !== changeId)
       return {
@@ -1292,33 +1517,48 @@ export class OperationsAgentSession {
         outcome: 'refused',
         reason: 'The update has no revision-checked inverse.',
       };
-    const intents = [
-      {
-        operationId: step.risk.inverse.operationId,
-        target: receipt.recordId,
-        patch: step.prior,
-      },
-    ];
-    const planned = await this.#plan(
-      { intents },
-      true,
-      new Map([[receipt.recordId, receipt.revision]]),
-      signal,
-    );
-    if (!isRecord(planned) || typeof planned.planId !== 'string')
-      return {
-        outcome: 'refused',
-        reason: isRecord(planned)
-          ? String(planned.reason ?? 'Undo could not be planned.')
-          : 'Undo could not be planned.',
-      };
-    this.#undoPlans.add(planned.planId);
-    this.toolCalls.push({ tool: 'undo:plan', isError: false });
+    // An Undo that a restart broke off is gone on with, never made twice. Only
+    // a kept plan outlives a restart; one left over here was refused before it
+    // ran (another release, a Stop), and "try again" must plan afresh.
+    let undoId = this.#options.keeper
+      ? [...this.#plans.values()].find(
+          (plan) =>
+            plan.undoes === changeId &&
+            !plan.execution &&
+            !plan.approvalSignal?.aborted,
+        )?.planId
+      : undefined;
+    if (undoId === undefined) {
+      const intents = [
+        {
+          operationId: step.risk.inverse.operationId,
+          target: receipt.recordId,
+          patch: step.prior,
+        },
+      ];
+      const planned = await this.#plan(
+        { intents },
+        true,
+        new Map([[receipt.recordId, receipt.revision]]),
+        signal,
+      );
+      if (!isRecord(planned) || typeof planned.planId !== 'string')
+        return {
+          outcome: 'refused',
+          reason: isRecord(planned)
+            ? String(planned.reason ?? 'Undo could not be planned.')
+            : 'Undo could not be planned.',
+        };
+      undoId = planned.planId;
+      this.#plans.get(undoId)!.undoes = changeId;
+      this.#undoPlans.add(undoId);
+      this.toolCalls.push({ tool: 'undo:plan', isError: false });
+    }
     await this.#execute(
-      { planId: planned.planId, executionIdempotencyKey: `undo-${changeId}` },
+      { planId: undoId, executionIdempotencyKey: `undo-${changeId}` },
       signal,
     );
-    const restored = this.#plans.get(planned.planId)?.execution?.results[0];
+    const restored = this.#plans.get(undoId)?.execution?.results[0];
     if (
       restored?.outcome !== 'succeeded' ||
       restored.recordId !== receipt.recordId
@@ -1330,12 +1570,304 @@ export class OperationsAgentSession {
       };
     this.#undone.add(changeId);
     const verified = await this.#verify({
-      operationSessionId: planned.planId,
+      operationSessionId: undoId,
     }).catch(() => null);
     return {
       outcome: 'undone',
       summary: `Undid: ${latest.summary}`,
       verified: isRecord(verified) && verified.verified === true,
+    };
+  }
+
+  // ------------------------------------------------- AI-BASE-1: kept plans
+
+  /** What was learned since it was last asked; `null` when nothing was. */
+  takeNews(): SessionNews | null {
+    const news: SessionNews = {
+      identities: [...this.#newIdentities].map(
+        (key) => [key, this.#identities.get(key)!] as const,
+      ),
+      currencies: [...this.#newCurrencies],
+      touched: [...this.#newTouched].flatMap((id) => {
+        const record = this.#touched.get(id);
+        return record ? [record] : [];
+      }),
+    };
+    this.#newIdentities.clear();
+    this.#newCurrencies.clear();
+    this.#newTouched.clear();
+    return news.identities.length + news.currencies.length + news.touched.length
+      ? news
+      : null;
+  }
+
+  /** What an earlier session of the same run learned. */
+  learnNews(news: SessionNews): void {
+    for (const [key, evidence] of news.identities)
+      this.#identities.set(key, evidence);
+    for (const code of news.currencies) this.#recordCurrencies.add(code);
+    for (const record of news.touched) {
+      this.#touched.delete(record.recordId);
+      this.#touched.set(record.recordId, record);
+    }
+  }
+
+  keptPlan(planId: string): (KeptPlan & Pick<KeptPlanState, 'status'>) | null {
+    const plan = this.#plans.get(planId);
+    if (!plan) return null;
+    const { steps, release, digest, riskClass, shown, undoes, status } = plan;
+    return {
+      planId,
+      steps,
+      release,
+      digest,
+      riskClass,
+      shown,
+      ...(undoes === undefined ? {} : { undoes }),
+      status:
+        status === 'waiting' || status === 'declined' ? status : 'approved',
+    };
+  }
+
+  /** A plan of an earlier session of this run, with what is known of it. */
+  restorePlan(kept: KeptPlan, state: KeptPlanState): void {
+    const { planId, undoes } = kept;
+    const plan: StoredPlan = {
+      planId,
+      steps: kept.steps,
+      release: kept.release,
+      digest: kept.digest,
+      riskClass: kept.riskClass,
+      shown: kept.shown,
+      approvedByPerson: state.byPerson,
+      status: state.status,
+      known: state.results,
+      ...(undoes === undefined ? {} : { undoes }),
+    };
+    this.#plans.set(planId, plan);
+    if (state.over) this.#finish(plan, planId, state.results);
+    if (state.verified) this.#verified.add(planId);
+    if (undoes !== undefined) {
+      this.#undoPlans.add(planId);
+      if (state.results[0]?.outcome === 'succeeded') this.#undone.add(undoes);
+    }
+  }
+
+  /** The person's answer to a plan that waits. */
+  decide(planId: string, approved: boolean): void {
+    const plan = this.#plans.get(planId);
+    if (plan?.status !== 'waiting')
+      throw new ToolInputError(`no plan ${planId} waits for an answer`);
+    plan.status = approved ? 'approved' : 'declined';
+    plan.approvedByPerson = approved;
+  }
+
+  /**
+   * Does what is left of an approved plan and reads it back. Unlike a tool
+   * call it throws what the keeper could not write.
+   */
+  async carryOut(
+    planId: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    readonly execution: ImmutableJsonValue;
+    readonly verification: ImmutableJsonValue;
+  }> {
+    const said = async (work: () => Promise<ImmutableJsonValue>) => {
+      try {
+        return this.#bounded(await work());
+      } catch (error) {
+        if (error instanceof DeedNotKept) throw error;
+        return {
+          error:
+            error instanceof Error
+              ? `${error.name}: ${error.message}`
+              : String(error),
+        };
+      }
+    };
+    const execution = await said(() =>
+      this.#execute({ planId, executionIdempotencyKey: planId }, signal),
+    );
+    return {
+      execution,
+      verification: await said(() =>
+        this.#verify({ operationSessionId: planId }),
+      ),
+    };
+  }
+
+  /** What is left of it will not be done any more. */
+  giveUp(planId: string): void {
+    const plan = this.#plans.get(planId);
+    if (plan && !plan.execution)
+      this.#finish(
+        plan,
+        planId,
+        plan.known ?? [],
+        'stopped by the person before this step; it did not run',
+      );
+  }
+
+  isVerified(planId: string): boolean {
+    return this.#verified.has(planId);
+  }
+
+  #finish(
+    plan: StoredPlan,
+    key: string,
+    ended: readonly StepResult[],
+    error?: string,
+  ): readonly StepResult[] {
+    // Every step has its line: what was not reached was not done.
+    const results = plan.steps.map(
+      (step): StepResult =>
+        ended.find((result) => result.step === step.step) ?? {
+          step: step.step,
+          operationId: step.operation.operationId,
+          outcome: 'not-run',
+          recordId: null,
+          revision: null,
+          ...(error ? { error } : {}),
+        },
+    );
+    this.#sequence += 1;
+    plan.execution = { key, results, sequence: this.#sequence };
+    plan.status = results.every((result) => result.outcome === 'succeeded')
+      ? 'executed'
+      : 'failed';
+    return results;
+  }
+
+  #factsOf(step: PlanStep, partOf: PartOfTypes): DeedFacts {
+    const money = step.issue?.review.money ?? step.amount;
+    const types = [
+      step.entity,
+      ...(step.opening ? [step.opening.entityId] : []),
+    ];
+    return {
+      amount: deedAmount(money?.currency, money?.total),
+      kind: confirmationClassOf(step.operation, step.risk),
+      ...(step.bulk ? { bulk: true as const } : {}),
+      recordTypeIds: [
+        ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
+      ],
+    };
+  }
+
+  /** The same right before the deed: with the amount that it has now. */
+  async #factsNow(
+    view: RequestRuntimeView,
+    { amount: _planned, ...step }: PlanStep,
+    recordId: string,
+  ): Promise<DeedFacts> {
+    void _planned;
+    const now = await this.#declaredAmount(
+      view,
+      pinnedCatalog(view),
+      step,
+      recordId,
+    );
+    return this.#factsOf({ ...step, ...now }, await this.#partOf(view));
+  }
+
+  /** Which types a type of lines is part of, as the release has it. */
+  async #partOf(view: RequestRuntimeView): Promise<PartOfTypes> {
+    const { partOfTypes } = this.#options.runtime;
+    return partOfTypes ? partOfTypes(view) : () => [];
+  }
+
+  /**
+   * The amount that the operation declares for its approval (`amount` of
+   * `approval`), read as the person reads it. Nothing where it declares none,
+   * or they may not read it, or the record is not there yet: then nobody
+   * knows it, and a limit above an amount asks. Read when the plan is made and
+   * again right before the deed: what was done in between counts.
+   */
+  async #declaredAmount(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    { operation }: PlanStep,
+    recordId: StepRef,
+  ): Promise<Pick<PlanStep, 'amount'>> {
+    const { effect } = operation;
+    const declared =
+      effect.kind === 'transitionStateEffect'
+        ? effect.approval?.amount
+        : undefined;
+    if (!declared || typeof recordId !== 'string') return {};
+    const record = await readRecord(
+      this.#options.runtime,
+      view,
+      catalog,
+      declared.queryId,
+      recordId,
+      this.#options.companyId,
+    ).catch(() => null);
+    const total = record?.values[declared.fieldId];
+    const currency = declared.currencyFieldId
+      ? record?.values[declared.currencyFieldId]
+      : declared.currencyCode;
+    return typeof total === 'string' && typeof currency === 'string'
+      ? { amount: { currency, total } }
+      : {};
+  }
+
+  /**
+   * A yes that waited a day has no key any more, and a key is never kept. The
+   * review is made anew and has to say exactly what the person read.
+   */
+  async #freshGrant(view: RequestRuntimeView, step: PlanStep): Promise<string> {
+    const { review } = step.issue!;
+    const { application } = isRecord(review.input.arguments)
+      ? review.input.arguments
+      : {};
+    const fresh =
+      await this.#options.runtime.operationGateway.prepareIssueConfirmation(
+        view as never,
+        step.operation.operationId,
+        String(step.recordId),
+        this.#options.companyId,
+        ...(isRecord(application) ? [application as never] : []),
+      );
+    if (JSON.stringify(fresh.review) !== JSON.stringify(review))
+      throw new ToolInputError(
+        'What this books changed after the plan was made, so it did not run. Read it and plan again.',
+      );
+    return fresh.grant;
+  }
+
+  /** The template a new record starts from, bound to the key it is made under. */
+  async #templateRequest(
+    view: RequestRuntimeView,
+    step: PlanStep,
+    key: string,
+    results: readonly StepResult[],
+  ): Promise<PlanStep['templateRequest']> {
+    const surface =
+      effectKind(step.operation) === 'createRecordEffect' &&
+      templateCreateSurface(view, step.operation.operationId);
+    if (!surface) return undefined;
+    if (!this.#options.runtime.recordTemplates)
+      throw new ToolInputError('Template review is unavailable.');
+    const selected = await this.#options.runtime.recordTemplates.prepareCreate(
+      view,
+      surface.surfaceId,
+      key,
+      {
+        recordId: resolveRef(step.recordId, results),
+        legalEntityId: this.#options.companyId,
+        values: resolveRefs(step.values ?? {}, results),
+        relations: resolveRefs(step.relations ?? {}, results),
+      },
+    );
+    return {
+      key,
+      label: selected.assignment
+        ? selected.assignment.content.label +
+          ' · ' +
+          selected.assignment.content.members.map((m) => m.caption).join(', ')
+        : 'No assigned template',
     };
   }
 
@@ -1353,6 +1885,7 @@ export class OperationsAgentSession {
       label: recordLabel(record) ?? existing?.label ?? null,
       wrote: wrote || (existing?.wrote ?? false),
     });
+    this.#newTouched.add(record.recordId);
     while (this.#touched.size > 50)
       this.#touched.delete(this.#touched.keys().next().value!);
   }
@@ -1814,24 +2347,16 @@ export class OperationsAgentSession {
     };
   }
 
-  async #list(
-    view: RequestRuntimeView,
+  /** Which rows of a list are asked for: a view of it, exact values, a parent. */
+  #narrowed(
     query: QueryCatalogEntry,
     request: {
-      search?: string;
       view?: string;
       filters?: readonly ImmutableJsonValue[];
       parent?: Record<string, ImmutableJsonValue>;
-      scope?: 'parentScope' | 'referenceScope';
-      cursor?: string;
     },
-    limit: number,
-    catalog: PinnedCatalog = pinnedCatalog(view),
-  ): Promise<{
-    records: readonly SemanticRecordDto[];
-    nextCursor: string | null;
-    presentationFields?: readonly string[];
-  }> {
+    catalog: PinnedCatalog,
+  ) {
     const preset = catalog.preset(query.queryId);
     const presetView = request.view
       ? preset?.views?.find(
@@ -1907,6 +2432,32 @@ export class OperationsAgentSession {
           ).toLowerCase(),
         }
       : null;
+    return { preset, presetView, filters, parent };
+  }
+
+  async #list(
+    view: RequestRuntimeView,
+    query: QueryCatalogEntry,
+    request: {
+      search?: string;
+      view?: string;
+      filters?: readonly ImmutableJsonValue[];
+      parent?: Record<string, ImmutableJsonValue>;
+      scope?: 'parentScope' | 'referenceScope';
+      cursor?: string;
+    },
+    limit: number,
+    catalog: PinnedCatalog = pinnedCatalog(view),
+  ): Promise<{
+    records: readonly SemanticRecordDto[];
+    nextCursor: string | null;
+    presentationFields?: readonly string[];
+  }> {
+    const { preset, presetView, filters, parent } = this.#narrowed(
+      query,
+      request,
+      catalog,
+    );
     const savedView = presetView?.columns !== undefined;
     const progress =
       savedView && isRecord(preset?.progress) ? preset.progress : null;
@@ -2175,20 +2726,16 @@ export class OperationsAgentSession {
     pins?: ReadonlyMap<string, number>,
     signal?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
-    if (
-      input.requestedBulkMode !== undefined &&
-      input.requestedBulkMode !== null
-    )
-      throw new ToolInputError('bulk plans are not supported in this release');
     if (!Array.isArray(input.intents) || input.intents.length === 0)
       throw new ToolInputError('intents must be a non-empty array');
-    if (input.intents.length > 12)
+    const intents = input.intents;
+    // Where jobs over many records are not open, a plan is as long as it was.
+    if (!this.#options.runtime.bulkJobs && intents.length > 12)
       throw new ToolInputError(
-        this.#options.runtime.recordWithLines
+        this.#recordWithLines
           ? 'at most 12 steps in one plan; the lines of a new record go in `lines` of its create'
           : 'at most 12 steps in one plan',
       );
-    const intents = input.intents;
     if (
       intents.length === 1 &&
       isRecord(intents[0]) &&
@@ -2198,6 +2745,19 @@ export class OperationsAgentSession {
       return Promise.resolve({ outcome: 'customization-request' });
     if (intents.some((intent) => isRecord(intent) && 'kind' in intent))
       throw new ToolInputError('Request a customization on its own.');
+    const many = intents.find(isBulkIntent);
+    if (many && intents.length > 1)
+      throw new ToolInputError(
+        'A change to many records, or a word about a job, is a plan of its own.',
+      );
+    if (
+      many &&
+      isRecord(many) &&
+      'job' in many &&
+      many.turn !== 'undo' &&
+      many.turn !== 'rest'
+    )
+      return this.#turnJob(many);
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const steps: PlanStep[] = [];
@@ -2209,7 +2769,15 @@ export class OperationsAgentSession {
             `step ${String(step)}: intent must be an object`,
           );
         const operationId = requiredText(
-          intent.operationId,
+          'job' in intent
+            ? (
+                await this.#bulkJobs.look(
+                  view,
+                  this.#options.companyId,
+                  requiredText(intent.job, 'job'),
+                )
+              ).description.operationId
+            : intent.operationId,
           `step ${String(step)} operationId`,
         );
         const operation = catalog.operation(operationId);
@@ -2221,6 +2789,12 @@ export class OperationsAgentSession {
             reason:
               'no active registered operation has this id; the plan was not created',
           };
+        if (many) {
+          const built = await this.#bulkStep(view, catalog, operation, intent);
+          steps.push(built);
+          checks.push('each record is checked again when its turn comes');
+          continue;
+        }
         // MONEY-ASKS-1: a void asks why, and whether each line it makes due
         // is billed again; that is read and answered on the document's page.
         if (
@@ -2287,41 +2861,18 @@ export class OperationsAgentSession {
       for (const [index, step] of steps.entries())
         steps[index] = {
           ...step,
-          ...(await this.#noun(view, catalog, words, step)),
+          ...(step.bulk
+            ? { noun: words.typeLabel(step.entity) }
+            : await this.#noun(view, catalog, words, step)),
         };
       for (const [index, step] of steps.entries()) {
-        const surface =
-          effectKind(step.operation) === 'createRecordEffect' &&
-          templateCreateSurface(view, step.operation.operationId);
-        if (!surface) continue;
-        if (!this.#options.runtime.recordTemplates)
-          throw new ToolInputError('Template review is unavailable.');
-        const key = this.#mint();
-        const selected =
-          await this.#options.runtime.recordTemplates.prepareCreate(
-            view,
-            surface.surfaceId,
-            key,
-            {
-              recordId: resolveRef(step.recordId, []),
-              legalEntityId: this.#options.companyId,
-              values: resolveRefs(step.values ?? {}, []),
-              relations: resolveRefs(step.relations ?? {}, []),
-            },
-          );
-        steps[index] = {
-          ...step,
-          templateRequest: {
-            key,
-            label: selected.assignment
-              ? selected.assignment.content.label +
-                ' · ' +
-                selected.assignment.content.members
-                  .map((m) => m.caption)
-                  .join(', ')
-              : 'No assigned template',
-          },
-        };
+        const templateRequest = await this.#templateRequest(
+          view,
+          step,
+          this.#mint(),
+          [],
+        );
+        if (templateRequest) steps[index] = { ...step, templateRequest };
       }
       for (const [index, step] of steps.entries())
         if (returnedUnitBooking(step.operation))
@@ -2366,6 +2917,8 @@ export class OperationsAgentSession {
           );
       for (const [index, step] of steps.entries()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
+        // BULK-1: each of its records is read and compared at its own turn.
+        if (step.bulk) continue;
         // LINKED-STEP S1 (Q10, A6): the assistant cannot confirm a move that
         // also does a linked step; the person confirms it on the record's
         // page (prepareMoveReview refuses channel AGENT as well).
@@ -2404,11 +2957,42 @@ export class OperationsAgentSession {
           );
         steps[index] = { ...step, issue };
       }
+      const keeper = this.#options.keeper;
+      const { limits } = this.#options;
+      const partOf = await this.#partOf(view);
+      // AI-BASE-1: a key that lets something be booked is never kept.
+      if (keeper || limits)
+        for (const [index, step] of steps.entries())
+          if (step.issue) {
+            if (keeper)
+              steps[index] = { ...step, issue: { review: step.issue.review } };
+          } else if (
+            // BULK-1: the engine added up what a job moves.
+            !step.bulk &&
+            // What an earlier step makes of it is not known yet.
+            !steps
+              .slice(0, index)
+              .some(
+                (earlier) =>
+                  earlier.recordId === step.recordId ||
+                  partOf(earlier.entity).includes(step.entity),
+              )
+          )
+            steps[index] = {
+              ...step,
+              ...(await this.#declaredAmount(
+                view,
+                catalog,
+                step,
+                step.recordId,
+              )),
+            };
       // BOOKING-EDGES-1 (N8): the owner's warning is said before the yes. A
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
       for (const [index, step] of steps.entries())
-        if (warnsBeforeMove(catalog.operations, step.operation))
+        // BULK-1: a record with a warning is left out of a job, with the words.
+        if (!step.bulk && warnsBeforeMove(catalog.operations, step.operation))
           steps[index] = {
             ...step,
             warnings:
@@ -2433,19 +3017,62 @@ export class OperationsAgentSession {
         Object.keys(only.prior).length
           ? 'reversible'
           : 'needsYes';
+      // Asked of the company's limits, not of the model. The person's own Undo
+      // is theirs to press.
+      const facts = steps.map((step) => this.#factsOf(step, partOf));
+      const may = personsUndo
+        ? null
+        : keeper
+          ? await keeper.may(facts)
+          : limits
+            ? planMay(
+                await limits.read(),
+                limits.somebodyThere(),
+                facts,
+                this.#done,
+              )
+            : null;
+      if (may?.may === 'never')
+        return {
+          outcome: 'refused',
+          reason: 'Your company does not let the AI do this.',
+          note: 'nothing was written; the plan was not created. Tell the person that a limit of their company forbids it; do not try another way round.',
+        };
+      // With a keeper nothing asks because of what it is, so no card says so.
+      // Only a record opened beside a step still waits for its own sake.
+      const byKind = !keeper || steps.some((step) => step.opening);
       const reasons = [
         ...new Set([
+          ...(may?.may === 'ask'
+            ? [
+                'Your company wants a person to say yes to this.',
+                ...(may.sums ?? []).map(sumSentence),
+              ]
+            : []),
           ...warned,
           ...steps
-            .filter((step) => step.risk.riskClass !== 'reversible')
+            // BULK-1: one button puts a job of changed fields back.
+            .filter(
+              (step) =>
+                byKind &&
+                step.risk.riskClass !== 'reversible' &&
+                !(
+                  step.bulk &&
+                  effectKind(step.operation) === 'updateRecordEffect'
+                ),
+            )
             .map((step) => step.risk.reason),
         ]),
       ];
-      if (only?.risk.riskClass === 'reversible' && !only.prior)
+      if (byKind && only?.bulk)
+        reasons.push(
+          `This changes ${String(only.bulk.job.total - only.bulk.job.skipped)} records.`,
+        );
+      else if (byKind && only?.risk.riskClass === 'reversible' && !only.prior)
         reasons.push(
           'Undo needs the previous value of every changed field, so this needs your OK.',
         );
-      if (steps.length > 1)
+      if (byKind && steps.length > 1)
         reasons.push('This plan has multiple steps, so it needs your OK.');
       const presentation: PlanForApproval = {
         planId,
@@ -2479,7 +3106,9 @@ export class OperationsAgentSession {
             : step.together
               ? { review: linesReview(step.together.ready) }
               : {}),
+          ...(step.bulk ? { review: bulkReview(step.bulk) } : {}),
           effect:
+            (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
             step.issue?.review.summary ??
             (step.together ? togetherWords(step.together.ready) : undefined) ??
             step.lineFillReview ??
@@ -2500,6 +3129,7 @@ export class OperationsAgentSession {
           ...(step.warnings?.length ? { warnings: step.warnings } : {}),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
+          ...targetWords(step),
           confirmation: step.operation.confirmation,
           inputs: {
             ...(step.values ? { values: step.values } : {}),
@@ -2541,6 +3171,7 @@ export class OperationsAgentSession {
         riskClass === 'reversible' &&
         !personsUndo &&
         this.#options.autoApproveReversible === true &&
+        may?.may !== 'ask' &&
         !ai;
       // AI-EMPLOYEE-S1: for an AI employee the owner's setting for the plan's
       // class decides, read live now; the model never sees or sets it.
@@ -2550,16 +3181,59 @@ export class OperationsAgentSession {
       const bySetting =
         ai !== undefined &&
         !personsUndo &&
+        // Nor past a limit of the company that asks.
+        may?.may !== 'ask' &&
         // A warning is for a person: no setting confirms past it.
         !warned.length &&
         // Nor past a record the step opens beside itself.
         !steps.some((step) => step.opening) &&
         !steps.some((step) => targetIssueOf(step.operation)) &&
         settingsRunPlan(await ai.confirmation(), stepClasses);
+      if (keeper) {
+        // Two things still wait for a person where no limit asks: a warning
+        // that the company wrote for a person to read, and a record that a
+        // step opens beside itself, which the gateway takes from a person only.
+        const atOnce =
+          personsUndo ||
+          (may?.may === 'do' &&
+            !warned.length &&
+            !steps.some((step) => step.opening));
+        this.#plans.set(planId, {
+          planId,
+          steps,
+          release,
+          digest,
+          riskClass,
+          shown: presentation,
+          approvedByPerson: personsUndo,
+          status: atOnce ? 'approved' : 'waiting',
+        });
+        if (atOnce)
+          this.approvals.push({
+            planId,
+            approved: true,
+            steps: steps.length,
+            by: personsUndo ? 'person' : 'noLimit',
+            riskClass,
+          });
+        return {
+          planId,
+          waits: !atOnce,
+          ...(only?.bulk ? { preview: previewOf(only.bulk) } : {}),
+        };
+      }
       const approved =
         automatic || bySetting || personsUndo
           ? true
           : await this.#options.approve(presentation);
+      const showed =
+        may?.may === 'ask'
+          ? (may.sums ?? []).map(({ limitId }) => limitId)
+          : [];
+      // The yes answers what its card showed, up to now.
+      if (approved)
+        for (const { answered } of this.#done)
+          for (const limitId of showed) answered.add(limitId);
       this.approvals.push({
         planId,
         approved,
@@ -2574,7 +3248,9 @@ export class OperationsAgentSession {
         release,
         digest,
         riskClass,
+        shown: presentation,
         ...(signal ? { approvalSignal: signal } : {}),
+        showed: new Set(showed),
         approvedByPerson: approved && !automatic && !bySetting,
         status: approved ? 'approved' : 'declined',
       });
@@ -2594,6 +3270,7 @@ export class OperationsAgentSession {
           precondition: checks[index] ?? null,
           readBackQueryId: steps[index]!.operation.readBackQueryId,
         })),
+        ...(only?.bulk ? { preview: previewOf(only.bulk) } : {}),
         ...(approved
           ? {
               next: 'call erp_execute with this planId and a fresh executionIdempotencyKey',
@@ -2852,7 +3529,7 @@ export class OperationsAgentSession {
             cells.join(' · '),
             ...(preview.notes ?? []),
           ].join(' '),
-          targetLabel: recordLabel(record),
+          targetLabel: numberAndName(view, record),
         },
         check: 'The reviewed lines will be checked again at confirmation.',
       };
@@ -2901,7 +3578,7 @@ export class OperationsAgentSession {
         // Undo pins the revision the agent's write left; otherwise the
         // revision read now.
         pinnedRevision: pins?.get(target) ?? record.revision,
-        targetLabel: recordLabel(record),
+        targetLabel: numberAndName(view, record),
         ...(patch &&
         Object.keys(patch).every((id) => Object.hasOwn(record.values, id))
           ? {
@@ -3200,8 +3877,10 @@ export class OperationsAgentSession {
     );
     const plan = this.#plans.get(planId);
     if (!plan) throw new ToolInputError(`no plan ${planId} in this session`);
+    const keeper = this.#options.keeper;
     if (plan.execution) {
-      if (plan.execution.key !== key)
+      // The host of a kept plan has carried it out under keys of its own.
+      if (!keeper && plan.execution.key !== key)
         throw new ToolInputError(
           'this plan was already executed under another key; plan again to repeat it',
         );
@@ -3243,13 +3922,53 @@ export class OperationsAgentSession {
       );
     // Plan §9.4: a release change before execution forces a replan.
     const now = await this.#run((view) => Promise.resolve(releaseOf(view)));
-    if (!sameRelease(now, plan.release)) return replanResult(plan, now, []);
+    const known = plan.known ?? [];
+    if (!sameRelease(now, plan.release)) {
+      if (keeper)
+        this.#finish(
+          plan,
+          key,
+          known,
+          'the active release changed before this step; it did not run',
+        );
+      return replanResult(plan, now, known);
+    }
     const results: StepResult[] = [];
     const latestRevision = new Map<string, number>();
     let stopped = false;
+    /** Written down, and not yet how it ended. */
+    let begun = false;
+    const kept = async <T>(write: () => Promise<T>): Promise<T> => {
+      try {
+        return await write();
+      } catch (error) {
+        throw error instanceof DeedNotKept
+          ? error
+          : new DeedNotKept({ cause: error });
+      }
+    };
+    const settle = async () => {
+      if (!begun) return;
+      begun = false;
+      const real = await kept(() => keeper!.ended(planId, results.at(-1)!));
+      results[results.length - 1] = real;
+      if (real.outcome !== 'succeeded') return;
+      stopped = false;
+      if (real.recordId && real.revision !== null)
+        latestRevision.set(real.recordId, real.revision);
+    };
     let releaseChanged: PlanRelease | null = null;
     let releaseMovedWhileSaving = false;
     for (const step of plan.steps) {
+      const earlier = known.find((result) => result.step === step.step);
+      if (earlier) {
+        // Before a restart. What it did stands; what failed stopped the plan.
+        results.push(earlier);
+        if (earlier.outcome !== 'succeeded') stopped = true;
+        else if (earlier.recordId && earlier.revision !== null)
+          latestRevision.set(earlier.recordId, earlier.revision);
+        continue;
+      }
       if (!stopped && signal?.aborted) {
         // The person's Stop: nothing more is written after it.
         stopped = true;
@@ -3273,14 +3992,117 @@ export class OperationsAgentSession {
         });
         continue;
       }
+      let counted: CountedDeed | null = null;
+      /** Nothing of it was written after all. */
+      const notDone = () => {
+        if (counted) this.#done.splice(this.#done.indexOf(counted), 1);
+      };
+      /** Asks the limits of a session without a keeper, and counts the deed. */
+      const asked = async (
+        facts: DeedFacts,
+        shown: DeedFacts['amount'],
+      ): Promise<string | null> => {
+        const { limits } = this.#options;
+        if (!limits || keeper || this.#undoPlans.has(planId)) return null;
+        // A limit that came since the plan was made counts too. A yes of
+        // the person answers one that asks, never one that forbids.
+        const refused = whyNot(
+          deedMay(
+            await limits.read(),
+            limits.somebodyThere(),
+            facts,
+            plan.steps.length,
+            this.#done,
+            plan.approvedByPerson
+              ? {
+                  showed: (limitId) => plan.showed?.has(limitId) === true,
+                  amount: shown,
+                }
+              : null,
+          ),
+        );
+        if (refused !== null) return refused;
+        // Counted from now on: whether it was done may never be known.
+        const answered = new Set(
+          plan.approvedByPerson ? plan.showed : undefined,
+        );
+        counted = {
+          kinds: kindsOf(facts, plan.steps.length),
+          recordTypeIds: facts.recordTypeIds,
+          amount: facts.amount,
+          answered,
+          cleared: (limitId) => answered.has(limitId),
+        };
+        this.#done.push(counted);
+        return null;
+      };
       try {
         if (step.together) {
+          const facts = await this.#run(async (view) =>
+            this.#factsOf(step, await this.#partOf(view)),
+          );
+          const refused = await asked(facts, facts.amount);
+          if (refused !== null) {
+            stopped = true;
+            results.push({
+              step: step.step,
+              operationId: step.operation.operationId,
+              outcome: 'not-run',
+              recordId: null,
+              revision: null,
+              error: refused,
+            });
+            continue;
+          }
           const result = await this.#run((view) => {
             signal?.throwIfAborted();
             return this.#makeTogether(view, pinnedCatalog(view), step);
           }, plan.approvedByPerson);
+          if (result.outcome === 'not-run') notDone();
           stopped = result.outcome !== 'succeeded';
           results.push(result);
+          continue;
+        }
+        if (step.bulk) {
+          // One deed: all its records together, from before it is begun.
+          const { amount, ...about } = await this.#run(async (view) =>
+            this.#factsOf(step, await this.#partOf(view)),
+          );
+          const facts = {
+            ...about,
+            amount,
+            shown: amount,
+            planId,
+            step: step.step,
+            operationId: step.operation.operationId,
+            input: { job: step.bulk.job.jobId },
+            byPerson: plan.approvedByPerson,
+          };
+          const refused = await asked(facts, amount);
+          const written =
+            refused !== null
+              ? { refused }
+              : keeper
+                ? await kept(() => keeper.begin(facts))
+                : {
+                    key: derivedKey(planId, key, step.step),
+                    showed: [...(plan.showed ?? [])],
+                  };
+          if ('refused' in written) {
+            stopped = true;
+            results.push({
+              step: step.step,
+              operationId: step.operation.operationId,
+              outcome: 'not-run',
+              recordId: null,
+              revision: null,
+              error: written.refused,
+            });
+            continue;
+          }
+          begun = keeper !== undefined;
+          results.push(await this.#runJob(plan, step, written, signal));
+          await settle();
           continue;
         }
         const recordId = resolveRef(step.recordId, results);
@@ -3313,6 +4135,7 @@ export class OperationsAgentSession {
         let changedTo: PlanRelease | null = null;
         let linesChanged: string | null = null;
         let notWarned: string | null = null;
+        let notBegun: string | null = null;
         const result = await this.#run(async (view) => {
           if (!sameRelease(releaseOf(view), plan.release)) {
             changedTo = releaseOf(view);
@@ -3371,21 +4194,66 @@ export class OperationsAgentSession {
             }
           }
           signal?.throwIfAborted();
+          let idempotencyKey =
+            step.templateRequest?.key ?? derivedKey(planId, key, step.step);
+          let input = operationInput;
+          let grant = step.issue?.grant;
+          const { limits } = this.#options;
+          const facts =
+            keeper || limits
+              ? await this.#factsNow(view, step, recordId)
+              : null;
+          const shown = this.#factsOf(step, () => []).amount;
+          if (facts) notBegun = await asked(facts, shown);
+          if (notBegun !== null) return null;
+          if (keeper) {
+            // AI-BASE-1: written down first, under the key of the run.
+            if (step.issue) grant = await this.#freshGrant(view, step);
+            const written = await kept(() =>
+              keeper.begin({
+                ...facts!,
+                planId,
+                step: step.step,
+                operationId: step.operation.operationId,
+                input: operationInput,
+                byPerson: plan.approvedByPerson,
+                shown,
+              }),
+            );
+            if ('refused' in written) {
+              notBegun = written.refused;
+              return null;
+            }
+            begun = true;
+            idempotencyKey = written.key;
+            input = written.input;
+            if (step.templateRequest) {
+              const template = await this.#templateRequest(
+                view,
+                step,
+                idempotencyKey,
+                results,
+              );
+              if (template?.label !== step.templateRequest.label)
+                throw new ToolInputError(
+                  'The template of the new record changed after the plan was made, so it did not run. Plan again.',
+                );
+            }
+          }
           return this.#options.runtime.operationGateway.invoke(
             view,
             {
               schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
               operationId: step.operation.operationId,
-              input: operationInput,
-              idempotencyKey:
-                step.templateRequest?.key ?? derivedKey(planId, key, step.step),
+              input,
+              idempotencyKey,
               confirmationGrant:
-                step.issue?.grant ??
+                grant ??
                 (step.operation.confirmation === 'humanRequired'
                   ? this.#options.runtime.operationMediation.issueOrdinaryGrant(
                       view,
                       step.operation.operationId,
-                      operationInput,
+                      input,
                     )
                   : null),
             },
@@ -3403,7 +4271,7 @@ export class OperationsAgentSession {
             ),
           );
         }, plan.approvedByPerson);
-        if (changedTo || linesChanged || notWarned || !result) {
+        if (changedTo || linesChanged || notWarned || notBegun || !result) {
           stopped = true;
           releaseChanged = changedTo;
           results.push({
@@ -3415,12 +4283,14 @@ export class OperationsAgentSession {
             error:
               linesChanged ??
               notWarned ??
+              notBegun ??
               'the active release changed before this step; it did not run',
           });
           continue;
         }
         if (result.outcome !== 'succeeded') {
           stopped = true;
+          notDone();
           results.push({
             step: step.step,
             operationId: step.operation.operationId,
@@ -3429,6 +4299,7 @@ export class OperationsAgentSession {
             revision: null,
             error: result.unsupportedReason ?? 'unsupported',
           });
+          await settle();
           continue;
         }
         if (result.readBack) {
@@ -3450,7 +4321,13 @@ export class OperationsAgentSession {
             : {}),
           ...(result.readBack ? committedNotes(result.capabilityResult) : {}),
         });
+        await settle();
       } catch (error) {
+        if (error instanceof DeedNotKept) throw error;
+        // The connection went while it was being done: it may have been.
+        if (begun && connectionLost(error))
+          throw new DeedNotKept({ cause: error });
+        if (!connectionLost(error)) notDone();
         stopped = true;
         // WRITE-FENCE-1: the live release moved while this step was saving.
         // It rolled back and stored nothing, so it is retryable: the plan is
@@ -3470,6 +4347,7 @@ export class OperationsAgentSession {
             error:
               'the active release changed while this step was saving; nothing was written',
           });
+          await settle();
           continue;
         }
         results.push({
@@ -3480,6 +4358,7 @@ export class OperationsAgentSession {
           revision: null,
           error: this.#failedStepText(error, step.operation),
         });
+        await settle();
       }
     }
     // Saved before any further read: the committed steps, and every step
@@ -3500,10 +4379,384 @@ export class OperationsAgentSession {
     return executionReport(plan);
   }
 
+  // ------------------------------------------------- BULK-1: many records
+
+  /** Whether jobs over many records are open here: only then is the AI told. */
+  get manyAtOnce(): boolean {
+    return Boolean(this.#options.runtime.bulkJobs);
+  }
+
+  get #bulkJobs() {
+    const { bulkJobs } = this.#options.runtime;
+    if (!bulkJobs)
+      throw new ToolInputError('Changes to many records are not open here.');
+    return bulkJobs;
+  }
+
+  /** One operation over the records of a list, read and kept by the engine. */
+  async #bulkStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    operation: RegisteredOperationDefinition,
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<PlanStep> {
+    const { companyId } = this.#options;
+    if (this.#options.aiEmployee)
+      throw new ToolInputError(
+        'An AI employee cannot begin a change to many records yet; a person or their own AI can.',
+      );
+    const entity = catalog.operationEntity(operation);
+    const fixed: Record<string, ImmutableJsonValue> = {};
+    let bulk: BulkPreview;
+    if ('job' in intent)
+      bulk = await this.#bulkJobs[intent.turn === 'rest' ? 'rest' : 'undo'](
+        view,
+        companyId,
+        requiredText(intent.job, 'job'),
+      );
+    else {
+      const { selection, change } = intent;
+      if (!isRecord(selection))
+        throw new ToolInputError('selection says which records of a list');
+      const list = catalog.query(
+        requiredText(selection.queryId, 'selection.queryId'),
+      );
+      if (!list || list.queryType !== 'list')
+        throw new ToolInputError(
+          `selection.queryId: ${String(selection.queryId)} is no list`,
+        );
+      const prefix = localName(entity);
+      const inputs = new Map(
+        (operation.inputContract?.fields ?? []).map((one) => [
+          one.fieldId,
+          one,
+        ]),
+      );
+      const shown = list.selections.map(({ fieldId }) => fieldId);
+      const kinds = new Map(
+        catalog.operations
+          .filter((one) => catalog.operationEntity(one) === entity)
+          .flatMap((one) =>
+            (one.inputContract?.fields ?? []).map(
+              ({ fieldId, fieldKind }) => [fieldId, fieldKind] as const,
+            ),
+          ),
+      );
+      const fieldOf = (name: string) =>
+        matchId(name, new Set([...shown, ...inputs.keys()]), prefix);
+      const wanted: Record<string, unknown> = {};
+      for (const [asked, raw] of Object.entries(
+        isRecord(change) ? change : {},
+      )) {
+        const fieldId = matchId(asked, inputs.keys(), prefix);
+        const target = fieldId === undefined ? null : inputs.get(fieldId);
+        if (!fieldId || !target)
+          throw new ToolInputError(
+            `change: ${asked} is not a field this operation writes`,
+          );
+        if (isRecord(raw) && 'work' in raw) {
+          wanted[fieldId] = { work: bulkTerm(raw.work!, fieldOf) };
+          continue;
+        }
+        if (!isRecord(raw) || !('set' in raw))
+          throw new ToolInputError(
+            `change ${asked}: {"set": value} or {"work": expression}`,
+          );
+        const value = raw.set!;
+        fixed[fieldId] = normalizeValue(
+          typeof value === 'string' && target.enumOptionIds.length > 0
+            ? (matchId(value, target.enumOptionIds, localName(fieldId)) ??
+                value)
+            : value,
+          target.fieldKind,
+          target.enumOptionIds,
+          1,
+          `change ${asked}`,
+        );
+        wanted[fieldId] = { set: fixed[fieldId] };
+      }
+      bulk = await this.#bulkJobs
+        .prepare(view, companyId, {
+          operationId: operation.operationId,
+          queryId: list.queryId,
+          list: this.#selected(list, selection, catalog, (name) => {
+            const fieldId = matchId(name, shown, prefix);
+            return fieldId
+              ? { fieldId, fieldKind: kinds.get(fieldId) ?? 'textFieldType' }
+              : undefined;
+          }),
+          ...(Array.isArray(selection.recordIds)
+            ? {
+                recordIds: selection.recordIds.map((id) =>
+                  String(id).toLowerCase(),
+                ),
+              }
+            : {}),
+          change: wanted,
+          ...(isRecord(intent.arguments)
+            ? { arguments: intent.arguments }
+            : {}),
+        })
+        .catch((error: unknown) => {
+          throw error instanceof Error && error.name === 'BulkRefusal'
+            ? new ToolInputError(error.message)
+            : error;
+        });
+    }
+    if (bulk.job.total === bulk.job.skipped)
+      throw new ToolInputError(
+        `There is nothing to change: ${bulk.job.total === 0 ? 'no record of the list is meant' : JSON.stringify(bulkLeft(bulk.left))}`,
+      );
+    const totals = Object.entries(bulk.amounts ?? {});
+    const { description, ...job } = bulk.job;
+    return {
+      step: 1,
+      operation,
+      entity,
+      recordId: bulk.job.jobId,
+      pinnedRevision: null,
+      patch: fixed,
+      risk: writeRisk(
+        catalog,
+        operation,
+        this.#options.immediateEdits,
+        Object.fromEntries(
+          Object.keys(description.change).map((id) => [id, null]),
+        ),
+        null,
+      ),
+      bulk: { ...bulk, job },
+      targetLabel: null,
+      // In several currencies nobody can say how much it is together.
+      ...(totals.length === 1
+        ? { amount: { currency: totals[0]![0], total: totals[0]![1] } }
+        : {}),
+    };
+  }
+
+  /** The request of a list for exactly these rows, as its page would ask. */
+  #selected(
+    list: QueryCatalogEntry,
+    selection: Record<string, ImmutableJsonValue>,
+    catalog: PinnedCatalog,
+    field: Parameters<typeof bulkConditions>[1],
+  ): Record<string, ImmutableJsonValue> {
+    const asked =
+      selection.view === undefined || selection.view === null
+        ? undefined
+        : requiredText(selection.view, 'selection.view');
+    const preset = catalog.preset(list.queryId);
+    // A view that compares values: its own condition goes along.
+    const compared =
+      asked === undefined || preset?.source !== undefined
+        ? undefined
+        : preset?.compared?.find(
+            ({ viewId, label }) =>
+              label === asked || matchId(asked, [viewId]) !== undefined,
+          );
+    const { presetView, filters, parent } = this.#narrowed(
+      list,
+      {
+        ...(asked === undefined || compared ? {} : { view: asked }),
+        ...(Array.isArray(selection.filters)
+          ? { filters: selection.filters }
+          : {}),
+        ...(isRecord(selection.parent) ? { parent: selection.parent } : {}),
+      },
+      catalog,
+    );
+    // Never more records than the view shows: what narrows it beside plain
+    // values either goes along or refuses it.
+    if (
+      (compared && comparedFigures(compared.conditions).length > 0) ||
+      presetView?.open ||
+      presetView?.band ||
+      presetView?.supply
+    )
+      throw new ToolInputError(
+        'That view goes by a figure that is worked out when it is opened, so it cannot choose records here. Say the conditions instead.',
+      );
+    const conditions = bothConditions(
+      compared?.conditions,
+      selection.conditions === undefined || selection.conditions === null
+        ? undefined
+        : bulkConditions(selection.conditions, field),
+    );
+    const all = [...(compared?.fieldFilters ?? []), ...filters];
+    return withScope(
+      list,
+      {
+        includeArchived: selection.archived === true,
+        list: {
+          search: typeof selection.search === 'string' ? selection.search : '',
+          ...(preset?.searchChildren
+            ? { searchChildren: preset.searchChildren }
+            : {}),
+          ...(all.length > 0 ? { fieldFilters: all } : {}),
+          ...(presetView?.before
+            ? {
+                beforeFilters: [
+                  {
+                    fieldId: presetView.before.fieldId,
+                    before: startOfUtcDay(
+                      this.#options.clock?.() ?? new Date(),
+                    ),
+                  },
+                ],
+              }
+            : {}),
+          ...(conditions
+            ? { conditions: conditions as unknown as ImmutableJsonValue }
+            : {}),
+          ...(parent ? { parentScope: parent } : {}),
+        },
+      },
+      this.#options.companyId,
+    );
+  }
+
+  /** Pause, go on or stop: no new change, so nobody is asked. */
+  #turnJob(
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    const { turn } = intent;
+    const jobId = requiredText(intent.job, 'job');
+    if (turn !== 'pause' && turn !== 'goOn' && turn !== 'stop')
+      throw new ToolInputError('turn: pause, goOn, stop, undo or rest');
+    const { companyId } = this.#options;
+    return this.#run(async (view) => ({
+      outcome: 'done',
+      bulk: await this.#standing(
+        view,
+        await this.#bulkJobs.turn(view, companyId, jobId, turn),
+      ),
+    }));
+  }
+
+  async #standing(
+    view: RequestRuntimeView,
+    job: BulkJob,
+  ): Promise<ImmutableJsonValue> {
+    const bulkJobs = this.#bulkJobs;
+    const [left, notDone] =
+      job.skipped + job.failed > 0
+        ? await Promise.all([
+            bulkJobs.reasons(view, job.companyId, job.jobId),
+            bulkJobs.records(
+              view,
+              job.companyId,
+              job.jobId,
+              ['failed', 'skipped'],
+              0,
+              10,
+            ),
+          ])
+        : [[], []];
+    return bulkStanding(job, left, notDone);
+  }
+
+  /**
+   * Begins the job under its key and does it for a moment, so that a small one
+   * is over with this answer. A larger one runs on without this chat.
+   */
+  async #runJob(
+    plan: StoredPlan,
+    step: PlanStep,
+    {
+      key,
+      showed,
+    }: { readonly key: string; readonly showed: readonly string[] },
+    signal?: AbortSignal,
+  ): Promise<StepResult> {
+    const { companyId } = this.#options;
+    const { jobId } = step.bulk!.job;
+    let job = await this.#run(async (view) => {
+      const { kind, recordTypeIds } = this.#factsOf(
+        step,
+        await this.#partOf(view),
+      );
+      return this.#bulkJobs.begin(view, companyId, jobId, key, {
+        kinds: [kind],
+        recordTypeIds,
+        amount: step.amount ?? null,
+        byPerson: plan.approvedByPerson,
+        showed,
+      });
+    }, plan.approvedByPerson);
+    // From here on it is under way, whatever becomes of this wait or of the
+    // words about it: told as failed, it would be planned a second time.
+    try {
+      job = await this.#whileItRuns(jobId, BULK_WAIT_MILLISECONDS, signal);
+    } catch {
+      // The worker goes on with it; what was read last is told.
+    }
+    return {
+      step: step.step,
+      operationId: step.operation.operationId,
+      outcome: 'succeeded',
+      recordId: null,
+      revision: null,
+      bulk: await this.#run((view) => this.#standing(view, job)).catch(() =>
+        bulkStanding(job, [], []),
+      ),
+    };
+  }
+
+  /** Does its pieces here until it is over or the time is. A person's Stop of
+   * this chat stops the job that it waits for. */
+  async #whileItRuns(
+    jobId: string,
+    milliseconds: number,
+    signal?: AbortSignal,
+    leave?: AbortSignal,
+  ): Promise<BulkJob> {
+    const { companyId } = this.#options;
+    const until = performance.now() + milliseconds;
+    for (let before = -1; ;) {
+      if (leave?.aborted) throw new DeedNotKept({ cause: leave.reason });
+      if (signal?.aborted)
+        return this.#run((view) =>
+          this.#bulkJobs.turn(view, companyId, jobId, 'stop'),
+        );
+      const job = await this.#run((view) =>
+        this.#bulkJobs.advance(view, companyId, jobId, 1_000, signal),
+      );
+      if (job.state !== 'running') return job;
+      if (performance.now() >= until) return job;
+      const now = job.done + job.skipped + job.failed;
+      // The rest is in other hands.
+      if (now === before)
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      before = now;
+    }
+  }
+
+  /** Every change was read back by its own operation; this counts them. */
+  async #verifyJob(
+    planId: string,
+    jobId: string,
+    toTheEnd: boolean,
+    signal?: AbortSignal,
+    leave?: AbortSignal,
+  ): Promise<ImmutableJsonValue> {
+    const { companyId } = this.#options;
+    const job = toTheEnd
+      ? await this.#whileItRuns(jobId, Number.POSITIVE_INFINITY, signal, leave)
+      : await this.#run((view) => this.#bulkJobs.look(view, companyId, jobId));
+    this.#verified.add(planId);
+    return {
+      operationSessionId: planId,
+      verified: job.state === 'done' && job.failed === 0,
+      bulk: await this.#run((view) => this.#standing(view, job)),
+    };
+  }
+
   // ------------------------------------------------------------------ verify
 
   async #verify(
     input: Record<string, ImmutableJsonValue>,
+    signal?: AbortSignal,
+    leave?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
     const planId = requiredText(
       input.operationSessionId ?? input.planId,
@@ -3513,6 +4766,14 @@ export class OperationsAgentSession {
     if (!plan?.execution)
       throw new ToolInputError(`no executed plan ${planId} in this session`);
     const execution = plan.execution;
+    if (plan.steps[0]?.bulk && execution.results[0]?.outcome === 'succeeded')
+      return this.#verifyJob(
+        planId,
+        plan.steps[0].bulk.job.jobId,
+        input.verificationScope === 'finished',
+        signal,
+        leave,
+      );
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const checks: ImmutableJsonValue[] = [];
@@ -3869,6 +5130,26 @@ function actionLabel(operation: RegisteredOperationDefinition): string {
   return [verb.charAt(0).toUpperCase() + verb.slice(1), ...words].join(' ');
 }
 
+/** Its number and name, as far as this person may see them. */
+const numberAndName = (view: RequestRuntimeView, record: SemanticRecordDto) =>
+  recordNumberAndName(record, recordLabelFields(view, record.entityId));
+
+/** How the card for a yes names the record of a step. */
+function targetWords(step: PlanStep) {
+  if (typeof step.recordId !== 'string')
+    return { targetText: refText(step.recordId) };
+  // A record that is only made has no number yet, and no page.
+  if (effectKind(step.operation) === 'createRecordEffect')
+    return { targetText: null };
+  const kind = step.noun ?? 'record';
+  return {
+    targetText:
+      step.targetLabel ??
+      `${kind.charAt(0).toUpperCase()}${kind.slice(1)} without a name`,
+    targetEntityId: step.entity,
+  };
+}
+
 /** A record's human name: its number, name, SKU or code, when it has one. */
 function recordLabel(record: SemanticRecordDto): string | null {
   for (const suffix of ['_number', '_name', '_sku', '_code']) {
@@ -3907,21 +5188,6 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  * An execution's receipt. Values are the execution's own read-back, or, for a
  * replay, `fresh` reads made now (a step missing from it shows no values).
  */
-/** Does the owner want a person warned of something before this move? */
-const warnsBeforeMove = (
-  catalog: readonly RegisteredOperationDefinition[],
-  operation: RegisteredOperationDefinition,
-): boolean =>
-  letsGoOfOthers(catalog, operation) ||
-  // SELL-HOME-1: which slip its stock still needs.
-  stockBesideMove(catalog, operation.effect) !== null ||
-  (operation.effect.kind === 'transitionStateEffect' &&
-    operation.effect.conditions?.some(
-      (c) =>
-        c.otherwise === 'warn' ||
-        // SELL-HOME-1: who has it is said before the yes, a refusal too.
-        (c.kind === 'notBooked' && c.nobodyHas === true),
-    ) === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};
 
@@ -3984,6 +5250,25 @@ function linesReview({
     ),
   };
 }
+const startOfUtcDay = (now: Date): string =>
+  `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+
+const isBulkIntent = (
+  intent: ImmutableJsonValue,
+): intent is Record<string, ImmutableJsonValue> =>
+  isRecord(intent) && ('selection' in intent || 'job' in intent);
+
+/** What the AI is told of a job before it runs: numbers, a few examples. */
+const previewOf = (preview: PlannedBulk): ImmutableJsonValue => ({
+  job: preview.job.jobId,
+  willChange: preview.job.total - preview.job.skipped,
+  leftAsTheyAre: preview.job.skipped,
+  examples: bulkExamples(preview.examples),
+  ...(preview.left.length > 0 ? { reasons: bulkLeft(preview.left) } : {}),
+  ...(preview.amounts && Object.keys(preview.amounts).length > 0
+    ? { together: preview.amounts }
+    : {}),
+});
 
 function executionReport(
   plan: StoredPlan,
@@ -4009,6 +5294,7 @@ function executionReport(
             })),
           }
         : {}),
+      ...(result.bulk === undefined ? {} : { bulk: result.bulk }),
       ...(fresh
         ? fresh.has(result.step)
           ? { values: fresh.get(result.step)! }
@@ -4265,6 +5551,25 @@ function sameRelease(a: PlanRelease, b: PlanRelease): boolean {
  * The typed, recoverable answer when the active release changed after the
  * plan was made: nothing more runs; what already committed is listed.
  */
+/**
+ * Whether the talk with the database broke off, so that nobody was told how it
+ * ended: the network's codes, and PostgreSQL's for a connection that is gone.
+ */
+export function connectionLost(error: unknown): boolean {
+  for (let at = error, deep = 0; at instanceof Error && deep < 8; deep += 1) {
+    const code = 'code' in at ? String(at.code) : '';
+    if (
+      /^(?:ECONN|EPIPE|ETIMEDOUT|08...$|57P0[1-3]$)/u.test(code) ||
+      /^(?:Connection terminated|Client has encountered a connection error)/u.test(
+        at.message,
+      )
+    )
+      return true;
+    at = at.cause;
+  }
+  return false;
+}
+
 /** The writers' retryable fence refusal (WRITE-FENCE-1), by its stable code. */
 function releaseMovedDuringWrite(error: unknown): boolean {
   return (
@@ -4316,7 +5621,10 @@ function planDigest(
           ...(step.issue
             ? {
                 reviewedInput: step.issue.review.input,
-                grant: step.issue.grant,
+                // A kept plan has no key; what the person read is bound then.
+                ...(step.issue.grant === undefined
+                  ? { review: step.issue.review }
+                  : { grant: step.issue.grant }),
               }
             : {}),
           ...(step.warnings ? { warnings: step.warnings } : {}),
@@ -4335,6 +5643,7 @@ function planDigest(
                 },
               }
             : {}),
+          ...(step.bulk ? { bulk: step.bulk } : {}),
         })),
       }),
     )

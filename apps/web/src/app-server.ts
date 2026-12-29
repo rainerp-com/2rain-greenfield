@@ -2115,7 +2115,9 @@ async function handleRequest(
       // panel comes along (end review X15).
       writeHtml(
         response,
-        assistant ? withAssistantPanel(customizePage) : customizePage,
+        assistant
+          ? withAssistantPanel(customizePage, assistant)
+          : customizePage,
       );
       return;
     }
@@ -2372,7 +2374,7 @@ async function handleRequest(
       assistant &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(toured, assistant.notice)
+        ? withAssistantPanel(toured, assistant)
         : toured,
     );
   } catch (error) {

@@ -38,6 +38,8 @@ import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
+import { recordGetOf } from './record-fact.js';
+import { isCompanyEntity } from './role-choices.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
 import { writeOffOffers } from './write-off.js';
@@ -49,7 +51,6 @@ import {
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
-import { recordGetOf } from './record-fact.js';
 
 /**
  * How an entry runs: through the booking writer, as the record's own move, or
@@ -102,6 +103,9 @@ export type StepEngineKind =
   | 'turnBack'
   | 'moveMoney'
   | 'writeOff'
+  | 'addAiLimit'
+  | 'liftAiLimit'
+  | 'stopBulkJob'
   | 'sayYes'
   | 'sayNo'
   | 'stopRun'
@@ -441,6 +445,12 @@ export interface StepButton {
     readonly address: string;
     readonly there: (surfacePayload: unknown) => boolean;
   };
+  /** No operation carries its right: an owner of the business alone has it, by
+   * their own hand. It rests on a query of the page it stands on; who presses is
+   * asked of the database by its engine, at the offer, the review and the yes.
+   * No list of steps, ticked row, import, company rule, tool of the AI or
+   * company's own code has a way to it. */
+  readonly ownerOnly?: true;
 }
 
 const CHANGED = [
@@ -549,6 +559,31 @@ const ANSWER_REFUSALS = {
 } as const;
 const ANSWERED_BEFORE =
   'Under its own lock the engine compares the request, the record and what was asked again. The names and the warnings are compared before that.';
+/** AI-BASE-1: the source whose rows are the limits a company set on its AI. */
+export const AI_LIMITS_SOURCE = 'northstar.ailimits:source.holding';
+/** BULK-1: the source whose rows are the changes to many records that run in a
+ * company. */
+export const BULK_JOBS_SOURCE = 'northstar.bulkjobs:source.running';
+/** On the page of a company, for whoever may read that company. */
+const onCompany = ({ part, operationsOf }: DesignIndex): StepOffer[] =>
+  part('entities')
+    .filter(({ lifecycle }) => lifecycle !== 'retired')
+    .map(({ entityId }) => String(entityId))
+    .filter(isCompanyEntity)
+    .flatMap((entityId) => {
+      const read = recordGetOf(
+        {
+          operations: operationsOf(entityId, 'createRecordEffect'),
+          queries: part('queries'),
+        },
+        entityId,
+      );
+      return read ? [{ entityId, operationIds: [String(read.queryId)] }] : [];
+    });
+const BY_AN_OWNER =
+  'an owner of the business does it by hand, on the page of the company';
+const NOT_BY_YOU =
+  'Only an owner of the business adds and lifts the limits of the AI. Nothing was changed.';
 
 const correctsTime = (operation: Row): StepOffer | null => {
   const clock = operation.timeClock as Row | undefined;
@@ -3163,6 +3198,123 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       says: 'All that is left of each ticked invoice is written off, each with a credit note of its own. No customer is told.',
     },
   },
+  // AI-BASE-1: what the AI of a company asks first, or never does.
+  addAiLimit: engine('addAiLimit', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Add an AI limit',
+      does: 'It adds one limit for the AI in this company: what it asks a person about first, or never does. A limit only takes away. It gives nobody a right.',
+      asks: [
+        {
+          id: 'how',
+          label: 'The AI',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'deeds',
+          label: 'What',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'records',
+          label: 'On',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'when',
+          label: 'When',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'above',
+          label: 'Only above this amount in one chat (empty: any amount)',
+          type: 'amount',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'currency',
+          label: 'Currency of that amount',
+          type: 'choice',
+          required: false,
+          starts: 'now',
+        },
+      ],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['the limit in words', 'from when it holds and for whom'],
+      refusals: { ...BUTTON_REFUSALS, notAllowed: NOT_BY_YOU },
+      again: 'The same form sent twice adds one limit.',
+      undo: { entry: 'liftAiLimit' },
+      compared: {
+        before:
+          'The company and the answers are compared. Nothing else that is there changes what this limit means.',
+      },
+      keys: 'form',
+    },
+  }),
+  liftAiLimit: engine('liftAiLimit', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: { row: AI_LIMITS_SOURCE },
+      label: 'Remove limit',
+      does: 'It ends one limit of the AI in this company. The AI may then do again what the person it works for may do. Who set it and who lifted it stays on record.',
+      asks: [],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['the limit in words', 'what the AI may do afterwards'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NOT_BY_YOU,
+        notFound: 'This limit does not hold any more, or it is not there.',
+      },
+      again: 'A second press finds the limit lifted and changes nothing.',
+      undo: { entry: 'addAiLimit' },
+      compared: {
+        before:
+          'The limit is compared. A limit is never changed, only lifted, and it is lifted once.',
+      },
+      keys: 'form',
+    },
+  }),
+  // BULK-1: an owner sees what runs in the company, and may stop it.
+  stopBulkJob: engine('stopBulkJob', ['record', 'value'], {
+    notAStep: BY_AN_OWNER,
+    button: {
+      version: 1,
+      on: { row: BULK_JOBS_SOURCE },
+      label: 'Stop this change',
+      does: 'It stops one change to many records that somebody began in this company. What was done stays done, and that person can put it back. The rest is not done.',
+      asks: [],
+      ownerOnly: true,
+      offered: { byDesign: onCompany },
+      reads: ['whose it is and on what records', 'how far it is'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'Only an owner of the business stops what somebody else began. Nothing was changed.',
+        notFound: 'This change does not run any more, or it is not there.',
+      },
+      again: 'A second press finds it stopped and changes nothing.',
+      undo: 'Whoever began it can go on with the rest, after reading it again.',
+      compared: {
+        before:
+          'The change is compared. How far it is may have moved on since it was read.',
+      },
+      keys: 'form',
+    },
+  }),
   // TICK-ACT-1: what the daily run of REPEAT-BILL-1 does, pressed by a person.
   prepareDue: engine('prepareDue', ['record', 'draft'], {
     notAStep: 'it goes over all records something is due on, a part at a time',
@@ -3344,7 +3496,7 @@ export interface OfferedStep {
 export function buttonOffers(
   definition: unknown,
 ): ReadonlyMap<string, readonly OfferedStep[]> {
-  // Each part of the design is taken out of it once, however many entries ask.
+  /** Each part is read from the design once, whichever entries ask for it. */
   const parts = new Map<string, readonly Row[]>();
   const rows = (key: string): readonly Row[] => {
     const known = parts.get(key);

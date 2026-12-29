@@ -811,10 +811,10 @@ export function createStepButtonGateway(options: {
     const { target } = revision;
     if (target.kind !== 'engineAction') return false;
     const engine = engines.of(entry.kind)!;
-    const { company, readsOnly } = entry.button;
+    const { company, readsOnly, ownerOnly } = entry.button;
     // Its engine asks the exact right of what was answered; and no operation
-    // carries the right to read.
-    if (target.needs === 'any' || readsOnly)
+    // carries the right to read, or an owner's own.
+    if (target.needs === 'any' || readsOnly || ownerOnly)
       return engine.may(view, thing, answers);
     // The company answered, or before that any the person has.
     const asked = !company
