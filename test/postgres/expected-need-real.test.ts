@@ -147,8 +147,8 @@ test(
               assert.deepEqual(asked, [
                 'northstar.buying:source.made_plan',
                 'northstar.buying:source.to_order',
-                `northstar.expected:source.things_${OUTLOOK}`,
-                `northstar.expected:source.times_${OUTLOOK}`,
+                'northstar.expected:source.things_custom_kiln_outlook',
+                'northstar.expected:source.times_custom_kiln_outlook',
               ]);
             },
           );
