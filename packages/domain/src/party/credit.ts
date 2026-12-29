@@ -6,8 +6,8 @@ export const CUSTOMER_CREDIT_BINDING =
   'northstar.sales:read_model.party_credit';
 /**
  * A customer's credit (SALES-EXTRAS): its limit, what its open invoices owe,
- * what its confirmed orders will still invoice, what the limit leaves, and
- * how that stands -- on the customer's page and on each of its orders.
+ * what its agreed work will still invoice, what the limit leaves, and how that
+ * stands, on the customer's page.
  */
 export const CREDIT_READ_MODEL_OUTPUTS = Object.freeze([
   'customer_credit_limit',
@@ -36,22 +36,7 @@ export function customerCreditQueries(
     schemaVersion: 'v6',
     targetId,
   });
-  // Three reads of one built-in document chain: all of them, or none.
-  const sold = [
-    'customer_invoice_list',
-    'sales_order_list',
-    'sales_order_line_list',
-  ].every(find);
-  const reads = {
-    companies: 'legal_entity_list',
-    ...(sold
-      ? {
-          invoices: 'customer_invoice_list',
-          orders: 'sales_order_list',
-          lines: 'commercial_lines',
-        }
-      : {}),
-  };
+  const reads = { companies: 'legal_entity_list' };
   const name = 'party_credit_get';
   return [
     {

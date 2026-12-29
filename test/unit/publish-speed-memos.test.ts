@@ -5,6 +5,7 @@
  * object; an unfrozen input is recomputed every time, so mutating it in place
  * changes the next answer (it was never stored).
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -18,7 +19,7 @@ import {
   PROJECTION_FAMILY_IDS,
   compileApplication,
 } from '../../packages/compiler/src/index.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from '../helpers/design-in-use.js';
 import { frozenLineStockBindings } from '../../packages/postgres-provider/src/line-stock-guard.js';
 import { datedBindings } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {

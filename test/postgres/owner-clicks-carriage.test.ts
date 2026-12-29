@@ -82,8 +82,8 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
         clock.mark('sign-in and warehouse');
 
         for (const design of [
-          SALE_DESIGNS[0]!,
           ...SUPPLY_DESIGNS,
+          SALE_DESIGNS[2]!,
           COST_BILL_DESIGN,
         ]) {
           const title =
@@ -439,7 +439,7 @@ test('an owner alone adds a carrier’s bill to what the goods cost by clicking'
           });
         assert.deepEqual(await figures(null), ['1200', '720', 2]);
         assert.deepEqual(
-          await figures('northstar.app:permission.vendor_bill_read'),
+          await figures('northstar.app:permission.custom_arrivals_read'),
           ['1200', undefined, 0],
           'a cost was told to somebody who may not read what items cost',
         );

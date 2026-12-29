@@ -11,8 +11,8 @@
  * application's runtime (`measuredApplication`), which verifies its
  * first-party releases. `killAt` is `scenarios` (once the verification has
  * written 200 change documents), `beforeCleanup` (the scenarios returned, no
- * record archived yet), `cleanup` (after 5 archives) or `recovery` (after 9
- * archives of a serial cleanup, whose order a later run repeats exactly), or
+ * record archived yet), `cleanup` (after 5 archives) or `recovery` (after the
+ * first 7 archives of a serial cleanup, whose order a later run repeats exactly), or
  * `none`. `combined` (approve only): the Customize service runs the combined
  * business installed with that many of its changes (`installableRelease`).
  *
@@ -103,7 +103,7 @@ async function main(): Promise<void> {
           }
         : input.killAt === 'recovery'
           ? (archived: number) => {
-              if (archived === 9) die();
+              if (archived === 7) die();
             }
           : () => undefined;
   if (input.run === 'approve') {

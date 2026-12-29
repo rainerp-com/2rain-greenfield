@@ -107,7 +107,7 @@ import {
 import {
   canonicalize,
   canonicalizeAndHash,
-  isStockCostSource,
+  readsStockCost,
   sharedRecordPermissionId,
   STOCK_COST_UNSEEN_PERMISSION_ID,
   STOCK_COST_UNSEEN_RESOURCE_ID,
@@ -3969,9 +3969,7 @@ function withTick(
   const { permissionId, resourceId } = read;
   const shared = resourceId && sharedRecordPermissionId(resourceId);
   const unseen =
-    (effect === 'issue' || effect === 'return') &&
-    resourceId !== null &&
-    (read.costSource === true || isStockCostSource(resourceId));
+    (effect === 'issue' || effect === 'return') && readsStockCost(read);
   return {
     permissionId,
     resourceId,
@@ -4021,11 +4019,10 @@ export async function requireDocumentReads(
   );
   if (!missing.rowCount) return;
   // LOST-UNIT-2: that costs are the reason, where nothing else is missing.
-  if (
-    missing.rows.every(
-      ({ resource }) => resource !== null && isStockCostSource(resource),
-    )
-  )
+  const costs = new Set(
+    reads.filter(readsStockCost).map(({ resourceId }) => resourceId),
+  );
+  if (missing.rows.every(({ resource }) => costs.has(resource)))
     throw costsNotSeen();
   return unavailable();
 }

@@ -5,7 +5,9 @@
  * It drafts nothing and grants nothing: the choices go through the same
  * preview, save, review and approval as any other the Builder makes.
  */
+import { LINE_STOCK_SENTENCES } from './apply/line-stock.js';
 import { slug, lineTableEntityId, recordTypeEntityId } from './apply/shared.js';
+import { takesAtCost } from './line-stock.js';
 import {
   draftLinkedDocument,
   draftReceiptPayable,
@@ -532,7 +534,7 @@ export function starterProgress(
         ...shared,
         state: 'closed',
         names: starterNames(step),
-        reason: `Opens once ${missing.map((id) => label.get(id)!).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} live.`,
+        reason: opensOnce(missing.map((id) => label.get(id)!)),
       };
     if (step.kind === 'parts') {
       const at = design
@@ -584,6 +586,7 @@ export function starterProgress(
       }
       if (!saved.live) own.push({ ...saved, names });
     }
+    const waits = costWaits(starter, step, design, label);
     // An open request outranks a newer draft: it is what is being decided.
     const state = (one: StarterChange): StarterState =>
       one.request ? (REQUEST_STATES[one.request.status] ?? 'refused') : 'saved';
@@ -597,10 +600,47 @@ export function starterProgress(
           patchId: shown.patchId,
           ...(shown.request && { reason: shown.request.sentence }),
         }
-      : { ...shared, state: 'open', names: starterNames(step) };
+      : waits !== undefined
+        ? {
+            ...shared,
+            state: 'closed',
+            names: starterNames(step),
+            reason: waits,
+          }
+        : { ...shared, state: 'open', names: starterNames(step) };
   });
   return { steps, live };
 }
+
+/**
+ * Why a step that takes stock at its cost cannot be taken yet: nothing in the
+ * design brings goods in at one (COST-HOME-1). It names the starter's own step
+ * that does, or says in words what to add first.
+ */
+function costWaits(
+  starter: StarterDefinition,
+  step: StarterStep,
+  design: Readonly<Record<string, unknown>> | undefined,
+  label: ReadonlyMap<string, string>,
+): string | undefined {
+  if (
+    step.kind !== 'record' ||
+    step.stock !== 'demandAndTakeWithCost' ||
+    !design ||
+    takesAtCost(design)
+  )
+    return undefined;
+  const brings = starter.steps.find(
+    (one) =>
+      one.kind === 'record' && one.stock === 'receiveAgainstSupplyWithCost',
+  );
+  return brings
+    ? opensOnce([label.get(brings.id) ?? brings.name])
+    : LINE_STOCK_SENTENCES.costSource;
+}
+
+const opensOnce = (names: readonly string[]): string =>
+  `Opens once ${names.join(' and ')} ${names.length === 1 ? 'is' : 'are'} live.`;
 
 /** Where a step made of parts is: in the live design, or in a saved change. */
 function partsProgress(

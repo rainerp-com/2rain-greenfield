@@ -18,6 +18,7 @@ import {
 import {
   assertSameBothWays,
   recordedChanges,
+  takenBy,
 } from '../helpers/stored-start.js';
 import { tryStepsOn } from '../helpers/three-in-one-setup.js';
 
@@ -30,12 +31,21 @@ const { designs } = JSON.parse(
 const chains = Object.entries(designs).flatMap(([name, { chain }]) =>
   chain ? [[name, chain] as const] : [],
 );
-assert.ok(chains.length >= 2);
+/** Of 33 and 88 changes, those that touch no built-in order or bill. */
+const TAKEN: Readonly<Record<string, number>> = {
+  'three in one': 32,
+  'combined rental, repair and distribution': 84,
+};
+assert.deepEqual(
+  chains.map(([name]) => name).sort(),
+  Object.keys(TAKEN).sort(),
+);
 
 for (const [name, chain] of chains)
   test(`${name}: every change gives the same design from the stored release as from the replayed chain`, () => {
-    assert.ok(chain.length > 1);
-    assertSameBothWays(name, base, recordedChanges(chain));
+    const taken = takenBy(base, recordedChanges(chain));
+    assert.equal(taken.length, TAKEN[name]);
+    assertSameBothWays(name, base, taken);
   });
 
 // What a save settles after every change, a platform upgrade settles too.

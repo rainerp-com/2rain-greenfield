@@ -5,6 +5,7 @@
  * lacks the right to add its cost to stock, or may not read what the goods
  * cost, reads exactly what a design without the choice says.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { UUID } from 'node:crypto';

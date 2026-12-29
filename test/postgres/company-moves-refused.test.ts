@@ -3,6 +3,7 @@
  * INTERCO-STOCK-1: what stops a move between two companies stops it whole, in
  * words, and before the yes. Nothing is written in either company.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

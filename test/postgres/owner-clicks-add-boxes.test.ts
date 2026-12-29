@@ -113,11 +113,12 @@ test('an owner adds clocked time, stock cost and an invoice to a record type alr
           await approveOnDecisions(page, title, true, says);
           await waitUntilLive(o, title, entry);
         };
-        await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
+        // Goods come in at a cost first; only then can a job take them at one.
         for (const design of SUPPLY_DESIGNS) {
           assert.ok(design.kind === 'record');
           await goLive(await clickRecordDesign(o, design), design.entry);
         }
+        await goLive(await clickRecordDesign(o, JOB_PLAIN), 'Jobs');
         clock.mark('three designs, no box ticked');
 
         // Accounts for the receipt and for the take. Later only the take is

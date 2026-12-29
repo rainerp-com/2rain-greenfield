@@ -6,6 +6,7 @@
  * or under a permission every "all" role would hold; the Builder's box, its
  * saved form and the scripted AI drafter give the same member.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';

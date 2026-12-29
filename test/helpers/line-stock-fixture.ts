@@ -17,6 +17,8 @@ import {
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
+import { withDeliveries, withPurchases } from './cost-home-designs.js';
+
 export const NS = 'northstar.app';
 export type Authored = Record<string, unknown>;
 export const ent = (local: string) => `${NS}:entity.custom_${local}`;
@@ -173,5 +175,19 @@ export function parse(input: unknown): CustomizationPatch {
 export function applyChain(chain: readonly unknown[], from = base()) {
   return applyCustomizationPatches(from, chain.map(parse), undefined, true);
 }
+
+/**
+ * The first-party base of a company that says how goods come in at a cost:
+ * its own purchases and deliveries. Taking stock at cost needs that first.
+ */
+let arrivals: Authored | undefined;
+export const baseWithArrivals = (): Authored =>
+  structuredClone(
+    (arrivals ??= withDeliveries(withPurchases(base())) as Authored),
+  );
+export const applyChainWithArrivals = (
+  chain: readonly unknown[],
+  from = baseWithArrivals(),
+) => applyChain(chain, from);
 
 export { serializeRelease };

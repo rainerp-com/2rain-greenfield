@@ -4,6 +4,7 @@
  * the supplier and beside parts that are merged, and who may read any of it.
  * The expected cents are this file's own arithmetic.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

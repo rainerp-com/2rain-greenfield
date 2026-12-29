@@ -7,6 +7,7 @@
  * silent-harm claim has a case in
  * test/evidence/APPROVE-BY-AMOUNT-1.expected-red.json.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

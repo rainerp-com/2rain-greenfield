@@ -232,7 +232,7 @@ test('the approver reads what starts the automation, in the words of the screen'
     workflowStartWords(definition(trigger).trigger, release.revision);
   assert.equal(
     words('goodsReceiptPosted'),
-    'A posted goods receipt starts it.',
+    'Nothing here starts it: this version posts no goods receipt of its own.',
   );
   assert.equal(
     words(moved(SLIP, 'taken', 'ready')),

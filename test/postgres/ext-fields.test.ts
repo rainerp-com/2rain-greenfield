@@ -5,6 +5,7 @@
  * and invoiced; quantities, amounts and reconciliation equal a second tenant
  * that added nothing.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import test from 'node:test';

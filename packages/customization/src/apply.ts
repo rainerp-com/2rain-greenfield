@@ -71,6 +71,7 @@ import { requireApproval } from './apply/approval.js';
 import { addLinkedStep } from './apply/linked-step.js';
 import { addLineTable } from './apply/line-table.js';
 import { addPricedRecord } from './apply/priced-record.js';
+import { settleCreditWords } from './credit-limit-draft.js';
 import { unnamedTakenTotal } from './priced-bill-copies.js';
 import {
   addLink,
@@ -128,6 +129,7 @@ import {
   removeCompanyRule,
   saveLogicBlock,
   saveWorkflow,
+  workflowNeverStarts,
 } from './apply/workflow.js';
 import {
   applyDescribed,
@@ -446,6 +448,8 @@ export function applyCustomizationPatches(
     const links = requiredLinksProblem(authored, members);
     if (links)
       return Object.freeze({ ...links, patchIndex: patches.length - 1 });
+    const idle = workflowNeverStarts(authored, members);
+    if (idle) return Object.freeze({ ...idle, patchIndex: patches.length - 1 });
   }
   applier?.[keep](
     base,
@@ -973,6 +977,7 @@ export function settleApplied(authored: Json): void {
   // LABOUR-COST-1 (owner ruling 4): a permission minted for a record type
   // given by name only is born given by name only.
   keepByNameFamilies(authored);
+  settleCreditWords(authored);
 }
 
 export function applyOne(

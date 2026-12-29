@@ -372,10 +372,6 @@ import {
   type AppliedTone,
 } from '../../../packages/canonical-model/src/surface-presentation.js';
 import type { CompiledPresentation } from '../../../packages/canonical-model/src/schemas.js';
-import {
-  renderReceivingNavigation,
-  type ReceivingNavigation,
-} from './receiving-section.js';
 import { sharedListView } from './list-runtime.js';
 import {
   renderLauncherAction,
@@ -968,7 +964,6 @@ export type SurfaceDataRenderState =
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
       readonly contactNotices?: readonly string[];
       readonly inquirySection?: RecordInquirySection;
-      readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: readonly PopupButton[];
       /** SCREENS-UPGRADE-1: the record page's buttons, on its edit form too. */
@@ -7710,7 +7705,7 @@ function renderSections(context: SurfaceComponentContext): string {
         ];
     return slotPanel(
       context,
-      `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout?.parts ? members.join('') : inOrder(members)}`,
+      layout?.parts ? members.join('') : inOrder(members),
       'sections-slot',
     );
   }

@@ -4,6 +4,7 @@
  * their books. A number that went over is found once, in the company that has
  * it, with its history in both.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

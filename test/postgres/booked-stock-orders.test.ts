@@ -5,6 +5,7 @@
  * reserve what a booking holds; a reservation made earlier stays, and the
  * unit's Hand over and Return name the order it is for.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';

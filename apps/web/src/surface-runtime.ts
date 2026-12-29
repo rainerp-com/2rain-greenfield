@@ -1803,7 +1803,6 @@ export interface SurfaceRuntimeGateways {
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport?: RecordFileImportGateway;
   readonly viewportNavigation?: boolean;
-  readonly applicationExtension?: SurfaceRuntimeApplicationExtension;
   readonly draftRecordTemplate?: (
     binding: RecordTemplateBinding,
     request: string,
@@ -1839,26 +1838,6 @@ export interface SurfaceRuntimeGateways {
   readonly operationMediation: SemanticOperationMediationAuthority;
   readonly operationGateway: SemanticOperationGateway;
   readonly queryGateway: SemanticQueryGateway;
-}
-
-type ReadySurfaceData = Extract<SurfaceDataRenderState, { status: 'READY' }>;
-
-export interface SurfaceRuntimeApplicationExtension {
-  augmentRecordData(context: {
-    readonly binding: CompiledSurfaceDataBinding;
-    readonly data: ReadySurfaceData;
-    readonly legalEntitySelection: readonly string[];
-    readonly queryGateway: SemanticQueryGateway;
-    readonly surface: CompiledSurfaceDefinition;
-    readonly surfaces: readonly CompiledSurfaceDefinition[];
-    readonly view: RuntimeViewContract.RequestRuntimeView;
-  }): Promise<ReadySurfaceData>;
-  refreshAfterOperation(context: {
-    readonly binding: CompiledSurfaceDataBinding;
-    readonly intent: SurfaceOperationIntent;
-    readonly surface: CompiledSurfaceDefinition;
-    readonly surfaces: readonly CompiledSurfaceDefinition[];
-  }): boolean;
 }
 
 export type SurfaceRuntimeSubmission = Readonly<Record<string, string>>;
@@ -4355,22 +4334,6 @@ async function renderSurfaceRuntimeWithDataInContext(
             data.composition,
           ),
         };
-      }
-      if (
-        data.status === 'READY' &&
-        !selection.selected.composition &&
-        selection.selected.surfaceRole === 'record' &&
-        gateways.applicationExtension
-      ) {
-        data = await gateways.applicationExtension.augmentRecordData({
-          binding,
-          data,
-          legalEntitySelection,
-          queryGateway: gateways.queryGateway,
-          surface: selection.selected,
-          surfaces: selection.surfaces,
-          view,
-        });
       }
       if (
         data.status === 'READY' &&
@@ -12604,17 +12567,11 @@ async function submitSurfaceRuntimeIntentInContext(
     return renderSurfaceRuntimeWithData(view, url.href, gateways, feedback);
   }
   if (
-    gateways.applicationExtension?.refreshAfterOperation({
-      binding,
-      intent,
-      surface: selection.selected,
-      surfaces: selection.surfaces,
-    }) === true ||
     // WAITING-STOCK-1: and a hold's, which says who has the goods now.
-    (intent === 'command' &&
-      (selection.selected.composition ||
-        result.readBack.entityId.endsWith(':entity.reservation')) &&
-      pageRecordId === result.readBack.recordId)
+    intent === 'command' &&
+    (selection.selected.composition ||
+      result.readBack.entityId.endsWith(':entity.reservation')) &&
+    pageRecordId === result.readBack.recordId
   )
     // A composed record page refreshes its bound reads. Commands sent without
     // a record in the URL and archive responses use the operation read-back.

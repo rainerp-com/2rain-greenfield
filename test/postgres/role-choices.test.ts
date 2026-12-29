@@ -4,6 +4,7 @@
  * not. The ticks are written as the grants 0301 turns them into, on the role a
  * person holds in one company, and asked through the real gateway and pages.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';

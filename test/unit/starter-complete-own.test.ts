@@ -33,6 +33,11 @@ function take(shop: Company, starter: StarterDefinition, ...ids: string[]) {
   assert.ok('change' in set, `${ids.join()}: ${JSON.stringify(set)}`);
   shop.put(set.change);
 }
+/** An order takes goods at their cost, so what brings them in comes first. */
+const BUYS = ['purchase-orders', 'goods-receipts'];
+const sells = (shop: Company) => {
+  for (const id of [...BUYS, 'sales-orders']) take(shop, SHOP, id);
+};
 const compiles = (shop: Company, what: string) => {
   const compiled = compileRental(
     shop.design() as never,
@@ -62,12 +67,15 @@ const stock = (shop: Company) => {
 test('a step is known as live whichever other steps its change carried', () => {
   // What is live already, and what then goes into one change.
   const goes: readonly (readonly [readonly string[], readonly string[]])[] = [
-    [[], ['purchase-orders', 'sales-orders']],
-    [['sales-orders'], ['purchase-orders', 'customer-returns']],
+    [[], ['purchase-orders']],
+    [['purchase-orders'], ['goods-receipts', 'buying-list']],
     [
-      ['sales-orders'],
+      [...BUYS, 'sales-orders'],
+      ['customer-returns', 'supplier-bills'],
+    ],
+    [
+      [...BUYS, 'sales-orders'],
       [
-        'purchase-orders',
         'customer-payments',
         'list-price',
         'approve-changes',
@@ -78,16 +86,15 @@ test('a step is known as live whichever other steps its change carried', () => {
       ],
     ],
     [
-      ['sales-orders', 'customer-returns', 'credit-notes'],
-      ['purchase-orders', 'return-credit', 'customer-refunds'],
+      [...BUYS, 'sales-orders', 'customer-returns', 'credit-notes'],
+      ['supplier-bills', 'return-credit', 'customer-refunds'],
     ],
-    [['purchase-orders'], ['sales-orders', 'goods-receipts', 'buying-list']],
     [
       ['purchase-orders', 'goods-receipts'],
       ['sales-orders', 'supplier-bills', 'goods-back'],
     ],
     [
-      ['purchase-orders', 'sales-orders', 'goods-receipts'],
+      [...BUYS, 'sales-orders'],
       ['supplier-bills', 'goods-back', 'hold-stock', 'papers'],
     ],
     [
@@ -110,11 +117,11 @@ test('a step is known as live whichever other steps its change carried', () => {
   }
   // What leans on the returns alone opens.
   const shop = company(SHOP);
-  take(shop, SHOP, 'sales-orders');
-  take(shop, SHOP, 'purchase-orders', 'customer-returns');
+  sells(shop);
+  take(shop, SHOP, 'customer-returns');
   take(shop, SHOP, 'credit-notes');
   assert.equal(shop.state('return-credit'), 'open');
-  assert.equal(shop.state('goods-receipts'), 'open');
+  assert.equal(shop.state('supplier-bills'), 'open');
 });
 
 const OWN_STAGE = {
@@ -131,7 +138,7 @@ const THREE = ['hold-stock', 'approve-changes', 'over-limit', 'credit-limit'];
 test('the stages a company takes goods at stay when stock is held', () => {
   const started = () => {
     const shop = company(SHOP);
-    take(shop, SHOP, 'purchase-orders', 'sales-orders');
+    sells(shop);
     return shop;
   };
   const { lines } = stock(started());
@@ -181,7 +188,7 @@ test('the stages a company takes goods at stay when stock is held', () => {
 
 test('an approval the company has on Open stays, and the steps go beside it', () => {
   const shop = company(SHOP);
-  take(shop, SHOP, 'purchase-orders', 'sales-orders');
+  sells(shop);
   const { lines } = stock(shop);
   shop.put({
     kind: 'extendLifecycle',
@@ -284,7 +291,7 @@ test('two starters stand beside each other, each with its own steps', () => {
 test('a stage of the company’s own before Open: the refusal says what to choose, and where', () => {
   const own = (transitions: readonly object[]) => {
     const shop = company(SHOP);
-    take(shop, SHOP, 'purchase-orders', 'sales-orders');
+    sells(shop);
     shop.put({
       kind: 'extendLifecycle',
       entity: ORDERS,
@@ -328,7 +335,7 @@ test('a stage of the company’s own before Open: the refusal says what to choos
 
 test('drafts that wait do not make the page work the steps out again', () => {
   const shop = company(SHOP);
-  take(shop, SHOP, 'purchase-orders', 'sales-orders');
+  sells(shop);
   const { lines } = stock(shop);
   // One step cannot be drafted here at all; that is found out once, too.
   shop.put({

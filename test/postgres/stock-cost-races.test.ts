@@ -4,6 +4,7 @@
  * holds one act open on its own connection, proves the other waits for it, and
  * then counts the cents once.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

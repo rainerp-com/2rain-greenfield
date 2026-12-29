@@ -7,6 +7,7 @@
  * to write nothing. Reference scripts show the rule passing correct work for
  * a reversible create and update and for the customized record type.
  */
+import '../helpers/use-orders-design.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';

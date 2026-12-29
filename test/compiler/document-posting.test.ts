@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
 import { withoutCommerceReaders } from '../helpers/without-stated-total.js';
 import { withoutNumberInputs } from '../helpers/without-line-numbers.js';
 import { STOCK_ACCOUNTING_OPERATION_READER } from '../../packages/canonical-model/src/stock-accounting.js';
@@ -35,7 +36,6 @@ import {
   PROJECTION_FAMILY_IDS,
   compileApplication,
 } from '../../packages/compiler/src/index.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertPinnedOperationDefinition } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   compilerInput,

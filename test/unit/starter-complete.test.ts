@@ -31,10 +31,10 @@ for (const [trade, starter] of [
   ['a distributor', SHOP],
   ['a repair shop with a counter', REPAIR_SHOP],
 ] as const)
-  test(`${trade}: every step goes live in five changes, and it compiles`, () => {
+  test(`${trade}: every step goes live in six changes, and it compiles`, () => {
     const shop = company(starter);
     const rounds = takeAll(shop);
-    assert.equal(rounds.length, 5, JSON.stringify(rounds));
+    assert.equal(rounds.length, 6, JSON.stringify(rounds));
     assert.deepEqual(rounds.at(-1), ['credit-limit'], 'reviewed by itself');
     assert.deepEqual(
       Object.entries(shop.states()).filter(([, state]) => state !== 'live'),
@@ -112,8 +112,13 @@ test('each step can be left out, and only what leans on it stays closed', () => 
 
 test('the credit limit alone stops; the way over it has to come first', () => {
   const shop = company(SHOP);
-  for (const ids of [['purchase-orders', 'sales-orders'], ['credit-limit']]) {
-    const set = shop.draft(ask(SHOP, ...ids));
+  for (const id of [
+    'purchase-orders',
+    'goods-receipts',
+    'sales-orders',
+    'credit-limit',
+  ]) {
+    const set = shop.draft(ask(SHOP, id));
     assert.ok('change' in set, refusal(set));
     shop.put(set.change);
   }
@@ -128,17 +133,24 @@ test('the credit limit alone stops; the way over it has to come first', () => {
 test('what cannot be taken together or yet is refused in words', () => {
   const shop = company(SHOP);
   assert.match(
-    refusal(shop.draft(ask(SHOP, 'sales-orders', 'hold-stock'))),
+    refusal(shop.draft(ask(SHOP, 'purchase-orders', 'hold-stock'))),
     /Hold stock for open lines: Not open yet\. Opens once Purchase orders and Sales orders are live/u,
+  );
+  // An order takes goods at their cost; nothing here brings any in at one yet.
+  assert.match(
+    refusal(shop.draft(ask(SHOP, 'purchase-orders', 'sales-orders'))),
+    /Sales orders: Not open yet\. Opens once Goods receipts is live/u,
   );
   assert.match(refusal(shop.draft([])), /Tick at least one step/u);
   assert.match(
     refusal(shop.draft(ask(SHOP, 'sales-orders', 'sales-orders'))),
     /asked for twice/u,
   );
-  const first = shop.draft(ask(SHOP, 'purchase-orders', 'sales-orders'));
-  assert.ok('change' in first);
-  shop.put(first.change);
+  for (const id of ['purchase-orders', 'goods-receipts', 'sales-orders']) {
+    const set = shop.draft(ask(SHOP, id));
+    assert.ok('change' in set, refusal(set));
+    shop.put(set.change);
+  }
   assert.match(
     refusal(shop.draft(ask(SHOP, 'list-price', 'credit-limit'))),
     /is reviewed by itself/u,

@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
 import { RecordFollowsReview } from '../../packages/runtime/src/record-follows.js';
 import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import {
@@ -49,7 +50,6 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { Server } from 'node:http';
 import test from 'node:test';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import {
   InventoryPostingError,
   STOCK_ACTION_NOT_ENABLED_SENTENCE,
@@ -119,7 +119,6 @@ import {
   type RuntimeProjection,
 } from '../../packages/runtime/src/request-runtime-view.js';
 import { createSurfaceRuntimeServer } from '../../apps/web/src/app-server.js';
-import { COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION } from '../../apps/web/src/sales-section.js';
 import {
   renderFormSectionNavigation,
   renderSurfaceDataComponent,
@@ -17541,7 +17540,6 @@ async function sectionBlocksRenders(): Promise<Record<string, string>> {
   });
   const gateways: SurfaceRuntimeGateways = {
     ...stated,
-    applicationExtension: COMPOSED_APPLICATION_SURFACE_RUNTIME_EXTENSION,
     clock: () => new Date('2026-10-02T12:00:00.000Z'),
     operationGateway: new SemanticOperationGateway(
       f.policy,
@@ -17617,7 +17615,6 @@ async function sectionBlocksRenders(): Promise<Record<string, string>> {
     ),
     gateways,
   );
-  assert.match(receiptPage.html, /data-receiving-navigation/u);
   out[`goods_receipt_detail.page.${receiptPage.statusCode}`] = normalize(
     receiptPage.html,
   );

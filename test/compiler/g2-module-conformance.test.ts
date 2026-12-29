@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -63,10 +64,8 @@ import {
   type UnboundPermissionAcknowledgementSubject,
 } from '../../packages/compiler/src/conformance.js';
 import type { CompilerExecutionOptions } from '../../packages/compiler/src/protocol.js';
-import {
-  APPLICATION_NAMESPACE,
-  composedApplicationDefinition,
-} from '../../packages/domain/src/app/builder.js';
+import { APPLICATION_NAMESPACE } from '../../packages/domain/src/app/builder.js';
+import { composedApplicationDefinition } from '../helpers/design-in-use.js';
 import { catalogModuleDefinition } from '../../packages/domain/src/catalog/index.js';
 import {
   narrowAcknowledgementToDeclared,
@@ -2286,7 +2285,7 @@ const RELEASE_SCRIPT = 'apps/web/scripts/compile-app-release.ts';
 
 type AcknowledgementEntry = { permissionId: string; resource: string };
 
-test('unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census', () => {
+test('unbound-permission acknowledgement: the unchanged frozen design builds only with its exact evaluator-binding census', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition(),
   );

@@ -1,3 +1,4 @@
+import '../../../../test/helpers/use-orders-design.js';
 import { performance } from 'node:perf_hooks';
 import { expect, test } from '@playwright/test';
 import pg from 'pg';

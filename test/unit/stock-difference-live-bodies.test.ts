@@ -5,6 +5,7 @@
  * stands again with the difference beside it. A clause lost in between, such as
  * what goods sent back to a supplier added, is found here.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';

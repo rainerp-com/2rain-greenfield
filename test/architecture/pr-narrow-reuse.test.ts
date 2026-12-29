@@ -1257,6 +1257,6 @@ test('ci.yml asks only for a pull request, after the records rule, and gives the
   const suites = ci.slice(ci.indexOf('\n  node-suites:'));
   assert.match(
     suites.slice(0, suites.indexOf('    steps:')),
-    /timeout-minutes: \$\{\{ needs\.select\.outputs\.tier == 'quick' && 45 \|\| 25 \}\}/u,
+    /timeout-minutes: \$\{\{ needs\.select\.outputs\.tier == 'quick' && 60 \|\| 25 \}\}/u,
   );
 });

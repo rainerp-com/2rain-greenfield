@@ -15,7 +15,9 @@ import test from 'node:test';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { withCustomerLink } from '../helpers/customer-link-fixture.js';
 import { pdfLayout } from '../helpers/document-email-changes.js';
+import { shippedApplication } from '../helpers/design-in-use.js';
 import { documentPdfText } from '../helpers/document-pdf-text.js';
+import { ARRIVAL, supplyChanges } from '../helpers/part-for-record-designs.js';
 import { deskAndOwner } from '../helpers/role-sends-desk.js';
 
 const N = 'northstar.app:';
@@ -126,17 +128,10 @@ const LESSON = papersOf('lesson', 'hourly_price');
 const PLATE = papersOf('plate', 'selling_price');
 const DINNER = papersOf('dinner', 'rate');
 const MADE = { lesson: LESSON, plate: PLATE, dinner: DINNER };
-/** What the owner's own query of item costs reads. */
-const COST_READS = [
-  'item',
-  'inventory_movement',
-  'goods_receipt',
-  'goods_receipt_line',
-  'vendor_bill',
-  'vendor_bill_line',
-  'purchase_order',
-  'purchase_order_line',
-];
+/** Who works with items and stock, and what the query of item costs reads once
+ * the company has arrivals of its own that bring goods in at a cost. */
+const STOCK_READS = ['item', 'inventory_movement'];
+const COST_READS = [...STOCK_READS, ARRIVAL, `${ARRIVAL}_lines`];
 const PRICE_LISTS = ['price_list', 'price_list_entry', 'price_list_assignment'];
 
 test(
@@ -389,7 +384,17 @@ test(
             { count: '2' },
             { item },
           );
-          await hold([KINDS.plate], TICKS);
+          // Nothing brings goods in at a cost yet: the owner, who typed the cost
+          // of the item, made the paper; a role with every right there is on
+          // items and stock is not told what the price is made of.
+          for (const reads of [[], STOCK_READS]) {
+            await hold([KINDS.plate, ...reads], TICKS);
+            await keptBack('plate', recordId, versionId);
+          }
+          for (const change of supplyChanges(shippedApplication()))
+            await f.live(change);
+          await papers.design();
+          await hold([KINDS.plate, ...STOCK_READS], TICKS);
           await keptBack('plate', recordId, versionId);
           await hold([KINDS.plate, ...COST_READS], TICKS);
           await goes('plate', recordId, versionId, /64\.00/u);

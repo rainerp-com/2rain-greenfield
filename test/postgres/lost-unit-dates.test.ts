@@ -3,6 +3,7 @@
  * LOST-UNIT-1B: “Report lost” where the time is billed by the order's own dates,
  * and an order may book a second unit.
  */
+import '../helpers/use-orders-design.js';
 import test, { after } from 'node:test';
 
 import {

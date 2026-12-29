@@ -1,4 +1,5 @@
 // postgres-suite: postgres-291 (estimate 369 s)
+import '../helpers/use-orders-design.js';
 import { stockIssueFixture } from '../helpers/document-stock-fixture.js';
 import { postingSnapshotPool } from '../helpers/posting-release-snapshot.js';
 import type { Authored } from '../helpers/open-item-fixture.js';
@@ -52,7 +53,7 @@ import {
   type ContentAddressedArtifact,
   type ProjectionManifestEnvelope,
 } from '../../packages/compiler/src/index.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/index.js';
+import { composedApplicationDefinition } from '../helpers/design-in-use.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
 import {
   SYSTEM_EXECUTION_PRINCIPAL,

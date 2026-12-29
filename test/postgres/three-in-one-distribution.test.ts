@@ -7,6 +7,7 @@
  * pages, the ledger and the stored movements agree to the cent. Goods coming
  * back are in `three-in-one-goods-back`.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

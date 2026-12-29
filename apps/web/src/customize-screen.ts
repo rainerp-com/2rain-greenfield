@@ -727,6 +727,8 @@ interface ActivationOutcome {
 interface LiveWorkflow {
   readonly workflowId: string;
   readonly trigger: string;
+  /** Nothing in this version starts it. */
+  readonly idle?: boolean;
   readonly body: string;
   readonly grants: {
     readonly queries: readonly string[];
@@ -3935,9 +3937,11 @@ function renderLiveWorkflow(workflow: LiveWorkflow): string {
     ...[...queries, ...reads].map((id) => `read ${describe(id)}`),
     ...proposes.map((id) => `ask a person to do ${describe(id)}`),
   ];
-  const summary = actions.length
-    ? `When ${trigger.toLowerCase()}, this workflow may ${new Intl.ListFormat('en').format(actions)}.`
-    : `This workflow starts when ${trigger.toLowerCase()}.`;
+  const summary = workflow.idle
+    ? 'Nothing starts this workflow any more. Make one that starts on one of your own record types.'
+    : actions.length
+      ? `When ${trigger.toLowerCase()}, this workflow may ${new Intl.ListFormat('en').format(actions)}.`
+      : `This workflow starts when ${trigger.toLowerCase()}.`;
   const grant = (label: string, ids: readonly string[]) =>
     `<dt>${label}</dt><dd>${ids.length ? ids.map((id) => `<code>${escapeHtml(id)}</code>`).join('<br>') : 'None'}</dd>`;
   return `<article><h3>${escapeHtml(describe(workflow.workflowId))}</h3>${workflow.rests ? `<p data-workflow-rests><strong>It rests: nothing starts it.</strong> ${escapeHtml(workflow.rests)}</p>` : `<p>${escapeHtml(summary)}</p>`}
@@ -4233,7 +4237,7 @@ function addFieldForm(options: string, several = true): string {
     `<form method="post" data-customize-form="addField"><fieldset class="panel"><legend>Add fields</legend><label>On <select name="entity" required>${options}</select></label> <label>Field name <input name="field_1_label" required></label> <label>Type ${typeSelect('field_1_type', 'Field type', false)}</label> <label>Unique value ${uniqueSelect('field_1_unique', 'Field uniqueness', true)}</label> <label>Choices <input name="field_1_options" placeholder="for a choice: Yes, No"></label> <fieldset><legend>For a decimal, quantity or money field</legend>${measureInputs('field_1', 'Field')}</fieldset>` +
     // The field picker's "Pick from" label sits on its own line: the web
     // layer's no-SQL scan reads a <select> and a later "from" on one line as SQL.
-    ` <label>Pick from <select name="field_1_pickFrom"><option value="">(typed text)</option>${options}</select></label><p class="hint">For a text field on a sales or purchase order that holds another record, such as a supplier: people choose that record by name.</p> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label>` +
+    ` <label>Pick from <select name="field_1_pickFrom"><option value="">(typed text)</option>${options}</select></label><p class="hint">For a text field on a record type that is entered with its lines in one document, where the text holds another record, such as a supplier: people choose that record by name.</p> <label><input type="checkbox" name="field_1_required"> Required (record types added here only)</label>` +
     // On a line of its own: the no-SQL scan reads a <select> and a later
     // "from" on one line as SQL.
     `<p class="hint">Who sees it: everybody who may open the record. A customer, an item and a location are read in every company. Money you add to one of these three is shown only to people who may read price lists, with what formulas and totals work out from it and what a button copies onto a record of yours. Invoices and orders show their prices to whoever may open them, and a value that a calculation of your own writes is shown to whoever opens that record. Use Money, not a decimal number, for a price.</p>` +

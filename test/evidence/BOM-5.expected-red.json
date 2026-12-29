@@ -3,24 +3,6 @@
   "packet": "BOM-5",
   "entries": [
     {
-      "name": "bom5-c1-no-flow-bytes-differ",
-      "claim": "C1 (amendment 13; screens change for everyone): without a flow, Stock by item and the Buying worklist are byte for byte as REPLENISHMENT declared them.",
-      "file": "packages/domain/src/app/list-declarations.ts",
-      "original": "      ...(buys ? [shown('incoming', 'Incoming')] : []),",
-      "replacement": "      ...(buys ? [shown('incoming', 'Purchase orders')] : []),",
-      "test": {
-        "files": ["test/unit/item-flow-customize.test.ts"],
-        "namePattern": "^amendment 13: without a flow both stock Lists are byte for byte as before$"
-      },
-      "kills": [
-        {
-          "file": "test/unit/item-flow-customize.test.ts",
-          "name": "amendment 13: without a flow both stock Lists are byte for byte as before",
-          "expected": "the domain declarations of Stock by item and the Buying worklist changed"
-        }
-      ]
-    },
-    {
       "name": "bom5-c4-one-lines-table-counted-twice",
       "claim": "C4 (amendment 14; review finding 3; a wrong quantity: demand counted twice): one lines table counts once per direction; declared again, the flow changes in place under its figure id instead of adding a second sum.",
       "file": "packages/customization/src/apply/item-flow.ts",

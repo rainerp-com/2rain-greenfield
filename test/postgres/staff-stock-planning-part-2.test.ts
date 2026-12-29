@@ -3,6 +3,7 @@
  * CI-SPEED-1: part 2 of 2 of staff-stock-planning.test.ts, split by top-level
  * test with no test changed; the shared world is ../helpers/staff-stock-planning-suite.ts.
  */
+import '../helpers/use-orders-design.js';
 import { firstPartyAuthored } from '../helpers/customization-fixture.js';
 import { rentalApplication } from '../helpers/line-totals-fixture.js';
 import { withReceiptBooks } from '../helpers/builder-stock-books.js';

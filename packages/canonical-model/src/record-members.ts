@@ -422,7 +422,7 @@ export const addField = z
     pickFrom: canonicalId
       .optional()
       .describe(
-        'Only for a text field on the header of a built-in order (Sales order, Purchase order): the listed record type whose ID it holds, such as northstar.app:entity.party for a supplier. People then choose the record by name with the ordinary picker instead of typing its ID.',
+        'Only for a text field on the header of a record type that is entered with its lines in a document editor: the listed record type whose ID it holds, such as northstar.app:entity.party for a supplier. People then choose the record by name with the ordinary picker instead of typing its ID.',
       ),
   })
   .superRefine((patch, context) => {

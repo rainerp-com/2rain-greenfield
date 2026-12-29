@@ -1,6 +1,6 @@
 # OUTSIDE-1-JOIN — the outside pages, the door, the visitor, the price of time and the company's own pages, joined
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
 Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
 no password, process, page or address, and the installer's word `outsideDoor` is stored for no company, also not in a seed or the demo.

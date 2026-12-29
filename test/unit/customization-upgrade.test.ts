@@ -1,3 +1,4 @@
+import '../helpers/use-orders-design.js';
 import {
   BEFORE_OWN_BILLS,
   becomesBill,

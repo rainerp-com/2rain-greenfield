@@ -16,7 +16,7 @@ import {
   type StoredRelease,
 } from '../../packages/postgres-provider/src/stored-release-proof.js';
 
-const { application, applications } = parseCompiledApplication(
+const { application, applications, bootstrap } = parseCompiledApplication(
   readCompiledRelease('apps/web/release/app.compiled') as unknown,
 );
 const company = { tenantId: 'company-a', environmentId: 'production' };
@@ -48,7 +48,8 @@ test('a release that is what it was stored as is proved, every one of the shippe
 
 test('an altered stored release is refused, whichever part of it was altered', () => {
   assert.notDeepEqual(altered, Buffer.from(stored.design));
-  const other = applications.at(-2)!;
+  // The lineage may hold one release; the empty one it began with is another.
+  const other = bootstrap;
   const plants: readonly [string, Partial<StoredRelease>, RegExp][] = [
     ['the design', { design: altered }, /not the one its release/u],
     [
