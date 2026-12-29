@@ -107,7 +107,8 @@ function assertStepSize(executable: string, input: string): void {
   }
 }
 
-async function runWorkflowThread(
+/** One step in a fresh thread of this process, which holds no login. */
+export async function runWorkflowThread(
   executable: string,
   input: string,
   options: WorkflowIsolateOptions,

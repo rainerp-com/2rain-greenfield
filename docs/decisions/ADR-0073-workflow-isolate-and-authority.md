@@ -927,6 +927,15 @@ tenant activates a workflow, together with a named owner and deputy in the
 [engine patch policy](../operations/engine-patch-policy.md). Neither option
 blocked slices 1 to 6; the local demo is the only place workflows run today.
 
+**Built, 29 December 2026 (CODE-ROOM-1).** Option A is there, for live steps, drafts and
+candidate admission, and for rules, queries, calculations and drawings: `code-room.ts`, with
+the guide in `docs/operations/code-room.md`. A draft's compiler runs in a room where nothing of
+the company runs, and each replayed step in a room of its own; the caller writes the journal and
+the verdict. The owner, 28 December 2026, asked "May one locked account run all the code a company
+writes?": "Yes, all of it." One account on each server, without logins and without a way to the
+database. It is a yes to the account, not to opening: live workflows of a real company stay
+closed, and still need the named owner and deputy.
+
 ### A7. Nice-to-haves
 
 - **Retry before quarantine on a CPU overrun.** An overrun today quarantines the
@@ -985,7 +994,7 @@ watching, posting without a person's yes, network access and tax each need the o
 own decision.
 
 Before anyone outside the platform team can write guest code, it runs in a process that
-holds no login and cannot read another process's logins.
+holds no login and cannot read another process's logins (A6: built by CODE-ROOM-1).
 
 ## Bakeoff
 

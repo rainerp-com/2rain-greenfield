@@ -636,6 +636,14 @@ jobs:
         env:
           CI_FILES: ${{ needs.select.outputs.files }}
         run: node --import tsx test/helpers/older-commits.ts compiler integration agent contracts quick
+      # CODE-ROOM-1: the rooms are tried here as on a server: under the AppArmor
+      # profile and the limits that we ship, for that one service, in this
+      # throw-away machine. No setting of the machine or the repository changes.
+      - name: Load the profile of the code room
+        run: |
+          sudo install -m 0644 docs/operations/code-room/erp-code-room.apparmor /etc/apparmor.d/erp-code-room
+          sudo apparmor_parser -r /etc/apparmor.d/erp-code-room
+          echo CODE_ROOM_TEST=unit >> "$GITHUB_ENV"
       - name: Run compiler tests
         run: corepack pnpm test:compiler
       - name: Run integration tests
@@ -1117,13 +1125,13 @@ jobs:
             744,
             770,
             796,
-            797,
-            759,
-            748,
-            763,
-            831,
-            740,
-            826,
+            850,
+            749,
+            746,
+            761,
+            820,
+            807,
+            817,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1394,12 +1402,13 @@ jobs:
             747,
             772,
             812,
-            824,
-            775,
-            757,
-            798,
-            832,
-            745,
+            797,
+            759,
+            748,
+            763,
+            831,
+            740,
+            826,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1667,12 +1676,12 @@ jobs:
             768,
             774,
             814,
-            737,
-            822,
-            760,
-            818,
-            806,
-            794,
+            824,
+            775,
+            757,
+            798,
+            832,
+            745,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1940,12 +1949,12 @@ jobs:
             769,
             784,
             830,
-            749,
-            746,
-            761,
-            820,
-            807,
-            817,
+            737,
+            822,
+            760,
+            818,
+            806,
+            794,
           ]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
