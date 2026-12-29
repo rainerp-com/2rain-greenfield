@@ -103,6 +103,7 @@ import {
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
 import { boundConditionSchema, conditionSchema } from './condition.js';
+import { ApprovalInOrderSchema } from './approval-steps.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { CompanyLookSchema } from './company-look.js';
@@ -844,6 +845,8 @@ const moveApprovalDefinition = z.strictObject({
   approver: ApprovalApproverSchema.optional(),
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
+  // APPROVAL-STEPS-1: steps by any condition, in the place of all of these.
+  inOrder: ApprovalInOrderSchema.optional(),
   kind: z.literal('moveApproval'),
   lines: ApprovalLinesSchema.optional(),
   requesterMayDecide: z.boolean().optional(),

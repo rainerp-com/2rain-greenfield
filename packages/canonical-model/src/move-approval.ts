@@ -25,6 +25,11 @@ import {
   type CompiledApprovalStep,
 } from './approval-amount.js';
 
+import {
+  compiledStepsInOrder,
+  type ApprovalInOrder,
+  type CompiledInOrder,
+} from './approval-steps.js';
 import { stateFieldIdOf } from './record-fact.js';
 
 export const MOVE_APPROVAL_OPERATION_READER = 39;
@@ -69,6 +74,9 @@ export interface CompiledMoveApproval {
   /** BILL-CONTROL-1: what its lines are compared with; the first step. */
   readonly lines?: CompiledApprovalLines;
   readonly steps?: readonly CompiledApprovalStep[];
+  /** APPROVAL-STEPS-1: the steps are asked by conditions, in rounds; what those
+   * read. Never beside `amount` or `lines`. */
+  readonly inOrder?: CompiledInOrder;
 }
 
 /**
@@ -340,6 +348,7 @@ interface BindingSource {
                 })
               | undefined;
             readonly steps?: readonly CompiledApprovalStep[] | undefined;
+            readonly inOrder?: ApprovalInOrder | undefined;
             readonly approver?: CompiledApprover | undefined;
             readonly argumentFields?:
               readonly { readonly targetId: string }[] | undefined;
@@ -454,13 +463,37 @@ export function compiledApprovalBindings(revision: BindingSource): {
     argumentFieldIds: readonly string[] | undefined,
     subject: string,
     fromStateId: string,
-  ): Pick<CompiledMoveApproval, 'amount' | 'lines' | 'steps'> | null => {
-    const { amount, steps, lines } = approval;
-    if (!amount && !steps && !lines) return {};
+  ): Pick<
+    CompiledMoveApproval,
+    'amount' | 'inOrder' | 'lines' | 'steps'
+  > | null => {
+    const { amount, steps, lines, inOrder } = approval;
+    if (!amount && !steps && !lines && !inOrder) return {};
     const no = (rule: string) => {
       refuse(subject, rule);
       return null;
     };
+    // APPROVAL-STEPS-1: an amount is a condition like any other there.
+    if (inOrder) {
+      if (amount || steps || lines)
+        return no(
+          'Say the amount as a condition of a step, not beside the steps.',
+        );
+      if (approval.approver || approval.requesterMayDecide)
+        return no(
+          'An approval in steps names who approves in its steps only, and the person who asks does not decide.',
+        );
+      // The conditions are read before the move, so the move may not write.
+      if (argumentFieldIds && inOrder.steps.some(({ when }) => when))
+        return no(
+          'An action whose approval goes by conditions does not also ask for values, because they could change what the conditions read.',
+        );
+      for (const { approver } of inOrder.steps)
+        if (approver.kind === 'role' && !approverOf(approver, subject))
+          return null;
+      const made = compiledStepsInOrder(revision, entityId, inOrder);
+      return 'rule' in made ? no(made.rule) : made;
+    }
     if (!amount !== !steps?.length)
       return no('An approval by amount names the amount and who approves.');
     if (approval.approver || approval.requesterMayDecide)

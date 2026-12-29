@@ -105,6 +105,7 @@ import {
   canonicalize,
   OperationRoleKeySchema,
   ApprovalAmountSchema,
+  ApprovalInOrderSchema,
   ApprovalApproverSchema,
   ApprovalLinesSchema,
   ApprovalStepSchema,
@@ -493,8 +494,27 @@ const requireApproval = z
     // BILL-CONTROL-1: asked while a line is over a limit, and who lets it
     // through. Alone, or before the steps by amount.
     lines: ApprovalLinesSchema.optional(),
+    // APPROVAL-STEPS-1: up to five steps, each asked by any condition of the
+    // record, one after the other or some at the same time. In the place of
+    // everything else that says who approves.
+    inOrder: ApprovalInOrderSchema.optional(),
     required: z.boolean().optional(),
   })
+  .refine(
+    (patch) =>
+      !patch.inOrder ||
+      (patch.action !== undefined &&
+        patch.required !== false &&
+        !patch.steps &&
+        !patch.lines &&
+        !patch.approver &&
+        !patch.argumentFields &&
+        patch.requesterMayDecide !== true),
+    {
+      message:
+        'an approval in steps is put on one action, says who approves and from which amount in its steps only, and the person who asks does not decide',
+    },
+  )
   .refine(
     (patch) => (patch.amount === undefined) === (patch.steps === undefined),
     {
