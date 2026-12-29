@@ -58,6 +58,7 @@ To decide one request the server read every record that waited for that person, 
 
 ## Not checked
 - The whole suites: the full run of CI does that. Here green: both type projects, lint, architecture, the unit, compiler and integration files that touch approvals, conditions, drafts or reviews, and 27 PostgreSQL files around approvals (steps, amounts, lines, named approver, lists, notices, linked steps, bills, purchases, lines that move, undo, by hand in Customize). Four architecture tests need a real Docker and were not seen green here. Six older controls whose text moved into 0404 in other words were run and turn red; the others that moved word for word were not run again.
+- After the read, on the last code: both type projects, lint, `regen-shared --check`, all control texts; 2,316 unit, compiler and integration tests around approvals (12 wanted commits a shallow clone lacks; those three files are green with the commits fetched); 11 PostgreSQL files (steps, changed form, people, assistant, by hand, amounts, billing, bills, answers). The new control was run red and restored; the 11 older ones were not run again. Architecture: 509 of 517. For a full run: `ci-checkout` (two, need the whole history), `repository-hygiene` and the test lock (six, need a real Docker or a user who is not root; the three without Docker are red the same way on BATCH-286).
 - No live model wrote a draft; the assistant's proof is scripted. No measurement on a production machine.
 - `packet/BATCH-286` is merged up to 59997560e1.
 
