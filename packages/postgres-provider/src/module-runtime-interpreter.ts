@@ -1670,7 +1670,8 @@ export class PostgresModuleRuntimeInterpreter
     }
     // The file holds what the page showed; when that changed, look again.
     if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
-    const rows = sourceReportRows(engine, page, input.company);
+    const called = input.export.companyName ?? input.company;
+    const rows = sourceReportRows(engine, page, called);
     const written = csvOfCells(rows);
     // One limit for both files: what a CSV may hold, an Excel file holds too.
     if (Buffer.byteLength(written) > limits.bytes) return { kind: 'narrow' };
@@ -1917,19 +1918,16 @@ export class PostgresModuleRuntimeInterpreter
         : { kind: 'narrow' };
     }
     const voidLeftOut = voidPapersLeftOut(report, input);
-    const written = reportCsv(report, snapshot, input.company, voidLeftOut);
+    const called = input.export.companyName ?? input.company;
+    const written = reportCsv(report, snapshot, called, voidLeftOut);
     if (Buffer.byteLength(written) > limits.bytes) return { kind: 'narrow' };
     const { zone } = snapshot.horizon;
     const bytes =
       input.export.format === 'xlsx'
         ? excelFile({
             title: report.label,
-            rows: reportRows(
-              report,
-              snapshot,
-              input.company,
-              voidLeftOut,
-              (instant) => momentCell(instant, zone),
+            rows: reportRows(report, snapshot, called, voidLeftOut, (instant) =>
+              momentCell(instant, zone),
             ),
             about: [
               ['Business date', dayCell(snapshot.horizon.businessDate)],

@@ -165,6 +165,7 @@ import {
 } from './surface-contract.js';
 import {
   displayFieldValue,
+  fieldFileCell,
   isTotal,
   logicalSuffix,
   presentedField,
@@ -475,6 +476,7 @@ export const reviewPairs = (
 
 export {
   displayFieldValue,
+  fieldFileCell,
   logicalSuffix,
   presentedField,
   valueInFile,

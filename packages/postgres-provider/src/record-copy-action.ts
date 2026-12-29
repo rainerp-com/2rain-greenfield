@@ -213,6 +213,28 @@ export function copyRecordEngine({
     return found;
   };
 
+  /** Of these lines, the ones that are no part of another line. */
+  const standAlone = async (
+    view: RequestRuntimeView,
+    company: string | null,
+    entityId: string,
+    partOf: string,
+    lines: readonly SemanticRecordDto[],
+  ): Promise<readonly SemanticRecordDto[]> => {
+    const alone: SemanticRecordDto[] = [];
+    for (const line of lines) {
+      const row = await stepRecord(
+        queryGateway,
+        view,
+        { entityId, recordId: line.recordId, company, rowId: null },
+        [partOf],
+      );
+      const { recordId, label } = row?.relationLabels?.[partOf] ?? {};
+      if (!recordId && !label) alone.push(line);
+    }
+    return alone;
+  };
+
   /** The lines of one kind, in their own order; null: not theirs to read. */
   const linesOf = async (
     view: RequestRuntimeView,
@@ -350,12 +372,21 @@ export function copyRecordEngine({
     for (const kind of copy.kinds) {
       const own: Row[] = [];
       rows.push(own);
-      const lines =
+      const all =
         kind.relationId === null ? [first] : await linesOf(view, thing, kind);
-      if (!lines) {
+      if (!all) {
         left.push(notShown([kind.label]));
         continue;
       }
+      // SETS-1: the parts of a line that goes along are written with it, from
+      // its list as it is today; taken along too they would stand twice.
+      const lines = kind.partOf
+        ? await standAlone(view, company, kind.entityId, kind.partOf, all)
+        : all;
+      if (lines.length < all.length)
+        left.push(
+          `${String(all.length - lines.length)} of ${kind.label} ${all.length - lines.length === 1 ? 'is a part' : 'are parts'} of another line: ${all.length - lines.length === 1 ? 'it is' : 'they are'} written anew with that line, as its list is today.`,
+        );
       if (lines.length > RECORD_WITH_LINES_LIMITS.lines) {
         // The writer says it in its own words; the links need not be read.
         own.push(...lines.map(() => ({ values: {}, links: {} })));

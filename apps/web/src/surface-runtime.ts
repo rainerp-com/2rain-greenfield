@@ -494,6 +494,7 @@ import {
   readTaskJournalsFirst,
   submitCompositionAction,
   displayFieldValue,
+  fieldFileCell,
   valueInFile,
   renderCompositionPrintDocument,
   renderArrivingLots,
@@ -578,7 +579,6 @@ import {
   type DeclaredListState,
   type FieldPresenter,
 } from './list-declaration.js';
-import { fieldFileCell } from './field-value-format.js';
 import {
   dayCell,
   EXCEL_CONTENT_TYPE,
@@ -3733,6 +3733,13 @@ async function renderSurfaceRuntimeWithDataInContext(
       ? await gateways.queryGateway.sourceReport(view, registered)
       : null;
     const request = reportRequest(registered, url, reportCompany, source);
+    // EXCEL-OUT-1: a file is read by a person: it names the company.
+    if (request.export) {
+      const named = (
+        await openAccountsCompanies(view, gateways.queryGateway)
+      ).find(({ recordId }) => recordId === reportCompany)?.label;
+      if (named) request.export.companyName = named;
+    }
     const note = voidPapersNote(
       registered,
       request,
@@ -13665,6 +13672,7 @@ async function submitStepButton(
       ),
     file: recordFileHref,
     requestKey,
+    fileFormat: submission.fileFormat === 'xlsx' ? 'xlsx' : null,
     turn: linkTurn(view, submission[OPENED_BY]),
     signIn: gateways.contactStaffOrigin ?? null,
     beside: (entityId, linkId) => besideOffer(view, entityId, linkId),

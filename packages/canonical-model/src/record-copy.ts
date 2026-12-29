@@ -67,6 +67,15 @@ const DAYS: ReadonlySet<unknown> = new Set([
   'dateTimeFieldType',
 ]);
 
+/** SETS-1: the lines whose rows are the parts of other lines. */
+const setsIn = (def: unknown) =>
+  rows(def, 'operations').flatMap((operation) => {
+    const host = (operation.lineStock as Json | undefined)?.host as
+      Json | undefined;
+    const sets = host?.sets as Json | undefined;
+    return host && sets ? [{ lineEntity: host.lineEntity, sets }] : [];
+  });
+
 /** What every type of a design is asked with, worked out once. */
 interface Design {
   readonly def: unknown;
@@ -89,6 +98,11 @@ function designOf(def: unknown): Design {
     ),
   ])
     system.delete(id);
+  // SETS-1: a part is written by the line it stands for, with what one needs.
+  for (const { sets } of setsIn(def)) {
+    system.add(String(sets.of));
+    system.add(String(sets.each));
+  }
   for (const machine of rows(def, 'stateMachines')) {
     const field = machine.stateField as Json | undefined;
     const [namespace, name] = String(machine.machineId).split(':');
@@ -262,6 +276,7 @@ function partsOf(design: Design, entityId: string, line: boolean): CopyPart[] {
         ? [
             {
               id,
+              ...(workedOut.has(id) && { never: 'system' as const }),
               label: linkName(relation),
               linkTo: target(relation.targetEntity),
               required:
@@ -421,6 +436,9 @@ export interface BoundRecordCopy extends Omit<RecordCopy, 'along'> {
       readonly entityId: string;
       readonly required: boolean;
     }[];
+    /** Its rows that name a line by this link stay behind: that line goes
+     * along, and writes its own. */
+    readonly partOf?: string;
   }[];
   /** What the new one starts anew, by name. */
   readonly anew: readonly string[];
@@ -459,6 +477,16 @@ export function bindRecordCopies(def: unknown): readonly BoundRecordCopy[] {
       ({ id }) => id === asked.asksLink,
     )?.linkTo;
     const filled = new Set(Object.values(asked));
+    /** Where the line that names a set goes along with it. */
+    const partsGoWith = (entityId: string) => {
+      const found = setsIn(def).find(
+        ({ lineEntity, sets }) =>
+          lineEntity === entityId &&
+          taken.has(String(sets.thing)) &&
+          taken.has(String(sets.quantity)),
+      );
+      return found && { partOf: String(found.sets.of) };
+    };
     return [
       {
         ...rest,
@@ -466,6 +494,7 @@ export function bindRecordCopies(def: unknown): readonly BoundRecordCopy[] {
         ...(asksType && { asksType }),
         kinds: goes.map(({ parts, ...kind }) => ({
           ...kind,
+          ...partsGoWith(kind.entityId),
           fields: parts.flatMap(({ id, linkTo, never }) =>
             linkTo === undefined && !never && taken.has(id) ? [id] : [],
           ),

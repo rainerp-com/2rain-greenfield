@@ -1,7 +1,7 @@
 // postgres-suite: postgres-767 (estimate 120 s)
 /**
- * COPY-RECORD-1 on a type that came with the application, whose prices a person
- * may only set with a right of its own: a copy never carries a price past that
+ * COPY-RECORD-1 on a company's own orders priced from its price lists, whose
+ * prices a person may only set with a right of its own: a copy never carries a price past that
  * right, a price that ends is told with its end, and a customer is chosen
  * where the form holds it in a text. Beside it a moment of a type made here,
  * and "Fill lines" that leaves out what a line needs.
@@ -17,8 +17,9 @@ import { COMPANY, N, withTeaHouse } from '../helpers/record-copy-world.js';
 import { composeSteps, type Step } from '../helpers/three-in-one-setup.js';
 
 type Json = Record<string, unknown>;
-const ORDER = 'sales_order';
-const LINE = 'sales_order_line';
+const ORDER = 'custom_order_sheet';
+const LINE = `${ORDER}_lines`;
+const MAY_PRICE = `${LINE}_catalog_override`;
 const EVENING = 'custom_tasting_evening';
 const RACK = 'custom_rack';
 const PLAN = 'custom_rack_plan';
@@ -80,9 +81,16 @@ const fills = () => ({
 const steps = composeSteps(
   (
     [
+      {
+        kind: 'addRecordType',
+        label: 'Order sheet',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Notes', type: 'text' }],
+        pricedLines: { label: 'Lines', quantityLabel: 'Quantity' },
+      },
       everything(ORDER, 'As it was', {
         starts: 'asTheyWere',
-        asksLink: f(ORDER, 'customer_party_id'),
+        asksLink: f(ORDER, 'customer'),
       }),
       everything(ORDER, 'Of today', { starts: 'asToday' }),
       named('Tasting evening'),
@@ -134,6 +142,23 @@ test(
       'record-copy-prices',
       async (w) => {
         const { as, world } = w;
+        // Nobody holds the right of a price that is typed until it is given.
+        const seller = await as('manager', (view) => Promise.resolve(view));
+        await w.pool.query(
+          `WITH r AS (INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+             VALUES($1,$2,gen_random_uuid(),'may-price') RETURNING role_id),
+           g AS (INSERT INTO platform.current_policy_permission_grants(tenant_id,environment_id,role_id,permission_id,resource_id)
+             SELECT $1,$2,role_id,$4,$5 FROM r)
+           INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+             SELECT $1,$2,gen_random_uuid(),$3,role_id,NULL FROM r`,
+          [
+            seller.tenantId,
+            seller.environmentId,
+            seller.principalId,
+            `${N}permission.${MAY_PRICE}`,
+            entity(LINE),
+          ],
+        );
         const put = async (
           of: string,
           values: Json,
@@ -217,7 +242,7 @@ test(
         const pricesOf = async (order: string) =>
           (
             await world.list(`${N}query.${LINE}_list`, {
-              parentScope: { recordId: order, relationId: rel(LINE, 'order') },
+              parentScope: { recordId: order, relationId: rel(LINE, 'parent') },
             })
           )
             .map(({ values }) => [
@@ -294,8 +319,8 @@ test(
           true,
         );
         const order = await put(ORDER, {
-          customer_party_id: first,
-          order_date: new Date().toISOString(),
+          customer: first,
+          pricing_date: new Date().toISOString().slice(0, 10),
           currency: 'CAD',
           notes: 'Deliver at the back',
         });
@@ -304,12 +329,11 @@ test(
             LINE,
             {
               line_number: number,
-              item_id,
-              unit_id: 'EA',
-              ordered_quantity: '2',
+              item: item_id,
+              quantity: '2',
               unit_price,
             },
-            { order },
+            { parent: order },
           );
         await line('1', pot, '15');
         await line('2', cup, '5');
@@ -387,7 +411,7 @@ test(
         await t.test(
           'who may not set a price gets the setup’s own, line by line, and is told',
           async () => {
-            await w.roles({ company: null, without: ['price_override'] });
+            await w.roles({ company: null });
             const count = await w.rows(ORDER);
             const { seen, yes } = await look(
               ORDER,
@@ -418,12 +442,8 @@ test(
               [3, '4.00'],
             ]);
             const { values } = await world.read(ORDER, done.made![0]!.recordId);
-            assert.equal(values[f(ORDER, 'customer_party_id')], first);
+            assert.equal(values[f(ORDER, 'customer')], first);
             assert.equal(values[f(ORDER, 'notes')], 'Deliver at the back');
-            assert.notEqual(
-              values[f(ORDER, 'number')],
-              (await world.read(ORDER, order)).values[f(ORDER, 'number')],
-            );
           },
         );
 
@@ -432,7 +452,7 @@ test(
           async () => {
             await w.roles({
               company: null,
-              without: ['price_override', 'party_read'],
+              without: ['party_read'],
             });
             const count = await w.rows(ORDER);
             const { seen } = await look(
@@ -464,20 +484,19 @@ test(
             true,
           );
           const kettles = await put(ORDER, {
-            customer_party_id: first,
-            order_date: new Date().toISOString(),
+            customer: first,
+            pricing_date: new Date().toISOString().slice(0, 10),
             currency: 'CAD',
           });
           await put(
             LINE,
             {
               line_number: '1',
-              item_id: kettle,
-              unit_id: 'EA',
-              ordered_quantity: '2',
+              item: kettle,
+              quantity: '2',
               unit_price: '25',
             },
-            { order: kettles },
+            { parent: kettles },
           );
           for (const one of [entry, dearer]) {
             const at = await w.pool.query<{ revision: string }>(

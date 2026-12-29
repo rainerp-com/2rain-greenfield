@@ -267,6 +267,8 @@ export function stepPage(
     readonly file?: (file: StepFile) => string;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
+    /** The kind of file that was asked for: asked again, it is the same. */
+    readonly fileFormat?: 'xlsx' | null;
     /** The one opening of a link that this form is; it goes along with it. */
     readonly turn?: LinkTurn | null;
     /** What changes on a record is never left out of a page: said by the words
@@ -303,6 +305,7 @@ export function stepPage(
   const typed = `${Object.entries(from.answers)
     .map(([id, value]) => hidden(ANSWER + id, value))
     .join('')}${marks(from.linked)}`;
+  const file = page.fileFormat ? hidden('fileFormat', page.fileFormat) : '';
   const key = hidden('stepKey', page.requestKey);
   /** A yes as it was given: sent again it is the same one. */
   const given = (yes: StepConfirm) =>
@@ -324,7 +327,7 @@ export function stepPage(
             ? ''
             : form(
                 'edit',
-                `${typed}${from.yes?.digest ? given(from.yes) : key}<button class="secondary-action">Look again</button>`,
+                `${typed}${from.yes?.digest ? given(from.yes) + file : key}<button class="secondary-action">Look again</button>`,
               )
         }`,
       );
@@ -332,7 +335,7 @@ export function stepPage(
       return whole(
         `${paragraphs(answer.before ?? [], 'role="status" data-step-done')}<p role="alert" data-step-unknown>${h(answer.sentence)}</p>${form(
           'edit',
-          `${typed}${given(answer.yes)}<button class="secondary-action">Look again</button>`,
+          `${typed}${given(answer.yes)}${file}<button class="secondary-action">Look again</button>`,
         )}${answer.act ? acts(answer.act) : ''}${form(
           'confirm',
           `${typed}${given(answer.yes)}<button class="primary-action">${h(button.yes)}</button>`,

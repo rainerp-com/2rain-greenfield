@@ -47,6 +47,14 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         return { item, moved };
       };
 
+      /** So many of an item leave for a job, as its own button takes them. */
+      const takes = async (item: string, quantity: string) => {
+        const { recordId } = await w.making('Uses it', w.product, '1', [
+          [item, quantity],
+        ]);
+        await w.take(recordId);
+      };
+
       await t.test('Tuesday first: 10.00 leaves once', async () => {
         const { item, moved } = await twenty();
         const { monday, tuesday } = await o.pair([{ item, physical: '19' }]);
@@ -162,8 +170,8 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         ]);
         const monday = await c.review(count);
         // Nothing is different on the last line, and it stands in the way too.
-        await p.take(gone.item, '1');
-        await p.take(sold.item, '4');
+        await takes(gone.item, '1');
+        await takes(sold.item, '4');
         await o.post(await c.reviewed([{ item: two.item, physical: '19' }]));
         const before = await c.balances();
         const refused = await o.outcome(monday);
@@ -190,7 +198,7 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
           ),
           ['18', '19', '16', '19'],
         );
-        await p.agrees('after three lines were taken out');
+        await w.nothingApart();
         const said = await c.booked(step);
         assert.match(said[0]!, /^Its difference was booked on /u);
         assert.equal(
@@ -204,8 +212,8 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         const monday = await c.reviewed(
           items.map(({ item }) => ({ item, physical: '19' })),
         );
-        await p.take(items[0]!.item, '1');
-        await p.take(items[2]!.item, '2');
+        await takes(items[0]!.item, '1');
+        await takes(items[2]!.item, '2');
         const refused = await o.outcome(monday);
         assert.equal(refused.code, STALE);
         assert.match(

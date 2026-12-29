@@ -106,8 +106,9 @@ export interface ReportRequest {
   parameters: Readonly<Record<string, ReportParameter>>;
   pageSize: number;
   cursor?: string;
-  /** The file is CSV unless an Excel file is asked for. */
-  export?: { resultDigest: string; format?: 'xlsx' };
+  /** The file is CSV unless an Excel file is asked for. `companyName`: as this
+   * person's own list of companies calls it; without one the file has its ID. */
+  export?: { resultDigest: string; format?: 'xlsx'; companyName?: string };
   /** REPORT-OPENS-1: somebody asks for void papers too. */
   voidPapers?: 'counted';
 }

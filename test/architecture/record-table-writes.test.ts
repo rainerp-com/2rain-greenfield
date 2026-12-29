@@ -40,8 +40,12 @@ const PASSES: Readonly<Record<string, readonly [number, string]>> = {
   'open-item-capability-executor.ts': [6, ENGINE],
   'purchasing-order-lifecycle.ts': [2, ENGINE],
   'received-quantity-projection.ts': [2, ENGINE],
+  'set-parts.ts': [
+    1,
+    'a part that was taken off with its line gets the moment of that line: it left through the writer of the interpreter, which asked, so nothing counts more or less',
+  ],
   'settlement-capability-executor.ts': [2, ENGINE],
-  'stock-count-route.ts': [3, ENGINE],
+  'stock-count-route.ts': [4, ENGINE],
 };
 
 test('no other statement writes the table of a record', () => {

@@ -19,8 +19,7 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
-import { changeKindBase } from '../helpers/change-kind-cases.js';
-import { installableRelease } from '../helpers/combined-business.js';
+import { base, installableRelease } from '../helpers/combined-business.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import { linkLaterPages } from '../helpers/link-later-world.js';
 import {
@@ -288,7 +287,7 @@ const DESIGN = [
 const NONE_HELD = 'A draw of this round is held.';
 /** The rule on "Finish" of a round or a lap, drafted as Customize drafts it. */
 function noneHeld(local: string) {
-  const applied = applyCustomizationPatches(changeKindBase, DESIGN as never);
+  const applied = applyCustomizationPatches(base as never, DESIGN as never);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
   const target = customizationTargets(
     normalizeApplicationPackage(applied.authored) as unknown as Parameters<

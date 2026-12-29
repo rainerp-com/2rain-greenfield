@@ -16,9 +16,8 @@ import {
 } from '../../packages/customization/src/index.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
-import { changeKindBase } from '../helpers/change-kind-cases.js';
 import { physicalNameFor } from '../../packages/compiler/src/storage.js';
-import { installableRelease } from '../helpers/combined-business.js';
+import { base, installableRelease } from '../helpers/combined-business.js';
 import { startRuntime } from '../helpers/customization-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -211,7 +210,7 @@ const NO_PAIRS = 'Two options on the lines do not go together.';
 const WORKED = 'More was worked than is allowed.';
 /** A rule on an action, drafted as the form of Customize drafts it. */
 function atMostZero(of: string, on: string, total_: string, message: string) {
-  const applied = applyCustomizationPatches(changeKindBase, DESIGN as never);
+  const applied = applyCustomizationPatches(base as never, DESIGN as never);
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
   const target = customizationTargets(
     normalizeApplicationPackage(applied.authored) as unknown as Parameters<
