@@ -88,7 +88,7 @@
         {
           "file": "test/postgres/outside-pictures.test.ts",
           "name": "the company and the tenant are those of the door, never another’s",
-          "expected": "5 !== 4"
+          "expected": "6 !== 4"
         }
       ]
     },
