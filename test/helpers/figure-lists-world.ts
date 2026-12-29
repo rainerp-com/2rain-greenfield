@@ -251,12 +251,13 @@ function withFigures(authored: Row): Row {
   return { ...authored, surfaces };
 }
 
-export function figureListsRelease() {
+export function figureListsRelease(...more: readonly unknown[]) {
   const { authored, said } = shopOf(
     DESIGN,
     (made: Row) => technicianRole(made),
     lateKilns,
     ownKilns,
+    ...more,
   );
   assert.equal(said, null);
   // Installed as a next version of the shipped application.

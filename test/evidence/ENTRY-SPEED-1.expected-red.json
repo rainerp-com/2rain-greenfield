@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "packet": "ENTRY-SPEED-1",
+  "entries": [
+    {
+      "name": "es1-refused-company-opens",
+      "claim": "A company in which a person may not read a list is not opened for them (silent harm: a company is offered, and its list opened, to somebody with no right to any record of it).",
+      "file": "apps/web/src/workspace-entry.ts",
+      "original": "      if (error instanceof SemanticQueryPolicyDeniedError)\n        refused.push(record.recordId);",
+      "replacement": "      if (error instanceof SemanticQueryPolicyDeniedError) offer();",
+      "test": {
+        "files": ["test/postgres/entry-speed.test.ts"],
+        "namePattern": "^ENTRY-SPEED-1: a company is opened by one record, for whom it was before$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entry-speed.test.ts",
+          "name": "who has no right to a list learns nothing of what is in it",
+          "expected": "a refused company was opened"
+        },
+        {
+          "file": "test/postgres/entry-speed.test.ts",
+          "name": "who works in one company, or has another right in each",
+          "expected": "a company was opened by the right to another"
+        }
+      ]
+    },
+    {
+      "name": "es1-the-whole-list-again",
+      "claim": "Opening a list asks for one record of each company and never reads the list (goal of the packet: it is red when the list is read to its end again).",
+      "file": "apps/web/src/workspace-entry.ts",
+      "original": "        : { limit: 1 }),",
+      "replacement": "        : {}),",
+      "test": {
+        "files": ["test/postgres/entry-speed.test.ts"],
+        "namePattern": "^ENTRY-SPEED-1: a company is opened by one record, for whom it was before$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/entry-speed.test.ts",
+          "name": "one entry is one short question for each company",
+          "expected": "were read to open a company"
+        }
+      ]
+    }
+  ]
+}
