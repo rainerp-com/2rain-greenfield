@@ -239,8 +239,8 @@
       "name": "lapsed-own-approval-is-replaceable",
       "claim": "B1: the work list asks whether the viewer may decide, not who asked, so an owner left alone can replace an approval that no longer counts (the request is otherwise dead, unsaid).",
       "file": "db/migrations/0404_approval_steps.sql",
-      "original": "             AND viewer.basis IS DISTINCT FROM 'selfRefused'\n",
-      "replacement": "             AND (a.requester_may_decide OR a.requested_by IS DISTINCT FROM\n                   nullif(current_setting('north_star.principal_id', true), '')::uuid)\n",
+      "original": "     AND s.viewer IS DISTINCT FROM 'selfRefused' AND NOT s.stands)",
+      "replacement": "     AND (s.may OR s.asker IS DISTINCT FROM (SELECT id FROM me)) AND NOT s.stands)",
       "test": {
         "files": ["test/postgres/named-approver-lapse.test.ts"],
         "namePattern": "a lapsed approval is replaced on the record page"
