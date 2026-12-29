@@ -395,6 +395,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is no exchange rate for these currencies on that day. Enter one first.',
   'ledger.rateStale':
     'The last exchange rate for these currencies is more than five days older than that day. Enter a newer one first.',
+  'ledger.settlementsUnknown':
+    'A payment here cannot be followed to the paper it settled, or a kind of paper was taken out of the design. Nothing is told, because a figure without it would be too small. Ask whoever changes the design.',
+  'ledger.goodsNotSaid':
+    'This report does not say when goods count: when paid for, or when sold or used. Say it in Customize, on this report.',
   'ledger.consolidationMixedCurrency':
     'These companies keep their books in different currencies, so they cannot be added up. Choose companies with one currency.',
   'ledger.intercompanyAccountKind':

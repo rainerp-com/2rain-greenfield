@@ -229,6 +229,9 @@ test('BATCH-287: a record of a type all companies share is named only to who may
   assert.match(await warned(w.ana, hers.mine), /Secret client/u);
   const told = await warned(w.ben, hers.mine);
   assert.notEqual(told, '');
-  assert.ok(!told.includes('Secret client'), told);
+  assert.ok(
+    !told.includes('Secret client'),
+    `another person's job was named: ${told}`,
+  );
   assert.match(await warned(w.ben, own.mine), /Own client/u);
 });
