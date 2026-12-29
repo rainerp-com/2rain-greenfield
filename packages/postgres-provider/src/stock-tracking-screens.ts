@@ -5,6 +5,7 @@ import {
 import type { Pool } from 'pg';
 
 import { storageOf } from './charge-so-far.js';
+import { MARKED_PLACE_NOTE } from './held-stock.js';
 import { itemTrackingStorage } from './inventory-write-invariants.js';
 import {
   withTrustedRequestRead,
@@ -82,6 +83,16 @@ export function stockTrackingScreens(pool: Pool): StockTrackingScreens {
       };
     },
     async itemNote(view, record) {
+      // LOT-TRACE-1: said beside the status of the place, on its own page.
+      if (record.entityId.endsWith(':entity.location'))
+        return Object.entries(record.values).some(
+          ([field, value]) =>
+            field.endsWith(':field.location_status') &&
+            typeof value === 'string' &&
+            !value.endsWith(':option.location_status_usable'),
+        )
+          ? MARKED_PLACE_NOTE
+          : null;
       if (!record.entityId.endsWith(':entity.item')) return null;
       const context = trustedContextForRequestRuntimeView(view);
       const { enabledAt } = await withTrustedRequestRead(

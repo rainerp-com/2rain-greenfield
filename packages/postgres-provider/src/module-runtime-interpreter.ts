@@ -4,6 +4,13 @@ import {
   engineTotals,
   type EngineFigurePlan,
 } from './engine-figures.js';
+import {
+  isReservation,
+  isStockBalance,
+  reservedElsewhereSql,
+  stockIsHeld,
+  unheldBalanceSql,
+} from './held-stock.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
 import { takenUpWords } from './taken-up-words.js';
@@ -1143,6 +1150,9 @@ export interface ModuleProviderErrorMapping {
 interface VerifiedLegalEntityReadScope {
   readonly companyListOnly?: true;
   readonly legalEntityIds: readonly string[];
+  /** LOT-TRACE-1: stock is held in one of them, so a figure of what can be used
+   * asks what. Without it the statement is the one there always was. */
+  readonly stockHeld?: true;
 }
 
 export class ModuleRuntimeInterpreterError extends Error {
@@ -20150,6 +20160,16 @@ async function executeQueryOnClient(
       legalEntityIds: companyListScope.legalEntityIds,
     };
   }
+  if (
+    readScope &&
+    [
+      ...(figuresPlan?.sums ?? []),
+      ...(progressPlan?.supply?.free.plus ?? []),
+      ...(progressPlan?.supply?.free.minus ?? []),
+    ].some(({ unheld }) => unheld) &&
+    (await stockIsHeld(client, readScope.legalEntityIds))
+  )
+    readScope = { ...readScope, stockHeld: true };
   if (definition.queryType === 'aggregate') {
     return executeAggregateQuery(
       client,
@@ -23614,6 +23634,12 @@ interface FigureSumPlan {
   readonly related: FigureRelatedPlan | null;
   /** BOM-5: the rows' own settled number, subtracted in place of related rows. */
   readonly settledColumn: string | null;
+  /** LOT-TRACE-1: it adds up stock at usable places, so held stock is none. */
+  readonly unheld?: (
+    alias: string,
+    quantity: string,
+    companies: string,
+  ) => string;
   readonly sum: 'related' | 'remaining' | 'rows';
 }
 
@@ -24091,6 +24117,22 @@ function figurePartsPlanner(
               ['exactDecimalFieldType', 'integerFieldType'],
               'a figure subtracts a compiled number column of its rows',
             ).physicalName,
+      // LOT-TRACE-1: what stands at a place of a kind that counts is there to be
+      // used, and what is reserved there is reserved of that; what is held is
+      // neither. All that stands (no such kind) counts held stock too.
+      ...(within &&
+        (isStockBalance(rows.entity) || isReservation(rows.entity)) && {
+          unheld: (alias: string, quantity: string, companies: string) =>
+            (isStockBalance(rows.entity)
+              ? unheldBalanceSql
+              : reservedElsewhereSql)(
+              storage,
+              rows.entity,
+              alias,
+              quantity,
+              companies,
+            ),
+        }),
       sum: sum.sum,
     });
   };
@@ -24650,11 +24692,21 @@ function figureTermSql(
             values,
           )
         : null;
-  return sum.sum === 'rows'
-    ? quantity!
-    : sum.sum === 'related'
-      ? related!
-      : `greatest(${quantity!} - ${related!}, 0)`;
+  const term =
+    sum.sum === 'rows'
+      ? quantity!
+      : sum.sum === 'related'
+        ? related!
+        : `greatest(${quantity!} - ${related!}, 0)`;
+  // LOT-TRACE-1: here, so that one record's sum and the one for all of them
+  // (LIST-SPEED-1) leave the same held stock out.
+  return sum.unheld && readScope?.stockHeld
+    ? sum.unheld(
+        aliases.rows,
+        term,
+        parameter(values, [...readScope.legalEntityIds]),
+      )
+    : term;
 }
 
 /** The tenant and environment every row of a list is of, for what is read of a

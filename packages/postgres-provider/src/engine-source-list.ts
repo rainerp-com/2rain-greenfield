@@ -585,14 +585,18 @@ export function createSourceListReader(options: {
               remaining,
             );
           const counted = result && (await besides);
-          const outside =
-            counted &&
-            [
-              untold && untoldWords(untold, counted.untold),
-              elsewhere && untoldWords(elsewhere, counted.elsewhere),
-            ]
-              .filter(Boolean)
-              .join(' ');
+          const outside = [
+            counted && untold && untoldWords(untold, counted.untold),
+            counted && elsewhere && untoldWords(elsewhere, counted.elsewhere),
+            // LOT-TRACE-1: what it says of the words that were typed, such as
+            // that it is not all: on the page, in the file and to the assistant.
+            ...((may.source.ownWords &&
+              prepared?.kind === 'rows' &&
+              prepared.said) ||
+              []),
+          ]
+            .filter(Boolean)
+            .join(' ');
           const said =
             result && outside
               ? Object.freeze({

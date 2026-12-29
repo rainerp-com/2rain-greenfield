@@ -29,6 +29,7 @@ import {
 
 const NOT_USABLE = {
   expired: 'expired',
+  held: 'on hold',
   kept: 'kept for something else',
   gone: 'not here any more',
 } as const;

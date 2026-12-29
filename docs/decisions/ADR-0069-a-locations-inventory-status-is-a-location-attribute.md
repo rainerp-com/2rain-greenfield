@@ -2,6 +2,7 @@
 
 Date: 2026-10-05
 Status: accepted (owner ruling L-A, 2026-10-04: the recommended choice)
+Changed: 2026-12-28, decision 4 (LOT-TRACE-1): posting is stopped by a hold, never by the status
 Tier: Behavioral (review per `review-tiers`; no Critical-set file changes)
 
 Interprets plan §12.6 for quarantine/quality status and bins. Leaves
@@ -36,10 +37,21 @@ LOCATIONS brings that to Rain.
    the reference. Changing a location's own status reclassifies what it holds,
    in place, and is a declared operation with a reason (the location page's
    "Change status", one governed update of status, reason and instant).
-4. **Refusing to reserve or ship from an unusable location inside the posting
-   kernel is out of this decision** (ruling L-C): it is a Critical-set change,
-   deferred to its own packet. Until then the status is shown and excluded
-   from every availability figure, not enforced at posting.
+4. **Changed by LOT-TRACE-1 (2026-12-28; the owner's order of the missing blocks).**
+   *Until then:* refusing to reserve or ship from an unusable location was out of
+   this decision (ruling L-C) and left to its own packet; the status was shown and
+   excluded from every availability figure, not enforced at posting.
+   *Now:* posting is stopped by a **hold** (migration `stock_holds`), a record of
+   its own with a reason, on a place, a lot or a number, set and released by a
+   person who holds that right. The status itself still stops nothing. A place
+   that is marked as quarantine, damaged, in transit or return pending keeps
+   exactly what its company agreed to: its stock is not available, and it can
+   leave. It becomes a hold only when somebody who may hold presses "Hold stock"
+   on it; the list "Held stock" names every place that is marked and not held.
+   The page of such a place, and the review of what leaves it, say that the
+   status alone stops nothing.
+   A status that stopped postings by itself would let whoever may edit a place
+   release it, without the right to and without a reason.
 
 §12.6's dimension rule therefore applies to lot/batch, serial and expiry —
 attributes of the stock itself — and not to status or bins, which describe
@@ -53,8 +65,10 @@ where stock is.
 - A status history is the location's change journal and its last reason; a
   per-unit or per-lot status (PaneFlow's serial units) would be a dimension
   and needs its own ruling with lot/serial (I17).
-- Until L-C lands, a reservation or shipment may still name an unusable
-  location; the figures do not count it as available.
+- A reservation or shipment may name an unusable location that nobody holds; the
+  figures do not count it as available. From a held one nothing leaves.
+- A hold is no stock dimension either: it is no part of a posted balance, and no
+  movement is written when it is set or released.
 
 ## Evidence
 

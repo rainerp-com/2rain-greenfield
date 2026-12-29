@@ -56,6 +56,8 @@ const ALONE_TITLES: Readonly<Record<string, string>> = {
     'A company ticks that a role may send customers the papers it can open',
   lotExpiry: 'A company gives the lots of an item an expiry date',
   pickList: 'A company adds a list of what is to be taken from stock next',
+  stockHold:
+    'A company holds lots, numbers and places, so that nothing of them leaves, and ticks who may hold and who may release',
   takeOffFiles: 'A file is taken off a record with a reason, and put back',
   approvalStock: 'An approval says in which stages goods are taken from stock',
 };

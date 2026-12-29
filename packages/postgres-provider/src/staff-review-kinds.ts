@@ -478,23 +478,34 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'directDelivery',
   'billArrivalAlone',
   'takeOffFiles',
+  'stockHold',
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
+/** `stockRelease` is no name of its own to open: it goes with `stockHold`. */
+type TickPart = StaffPart | 'stockRelease';
+
 /** A tick that waits for a yes of its own beside the ticks': ROLE-PDF-1,
  * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
-export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
+export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    holdStock: 'stockHold',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
+    // Open with `stockHold`, and while anything is held (`stock_holds`).
+    releaseStock: 'stockRelease',
     sendPapers: 'roleSends',
   });
-const tickParts = (change: unknown): readonly StaffPart[] => {
+const tickParts = (change: unknown): readonly TickPart[] => {
   const choices = (change as { role?: { choices?: unknown } }).role?.choices;
   return Array.isArray(choices)
-    ? choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? [])
+    ? [
+        ...new Set(
+          choices.flatMap((tick) => ROLE_TICK_PARTS[tick as RoleChoice] ?? []),
+        ),
+      ]
     : [];
 };
 
@@ -507,7 +518,7 @@ const namesResultPerson = (change: unknown): boolean => {
   );
 };
 
-const partsHeld = (change: unknown): readonly StaffPart[] => {
+const partsHeld = (change: unknown): readonly TickPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
   const members = (change as { patches?: unknown }).patches;
   return [
@@ -645,7 +656,12 @@ export type OpenedKinds = ReadonlySet<string>;
 
 export const openedKinds = (kinds: readonly string[] | null | undefined) =>
   new Set(
-    (kinds ?? []).filter((kind) => !STAFF_KINDS_NEVER_OPENED.includes(kind)),
+    (kinds ?? [])
+      .filter((kind) => !STAFF_KINDS_NEVER_OPENED.includes(kind))
+      // LOT-TRACE-1: the tick to release is never closed where holding is open.
+      .flatMap((kind) =>
+        kind === 'stockHold' ? [kind, 'stockRelease'] : [kind],
+      ),
   ) as OpenedKinds;
 
 /** Whether a saved change of this kind and channel may be reviewed at all. */

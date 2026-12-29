@@ -45,6 +45,10 @@ import {
   type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
+import {
+  STOCK_HOLDS_SOURCE,
+  STOCK_TRACE_SOURCE,
+} from '../../packages/canonical-model/src/stock-sources.js';
 import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
 import { customizationTargets } from '../../packages/customization/src/targets.js';
 import {
@@ -86,6 +90,7 @@ import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { correctionsAuthored } from '../helpers/time-corrections-fixture.js';
 import { booksAuthored } from '../helpers/monthly-books-designs.js';
 import { mooringInvoice, neverPaid } from '../helpers/write-off-designs.js';
+import { finishDesign } from '../helpers/finish-world.js';
 
 type Row = Record<string, unknown>;
 const N = 'northstar.app:';
@@ -310,6 +315,22 @@ const clocked = [
 DESIGNS.push(applied(kilns, ...clocked));
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
+/** A trade that makes numbered goods, with the two lists a trace and a hold are
+ * read on; their buttons are not written, so each has room (LOT-TRACE-1). */
+DESIGNS.push(
+  [STOCK_TRACE_SOURCE, STOCK_HOLDS_SOURCE].reduce<Row>(
+    (design, sourceId) =>
+      applied(
+        design,
+        ...customizationTargets(defOf(design) as never)
+          .lists.find(({ surfaceId }) => surfaceId === sourceId)!
+          .ofSource!.ready![0]!.patches.filter(
+            (one) => (one as Row).kind !== 'addPopupActionRevision',
+          ),
+      ),
+    finishDesign() as Row,
+  ),
+);
 
 const entries = (Object.values(STEP_CATALOG) as StepCatalogEntry[]).filter(
   (entry): entry is StepButtonEntry => typeof entry.button !== 'string',
@@ -2254,6 +2275,8 @@ test('an act whose engine asks the whole right, and a fourth button in a place, 
 const FORGED = 'a record answer that could not have been offered is refused';
 const FORGED_IN: Readonly<Record<string, string>> = {
   'changeLink.to': 'change-link-button',
+  'holdStock.item': 'stock-trace-hold',
+  'holdStock.place': 'stock-trace-hold',
   'mergeDuplicate.other': 'change-link-button',
   'moveToCompany.fromPlace': 'company-moves-step',
   'moveToCompany.toPlace': 'company-moves-step',

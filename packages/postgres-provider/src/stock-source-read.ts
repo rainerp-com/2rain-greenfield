@@ -10,16 +10,20 @@ import {
   STOCK_AT_DAY_SOURCE,
   STOCK_COLUMNS as C,
   STOCK_FREE_SOURCE,
+  STOCK_HOLDS_SOURCE,
   STOCK_LOTS_SOURCE,
   STOCK_MOVEMENTS_SOURCE,
   STOCK_PROVIDER,
   STOCK_TO_TAKE_SOURCE,
+  STOCK_TRACE_SOURCE,
 } from '../../canonical-model/src/stock-sources.js';
 import {
   registerEngineSourceReader,
   type EnginePrepareAsk,
   type EngineReadAt,
   type EngineRelation,
+  type EngineRow,
+  type EngineShownAt,
 } from './engine-source-reads.js';
 import {
   fulfillmentColumn,
@@ -31,6 +35,9 @@ import { freeAtIdentities } from './fulfillment-lifecycle.js';
 import { itemWorths, lotValue } from './item-worth.js';
 import { moduleRead } from './stock-numbers-read.js';
 import { recordNameSql } from './record-name-sql.js';
+import { traceRows } from './stock-trace.js';
+import { heldThingKey, whoCountsOn, type HeldThing } from './held-needed.js';
+import { heldNumberKey, placesAround, standingHolds } from './held-stock.js';
 import { toTake } from './to-take-source.js';
 import { companyDays } from './condition-sql.js';
 import { storageOf } from './charge-so-far.js';
@@ -188,7 +195,21 @@ async function lotsNow(ask: EnginePrepareAsk): Promise<EngineRelation> {
           ON d.item_id=h.item_id::uuid AND d.lot=h.number LIMIT ${String(MOST_ROWS + 1)}`,
       s.values,
     );
-    return rows;
+    const stand = await standingHolds(client, company);
+    const around = stand.places.size
+      ? await placesAround(
+          client,
+          storage,
+          rows.map((row) => row.place_id),
+        )
+      : new Map<string, readonly string[]>();
+    return rows.map((row) => ({
+      ...row,
+      held:
+        (row.number !== null &&
+          stand.numbers.has(heldNumberKey(row.item_id, row.number))) ||
+        (around.get(row.place_id) ?? []).some((one) => stand.places.has(one)),
+    }));
   });
   if (found.length > MOST_ROWS) return { kind: 'tooMany' };
   const worth = wants(C.value)
@@ -229,6 +250,7 @@ async function lotsNow(ask: EnginePrepareAsk): Promise<EngineRelation> {
           [C.quantity]: row.quantity,
           [C.until]: row.good_until,
           [C.standing]: row.standing,
+          [C.isHeld]: row.held ? 'yes' : 'no',
           [C.currency]: currency ?? null,
           [C.value]: value ?? null,
         },
@@ -283,33 +305,132 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
         at.companies[0]!.company,
         rows.map((row) => ({ item: row.item_id, location: row.place_id })),
       )
-    ).map((one) => [`${one.item}/${one.location}`, one.free]),
+    ).map((one) => [`${one.item}/${one.location}`, one]),
   );
   return {
     kind: 'statement',
-    text: `SELECT row_id,item,item_name,item_code,place,unit,quantity,quantity-free AS held,free
-      FROM jsonb_to_recordset($1::jsonb) AS f(row_id text,item text,item_name text,item_code text,place text,unit text,quantity numeric,free numeric)`,
+    text: `SELECT row_id,item,item_name,item_code,place,unit,quantity,quantity-free-on_hold AS held,on_hold,free
+      FROM jsonb_to_recordset($1::jsonb) AS f(row_id text,item text,item_name text,item_code text,place text,unit text,quantity numeric,free numeric,on_hold numeric)`,
     values: [
       JSON.stringify(
         rows.map(({ item_id, place_id, ...row }) => ({
           ...row,
           row_id: `${item_id}/${place_id}`,
-          free: free.get(`${item_id}/${place_id}`) ?? row.quantity,
+          free: free.get(`${item_id}/${place_id}`)?.free ?? row.quantity,
+          on_hold: free.get(`${item_id}/${place_id}`)?.onHold ?? '0',
         })),
       ),
     ],
-    columns: { ...NAMED, quantity: C.quantity, held: C.held, free: C.free },
+    columns: {
+      ...NAMED,
+      quantity: C.quantity,
+      held: C.held,
+      on_hold: C.onHold,
+      free: C.free,
+    },
   };
+}
+
+/** LOT-TRACE-1: the holds of the company, and the places that are marked as not
+ * usable and hold nothing back. */
+function holds(at: EngineReadAt): EngineRelation {
+  const s = base(at);
+  const itemType = s.item.entity.entityId;
+  const place = s.place.entity;
+  const status = place.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.location_status'),
+  );
+  const why = place.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.location_status_reason'),
+  );
+  const when = place.columns.find((c) =>
+    c.canonicalFieldId?.endsWith(':field.location_status_changed_at'),
+  );
+  const marked =
+    status && why && when
+      ? `UNION ALL SELECT 'place~'||l.record_id::text,'marked',NULL,l.record_id::text,NULL,NULL,
+            nullif(btrim(l.${q(why.physicalName)}::text),''),NULL,l.${q(when.physicalName)}::timestamptz,NULL,NULL,NULL,NULL,'false'
+          FROM ${fulfillmentTable(place)} l
+         WHERE l.tenant_id=north_star_internal.trusted_tenant_id()
+           AND l.environment_id=north_star_internal.trusted_environment_id() AND l.archived_at IS NULL
+           AND l.${q(status.physicalName)}::text<>${s.bind(`${s.ns}:option.location_status_usable`)}::text
+           AND NOT EXISTS (SELECT FROM north_star_internal.stock_holds_of($1::uuid,false) x WHERE x.place_id=l.record_id)`
+      : '';
+  return {
+    kind: 'statement',
+    text: `SELECT h.row_id,h.hold,h.number,h.reason,h.held_by,h.since,h.to_supplier,h.end_reason,h.ended_by,h.ended,h.can,h.there,
+        CASE WHEN h.item_id IS NOT NULL THEN '${itemType} '||h.item_id ELSE '${place.entityId} '||h.place_id END AS what,
+        coalesce(CASE WHEN h.item_id IS NOT NULL THEN ${s.item.sql} ELSE ${s.place.sql} END,'') AS what_name,
+        CASE WHEN h.item_id IS NOT NULL THEN ${s.unit} END AS unit FROM (
+        SELECT o.hold_id::text AS row_id,CASE WHEN o.released_at IS NULL THEN 'held' ELSE 'released' END AS hold,
+            o.item_id::text AS item_id,o.place_id::text AS place_id,o.lot AS number,
+            CASE WHEN o.lot IS NOT NULL THEN coalesce(lies.quantity,0) END AS there,
+            o.reason,o.held_by,o.held_at AS since,CASE WHEN o.to_supplier THEN 'yes' ELSE 'no' END AS to_supplier,
+            o.release_reason AS end_reason,o.released_by AS ended_by,o.released_at AS ended,(o.released_at IS NULL)::text AS can
+          FROM north_star_internal.stock_holds_of($1::uuid,true) o
+          LEFT JOIN (SELECT ${s.m('item_id')}::uuid AS item,${s.m('tracking_number')} AS lot,sum(${s.m('quantity_delta')}) AS quantity
+              FROM ${s.from} WHERE ${s.mine} AND ${s.m('tracking_number')} IN (SELECT x.lot FROM north_star_internal.stock_holds_of($1::uuid,true) x)
+             GROUP BY 1,2) lies ON (lies.item,lies.lot)=(o.item_id,o.lot) ${marked}) h ${s.names}`,
+    values: s.values,
+    columns: {
+      hold: C.hold,
+      what: C.what,
+      what_name: C.whatName,
+      number: C.number,
+      unit: C.unit,
+      there: C.there,
+      reason: C.reason,
+      held_by: C.heldBy,
+      since: C.since,
+      to_supplier: C.toSupplier,
+      end_reason: C.endReason,
+      ended_by: C.endedBy,
+      ended: C.ended,
+      can: C.can,
+    },
+  };
+}
+
+/** Who still counts on what is held, for the holds of one page that stand. */
+async function countedOn(
+  at: EngineShownAt,
+  rows: readonly { readonly rowId: string; readonly values: EngineRow }[],
+): Promise<ReadonlyMap<string, EngineRow>> {
+  const things = rows.flatMap(({ rowId, values }) => {
+    const id = values[C.what]?.split(' ')[1];
+    if (values[C.hold] === 'released' || !id) return [];
+    const number = values[C.number];
+    const thing: HeldThing = number ? { itemId: id, number } : { placeId: id };
+    return [{ rowId, thing }];
+  });
+  const said = await whoCountsOn(
+    at,
+    at.view,
+    at.company,
+    things.map(({ thing }) => thing),
+  );
+  return new Map(
+    things.map(({ rowId, thing }) => [
+      rowId,
+      { [C.neededBy]: said.get(heldThingKey(thing)) ?? null },
+    ]),
+  );
 }
 
 registerEngineSourceReader({
   provider: STOCK_PROVIDER,
+  shown: (at, sourceId, rows) =>
+    sourceId === STOCK_HOLDS_SOURCE
+      ? countedOn(at, rows)
+      : Promise.resolve(new Map()),
   prepare: (ask) =>
     ask.sourceId === STOCK_LOTS_SOURCE
       ? lotsNow(ask)
       : ask.sourceId === STOCK_TO_TAKE_SOURCE
         ? toTake(ask)
-        : null,
+        : ask.sourceId === STOCK_TRACE_SOURCE
+          ? traceRows(ask)
+          : null,
   source(at, sourceId): Promise<EngineRelation> {
     switch (sourceId) {
       case STOCK_MOVEMENTS_SOURCE:
@@ -320,6 +441,8 @@ registerEngineSourceReader({
         return Promise.resolve(atDay(at));
       case STOCK_FREE_SOURCE:
         return freeNow(at);
+      case STOCK_HOLDS_SOURCE:
+        return Promise.resolve(holds(at));
       default:
         throw new Error(`The stock engine does not list ${sourceId}`);
     }

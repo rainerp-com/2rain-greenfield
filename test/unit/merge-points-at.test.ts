@@ -67,6 +67,9 @@ const ASKED: Answers = {
     words(`
     stock_expired_taken stock_expired_yes stock_lot_dates stock_lot_rules
     stock_part_switches`),
+  'a hold on a lot, a number or a place: an item followed by number is never merged away (`trackedItems`), and a merge takes nothing out of a held place (`stock_hold_check`)':
+    words(`
+    stock_holds stock_hold_releases`),
   'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`':
     words(`
     stock_cost_shares`),

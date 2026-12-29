@@ -980,6 +980,8 @@ export type SurfaceDataRenderState =
       readonly drawing?: { readonly html: string } | { readonly note: string };
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
+      /** LOT-TRACE-1: of records of the list, what is kept for them and held. */
+      readonly keptHeld?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
   | {
@@ -1856,6 +1858,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),
+          ...(data.keptHeld && { keptHeld: data.keptHeld }),
           chargeRefusal: totalled.missing,
           ...(data.result.listCoverage.totalCount === 0 && {
             unfilteredHref: unfilteredListHref(context),
@@ -9795,6 +9798,8 @@ export interface DeclaredListRenderInput {
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
   /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
+  /** LOT-TRACE-1: said under the name of a record that reads as covered. */
+  readonly keptHeld?: ReadonlyMap<string, string>;
   readonly chargeRefusal?: (
     record: SemanticRecordDto,
     column: DeclaredListColumn,
@@ -10696,7 +10701,8 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           if (column === titleColumn) {
             const title = text ?? record.recordId.slice(0, 8);
             const href = input.detailHref(record);
-            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}</td>`;
+            const held = input.keptHeld?.get(record.recordId);
+            return `<td ${label}>${clipped(column, href ? `<a class="record-link" href="${escapeHtml(href)}" aria-label="Open ${escapeHtml(input.recordLabel)} ${escapeHtml(title)}">${escapeHtml(title)}</a>` : escapeHtml(title))}${record.archived ? ' <span class="status-pill" data-status-role="attention">Archived</span>' : ''}${judged?.row ? tonePill(judged.row) : ''}${pill}${held ? `<br><span class="muted" data-kept-held>${escapeHtml(held)}</span>` : ''}</td>`;
           }
           if (column.role === 'status') {
             const role = declaredStatusRole(column, record);

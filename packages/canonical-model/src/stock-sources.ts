@@ -10,10 +10,17 @@ import {
   type EngineSourceDeclaration,
   type EngineValue,
 } from './engine-sources.js';
+import type { Condition } from './condition.js';
 import { isMovementEntity } from './item-costs.js';
 import { active, rows, target } from './record-fact.js';
 
-export const STOCK_PROVIDER = 'northstar.stock';
+import {
+  STOCK_HOLDS_SOURCE,
+  STOCK_PROVIDER,
+  STOCK_TRACE_SOURCE,
+} from './stock-source-ids.js';
+
+export { STOCK_HOLDS_SOURCE, STOCK_PROVIDER, STOCK_TRACE_SOURCE };
 const S = `${STOCK_PROVIDER}:source.`;
 export const STOCK_MOVEMENTS_SOURCE = `${S}movements`;
 export const STOCK_AT_DAY_SOURCE = `${S}stock_at_day`;
@@ -54,6 +61,30 @@ export const STOCK_COLUMNS = {
   which: `${NS}which`,
   movement: `${NS}movement`,
   arrived: `${NS}arrived`,
+  asked: `${NS}asked`,
+  way: `${NS}way`,
+  step: `${NS}step`,
+  happened: `${NS}happened`,
+  followed: `${NS}followed`,
+  back: `${NS}back`,
+  backOn: `${NS}back_on`,
+  paper: `${NS}paper`,
+  paperName: `${NS}paper_name`,
+  partner: `${NS}partner`,
+  partnerName: `${NS}partner_name`,
+  isHeld: `${NS}is_held`,
+  onHold: `${NS}on_hold`,
+  neededBy: `${NS}needed_by`,
+  what: `${NS}what`,
+  whatName: `${NS}what_name`,
+  hold: `${NS}hold`,
+  since: `${NS}since`,
+  heldBy: `${NS}held_by`,
+  toSupplier: `${NS}to_supplier`,
+  endReason: `${NS}end_reason`,
+  endedBy: `${NS}ended_by`,
+  ended: `${NS}ended`,
+  can: `${NS}can`,
 } as const;
 const C = STOCK_COLUMNS;
 
@@ -86,6 +117,52 @@ export const TAKES = {
   goods: 'Goods from stock',
   unit: 'A booked unit',
 } as const;
+/** Which way a row of a trace leads from the number that was asked for. */
+export const TRACE_WAY = {
+  asked: 'The number itself',
+  forward: 'What it went into, and who got it',
+  back: 'What went into it, and who delivered it',
+} as const;
+export const TRACE_HAPPENED = {
+  asked: 'Asked for',
+  taken: 'Taken for a record',
+  made: 'Made on that record',
+  made_before: 'Made on that record before it was taken',
+  also_came:
+    'Also came in for this record; whether it was made there is not recorded',
+  for_partner: 'Taken for a record of a partner',
+  went: 'Went to a partner',
+  handed: 'Handed over to a partner',
+  returned: 'Sent back to the supplier',
+  came_back: 'Came back',
+  all_back: 'Had it, and all of it came back',
+  to_own: 'Went to another company of yours',
+  left: 'Left in another way',
+  part: 'Went into it',
+  part_back: 'Taken for that record, and all of it put back',
+  part_after: 'Taken for that record after it was made',
+  part_maybe: 'Taken for the same record; whether it is in it is not recorded',
+  made_on: 'Was made on a record',
+  came: 'Came from a partner',
+  entered: 'Came in another way',
+} as const;
+export const TRACE_FOLLOWED = {
+  yes: 'Followed by number',
+  no: 'Not followed by number',
+} as const;
+export const IS_HELD = {
+  yes: 'On hold',
+  part: 'On hold in part',
+  no: 'Not on hold',
+} as const;
+export const HOLD_STANDS = {
+  held: 'Held',
+  released: 'Released',
+  marked: 'Marked on its place, not held',
+} as const;
+/** The most steps a trace takes, and the most rows it tells. */
+export const TRACE_STEPS = 12;
+export const TRACE_ROWS = 2_000;
 export const LOT_STANDING = {
   over: 'Expired',
   good: 'Good',
@@ -366,6 +443,11 @@ export function stockSources(
         ...item,
         number,
         ...until,
+        {
+          columnId: C.isHeld,
+          label: 'Is it on hold',
+          value: choice(IS_HELD),
+        },
         unit,
         quantity(C.quantity, 'There'),
         ...(worth.length
@@ -406,7 +488,9 @@ export function stockSources(
               ...item,
               unit,
               quantity(C.quantity, 'There'),
+              // “Held” means reserved here since before there were holds.
               quantity(C.held, 'Held'),
+              quantity(C.onHold, 'On hold'),
               quantity(C.free, 'Free'),
             ],
             parts: [
@@ -480,7 +564,283 @@ export function stockSources(
       order: [{ columnId: C.day, direction: 'ascending' }],
       limits: { rows: 2_000 },
     },
+    traceSource(definition, ns, parts, unit),
+    holdsSource(ns, parts, unit, places, items),
   ];
+}
+
+type Parts = EngineSourceDeclaration['parts'];
+const is = (valueId: string, value: string): Condition => ({
+  kind: 'comparison',
+  schemaVersion: 'v6',
+  operator: 'equal',
+  left: { kind: 'engine', schemaVersion: 'v6', valueId },
+  right: {
+    kind: 'literal',
+    schemaVersion: 'v6',
+    scalar: { kind: 'text', value },
+  },
+});
+const text = (
+  columnId: string,
+  label: string,
+  empty = false,
+): EngineColumnDeclaration => ({
+  columnId,
+  label,
+  value: { kind: 'text' },
+  ...(empty && { empty: true as const }),
+});
+const record = (
+  columnId: string,
+  label: string,
+  titleId: string,
+  typeIds: readonly string[],
+): EngineColumnDeclaration => ({
+  columnId,
+  label,
+  value: { kind: 'record', typeIds, title: { columnId: titleId } },
+  empty: true,
+});
+
+/** LOT-TRACE-1: what a number went into and who got it, and what went into it
+ * and who delivered it. Every name is read as the person who asks. */
+function traceSource(
+  definition: unknown,
+  ns: string,
+  parts: Parts,
+  unit: EngineColumnDeclaration,
+): EngineSourceDeclaration {
+  const every = rows(definition, 'entities').flatMap((e) =>
+    active(e) ? [String(e.entityId)] : [],
+  );
+  const seen = [
+    C.way,
+    C.step,
+    C.happened,
+    C.itemName,
+    C.number,
+    C.followed,
+    C.quantity,
+    C.unit,
+    C.day,
+    C.back,
+    C.backOn,
+    C.paperName,
+    C.forName,
+    C.partnerName,
+    C.there,
+    C.isHeld,
+  ];
+  const only = (label: string, ...happened: readonly string[]) => ({
+    label,
+    columns: seen,
+    sort: [{ column: C.step, direction: 'ascending' as const }],
+    conditions: {
+      kind: 'any' as const,
+      schemaVersion: 'v6' as const,
+      terms: happened.map((one) => is(C.happened, one)),
+    },
+  });
+  return {
+    sourceId: STOCK_TRACE_SOURCE,
+    label: 'Follow a number',
+    row: 'one thing that happened with the number, or with something it went into or was made of',
+    explains:
+      'It starts at the lot or serial number you type and goes both ways, step by step: what it was taken for, what was finished on that record and who got it; and what went into it and who delivered it. Nobody records which lot went into which piece, so every number taken for a record counts as in everything that was finished on it. Goods that only came in for the same record are listed too, and it is not recorded whether they were made there: the way ends with them. Whoever had some of it and gave it back is listed too, after the others of that step, with how much came back. A finish that was undone is left out. Goods without a number end a way as well. A number that is on two items is followed for each by itself. Goods that went to another company of yours are followed there, on that company’s own list.',
+    parts,
+    columns: [
+      text(C.asked, 'Followed from'),
+      { columnId: C.way, label: 'Way', value: choice(TRACE_WAY) },
+      {
+        columnId: C.step,
+        label: 'Step',
+        value: { kind: 'count', unit: 'steps' },
+      },
+      {
+        columnId: C.happened,
+        label: 'What happened',
+        value: choice(TRACE_HAPPENED),
+      },
+      record(C.item, 'Item', C.itemName, [`${ns}:entity.item`]),
+      text(C.itemName, 'Item name'),
+      text(C.number, 'Lot or number', true),
+      {
+        columnId: C.followed,
+        label: 'Can it be followed',
+        value: choice(TRACE_FOLLOWED),
+      },
+      unit,
+      { ...quantity(C.quantity, 'Quantity'), empty: true },
+      {
+        columnId: C.day,
+        label: 'Day',
+        value: { kind: 'date' },
+        empty: true,
+      },
+      { ...quantity(C.back, 'Came back'), empty: true },
+      {
+        columnId: C.backOn,
+        label: 'Came back, last on',
+        value: { kind: 'date' },
+        empty: true,
+      },
+      record(C.paper, 'Paper', C.paperName, every),
+      text(C.paperName, 'Paper, by name', true),
+      record(C.forRecord, 'For', C.forName, every),
+      text(C.forName, 'For, by name', true),
+      record(C.partner, 'Partner', C.partnerName, [`${ns}:entity.party`]),
+      text(C.partnerName, 'Partner, by name', true),
+      { ...quantity(C.there, 'Still there'), empty: true },
+      {
+        columnId: C.isHeld,
+        label: 'Is it on hold',
+        value: choice(IS_HELD),
+      },
+    ],
+    standsFor: { columnId: C.item },
+    answersText: true,
+    ownWords: true,
+    ownStep: true,
+    judged: true,
+    speaksOf: 'now',
+    companies: 'one',
+    order: [
+      { columnId: C.asked, direction: 'ascending' },
+      { columnId: C.way, direction: 'ascending' },
+      { columnId: C.step, direction: 'ascending' },
+    ],
+    limits: { rows: TRACE_ROWS },
+    ready: [
+      {
+        label: 'Follow a number',
+        views: [
+          {
+            label: 'Everything',
+            columns: seen,
+            sort: [
+              { column: C.way, direction: 'ascending' },
+              { column: C.step, direction: 'ascending' },
+            ],
+          },
+          only(
+            'Went to',
+            'went',
+            'for_partner',
+            'handed',
+            'returned',
+            'to_own',
+            'all_back',
+          ),
+          only('Came from', 'came', 'entered'),
+        ],
+        buttons: [{ label: 'Hold', does: 'holdTraced' }],
+      },
+    ],
+  };
+}
+
+/** LOT-TRACE-1: every hold of a company with its reason, also when it ended,
+ * and the places that are marked on their own page but hold nothing back. */
+function holdsSource(
+  ns: string,
+  parts: Parts,
+  unit: EngineColumnDeclaration,
+  places: readonly string[],
+  items: readonly string[],
+): EngineSourceDeclaration {
+  const seen = [
+    C.hold,
+    C.whatName,
+    C.number,
+    C.there,
+    C.unit,
+    C.reason,
+    C.heldBy,
+    C.since,
+    C.neededBy,
+    C.endReason,
+    C.endedBy,
+    C.ended,
+  ];
+  return {
+    sourceId: STOCK_HOLDS_SOURCE,
+    label: 'Held stock',
+    row: 'one hold on a lot, a number or a place, or one place that is marked as not usable',
+    explains:
+      'What is held cannot leave by any way until it is released. A hold on a lot or number holds it wherever it lies. A hold on a place holds everything in it and in the places inside it. A place that is only marked, for example as quarantine, holds nothing back: its stock is not offered, but it can still leave. Hold the place to stop it.',
+    parts: parts.map((part) => ({
+      ...part,
+      rests: wholeLists([...part.rests.queryIds, ...items, ...places]),
+    })),
+    columns: [
+      { columnId: C.hold, label: 'How it stands', value: choice(HOLD_STANDS) },
+      record(C.what, 'What', C.whatName, [
+        `${ns}:entity.item`,
+        `${ns}:entity.location`,
+      ]),
+      text(C.whatName, 'What, by name'),
+      text(C.number, 'Lot or number', true),
+      { ...unit, empty: true },
+      { ...quantity(C.there, 'There'), empty: true },
+      text(C.reason, 'Why', true),
+      text(C.heldBy, 'Held by', true),
+      {
+        columnId: C.neededBy,
+        label: 'Who still counts on it',
+        value: { kind: 'text' },
+        empty: true,
+        known: 'shown',
+      },
+      {
+        columnId: C.since,
+        label: 'Held since',
+        value: { kind: 'instant' },
+        empty: true,
+      },
+      {
+        columnId: C.toSupplier,
+        label: 'May go back to the supplier',
+        value: choice({ yes: 'Yes', no: 'No' }),
+        empty: true,
+      },
+      text(C.endReason, 'Why released', true),
+      text(C.endedBy, 'Released by', true),
+      {
+        columnId: C.ended,
+        label: 'Released on',
+        value: { kind: 'instant' },
+        empty: true,
+      },
+      { columnId: C.can, label: 'Can be released', value: { kind: 'yesNo' } },
+    ],
+    standsFor: { columnId: C.what },
+    actsWhen: { columnId: C.can },
+    speaksOf: 'now',
+    companies: 'one',
+    narrowedBy: [C.what],
+    order: [{ columnId: C.since, direction: 'descending' }],
+    limits: { rows: 20_000 },
+    ready: [
+      {
+        label: 'Held stock',
+        views: [
+          {
+            label: 'Held now',
+            columns: seen.slice(0, 9),
+            sort: [{ column: C.since, direction: 'descending' }],
+            conditions: is(C.hold, 'held'),
+          },
+          {
+            label: 'All, with those released',
+            columns: seen,
+            sort: [{ column: C.since, direction: 'descending' }],
+          },
+        ],
+        buttons: [{ label: 'Release', does: 'releaseStock' }],
+      },
+    ],
+  };
 }
 
 registerEngineSourceProvider({

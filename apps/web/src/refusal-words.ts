@@ -117,6 +117,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     stockCost: 'reviewChanged',
     stockDifference: 'changed',
     stockFinish: 'reviewChanged',
+    stockHold: 'changed',
     stockLot: 'changed',
     supplierCredit: 'taxLinesDiffer',
     template:
@@ -152,6 +153,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     schedule: 'unavailable',
     standing: 'notHeld otherCompany unavailable',
     stockAccounting: 'unavailable',
+    stockHold: 'denied',
     stockLot: 'denied',
     tax: 'unavailable',
     taskJournal: 'refused',
@@ -278,6 +280,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     standing: 'attribution onlyLists',
     stockAccounting: 'incomplete',
     supplierCredit: 'postingRequired',
+    stockHold: 'requiresReadCommitted',
     tax: 'allocationMismatch appendOnly assessmentInvalid requiresReadCommitted',
     template: 'parentNotCreated requiresReadCommitted seedNotCreated',
     timeClock: 'evidenceMismatch historyImmutable requiresReadCommitted',
@@ -1554,6 +1557,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   INVENTORY_ITEM_MERGED:
     'An item on it was merged into another one. Choose the item that stayed.',
   INVENTORY_LOT_EXPIRED: 'A lot is past its last day. Take another one.',
+  INVENTORY_STOCK_HELD:
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
   INVENTORY_RETURN_NOT_CARRIED:
     'These goods went out as an item that was merged into another one, and they cannot come back as that one. Enter a count instead.',
   INVENTORY_STOCK_ACCOUNTING_INCOMPLETE:
@@ -1709,6 +1714,13 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'It cannot be ready for use before the day it becomes equipment.',
   'ownEquipment.wearDue':
     'Post its wear up to the month before this one first.',
+  'stockHold.busy':
+    'Stock is being booked right now. Nothing was held or released. Press again.',
+  'stockHold.held':
+    'Some of these goods are held, so nothing was taken. Take other stock, or ask whoever may release it.',
+  'stockHold.notOpen':
+    'Holding stock is not open for this company. Ask whoever looks after the application.',
+  'stockHold.reasonRequired': 'Say why, in 3 to 300 characters.',
 });
 
 const KIND_OF: ReadonlyMap<string, Kind> = new Map(
