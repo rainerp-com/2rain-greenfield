@@ -1453,7 +1453,7 @@ export function chargesSoFar(
       // What is billed too much, or still owed, stays as Generate reckons it, at
       // the prices of what is billed. Where the next charge asks others, it is
       // said beside it.
-      let otherPrices = false;
+      const otherPrices = new Set<string>();
       const balances = input.billed
         ? await balancesOf(
             view,
@@ -1487,8 +1487,8 @@ export function chargesSoFar(
                     ...(byUse && moment && { moment }),
                     byNow: goesOn,
                   });
-                  otherPrices ||=
-                    !goesOn && BigInt(price.cents) !== next.get(planId);
+                  if (!goesOn && BigInt(price.cents) !== next.get(planId))
+                    otherPrices.add(planId);
                   return price;
                 },
               };
@@ -1505,10 +1505,10 @@ export function chargesSoFar(
           asked.some(
             ({ planId, givesBack }) => givesBack && issued.get(planId)?.length,
           ) && { givesBack: true as const }),
-        ...(balances !== undefined && { balances }),
-        ...(otherPrices &&
-          balances?.length &&
-          balances !== 'withheld' && { otherPrices: true as const }),
+        ...(balances && { balances }),
+        ...(otherPrices.size > 0 &&
+          balances !== 'withheld' &&
+          !!balances?.length && { otherPrices: true as const }),
       };
     } catch (error) {
       return { status: 'refused', reason: reasonOf(error, null) };
