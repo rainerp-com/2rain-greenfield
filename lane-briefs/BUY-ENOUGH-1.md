@@ -11,3 +11,8 @@ BUILD in the one engine that proposes, for bought and for made things, reading a
 - Leave the place for expected need from any dated list (a later lane, DEMAND): one more source of needs with a day, and a second set of numbers beside the real one.
 Quantities exact in the item's unit; units converted only where a conversion was declared; places kept apart as the company set it. A person can always choose differently, and the assistant only proposes.
 DONE WHEN: a made-up thing with 7 days delivery, 3 used a day, spare 5, pack 10, 8 in stock and 10 that come on day 9 gives the right number, with its sum in words; the same for a thing that is made.
+
+THE ORCHESTRATOR'S READ OF THE DESIGN at c8b06e8a9: go on building, with one correction of the sum.
+- **Use and promises are not added.** What was used in the past went out for orders like the ones promised now, so adding both buys twice. For each day looked at, take the LARGER of (a) use a day times the days until then and (b) what is promised and needed for made parts by then; add the spare once. Say in the sum which of the two counted: "3 a day for 7 days is 21; 12 is promised in that time, so 21 counts". This is also the rule the later lane for expected need uses.
+- Test: 7 days, 3 a day, spare 5, pack 10, 8 in stock, 10 coming on day 9: with 12 promised by day 7 it proposes 20 (21 + 5 - 8 = 18), with 30 promised it proposes 30 (30 + 5 - 8 = 27). Without use, spare, smallest order and pack nothing changes from today.
+- A thing that is only bought for an order (no spare, no use counted by the company) stays as today: use counts only where the company switched it on.
