@@ -148,6 +148,7 @@ import {
 import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
+import { wearEngine } from './wear-step.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
 import { turnBackEngine } from './journal-turn-back.js';
@@ -1278,6 +1279,7 @@ export function composeServingGateways(
     turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
     moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
+    wearEngine({ ...acting, pool: runtimePool, queryGateway }),
     ...gatheredCostEngines({ ...acting, pool: runtimePool }),
   ]);
   const stepButtons = createStepButtonGateway({

@@ -840,6 +840,27 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'This asset is depreciated for that month or a later one. Take those months back first.',
   'fixedAsset.methodUnsupported':
     'This way of depreciation is not offered. Choose equal months.',
+  'fixedAsset.halfBooked':
+    'Whether the first financial year counts half is said before its first month is booked. Take the booked months back first, the latest first.',
+  'fixedAsset.halfLife':
+    'Half in the first financial year needs a life of 12 months or more. Use a longer life, or a way without it.',
+  'fixedAsset.halfYear':
+    'Its first financial year counts half and is not over in the books. Change it once that year is booked, or take its months back first.',
+  'fixedAsset.rateNeeded':
+    'This way of wear needs a rate. Type the percent a year, for example 30.',
+  'fixedAsset.rateOutside':
+    'The rate is a percent a year above 0 and up to 100, with at most four decimals.',
+  'fixedAsset.rateUnasked':
+    'This way of wear has no rate. Leave the percent empty.',
+  'fixedAsset.wayUnknown': 'Choose from the list how it wears.',
+  'fixedAsset.wearBooked':
+    'A month is booked by the last change. Take the booked months back first, or choose a way again for the months to come.',
+  'fixedAsset.wearNoChange':
+    'Nothing was changed on this asset, so nothing can be taken back.',
+  'fixedAsset.wearOf':
+    'Choose an account, or type the number of one asset: one of the two.',
+  'fixedAsset.wearSame':
+    'It wears that way already. There is nothing to change.',
   'fixedAsset.notInService': 'This asset was not in service yet in that month.',
   'fixedAsset.notPosted':
     'That month is not booked for this asset, so there is nothing to take back.',

@@ -36,6 +36,7 @@ import {
 import type { LinkedStepRefusal } from './linked-step.js';
 import { JOURNAL_ENGINE } from './journal-engine.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
+import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { needTypes } from './buying-needs-types.js';
@@ -119,7 +120,8 @@ export type StepEngineKind =
   | 'costsWait'
   | 'costsBack'
   | 'becomeEquipment'
-  | 'backToStock';
+  | 'backToStock'
+  | 'chooseWear';
 /** The engine actions that make a draft, or run the person's own clock. */
 export type StepActionKind =
   | 'setField'
@@ -1199,6 +1201,26 @@ const EQUIPMENT_REFUSALS = {
     'Something changed since you looked. Look again, then confirm. Nothing was changed.',
   refused: 'This cannot be done as it stands. Nothing was changed.',
 } as const;
+/** WEAR-1: where a design keeps an asset register: every type, for the company is
+ * always chosen. It rests on the operation that puts an asset in service. */
+const keepsAssets = (index: DesignIndex): readonly StepOffer[] => {
+  const operationIds = index
+    .operationsWith('registeredCapabilityEffect')
+    .filter(
+      ({ effect }) =>
+        ((effect as Row).capability as Row | undefined)?.targetId ===
+        FIXED_ASSET_CAPABILITY_IDS.register,
+    )
+    .map(({ operationId }) => String(operationId));
+  return operationIds.length
+    ? index
+        .part('entities')
+        .filter(({ lifecycle }) => lifecycle !== 'retired')
+        .map(({ entityId }) => ({ entityId: String(entityId), operationIds }))
+    : [];
+};
+const NO_ASSETS_HERE =
+  'You need the right to set up fixed assets in this company. Nothing was changed.';
 const COST_DAY: StepAsk = {
   id: 'day',
   label: 'Up to and on which day',
@@ -3503,6 +3525,83 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       undo: { entry: 'becomeEquipment' },
       compared: 'underLocks',
       keys: 'derived',
+    },
+  }),
+  // WEAR-1: another way of wear, for one asset or for what is new on an account.
+  chooseWear: engine('chooseWear', ['record', 'figures'], {
+    notAStep: 'a person reads what each month becomes',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Choose how equipment wears',
+      does: 'It sets the way equipment loses its value in the books: for one asset, from its first month that is not booked, or for everything put in service on an account from now on. It books nothing.',
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'account',
+          label: 'For new equipment on this account',
+          type: 'choice',
+          required: false,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'asset',
+          label: 'Or for one asset: its number',
+          type: 'text',
+          required: false,
+          starts: 'now',
+          maximumLength: 9,
+        },
+        {
+          id: 'way',
+          label: 'How it wears',
+          type: 'choice',
+          required: true,
+          starts: 'empty',
+          after: 'company',
+        },
+        {
+          id: 'rate',
+          label: 'Percent a year, for a way that falls',
+          type: 'quantity',
+          required: false,
+          starts: 'empty',
+        },
+        {
+          id: 'half',
+          label: 'Half in the first financial year of the company',
+          type: 'yesNo',
+          required: false,
+          starts: 'empty',
+        },
+      ],
+      // From any record: the company is always chosen.
+      anywhere: true,
+      offered: { byDesign: keepsAssets },
+      company: { ask: 'company' },
+      reads: [
+        'the ways there are and the equipment accounts of the company',
+        'what the asset wears in each month that is not booked, now and then',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: NO_ASSETS_HERE,
+        notFound: NO_ASSETS_HERE,
+        changed:
+          'Something changed since you read this. Read it again. Nothing was changed.',
+        refused: 'This cannot be done as it stands. Nothing was changed.',
+      },
+      again: 'A second press finds it chosen already and changes nothing.',
+      undo: 'For an asset: “As before the last change”, while no month is booked under it. For an account: choose what it had.',
+      compared: 'underLocks',
+      keys: 'form',
     },
   }),
 };

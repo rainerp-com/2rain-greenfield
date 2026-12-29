@@ -45,7 +45,7 @@ export interface WearPlan {
 export const FALLING = 'fallingBalance';
 export const SAME = 'straightLine';
 export const sumOf = (amounts: readonly (string | bigint)[]) =>
-  amounts.reduce((sum, one) => sum + BigInt(one), 0n);
+  amounts.reduce<bigint>((sum, one) => sum + BigInt(one), 0n);
 
 export async function wearWorld(
   pool: Pool,

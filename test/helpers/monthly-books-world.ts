@@ -98,6 +98,8 @@ export async function withMonthlyBooks(
         await run({
           ...(await worldOf(app, pool, slug, databaseUrl)),
           compiledApplication,
+          /** For a second start on the same database, with another design. */
+          connection: { databaseUrl, tenantSlug: slug },
         });
       } finally {
         await app.close();
@@ -463,4 +465,8 @@ async function worldOf(
 export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
   /** What the application was started with, for a test that changes it. */
   readonly compiledApplication: ReturnType<typeof rentalApplication>;
+  readonly connection: {
+    readonly databaseUrl: string;
+    readonly tenantSlug: string;
+  };
 };

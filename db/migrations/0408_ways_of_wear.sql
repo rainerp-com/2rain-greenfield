@@ -426,7 +426,7 @@ DO $do$ DECLARE one record; said text; BEGIN
       $b$        coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), line.currency_code), line.currency_code))
       || CASE WHEN coalesce(north_star_internal.fixed_asset_arg(args, 'lifeMonths'), '') !~ '^[1-9][0-9]{0,3}$'
           OR north_star_internal.fixed_asset_minor(coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), line.currency_code) NOT BETWEEN 0 AND line.amount - 1
-        THEN '{}' ELSE jsonb_build_object('wears', north_star_internal.wear_of_new(company, north_star_internal.fixed_asset_code(company, line.account_code),
+        THEN '{}' ELSE jsonb_build_object('scale', (SELECT c.minor_unit FROM platform.ledger_currencies c WHERE c.currency_code = line.currency_code), 'wears', north_star_internal.wear_of_new(company, north_star_internal.fixed_asset_code(company, line.account_code),
           line.amount, north_star_internal.fixed_asset_minor(coalesce(north_star_internal.fixed_asset_arg(args, 'residual'), '0'), line.currency_code),
           (args->>'lifeMonths')::integer, north_star_internal.ledger_civil_date(north_star_internal.fixed_asset_arg(args, 'inService')))) END;$b$),
     ('platform.fixed_asset_review(uuid,uuid,bigint,text,jsonb)', $a$  ELSIF kind = 'withdraw' THEN$a$, $b$  ELSIF kind IN ('wearAsked', 'wear') THEN
