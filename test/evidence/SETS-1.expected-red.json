@@ -38,7 +38,7 @@
     },
     {
       "name": "sets-own-goods-twice",
-      "claim": "Stock: goods from the shelf leave from their own line and are never among the parts. Without the rule the same goods stand on both tables and leave twice.",
+      "claim": "Stock: a new line of goods from the shelf leaves from the line itself and is never taken apart. Without the rule its goods stand among the parts of the other table.",
       "file": "packages/postgres-provider/src/set-parts.ts",
       "original": "    if (own?.stocked) {\n",
       "replacement": "    if (Date.now() < 0 && own?.stocked) {\n",
@@ -49,11 +49,6 @@
         {
           "file": "test/postgres/line-stock-sets-shelf.test.ts",
           "name": "a set in a set, by item: 3 wheels each, 15 for 5; the plain goods beside it leave once",
-          "expected": "strictly"
-        },
-        {
-          "file": "test/postgres/line-stock-sets-shelf.test.ts",
-          "name": "dropped, both let go of what they held",
           "expected": "strictly"
         },
         {
@@ -116,6 +111,11 @@
           "file": "test/postgres/line-stock-sets-later.test.ts",
           "name": "sets first, stock on the priced lines later: 3 leave for 3",
           "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "5 carts, kept in stock while the order stands: 15 wheels and no cart",
+          "expected": "strictly"
         }
       ]
     },
@@ -133,6 +133,11 @@
           "file": "test/postgres/line-stock-sets-later.test.ts",
           "name": "the way back with 3 of 5 out: no parts on top of them, and the page says why",
           "expected": "it was not refused"
+        },
+        {
+          "file": "test/postgres/line-stock-sets-later.test.ts",
+          "name": "a part by hand never takes the place of goods of the line itself",
+          "expected": "strictly"
         }
       ]
     }
