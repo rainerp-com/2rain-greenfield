@@ -7,7 +7,8 @@
 import { globSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, normalize } from 'node:path';
 
-const FROZEN = 'test/helpers/use-orders-design.ts';
+// In two parts: named whole, this file would count as one that starts it.
+const FROZEN = ['test/helpers', 'use-orders-design.ts'].join('/');
 const TYPE_ONLY = /^(?:import|export) type [^;]*;/gmu;
 const LOADED =
   /(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/gu;
