@@ -39,9 +39,9 @@
     {
       "name": "bank-void-nets-only-as-of-its-date",
       "claim": "F1: a deposit voided after a statement's period end stays that period's outstanding item; netted regardless of the void's date, the period's outstanding items omit money the books hold at its end and the month cannot complete.",
-      "file": "db/migrations/0204_bank_completion_review.sql",
-      "original": "AND d.state = 'voided' AND $2 IN (d.entry_id, d.void_entry_id)\n        AND v.accounting_date <= $3)",
-      "replacement": "AND d.state = 'voided' AND $2 IN (d.entry_id, d.void_entry_id))",
+      "file": "db/migrations/0413_bank_match_parts.sql",
+      "original": "    WHERE p.undone_on <= $2 AND NOT EXISTS",
+      "replacement": "    WHERE NOT EXISTS",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
       },
