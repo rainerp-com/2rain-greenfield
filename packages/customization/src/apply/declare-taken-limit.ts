@@ -3,6 +3,7 @@ import {
   bindValidationAggregate,
 } from '../../../canonical-model/src/formula-validation-bindings.js';
 import { VALIDATION_NODE_VERSION as schemaVersion } from '../../../canonical-model/src/formula-validation.js';
+import { DEFAULT_MAXIMUM_LINES } from '../../../canonical-model/src/line-totals.js';
 import type { FormulaValidationRule } from '../../../canonical-model/src/formula-validation-schema.js';
 import { normalizeApplicationPackage } from '../../../canonical-model/src/normalize.js';
 import { takenLimitProblem } from '../../../compiler/src/taken-limit-problem.js';
@@ -43,6 +44,13 @@ export const takenLimitsIn = (definition: Row): readonly TakenLimitRow[] =>
       },
     ];
   });
+
+/**
+ * How many records a total that a limit reads counts, unless the company said
+ * how many itself: as many as the platform allows, so nobody meets that wall in
+ * ordinary use. Measured in test/postgres/totals-rule-size.test.ts.
+ */
+export const TAKEN_MAXIMUM_LINES = 100_000;
 
 /** The company's own name of a field or a total. */
 export const takenLabel = (definition: Row, id: string): string =>
@@ -183,6 +191,21 @@ export function applyTakenLimit(
     return refuse(`“${total}” of “${type}” has this limit already.`);
   if (!now && all.some(({ ruleId }) => ruleId === rule.ruleId))
     return refuse(`Another rule of “${type}” has the name of this limit.`);
+  // Every total over one link counts the same number of records.
+  const counted = new Set(
+    rows(authored, 'rollups').flatMap((one) =>
+      one.entityId === patch.entity &&
+      (one.fieldId === patch.total || one.fieldId === patch.atMost)
+        ? [one.relationId]
+        : [],
+    ),
+  );
+  for (const one of rows(authored, 'rollups'))
+    if (
+      counted.has(one.relationId) &&
+      one.maximumLines === DEFAULT_MAXIMUM_LINES
+    )
+      (one as Json).maximumLines = TAKEN_MAXIMUM_LINES;
   authored.formulaRules = [
     ...all.filter(({ ruleId }) => ruleId !== rule.ruleId),
     rule,

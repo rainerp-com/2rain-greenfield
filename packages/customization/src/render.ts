@@ -94,6 +94,7 @@ import { keptRecordLines } from '../../canonical-model/src/kept-records.js';
 import { editStageSentences } from './edit-stages.js';
 import {
   guardMoveRuleSentence,
+  ruledActions,
   moveConditionLines,
   signedGuardRemovedSentence,
 } from './guard-move.js';
@@ -687,6 +688,20 @@ const paperStages = (definition: DiffDefinition, entityId: string) =>
     } as unknown as PaperDefinition,
     entityId,
   );
+
+/** TOTALS-RULE-1: a rule of the company's own that is asked at an action. */
+function actionRuleSentence(definition: Json, rule: Json): string | null {
+  const bound = rule.boundOperationIds as readonly string[] | undefined;
+  const action = ruledActions(definition, String(rule.targetId)).find(
+    ({ operationIds }) => bound?.some((id) => operationIds.includes(id)),
+  );
+  const type = (definition.entities as readonly Json[]).find(
+    ({ entityId }) => entityId === rule.targetId,
+  );
+  return action
+    ? `“${action.label}” on ${String(type?.label ?? rule.targetId)} is refused, with “${String(rule.message)}”, until the check passes. It is asked of the record as it is saved, and again when the action's own steps are done. Saving the record is not stopped.`
+    : null;
+}
 
 /** CODE-FLOW-1: why a workflow rests, or null: its own look, and what the
  * release says of one whose start or grant is gone. */
@@ -2803,6 +2818,7 @@ export function renderReleaseDiff(input: {
         : null;
     lines.push(
       (guard ??
+        actionRuleSentence(to as unknown as Json, rule as unknown as Json) ??
         `Checks ${entityLabel(to, rule.targetId)} on save${facts ? `, in the form, an import and the assistant alike: ${facts}` : '.'} The form shows “${rule.message}” when the check fails. Existing records keep their values.${
           // BUILTIN-LINKS-2 (review low 4): a check through a link reads
           // nothing when the link is empty, and that record passes.

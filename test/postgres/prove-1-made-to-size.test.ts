@@ -7,10 +7,10 @@
  * from a list, plus a frame and extras from a list with prices. A frame that
  * does not fit the size is refused at the save, in the company's words.
  *
- * What cannot be done today is asserted by the second test: a rule over the options on
- * the quote's lines is asked rightly when the quote itself is saved, but it
- * refuses "Accept" whether the lines are right or wrong, because a move reads
- * no total; and adding or taking off a line asks nothing.
+ * The second test: a rule over the options on the quote's lines is asked when
+ * the quote itself is saved and at "Accept", which it stops in the company's
+ * words while the lines are wrong. Adding or taking off a line asks nothing by
+ * itself (TOTALS-RULE-1 closed what this proof found: a move read no total).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -285,12 +285,11 @@ test(
 );
 
 /**
- * The same design installed, in a deployment that says it narrows no query (as
- * the staff server does; the local demo server says nothing, and there every
- * rule that reads a total refuses).
+ * The same design installed, in a deployment that says it narrows no query, as
+ * the staff server does (and, since TOTALS-RULE-1, the local demo server).
  */
 test(
-  'a rule over the lines is right at a save and refuses every "Accept"',
+  'a rule over the lines is right at a save and at "Accept"',
   { timeout: 900_000 },
   async () => {
     await withEphemeralPostgres(
@@ -375,15 +374,11 @@ test(
           const braced = await quote('Braced');
           await brace(braced);
           assert.equal(await tall(braced), 'done');
-          // THE GAP: the lines are right, and the move is refused anyway.
-          assert.match(
-            await tried(
-              `${QUOTE}_action_accept`,
-              await onRecord(QUOTE, braced),
-            ),
-            new RegExp(NO_BRACE, 'u'),
-          );
-          // And taking the line off again asks nothing.
+          const accept = async (id: string) =>
+            tried(`${QUOTE}_action_accept`, await onRecord(QUOTE, id));
+          // TOTALS-RULE-1: the lines are right, and it is accepted.
+          assert.equal(await accept(braced), 'done');
+          // Taking the line off again asks nothing; "Accept" then does.
           const later = await quote('Unbraced later');
           const gone = await brace(later);
           assert.equal(await tall(later), 'done');
@@ -391,6 +386,12 @@ test(
             await tried(`${LINES}_archive`, await onRecord(LINES, gone)),
             'done',
           );
+          assert.equal(
+            await accept(later),
+            `MODULE_TRANSITION_GUARD_REFUSED ${NO_BRACE}`,
+          );
+          await brace(later);
+          assert.equal(await accept(later), 'done');
         } finally {
           await runtime.close();
         }

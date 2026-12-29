@@ -127,7 +127,7 @@ export function takenLimitSentences(from: Row, to: Row): string[] {
       const total = takenLabel(to, limit.total);
       const most = takenLabel(to, limit.atMost);
       return [
-        `“${total}” of ${label(to, limit.entity)} may not go above “${most}”${was && was.atMost !== limit.atMost ? `; before, not above “${takenLabel(from, was.atMost)}”` : ''}. It is asked whenever a record that counts in “${total}” is saved, moved to another stage, linked or brought back, by a person, a button, an import, an automation or the assistant, and when “${most}” changes. Two people at once cannot both take the last of it. The refusal says “${limit.message}”, and what is left to a person who may read it. A record that is over already stays as it is and can only come down. A record without “${most}” has no limit.`,
+        `“${total}” of ${label(to, limit.entity)} may not go above “${most}”${was && was.atMost !== limit.atMost ? `; before, not above “${takenLabel(from, was.atMost)}”` : ''}. It is asked whenever a record that counts in “${total}” is saved, moved to another stage, linked or brought back, by a person, a button, an import, an automation or the assistant, and when “${most}” changes. Two people at once cannot both take the last of it. The refusal says “${limit.message}”, and what is left to a person who may read it. A record that is over already stays as it is and can only come down. A record without “${most}” has no limit. “${total}” adds up at most ${countedAtMost(to, limit.total)} records of each.`,
       ];
     }),
     ...before.flatMap((limit) =>
@@ -139,6 +139,12 @@ export function takenLimitSentences(from: Row, to: Row): string[] {
     ),
   ];
 }
+
+const countedAtMost = (definition: Row, total: string) =>
+  Number(
+    rows(definition, 'rollups').find(({ fieldId }) => fieldId === total)
+      ?.maximumLines ?? 0,
+  ).toLocaleString('en-US');
 
 const offered = (offer: unknown) => offer as TakenLimitOffer;
 

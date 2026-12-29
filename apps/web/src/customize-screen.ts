@@ -4750,7 +4750,22 @@ function validationForm(
     )
     .join('');
   const subject = `<input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addValidation"><input type="hidden" name="entity" value="${escapeHtml(entityId)}">`;
-  const literal = `<form class="panel" method="post">${subject}<label>Field <select name="fieldId" required>${fields}</select></label><label>Rule <select name="check"><option value="required">Require a value</option><option value="minimum">Minimum number</option><option value="maximum">Maximum number</option><option value="maximumLength">Maximum text length</option><option value="notBeforeToday">Today or later</option></select></label><label>Limit for numbers or text length <input name="limit" maxlength="40"></label><label>Message shown when saving <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft validation rule</button></p></form>`;
+  // TOTALS-RULE-1: a total of its lines, or of what links to it, is asked
+  // before an action; at a save it stands beside a field that changes.
+  const totals = (target.totals ?? [])
+    .map(
+      ({ fieldId, label }) =>
+        `<option value="${escapeHtml(fieldId)}">${escapeHtml(label)}</option>`,
+    )
+    .join('');
+  const totalGroup = totals
+    ? `<optgroup label="Totals of this record">${totals}</optgroup>`
+    : '';
+  const askedAt = target.actions?.length
+    ? `<label>Asked <select name="askedAt"><option value="">When it is saved</option>${target.actions.map((one) => `<option value="${escapeHtml(one.operationIds[0]!)}">Before “${escapeHtml(one.label)}”</option>`).join('')}</select></label>${totals ? '<p class="hint">A total can be the field that is checked only before an action.</p>' : ''}`
+    : '';
+  const checked = askedAt ? fields + totalGroup : fields;
+  const literal = `<form class="panel" method="post" data-customize-form="checkValidationField">${subject}${askedAt}<label>Field <select name="fieldId" required>${checked}</select></label><label>Rule <select name="check"><option value="required">Require a value</option><option value="minimum">Minimum number</option><option value="maximum">Maximum number</option><option value="maximumLength">Maximum text length</option><option value="notBeforeToday">Today or later</option></select></label><label>Limit for numbers or text length <input name="limit" maxlength="40"></label><label>Message shown when saving <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft validation rule</button></p></form>`;
   const comparisons = VALIDATION_COMPARISONS.map(
     ([operator, label]) => `<option value="${operator}">${label}</option>`,
   ).join('');
@@ -4761,8 +4776,8 @@ function validationForm(
     )
     .join('');
   const comparison =
-    target.fields.length > 1 || related
-      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend><label>Field to check <select name="fieldId" required>${fields}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
+    target.fields.length > 1 || related || totals
+      ? `<form method="post" data-customize-form="compareValidationFields">${subject}<input type="hidden" name="check" value="compareFields"><fieldset class="panel"><legend>Compare fields</legend>${askedAt}<label>Field to check <select name="fieldId" required>${checked}</select></label><label>Comparison <select name="operator" required>${comparisons}</select></label><label>Other field <select name="otherField" required><option value="">Choose a field</option><optgroup label="This record">${fields}</optgroup>${totalGroup}${related ? `<optgroup label="Related record">${related}</optgroup>` : ''}</select></label>${related ? '<p class="hint">A comparison with a related record is checked only when the link is set: a record with no related record passes.</p>' : ''}${target.fields.some((f) => f.valueType.kind === 'boolean') ? `<p class="hint">${escapeHtml(UNANSWERED_COUNTS_AS_NO)}</p>` : ''}<label>Message when the comparison fails <input name="message" maxlength="240" required></label><p><button class="primary-action">Draft field comparison</button></p></fieldset></form>`
       : '';
   // SMALL-GAPS-271: at least one of several fields.
   const several = target.fields.filter((f) => f.valueType.kind !== 'boolean');
@@ -5366,6 +5381,7 @@ export function patchFromForm(
           otherFieldId: second ?? first,
           ...(second ? { relationId: first } : {}),
           message: String(form.message ?? ''),
+          action: form.askedAt || undefined,
         });
       }
       if (form.check === 'whenThen')
@@ -5385,6 +5401,7 @@ export function patchFromForm(
         check: String(form.check ?? ''),
         limit: String(form.limit ?? ''),
         message: String(form.message ?? ''),
+        action: form.askedAt || undefined,
       });
     case 'removeCompanyRule':
       return { kind: form.kind, logicBlockId: String(form.logicBlockId ?? '') };

@@ -7,9 +7,10 @@
  * is refused in words, also when two are saved at once. A second company with
  * the same design reads nothing.
  *
- * NOT PROVED, and the test says so: "too much is refused" does not work (the
- * rule that would refuse it refuses every new line), and neither paper's page
- * has the column.
+ * TOTALS-RULE-1 closed the gap this proof found: with the limit "Called off may
+ * not go above Quantity" too much is refused, one after the other and at once,
+ * and the rule on the frame's own line lets a new line be saved. Without either
+ * nothing stops it. NOT PROVED: neither paper's page has the column.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -137,6 +138,14 @@ const COVERS = [
     },
   },
 ] as unknown as CustomizationPatch[];
+/** "Called off may not go above Quantity", asked of the lines that take. */
+const LIMIT = {
+  kind: 'declareTakenLimit',
+  entity: entity(AGREED),
+  total: field(`${AGREED}_called_off`),
+  atMost: field(`${AGREED}_quantity`),
+  message: TOO_MUCH,
+} as unknown as CustomizationPatch;
 /** The other way round: the called-off line against what its frame has left. */
 const WITHIN_LEFT = {
   kind: 'addValidation',
@@ -238,7 +247,7 @@ test('PROVE-1: a frame order, on made-up types', { timeout: 900_000 }, (t) =>
         );
 
         await t.test(
-          'THE GAP: more than is left is taken, and two at once too',
+          'without a rule more than is left is taken, and two at once too',
           async () => {
             assert.equal(await want(second, '50'), 'done');
             assert.deepEqual(
@@ -320,28 +329,47 @@ test('PROVE-1: a frame order, on made-up types', { timeout: 900_000 }, (t) =>
         });
 
         await t.test(
-          'the rule that would refuse it is no help: with it no line of a frame can be saved',
+          'with the rule a line of a frame is saved, and with the limit too much is refused',
           async () => {
             const ruled = await openCompany(
-              installableRelease([...DESIGN, ...COVERS]),
+              installableRelease([...DESIGN, ...COVERS, LIMIT]),
               url,
               String(c.database),
               'prove-1-ruled',
             );
             try {
               const its = await ruled.made(FRAME, { name: 'Ruled' });
-              await assert.rejects(
-                ruled.made(
-                  AGREED,
-                  { line_number: '1', what: 'Oak peg', quantity: '100' },
-                  { parent: its },
-                ),
-                { message: TOO_MUCH },
+              const line = await ruled.made(
+                AGREED,
+                { line_number: '1', what: 'Oak peg', quantity: '100' },
+                { parent: its },
               );
+              const paper = await ruled.made(
+                CALL,
+                { name: 'May' },
+                { frame: its },
+              );
+              let at = 0;
+              const take = (quantity: string) =>
+                ruled.made(
+                  WANTED,
+                  { line_number: String((at += 1)), what: 'Oak peg', quantity },
+                  { parent: paper, agreed_line: line },
+                );
+              await take('60');
+              await assert.rejects(take('50'), {
+                message: `${TOO_MUCH} 40 is left: “Quantity” is 100 and “Called off” is 60 already.`,
+              });
+              const both = await Promise.allSettled([take('30'), take('30')]);
+              assert.deepEqual(both.map(({ status }) => status).sort(), [
+                'fulfilled',
+                'rejected',
+              ]);
             } finally {
               await ruled.app.close();
             }
-            // And the called-off line cannot ask what its frame line has left.
+            // The called-off line itself cannot ask what its frame line has left:
+            // that is the limit's to say.
             assert.throws(
               () => installableRelease([...DESIGN, WITHIN_LEFT]),
               /CANON_VALIDATION_BINDING_UNSUPPORTED/u,

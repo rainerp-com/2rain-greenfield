@@ -18303,8 +18303,8 @@ async function updateRecord(
         ${editCompanyClause(entity, values, input.editCompany)}`,
     values,
   );
-  requireMutation(result.rowCount);
   await withinTaken();
+  requireMutation(result.rowCount);
   await amountKept();
 }
 
