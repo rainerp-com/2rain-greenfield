@@ -573,6 +573,12 @@ export interface SemanticQueryExecutionContext {
    * request, whose pages stay as they are.
    */
   readonly listPortions?: true;
+  /**
+   * ENTRY-SPEED-1: the asker wants to know which rows a list over an engine's
+   * source tells, and shows no list: how many the list leaves out is not
+   * counted, and the answer does not say it.
+   */
+  readonly rowsAlone?: true;
 }
 
 export interface DiaryAsk {
@@ -827,6 +833,8 @@ export interface SourceListReader {
       readonly queryId: string;
       readonly company: string;
       readonly query: SharedListQueryRequest;
+      /** What the list leaves out is not counted, nor said. */
+      readonly rowsAlone?: true;
     },
   ): Promise<SemanticQueryResultEnvelope | null>;
   /** The columns that are kept from the person, null when all of it is. */
@@ -2219,6 +2227,7 @@ export class SemanticQueryGateway {
     view: IssuedRequestRuntimeView,
     definition: RegisteredQueryDefinition,
     argumentsValue: ImmutableJsonValue,
+    rowsAlone?: true,
   ): Promise<SemanticQueryResultEnvelope> {
     const query = parseSharedListArguments(argumentsValue, {
       declaredParameterIds:
@@ -2245,6 +2254,7 @@ export class SemanticQueryGateway {
       queryId: definition.queryId,
       company: companies[0]!,
       query,
+      ...(rowsAlone && { rowsAlone }),
     });
     if (!result) {
       await this.#recordDenied(
@@ -2301,7 +2311,12 @@ export class SemanticQueryGateway {
       isRecord(request.arguments) &&
       asksAnEngine(request.arguments.list)
     )
-      return this.#listSource(view, registered, request.arguments);
+      return this.#listSource(
+        view,
+        registered,
+        request.arguments,
+        executionContext.rowsAlone,
+      );
     if (!registered || !this.executor) {
       throw new NoSuchRegisteredQueryError(request.queryId, view);
     }
