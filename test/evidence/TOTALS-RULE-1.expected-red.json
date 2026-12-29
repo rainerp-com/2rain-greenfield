@@ -86,7 +86,7 @@
         {
           "file": "test/postgres/totals-rule-press.test.ts",
           "name": "a link set later waits its turn",
-          "expected": "done"
+          "expected": "0 !== 1"
         }
       ]
     },
