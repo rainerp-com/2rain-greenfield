@@ -1,0 +1,349 @@
+// postgres-suite: postgres-712 (estimate 60 s)
+/**
+ * NEW-BESIDE-1: who is offered "+ New" beside a link, and what the server
+ * answers whoever asks all the same. Made-up types: glazes, batches, slips
+ * with lines, and kilns whose first use a person has to approve.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { installableRelease } from '../helpers/combined-business.js';
+import { rolesOf } from '../helpers/item-cost-people.js';
+import {
+  BATCHES,
+  beside,
+  DRYINGS,
+  entity,
+  GLAZES,
+  N,
+  newBesideDesign,
+  SLIPS,
+} from '../helpers/new-beside-design.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const KILNS = 'custom_kilns';
+const link = (from: string, name: string) => `${N}relation.${from}_${name}`;
+const DESIGN = newBesideDesign([
+  {
+    kind: 'addRecordType',
+    label: 'Kilns',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text', required: true }],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: entity(KILNS),
+    initial: 'Noted',
+    states: [{ label: 'Noted' }, { label: 'In use' }],
+    transitions: [{ label: 'Take into use', from: 'Noted', to: 'In use' }],
+  },
+  { kind: 'requireApproval', entity: entity(KILNS), action: 'Take into use' },
+  ...[KILNS, SLIPS].map((target) => ({
+    kind: 'addLink',
+    entity: entity(DRYINGS),
+    target: entity(target),
+    label: target === KILNS ? 'Kiln' : 'Slip',
+  })),
+  // Glazes at two of their three links; the others wherever they are linked.
+  beside({
+    offer: 'chosen',
+    at: [link(BATCHES, 'glaze'), link(`${SLIPS}_lines`, 'glaze')],
+  }),
+  beside({ entity: entity(KILNS), asks: [] }),
+  beside({ entity: entity(SLIPS), asks: [] }),
+]);
+
+const plain = (html: string) =>
+  html
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&amp;', '&');
+/** The first form of a page, as a browser would send it untouched. */
+const sent = (html: string): Record<string, string> => {
+  const form = /<form id="surface-record-form"[^]*?<\/form>/u.exec(html)?.[0];
+  assert.ok(form, html.slice(0, 2000));
+  return Object.fromEntries(
+    [...form.matchAll(/<input\b[^>]*>/gu)].flatMap(([input]) => {
+      const name = /\bname="([^"]*)"/u.exec(input)?.[1];
+      return name
+        ? [[name, plain(/\bvalue="([^"]*)"/u.exec(input)?.[1] ?? '')]]
+        : [];
+    }),
+  );
+};
+
+test('who may add one, in which company, and at which link', async (t) => {
+  await withEphemeralPostgres(
+    'new-beside-rights',
+    async ({ connection: c, pool }) => {
+      const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
+      const app = await startComposedApplication({
+        compiledApplication: installableRelease(DESIGN),
+        databaseUrl,
+        port: 0,
+        tenantSlug: 'new-beside-rights',
+      });
+      try {
+        const world = worldOver(app.runtime, String(c.database), databaseUrl);
+        const second = randomUUID();
+        const company = await world.invoke('legal_entity_create', {
+          recordId: second,
+          relations: {},
+          values: {
+            [`${N}field.legal_entity_name`]: 'Second company',
+            [`${N}field.legal_entity_code`]: 'SECOND',
+            [`${N}field.legal_entity_is_default`]: false,
+            [`${N}field.legal_entity_status`]: `${N}option.legal_entity_status_active`,
+          },
+        });
+        assert.equal(company.outcome, 'succeeded');
+        const other = worldOver(
+          app.runtime,
+          String(c.database),
+          databaseUrl,
+          undefined,
+          second,
+        );
+        const headers = { cookie: 'northstar-demo-actor=manager' };
+        const address = (of: string, at = COMPANY) =>
+          `/?surface=${N}surface.${of}_form&${N}parameter.${of}_get_legal_entity_scope=${at}`;
+        const small = (of: string, at: string, inCompany = COMPANY) =>
+          `${address(of, inCompany)}&beside=${at}`;
+        const get = async (path: string) => {
+          const answer = await fetch(new URL(path, app.baseUrl), { headers });
+          return {
+            status: answer.status,
+            html: await answer.text(),
+            policy: answer.headers.get('content-security-policy') ?? '',
+          };
+        };
+        const post = async (
+          path: string,
+          fields: Record<string, string>,
+          origin = app.baseUrl,
+        ) => {
+          const answer = await fetch(new URL(path, app.baseUrl), {
+            method: 'POST',
+            redirect: 'manual',
+            headers: {
+              ...headers,
+              origin: new URL(origin).origin,
+              'content-type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams(fields).toString(),
+          });
+          return { status: answer.status, html: await answer.text() };
+        };
+        const NAME = (of: string) => `value:${N}field.${of}_name`;
+        const names = async (of: string, at = world) =>
+          (await at.list(`${N}query.${of}_list`))
+            .map((one) => String(one.values[`${N}field.${of}_name`]))
+            .sort();
+        const offers = (html: string) =>
+          [...html.matchAll(/data-beside-for="([^"]*)"/gu)].map(
+            ([, name]) => name,
+          );
+        const glazeAt = `relation:${link(BATCHES, 'glaze')}`;
+
+        await t.test('offered at the ticked links only', async () => {
+          assert.deepEqual(offers((await get(address(BATCHES))).html), [
+            glazeAt,
+          ]);
+          assert.deepEqual(offers((await get(address(DRYINGS))).html).sort(), [
+            `relation:${link(DRYINGS, 'kiln')}`,
+            `relation:${link(DRYINGS, 'slip')}`,
+          ]);
+          // Whoever asks for the small form at another link is told no.
+          const no = await get(small(GLAZES, link(DRYINGS, 'glaze')));
+          assert.equal(no.status, 422);
+          assert.match(
+            no.html,
+            /“Glazes” can no longer be added from this form. Nothing was saved./u,
+          );
+          const open = await get(small(GLAZES, link(BATCHES, 'glaze')));
+          const saved = await post(small(GLAZES, link(DRYINGS, 'glaze')), {
+            ...sent(open.html),
+            [NAME(GLAZES)]: 'Past the design',
+          });
+          assert.equal(saved.status, 422);
+          assert.deepEqual(await names(GLAZES), []);
+        });
+
+        await t.test(
+          'only a small form stands in a frame, and only in ours',
+          async () => {
+            const first = await get(address(BATCHES));
+            assert.match(first.policy, /frame-ancestors 'none'/u);
+            assert.match(first.policy, /frame-src 'self'/u);
+            const open = await get(small(GLAZES, link(BATCHES, 'glaze')));
+            assert.equal(open.status, 200);
+            assert.match(open.policy, /frame-ancestors 'self'/u);
+            assert.doesNotMatch(open.policy, /frame-ancestors 'none'/u);
+            // The type's own page is as it was.
+            assert.match(
+              (await get(address(GLAZES))).policy,
+              /frame-ancestors 'none'/u,
+            );
+          },
+        );
+
+        await t.test('the same form sent twice makes one', async () => {
+          const at = small(GLAZES, link(BATCHES, 'glaze'));
+          const form = {
+            ...sent((await get(at)).html),
+            [NAME(GLAZES)]: 'Copper red',
+          };
+          const [one, two] = await Promise.all([
+            post(at, form),
+            post(at, form),
+          ]);
+          for (const answer of [one, two])
+            assert.match(answer.html, /data-beside-made/u);
+          assert.deepEqual(await names(GLAZES), ['Copper red']);
+        });
+
+        await t.test(
+          'a type with an approval says that the new one waits; one with lines is made without them',
+          async () => {
+            const at = small(KILNS, link(DRYINGS, 'kiln'));
+            const made = await post(at, {
+              ...sent((await get(at)).html),
+              [NAME(KILNS)]: 'North kiln',
+            });
+            assert.match(
+              plain(made.html),
+              /“North kiln” was added. It is “Noted” and still waits for a yes before “Take into use”./u,
+            );
+            const slip = small(SLIPS, link(DRYINGS, 'slip'));
+            const done = await post(slip, {
+              ...sent((await get(slip)).html),
+              [NAME(SLIPS)]: 'White slip',
+            });
+            assert.match(plain(done.html), /“White slip” was added.</u);
+            assert.deepEqual(await names(SLIPS), ['White slip']);
+          },
+        );
+
+        await t.test(
+          'the first form is carried along by its own page alone',
+          async () => {
+            const first = await get(address(BATCHES));
+            const [, opens] =
+              /name="besideNew" value="([^"]*)"/u.exec(first.html) ?? [];
+            const typed = {
+              ...sent(first.html),
+              [NAME(BATCHES)]: 'Monday batch',
+              besideNew: plain(opens!),
+            };
+            const elsewhere = await post(
+              address(BATCHES),
+              typed,
+              'https://elsewhere.example',
+            );
+            assert.notEqual(elsewhere.status, 200);
+            for (const besideNew of [
+              'no',
+              JSON.stringify({ href: '//elsewhere.example/?beside=x' }),
+              JSON.stringify({
+                ...(JSON.parse(plain(opens!)) as object),
+                href: 'https://elsewhere.example/?beside=x',
+              }),
+            ])
+              assert.equal(
+                (await post(address(BATCHES), { ...typed, besideNew })).status,
+                400,
+              );
+            const open = await post(address(BATCHES), typed);
+            const kept = sent(open.html);
+            assert.ok(kept.besideKept);
+            const back = await post(small(GLAZES, link(BATCHES, 'glaze')), {
+              ...kept,
+              besideCancel: 'yes',
+            });
+            assert.equal(back.status, 200);
+            assert.equal(sent(back.html)[NAME(BATCHES)], 'Monday batch');
+            assert.deepEqual(await names(BATCHES), [], 'coming back saved it');
+          },
+        );
+
+        await t.test('the second company sees and gets nothing', async () => {
+          const at = small(GLAZES, link(BATCHES, 'glaze'), second);
+          await post(at, {
+            ...sent((await get(at)).html),
+            [NAME(GLAZES)]: 'Their glaze',
+          });
+          assert.deepEqual(await names(GLAZES, other), ['Their glaze']);
+          assert.deepEqual(await names(GLAZES), ['Copper red']);
+          assert.doesNotMatch(
+            (await get(address(BATCHES))).html,
+            /Their glaze/u,
+          );
+          // Nor is one of theirs taken here, or told to be there.
+          const [theirs] = await other.list(`${N}query.${GLAZES}_list`);
+          const here = small(GLAZES, link(BATCHES, 'glaze'));
+          const use = await post(here, {
+            ...sent((await get(here)).html),
+            besideUse: theirs!.recordId,
+          });
+          assert.equal(use.status, 422);
+          assert.doesNotMatch(use.html, /Their glaze/u);
+          const same = await post(here, {
+            ...sent((await get(here)).html),
+            [NAME(GLAZES)]: 'Their glaze',
+          });
+          assert.match(same.html, /data-beside-made/u);
+        });
+
+        await t.test(
+          'who may not add one reads the page as it was',
+          async () => {
+            const { principalId } = await app.runtime.entry.run(
+              { headers },
+              (view) => Promise.resolve(view),
+            );
+            const people = await rolesOf(
+              pool,
+              app.runtime.identity,
+              principalId,
+            );
+            const before = await names(GLAZES);
+            const at = small(GLAZES, link(BATCHES, 'glaze'));
+            const form = {
+              ...sent((await get(at)).html),
+              [NAME(GLAZES)]: 'Past the right',
+            };
+            await people({ company: null, without: [`${GLAZES}_create`] });
+            const page = await get(address(BATCHES));
+            assert.equal(page.status, 200);
+            assert.deepEqual(offers(page.html), []);
+            assert.deepEqual(offers((await get(address(SLIPS))).html), []);
+            assert.equal((await post(at, form)).status, 403);
+            assert.deepEqual(await names(GLAZES), before);
+
+            // The right in one company is none in the other.
+            await people(
+              { company: null, without: [`${GLAZES}_create`] },
+              { company: second },
+            );
+            assert.deepEqual(offers((await get(address(BATCHES))).html), []);
+            assert.deepEqual(
+              offers((await get(address(BATCHES, second))).html),
+              [glazeAt],
+            );
+            assert.equal((await post(at, form)).status, 403);
+            assert.deepEqual(await names(GLAZES), before);
+          },
+        );
+      } finally {
+        await app.close();
+      }
+    },
+    LINEAGE_INSTALL_VOLUME,
+  );
+});

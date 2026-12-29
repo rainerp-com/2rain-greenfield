@@ -905,12 +905,15 @@ import { untoldWords } from '../../../packages/canonical-model/src/engine-source
 import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
 import { declaresNewBeside } from '../../../packages/canonical-model/src/new-beside.js';
 import {
+  BESIDE,
   BESIDE_BACK,
   BESIDE_CANCEL,
   BESIDE_KEPT,
   BESIDE_NEW,
   BESIDE_USE,
   besideMade,
+  besideMark,
+  besideMarking,
   besideOffer,
   besidePage,
   besideSaid,
@@ -2250,6 +2253,7 @@ async function withBeside(
         ...sent,
       ]),
       kept: kept ?? again?.besideKept ?? null,
+      surfaces,
       nameFieldId:
         pickerListSurfaceFor(view, surfaces, entityId)?.binding
           .displayFieldId ?? null,
@@ -2263,6 +2267,52 @@ async function withBeside(
           `“${entityLabel(selected)}” can no longer be added from this form. Nothing was saved.`,
         ),
       };
+}
+
+/** An ID that is the same whenever the same form is sent again. */
+const sameAgain = (key: string, what: string): string => {
+  const hex = createHash('sha256').update(`${what} ${key}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+/** NEW-BESIDE-1: what the link asks of the records it takes, added by the
+ * ordinary operation under the person's own right. The same form sent again
+ * adds it once, and finishes what an earlier try left. */
+async function markBeside(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  linkId: string | null,
+  company: string | null,
+  recordId: string,
+  key: string,
+): Promise<boolean> {
+  const mark = besideMark(view, surfaces, linkId);
+  if (!mark) return true;
+  const create = besideMarking(view, surfaces, mark);
+  if (!create) return false;
+  return gateways.operationGateway
+    .invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+        operationId: create.operationId,
+        input: {
+          recordId: sameAgain(key, 'beside.record'),
+          values: { ...mark.values },
+          relations: { [mark.relationId]: recordId },
+          ...(create.systemInputArgumentKey && {
+            [create.systemInputArgumentKey]: company,
+          }),
+        },
+        idempotencyKey: sameAgain(key, 'beside.key'),
+        confirmationGrant: null,
+      },
+      gateways.operationMediation.issueInvocation(view, 'UI'),
+    )
+    .then(
+      ({ outcome }) => outcome === 'succeeded',
+      () => false,
+    );
 }
 
 /** NEW-BESIDE-1: what a new record still waits for, in words. */
@@ -12760,6 +12810,23 @@ async function submitSurfaceRuntimeIntentInContext(
       [result.readBack],
       field,
     )(result.readBack);
+    const marked = await markBeside(
+      view,
+      gateways,
+      selection.surfaces,
+      new URL(requestUrl, 'http://surface-runtime.local').searchParams.get(
+        BESIDE,
+      ) || null,
+      besideCompany,
+      result.readBack.recordId,
+      submission.idempotencyKey ?? '',
+    );
+    if (!marked)
+      return besideDone(
+        null,
+        label,
+        `“${label}” was added, but not noted as ${beside.marks.map((one) => `“${one}”`).join(', ')}, so this link does not take it yet. Do that on its own page, then choose it.`,
+      );
     return besideDone(
       result.readBack.recordId,
       label,

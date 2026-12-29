@@ -260,7 +260,9 @@ test(
             await page
               .locator('summary[aria-label="More record actions"]')
               .click();
-            await page.locator('summary', { hasText: 'Custom actions' }).click();
+            await page
+              .locator('summary', { hasText: 'Custom actions' })
+              .click();
             await page.getByRole('button', { name: AT_DRYING }).click();
             await page.locator('[name="find:to"]').fill('Celadon');
             await page.locator('[data-beside-new]').click();

@@ -27,6 +27,13 @@ export const NEW_BESIDE_CLIENT_SCRIPT = String.raw`
     }
     told.textContent = words;
   };
+  const TOLD = 'northstar-beside-told';
+  try {
+    const told = JSON.parse(sessionStorage.getItem(TOLD) || 'null');
+    const field = told && window.parent === window && document.getElementById(told.fieldId);
+    if (field) say(field, told.words);
+    if (window.parent === window) sessionStorage.removeItem(TOLD);
+  } catch {}
   /** The box takes the record; what it was called and what is said of it. */
   const take = (button, fieldId, made) => {
     const { record, label } = made.dataset;
@@ -35,9 +42,13 @@ export const NEW_BESIDE_CLIENT_SCRIPT = String.raw`
       const field = document.getElementById(fieldId);
       if (!field) return;
       if (!record) return say(field, words);
+      // Where other boxes move with this one the whole page answers: what is
+      // said goes along to it.
+      try { sessionStorage.setItem(TOLD, JSON.stringify({ fieldId, words })); } catch {}
       field.dispatchEvent(new CustomEvent('northstar-scan-take', { bubbles: true, detail: { recordId: record, done: () => {
         const now = document.getElementById(fieldId);
         if (now) say(now, words);
+        setTimeout(() => sessionStorage.removeItem(TOLD), 3000);
       } } }));
       return;
     }
@@ -99,7 +110,8 @@ export const NEW_BESIDE_CLIENT_SCRIPT = String.raw`
         close();
         back();
       });
-      frame.style.height = page.documentElement.scrollHeight + 2 + 'px';
+      // As high as what stands in it, also when a refusal adds to that.
+      new ResizeObserver(() => { frame.style.height = page.body.scrollHeight + 2 + 'px'; }).observe(page.body);
       if (!page.activeElement || page.activeElement === page.body) frame.contentWindow.focus();
     });
     document.body.append(dialog);

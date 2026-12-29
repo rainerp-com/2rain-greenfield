@@ -563,7 +563,7 @@ table.draft-lines.form-fields{display:table;width:100%;margin:0;border-collapse:
 body[data-beside]:not(.standalone) :is(.sidebar,.topbar,.skip-link,.every-page,.page-header__trail,nav[aria-label="Breadcrumb"]){display:none}
 body[data-beside] :is(.app-shell,.workspace){display:block;min-height:0;background:none}
 body[data-beside] .page-header__title>.status-pill,body[data-beside] .page-header__unsaved{display:none}
-body[data-beside] [data-beside-note]{margin:14px 0 0}
+body[data-beside] :is([data-beside-note],[data-beside-marks]).form-field__hint{margin:12px 0 0}
 @media (max-width:560px){.beside-dialog{width:100%;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.beside-dialog iframe{height:100%!important;max-height:none}.beside-new{min-height:44px}}
 .editor-create__duplicates{margin:12px 0;padding:10px 12px;border-radius:var(--r-md);background:var(--attention-soft);color:var(--ink)}
 .editor-create__duplicates p{margin:0 0 6px}.editor-create__duplicates ul{margin:0 0 6px;padding-left:18px}

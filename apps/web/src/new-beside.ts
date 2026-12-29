@@ -14,6 +14,7 @@ import {
 import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type { SemanticOperationGateway } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { registeredSemanticQueryFromPinnedView } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import { escapeHtml as h } from './html.js';
 import {
   readCompiledSurfaceDataBinding,
@@ -47,7 +48,73 @@ export interface BesideOffer {
   readonly label: string;
   readonly href: string;
 }
-const offered = new WeakMap<object, ReadonlyMap<string, BesideOffer>>();
+const offered = new WeakMap<
+  object,
+  {
+    readonly offers: ReadonlyMap<string, BesideOffer>;
+    /** Links that take only what this person cannot mark so. */
+    readonly shut: ReadonlySet<string>;
+  }
+>();
+
+/** A link that takes only records another record speaks for: a customer box
+ * takes who has the role of a customer. What has to stand there, with which
+ * values, is what the box itself declares; it is added with the new record. */
+export interface BesideMark {
+  readonly entityId: string;
+  readonly relationId: string;
+  readonly values: Fields;
+}
+export function besideMark(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  linkId: string | null,
+): BesideMark | null {
+  for (const { documentEditor: editor } of linkId ? surfaces : [])
+    for (const field of [
+      ...(editor?.headerFields ?? []),
+      ...(editor?.lineFields ?? []),
+    ]) {
+      const asks =
+        field.fieldId === linkId ? field.reference?.eligibility : undefined;
+      const query =
+        asks && registeredSemanticQueryFromPinnedView(view, asks.queryId);
+      if (query)
+        return {
+          entityId: query.sourceEntityId,
+          relationId: asks.relationId,
+          values: Object.fromEntries(
+            asks.filters.map(({ fieldId, value }) => [fieldId, value]),
+          ),
+        };
+    }
+  return null;
+}
+/** The operation that adds it; null where more would have to be asked. */
+export function besideMarking(
+  view: RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  mark: BesideMark,
+) {
+  const form = besideForm(view, surfaces, mark.entityId);
+  if (!form) return null;
+  const { create, binding } = form;
+  const relations =
+    binding.relationInputs.status === 'known'
+      ? binding.relationInputs.relationInputs
+      : null;
+  return create.confirmation !== 'humanRequired' &&
+    relations?.some(({ relationId }) => relationId === mark.relationId) &&
+    !relations.some(
+      ({ relationId, required }) => required && relationId !== mark.relationId,
+    ) &&
+    !(create.inputFields ?? []).some(
+      ({ fieldId, required }) =>
+        required && !Object.hasOwn(mark.values, fieldId),
+    )
+    ? create
+    : null;
+}
 
 /** The form of a type on which a record is made. */
 const besideForm = (
@@ -109,7 +176,34 @@ export async function loadBeside(
       ];
     }),
   );
-  offered.set(view, new Map(found.flat()));
+  const offers = new Map(found.flat());
+  const shut = new Set<string>();
+  const marks = new Map<string, BesideMark>();
+  for (const { documentEditor: editor } of offers.size ? surfaces : [])
+    for (const { fieldId } of [
+      ...(editor?.headerFields ?? []),
+      ...(editor?.lineFields ?? []),
+    ]) {
+      const mark = besideMark(view, surfaces, fieldId);
+      if (mark) marks.set(fieldId, mark);
+    }
+  for (const [linkId, mark] of marks) {
+    const create = besideMarking(view, surfaces, mark);
+    const asks = create?.systemInputArgumentKey !== undefined;
+    if (
+      !create ||
+      (asks && !company) ||
+      (await gateway
+        .previewTaskEligibility(
+          view as never,
+          [create.operationId],
+          asks ? company : null,
+        )
+        .catch(() => 'ineligible' as const)) !== 'eligible'
+    )
+      shut.add(linkId);
+  }
+  offered.set(view, { offers, shut });
 }
 
 /** What is offered at one box, or null. */
@@ -118,8 +212,11 @@ export function besideOffer(
   entityId: string | null | undefined,
   linkId: string | null,
 ): BesideOffer | null {
-  const offer = entityId ? offered.get(view)?.get(entityId) : undefined;
-  return offer && besideAt(offer.entry, linkId)
+  const known = offered.get(view);
+  const offer = entityId ? known?.offers.get(entityId) : undefined;
+  return offer &&
+    besideAt(offer.entry, linkId) &&
+    !(linkId && known!.shut.has(linkId))
     ? {
         ...offer,
         href: `${offer.href}&${new URLSearchParams({ [BESIDE]: linkId ?? '' }).toString()}`,
@@ -276,9 +373,26 @@ export interface BesideForm {
   /** What stands in its boxes when it opens. */
   readonly starts: Fields;
   readonly kept: string | null;
+  /** What is added with it because the link takes nothing else. */
+  readonly marks: readonly string[];
   /** What its address ends with, so that whatever it answers is one too. */
   readonly address: string;
 }
+
+const markWords = (
+  surfaces: readonly CompiledSurfaceDefinition[],
+  mark: BesideMark | null,
+): readonly string[] => {
+  const fields = surfaces.flatMap(({ fields: all }) => all ?? []);
+  return Object.entries(mark?.values ?? {}).map(([fieldId, value]) => {
+    const field = fields.find((one) => one.fieldId === fieldId);
+    return (
+      (field && 'options' in field
+        ? field.options?.find(({ optionId }) => optionId === value)?.label
+        : undefined) ?? value
+    );
+  });
+};
 
 /** The small form of a type. Null: it cannot be added from there (any more). */
 export function besideSurface(
@@ -288,11 +402,13 @@ export function besideSurface(
   {
     also,
     kept,
+    surfaces,
     nameFieldId,
   }: {
     /** Asked too: what a refusal named, or was sent. */
     readonly also: ReadonlySet<string>;
     readonly kept: string | null;
+    readonly surfaces: readonly CompiledSurfaceDefinition[];
     /** The field its records are called by. */
     readonly nameFieldId: string | null;
   },
@@ -375,14 +491,15 @@ export function besideSurface(
       relationIds,
       starts: named && typed ? { [named.fieldId]: typed } : {},
       kept,
+      marks: markWords(surfaces, besideMark(view, surfaces, linkId)),
       address: `&${new URLSearchParams({ [BESIDE]: linkId ?? '' }).toString()}`,
     },
   });
 }
 
 /** What stands at the end of the small form, inside it. */
-export const besideFormPart = ({ kept }: BesideForm): string =>
-  `<p class="form-field__hint" data-beside-note>It is saved as a record of its own when you press Save, also if you leave the other form without saving.</p>${kept === null ? '' : `<input type="hidden" name="${BESIDE_KEPT}" value="${h(kept)}">`}`;
+export const besideFormPart = ({ kept, marks }: BesideForm): string =>
+  `${marks.length ? `<p class="form-field__hint" data-beside-marks>This link takes only what is noted as ${h(marks.map((one) => `“${one}”`).join(', '))}, so that is added with it.</p>` : ''}<p class="form-field__hint" data-beside-note>It is saved as a record of its own when you press Save, also if you leave the other form without saving.</p>${kept === null ? '' : `<input type="hidden" name="${BESIDE_KEPT}" value="${h(kept)}">`}`;
 /** The way out of it. In a frame the page around it closes it. */
 export const besideCancel = ({ kept }: BesideForm, list: string): string =>
   kept === null
