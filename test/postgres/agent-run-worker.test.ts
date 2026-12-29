@@ -277,6 +277,13 @@ function around(
   };
 }
 
+const untilTrue = async (is: () => Promise<boolean>) => {
+  for (const began = performance.now(); !(await is());) {
+    assert.ok(performance.now() - began < 20_000, 'it never came to that');
+    await new Promise((done) => setTimeout(done, 10));
+  }
+};
+
 // -------------------------------------------------------------------- the page
 
 class Page {
@@ -738,6 +745,78 @@ test('the worker of the AI on the real gateway', async (t) => {
           await limits('manager', (them) => them.lift(limitId));
         }
       });
+
+      await t.test(
+        'a question written while the page is reading comes whole: its card is never shown without it',
+        async () => {
+          const limitId = await limits('manager', (them) =>
+            them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
+          );
+          const go = Promise.withResolvers<undefined>();
+          // Between how the chat stands and its words, once.
+          let between: (() => Promise<unknown>) | null = null;
+          const app = await process(
+            adapter(async (what) => {
+              await go.promise;
+              return answers(what);
+            }),
+            {
+              runtime: {
+                ...runtime,
+                agentRuns: {
+                  ...runtime.agentRuns!,
+                  ofPerson: (view, companyId) =>
+                    new Proxy(runtime.agentRuns!.ofPerson(view, companyId), {
+                      get(target, name) {
+                        const value = Reflect.get(
+                          target,
+                          name,
+                          target,
+                        ) as unknown;
+                        if (typeof value !== 'function') return value;
+                        if (name !== 'words')
+                          return value.bind(target) as unknown;
+                        return async (
+                          ...asked: Parameters<typeof target.words>
+                        ) => {
+                          const now = between;
+                          between = null;
+                          await now?.();
+                          return target.words(...asked);
+                        };
+                      },
+                    }),
+                },
+              },
+            },
+          );
+          try {
+            const page = app.page();
+            const { id } = await page.get('say', {
+              text: 'order BETWEEN',
+              startId: randomUUID(),
+            });
+            between = async () => {
+              go.resolve(undefined);
+              await untilTrue(
+                async () => runStanding(await stateOf(id!)).now === 'needsYes',
+              );
+            };
+            const open = (await page.history(id!))!;
+            assert.equal(between, null);
+            const card = open.transcript.find(({ type }) => type === 'plan');
+            assert.ok(card);
+            assert.deepEqual(open.pending, card);
+            assert.equal(await page.decide(id!, card, false), 204);
+            await page.rested(id!);
+            assert.deepEqual(troubles, []);
+          } finally {
+            go.resolve(undefined);
+            await app.close();
+            await limits('manager', (them) => them.lift(limitId));
+          }
+        },
+      );
 
       await t.test(
         'a closed page stops nothing; words are read while it works; one slow chat holds up no other',
@@ -1332,7 +1411,7 @@ test('the worker of the AI on the real gateway', async (t) => {
             const lead = await page.whole('ask the other');
             assert.match(
               JSON.stringify(lead.events),
-              /the same answer (?:came|comes) back/u,
+              /what I ask brings the same answer again and again/u,
             );
             const helper = (await stateOf(lead.id)).helpers[0]!;
             assert.equal(

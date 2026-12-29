@@ -732,14 +732,30 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (minutes < 60 * 24) return Math.round(minutes / 60) + ' h';
     return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
+  // A pressed button is off until its answer is there, and the browser takes the
+  // keyboard from a button that is off. So its place is kept until then.
+  let held = null;
+  const switchOff = (one) => {
+    if (document.activeElement === one) held = one.dataset.key;
+    one.disabled = true;
+  };
+  const switchOn = (one) => {
+    one.disabled = false;
+    if (held === one.dataset.key && document.activeElement === document.body) one.focus();
+    held = null;
+  };
   const keepFocus = (within, change) => {
     const at = document.activeElement;
-    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : null;
+    const lost = at === document.body && held && within.querySelector('[data-key="' + CSS.escape(held) + '"]');
+    const place = within.contains(at) ? at.closest('[data-key]')?.dataset.key : lost ? held : null;
+    if (place) held = null;
     const top = within.scrollTop;
     change();
     within.scrollTop = top;
-    if (place && !within.contains(document.activeElement))
-      within.querySelector('[data-key="' + CSS.escape(place) + '"]')?.focus();
+    if (!place || within.contains(document.activeElement)) return;
+    const back = within.querySelector('[data-key="' + CSS.escape(place) + '"]');
+    // At the top a task cannot go up any more: its row keeps the keyboard.
+    (back?.disabled ? back.closest('li')?.querySelector('[data-key]:not(:disabled)') : back)?.focus();
   };
   const keyed = (node, name) => { node.dataset.key = name; return node; };
   let listed = '';
@@ -774,7 +790,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
           const by = one.leadId && nameNow(one.leadId);
           open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'assistant-muted'));
           if (group === 'needsYou' || group === 'working') {
-            const end = keyed(row.appendChild(button('Stop', null, () => { end.disabled = true; halt(one.id); })), 'stop-' + one.id);
+            const end = keyed(row.appendChild(button('Stop', null, () => { switchOff(end); halt(one.id); })), 'stop-' + one.id);
             end.setAttribute('aria-label', 'Stop ' + one.name);
             end.disabled = one.now === 'stopping';
           }
@@ -840,7 +856,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
       tick.type = 'checkbox';
       tick.checked = task.state === 'done';
       tick.setAttribute('aria-label', task.title);
-      tick.addEventListener('change', () => { tick.disabled = true; changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
+      tick.addEventListener('change', () => { switchOff(tick); changeTask({ do: over ? 'reopen' : 'done', task: task.taskId }).then((done) => { if (!done) { tasked = ''; showTasks(); } }); });
       item.appendChild(tick);
       const words = item.appendChild(element('div'));
       words.appendChild(element('span', task.title, 'assistant-task-name'));
@@ -854,7 +870,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
         words.appendChild(element('p', (task.stuck ? 'Stuck, because something before it was dropped: ' : 'Waits for: ') + task.waitsFor.map(titled).join(', '), task.stuck ? 'assistant-error' : 'assistant-muted'));
       const does = item.appendChild(element('div', null, 'assistant-task-does'));
       const act = (text, name, what, off) => {
-        const one = keyed(does.appendChild(button(text, null, () => { one.disabled = true; changeTask({ ...what, task: task.taskId }).then((done) => { if (!done) one.disabled = false; }); })), name + task.taskId);
+        const one = keyed(does.appendChild(button(text, null, () => { switchOff(one); changeTask({ ...what, task: task.taskId }).then((done) => { if (done) held = null; else switchOn(one); }); })), name + task.taskId);
         one.setAttribute('aria-label', (name === 'up-' ? 'Move up: ' : name === 'down-' ? 'Move down: ' : text + ': ') + task.title);
         one.disabled = Boolean(off);
       };

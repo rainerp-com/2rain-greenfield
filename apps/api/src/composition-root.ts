@@ -542,9 +542,17 @@ export async function startComposedApplication(
       assistant?.close();
       // Before the server: an open answer would keep it open.
       await closeRuns();
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
+      // An open page with the panel asks every few seconds, so its connection
+      // never rests long enough to go by itself. What is being answered is
+      // finished first.
+      const letGo = setInterval(() => server.closeIdleConnections(), 100);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+      } finally {
+        clearInterval(letGo);
+      }
       await stopAddresses();
       await workflows?.close();
       await bills?.close();
