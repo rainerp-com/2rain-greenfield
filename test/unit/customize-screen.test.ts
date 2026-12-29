@@ -250,6 +250,37 @@ test('Customize shows bound workflow source and grants read-only', async () => {
   assert.doesNotMatch(section, /<(?:textarea|input|button|script)\b/u);
 });
 
+test('a workflow at rest says why on its card, and each is taken off beside the cards', async () => {
+  const card = (workflowId: string, rests?: string) => ({
+    workflowId,
+    trigger: 'A posted goods receipt starts it.',
+    grants: { queries: [], operations: [] },
+    body: '',
+    ...(rests && { rests }),
+  });
+  const { html } = await renderCustomizeScreen(
+    {
+      ...fakeService([]),
+      workflows: () =>
+        Promise.resolve([
+          card('runs-on'),
+          card('at-rest', '“Needs <service>” needs an approval of its own.'),
+        ]),
+    },
+    'http://local/?customize',
+    null,
+  );
+  assert.equal(html.match(/data-workflow-rests/gu)?.length, 1);
+  assert.match(
+    html,
+    /It rests: nothing starts it\.<\/strong> “Needs &lt;service&gt;” needs an approval of its own\./u,
+  );
+  assert.deepEqual(
+    [...html.matchAll(/name="takeOff" value="([^"]+)"/gu)].map(([, id]) => id),
+    ['runs-on', 'at-rest'],
+  );
+});
+
 test('adding fields to one record type uses a single review and keeps the single-field shape', async () => {
   const entity = 'northstar.app:entity.party';
   const first = {

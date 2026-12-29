@@ -162,8 +162,19 @@ test('SPEED-1 assets: no web template carries an inline style the CSP would refu
     .filter((name) => name.endsWith('.ts'))
     .filter((name) =>
       /<style\b|\sstyle="/u.test(readFileSync(`apps/web/src/${name}`, 'utf8')),
-    );
+    )
+    // CODE-SCREEN-1: the page in a drawing's frame is no page of the shell. It
+    // is answered with a policy of its own, which allows its one style sheet
+    // by hash and no other (test/unit/drawing-frame.test.ts asks the policy).
+    .filter((name) => name !== 'drawings.ts');
   assert.deepEqual(offenders, []);
+  const frame = readFileSync('apps/web/src/drawings.ts', 'utf8');
+  assert.equal(frame.match(/<style\b/gu)?.length, 1);
+  assert.doesNotMatch(frame, /\sstyle="/u);
+  assert.match(
+    frame,
+    /`style-src 'sha256-\$\{createHash\('sha256'\)\.update\(style\)/u,
+  );
 });
 
 test('SPEED-1 assets: a page is compressed when the client accepts it, and stays no-store', async () => {

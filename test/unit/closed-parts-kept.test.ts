@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { STAFF_KINDS_NEVER_OPENED } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { functionTexts } from '../helpers/last-function-text.js';
 
 test('the last text of the closed parts holds the rows of every earlier one', () => {
@@ -28,7 +29,7 @@ test('the last text of the closed parts holds the rows of every earlier one', ()
   );
 });
 
-/** What each lane of BATCH-283 closed, written out here and not read from its
+/** What each lane of BATCH-283 and BATCH-284 closed, written out here and not read from its
  * migration: a lane whose text left the tree is still asked for its rows. */
 const OF_LANES: Readonly<Record<string, readonly string[]>> = {
   'SMART-LIST-1': [
@@ -52,6 +53,19 @@ const OF_LANES: Readonly<Record<string, readonly string[]>> = {
     'declareBudget $.**.step',
     'declareOpenItemCarryIn $.**.step',
   ],
+  // A view kept by a comparison; a query, a drawing and a workflow are whole
+  // kinds that are never opened (below).
+  'CODE-READ-1': ['saveListView $.**.conditions'],
+  'CODE-SCREEN-1': ['saveListView $.**.conditions'],
+  // Its answers stand behind a button, its rows in a part of a page.
+  'CODE-FLOW-1': [
+    'addPopupActionRevision $.**.kind ? (@ == "engineAction")',
+    'addPopupActionRevision $.**.kind ? (@ == "workflowStart")',
+    'saveListView $.**.conditions',
+    'addLayoutRevision $.**.kind ? (@ == "arrangeParts")',
+    'addLayoutRevision $.**.kind ? (@ == "placePart")',
+    'addLayoutRevision $.**.kind ? (@ == "removePart")',
+  ],
 };
 
 for (const [lane, closed] of Object.entries(OF_LANES))
@@ -68,3 +82,15 @@ for (const [lane, closed] of Object.entries(OF_LANES))
       );
     }
   });
+
+test('what a company writes as code is never opened in the real sign-in, by our list or by the database', () => {
+  const last = functionTexts('north_star_internal.staff_kind_never_opened').at(
+    -1,
+  )!.text;
+  // A calculation, a query and a drawing are one kind; taking one off is
+  // another; a workflow, which may run them, the third.
+  for (const kind of ['saveLogicBlock', 'removeCompanyRule', 'saveWorkflow']) {
+    assert.ok(STAFF_KINDS_NEVER_OPENED.includes(kind), kind);
+    assert.ok(last.includes(`'${kind}'`), kind);
+  }
+});

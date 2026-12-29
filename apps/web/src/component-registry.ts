@@ -28,6 +28,7 @@ import {
   PUT_BACK_QUANTITY,
   type SetAsidePlace,
 } from './line-put-back-form.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   LEAVE_EMPTY,
@@ -415,6 +416,7 @@ import {
   viewLinks,
 } from './list-declaration.js';
 import { NAME_NOT_SHOWN, NOT_ALL_SHOWN } from './withheld-names.js';
+import { DRAWING } from './drawings.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
@@ -964,6 +966,9 @@ export type SurfaceDataRenderState =
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
       readonly stepButtons?: string;
+      /** CODE-SCREEN-1: the view's drawing in the place of its table, or the
+       * way back to it beside the table. */
+      readonly drawing?: { readonly html: string } | { readonly note: string };
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
@@ -1692,6 +1697,16 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
   return parameters;
 }
 
+/** CODE-SCREEN-1: the table beside a drawing stays the table when it is
+ * sorted, searched or turned to its next page. */
+function drawnListBase(context: SurfaceComponentContext): URLSearchParams {
+  const parameters = declaredListBase(context);
+  const drawing =
+    context.data?.status === 'READY' ? context.data.drawing : undefined;
+  if (drawing && 'note' in drawing) parameters.set(DRAWING, 'table');
+  return parameters;
+}
+
 function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
@@ -1829,7 +1844,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context,
       `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${renderDeclaredList(
         {
-          base: declaredListBase(context),
+          base: drawnListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),
@@ -1838,6 +1853,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             unfilteredHref: unfilteredListHref(context),
           }),
           coverage: data.result.listCoverage,
+          ...(data.drawing && { drawing: data.drawing }),
           detailHref,
           ...(engine.length && {
             engine: {
@@ -6226,6 +6242,11 @@ export function firstPageBody(
           ),
         ];
       case 'list':
+        if (part.drawing !== undefined)
+          return [
+            'panel',
+            `<section class="panel" data-first-page-part="${escapeHtml(part.key)}"><div class="panel__heading"><h2><a href="${escapeHtml(part.tile.href)}">${escapeHtml(part.tile.label)}</a></h2></div>${part.drawing}</section>`,
+          ];
         return [
           'panel',
           `<div data-first-page-part="${escapeHtml(part.key)}">${renderQueuePreview(
@@ -9434,6 +9455,8 @@ export function withListTotals(
 }
 
 export interface DeclaredListRenderInput {
+  /** CODE-SCREEN-1: the view drawn, or the way back to its drawing. */
+  readonly drawing?: { readonly html: string } | { readonly note: string };
   readonly base: URLSearchParams;
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
   readonly sending?: ListSending;
@@ -9973,6 +9996,10 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           : ''
       }`
     : '';
+  // CODE-READ-1: rows a company's program gave, perhaps from a part.
+  const programSaid = coverage.workedOut
+    ? `<p class="muted" role="status" data-worked-out-by>${escapeHtml(workedOutWords(coverage.workedOut))}</p>`
+    : '';
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -10064,13 +10091,14 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
   const notes =
+    programSaid ||
     viewerNotice ||
     linkedPins ||
     comparedPins ||
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${programSaid}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
   const workedOut = input.engine?.day
@@ -10085,9 +10113,13 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
     : '';
-  const display = listDisplayControl(input, offered, columns);
+  // CODE-SCREEN-1: a drawing stands for all rows of the view, not for a page.
+  const drawn = input.drawing && 'html' in input.drawing ? input.drawing : null;
+  // BATCH-284: it has no columns to choose and no row to type into; the table
+  // beside it has both.
+  const display = drawn ? '' : listDisplayControl(input, offered, columns);
   const typingControl =
-    typed.size > 0 && input.records.length > 0
+    !drawn && typed.size > 0 && input.records.length > 0
       ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
       : '';
   const controlBar = `${workedOut}${explains}${partly}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
@@ -10366,7 +10398,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;
   const paging =
-    pageCount > 1
+    pageCount > 1 && !(input.drawing && 'html' in input.drawing)
       ? `<nav class="list-pagination" aria-label="List pages">${page > 1 ? `${pageLink(1, 'First')}${pageLink(page - 1, 'Previous', 'prev')}` : ''}<span class="list-page-status" data-list-page="${String(page)}" data-list-page-count="${String(pageCount)}">Page ${String(page)} of ${String(pageCount)}</span>${page < pageCount ? `${pageLink(page + 1, 'Next', 'next')}${pageLink(pageCount, 'Last')}` : ''}<form class="list-page-jump" method="get" action="/">${[
           ...declaredListParameters(state, base, { page: 1 }).entries(),
         ]
@@ -10381,7 +10413,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const count = `${String(coverage.totalCount)} matching ${coverage.totalCount === 1 ? 'record' : 'records'}`;
   // Which of them are shown says something only when some are not.
   const range =
-    coverage.totalCount > lastVisible - firstVisible + 1
+    coverage.totalCount > lastVisible - firstVisible + 1 && !drawn
       ? `Showing ${String(firstVisible)}–${String(lastVisible)}`
       : '';
   // A List that compares dates with today names the day it was counted on.
@@ -10401,7 +10433,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${input.drawing && 'note' in input.drawing ? input.drawing.note : ''}${empty}${drawn && !empty ? drawn.html : ''}${input.records.length > 0 && !drawn ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
 }
 
 export function renderDocumentSection(

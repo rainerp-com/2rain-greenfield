@@ -285,6 +285,19 @@ export function declareDefaultList(
         role: index === 0 ? 'title' : 'value',
       };
     });
+  return declareList(
+    surface,
+    columns,
+    Math.min(50, Number(query.maximumResultCount)),
+  );
+}
+
+/** A list's first columns, with no order, filter or view of its own. */
+export function declareList(
+  surface: Json,
+  columns: readonly Json[],
+  pageSize: number,
+): Json {
   // A generic line surface may have inherited its header’s savedViews slot.
   // Its first explicit list starts with no saved views of its own.
   surface.slots = (surface.slots as Json[]).filter(
@@ -297,7 +310,7 @@ export function declareDefaultList(
     defaultSort: [],
     filters: [],
     views: [],
-    pageSize: Math.min(50, Number(query.maximumResultCount)),
+    pageSize,
   };
   surface.list = declared;
   return declared;

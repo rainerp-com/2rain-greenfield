@@ -1,5 +1,9 @@
 export * from './block-host.js';
 export * from './board.js';
+export * from './company-code.js';
+export * from './picture.js';
+export * from './drawing-design.js';
+export * from './company-query.js';
 export * from './logic-block.js';
 export * from './logic-block-use.js';
 export * from './capability-inserts.js';
@@ -397,6 +401,7 @@ export * from './exchange-asks.js';
 export * from './first-page.js';
 export * from './step-deadline.js';
 export * from './step-deadline-source.js';
+export * from './workflow-sources.js';
 export * from './document-email.js';
 export * from './work-log.js';
 export * from './stock-cost.js';

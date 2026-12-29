@@ -2,15 +2,19 @@ import { z } from 'zod';
 
 import {
   canonicalize,
+  companyQueries,
   logicBlockCycleProblems,
   logicBlockStateInputProblems,
   logicBlockTargetProblems,
   logicBlockTotalProblems,
   logicBlockUseFieldProblem,
-  logicBlockValuesProblem,
+  logicBlockExamplePassed,
+  logicBlockShown,
+  pictureProblem,
   type LogicBlockCatalogOperation,
   type LogicBlockDefinition,
   type LogicBlockUseField,
+  type Picture,
 } from '@north-star/canonical-model';
 import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
 import {
@@ -78,15 +82,14 @@ export async function verifyLogicBlockInSandbox(
     const result = response.examples[index]!;
     const passed =
       'values' in result.actual &&
-      logicBlockValuesProblem(block.outputs, result.actual.values) === null &&
-      canonicalize(result.actual.values) === canonicalize(example.output);
+      logicBlockExamplePassed(block, example, result.actual.values);
     return {
       label: example.label,
       passed,
       expected: example.output,
       actual:
         'values' in result.actual
-          ? { values: result.actual.values }
+          ? drawnOrPlain(block, example.input, result.actual.values)
           : {
               code: result.actual.code as never,
               message: result.actual.message,
@@ -101,6 +104,22 @@ export async function verifyLogicBlockInSandbox(
     examples,
     ...(response.executable ? { executable: response.executable } : {}),
   });
+}
+
+/** CODE-SCREEN-1: a drawing is told by what it shows, and kept to look at. */
+function drawnOrPlain(
+  block: LogicBlockDefinition,
+  input: Readonly<Record<string, unknown>>,
+  given: Readonly<Record<string, unknown>>,
+) {
+  if (!block.draws) return { values: given };
+  const picture = given[block.outputs[0]!.key];
+  return pictureProblem(picture) === null
+    ? {
+        values: logicBlockShown(block, input, given),
+        picture: picture as Picture,
+      }
+    : { values: given };
 }
 
 /**
@@ -155,6 +174,29 @@ export async function changedLogicBlockIssues(
       );
   }
   return issues;
+}
+
+/**
+ * CODE-READ-1: every query a change adds or alters, checked against the design
+ * it would stand in. Only those: a query that another change breaks goes idle
+ * alone, and never stops that change.
+ */
+export function companyQueryIssues(normalized: object, live: object): string[] {
+  type Blocks = { readonly logicBlocks?: readonly LogicBlockDefinition[] };
+  const stood = new Map(
+    ((live as Blocks).logicBlocks ?? []).map(
+      (block) => [block.logicBlockId, canonicalize(block)] as const,
+    ),
+  );
+  const looking = ((normalized as Blocks).logicBlocks ?? []).filter(
+    (block) =>
+      block.looksUp && stood.get(block.logicBlockId) !== canonicalize(block),
+  );
+  const queries = looking.length ? companyQueries(normalized) : null;
+  return looking.flatMap((block) => {
+    const plan = queries!.of(block.logicBlockId);
+    return typeof plan === 'string' ? [`“${block.label}”: ${plan}.`] : [];
+  });
 }
 
 /**
