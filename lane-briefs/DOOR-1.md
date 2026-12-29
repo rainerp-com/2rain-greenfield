@@ -39,3 +39,12 @@ FOR SLICE 2, FROM ASK-PERSON-1 (packet/ASK-PERSON-1; it lands first): it widens 
 - `north_star_program` inherits the rights of the page login under another name: look for every guard and function that asks "is it `north_star_runtime`" (by name, `session_user` or `current_user`) and would ask your login NOTHING; the program is asked at least as much as a person. List them in your record, a test of each kind. MAIL-1 turns its own guard round.
 - `connection_key_put` refuses connections whose kind belongs to another login (mail).
 - For the join: `INT-1a.expected-red.json` is changed by both of you: keep both.
+
+
+## THE CODE OF 1a IS READ, 29 December: REVISE at 04997dfca (claude/review-DOOR-1A-code). One small round
+1. B1: `north_star_program` can post in the books in a person's name (`fixed_asset_depreciate`, `_reverse_depreciation`, `_dispose`, `_run_post`; `posting_rule_step` asks for no right). Cure as the read says: `ledger_entries`, `fixed_assets` and `fixed_asset_depreciations` get `program_never_decides`, one test, one control.
+   And so that it cannot come back: one test that goes over EVERY definer function this login may run, reads from the catalogue which tables it writes, and holds that each one either writes a trail row in the same transaction (so your guard meets it) or writes only tables that carry the guard; the exceptions stand in the test, each with its reason. A new function without either is red.
+2. B2: the sentences on "what remains" as the read has them: true, plain, whole.
+   RULING for 1b, its FIRST part, before anything can be opened: the login is tied to the customer AND the company of its live call by the database itself, not by a setting of the transaction. Say what it costs on a list of 10,000 and on a report; if a check for each row is too dear, find the place where it is asked once for each transaction and cannot be passed. A database for each customer is no answer.
+3. The small ones of the read: the two log settings for both logins; `connection_key_put` refuses mail kinds; 0403 stops with an error when a text it exchanges is not found; a control for "closing a page only looks"; the sentence of the yes in 1b (a shared type shows every field, also those the company added; what an app read leaves no trace).
+Push CODE FINAL AGAIN DOOR-1A; the same reader reads that difference alone. Then go on with 1b.
