@@ -88,7 +88,7 @@ export function ownCostReads<Reference>(
 }
 
 /** The record types whose reads together show what each customer pays. */
-export const AGREED_PRICE_LISTS = [
+export const AGREED_PRICE_TYPES = [
   ':entity.price_list',
   ':entity.price_list_entry',
   ':entity.price_list_assignment',

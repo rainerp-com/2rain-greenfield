@@ -12,7 +12,7 @@ import {
   type CompiledStartingValue,
 } from '../../canonical-model/src/starting-value-schema.js';
 import {
-  AGREED_PRICE_LISTS as PRICE_LISTS,
+  AGREED_PRICE_TYPES as PRICE_LISTS,
   namesField,
 } from '../../canonical-model/src/item-costs.js';
 import { parseCalculatedDisplayProjection } from '../../canonical-model/src/calculated-display-projection.js';

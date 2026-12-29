@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { AGREED_PRICE_LISTS } from './item-costs.js';
+import { AGREED_PRICE_TYPES } from './item-costs.js';
 import { bindOutsideViews } from './outside-binding.js';
 import {
   costPartsOf,
@@ -264,7 +264,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       throw new Error(`The right to read by “${queryId}” is not known.`);
     return [[right, about]];
   };
-  const priceLists = AGREED_PRICE_LISTS.flatMap((type) =>
+  const agreedReads = AGREED_PRICE_TYPES.flatMap((type) =>
     queries
       .filter(
         (one) =>
@@ -378,7 +378,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       ...(view.stateFieldId && { stateField: view.stateFieldId }),
       needs: [
         ...new Map(
-          [...needs, ...(amounts ? priceLists : [])].map((one) => [
+          [...needs, ...(amounts ? agreedReads : [])].map((one) => [
             one.join(' '),
             one,
           ]),
