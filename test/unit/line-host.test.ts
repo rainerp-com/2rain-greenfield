@@ -53,6 +53,7 @@ import {
   WORK_PLAN_TOGETHER_READER,
 } from '../../packages/canonical-model/src/resource-timeline.js';
 import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
+import { OWN_PAGE_SURFACE_READER } from '../../packages/canonical-model/src/own-page.js';
 import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import {
   PRESENTATION_BAR_SURFACE_READER,
@@ -526,6 +527,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     COMPANY_LOOK_SURFACE_READER,
     LAYOUT_SHOW_WHEN_SURFACE_READER,
     PRESENTATION_PAGE_SURFACE_READER,
+    // PAGES-1, in the family of pages.
+    OWN_PAGE_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

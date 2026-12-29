@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import test, { after, before } from 'node:test';
+import test, { after, before, beforeEach } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { secureResponse } from '../../apps/api/src/staff-protocol.js';
@@ -69,6 +69,8 @@ before(async () => {
   });
 });
 after(() => app?.close());
+// Each begins as somebody of the office, whatever the one before it left.
+beforeEach(() => w.holdsOnly(w.ben, { key: OFFICE, may: () => true }));
 
 const FRAMED = {
   'sec-fetch-dest': 'iframe',

@@ -7,7 +7,7 @@
       "claim": "A company's own page is there only for a person who holds one of its roles in that company; for anybody else it is as if it did not exist.",
       "file": "apps/web/src/surface-runtime.ts",
       "original": "    .filter(({ roles }) => roles.some((role) => held.includes(role)))\n",
-      "replacement": "",
+      "replacement": "    .filter(() => held !== undefined)\n",
       "test": {
         "files": ["test/postgres/own-pages.test.ts"],
         "namePattern": "a page of another role, and one that is not there, are the s"
