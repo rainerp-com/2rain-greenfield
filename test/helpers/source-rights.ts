@@ -26,6 +26,7 @@ import {
 } from '../../packages/canonical-model/src/source-report.js';
 import type { SourceReportRow } from '../../packages/canonical-model/src/source-report-read.js';
 import { storageOf } from '../../packages/postgres-provider/src/charge-so-far.js';
+import { createWorkflowAnswers } from '../../packages/postgres-provider/src/workflow-answers.js';
 import { runSourceReport } from '../../packages/postgres-provider/src/source-report-run.js';
 
 const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -148,6 +149,17 @@ export async function everyColumnToldTruly({
     ...(database && { database }),
     user: 'north_star_runtime',
     max: AT_ONCE,
+  });
+  // What waits for a person is read through the answers of a server, which are
+  // found by its pool; these reports have a pool of their own.
+  createWorkflowAnswers({
+    pool: read,
+    operations: runtime.operationGateway,
+    mediation: runtime.operationMediation,
+    queries: runtime.queryGateway,
+    readStep: () => Promise.resolve(null),
+    mayReadEngine: () => Promise.resolve(true),
+    mayReadThen: () => Promise.resolve(true),
   });
   try {
     return await everyColumn();
