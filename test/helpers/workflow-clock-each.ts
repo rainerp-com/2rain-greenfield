@@ -14,7 +14,8 @@ const WORKFLOW = 'not-reported';
 
 export async function clockEachScenarios(t: Steps, desk: ClockDesk) {
   const ada = await desk.approver();
-  const clock = await desk.set(ada, WORKFLOW);
+  // Beside one that still runs: only "once for a record" keeps it to one.
+  const clock = await desk.set(ada, WORKFLOW, { overlap: 'beside' });
   let day = 0;
   /** The next day comes; what started for which errand. */
   const next = async (of = clock) => {

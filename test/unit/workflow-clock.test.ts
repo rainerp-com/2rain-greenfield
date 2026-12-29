@@ -28,7 +28,7 @@ import {
   ERRAND_VIEW,
   errandDesign,
   tallyType,
-} from '../helpers/workflow-clock-desk.js';
+} from '../helpers/workflow-clock-designs.js';
 import { flowRelease } from '../helpers/workflow-flow-world.js';
 import { linksWithoutRecord } from '../../packages/postgres-provider/src/workflow-sdk.js';
 

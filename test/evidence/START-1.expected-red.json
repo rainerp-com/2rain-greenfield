@@ -138,6 +138,11 @@
         },
         {
           "file": "test/postgres/workflow-clock-each.test.ts",
+          "name": "“Start now” and the clock take turns",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/workflow-clock-each.test.ts",
           "name": "each stays in its company: those of another are not looked for",
           "expected": "strictly deep-equal"
         },
