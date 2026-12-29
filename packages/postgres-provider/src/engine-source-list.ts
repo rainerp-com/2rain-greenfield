@@ -74,6 +74,8 @@ import {
 } from './module-runtime-interpreter.js';
 import { withReportReadSnapshot } from './report-read-snapshot.js';
 import {
+  readsAreLent,
+  withTrustedRequestCheck,
   withTrustedRequestTransaction,
   withoutReadSnapshot,
 } from './request-context.js';
@@ -577,13 +579,17 @@ export function createSourceListReader(options: {
           );
           // Nothing is shown to a person whose right ended while it was read.
           if (result)
-            await withTrustedRequestTransaction(
-              pool,
-              context,
-              (client) =>
-                verifyReportAuthority(client, view as never, remaining),
-              remaining,
-            );
+            await (readsAreLent(pool, context)
+              ? withTrustedRequestCheck(pool, context, (client) =>
+                  verifyReportAuthority(client, view as never, remaining),
+                )
+              : withTrustedRequestTransaction(
+                  pool,
+                  context,
+                  (client) =>
+                    verifyReportAuthority(client, view as never, remaining),
+                  remaining,
+                ));
           const counted = result && (await besides);
           const outside =
             counted &&

@@ -153,6 +153,8 @@ import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
+import { readyBeforeProblem } from '../../canonical-model/src/ready-before.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -900,6 +902,26 @@ function compileApplicationInternal(
             codeProblem.entityId,
           ),
           rule: codeProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // CLOSE-LIST-1: a list that a press waits for is there and can be known whole.
+  const readyProblem = readyBeforeProblem(
+    packageRevision,
+    () => engineCatalogue(packageRevision).sources,
+  );
+  if (readyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.readyBefore',
+            readyProblem.operationId,
+          ),
+          rule: readyProblem.message,
         },
       ],
       maximumDiagnostics,

@@ -358,6 +358,9 @@ export interface EngineSourceDeclaration {
   /** The engine itself leaves out, in its statement, each row this person may
    * not have, so that a count and a page agree. */
   readonly judged?: true;
+  /** CLOSE-LIST-1: beside `judged`: it gives a person all its rows or refuses, and
+   * never leaves one out in silence. Only then does "it is empty" say anything. */
+  readonly tellsAll?: true;
   /** RECORD-PARTS-1: it answers for one record and lists none, so it stands in a
    * part of that record's page and is offered for no list and no report. */
   readonly ofOneRecord?: true;

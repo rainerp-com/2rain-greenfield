@@ -55,6 +55,10 @@ import {
   declaresRecordCodes,
 } from './record-codes.js';
 import {
+  READY_BEFORE_OPERATION_READER,
+  declaresReadyBefore,
+} from './ready-before.js';
+import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
 } from './company-budget.js';
@@ -848,6 +852,9 @@ export function postingOperationReaderFloors(
   // SCAN-1: a runtime below this rung finds no record by a code.
   if (declaresRecordCodes(revision))
     declared.push(RECORD_CODE_OPERATION_READER);
+  // CLOSE-LIST-1: a runtime below this rung would let the press through.
+  if (declaresReadyBefore(revision))
+    declared.push(READY_BEFORE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.

@@ -571,6 +571,7 @@ import {
   type KeptRecord,
 } from './kept-records.js';
 import { unmetConditions, type ConditionNames } from './move-conditions.js';
+import { readyBeforeMove } from './ready-before.js';
 import { stockBesideNote } from './stock-beside-move.js';
 import { stillToComeWarning } from './ordered-for-end.js';
 import { notWhileFinished, outsideBefore } from './record-stays.js';
@@ -19289,6 +19290,14 @@ async function requireConditionsMet(
   recordId: string,
   company: string | null,
 ): Promise<void> {
+  // CLOSE-LIST-1: the lists this move waits for, whatever road it came by.
+  await readyBeforeMove(
+    client,
+    request.view,
+    request.definition.operationId,
+    recordId,
+    company,
+  );
   const conditions = conditionsOf(request.definition, 'refuse');
   // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
   // it was given to (design read, D3).

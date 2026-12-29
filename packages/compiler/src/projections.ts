@@ -38,6 +38,10 @@ import {
   declaresRecordCodes,
 } from '../../canonical-model/src/record-codes.js';
 import {
+  bindReadyBefore,
+  declaresReadyBefore,
+} from '../../canonical-model/src/ready-before.js';
+import {
   pricedValues,
   startingEvidence,
   startingValues,
@@ -1529,6 +1533,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       recordCodes: bindRecordCodes(verificationPackageRevision),
+    };
+  }
+  // CLOSE-LIST-1: the presses that wait until lists are empty.
+  if (declaresReadyBefore(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      readyBefore: bindReadyBefore(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor

@@ -18,6 +18,13 @@ import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
 import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
+import {
+  compileListEmpty,
+  readyCheckProblem,
+  type CompiledListEmpty,
+  type ReadyCheck,
+} from './ready-before.js';
+import { engineCatalogue } from './engine-sources.js';
 
 /**
  * FACTS-1: what one block knows about a record, as every rule may ask it. One
@@ -30,9 +37,9 @@ import { TIME_ENTRIES_READ_CAPABILITY } from './time-clock.js';
  * whether or not the person may see why. The sentence says a figure, a count,
  * an item or a name only to a person who holds the reads listed here.
  *
- * Only a move of a record asks these facts today. A list filter, a printed
- * document and a formula cannot: each would need its own answer to who may
- * read the result later.
+ * A move of a record asks these facts, and any press asks `listEmpty`. A list
+ * filter, a printed document and a formula cannot: each would need its own answer
+ * to who may read the result later.
  */
 
 export type Json = Record<string, unknown>;
@@ -619,9 +626,12 @@ export function sameableOf(
   };
 }
 
-type Kind = MoveConditionDefinition['kind'];
-type Declared<K extends Kind> = Extract<MoveConditionDefinition, { kind: K }>;
-type Compiled<K extends Kind> = Extract<CompiledMoveCondition, { kind: K }>;
+/** What a fact is asked by: a move of the record, or (CLOSE-LIST-1) any press. */
+type Asking = MoveConditionDefinition | ({ kind: 'listEmpty' } & ReadyCheck);
+export type CompiledFact = CompiledMoveCondition | CompiledListEmpty;
+type Kind = Asking['kind'];
+type Declared<K extends Kind> = Extract<Asking, { kind: K }>;
+type Compiled<K extends Kind> = Extract<CompiledFact, { kind: K }>;
 
 /** One read a sentence rests on. */
 export interface FactRead {
@@ -1218,11 +1228,20 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
       ].map((queryId) => ({ of: queryId, queryId })),
     ],
   },
+  /** CLOSE-LIST-1: a saved list has no rows, for this company and up to a day.
+   * Asked of a press, not of a move alone (`ready-before.ts`). */
+  listEmpty: {
+    problem: (revision, _entityId, condition) =>
+      readyCheckProblem(revision, condition, engineCatalogue(revision).sources),
+    compile: (revision, _entityId, condition) =>
+      compileListEmpty(revision, condition),
+    reads: (c) => [{ of: c.queryId, queryId: c.queryId }],
+  },
 };
 
 /** The reads the sentence of one compiled condition rests on. */
 export const recordFactReads = (
-  condition: CompiledMoveCondition,
+  condition: CompiledFact,
   entityId: string,
   catalogs: FactCatalogs,
 ): readonly FactRead[] =>

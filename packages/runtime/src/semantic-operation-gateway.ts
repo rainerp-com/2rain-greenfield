@@ -1,3 +1,5 @@
+import type { GonePast } from '../../canonical-model/src/ready-before.js';
+import { duringPress } from './ready-before-press.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
 import {
   LEFT_EMPTY_INPUT,
@@ -2091,6 +2093,9 @@ export interface TrustedSemanticOperationInvocation {
    * has an invocation of its own without this.
    */
   readonly tickCompanyId?: string;
+  /** CLOSE-LIST-1: the lists a person goes past with this press, and why. Only a
+   * page says it; what is pressed inside another press has none. */
+  readonly readyPast?: readonly GonePast[];
 }
 
 export interface RegisteredOperationPreconditionEvaluation {
@@ -2343,6 +2348,24 @@ export class SemanticOperationMediationAuthority {
     const invocation = Object.freeze({ channel: 'UI' as const, tickCompanyId });
     this.#issuedInvocations.set(invocation, view);
     return invocation;
+  }
+
+  /** CLOSE-LIST-1: the same invocation of a page, going past these lists. */
+  goingPast(
+    view: IssuedRequestRuntimeView,
+    invocation: TrustedSemanticOperationInvocation,
+    readyPast: readonly GonePast[],
+  ): TrustedSemanticOperationInvocation {
+    if (
+      this.#issuedInvocations.get(invocation) !== view ||
+      invocation.channel !== 'UI'
+    )
+      throw new SemanticOperationInvocationContextError(
+        'only a page goes past what a press waits for',
+      );
+    const past = Object.freeze({ ...invocation, readyPast });
+    this.#issuedInvocations.set(past, view);
+    return past;
   }
 
   /** Doors without a review renderer cannot mint a grant for an Issue. */
@@ -6612,9 +6635,19 @@ export class SemanticOperationGateway {
     // BATCH-249G: the decisions before this invocation's door share one live
     // read taken after it began, passed to them explicitly; the door ends it
     // (`decisionRead.door()`). A nested invocation never receives it.
-    const result = await withInvocationDecisionRead(view, (decisionRead) =>
-      this.#invoke(view, requestInput, invocation, decisionRead, part),
-    );
+    const press = () =>
+      withInvocationDecisionRead(view, (decisionRead) =>
+        this.#invoke(view, requestInput, invocation, decisionRead, part),
+      );
+    const { operationId, input } = (requestInput ??
+      {}) as SemanticOperationRequestEnvelope;
+    const result = await (typeof operationId === 'string'
+      ? // CLOSE-LIST-1: every press by its name, for what it waits for.
+        duringPress(
+          { view, operationId, input, past: invocation.readyPast ?? [] },
+          press,
+        )
+      : press());
     // COST-HIDDEN-1: a stored answer of a retry passes here as well.
     return this.#readBackOfOwn(
       view,
