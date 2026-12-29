@@ -82,6 +82,8 @@ interface CompletionReview {
   readonly outstandingItems?: number;
   readonly outstanding?: number | string;
   readonly difference?: number | string;
+  /** BANK-LINES-1: lines of its days that came in later. */
+  readonly notHeld?: number;
   readonly unmatchedLines?: number;
 }
 
@@ -527,7 +529,7 @@ export function bankCompletionTaskInputReview(pool: Pool) {
       };
       const shown: Record<string, string> = {
         [countInput]: shownItems(items, minorUnit, currency, shownPage),
-        [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation. ${coverage(items.length, shownPage)} If anything changes before you confirm, the month is not completed: review again.`,
+        [reviewInput]: `Revision ${String(review.revision ?? '')} of this reconciliation. ${coverage(items.length, shownPage)} If anything changes before you confirm, the month is not completed: review again.${review.notHeld ? ` ${String(review.notHeld)} ${review.notHeld === 1 ? 'line' : 'lines'} of these days came in later and ${review.notHeld === 1 ? 'is' : 'are'} not on it. To take ${review.notHeld === 1 ? 'it' : 'them'}, discard it and start again; otherwise the next one asks.` : ''}`,
         ...(pageInput && {
           [pageInput]: `${String(shownPage)} of ${String(itemPages(items.length))}`,
         }),

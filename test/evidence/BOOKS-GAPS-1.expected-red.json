@@ -127,9 +127,9 @@
     {
       "name": "bg1-matched-line-still-waits",
       "claim": "A line of a statement that was matched is not told as waiting (money; silent harm: it is booked a second time).",
-      "file": "db/migrations/0402_books_gaps.sql",
-      "original": "          = (t, e, r.reconciliation_id, s.line_number) AND m.live)",
-      "replacement": "          = (t, e, r.reconciliation_id, s.line_number) AND NOT m.live)",
+      "file": "db/migrations/0412_bank_lines.sql",
+      "original": "          = (t, e, s.reconciliation_id, s.line_number) AND m.live)",
+      "replacement": "          = (t, e, s.reconciliation_id, s.line_number) AND NOT m.live)",
       "test": {
         "files": ["test/postgres/books-gaps-month.test.ts"]
       },

@@ -12,8 +12,17 @@ import { allPopupOptions } from '../../packages/canonical-model/src/popup-action
 import {
   BANK_LINES,
   BANK_LINES_SOURCE,
+  BANK_STATEMENTS,
   BANK_STATEMENTS_SOURCE,
 } from '../../packages/canonical-model/src/standing-open-sources.js';
+import {
+  popupCommand,
+  popupOptionId,
+} from '../../packages/customization/src/popup-revision.js';
+import {
+  readCompiledSurfaceDataBinding,
+  readCompiledSurfaceManifest,
+} from '../../apps/web/src/surface-contract.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   bookButton,
@@ -21,14 +30,16 @@ import {
   LOG,
   logType,
 } from '../helpers/books-gaps-world.js';
-import { engineForm } from '../helpers/engine-press.js';
+import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   booksAuthored,
+  type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
 
+const STATEMENTS = 'northstar.app:surface.custom_statements_and_balances_list';
 const BUTTONS = [
   ['nameStatementAccount', 'Has statements'],
   ['bringInStatement', 'New statement'],
@@ -48,9 +59,27 @@ test(
     const lists = [BANK_LINES_SOURCE, BANK_STATEMENTS_SOURCE].map((source) =>
       readyList(source)(booksAuthored([logType]) as never),
     );
+    const onRow = allPopupOptions(
+      booksAuthored([logType, ...lists]) as never,
+    ).find(
+      ({ surface, engine }) =>
+        surface === STATEMENTS && engine?.kind === 'takeStatementBack',
+    );
+    assert.ok(onRow, 'a statement cannot be taken back from its row');
+    const back = popupCommand([onRow], {
+      option: popupOptionId(onRow),
+      inputs: onRow.fields.map(({ id }) => ({ binding: id, source: 'entry' })),
+      label: 'Wrong one',
+      yes: 'Yes',
+    });
     await withMonthlyBooks(
       'bank-lines-pages',
-      [logType, ...Object.values(made).map(({ button }) => button), ...lists],
+      [
+        logType,
+        ...Object.values(made).map(({ button }) => button),
+        ...lists,
+        back as unknown as Json,
+      ],
       async (w) => {
         const g = booksGaps(w);
         const f = await ledgerFileWorld(w);
@@ -282,6 +311,78 @@ test(
               (await compare.yes(started)).text,
               /The reconciliation is started/u,
             );
+          },
+        );
+
+        await t.test(
+          'a statement is taken back on its own row, but not while a reconciliation holds its lines',
+          async () => {
+            const read = async () =>
+              (
+                await w.app.runtime.entry.run(
+                  { headers: { cookie: 'northstar-demo-actor=manager' } },
+                  (view) =>
+                    readSourceView(
+                      w.app.runtime.queryGateway,
+                      view as never,
+                      STATEMENTS,
+                      'All',
+                      COMPANY,
+                    ),
+                )
+              ).rows;
+            const http = engineHttp(w.app.baseUrl, {
+              cookie: 'northstar-demo-actor=manager',
+            });
+            const scope = await w.app.runtime.entry.run(
+              { headers: { cookie: 'northstar-demo-actor=manager' } },
+              (view) =>
+                Promise.resolve(
+                  readCompiledSurfaceDataBinding(
+                    view as never,
+                    readCompiledSurfaceManifest(view as never).surfaces.find(
+                      ({ surfaceId }) => surfaceId === STATEMENTS,
+                    )!,
+                  ).query.legalEntityScope!.operand.parameterId,
+                ),
+            );
+            const path = `/?${new URLSearchParams({ surface: STATEMENTS, [scope]: COMPANY }).toString()}`;
+            const all = await read();
+            const of = (account: string, count: string) =>
+              all.find(
+                ({ text }) =>
+                  text[BANK_STATEMENTS.account] === account &&
+                  text[BANK_STATEMENTS.lines]?.startsWith(count),
+              )!.rowId;
+            const held = await http.review(
+              path,
+              back.actionId,
+              { reason: 'wrong' },
+              of('2150 Fuel card', '2'),
+            );
+            assert.match(
+              held.html,
+              /2 lines of this statement stand in a reconciliation/u,
+              held.html.slice(-1500),
+            );
+            const was = (await lines()).rows.length;
+            const review = await http.review(
+              path,
+              back.actionId,
+              { reason: 'wrong' },
+              of('1010 Bank', '2'),
+            );
+            assert.match(review.html, /Lines that go/u);
+            const done = await http.post(
+              path,
+              engineForm(review.html, 'review'),
+            );
+            assert.match(
+              done.html,
+              /2 lines were taken back/u,
+              done.html.slice(-1500),
+            );
+            assert.equal((await lines()).rows.length, was - 2);
           },
         );
 

@@ -129,9 +129,9 @@
     {
       "name": "bank-statement-adds-up",
       "claim": "Wrong amount and dead end (review defect 2): a statement must add up (opening + lines = closing) to be started; without the check a statement one cent off is started and can never complete.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
-      "original": "  IF closing - opening <> (SELECT coalesce",
-      "replacement": "  IF false AND closing - opening <> (SELECT coalesce",
+      "file": "db/migrations/0412_bank_lines.sql",
+      "original": "  IF closing - opening <> (SELECT coalesce(sum(s.amount), 0) FROM platform.bank_statement_lines s",
+      "replacement": "  IF false AND closing - opening <> (SELECT coalesce(sum(s.amount), 0) FROM platform.bank_statement_lines s",
       "test": {
         "files": ["test/postgres/bank-reconciliation.test.ts"]
       },
@@ -302,7 +302,7 @@
     {
       "name": "bank-discard-posted-bound",
       "claim": "Repeated posting (review M1): a reconciliation is not discarded while a fee or interest posted from one of its lines is bound; without the refusal it is discarded with the entry left in the books, and the re-imported line posts again.",
-      "file": "db/migrations/0199_bank_reconciliation.sql",
+      "file": "db/migrations/0412_bank_lines.sql",
       "original": "  IF EXISTS (SELECT FROM platform.bank_line_posts p\n      WHERE (p.tenant_id, p.environment_id, p.reconciliation_id) = (t, e, r.reconciliation_id) AND p.live) THEN\n    RAISE EXCEPTION 'bank.postedLinesBound: %'",
       "replacement": "  IF false AND EXISTS (SELECT FROM platform.bank_line_posts p\n      WHERE (p.tenant_id, p.environment_id, p.reconciliation_id) = (t, e, r.reconciliation_id) AND p.live) THEN\n    RAISE EXCEPTION 'bank.postedLinesBound: %'",
       "test": {
