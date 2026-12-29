@@ -296,7 +296,7 @@ BANK-MATCH-1, CURRENCY-1, DUE-PARTS-1 and TAX-ENDS-1 meet at 1. A row there has 
 Class 8 bought in 2025: 40.00 or 60.00? The tax day of a paper against the day of its entry. Tax on what is never paid, on money in advance, between own companies, and on papers in another currency.
 
 ## What ran and what did not
-- Added: one test file, `test/postgres/books-own-entries.test.ts`: 3 of 3 cases green on PostgreSQL 16 (Node 22.24.0). `regen-shared --check`, eslint and prettier on it: clean. One calculation run by hand: the 40.00 above.
+- Added: one test file, `test/postgres/books-own-entries.test.ts`: 3 of 3 cases green on PostgreSQL 16 (Node 22.24.0). Types (`tsconfig.types-postgres.json`), `regen-shared --check`, eslint and prettier: clean. One calculation run by hand: the 40.00 above.
 - Every other "proven" names an older test that was **read, not run again**. "On its way" was read on the branch.
 - `check-records.sh` fails here because the clone lacks an old commit (7444d0c4); not looked into further. No full run, no GitHub run, no pull request.
 
