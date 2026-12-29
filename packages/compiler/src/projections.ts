@@ -75,6 +75,10 @@ import {
   declaresStepDeadlines,
 } from '../../canonical-model/src/step-deadline.js';
 import {
+  AMOUNT_WORDS_SURFACE_READER,
+  printsAmountInWords,
+} from '../../canonical-model/src/amount-words.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   issueConditionsOf,
@@ -1206,6 +1210,10 @@ export function lowerBaseProjectionPayloads(
               // SCAN-1: nor a code on a paper, nor a label.
               documents.templates?.revisions.some(printsCodes)
                 ? PAPER_CODE_SURFACE_READER
+                : 0,
+              // PAY-FILE-1: nor an amount in words.
+              documents.templates?.revisions.some(printsAmountInWords)
+                ? AMOUNT_WORDS_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates

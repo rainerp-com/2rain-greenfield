@@ -71,8 +71,8 @@ export async function changedLately(
                 THEN d.execution_principal_id END)::text AS person,
               d.execution_principal_kind = 'AGENT' AS agent, count(*) OVER ()::int AS many
          FROM platform.trust_business_change_documents d
-        WHERE d.tenant_id = north_star_internal.trusted_tenant_id()
-          AND d.environment_id = north_star_internal.trusted_environment_id()
+        WHERE d.tenant_id = current_setting('north_star.tenant_id')::uuid
+          AND d.environment_id = current_setting('north_star.environment_id')::uuid
           AND d.record_type = $1 AND d.record_id = $2
           AND d.recorded_at > clock_timestamp() - make_interval(days => $4)
           AND EXISTS (SELECT FROM jsonb_array_elements(d.changes) c
@@ -225,8 +225,6 @@ export interface UnmetOnIssue {
   readonly stops: boolean;
   readonly entityId: string;
   readonly recordId: string;
-  readonly readQueryId: string;
-  readonly nameFieldId?: string | undefined;
   readonly say: (name: string | null) => string;
 }
 /** Read as the module's own role. */
@@ -259,8 +257,6 @@ export async function unmetOnIssue(
         stops: condition.otherwise === 'refuse',
         entityId: condition.entityId,
         recordId: on,
-        readQueryId: condition.readQueryId,
-        nameFieldId: condition.nameFieldId,
         say: (name) => said(condition, found, name),
       });
   }

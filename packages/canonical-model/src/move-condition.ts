@@ -9,12 +9,7 @@ import {
   type Json,
 } from './record-fact.js';
 import { compiledStays, staysProblem } from './record-stays.js';
-import {
-  issuesOf,
-  issueWaitProblem,
-  MOST_DAYS_UNCHANGED,
-  STANDS_ON_ISSUE,
-} from './field-changed.js';
+import { issuesOf, issueWaitProblem } from './field-changed.js';
 
 export {
   isBookedType,
@@ -113,6 +108,10 @@ const notBooked = z.strictObject({
   otherwise,
 });
 export const MAX_MOVE_CONDITIONS = 4;
+/** PAY-FILE-1: how far back `unchangedFor` looks at most. */
+export const MOST_DAYS_UNCHANGED = 365;
+/** The facts that may stand on the act by which an engine issues a document. */
+export const STANDS_ON_ISSUE: ReadonlySet<string> = new Set(['unchangedFor']);
 
 export const MoveConditionDefinition = z.discriminatedUnion('kind', [
   z.strictObject({

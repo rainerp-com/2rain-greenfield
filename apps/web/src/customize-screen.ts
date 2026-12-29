@@ -361,8 +361,10 @@ import {
 import {
   canReviseTemplateInForm,
   DEFAULT_TEMPLATE_DATE_STYLE,
+  printedToken,
   templatePatchFromForm,
   unsupportedTemplateLayout,
+  wordsChoices,
 } from './document-template-form.js';
 import {
   draftCustomerLink,
@@ -7387,7 +7389,8 @@ function documentTemplateForm(
   const headerPlaces = [
     ...headerOptions,
     ...target.queries.flatMap((query) =>
-      (query.names ?? []).map(
+      // PAY-FILE-1: and every amount of them in words.
+      [...(query.names ?? []), ...wordsChoices(query)].map(
         ({ fieldId, label }) =>
           [
             query.queryId + '/' + fieldId,
@@ -7410,7 +7413,7 @@ function documentTemplateForm(
     { length: Math.max(6, fields.length) },
     (_, index) =>
       `<label>Field ${index + 1} <select name="field_${index}"><option value="">Leave empty</option>
-      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>`,
+      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + printedToken(fields[index]) : undefined)}</select></label>`,
   ).join('');
   const table = current?.layout.find((block) => block.kind === 'table');
   const tableOptions = target.tables.flatMap(
@@ -7661,7 +7664,7 @@ function linkedTemplateFields(
           .flatMap((block) =>
             block.kind === 'field' || block.kind === 'worked'
               ? [
-                  `${current!.headerQueryId}/${block.kind === 'field' ? placeToken(block) : block.fieldId}`,
+                  `${current!.headerQueryId}/${block.kind === 'field' ? printedToken(block) : block.fieldId}`,
                 ]
               : [],
           );

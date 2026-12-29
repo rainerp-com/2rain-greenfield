@@ -5,6 +5,7 @@ import {
   CUSTOMER_LINK_READ_DAYS,
 } from './documents.js';
 import { LABEL_SIZE_IDS } from './label-paper.js';
+import { AMOUNT_WORDS_LANGUAGES } from './amount-words.js';
 
 const id = z
   .string()
@@ -103,7 +104,11 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           kind: z.literal('text'),
           text: z.string().trim().min(1).max(500),
         }),
-        place.extend({ kind: z.literal('field') }),
+        place.extend({
+          kind: z.literal('field'),
+          // PAY-FILE-1: an amount in words, in this language.
+          words: z.enum(AMOUNT_WORDS_LANGUAGES).optional(),
+        }),
         z.strictObject({
           kind: z.literal('table'),
           label,

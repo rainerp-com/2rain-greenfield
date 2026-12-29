@@ -10,6 +10,10 @@ import {
   unprintableInPdf,
   type DOCUMENT_TEMPLATE_RENDERER,
 } from '../../canonical-model/src/documents.js';
+import {
+  amountInWords,
+  type AmountWordsLanguage,
+} from '../../canonical-model/src/amount-words.js';
 import type { DocumentTemplateRevision } from '../../canonical-model/src/document-template-schema.js';
 import {
   DocumentRequestError,
@@ -540,7 +544,12 @@ export async function materializeDocumentTemplate<
       if (isLinkedPlace(block) && !headerNames) throw unavailableBinding();
       const value = isLinkedPlace(block)
         ? headerNames!(index)
-        : formatField(record, header.fields.get(block.fieldId)!, template);
+        : formatField(record, header.fields.get(block.fieldId)!, template, {
+            words: block.words,
+            currency: template.currencyFieldId
+              ? record.values[template.currencyFieldId]
+              : null,
+          });
       blocks.push({
         kind: 'text',
         text: safeDocumentPdfText(block.label + ': ' + value),
@@ -618,6 +627,11 @@ export function formatField(
   record: Pick<SemanticRecordDto, 'values'>,
   field: FieldSource,
   template: DocumentTemplateRevision,
+  /** PAY-FILE-1: in words, with the currency the record itself names. */
+  said: {
+    readonly words?: AmountWordsLanguage | undefined;
+    readonly currency?: unknown;
+  } = {},
 ): string {
   const value = record.values[field.fieldId];
   if (value === null && field.absentText) return field.absentText;
@@ -648,6 +662,20 @@ export function formatField(
         throw unavailableBinding();
       const money = field.fieldKind === 'moneyFieldType';
       if (money && field.currencyCode !== currency) throw unavailableBinding();
+      if (said.words) {
+        const code = money ? currency : said.currency;
+        const words = amountInWords(
+          exact,
+          said.words,
+          typeof code === 'string' && code.trim() ? code.trim() : null,
+        );
+        if (words === null)
+          throw new DocumentRequestError(
+            422,
+            'An amount on this paper is too long to be written in words. Nothing was made.',
+          );
+        return words;
+      }
       const fraction = exact.split('.')[1]?.length ?? 0;
       const formatter = new Intl.NumberFormat(locale, {
         useGrouping: numberGrouping,

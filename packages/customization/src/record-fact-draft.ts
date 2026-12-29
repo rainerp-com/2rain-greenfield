@@ -13,11 +13,13 @@ import {
   type AgreeingLinks,
   type OneLink,
 } from '../../canonical-model/src/linked-record-facts.js';
-import type { MoveConditionDefinition } from '../../canonical-model/src/move-condition.js';
+import {
+  MOST_DAYS_UNCHANGED,
+  type MoveConditionDefinition,
+} from '../../canonical-model/src/move-condition.js';
 import { writableIn } from '../../canonical-model/src/given-text.js';
 import {
   changeablePlacesOf,
-  MOST_DAYS_UNCHANGED,
   type ChangeablePlace,
 } from '../../canonical-model/src/field-changed.js';
 import {

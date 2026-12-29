@@ -4,7 +4,7 @@
  * text one action asks for, such as a reason.
  */
 import type { GuardMoveTarget } from '../../../packages/customization/src/guard-move.js';
-import { MOST_DAYS_UNCHANGED } from '../../../packages/canonical-model/src/field-changed.js';
+import { MOST_DAYS_UNCHANGED } from '../../../packages/canonical-model/src/move-condition.js';
 import { agreeKey } from '../../../packages/canonical-model/src/linked-record-facts.js';
 import {
   agreeWords,

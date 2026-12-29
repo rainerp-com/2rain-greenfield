@@ -1,3 +1,4 @@
+import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
 import type { ReceiptComparison } from '../../canonical-model/src/receipt-comparison.js';
 import {
   limitWords,
@@ -1954,9 +1955,12 @@ export function renderReleaseDiff(input: {
         );
       } else if (block.kind === 'field') {
         lines.push(
-          isLinkedPlace(block)
+          (isLinkedPlace(block)
             ? `Shows ${printed(block)}, for ${revision.headerQueryId}.`
-            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
+            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`) +
+            (block.words
+              ? ` The amount is written in words, in ${AMOUNT_WORDS[block.words].label}.`
+              : ''),
         );
       } else if (block.kind === 'worked') {
         lines.push(

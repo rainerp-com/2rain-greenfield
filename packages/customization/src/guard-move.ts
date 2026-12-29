@@ -31,6 +31,7 @@ import {
   lineAnswersOf,
   linkedStatesOf,
   MAX_MOVE_CONDITIONS,
+  STANDS_ON_ISSUE,
   StockLeaves,
   takenBillingOf,
   takeOperationOf,
@@ -78,7 +79,6 @@ import { settleEditLimits } from './apply/document.js';
 import {
   issuesOf,
   issueWaitProblem,
-  STANDS_ON_ISSUE,
 } from '../../canonical-model/src/field-changed.js';
 import {
   CountedRequirement,

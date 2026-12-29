@@ -403,6 +403,13 @@ interface Mention {
   readonly row: Json;
 }
 
+/** PAY-FILE-1: a condition that says who changed a field and when, and never
+ * what it is or was (`field-changed.ts`): made for the person who may not read
+ * it. Every other condition is a place like any other. */
+const tellsNoValue = (value: Json, path: string): boolean =>
+  value.kind === 'unchangedFor' &&
+  path === 'stateMachines[].transitions[].conditions[]';
+
 /** Every place of the live definition that names one of `ids`. */
 function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
   const found: Mention[] = [];
@@ -412,7 +419,7 @@ function mentions(definition: unknown, ids: ReadonlySet<string>): Mention[] {
       if (ids.has(value)) found.push({ path, section, row });
     } else if (Array.isArray(value))
       for (const entry of value) walk(entry, `${path}[]`, section, row);
-    else if (isObject(value))
+    else if (isObject(value) && !tellsNoValue(value, path))
       for (const [key, entry] of Object.entries(value)) {
         // An ID may be a key as well: no listed path has one.
         if (ids.has(key)) found.push({ path: `${path}.{key}`, section, row });

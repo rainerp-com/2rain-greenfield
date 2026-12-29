@@ -5,20 +5,15 @@
  * also to a person who may not read the field.
  *
  * It rests on the change documents alone and takes no lock, so it may stand on
- * the Issue of a document the books post as well (`STANDS_ON_ISSUE`).
+ * the Issue of a document the books post as well (`STANDS_ON_ISSUE` of `move-condition.ts`).
  */
 import { oneLinksOf } from './linked-record-facts.js';
-import { issueOperations } from './move-approval.js';
 import { active, recordGetOf, rows, target, type Json } from './record-fact.js';
 import { isStartingValue } from './starting-value-schema.js';
 
 /** A lower runtime would let the action go without a word. Provisional:
  * renumbered at merge. */
 export const FIELD_CHANGED_OPERATION_READER = 293;
-export const MOST_DAYS_UNCHANGED = 365;
-
-/** The facts that may stand on the act by which an engine issues a document. */
-export const STANDS_ON_ISSUE: ReadonlySet<string> = new Set(['unchangedFor']);
 
 export interface ChangeableField {
   readonly fieldId: string;
@@ -48,6 +43,12 @@ function typedOf(revision: unknown, entityId: string): ChangeableField[] {
     ...rows(revision, 'resolvedValues')
       .filter(isStartingValue)
       .map((one) => String((one as Json).referenceValueFieldId)),
+    // The figures of a document that its engine works out.
+    ...rows(revision, 'openItems').flatMap((one) =>
+      ['subtotalFieldId', 'totalFieldId', 'appliedFieldId', 'balanceFieldId']
+        .filter((key) => one[key] !== one.amountFieldId)
+        .map((key) => String(one[key])),
+    ),
   ]);
   return [
     ...rows(revision, 'fields').flatMap((field) =>
@@ -130,9 +131,19 @@ export const declaresFieldChanged = (revision: unknown): boolean =>
       ),
   );
 
-/** The transition by which an engine issues a document, with the operation. */
+/** The act by which the books issue a document, by its transition: what
+ * `issueOperations` of `move-approval.ts` says, read here without that module,
+ * which the catalogue of facts is part of. */
 export const issuesOf = (revision: unknown): ReadonlyMap<string, string> =>
-  issueOperations((revision ?? {}) as { openItems?: unknown });
+  new Map(
+    rows(revision, 'openItems').flatMap(({ issue }) => {
+      const act = issue as
+        { transitionId?: unknown; operationId?: unknown } | undefined;
+      return act?.transitionId && act.operationId
+        ? [[String(act.transitionId), String(act.operationId)] as const]
+        : [];
+    }),
+  );
 
 /** Why nothing can stand on the Issue of this type, or null: card payments
  * issue it in the database, where no condition is asked. */

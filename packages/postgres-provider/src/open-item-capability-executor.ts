@@ -160,7 +160,11 @@ import {
   costedTwiceWords,
   type CostedTwice,
 } from './ordered-for-cost.js';
-import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
+import {
+  readRecordLabels,
+  UNOPENABLE_RECORD,
+  UNTITLED_RECORD,
+} from './record-labels.js';
 import {
   resultMarkColumns,
   resultMarkNames,
@@ -2428,39 +2432,22 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   /** What a record is called, by the person's own read of it; else null. */
   async #nameToTell(
     { view, company }: Pick<IssueReviewRequest, 'view' | 'company'>,
-    { readQueryId, nameFieldId, recordId }: UnmetOnIssue,
+    { entityId, recordId }: UnmetOnIssue,
   ): Promise<string | null> {
-    const query = registeredQueryFromPinnedView(view, readQueryId);
-    if (
-      !query ||
-      nameFieldId === undefined ||
-      // Asked first, so a review writes no denied read into the audit.
-      (await this.context.queryGateway.previewEligibility(
+    const name = (
+      await readRecordLabels(
+        this.context.queryGateway,
         view,
-        readQueryId,
+        entityId,
+        [recordId],
         company,
-      )) !== 'eligible'
-    )
-      return null;
-    try {
-      const { records } = await this.context.queryGateway.invoke(view, {
-        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-        queryId: readQueryId,
-        arguments: {
-          ...(query.legalEntityScope && {
-            [query.legalEntityScope.operand.parameterId]: company,
-          }),
-          recordId,
-        },
-      });
-      const name = records.find((one) => one.recordId === recordId)?.values[
-        nameFieldId
-      ];
-      return typeof name === 'string' && name.trim() ? name.trim() : null;
-    } catch (error) {
-      if (error instanceof SemanticQueryPolicyDeniedError) return null;
-      throw error;
-    }
+      )
+    ).get(recordId);
+    return name === undefined ||
+      name === UNOPENABLE_RECORD ||
+      name === UNTITLED_RECORD
+      ? null
+      : name;
   }
 
   /**
