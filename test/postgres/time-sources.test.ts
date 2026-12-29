@@ -27,6 +27,7 @@ import {
 } from '../helpers/line-host-fixture.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { readSourceView, readyList } from '../helpers/source-lists.js';
+import { sourceReportPatch } from '../helpers/source-report-designs.js';
 import { ENTRIES_PERMISSION } from '../helpers/time-clock-world.js';
 
 const LISTS = {
@@ -59,8 +60,21 @@ function design() {
       totals: [timeFigureId(JOB_ID)],
     } as unknown as CustomizationPatch,
   ]);
-  return { ...made, package: repairAuthored().package };
+  return { ...applied(made, [HOURS]), package: repairAuthored().package };
 }
+/** BOOKS-REPORT-1's report over the same source: the hours of each record. */
+const HOURS = sourceReportPatch(
+  repairAuthored() as never,
+  JOBS,
+  { reads: TIME_SOURCES.entries },
+  {
+    label: 'Hours by record',
+    'by0.column': TIME.title,
+    'figure0.column': TIME.hours,
+    'figure0.label': 'Hours',
+    day: TIME.day,
+  },
+) as unknown as CustomizationPatch;
 
 test('clocked time as rows of any list, in the figures worked out by hand', async (t) => {
   const c = await clocksWorld('time-sources', releaseOf(design()));
@@ -128,6 +142,49 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
         { fieldId: TIME.hours, sums: [{ in: 'h', value: '2.58' }] },
       ]);
       assert.equal(all.rows[2]!.values[TIME.from], '2031-06-03T14:00:00.000Z');
+    },
+  );
+
+  await t.test(
+    'a report over clocked time adds up the hours and says how far it goes back',
+    async () => {
+      const report = async (parameters: Record<string, string>) => {
+        const page = await w.run(w.ana.actor, (view) =>
+          gateway.invokeGrouped(view, {
+            company: COMPANY,
+            queryId: String(HOURS.reportId).replace(
+              ':report.custom_',
+              ':query.custom_report_',
+            ),
+            parameters,
+            pageSize: 50,
+          }),
+        );
+        assert.equal(page.kind, 'source', JSON.stringify(page));
+        assert.ok(page.kind === 'source');
+        return {
+          said: page.said.join(' '),
+          rows: page.parts[0]!.rows.map(({ keys, cells }) => [
+            keys[0],
+            cells[0]![0]!.amounts.map(({ value }) => value).join(),
+            cells[0]![0]!.unknown,
+          ]),
+        };
+      };
+      const june = await report({ from: JUNE, through: JUNE });
+      assert.deepEqual(june.rows, [
+        ['Pump', '0.33', 1],
+        ['Strip it', '2.25', 0],
+        [null, '2.58', 1],
+      ]);
+      assert.match(
+        june.said,
+        /goes back to \d{4}-\d{2}-\d{2}: nothing before that day is counted/u,
+      );
+      assert.deepEqual(
+        (await report({ from: '2031-05-01', through: '2031-05-31' })).rows,
+        [[null, '', 0]],
+      );
     },
   );
 
