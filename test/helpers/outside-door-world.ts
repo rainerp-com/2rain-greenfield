@@ -436,7 +436,7 @@ export async function doorWorld(admin: pg.Pool, connection: pg.PoolConfig) {
         shown: Json | null;
       }>(
         `SELECT d.state, d.stop_reason AS reason, north_star_internal.outside_dark(d) AS dark, d.struck,
-                (SELECT p.shown FROM platform.outside_plans p WHERE p.door_id=d.door_id) AS shown
+                (SELECT nullif(p.shown, '{}') FROM platform.outside_plans p WHERE p.door_id=d.door_id) AS shown
            FROM platform.outside_doors d WHERE d.door_id=$1`,
         [id],
       );

@@ -33,7 +33,7 @@ Every table carries tenant, environment and company, has forced row security, an
 |---|---|---|
 | `outside_doors` | Company, audience, holder, state (prepared, live, suspended, ended), **what was signed**: pages, views, stages, condition, each part with its digest (section 4); **what was struck since**; the rights the holder needs; proof; restore number; who stopped it and why. One live row for each company and audience | Never: it is the record of who opened what. It holds no data of a record |
 | `outside_notes` | For one release: each item it shows with its digest, the fields that ever held a cost, and the rights each view rests on. Written by the staff worker once the release is verified, on its own login (the verifier's), one release after the other | Never: a later plan may need it |
-| `outside_plans` | For one door and one release: what may go out **now**, with the names of tables and columns; and what was left out, with the reason | Replaced by the next; gone when the door ends |
+| `outside_plans` | For one door and one release: what may go out **now**, with the names of tables and columns; and what was left out, with the reason | Replaced by the next; emptied when the door ends |
 | `outside_pictures` (piece 5) | Small copies, by the digest of the picture they were made of | By the worker, when no shown record has that picture; all of a company when its doors end |
 
 Nobody can write a plan. A function makes it itself, from the verified release, the signed list and the note; it takes no name of a table or column from a caller. **The digests are made in the worker, not in the database:** only the application knows how a

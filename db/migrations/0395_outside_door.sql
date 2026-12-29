@@ -81,7 +81,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- A door only moves forward, opens only on its holder's own consumed yes, and
--- what was struck stays struck. With it goes its plan.
+-- what was struck stays struck. When it stops, its plan is emptied.
 CREATE FUNCTION north_star_internal.outside_door_only_ends() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
   IF TG_OP = 'INSERT' THEN
@@ -101,7 +101,8 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
            ARRAY[NEW.door_id]) AND d.refusal IS NULL)
     THEN RAISE EXCEPTION 'outside.proofRequired'; END IF;
   IF NEW.state <> 'live' THEN
-    DELETE FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (NEW.tenant_id, NEW.environment_id, NEW.door_id); END IF;
+    UPDATE platform.outside_plans x SET shown = '{}', left_out = '[]', company = NULL
+      WHERE (x.tenant_id, x.environment_id, x.door_id) = (NEW.tenant_id, NEW.environment_id, NEW.door_id); END IF;
   RETURN NEW; END $$;
 CREATE TRIGGER outside_door_only_ends BEFORE INSERT OR UPDATE OR DELETE ON platform.outside_doors
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.outside_door_only_ends();
