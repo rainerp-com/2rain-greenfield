@@ -2616,6 +2616,9 @@ export class OperationsAgentSession {
           reason: 'Your company does not let the AI do this.',
           note: 'nothing was written; the plan was not created. Tell the person that a limit of their company forbids it; do not try another way round.',
         };
+      // With a keeper nothing asks because of what it is, so no card says so.
+      // Only a record opened beside a step still waits for its own sake.
+      const byKind = !keeper || steps.some((step) => step.opening);
       const reasons = [
         ...new Set([
           ...(may?.may === 'ask'
@@ -2626,6 +2629,7 @@ export class OperationsAgentSession {
             // BULK-1: one button puts a job of changed fields back.
             .filter(
               (step) =>
+                byKind &&
                 step.risk.riskClass !== 'reversible' &&
                 !(
                   step.bulk &&
@@ -2635,15 +2639,15 @@ export class OperationsAgentSession {
             .map((step) => step.risk.reason),
         ]),
       ];
-      if (only?.bulk)
+      if (byKind && only?.bulk)
         reasons.push(
           `This changes ${String(only.bulk.job.total - only.bulk.job.skipped)} records.`,
         );
-      else if (only?.risk.riskClass === 'reversible' && !only.prior)
+      else if (byKind && only?.risk.riskClass === 'reversible' && !only.prior)
         reasons.push(
           'Undo needs the previous value of every changed field, so this needs your OK.',
         );
-      if (steps.length > 1)
+      if (byKind && steps.length > 1)
         reasons.push('This plan has multiple steps, so it needs your OK.');
       const presentation: PlanForApproval = {
         planId,

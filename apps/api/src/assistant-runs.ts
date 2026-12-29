@@ -120,6 +120,12 @@ const rests = (run: RunState) =>
   ['resting', 'paused', 'done', 'stopped', 'failed'].includes(
     runStanding(run).now,
   );
+/**
+ * It has said its answer, also when that asks the person how to go on: nobody
+ * waits for more. Stop still reaches it, as `rests` is not said of it.
+ */
+const answered = (run: RunState) =>
+  rests(run) || runStanding(run).now === 'waitsForPerson';
 
 /** Where a chat stands in the list, and what the list says of it. */
 const LISTED: Record<
@@ -350,12 +356,19 @@ export function createAssistantRuns(
     try {
       const stored = await inCompany(request, async (runs) => {
         // Whether it is theirs is asked every time, whatever is known here.
-        const now = await runs.open(runId, known?.stored);
-        await takeNewWords(talk, (after, most) =>
-          runs.words(runId, after, most, NOT_SHOWN),
-        );
+        let now = await runs.open(runId, known?.stored);
+        for (;;) {
+          await takeNewWords(talk, (after, most) =>
+            runs.words(runId, after, most, NOT_SHOWN),
+          );
+          if (talk.seq <= now.seq) break;
+          // Written in between: a question would be shown as if nobody asked
+          // it, and the page would put its card away. So how it stands is read
+          // again, and then what was said until then.
+          now = await runs.open(runId, now);
+        }
         // What is not shown lies in between; it is not looked for again.
-        talk.seq = Math.max(talk.seq, now.seq);
+        talk.seq = now.seq;
         return now;
       });
       remember(key, talk, stored);
@@ -561,7 +574,7 @@ export function createAssistantRuns(
           if (label) write({ type: 'step', label });
           if (event.event.kind === 'delta' || event.event.kind === 'text')
             write({ type: event.event.kind, text: event.event.text });
-        } else if (event.seq >= seq && rests(event.run)) done();
+        } else if (event.seq >= seq && answered(event.run)) done();
       };
       early.forEach((event) => hear(event));
       if (closed) done();
@@ -961,7 +974,7 @@ export function createAssistantRuns(
         return json(response, 204);
       }
       const now = theirs ? await look(request, runId) : null;
-      const running = now !== null && !rests(now.run);
+      const running = now !== null && !answered(now.run);
       if (action === 'latest') {
         const last = now?.talk.shown.findLast(
           ({ type }) => type === 'answer' || type === 'error',

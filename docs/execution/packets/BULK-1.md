@@ -30,7 +30,7 @@ Twelve functions may be called. Eleven by the pages' login (`north_star_runtime`
 | `bulk_job_rows` | reads its records: examples, and what was not done |
 | `bulk_job_reasons` | counts what was not done, for each reason |
 
-One by the worker's login (`north_star_workflow_worker`): `bulk_jobs_due` says which jobs run and whose they are, and no word of what they do. Three more can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and what was done never changes, also for the installer). **It lands as 0485 of the numbers kept for me; 0486 to 0488 are free.**
+One by the worker's login (`north_star_workflow_worker`): `bulk_jobs_due` says which jobs run and whose they are, and no word of what they do. Three more can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and what was done never changes, also for the installer). **Its number is 0397:** the loader refuses a gap, so 0485 to 0488 are not used; it is numbered again when it lands.
 
 ## WHAT OTHERS MAY USE
 
