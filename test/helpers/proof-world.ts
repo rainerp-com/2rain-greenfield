@@ -140,12 +140,7 @@ export async function openProofWorld(
         together = [];
       };
       for (const patch of patches) {
-        // The arrangement of a page is saved by itself, too.
-        if (
-          ['addValidation', 'guardMove', 'addLayoutRevision'].includes(
-            patch.kind,
-          )
-        ) {
+        if (['addValidation', 'guardMove'].includes(patch.kind)) {
           await flush();
           await saveOne([patch]);
         } else {

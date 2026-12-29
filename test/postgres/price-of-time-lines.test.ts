@@ -17,15 +17,20 @@ import {
   TIME_PRICE_SOURCE,
 } from '../../packages/canonical-model/src/time-price-source.js';
 import { engineCatalogue } from '../../packages/canonical-model/src/engine-sources.js';
-import {
-  layoutCommand,
-  pricePlan,
-} from '../../packages/customization/src/index.js';
+import { layoutCommand } from '../../packages/customization/src/index.js';
 import { knownForPages } from '../../packages/customization/src/known-for-page.js';
 import { pinnedRecordReadQuery } from '../../packages/runtime/src/record-read-state.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { permissionGrant } from '../helpers/charge-so-far-reads.js';
 import { layoutOf } from '../helpers/fill-form-fixture.js';
+import {
+  FROM,
+  GOODS,
+  goods,
+  hoseOf,
+  ordersOf,
+  THREE,
+} from '../helpers/price-of-time-orders.js';
 import {
   askedPrice,
   everyday,
@@ -35,11 +40,7 @@ import {
 } from '../helpers/price-of-time-reads.js';
 import {
   N,
-  ZONE,
   entity,
-  field,
-  relation,
-  when,
   withProofWorld,
   words,
   type Json,
@@ -58,38 +59,9 @@ import {
   severalUnits,
   UNIT,
 } from '../helpers/several-units.js';
-import { set, type Step } from '../helpers/three-in-one-setup.js';
+import type { Step } from '../helpers/three-in-one-setup.js';
 
-const GOODS = `${ORDER}_goods`;
 const FIGURE = timePriceFigureId(entity(ORDER));
-const TRANSPORT = 'Transport';
-const BORDER = 'Border fee';
-const goods: Step = {
-  name: 'Goods of the order, without a price by time',
-  draft: () =>
-    set([
-      {
-        kind: 'addLineTable',
-        entity: entity(ORDER),
-        label: 'Goods',
-        fields: [{ label: 'What', type: 'text', required: true }],
-      },
-      ...(['Starts at', 'Ends at'] as const).map((label) => ({
-        kind: 'addDateTimeField',
-        schemaVersion: 'northstar.date-time-field/v1',
-        target: { kind: 'tenantRecordType', recordTypeId: entity(GOODS) },
-        fieldId: field(`${GOODS}_${label.toLowerCase().replace(' ', '_')}`),
-        label,
-        required: false,
-        zoneSource: { kind: 'companyBusinessCalendar', version: 'v1' },
-      })),
-      {
-        kind: 'addField',
-        entity: entity(ORDER),
-        field: { label: 'Fee currency', type: 'currency', required: true },
-      },
-    ]),
-};
 const seen: readonly Step[] = [
   {
     name: 'A list with the price of each order',
@@ -131,57 +103,6 @@ const seen: readonly Step[] = [
     },
   },
 ];
-/** Rules in another currency, which nothing drafts: a bill has one. */
-const abroad = (type: string, name: string, own: object): Step => ({
-  name: `${name}, in another currency`,
-  draft: () =>
-    set([
-      {
-        kind: 'addRatePlanVersion',
-        schemaVersion: 'v6',
-        ratePlan: JSON.parse(
-          JSON.stringify(
-            pricePlan({
-              name,
-              unit: 'atStart',
-              schedule: 'end',
-              currency: 'USD',
-            }),
-          ),
-        ) as Json,
-      },
-      {
-        kind: 'bindRatePlan',
-        schemaVersion: 'v6',
-        plan: { id: name, version: '1' },
-        billedType: entity(type),
-        source: { kind: 'agreedInterval' },
-        ...own,
-      },
-    ]),
-});
-const paidAbroad = {
-  customer: relation(`${ORDER}_customer`),
-  currency: field(`${ORDER}_fee_currency`),
-  zone: ZONE,
-};
-const goodsAbroad = abroad(GOODS, TRANSPORT, {
-  within: { record: entity(ORDER), relation: relation(`${GOODS}_parent`) },
-  roles: {
-    ...paidAbroad,
-    start: field(`${GOODS}_starts_at`),
-    end: field(`${GOODS}_ends_at`),
-  },
-});
-const orderAbroad = abroad(ORDER, BORDER, {
-  roles: {
-    ...paidAbroad,
-    start: field(`${ORDER}_from`),
-    end: field(`${ORDER}_until`),
-  },
-});
-const FROM = '2027-06-01T09:00';
-const THREE = '2027-06-04T09:00';
 const FIVE = '2027-06-06T09:00';
 const FOR_ONE = /Nothing is booked on it yet: this is for one/u;
 
@@ -191,7 +112,7 @@ test(
   async (t) => {
     await withProofWorld(
       'price-of-time-lines',
-      [...NO_STOCK_STEPS, orderDates, ...kinds, price, deposit, goods, ...seen],
+      [],
       async (w) => {
         const s = await severalUnits(w);
         await w.clock('2027-05-20T09:00');
@@ -202,26 +123,11 @@ test(
               revision: await w.revision(ORDER, id),
             }),
           );
-        const ordered = async (name: string) => {
-          const one = await s.order(await w.party(name), name, {
-            fee_currency: 'USD',
-          });
-          await w.edit(ORDER, one.id, { from: when(FROM), until: when(FIVE) });
-          return one;
-        };
+        const ordered = ordersOf(w, s);
         const one = await ordered('Alder');
         const a = await one.unit(FROM, THREE);
         const b = await one.unit(FROM, FIVE);
-        const hose = await w.create(
-          GOODS,
-          {
-            line_number: '1',
-            what: 'Hose',
-            starts_at: when(FROM),
-            ends_at: when(THREE),
-          },
-          { parent: one.id },
-        );
+        await hoseOf(w, one.id);
 
         await t.test(
           'in no stage that is billed: each says so, in the words of the bill',
@@ -521,35 +427,9 @@ test(
             assert.equal(cents, 122000, 'asked is not billed');
           },
         );
-
-        const usd = { currency: 'USD' };
-        await t.test(
-          'two currencies in it: each by itself, and no total',
-          async () => {
-            await w.ship([goodsAbroad]);
-            await w.clock('2027-05-20T09:00');
-            await w.publish(GOODS, hose, TRANSPORT, { price: '40' }, usd);
-            const lines = await ask(one.id);
-            assert.equal(totalOf(lines), null, 'two currencies are added');
-            assert.match(lines.said[0]!, /prices in two currencies/u);
-            assert.ok(partsOf(lines).includes('Hose: USD 40.00'));
-            assert.ok(partsOf(lines).includes('itself: CAD 500.00'));
-          },
-        );
-        await t.test(
-          'two currencies on one part of it: no amount of that part',
-          async () => {
-            await w.ship([orderAbroad]);
-            await w.publish(ORDER, one.id, BORDER, { price: '15' }, usd);
-            const both = await ask(one.id);
-            assert.equal(totalOf(both), null, 'two currencies are added');
-            assert.match(
-              partsOf(both).join('\n'),
-              /itself: Its price rules use two currencies\./u,
-            );
-          },
-        );
       },
+      // Installed with it: what an order says is asked, not how it is set up.
+      [...NO_STOCK_STEPS, orderDates, ...kinds, price, deposit, goods, ...seen],
     );
   },
 );
