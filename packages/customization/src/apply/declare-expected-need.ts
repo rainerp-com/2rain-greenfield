@@ -520,6 +520,14 @@ export function expectedNeedSentences(from: Row, to: Row): string[] {
         return `“${String(found?.label)}” of ${labelIn(to, target(found?.entity))}`;
       };
       const holder = `“${labelIn(to, one.entityId)}”`;
+      const notEaten = one.eats.flatMap(({ entity, not = [] }) =>
+        (stagesOfRecord(to, entity)?.states ?? [])
+          .filter(({ stateId }) => not.includes(stateId))
+          .map(({ label }) => `“${label}” of “${labelIn(to, entity)}”`),
+      );
+      const unused = one.eats.length
+        ? ` Of these, drafts that promise nothing yet and cancelled ones use up nothing${notEaten.length ? `, nor do those in the stage ${notEaten.join(', ')}` : ''}; all others do.${one.eats.length > 1 ? ' Where one of these is made from another, both would: name only one of the two.' : ''}`
+        : '';
       const { past } = one;
       const stages = past.stage
         ? [one.pastEntityId, one.pastParentId ?? '']
@@ -531,10 +539,15 @@ export function expectedNeedSentences(from: Row, to: Row): string[] {
         `${holder} holds what is likely to come of each “${labelIn(to, one.thingEntityId)}”, one number for a ${one.every}. Customize then offers the lists “What is likely to come” with low, likely and high for the next ${String(one.ahead)} ${one.every}s and why, and the button “Keep as expected”: a person ticks rows, reads the numbers and confirms, and they become ordinary records of ${holder}.`,
         `Whoever may see ${holder} sees what the past adds up to, for a number says it: its rights are its own.`,
         `The past is read from ${field(past.amount)} by ${field(past.day)}. ${stages.length ? `Records in the stage ${stages.join(', ')} do not count; all others do.` : 'Records in every stage count, drafts and cancelled ones too where there are any.'} The numbers are taken in the thing’s own unit unless the design knows the unit of those rows.`,
+        ...(before.some((two) => two.entityId === one.entityId)
+          ? []
+          : [
+              `Records that stand in ${holder} already count from now on, each as the number of the one ${one.every} its day lies in${one.until ? ', or of every one up to its last day' : ''}. Look through them first if they were made for something else.`,
+            ]),
         `A number a person typed or changed stands above a calculated one, and no press changes it. A new calculated number never changes an old record: the newest counts and the old one stays.`,
         ...(one.entityId === plan?.entityId
           ? [
-              `“What to order”${madePlanDeclared(to) ? ' and the plan for made parts' : ''} then also count what is expected until goods ordered today can be here. In each ${one.every} the larger of expected and really ordered counts, never both: whole lines of ${one.eats.map(({ entity }) => `“${labelIn(to, entity)}”`).join(', ') || 'no orders'} by ${neededOnOf(to) === undefined ? 'the day they were written' : `${field(neededOnOf(to)!)}, or the day they were written where that is empty`}, open or finished. Past use counts only for days without an expected number. ${one.everything ? 'The numbers stand for everything that goes out, so what made parts need is not added.' : 'What made parts need is added.'}${added(to, one)}`,
+              `“What to order”${madePlanDeclared(to) ? ' and the plan for made parts' : ''} then also count what is expected until goods ordered today can be here. In each ${one.every} the larger of expected and really ordered counts, never both: whole lines of ${one.eats.map(({ entity }) => `“${labelIn(to, entity)}”`).join(', ') || 'no orders'} by ${neededOnOf(to) === undefined ? 'the day they were written' : `${field(neededOnOf(to)!)}, or the day they were written where that is empty`}, open or finished; of a line finished after a part of it went out, that part.${unused} Past use counts only for days without an expected number. ${one.everything ? 'The numbers stand for everything that goes out, so what made parts need is not added; a record that should have begun before uses up only the time it was written in.' : 'What made parts need is added.'}${added(to, one)}`,
               `${madePlanDeclared(to) ? 'Both lists' : 'That list'} then rest on ${holder}${one.eats.length ? ` and on ${one.eats.map(({ entity }) => `“${labelIn(to, entity)}”`).join(', ')}` : ''} as well: whoever may not read all of these loses them, also if they had them before. They say so and show no smaller number. “What is likely to come” rests on “${labelIn(to, one.pastEntityId)}” too.`,
             ]
           : [

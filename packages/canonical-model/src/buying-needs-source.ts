@@ -13,7 +13,7 @@ import {
   type EngineSourceDeclaration,
 } from './engine-sources.js';
 import { countsNeed, neededOnOf } from './enough.js';
-import { plannedNumbersOf } from './expected-design.js';
+import { eatenFieldsOf, plannedNumbersOf } from './expected-design.js';
 import { itemFlowsOf } from './item-flow.js';
 import { makingLists } from './made-plan.js';
 import { active, rows, target } from './record-fact.js';
@@ -234,6 +234,7 @@ registerEngineSourceProvider({
           expected.likely,
           expected.madeBy,
           ...[expected.until, expected.reason].flatMap((id) => id ?? []),
+          ...eatenFieldsOf(revision, expected),
         ]
       : [];
     const counts = countsNeed(enough ?? null) || expected !== null;

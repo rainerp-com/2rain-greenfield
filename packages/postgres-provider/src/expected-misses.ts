@@ -9,6 +9,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { ExpectedNumbers } from '../../canonical-model/src/expected-design.js';
 import { enoughDeclared } from '../../canonical-model/src/enough.js';
 import {
+  EXPECTED_TIMES_LIMIT,
   expectedSourceIds,
   JUDGED_THING,
   JUDGED_TIME,
@@ -161,7 +162,12 @@ export const judgedRows = async (
     company,
     new Date(),
   );
-  if (sourceId === expectedSourceIds(numbers.entityId).judged)
+  if (sourceId === expectedSourceIds(numbers.entityId).judged) {
+    const count = [...judged.values()].reduce(
+      (sum, thing) => sum + thing.numbers.length,
+      0,
+    );
+    if (count > EXPECTED_TIMES_LIMIT) return { kind: 'tooMany' };
     return {
       kind: 'rows',
       ownTime: true,
@@ -182,6 +188,7 @@ export const judgedRows = async (
         }),
       ),
     };
+  }
   const at = spareAt(view, target, numbers);
   const spares =
     at &&

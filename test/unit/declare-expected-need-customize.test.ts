@@ -173,6 +173,15 @@ test('who approves reads what counts, what the lists rest on and who loses them'
     /Whoever may see “Kiln outlook” sees what the past adds up to/u,
   );
   assert.match(words, /No permission is added/u);
+  // What stands there already, and which orders use up nothing.
+  assert.match(
+    words,
+    /Records that stand in “Kiln outlook” already count from now on, each as the number of the one week its day lies in, or of every one up to its last day/u,
+  );
+  assert.match(
+    words,
+    /nor do those in the stage “Draft” of “Client orders”, “Cancelled” of “Client orders”; all others do/u,
+  );
   assert.match(
     expectedNeedSentences(expecting, plain).join('\n'),
     /Its records stay, and no plan counts them/u,
@@ -198,6 +207,11 @@ test('the lists, their rights and the button', () => {
       'the plan counts the numbers and does not say it rests on them',
     );
     assert.ok(whole(expecting).fieldIds.includes(EXPECTED.likely));
+    // Nor is the sum told to who may not see how many, or when.
+    for (const id of [`${ns}field.${SALE}_lines_sold`, NEEDED_ON]) {
+      assert.ok(whole(expecting).fieldIds.includes(id), id);
+      assert.ok(!whole(plain).fieldIds.includes(id), id);
+    }
     // The plan reads no past; without the change it rests on what it did.
     assert.ok(
       !whole(expecting).queryIds.includes(`${ns}query.${FIRINGS}_list`),

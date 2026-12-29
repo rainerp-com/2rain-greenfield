@@ -305,20 +305,20 @@ export function buyingNeeds(
     const enough =
       into.enough || into.expects ? await orders.enough(view, company) : null;
     if (enough === 'withheld') return 'withheld';
-    if (enough && !plans && counts)
-      add(
-        (
-          await listRows(
-            view,
-            SHORT_ITEM_LIST,
-            '_all',
-            company,
-            [...new Set([...enough.itemIds, ...also])].filter(
-              (id) => !items.has(id),
-            ),
-          )
-        ).filter(({ stocked }) => stocked),
+    const notKept: StockItem[] = [];
+    if (enough && !plans && counts) {
+      const more = await listRows(
+        view,
+        SHORT_ITEM_LIST,
+        '_all',
+        company,
+        [...new Set([...enough.itemIds, ...also])].filter(
+          (id) => !items.has(id),
+        ),
       );
+      add(more.filter(({ stocked }) => stocked));
+      notKept.push(...more.filter(({ stocked }) => !stocked));
+    }
     const units = new Map(
       [...items.values()].map((one) => [one.itemId, one.unit]),
     );
@@ -329,13 +329,39 @@ export function buyingNeeds(
       enough,
     );
     if (facts === 'withheld') return 'withheld';
-    const leftOut = planning
+    const uncounted = planning
       ? []
       : facts.leftOut.map(({ itemId, item, lines }) => ({
           itemId,
           item,
           why: `Not looked at here, though it may have to be ordered: ${uncountedWords(lines)} cannot be counted in its own unit.`,
         }));
+    // DEMAND-1: of what is not kept in stock nothing is ordered, and nothing of
+    // what it is made of: somebody who expects it is told so.
+    const leftOut = [
+      ...uncounted,
+      ...(planning || !enough
+        ? []
+        : [
+            ...notKept,
+            ...[...items.values()].filter(
+              ({ itemId, stocked }) => !stocked && !listed.has(itemId),
+            ),
+          ].flatMap(({ itemId, sku, name }) =>
+            enough
+              .of(itemId)
+              .expected?.times.some((one) => exactUnits(one.likely) > 0n) &&
+            !uncounted.some((one) => one.itemId === itemId)
+              ? [
+                  {
+                    itemId,
+                    item: sku ? `${sku} · ${name}` : name,
+                    why: `${name} is expected but not kept in stock, so nothing is ordered for it here, nor for what it is made of. Keep it in stock, or say what is expected of its parts.`,
+                  },
+                ]
+              : [],
+          )),
+    ];
     const expectingIn = (
       expected: ReadonlyMap<string, ExpectedOfItem>,
     ): typeof facts.facts =>

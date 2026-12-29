@@ -108,12 +108,17 @@ export async function readJudged(
       times,
     );
     for (const id of read.uncounted.keys()) uncounted.add(id);
-    for (const { itemId, day, quantity, makes } of read.real) {
+    for (const { itemId, day, quantity, makes, written } of read.real) {
       const lead = makes === undefined ? 0 : things.get(makes)?.leadDays;
-      if (day === null || lead === null || lead === undefined) continue;
-      // Its parts are needed when the making starts, as the plan has it.
-      const on = timeOf(dayAfter(day, -lead), every);
-      if (on < running.from) add(itemId, on, quantity);
+      // Its parts are needed when the making starts, as the plan has it; written
+      // after that, or without a day, they are of the time it was written in.
+      const start =
+        day === null || lead === null || lead === undefined
+          ? null
+          : timeOf(dayAfter(day, -lead), every);
+      const on =
+        start === null || (written && written > start) ? written : start;
+      if (on && on < running.from) add(itemId, on, quantity);
     }
   } else
     for (const [thing, past] of await readPast(

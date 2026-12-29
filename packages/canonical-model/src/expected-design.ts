@@ -152,6 +152,34 @@ export const orderTypesOf = (def: unknown, thingEntityId: string) => {
       : [];
   });
 };
+/** What is counted of the orders that use the numbers up: how many, what of it
+ * went out, and the day. Whoever may not see one of these is told no sum. */
+export const eatenFieldsOf = (
+  def: unknown,
+  { eats, everything }: Pick<ExpectedDeclaration, 'eats' | 'everything'>,
+): readonly string[] => {
+  const plan = madePlanDeclared(def);
+  const flows = itemFlowsOf(def).filter((flow) => {
+    const parent = relationOf(def, flow.parentRelationId);
+    return (
+      flow.direction === 'demand' &&
+      (flow.figureId === plan?.figure
+        ? everything === true
+        : eats.some(({ entity }) => entity === target(parent?.targetEntity)))
+    );
+  });
+  const day = neededOnOf(def);
+  return [
+    ...new Set([
+      ...flows.flatMap((flow) => [
+        flow.quantityFieldId,
+        ...(flow.settledFieldId ? [flow.settledFieldId] : []),
+      ]),
+      ...(flows.length && day ? [day] : []),
+      ...(everything && plan?.due ? [plan.due] : []),
+    ]),
+  ];
+};
 /** Where the spare amount of what the numbers are about stands, and the edit
  * that writes it; null where the design keeps none for them. */
 export function spareOfNumbers(def: unknown) {

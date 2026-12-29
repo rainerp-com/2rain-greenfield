@@ -23,6 +23,7 @@ import {
   EXPECTED_PROVIDER,
   EXPECTED_THING,
   EXPECTED_TIME,
+  EXPECTED_TIMES_LIMIT,
   expectedSourceIds,
 } from '../../canonical-model/src/expected-source.js';
 import {
@@ -132,6 +133,8 @@ async function readAll(
   target: StorageTargetPayloadV1,
   numbers: ExpectedNumbers,
   company: string,
+  /** These things alone; null: every one. */
+  only: ReadonlySet<string> | null = null,
 ): Promise<ExpectedRead> {
   const running = await runningTime(pool, view, company, numbers, new Date());
   const things = await thingsOf(
@@ -150,6 +153,7 @@ async function readAll(
     company,
     running.from,
     new Map([...things].map(([id, { unit }]) => [id, unit])),
+    only,
   );
   const kept = await readKept(
     pool,
@@ -163,6 +167,7 @@ async function readAll(
   const places = placesOf(target, numbers);
   const found = new Map<string, ThingRead>();
   for (const [id, thing] of things) {
+    if (only && !only.has(id)) continue;
     const came = past.get(id);
     const own = kept.get(id);
     if (!came && !own) continue;
@@ -187,13 +192,16 @@ const read = new WeakMap<
   Map<string, Promise<ExpectedRead>>
 >();
 function readOnce(
-  ...[pool, queries, view, target, numbers, company]: Parameters<typeof readAll>
+  ...[pool, queries, view, target, numbers, company, only = null]: Parameters<
+    typeof readAll
+  >
 ) {
   const own = read.get(view) ?? new Map<string, Promise<ExpectedRead>>();
   read.set(view, own);
-  const key = `${company} ${numbers.entityId}`;
+  const key = [company, numbers.entityId, ...(only ?? [])].join(' ');
   const found =
-    own.get(key) ?? readAll(pool, queries, view, target, numbers, company);
+    own.get(key) ??
+    readAll(pool, queries, view, target, numbers, company, only);
   own.set(key, found);
   return found;
 }
@@ -322,35 +330,47 @@ const thingRows = (all: ExpectedRead) => {
     return { rowId: thing.id, values };
   });
 };
-const timeRows = (all: ExpectedRead, only: ReadonlySet<string> | null) => {
+const timeRows = (all: ExpectedRead) => {
   const type = all.numbers.thingEntityId;
-  return [...all.things.values()]
-    .filter(({ id }) => !only || only.has(id))
-    .flatMap((thing) => {
-      const { estimate, standing } = thing;
-      const why = whyExpected(estimate, all.numbers.every);
-      return all.starts.flatMap((from, index) => {
-        const one =
-          'short' in estimate || thing.uncounted !== null
-            ? null
-            : estimate.ahead[index]!;
-        const stands = standing.get(from);
-        if (!one && !stands) return [];
-        const values: EngineRow = {
-          [EXPECTED_TIME.thing]: `${type} ${thing.id}`,
-          [EXPECTED_TIME.title]: thing.name,
-          [EXPECTED_TIME.unit]: thing.unit || null,
-          [EXPECTED_TIME.from]: from,
-          [EXPECTED_TIME.low]: one?.low ?? null,
-          [EXPECTED_TIME.likely]: one?.likely ?? null,
-          [EXPECTED_TIME.high]: one?.high ?? null,
-          [EXPECTED_TIME.why]: why,
-          [EXPECTED_TIME.counts]: stands?.number.likely ?? null,
-          [EXPECTED_TIME.whose]: stands ? whoseWords(stands) : null,
-        };
-        return [{ rowId: `${thing.id}.${from}`, values }];
-      });
+  const most = all.things.size * all.starts.length;
+  // One row that says so, before the others are made.
+  if (most > EXPECTED_TIMES_LIMIT)
+    return [
+      {
+        rowId: 'refused',
+        values: {
+          [EXPECTED_TIME.title]: 'More than one list shows',
+          [EXPECTED_TIME.why]: `${String(all.things.size)} things by ${String(all.starts.length)} ${all.numbers.every}s are ${String(most)} rows, and this list shows at most ${String(EXPECTED_TIMES_LIMIT)}. Open it from one thing, or look fewer ${all.numbers.every}s ahead.`,
+        },
+      },
+    ];
+  return [...all.things.values()].flatMap((thing) => {
+    const { estimate, standing } = thing;
+    // The same for all of its rows, and long: said once, on the first.
+    let why: string | null = whyExpected(estimate, all.numbers.every);
+    return all.starts.flatMap((from, index) => {
+      const one =
+        'short' in estimate || thing.uncounted !== null
+          ? null
+          : estimate.ahead[index]!;
+      const stands = standing.get(from);
+      if (!one && !stands) return [];
+      const values: EngineRow = {
+        [EXPECTED_TIME.thing]: `${type} ${thing.id}`,
+        [EXPECTED_TIME.title]: thing.name,
+        [EXPECTED_TIME.unit]: thing.unit || null,
+        [EXPECTED_TIME.from]: from,
+        [EXPECTED_TIME.low]: one?.low ?? null,
+        [EXPECTED_TIME.likely]: one?.likely ?? null,
+        [EXPECTED_TIME.high]: one?.high ?? null,
+        [EXPECTED_TIME.why]: why,
+        [EXPECTED_TIME.counts]: stands?.number.likely ?? null,
+        [EXPECTED_TIME.whose]: stands ? whoseWords(stands) : null,
+      };
+      why = null;
+      return [{ rowId: `${thing.id}.${from}`, values }];
     });
+  });
 };
 
 registerEngineSourceReader({
@@ -371,6 +391,10 @@ registerEngineSourceReader({
     const ids = expectedSourceIds(numbers.entityId);
     if (sourceId === ids.plans)
       return planRows(pool, view, target, numbers, company);
+    const by =
+      only?.by?.columnId === EXPECTED_TIME.thing
+        ? new Set(only.by.values.map((one) => one.split(' ').at(-1)!))
+        : null;
     let all: ExpectedRead;
     try {
       if (sourceId === ids.judged || sourceId === ids.misses)
@@ -383,19 +407,23 @@ registerEngineSourceReader({
           company,
           sourceId,
         );
-      all = await readOnce(pool, queryGateway, view, target, numbers, company);
+      all = await readOnce(
+        pool,
+        queryGateway,
+        view,
+        target,
+        numbers,
+        company,
+        by,
+      );
     } catch (error) {
       if (error instanceof TooMuchPast) return { kind: 'tooMany' };
       throw error;
     }
-    const by =
-      only?.by?.columnId === EXPECTED_TIME.thing
-        ? new Set(only.by.values.map((one) => one.split(' ').at(-1)!))
-        : null;
     return {
       kind: 'rows',
       ownTime: true,
-      rows: sourceId === ids.times ? timeRows(all, by) : thingRows(all),
+      rows: sourceId === ids.times ? timeRows(all) : thingRows(all),
     };
   },
 });

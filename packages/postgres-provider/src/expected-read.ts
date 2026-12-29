@@ -51,6 +51,7 @@ import {
   LineStockStorage,
 } from './line-stock-guard.js';
 import { fieldOf, queryOf } from './line-stock-position-read.js';
+import { takenOf } from './made-plan-read.js';
 import { auditFieldId } from './module-runtime-interpreter.js';
 import { recordLabelFields } from './record-labels.js';
 import { withTrustedRequestRead } from './request-context.js';
@@ -227,6 +228,8 @@ export async function readPast(
   company: string,
   before: string,
   units: ReadonlyMap<string, string>,
+  /** These things alone; null: every one. */
+  only: ReadonlySet<string> | null = null,
 ): Promise<ReadonlyMap<string, PastOfThing>> {
   const { past, every } = numbers;
   const row = entityOf(target, numbers.pastEntityId);
@@ -266,6 +269,7 @@ export async function readPast(
                  }
                 WHERE ${live(row, 'r', '$1::uuid')}
                   AND r.${linkOf(target, past.thing)} IS NOT NULL
+                  AND ($6::uuid[] IS NULL OR r.${linkOf(target, past.thing)} = ANY($6::uuid[]))
                   AND ${at(past.amount)} IS NOT NULL
                   AND ${at(past.day)} < $3::date
                   ${past.stage ? `AND NOT (${at(past.stage.field)}::text = ANY($4::text[]))` : 'AND $4::text[] IS NOT NULL'}
@@ -278,6 +282,7 @@ export async function readPast(
         before,
         past.stage?.not ?? [],
         timeAfter(before, every, -TIMES_BACK[every]),
+        only && [...only],
       ],
     ),
   );
@@ -750,10 +755,58 @@ export const eatenTypes = (
     one.lineEntityId,
   ]);
 
+/** Lines that were finished after a part of them went out, and that part. Where
+ * nothing of a line is known to have gone out, the whole of it counts: a company
+ * that closes orders without saying what went out is no company without orders. */
+async function finishedInPart(
+  client: PoolClient,
+  { flow }: Orders,
+  lines: { readonly text: string; readonly values: readonly unknown[] },
+  taken: (
+    client: PoolClient,
+    operationId: string,
+    hostIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, string>>,
+): Promise<readonly { readonly line: string; readonly done: string }[]> {
+  if (!flow.settledFieldId && !flow.settledStockOperationId) return [];
+  const { rows } = await client.query<{
+    line: string;
+    host: string;
+    quantity: string;
+    done: string | null;
+  }>(lines.text, [...lines.values]);
+  const owed =
+    flow.settledStockOperationId && rows.length
+      ? await taken(client, flow.settledStockOperationId, [
+          ...new Set(rows.map(({ host }) => host)),
+        ])
+      : null;
+  return rows.flatMap(({ line, quantity, done }) => {
+    const whole = exactUnits(quantity);
+    const out = owed
+      ? whole - exactUnits(owed.get(line) ?? '0')
+      : exactUnits(done ?? '0');
+    return out > 0n && out < whole ? [{ line, done: exactDecimal(out) }] : [];
+  });
+}
+
+/** What was really ordered, as `readReal` found it. */
+export interface RealRead {
+  readonly real: readonly PlanNeed[];
+  /** Items with a line nobody can count, and that line in words. */
+  readonly uncounted: ReadonlyMap<string, string>;
+  /** The first day of the week or month in which records that make something, and
+   * their lines, were written, by ID: drafts too, which are no real orders. */
+  readonly written: ReadonlyMap<string, string>;
+}
 /**
  * What was really ordered from the running week or month on: whole lines, open
  * or finished, by the day the plan itself uses. A line without a day belongs to
- * the time it was written in, so an old open one does not eat up each new week.
+ * the time it was written in, so an old open one does not eat up each new week;
+ * one of a record that makes something carries that time beside its day, for the
+ * day it should begin may be over (`made-plan.ts`). Of a line that was finished
+ * after a part of it went out, that part alone counts: the rest is not coming,
+ * and written again on another order it would count twice.
  */
 export async function readReal(
   pool: Pool,
@@ -766,15 +819,12 @@ export async function readReal(
   units: ReadonlyMap<string, string>,
   /** The weeks or months that are looked at, the earliest first. */
   times: readonly Pick<RunningTime, 'from' | 'began'>[] = [running],
-): Promise<{
-  readonly real: readonly PlanNeed[];
-  /** Items with a line nobody can count, and that line in words. */
-  readonly uncounted: ReadonlyMap<string, string>;
-}> {
+): Promise<RealRead> {
   const neededOn = neededOnOf(view.projections.surface.payload);
   const plan = madePlanOf(view.projections.surface.payload);
   const storage = new LineStockStorage(target);
   const found: (PlanNeed & { readonly unit: string | null })[] = [];
+  const makingWritten = new Map<string, string>();
   for (const one of eating(view, target, numbers)) {
     const line = storage.entity(one.lineEntityId);
     const host = storage.entity(one.entityId);
@@ -788,22 +838,29 @@ export async function readReal(
       line,
       unitFieldOf(view, one.entityId, one.lineEntityId),
     );
-    const from = `FROM ${storage.table(line)} l
+    const lineId = `l.${storage.id(line)}`;
+    const hostId = `h.${storage.id(host)}`;
+    const from = (joined = '') => `FROM ${storage.table(line)} l
       JOIN ${storage.table(host)} h
         ON h.tenant_id = l.tenant_id AND h.environment_id = l.environment_id
        AND h.${storage.company(host)} = l.${storage.company(line)}
-       AND h.${storage.id(host)} = l.${storage.relation(line, one.flow.parentRelationId)}
+       AND ${hostId} = l.${storage.relation(line, one.flow.parentRelationId)}
+      ${joined}
      WHERE ${live(line, 'l', '$1::uuid')} AND ${live(host, 'h', '$1::uuid')}
        AND l.${storage.relation(line, one.flow.itemRelationId)} IS NOT NULL
        AND NOT (h.${storage.column(host, one.flow.stateFieldId)}::text = ANY($2::text[]))`;
-    const undated = await moduleRead(pool, view, (client) =>
-      client.query(`SELECT 1 ${from} AND ${day} IS NULL LIMIT 1`, [
-        company,
-        one.not,
-      ]),
-    );
+    const undated =
+      one.making ||
+      (
+        await moduleRead(pool, view, (client) =>
+          client.query(`SELECT 1 ${from()} AND ${day} IS NULL LIMIT 1`, [
+            company,
+            one.not,
+          ]),
+        )
+      ).rowCount;
     // Lines have a record of their own writing, or were written with theirs.
-    const written = undated.rowCount
+    const written = undated
       ? await withTrustedRequestRead(
           pool,
           trustedContextForRequestRuntimeView(view),
@@ -829,47 +886,99 @@ export async function readReal(
         times.findLast(({ began }) => began <= at)!.from,
       ]),
     );
+    if (one.making)
+      for (const [id, first] of writtenIn) makingWritten.set(id, first);
+    /** It, or the record it stands on, was written in a time that is looked at. */
+    const mine = `(${lineId} = ANY($4::uuid[]) OR ${hostId} = ANY($4::uuid[]))`;
+    const asked = [company, one.not, times[0]!.from, [...writtenIn.keys()]];
+    const whole = `greatest(l.${storage.column(line, one.flow.quantityFieldId)}::numeric, 0)`;
+    const quantity = `trim_scale(coalesce(part.done, ${whole}))::text`;
     const columns = `l.${storage.relation(line, one.flow.itemRelationId)}::text AS item,
-                ${unit ? `nullif(trim(l.${quote(unit)}::text), '')` : 'NULL::text'} AS unit`;
-    const quantity = `greatest(l.${storage.column(line, one.flow.quantityFieldId)}::numeric, 0)`;
+                ${unit ? `nullif(trim(l.${quote(unit)}::text), '')` : 'NULL::text'} AS unit,
+                ${one.making && plan ? `h.${storage.relation(host, plan.makes)}::text` : 'NULL::text'} AS makes,
+                ${day}::text AS day`;
     interface RealRow {
       readonly item: string;
       readonly unit: string | null;
+      readonly makes: string | null;
+      readonly day: string | null;
       readonly quantity: string;
     }
-    const { dated, old } = await moduleRead(pool, view, async (client) => ({
-      dated: await client.query<
-        RealRow & { readonly day: string; readonly makes: string | null }
-      >(
-        `SELECT ${columns}, ${day}::text AS day,
-                ${one.making && plan ? `h.${storage.relation(host, plan.makes)}::text` : 'NULL::text'} AS makes,
-                trim_scale(sum(${quantity}))::text AS quantity
-           ${from} AND ${day} >= $3::date
-          GROUP BY 1, 2, 3, 4`,
-        [company, one.not, times[0]!.from],
-      ),
-      old: writtenIn.size
-        ? await client.query<
-            RealRow & { readonly line: string; readonly host: string }
-          >(
-            `SELECT ${columns}, l.${storage.id(line)}::text AS line,
-                    h.${storage.id(host)}::text AS host,
-                    trim_scale(${quantity})::text AS quantity
-               ${from} AND ${day} IS NULL
-                AND (l.${storage.id(line)} = ANY($3::uuid[]) OR h.${storage.id(host)} = ANY($3::uuid[]))`,
-            [company, one.not, [...writtenIn.keys()]],
-          )
-        : { rows: [] },
-    }));
+    const { dated, own } = await moduleRead(pool, view, async (client) => {
+      const parts = await finishedInPart(
+        client,
+        one,
+        {
+          text: `SELECT ${lineId}::text AS line, ${hostId}::text AS host, ${whole}::text AS quantity,
+                      ${one.flow.settledFieldId ? `greatest(coalesce(l.${storage.column(line, one.flow.settledFieldId)}::numeric, 0), 0)::text` : 'NULL::text'} AS done
+                 ${from()} AND NOT (h.${storage.column(host, one.flow.stateFieldId)}::text = ANY($5::text[]))
+                  AND (${day} >= $3::date OR ${mine})`,
+          values: [...asked, one.flow.states],
+        },
+        (at, operationId, hostIds) =>
+          takenOf(
+            at,
+            target,
+            view.projections.operation.payload,
+            operationId,
+            company,
+            hostIds,
+          ),
+      );
+      const joined = from(
+        'LEFT JOIN unnest($5::uuid[], $6::numeric[]) AS part(line, done) ON part.line = ' +
+          lineId,
+      );
+      const values = [
+        ...asked,
+        parts.map((p) => p.line),
+        parts.map((p) => p.done),
+      ];
+      return {
+        dated: await client.query<RealRow>(
+          `SELECT item, unit, makes, day, trim_scale(sum(quantity::numeric))::text AS quantity
+             FROM (SELECT ${columns}, ${quantity} AS quantity
+                     ${joined} AND ${day} >= $3::date
+                       AND ($4::uuid[] IS NULL OR ${one.making ? `NOT ${mine}` : 'true'})) every
+            GROUP BY 1, 2, 3, 4`,
+          values,
+        ),
+        own: writtenIn.size
+          ? await client.query<
+              RealRow & { readonly line: string; readonly host: string }
+            >(
+              `SELECT ${columns}, ${quantity} AS quantity,
+                      ${lineId}::text AS line, ${hostId}::text AS host
+                 ${joined} AND $3::date IS NOT NULL
+                  AND ${one.making ? 'true' : `${day} IS NULL`} AND ${mine}`,
+              values,
+            )
+          : { rows: [] },
+      };
+    });
     for (const { item, makes, ...rest } of dated.rows)
-      found.push({ itemId: item, ...rest, ...(makes !== null && { makes }) });
-    // Without a day it is of the time it was written in, whatever it makes.
-    for (const { item, line: id, host: of, ...rest } of old.rows)
       found.push({
         itemId: item,
         ...rest,
-        day: writtenIn.get(id) ?? writtenIn.get(of)!,
+        ...(makes !== null && { makes, written: null }),
       });
+    for (const {
+      item,
+      line: id,
+      host: of,
+      makes,
+      day: on,
+      ...rest
+    } of own.rows) {
+      const first = writtenIn.get(id) ?? writtenIn.get(of)!;
+      found.push({
+        itemId: item,
+        ...rest,
+        ...(makes === null
+          ? { day: on !== null && on >= times[0]!.from ? on : first }
+          : { day: on, makes, written: first }),
+      });
+    }
   }
   const wanted = found.filter(
     ({ itemId, quantity }) => units.has(itemId) && quantity !== '0',
@@ -892,7 +1001,7 @@ export async function readReal(
       uncounted.set(one.itemId, `${one.quantity} ${unit!} on real orders`);
     return quantity === null ? [] : [{ ...one, quantity }];
   });
-  return { real, uncounted };
+  return { real, uncounted, written: makingWritten };
 }
 
 /** Every write of every number of a company, archived ones too, by the thing

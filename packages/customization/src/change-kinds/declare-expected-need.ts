@@ -150,7 +150,8 @@ export const expectedNeedKind = defineChangeKind({
       },
       {
         name: 'eats',
-        label: 'Orders these numbers stand for: they use up what was expected',
+        label:
+          'Orders these numbers stand for: they use up what was expected. Where one is made from another, tick only one of the two',
         control: 'checkboxes',
         options: pick('orders'),
         shown: (offer) => (offer as ExpectedNeedOffer).orders.length > 0,

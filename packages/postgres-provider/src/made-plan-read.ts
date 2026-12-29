@@ -254,8 +254,8 @@ async function linesOf(
   return rows;
 }
 
-/** What was taken for each of these lines and is still out. */
-async function takenOf(
+/** What of each of these lines is still to be taken. */
+export async function takenOf(
   client: PoolClient,
   target: StorageTargetPayloadV1,
   catalog: unknown,
@@ -658,7 +658,9 @@ export async function readMadePlan(
         ? lines.length
           ? lines.flatMap((l) => {
               const quantity = counted(l);
-              return quantity === null ? [] : [{ itemId: l.item, quantity }];
+              return quantity === null
+                ? []
+                : [{ itemId: l.item, quantity, line: l.line }];
             })
           : 'fromList'
         : withLines.has(m.id)

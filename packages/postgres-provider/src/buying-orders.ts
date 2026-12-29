@@ -39,6 +39,7 @@ import {
   countsNeed,
   neededOnOf,
 } from '../../canonical-model/src/enough.js';
+import { eatenFieldsOf } from '../../canonical-model/src/expected-design.js';
 import { stockSettlementRead } from '../../canonical-model/src/item-flow.js';
 import {
   startingValues,
@@ -631,6 +632,7 @@ export function buyingOrders(
             numbers.reason,
             numbers.madeBy,
             numbers.plan,
+            ...eatenFieldsOf(view.projections.surface.payload, numbers),
           ],
         ))
       )

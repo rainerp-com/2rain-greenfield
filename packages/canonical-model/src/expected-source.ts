@@ -8,6 +8,7 @@
 import type { Condition } from './condition.js';
 import { enoughDeclared } from './enough.js';
 import {
+  eatenFieldsOf,
   expectedNumbersOf,
   plannedNumbersOf,
   type ExpectedNumbers,
@@ -100,6 +101,10 @@ export const expectedSourceIds = (entityId: string) => ({
 });
 /** Every row there is: they are worked out at once, and the list pages them. */
 const ROWS_LIMIT = 1_000_000;
+/** A row for each thing and week or month: so many cost one opening about as
+ * much memory as a server can give several people at once. More are refused in
+ * words before they are made; opened from one thing the list has at most 52. */
+export const EXPECTED_TIMES_LIMIT = 120_000;
 
 registerEngineSourceProvider({
   provider: P,
@@ -257,6 +262,7 @@ function sourcesOf(
     },
     {
       ...both,
+      limits: { rows: EXPECTED_TIMES_LIMIT },
       sourceId: ids.times,
       label: `What is likely, by ${every}: ${holder}`,
       row: `One “${what}” in one ${every}, from this one on.`,
@@ -268,6 +274,7 @@ function sourcesOf(
           columnId: EXPECTED_TIME.from,
           label: every === 'week' ? 'Week from' : 'Month from',
           value: { kind: 'date' },
+          empty: true,
         },
         quantity(EXPECTED_TIME.low, 'Low', EXPECTED_TIME.unit),
         quantity(EXPECTED_TIME.likely, 'Likely', EXPECTED_TIME.unit),
@@ -476,9 +483,14 @@ function judgedSources(
     readQueryIds: own.readQueryIds ?? [],
     ...(own.links && { links: own.links }),
     fieldIds: orders.length
-      ? own.fieldIds.filter(
-          (id) => id !== numbers.past.amount && id !== numbers.past.day,
-        )
+      ? [
+          ...new Set([
+            ...own.fieldIds.filter(
+              (id) => id !== numbers.past.amount && id !== numbers.past.day,
+            ),
+            ...eatenFieldsOf(revision, numbers),
+          ]),
+        ]
       : own.fieldIds,
   };
   const what = label(numbers.thingEntityId);
@@ -518,6 +530,7 @@ function judgedSources(
   return [
     {
       ...both,
+      limits: { rows: EXPECTED_TIMES_LIMIT },
       sourceId: ids.judged,
       label: `Was it right: ${holder}`,
       row: `One expected number of one “${what}” whose ${every} is over.`,

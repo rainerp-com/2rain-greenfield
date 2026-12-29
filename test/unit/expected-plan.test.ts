@@ -21,6 +21,11 @@ import {
   type PlanInput,
   type PlanItem,
 } from '../../packages/canonical-model/src/made-plan.js';
+import type { BuyingFacts } from '../../packages/canonical-model/src/buying-orders.js';
+import {
+  madePage,
+  type PlanInto,
+} from '../../packages/postgres-provider/src/buying-figures.js';
 
 /** A Monday. */
 const TODAY = '2027-03-01';
@@ -360,50 +365,139 @@ test('needs of made parts come on top, unless the past holds them too', () => {
   assert.equal(missing(true), '10');
 });
 
-test('a job that should have begun already uses up this week’s number, open as a draft', () => {
-  // Its parts were wanted a week ago; 30 of them, and 10 are expected.
+/** A job whose 30 parts were wanted before this week began, and 40 a week are
+ * expected; `written`: the week it was written in, null: an older one. */
+const overdue = (
+  everything: boolean,
+  open: boolean,
+  written: string | null,
+  day: string | null = TODAY,
+) => {
   const line = {
     itemId: 'Frame',
     quantity: '30',
-    day: TODAY,
+    day,
     makes: 'Tray',
+    written,
   };
-  const missing = (everything: boolean, open: boolean) =>
-    plan({
-      items: [
-        item({
-          itemId: 'Tray',
-          name: 'Tray',
-          usable: '0',
-          onOrder: '0',
-          comes: [],
-          promised: '0',
-          leadDays: 7,
-          enough: enough({}),
-        }),
-        item({
-          usable: '0',
-          onOrder: '0',
-          comes: [],
-          promised: open ? '30' : '0',
-          leadDays: 0,
-          enough: enough({ expected: weekly([TEN], everything) }),
-        }),
-      ],
-      needs: open ? [line] : [],
-      real: open && everything ? [line] : [],
-      makes: [
+  return plan({
+    items: [
+      item({
+        itemId: 'Tray',
+        name: 'Tray',
+        usable: '0',
+        onOrder: '0',
+        comes: [],
+        promised: '0',
+        leadDays: 7,
+        enough: enough({}),
+      }),
+      item({
+        usable: '0',
+        onOrder: '0',
+        comes: [],
+        promised: open ? '30' : '0',
+        leadDays: 0,
+        enough: enough({ expected: weekly([['40']], everything) }),
+      }),
+    ],
+    needs: open ? [line] : [],
+    real: open && everything ? [line] : [],
+    makes: [
+      {
+        itemId: 'Tray',
+        left: '1',
+        draft: !open,
+        day,
+        written,
+        parts: open
+          ? 'promised'
+          : [{ itemId: 'Frame', quantity: '30', written }],
+      },
+    ],
+  }).get('Frame')!.missing;
+};
+
+test('an old job does not eat the number of a new week: 70, not 40', () => {
+  for (const open of [false, true]) {
+    assert.equal(overdue(true, open, null), '70');
+    // Nor does one that nobody gave a day.
+    assert.equal(overdue(true, open, null, null), '70');
+  }
+});
+
+test('one written this week uses up this week’s number, open as a draft', () => {
+  for (const open of [false, true]) {
+    assert.equal(overdue(true, open, TODAY), '40');
+    assert.equal(overdue(true, open, TODAY, null), '40');
+    // What customers order is expected: what a job takes comes on top.
+    assert.equal(overdue(false, open, TODAY), '70');
+  }
+});
+
+test('a part without a number of its own keeps its day: 37 rods, not 7', () => {
+  // As the lists read them: nobody says what is enough, only what is expected.
+  const stock = (itemId: string, usable: string, promised = '0') => ({
+    itemId,
+    sku: itemId,
+    name: itemId,
+    unit: 'EA',
+    usable,
+    onOrder: itemId === 'Frame' ? '10' : '0',
+    promised,
+    projected: usable,
+    minimum: null,
+    upTo: null,
+    stocked: true,
+  });
+  const fact = (leadTimeDays: number, expected?: ExpectedOfItem): BuyingFacts =>
+    ({
+      drafted: '0',
+      drafts: [],
+      uncounted: [],
+      openInOther: [],
+      onOrderMore: '0',
+      suppliers: [],
+      preferredSupplierId: null,
+      leadTimeDays,
+      mark: '',
+      enough: enough({ expected }),
+      comes: expected ? [{ quantity: '10', day: week(2) }] : [],
+    }) as unknown as BuyingFacts;
+  const page = madePage(
+    new Map([
+      ['Frame', stock('Frame', '25', '14')],
+      ['Rod', stock('Rod', '20')],
+    ]),
+    new Map([
+      ['Frame', fact(21, weekly(Array.from({ length: 12 }, () => TEN)))],
+      ['Rod', fact(7)],
+    ]),
+    {
+      needs: [ordered],
+      makes: [],
+      lists: [
         {
-          itemId: 'Tray',
-          left: '1',
-          draft: !open,
-          day: TODAY,
-          parts: open ? 'promised' : [{ itemId: 'Frame', quantity: '30' }],
+          listId: 'L',
+          name: 'Frame parts',
+          makes: 'Frame',
+          batch: null,
+          isDefault: null,
+          lines: [
+            { itemId: 'Rod', quantity: '3', childId: null, inside: false },
+          ],
         },
       ],
-    }).get('Frame')!.missing;
-  assert.deepEqual([missing(false, false), missing(false, true)], ['40', '40']);
-  assert.deepEqual([missing(true, false), missing(true, true)], ['30', '30']);
+      uncounted: new Map(),
+      promisedMore: new Map(),
+    },
+    { partPlaces: 9, quantityPlaces: 9 } as PlanInto,
+    true,
+    { real: [ordered], uncounted: new Map(), written: new Map() },
+  );
+  assert.ok('rows' in page, JSON.stringify(page));
+  assert.equal(page.rows.get('Frame')!.plan.missing, '9');
+  assert.equal(page.rows.get('Rod')!.plan.missing, '37');
 });
 
 test('without delivery days only the running week counts', () => {

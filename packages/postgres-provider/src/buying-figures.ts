@@ -240,7 +240,30 @@ type Stocked = BuyingItem & { readonly stocked: boolean };
 export interface RealOrders {
   readonly real: readonly PlanNeed[];
   readonly uncounted: ReadonlyMap<string, string>;
+  /** The first day of the week or month in which records that make something,
+   * and their lines, were written: those of the ones that are looked at. */
+  readonly written: ReadonlyMap<string, string>;
 }
+/** The records that make something, each with when it and its lines were
+ * written: a draft uses up what was expected as it will once it is open. */
+const withWritten = (
+  makes: Extract<MadePlanRead, { makes: unknown }>['makes'],
+  { written }: RealOrders,
+) =>
+  makes.map((make) => {
+    const own = written.get(make.recordId) ?? null;
+    return {
+      ...make,
+      written: own,
+      parts:
+        typeof make.parts === 'string'
+          ? make.parts
+          : make.parts.map((part) => ({
+              ...part,
+              written: written.get(part.line ?? '') ?? own,
+            })),
+    };
+  });
 /** An item as the plan counts it. */
 function planItem(
   item: Stocked,
@@ -249,6 +272,9 @@ function planItem(
     readonly made: boolean;
     /** The company says what is enough: a minimum is a part of that. */
     readonly minimum: boolean;
+    /** The design expects numbers: every item then goes by its own day, also a
+     * part that has none, or what it is needed for further ahead is lost. */
+    readonly expects: boolean;
     readonly promisedMore?: string | undefined;
     readonly uncounted?: string | undefined;
   },
@@ -256,9 +282,7 @@ function planItem(
   const row = buyingRow(item, fact);
   const counts =
     fact.enough &&
-    (fact.enough.spare !== null ||
-      fact.enough.used !== null ||
-      fact.enough.expected !== undefined);
+    (fact.enough.spare !== null || fact.enough.used !== null || more.expects);
   const promisedMore = exactUnits(more.promisedMore ?? '0');
   return {
     itemId: item.itemId,
@@ -300,6 +324,7 @@ export function enoughRows(
         planItem(item, facts.get(item.itemId)!, {
           made: false,
           minimum: true,
+          expects: ordered !== null,
           uncounted: ordered?.uncounted.get(item.itemId),
         }),
       ),
@@ -326,6 +351,7 @@ export function madePage(
     planItem(item, facts.get(item.itemId)!, {
       made: makes.has(item.itemId),
       minimum,
+      expects: ordered !== null,
       promisedMore: read.promisedMore.get(item.itemId),
       uncounted:
         read.uncounted.get(item.itemId) ?? ordered?.uncounted.get(item.itemId),
@@ -334,6 +360,7 @@ export function madePage(
   try {
     const planned = planMade({
       ...read,
+      ...(ordered && { makes: withWritten(read.makes, ordered) }),
       real: ordered?.real ?? [],
       items: own,
     });

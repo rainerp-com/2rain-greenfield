@@ -150,7 +150,11 @@ export interface PlanNeed {
   /** A part of a record that makes this item: needed when that starts, its
    * lead time before the day. */
   readonly makes?: string;
+  readonly written?: WrittenIn;
 }
+/** DEMAND-1: the first day of the week or month in which what a record takes was
+ * written; null: before those that are looked at; left out: it is written now. */
+type WrittenIn = string | null | undefined;
 /** A record that makes an item and has not finished. */
 export interface PlanMake {
   readonly itemId: string;
@@ -160,12 +164,19 @@ export interface PlanMake {
   /** What it is called. */
   readonly name?: string;
   readonly day: string | null;
+  readonly written?: WrittenIn;
   /** Its own lines count as promised already; or they are these; or it has
    * none yet, and the item's parts list stands for them. */
   readonly parts:
     | 'promised'
     | 'fromList'
-    | readonly { readonly itemId: string; readonly quantity: string }[];
+    | readonly {
+        readonly itemId: string;
+        readonly quantity: string;
+        /** The line it stands on. */
+        readonly line?: string;
+        readonly written?: WrittenIn;
+      }[];
 }
 export interface PlanList {
   readonly listId: string;
@@ -407,16 +418,17 @@ export function planMade(input: PlanInput): PlanRow[] {
     itemId: string,
     quantity: bigint,
     day: string | null,
-    ahead = false,
+    { ahead = false, written }: Pick<Wanted, 'ahead' | 'written'> = {},
   ) => {
     // One sum for each day: a part can stand in thousands of things.
     const days = needed.get(itemId) ?? new Map<string, Wanted>();
     needed.set(itemId, days);
-    const key = `${day ?? ''}${ahead ? ' ahead' : ''}`;
+    const key = `${day ?? ''}${ahead ? ' ahead' : ''} ${String(written)}`;
     days.set(key, {
       quantity: (days.get(key)?.quantity ?? 0n) + quantity,
       day,
       ...(ahead && { ahead }),
+      written,
     });
   };
   const nameOf = (id: string) => items.get(id)?.name ?? 'An item';
@@ -532,10 +544,14 @@ export function planMade(input: PlanInput): PlanRow[] {
       const day = start(item, draft.day);
       if (typeof draft.parts === 'string')
         for (const part of own)
-          need(part.itemId, up(exactUnits(draft.left) * part.n, part.d), day);
+          need(part.itemId, up(exactUnits(draft.left) * part.n, part.d), day, {
+            written: draft.written,
+          });
       else
         for (const part of draft.parts)
-          need(part.itemId, exactUnits(part.quantity), day);
+          need(part.itemId, exactUnits(part.quantity), day, {
+            written: part.written,
+          });
     }
     const every = [...(needed.get(itemId)?.values() ?? [])];
     const promised = exactUnits(item.promised);
@@ -554,36 +570,41 @@ export function planMade(input: PlanInput): PlanRow[] {
     );
     const wanted = inside.map(({ quantity, day }) => ({ quantity, day }));
     const expects = item.enough?.expected;
+    /** What a record takes uses up the number of the week or month it should
+     * begin in. Where that is over, or no day is known, only the one it was
+     * written in, a draft like an open one: it never uses up each new week. */
+    const eatenOn = (
+      quantity: bigint,
+      day: string | null,
+      written: WrittenIn,
+    ) =>
+      day !== null && day >= timeOf(today!, expects!.every)
+        ? [{ quantity, day }]
+        : written === null
+          ? []
+          : [{ quantity, day: written ?? null }];
     /** What eats up the expected numbers; needs of made parts only where those
      * stand for everything that goes out. */
-    const real = [
-      ...(reals.get(itemId) ?? []).map((one) => ({
-        quantity: exactUnits(one.quantity),
-        day: dayOf(one),
-      })),
-      ...(expects?.everything
-        ? every.map(({ quantity, day }) => ({
-            quantity,
-            day: day !== null && day < today! ? null : day,
-          }))
-        : []),
-    ];
+    const real = !expects
+      ? []
+      : [
+          ...(reals.get(itemId) ?? []).flatMap((one) =>
+            one.makes === undefined
+              ? [{ quantity: exactUnits(one.quantity), day: one.day }]
+              : eatenOn(exactUnits(one.quantity), dayOf(one), one.written),
+          ),
+          ...(expects.everything
+            ? every.flatMap(({ quantity, day, written }) =>
+                eatenOn(quantity, day, written),
+              )
+            : []),
+        ];
     for (const one of [...(dated.get(itemId) ?? [])].sort((a, b) =>
       byDay({ day: dayOf(a) }, { day: dayOf(b) }),
     )) {
       const quantity = min(exactUnits(one.quantity), open);
       if (quantity <= 0n) continue;
-      const day = dayOf(one);
-      wanted.push({ quantity, day });
-      // What an open record should have taken by now it takes now, as a draft's
-      // parts are counted: opening it changes nothing.
-      if (
-        one.makes !== undefined &&
-        expects?.everything &&
-        day !== null &&
-        day < timeOf(today!, expects.every)
-      )
-        real.push({ quantity, day: null });
+      wanted.push({ quantity, day: dayOf(one) });
       open -= quantity;
     }
     if (open > 0n) wanted.push({ quantity: open, day: null });
@@ -745,7 +766,7 @@ export function planMade(input: PlanInput): PlanRow[] {
                 part.itemId,
                 up((one.quantity - known) * part.n, part.d, 24),
                 item.leadDays === null ? one.day : start(item, one.day),
-                true,
+                { ahead: true },
               );
         }
       }
@@ -838,6 +859,7 @@ interface Wanted {
   readonly quantity: bigint;
   readonly day: string | null;
   readonly ahead?: boolean;
+  readonly written?: WrittenIn;
 }
 /** What was expected of one week or month, and what of it is wanted. */
 interface LikelyTime {
