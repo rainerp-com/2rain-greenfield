@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium, type Browser } from '@playwright/test';
 
-import { ownerClicks } from '../helpers/owner-clicks.js';
+import { lineOf, ownerClicks } from '../helpers/owner-clicks.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -98,7 +98,7 @@ test(
           await o.fill('Line 2 unit', 'EA');
           await o.fill('Line 2 unit rate', '1');
           await o.fill('Line 2 amount', '3');
-          await o.choose('Line 2 for jobs', 'Par', 'Part');
+          await o.choose('Line 2 for jobs', 'Par', lineOf('Part'));
           await o.press('Save draft');
           assert.doesNotMatch(
             await o.text(),
@@ -190,7 +190,7 @@ test(
             await o.fill('Line 2 unit', 'EA');
             await o.fill('Line 2 unit rate', '1');
             await o.fill('Line 2 amount', '1');
-            await o.choose('Line 2 for jobs', 'Part', 'Part for D');
+            await o.choose('Line 2 for jobs', 'Part', lineOf('Part for D'));
             await o.press('Save draft');
             assert.match(
               await o.text(),

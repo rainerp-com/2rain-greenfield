@@ -8,7 +8,10 @@ import {
   type DocumentGenerationTakenLines,
 } from '../../canonical-model/src/document-generation.js';
 import type { LineStockBinding } from '../../canonical-model/src/line-stock.js';
-import { HELD_MONEY_ROLE } from '../../canonical-model/src/open-item.js';
+import {
+  HELD_MONEY_ROLE,
+  paidAheadTypes,
+} from '../../canonical-model/src/open-item.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { PAYABLES_SETTLEMENT_SPEC } from './payables-capability-executor.js';
 import { RECEIVABLES_SETTLEMENT_SPEC } from './receivables-capability-executor.js';
@@ -52,13 +55,16 @@ export function columnOf(
 }
 
 /** Money held for somebody stays owed until its document is void: it is
- * stored settled the moment it is held. */
+ * stored settled the moment it is held. BILL-CONTROL-1: money paid to a supplier
+ * before the bill as well. */
 export const holdsMoney = (release: MergeRelease, entityId: string) =>
-  definitionOf(release).openItemPostings?.some(
+  paidAheadTypes(definitionOf(release) as never).has(entityId) ||
+  (definitionOf(release).openItemPostings?.some(
     (rule) =>
       rule.openItemEntityId === entityId &&
       rule.counterRole.allowedRoleIds.includes(HELD_MONEY_ROLE),
-  ) ?? false;
+  ) ??
+    false);
 
 function machineOf(release: MergeRelease, entity: MergeEntity) {
   const machine = definitionOf(release).stateMachines.find(

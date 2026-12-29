@@ -42,9 +42,14 @@ import {
   type SourceReportPage,
 } from '../../runtime/src/source-report.js';
 import {
+  bookYearStart,
+  firstDayMoved,
+} from '../../runtime/src/report-period.js';
+import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../runtime/src/request-runtime-view.js';
+import { companyBookYear } from './company-book-year.js';
 import { companyDays } from './condition-sql.js';
 import { activeReportCompany } from './grouped-report.js';
 import {
@@ -192,7 +197,7 @@ export async function runSourceReport(
       [String(Math.max(1, Math.floor(remaining())))],
     );
   };
-  const { storage, now } = await withTrustedRequestRead(
+  const { storage, now, yearFrom } = await withTrustedRequestRead(
     pool,
     context,
     async (client) => {
@@ -210,20 +215,27 @@ export async function runSourceReport(
       return {
         storage: target,
         now: open ? (await companyDays(client, [company]))[0] : undefined,
+        // Only a first day somebody gave can lie after the last one.
+        yearFrom:
+          open && asked.from !== undefined
+            ? await companyBookYear(client, company)
+            : 1,
       };
     },
   );
   if (!now) return { kind: 'hidden' };
   const times: SourcePeriod[] = [];
+  const moved: string[] = [];
   if (hasPeriod(source, choices)) {
     const through = asked.through ?? now.day;
-    const from =
+    const given =
       asked.from ??
       (choices.opens === 'today'
         ? through
         : `${choices.opens === 'thisYear' ? `${through.slice(0, 4)}-01` : through.slice(0, 7)}-01`);
-    if (from > through) return { kind: 'days' };
+    const from = given > through ? bookYearStart(through, yearFrom) : given;
     const first = { from, through };
+    if (from !== given) moved.push(firstDayMoved('From', given, first));
     times.push(first);
     if (choices.compare)
       times.push(
@@ -233,8 +245,14 @@ export async function runSourceReport(
           : comparedPeriod(first, choices.compare),
       );
   }
+  // Nothing stands before the year 1: no day to compare with or to start from.
+  if (
+    times.some(({ from }) => from < '0001-01-01') ||
+    (stood && times.some(({ from }) => from === '0001-01-01'))
+  )
+    return { kind: 'days' };
   // A part is never shown as the whole.
-  const partly = mine.partly || theirs?.partly === true;
+  let partly = mine.partly || theirs?.partly === true;
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
   /** What every reader is told, whichever step it is asked in. */
   const told = (of: ProvidedSource, may: Seen, time: Time) => ({
@@ -309,6 +327,8 @@ export async function runSourceReport(
         if (relation.kind !== 'statement' && relation.kind !== 'rows')
           return none(relation);
         said.push(...(relation.said ?? []));
+        if (relation.kind === 'rows' && (relation.partly || relation.unread))
+          partly = true;
         if (relation.kind === 'rows') workedOut ??= relation.workedOut;
         await budget(client);
         return (
@@ -357,7 +377,9 @@ export async function runSourceReport(
         today: now.day,
         made: `${clock[0]!.made} (${now.zone})`,
         // The same is said once, whichever time it was said of.
-        said: [...new Set([...said, ...(partly ? [NOT_ALL_COUNTED] : [])])],
+        said: [
+          ...new Set([...moved, ...said, ...(partly ? [NOT_ALL_COUNTED] : [])]),
+        ],
         workedOut,
       } as const;
     });

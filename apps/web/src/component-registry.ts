@@ -5,6 +5,7 @@ import type {
   LinePutBackAsk,
   LinePutBackChoice,
 } from '../../../packages/runtime/src/line-put-back.js';
+import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
 import { stepButton, type StepButtonShown } from './step-button.js';
 import {
   FILES_MEMBER,
@@ -191,6 +192,7 @@ import {
   ONLY_ITS_OWN,
   SHARED_ENTRY,
   type MyResultAsk,
+  type MyResultDays,
   type OwnResultEntries,
   type OwnResultOffer,
   type OwnResultPage,
@@ -358,6 +360,11 @@ import {
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { reportBox } from './source-report.js';
+import {
+  DAY_MISSING,
+  dayRefusal,
+} from '../../../packages/runtime/src/report-period.js';
 import {
   pageLook,
   foldedButtons,
@@ -401,6 +408,10 @@ import {
   declaredCellText,
   groupableColumns,
   declaredListParameters,
+  NO_RECORD,
+  ONLY_TICKED,
+  startsFormula,
+  viewOf,
   declaredRowAction,
   figureBandLabel,
   orderedColumns,
@@ -415,7 +426,12 @@ import {
   type FieldPresenter,
   viewLinks,
 } from './list-declaration.js';
-import { NAME_NOT_SHOWN, NOT_ALL_SHOWN } from './withheld-names.js';
+import {
+  BEST_FOUND,
+  NAME_NOT_SHOWN,
+  NOT_ALL_SHOWN,
+  unreadWords,
+} from './withheld-names.js';
 import { DRAWING } from './drawings.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
@@ -457,6 +473,7 @@ import {
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
+  LINE_LIMITS_DO_NOT_SEE,
   ONE_ACCOUNT_FOR_ALL,
   ONE_ACCOUNT_LOWERED,
   OWNER_BUILT_BESIDE_BOX,
@@ -471,6 +488,7 @@ import {
 import {
   STAFF_APPROVAL_CURRENCIES,
   STAFF_APPROVAL_LIMITS,
+  STAFF_APPROVAL_LINES,
   STAFF_APPROVAL_OWNER,
   STAFF_APPROVAL_STAGES,
   type StaffApprovalChoice,
@@ -518,7 +536,11 @@ import {
   GAPS_WORDS,
   PRICED_BY_ORDER,
 } from '../../../packages/customization/src/priced-by-words.js';
-import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
+import {
+  PAID_AHEAD_ACCOUNT,
+  postingRoleLabel,
+} from '../../../packages/customization/src/open-item-posting.js';
+import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -1864,6 +1886,7 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ),
               ...(on && { day: on.day }),
               ...(source?.explains && { explains: source.explains }),
+              ...(source?.answersText && { answersText: true as const }),
               note: (record: SemanticRecordDto, columnId: string) => {
                 const of = notes.get(columnId);
                 const said = of && record.values[of];
@@ -2036,6 +2059,33 @@ function renderDataGrid(context: SurfaceComponentContext): string {
   );
 }
 
+/** BILL-CONTROL-1: the ticked rows of a view that is a file, as a list of
+ * their own: its download is then the file of exactly these. */
+function onlyTickedButton(
+  context: SurfaceComponentContext,
+  { state }: DeclaredListRenderData,
+): string {
+  const { list } = context.surface;
+  if (
+    list?.source ||
+    !list?.views.find((view) => view.viewId === state.viewId)?.file
+  )
+    return '';
+  return `${[
+    ...declaredListParameters(state, declaredListBase(context), {
+      only: undefined,
+      page: 1,
+    }).entries(),
+  ]
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join(
+      '',
+    )}<button class="secondary-action bulk-ready" type="submit" formmethod="get" formaction="/" name="${ONLY_TICKED}" value="yes">Only the ticked rows</button>`;
+}
+
 function renderBulkActions(context: SurfaceComponentContext): string {
   if (
     context.surface.report ||
@@ -2050,6 +2100,11 @@ function renderBulkActions(context: SurfaceComponentContext): string {
     return slotPanel(context, '', 'bulk-actions-slot');
   }
   const formId = bulkSelectionFormId(context.surface);
+  // BILL-CONTROL-1: in a view that is a file, the ticked rows alone.
+  const onlyTicked =
+    data.status === 'READY' && data.declaredList
+      ? onlyTickedButton(context, data.declaredList)
+      : '';
   // TICK-ACT-1: the buttons a company put under this list, for this person.
   const ticks = data.status === 'READY' ? data.ticks : undefined;
   if (ticks?.chooseCompany)
@@ -2063,12 +2118,12 @@ function renderBulkActions(context: SurfaceComponentContext): string {
   if (ticks)
     return slotPanel(
       context,
-      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
       'bulk-actions-slot',
     );
   return slotPanel(
     context,
-    `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong></div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+    `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong>${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
     'bulk-actions-slot',
   );
 }
@@ -2941,6 +2996,140 @@ function approvalLimits(screen: StaffApprovalScreen): string {
   );
 }
 
+type ByLines = NonNullable<StaffApprovalChoice['byLines']>;
+const figureValue = (
+  { of, relationId }: Pick<ByLines, 'of' | 'relationId'>,
+  fieldId: string,
+) => `${of}|${relationId}|${fieldId}`;
+const againstValue = (through: readonly string[], fieldId: string) =>
+  [...through, fieldId].join('|');
+
+/** BILL-CONTROL-1: how far a figure of the lines may be above another record's. */
+function approvalLines(screen: StaffApprovalScreen): string {
+  const offered = screen.types.filter((type) => type.lines?.length);
+  if (!offered.length) return '';
+  const chosen = (screen.request ?? screen.saved)?.byLines;
+  const option = (value: string, label: string, picked: boolean) =>
+    `<option value="${escapeHtml(value)}"${picked ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const grouped = (
+    of: (
+      type: (typeof offered)[number],
+      lines: NonNullable<(typeof offered)[number]['lines']>[number],
+    ) => string,
+  ) =>
+    offered
+      .flatMap((type) =>
+        type.lines!.map(
+          (lines) =>
+            `<optgroup label="${escapeHtml(`${type.label}: ${lines.label}`)}">${of(type, lines)}</optgroup>`,
+        ),
+      )
+      .join('');
+  const by = chosen
+    ? chosen.approver.kind === 'owner'
+      ? STAFF_APPROVAL_OWNER
+      : chosen.approver.roleKey
+    : undefined;
+  return (
+    '<fieldset data-approval-lines><legend>By its lines (optional)</legend>' +
+    '<p>Compare a figure of each line with a figure of the record that line names, such as a price with the price that was agreed, or a quantity with what came. While no line is further above it than you say, nobody is asked for this. A line that is waits until the person below lets it through and says why. With a percentage and an amount, over either one is over. What is posted does not change.</p>' +
+    `<p>${escapeHtml(LINE_LIMITS_DO_NOT_SEE)}</p>` +
+    STAFF_APPROVAL_LINES.map((names, at) => {
+      const check = chosen?.checks[at];
+      const n = String(at + 1);
+      return (
+        `<label>Figure of the lines (${n})<select name="${names.figure}">` +
+        option('', 'None', !check) +
+        grouped((type, lines) =>
+          lines.figures
+            .map(({ fieldId, label }) => {
+              const value = figureValue(
+                { of: type.entity, relationId: lines.relationId },
+                fieldId,
+              );
+              return option(
+                value,
+                `${lines.label}: ${label}`,
+                !!check && figureValue(chosen!, check.fieldId) === value,
+              );
+            })
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>May not be above (${n})<select name="${names.against}">` +
+        option('', 'Choose', !check) +
+        grouped((type, lines) =>
+          lines.against
+            .map(({ through, fieldId, label }) => {
+              const value = againstValue(through, fieldId);
+              return option(
+                value,
+                label,
+                !!check &&
+                  chosen!.of === type.entity &&
+                  againstValue(check.through, check.againstFieldId) === value,
+              );
+            })
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>Unit of the figure of the lines (${n})<select name="${names.unit}">` +
+        option('', 'As the design says it', !check?.unitFieldId) +
+        grouped((_, lines) =>
+          lines.units
+            .map(({ fieldId, label }) =>
+              option(
+                fieldId,
+                `${lines.label}: ${label}`,
+                check?.unitFieldId === fieldId,
+              ),
+            )
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>Unit of what it is compared with (${n})<select name="${names.unitThere}">` +
+        option('', 'As the design says it', !check?.againstUnitFieldId) +
+        grouped((_, lines) =>
+          lines.againstUnits
+            .map(({ through, fieldId, label }) =>
+              option(
+                againstValue(through, fieldId),
+                label,
+                check?.againstUnitFieldId === fieldId &&
+                  check.through.join() === through.join(),
+              ),
+            )
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>By more than, in percent (${n})<input name="${names.percent}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.percent ?? '')}"></label>` +
+        `<label>By more than, as an amount (${n})<input name="${names.amount}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.amount ?? '')}"></label>` +
+        `<label>Counted (${n})<select name="${names.together}">` +
+        option(
+          '',
+          'As usual: amounts line by line, quantities together',
+          !check,
+        ) +
+        option('each', 'Each line by itself', !!check && !check.together) +
+        option(
+          'together',
+          'All lines that name the same record together',
+          !!check?.together,
+        ) +
+        '</select></label>' +
+        `<label><input type="checkbox" name="${names.none}" value="yes"${check?.whenNone ? ' checked' : ''}> A line that names no such record needs the yes too (${n})</label>`
+      );
+    }).join('') +
+    '<label>Who lets a line through that is above<select name="previewApprovalThrough">' +
+    option('', 'Choose', by === undefined) +
+    screen.roles
+      .map(({ roleKey, label }) => option(roleKey, label, by === roleKey))
+      .join('') +
+    option(STAFF_APPROVAL_OWNER, 'The owner', by === STAFF_APPROVAL_OWNER) +
+    '</select></label></fieldset>'
+  );
+}
+
 function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
@@ -2958,6 +3147,49 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
           .map((step, at) => {
             const [above, by] = STAFF_APPROVAL_LIMITS[at]!;
             return hidden(above, step.above) + hidden(by, byValue(step));
+          })
+          .join('')
+      : '') +
+    (choice.byLines
+      ? hidden(
+          'previewApprovalThrough',
+          choice.byLines.approver.kind === 'owner'
+            ? STAFF_APPROVAL_OWNER
+            : choice.byLines.approver.roleKey,
+        ) +
+        choice.byLines.checks
+          .map((check, at) => {
+            const names = STAFF_APPROVAL_LINES[at];
+            if (!names) return '';
+            return (
+              hidden(
+                names.figure,
+                figureValue(choice.byLines!, check.fieldId),
+              ) +
+              hidden(
+                names.against,
+                againstValue(check.through, check.againstFieldId),
+              ) +
+              hidden(names.percent, check.percent ?? '') +
+              hidden(names.amount, check.amount ?? '') +
+              // Left as usual stays so: the provider says how, on every step alike.
+              hidden(
+                names.together,
+                choice.byLines!.asUsual?.includes(at)
+                  ? ''
+                  : check.together
+                    ? 'together'
+                    : 'each',
+              ) +
+              (check.whenNone ? hidden(names.none, 'yes') : '') +
+              (check.unitFieldId ? hidden(names.unit, check.unitFieldId) : '') +
+              (check.againstUnitFieldId
+                ? hidden(
+                    names.unitThere,
+                    againstValue(check.through, check.againstUnitFieldId),
+                  )
+                : '')
+            );
           })
           .join('')
       : '') +
@@ -3024,11 +3256,12 @@ export function approvalForm(
           readonly roleKey?: string;
           readonly requesterMayDecide: boolean;
           readonly byAmount?: true;
+          readonly byLines?: true;
         }
       | undefined,
   ) =>
     approval
-      ? ` (approved by ${approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      ? ` (approved by ${approval.byLines ? (approval.byAmount ? 'its lines and by amount' : 'its lines') : approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
       : '';
   const refusal = (field: 'move' | 'approver') =>
     screen.refusal?.field === field
@@ -3080,6 +3313,7 @@ export function approvalForm(
       .join('') +
     `</select></label>${refusal('approver')}` +
     approvalLimits(screen) +
+    approvalLines(screen) +
     '<p>To name a staff role, do it in steps, each made live before the next: put the approval on, add its Approve permission and the permissions to read the record and its company (“legal_entity read”) to the role, then name the role here. Last, on the Decisions page, give the role again to everyone who already had it: until then they cannot approve, and the owner cannot approve alone in their place. Do the same after an approval was taken off and put back.</p>' +
     `<label><input type="checkbox" name="previewApprovalAsker" value="yes"${filled?.requesterMayDecide ? ' checked' : ''}> The person who asks may also decide</label>` +
     '<p>On a move that already needs an approval, choose another role to change only who approves. If the person who asks may decide there now, tick that box again. To change anything else, take the approval off first.</p>' +
@@ -4047,13 +4281,16 @@ function starterStepPanel(
 // customer; preview and save repeat every check on the server.
 function refundForm(base: string, refund: StaffRefundScreen): string {
   const request = refund.request ?? refund.saved;
+  // BILL-CONTROL-1: a payment to a supplier too, where the company has one.
+  const suppliers = refund.choices.some((choice) => choice.supplier);
+  const paid = refund.choices.some((choice) => choice.supplier === 'paid');
   return (
     (refund.saved && !refund.request
       ? '<p>Your saved refund draft is filled in. Preview it to check the current terms before you send it for review.</p>'
       : '') +
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<label>Refund record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(request?.label ?? '')}"></label>` +
-    '<label>Customer credit<select name="previewRefundCredit" required><option value="">Choose a credit type</option>' +
+    `<label>${suppliers ? 'Credit of a customer, or money paid to a supplier' : 'Customer credit'}<select name="previewRefundCredit" required><option value="">Choose a credit type</option>` +
     refund.choices
       .map(
         (choice) =>
@@ -4062,15 +4299,24 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
       .join('') +
     '</select></label>' +
     // DEPOSIT-HOLD-1: the same credit, paid back now or held for a record.
-    (refund.heldTargets?.length
-      ? '<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">Pay it back in cash</option>' +
-        refund.heldTargets
+    (refund.heldTargets?.length || paid
+      ? `<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">${suppliers ? 'It is paid back in cash' : 'Pay it back in cash'}</option>` +
+        (refund.heldTargets ?? [])
           .map(
             ({ target, label }) =>
               `<option value="${escapeHtml(target)}"${target === request?.heldFor ? ' selected' : ''}>Hold it for a ${escapeHtml(label)} (owed back, not income)</option>`,
           )
           .join('') +
-        '</select></label>'
+        (paid
+          ? PAID_AHEAD_ROLES.map(
+              (role) =>
+                `<option value="${role}"${role === request?.standsOn ? ' selected' : ''}>Money paid to a supplier: paid in advance, on ${escapeHtml(postingRoleLabel(role))}</option>`,
+            ).join('')
+          : '') +
+        '</select></label>' +
+        (paid
+          ? `<p>Money paid before the bill stands on the account you choose here. ${escapeHtml(PAID_AHEAD_ACCOUNT)}</p>`
+          : '')
       : '') +
     `<label>Refund number prefix<input name="previewRefundPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(request?.prefix ?? '')}"></label>` +
     '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
@@ -4082,6 +4328,18 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
 function refundTerms(refund: StaffRefundScreen): string {
   const terms = refund.terms;
   if (!terms) return '';
+  if (terms.supplier) {
+    const name = escapeHtml(terms.label);
+    const account = escapeHtml(postingRoleLabel(terms.debitRoleId));
+    return (
+      (terms.standsOn
+        ? `<p>Issuing a <strong>${name}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> says that a <strong>${escapeHtml(terms.creditLabel)}</strong> was paid before the bill. It debits <strong>${account}</strong> and credits ${OWED_TO_SUPPLIERS}, so the money is not counted as a cost and not taken off what is owed. ${escapeHtml(PAID_AHEAD_ACCOUNT)}</p>` +
+          '<p>To use it on a bill, in part or whole, open the payment and choose the bill under its held amounts. What is left is an unused payment again: put it back as paid in advance, use it on another bill, or let the supplier pay it back.</p>'
+        : `<p>Issuing a <strong>${name}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> says that the supplier paid money back. It debits <strong>${account}</strong> and credits ${OWED_TO_SUPPLIERS}.</p>`) +
+      `<p>Each takes its whole amount from one posted <strong>${escapeHtml(terms.creditLabel)}</strong> through <strong>${escapeHtml(terms.applicationLabel)}</strong>, never more than that has left. The company, <strong>${escapeHtml(terms.customerLabel)}</strong> and currency must match.</p>` +
+      '<p>This draft does not pay anyone or move any money.</p>'
+    );
+  }
   if (terms.heldFor !== undefined)
     return (
       `<p>Issuing a <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> holds money from a <strong>${escapeHtml(terms.creditLabel)}</strong> for one <strong>${escapeHtml(terms.heldForLabel ?? '')}</strong>. It debits receivables and credits other current liabilities, so the money is owed back and never counts as income.</p>` +
@@ -4106,10 +4364,16 @@ function renderRefundSlot(
 ): string | undefined {
   const request = refund.request;
   if (!request) return undefined;
+  const use = request.heldFor ?? request.standsOn;
   const heldFor =
-    request.heldFor === undefined
+    use === undefined
       ? ''
-      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(request.heldFor)}">`;
+      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(use)}">`;
+  const title = refund.terms?.supplier
+    ? refund.terms.standsOn
+      ? 'Paid in advance to a supplier'
+      : 'Paid back by a supplier'
+    : 'Customer refund';
   const chosen =
     `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
@@ -4120,15 +4384,15 @@ function renderRefundSlot(
   switch (slot) {
     case 'selection':
       return refund.terms
-        ? `<section class="panel"><h2>Customer refund</h2>${refundTerms(refund)}</section>`
+        ? `<section class="panel"><h2>${title}</h2>${refundTerms(refund)}</section>`
         : '';
     case 'properties':
       return (
         '<aside class="panel">' +
         (invalid
-          ? '<p role="alert">Choose a customer credit you can read and two distinct, unused record names.</p>'
+          ? `<p role="alert">${refund.choices.some((choice) => choice.supplier) ? 'Choose a credit or a payment you can read, two distinct, unused record names, and what fits it: a customer’s credit is paid back or held for a record, money paid to a supplier comes back or stands as paid in advance.' : 'Choose a customer credit you can read and two distinct, unused record names.'}</p>`
           : '') +
-        '<h2>New customer refund</h2>' +
+        `<h2>${refund.choices.some((choice) => choice.supplier) ? 'Money back, held or paid in advance' : 'New customer refund'}</h2>` +
         refundForm(base, refund) +
         (refund.offer && refund.terms
           ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
@@ -4436,7 +4700,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const payableTerms =
     payable && supplier && !invalid
       ? `<p>Use <strong>${escapeHtml(supplier.label)}</strong> for the supplier on both records. Enter each expense bill manually in <strong>${name}</strong> with number prefix <strong>${billPrefix}</strong>. Issuing a bill debits expense and credits payables.</p>` +
-        `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits payables and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
+        `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits ${OWED_TO_SUPPLIERS} and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
         (payable.stockCosts
           ? '<p>These records do not receive goods, match orders or transfer money through a bank.</p>' +
             `<p>On an issued bill of <strong>${name}</strong> a person can add a cost, such as freight or duty, to the goods it was for. It moves the amount from expense to stock, and to cost of sales for goods already gone, after a review that shows every cent. Two new rights go with it, one to add and one to undo. They are given by name only: you hold them, and nobody else until you name them on a role. It needs a company that keeps stock in the books, and a bill with sales tax is refused.</p>`
@@ -4496,7 +4760,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       ? receipt.creditRole !== undefined
         ? creditTerms
         : payingSupplier
-          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
+          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits ${OWED_TO_SUPPLIERS} and credits cash.</p>` +
             `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
             (invoiceTarget.stock
               ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
@@ -5676,7 +5940,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (design ? designForms(base, design) : '') +
             (refund?.choices.length
-              ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
+              ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.choices.some((choice) => choice.supplier) ? `${refund.saved ? 'Saved: money' : 'Money'} back, held or paid in advance` : refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +
             rolesToGive(role) +
             (role?.choices.length
@@ -7932,7 +8196,7 @@ function renderLifecycleForm(
     operation && intent === 'archive'
       ? lineRemovalWords(context.view, record)
       : null;
-  return operation
+  return operation && operationNotRefused(operation, record)
     ? `${leaving ? `<p class="hint" data-line-hours-leaving>${escapeHtml(leaving)}</p>` : ''}<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
@@ -7958,6 +8222,8 @@ function mergeLink(
 ): string {
   // LINE-HOST-1: a line is not merged; its record is.
   return !record.archived &&
+    // SMALL-CURES-1: one of the two is archived by it.
+    operationForIntent(context, 'archive') !== undefined &&
     !isRecordLine(context.view, record.entityId) &&
     surfaceSupportsRuntimeIntent(
       context.view,
@@ -8183,6 +8449,20 @@ function operationAvailableForRecord(
     ).outcome === 'holds'
   );
 }
+
+/** The books' own word for it, in the sentences of the money forms. */
+const OWED_TO_SUPPLIERS = 'payables';
+/** SMALL-CURES-1: a page that does not carry what the rule compares keeps its
+ * offer; the press answers there. */
+const operationNotRefused = (
+  operation: CompiledSurfaceOperationBinding,
+  record: SemanticRecordDto,
+): boolean =>
+  evaluateRegisteredOperationPrecondition(
+    operation.precondition,
+    record.values,
+    { absentUnknown: true },
+  ).outcome !== 'refused';
 
 export function findRelatedSurface(
   view: RuntimeViewContract.RequestRuntimeView,
@@ -9500,6 +9780,8 @@ export interface DeclaredListRenderInput {
     readonly numbers: ReadonlySet<string>;
     readonly totals: ReturnType<typeof totalsWords>;
     readonly day?: string;
+    /** Its rows are what typed words find. */
+    readonly answersText?: true;
     /** How the figures of its source come about. */
     readonly explains?: string;
     /** What an engine says under a value, or in its place. */
@@ -9716,11 +9998,12 @@ function listExportControl(
   base: DeclaredListRenderInput['base'],
   coverage: SharedListCoverage,
 ): string {
-  if (!list.export || input.exportLimit === null) return '';
+  if (!writesFile(list, state.viewId) || input.exportLimit === null) return '';
   if (coverage.totalCount > input.exportLimit)
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
+  const file = list.views.find((view) => view.viewId === state.viewId)?.file;
   return coverage.totalCount > 0
-    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>Export CSV (${escapeHtml(String(coverage.totalCount))})</a>`
+    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>${file ? 'Download the file' : 'Export CSV'} (${escapeHtml(String(coverage.totalCount))})</a>`
     : '';
 }
 
@@ -9924,7 +10207,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     column: (typeof columns)[number],
     record: SemanticRecordDto,
   ) => declaredCellText(column, record, input.present, labelsWithheld);
-  const activeView = list.views.find((view) => view.viewId === state.viewId);
+  const activeView = viewOf(list, state, state.viewId);
   const titleColumn =
     columns.find((column) => column.role === 'title') ?? columns[0]!;
   const fixed = new Map(
@@ -10082,7 +10365,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ).length +
     (state.referenceScope !== undefined ? 1 : 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
-  const controls = `<details class="list-filter" data-list-filter${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
+  const controls = `<details class="list-filter" data-list-filter${input.engine?.answersText ? ' open' : ''}${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
@@ -10090,7 +10373,52 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     input.sending,
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
+  // BILL-CONTROL-1: a list that is kept to some records says so.
+  const onlyThese = state.only?.length
+    ? `<span class="muted" role="status" data-only-these>${
+        state.only[0] === NO_RECORD
+          ? 'No row was ticked.'
+          : `Only the ${state.only.length === 1 ? 'one record' : `${String(state.only.length)} records`} you chose.${
+              coverage.totalCount < state.only.length
+                ? ` ${String(state.only.length - coverage.totalCount)} of them ${state.only.length - coverage.totalCount === 1 ? 'is' : 'are'} not in this list: archived, or not shown to you.`
+                : ''
+            }`
+      } <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
+    : '';
+  // And a file with a gap says so before it is sent to another program. It has
+  // every column of the view, also one this person hid on the page.
+  const gaps = activeView?.file
+    ? offered.flatMap((column) => {
+        const empty = columnNameWithheld(column, labelsWithheld)
+          ? 0
+          : input.records.filter((record) => !cellText(column, record)).length;
+        return empty
+          ? [
+              `${column.label} (${empty === 1 ? '1 row' : `${String(empty)} rows`})`,
+            ]
+          : [];
+      })
+    : [];
+  const fileGaps = gaps.length
+    ? `<p role="status" data-file-gaps>Nothing stands on this page in: ${escapeHtml(gaps.join(', '))}. The file has empty places there.</p>`
+    : '';
+  const quoted = activeView?.file
+    ? input.records.flatMap((record) =>
+        offered
+          .filter((column) => startsFormula(cellText(column, record) ?? ''))
+          .map(
+            (column) =>
+              `${cellText(titleColumn, record) ?? 'a row'} (${column.label})`,
+          ),
+      )
+    : [];
+  const fileQuotes = quoted.length
+    ? `<p role="status" data-file-quotes>A spreadsheet could take these texts for a formula, so the file puts a ' in front of them: ${escapeHtml(quoted.join(', '))}.</p>`
+    : '';
   const notes =
+    fileGaps ||
+    fileQuotes ||
+    onlyThese ||
     programSaid ||
     viewerNotice ||
     linkedPins ||
@@ -10098,17 +10426,24 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${programSaid}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${programSaid}${onlyThese}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
   // SMART-LIST-1: the day it speaks of, and that not all is shown.
-  const workedOut = input.engine?.day
-    ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
-    : '';
+  const workedOut =
+    input.engine?.day && !input.engine.answersText
+      ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
+      : '';
   const explains = input.engine?.explains
     ? `<details class="list-notes" data-list-explains><summary>How this is worked out</summary><p>${escapeHtml(input.engine.explains)}</p></details>`
     : '';
   const partly = coverage.partly
     ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}. Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>`
+    : '';
+  const more = coverage.more
+    ? `<p role="status" data-list-more>${BEST_FOUND} Type more to find another.</p>`
+    : '';
+  const unread = coverage.unread?.length
+    ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
     : '';
   const totals = input.engine?.totals.length
     ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
@@ -10122,7 +10457,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     !drawn && typed.size > 0 && input.records.length > 0
       ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
       : '';
-  const controlBar = `${workedOut}${explains}${partly}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
+  const controlBar = `${workedOut}${explains}${partly}${more}${unread}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -10393,7 +10728,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   const empty =
     coverage.totalCount === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
+      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${input.engine?.answersText ? `<h3>${state.search.trim() ? (coverage.unread?.length ? 'Nothing found in what was searched.' : 'Nothing found that you may open.') : 'Type a number, a name or a word.'}</h3>` : emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;
@@ -11002,6 +11337,26 @@ function openAccountsAgeing(
     .join('');
 }
 
+/** BILL-CONTROL-1: money paid before the bill, beside what is owed. */
+function openAccountsAhead(answer: OpenAccounts): string {
+  if (!answer.paidAhead?.length) return '';
+  const money = (value: string) =>
+    `<td class="print-amount">${escapeHtml(groupedAmount(value))}</td>`;
+  return `<section class="print-section" data-paid-ahead><h2>Paid in advance</h2><p>Paid before the bill. It stands on an account of its own and is not taken off what is owed until it is used on a bill.</p>${answer.paidAhead
+    .map(
+      ({ currency, rows, amount }) =>
+        `<div class="print-table"><table><thead><tr><th scope="col">Supplier</th><th scope="col" class="print-amount">We owe</th><th scope="col" class="print-amount">Paid in advance</th></tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr><th scope="row">${escapeHtml(row.partyTitle)}</th>${money(row.owed)}${money(row.amount)}</tr>`,
+          )
+          .join(
+            '',
+          )}</tbody><tfoot><tr><th scope="row" colspan="2">Total ${escapeHtml(currencyName(currency))}</th>${money(amount)}</tr></tfoot></table></div>`,
+    )
+    .join('')}</section>`;
+}
+
 /** The page says the ledger agrees, by how much it does not, or why neither. */
 function openAccountsLedger(answer: OpenAccounts): string {
   const { ledger, direction } = answer;
@@ -11081,7 +11436,9 @@ export function openAccountsBody(
           .map((a) =>
             openAccountsStatement(a, statement!.since, answer.day, link),
           )
-          .join('') + openAccountsAgeing(answer, ask, false)
+          .join('') +
+        openAccountsAgeing(answer, ask, false) +
+        openAccountsAhead(answer)
       : `<p>No documents up to ${escapeHtml(answer.day)}.</p>`;
     if (ask.print)
       return {
@@ -11095,7 +11452,7 @@ export function openAccountsBody(
   }
   return {
     title,
-    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}${openAccountsAhead(answer)}`,
   };
 }
 
@@ -11169,6 +11526,7 @@ export function myResultBody(
   /** The companies this person may read by name. */
   companies: ReadonlyMap<string, string>,
   found: OwnResultPage | OwnResultEntries | null,
+  days: MyResultDays = {},
 ): { readonly title: string; readonly html: string } {
   const title =
     found?.state === 'own'
@@ -11198,9 +11556,21 @@ export function myResultBody(
   if (!('from' in found))
     return { title, html: head + myResultLines(found, ask) };
   const hidden = found.rows.some((row) => row.amount === null);
+  const { refused } = days;
+  // Refused, the boxes keep what was typed.
+  const box = (name: 'from' | 'through', label: string) =>
+    reportBox(
+      name,
+      label,
+      'date',
+      refused ? (ask[name] ?? '') : found[name],
+      refused?.[name] ?? null,
+    );
+  const figures = () =>
+    `<p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`;
   return {
     title,
-    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}"><label>From <input type="date" name="from" value="${escapeHtml(found.from)}"></label><label>Through <input type="date" name="through" value="${escapeHtml(found.through)}"></label><button type="submit">Show</button></form><p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`,
+    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}">${box('from', 'From')}${box('through', 'Through')}<button type="submit">Show</button></form>${days.moved ? `<p>${escapeHtml(days.moved)}</p>` : ''}${refused ? '' : figures()}`,
   };
 }
 
@@ -11757,9 +12127,24 @@ export function groupedReportHtml(
   const href = (params: URLSearchParams) =>
     '/?' + escapeHtml(params.toString());
   // A filter's parameter is named by its path and field, as the request reads it.
+  // NEW-YEAR-1: a first day that was moved stands in its box, and is said.
+  const moved =
+    answer.kind === 'page' ? Object.entries(answer.moved ?? {}) : [];
+  for (const [pid, { from }] of moved) base.set(pid + '.from', from);
+  let refusals = 0;
   const filters = report.revision.body.filters.map((f) => {
     const field = reportColumnFor(report, f)!;
     const pid = filterParameterId(f);
+    const dayBox = (end: '.from' | '.until', other: string, label: string) => {
+      const typed = base.get(pid + end) ?? '';
+      const refused =
+        answer.kind === 'narrow'
+          ? (dayRefusal(typed) ??
+            (!typed && base.get(pid + other) ? DAY_MISSING : null))
+          : null;
+      if (refused) refusals += 1;
+      return reportBox(pid + end, label, 'date', typed, refused);
+    };
     const input = (id: string, label: string, type: string) =>
       '<label>' +
       escapeHtml(label) +
@@ -11775,8 +12160,8 @@ export function groupedReportHtml(
         '<fieldset><legend>' +
         escapeHtml(field.label) +
         '</legend>' +
-        input(pid + '.from', 'From', 'date') +
-        input(pid + '.until', 'Before', 'date') +
+        dayBox('.from', '.until', 'From') +
+        dayBox('.until', '.from', 'Before') +
         '</fieldset>'
       );
     if (field.options)
@@ -11829,6 +12214,7 @@ export function groupedReportHtml(
       '<button>Apply filters</button></form>'
     : '';
   if (answer.kind !== 'page') {
+    if (refusals) return form;
     const text =
       answer.kind === 'refresh'
         ? 'Results changed. Refresh the report.'
@@ -11959,6 +12345,7 @@ export function groupedReportHtml(
     ' · Read ' +
     escapeHtml(answer.horizon.readInstant.slice(0, 16).replace('T', ' ')) +
     ' UTC</p>' +
+    moved.map(([, { said }]) => '<p>' + escapeHtml(said) + '</p>').join('') +
     note +
     (answer.chart ? reportChartHtml(answer.chart, table, groupRows) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
@@ -12020,7 +12407,10 @@ export function reportRecordsHtml(
     )
     .join('');
   const next = offset + answer.records.length;
-  return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
+  const days = Object.values(answer.moved ?? {})
+    .map(({ said }) => `<p>${escapeHtml(said)}</p>`)
+    .join('');
+  return `${back}${days}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
     .map((r, at) => {
       const name = names[at];
       const text = escapeHtml(name?.title ?? 'Not shown');
@@ -12140,9 +12530,15 @@ function recordInquiryContent(
   });
   // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
   const inputs = report.inputs
-    .map(
-      (i) =>
-        `<label>${escapeHtml(i.label)} <input name="${escapeHtml(inquiryPrefix + i.name)}" type="${i.type}" value="${escapeHtml(i.type === 'checkbox' ? 'yes' : i.value)}"${i.type === 'checkbox' && i.value === 'yes' ? ' checked' : ''}></label>`,
+    .map((i) =>
+      reportBox(
+        inquiryPrefix + i.name,
+        i.label,
+        i.type,
+        i.type === 'checkbox' ? 'yes' : i.value,
+        i.refused ?? null,
+        i.type === 'checkbox' && i.value === 'yes' ? ' checked' : '',
+      ),
     )
     .join(' ');
   const tables = report.tables

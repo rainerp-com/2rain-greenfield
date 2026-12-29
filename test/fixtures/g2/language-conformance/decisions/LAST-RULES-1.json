@@ -1,0 +1,9 @@
+{
+  "packet": "LAST-RULES-1",
+  "rationale": {
+    "unobserved": "LAST-RULES-1 adds one optional shape no first-party definition carries; absent stays absent, so every recorded definition keeps its bytes. bought on the difference of a bill rule (the link by which a line and something ordered for its record are joined, so that what the supplier billed is what it did cost) is set by declareDocumentGeneration and proved by test/postgres/bought-cost-bill.test.ts and bought-cost-named.test.ts, one for each way the link can go. What it refuses, says and drafts: test/unit/bill-rules-draft.test.ts."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.documentGenerations[].rules.difference.bought.$presence"
+  ]
+}

@@ -110,6 +110,79 @@ export function isFinished(book: StageBook, state: string): boolean {
   );
 }
 
+/** A stage that nothing but a cancelled record comes to. */
+const onlyFromCancelled = (book: StageBook, state: string): boolean =>
+  !reached(
+    book.initial,
+    real(book).filter(
+      ({ from, to }) => !isCancelled(book, from) && !isCancelled(book, to),
+    ),
+  ).has(state);
+
+/**
+ * CANCELLED-CHARGES-1: a stage that closes a record or files it: one that was
+ * cancelled stays so when it goes on to one ("Struck off", then "Filed"), and is
+ * taken up again only by an action into a stage where work goes on.
+ *
+ * Work is a stage that is reached without passing a cancelled one and that a
+ * cancelling action leads out of, whatever its mark. Any other closes when it is
+ * marked Success, or when every action on from it, but those that cancel, leads
+ * back to a stage before it; none closes too. In progress is never closing.
+ */
+export function staysCalledOff(book: StageBook, state: string): boolean {
+  if (
+    state === book.initial ||
+    book.means(state, 'inProgress') ||
+    isCancelled(book, state)
+  )
+    return false;
+  const cancels = real(book).some(
+    (move) =>
+      move.from === state && (move.cancels || isCancelled(book, move.to)),
+  );
+  if (cancels && !onlyFromCancelled(book, state)) return false;
+  return (
+    book.means(state, 'success') ||
+    onward(book, state).every((to) => liesBefore(book, to, state))
+  );
+}
+
+/** For the approver: the stages of a type of which the design alone cannot tell
+ * whether a cancelled record is filed there or taken up again. They count as
+ * closing; the mark In progress says otherwise. */
+export function takenAsClosing(
+  definition: unknown,
+  entityId: string,
+): readonly string[] {
+  const { stateMachines, surfaces } = (definition ?? {}) as Json;
+  const machine = rows(stateMachines).find(
+    (m) => m.lifecycle !== 'retired' && targetOf(m.entity) === entityId,
+  );
+  if (!machine) return [];
+  const book: StageBook = {
+    initial: targetOf(machine.initialState),
+    moves: rows(machine.transitions).map((t) => ({
+      from: targetOf(t.fromState),
+      to: targetOf(t.toState),
+      cancels: t.meaning === 'cancels',
+      waitsFor: [],
+    })),
+    means: (state, meaning) => hasStageMeaning(surfaces, state, meaning),
+    buttons: [],
+    agreed: [],
+  };
+  return rows(machine.states).flatMap((one) => {
+    const state = String(one.stateId);
+    return staysCalledOff(book, state) &&
+      !book.means(state, 'success') &&
+      onlyFromCancelled(book, state) &&
+      real(book).some(({ from }) => from === state) &&
+      !onward(book, state).length
+      ? [String(one.label ?? state)]
+      : [];
+  });
+}
+
 export function billedMove(
   book: StageBook,
   { from, to, cancels }: StageMove,

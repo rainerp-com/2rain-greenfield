@@ -7,8 +7,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
+import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { projectionBinding } from '../../packages/postgres-provider/src/serving-gateways.js';
+import { REQUEST_RUNTIME_PROJECTION_FAMILIES } from '../../packages/runtime/src/request-runtime-view.js';
 import { billRulesSubmission } from '../../apps/web/src/customize-screen.js';
-import { billRulesProblem } from '../../packages/canonical-model/src/document-generation.js';
+import {
+  billRulesProblem,
+  DOCGEN_BOUGHT_SURFACE_READER,
+} from '../../packages/canonical-model/src/document-generation.js';
 import type { BillRules } from '../../packages/canonical-model/src/bill-rules.js';
 import {
   billRuleButtons,
@@ -20,7 +27,7 @@ import {
 import type { DocumentGenerationDeclaration } from '../../packages/canonical-model/src/document-generation-schema.js';
 import { JOB } from '../helpers/proof-jobs.js';
 import { SECTION_STEPS } from '../helpers/stage-bills-sections.js';
-import { entity, field, N } from '../helpers/proof-names.js';
+import { entity, field, N, relation } from '../helpers/proof-names.js';
 import { COST } from '../helpers/proof2-repair-stock-steps.js';
 import {
   KIND,
@@ -28,7 +35,21 @@ import {
   SHOP_BEFORE,
   SHOP_RULES,
 } from '../helpers/stage-bills-steps.js';
-import { composeSteps } from '../helpers/three-in-one-setup.js';
+import { composeSteps, initialOf } from '../helpers/three-in-one-setup.js';
+import {
+  BY_ERRAND,
+  BY_WISH,
+  FIXED,
+  NOTE,
+  TRIP_BEFORE,
+  tripRules,
+  tripSteps,
+  WISH,
+} from '../helpers/bought-cost-steps.js';
+import {
+  boughtUnread,
+  differenceOf,
+} from '../../packages/postgres-provider/src/bought-cost-read.js';
 
 const authored = composeSteps(SHOP_BEFORE).authored as Record<string, never>;
 const buttons = billRuleButtons(authored);
@@ -234,4 +255,143 @@ test('a deposit follows only lines whose button names its stages', () => {
     String(billRulesProblem(deal as never, anywhere as never)),
     /Say first in which stages “Bill up to” bills/u,
   );
+});
+
+test('LAST-RULES-1: the supplier’s bill as what a line did cost', () => {
+  const trips = composeSteps(TRIP_BEFORE).authored as Record<string, never>;
+  const [charge] = billRuleButtons(trips);
+  // Both ways round, and never a link that leads to no ordered line.
+  assert.deepEqual(charge!.bought, [
+    { id: relation(BY_ERRAND), label: 'Asked for as (Wishes)' },
+    { id: relation(BY_WISH), label: 'Wishes by “For the errand”' },
+  ]);
+  assert.deepEqual(costs.bought, [], 'the shop orders nothing for a line');
+  const rules = tripRules(BY_ERRAND);
+  const sent = billRulesSubmission([charge!], {
+    billRules: charge!.button,
+    billChoice: rules.marks!.fieldId,
+    [`is:${FIXED}`]: 'agreed',
+    differenceExpected: rules.difference!.expectedFieldId,
+    differenceActual: rules.difference!.actualFieldId,
+    differenceBought: relation(BY_ERRAND),
+    differencePercent: '20',
+  });
+  assert.deepEqual(sent.rules, rules);
+  const design = trips as unknown as Parameters<typeof billRulesProblem>[0];
+  const button = (
+    trips.documentGenerations as unknown as DocumentGenerationDeclaration[]
+  ).find((one) => one.operationId === charge!.button)!;
+  assert.equal(billRulesProblem(design, { ...button, rules }), null);
+  assert.match(
+    String(
+      billRulesProblem(design, {
+        ...button,
+        rules: tripRules(`${WISH}_for_the_trip`),
+      }),
+    ),
+    /lines of an order whose cost counts/u,
+  );
+  // Without “Ordered cost” nothing says what an ordered line is.
+  const bare = structuredClone(trips) as Record<string, unknown>;
+  delete bare.orderedCosts;
+  assert.match(
+    String(billRulesProblem(bare as never, { ...button, rules })),
+    /Say that first: “Ordered cost”/u,
+  );
+  const words = billRulesSentences(trips, { ...button, rules }).join('\n');
+  assert.match(
+    words,
+    /Where “Turned out” is empty, it is what suppliers billed for what is linked to the line by “Asked for as”/u,
+  );
+  assert.match(words, /A figure a person typed counts instead/u);
+  assert.doesNotMatch(
+    billRulesSentences(trips, { ...button, rules: tripRules() }).join('\n'),
+    /suppliers/u,
+  );
+});
+
+test('LAST-RULES-1: only a release that reads suppliers’ bills needs it', () => {
+  const needsIt = (by?: string) =>
+    JSON.stringify(initialOf(composeSteps(tripSteps(by))).compiled).includes(
+      `"minimumVersion":${String(DOCGEN_BOUGHT_SURFACE_READER)}`,
+    );
+  assert.equal(needsIt(), false);
+  assert.equal(needsIt(BY_ERRAND), true);
+});
+
+test('LAST-RULES-1: whose figure counts, and what is owed by it', () => {
+  const line = {
+    price: 14_400n,
+    expected: 12_000n,
+    typed: null,
+    bought: {
+      cents: 13_500n,
+      currency: 'CAD',
+      toCome: 0n,
+      mayCome: false,
+      passedOver: false,
+    },
+    agreed: false,
+    currency: 'CAD',
+  } as const;
+  const rule = tripRules(BY_ERRAND).difference!;
+  const of = (more: object) => {
+    const { owed, why } = differenceOf(rule, { ...line, ...more });
+    return [owed, why ?? null];
+  };
+  assert.deepEqual(of({}), [1_800n, null]);
+  assert.deepEqual(of({ typed: 13_000n }), [1_200n, 'typed']);
+  // The same figure typed: nothing to say. 0.00 is a figure too.
+  assert.deepEqual(of({ typed: 13_500n }), [1_800n, null]);
+  assert.deepEqual(of({ typed: 0n }), [-14_400n, 'typed']);
+  assert.deepEqual(of({ bought: undefined }), [null, null]);
+  assert.deepEqual(of({ bought: { byHand: 'shared', passedOver: false } }), [
+    null,
+    'shared',
+  ]);
+  assert.deepEqual(of({ currency: 'USD' }), [null, 'currency']);
+  assert.deepEqual(of({ bought: { byHand: 'unit', passedOver: false } }), [
+    null,
+    'unit',
+  ]);
+  assert.deepEqual(of({ bought: { nothing: true, passedOver: true } }), [
+    null,
+    null,
+  ]);
+  assert.deepEqual(of({ agreed: true }), [null, null]);
+  assert.deepEqual(of({ price: 15_000n }), [null, null]);
+});
+
+test('LAST-RULES-1: a list one sees only one’s own records of is not read', async () => {
+  const { compiled } = parseCompiledApplication(
+    initialOf(composeSteps(tripSteps(BY_ERRAND))).compiled,
+  ).application;
+  const of = (family: string) => projectionBinding(compiled, family);
+  const view = {
+    projections: {
+      operation: of(PROJECTION_FAMILY_IDS.operationCatalog),
+      query: {
+        ...of(PROJECTION_FAMILY_IDS.queryCatalog),
+        familyId: REQUEST_RUNTIME_PROJECTION_FAMILIES.query,
+        payloadSchemaVersion: 'northstar.query-catalog-payload/v0-provisional',
+      },
+    },
+  };
+  const types = [NOTE, `${NOTE}_lines`, WISH].map((one) => entity(one));
+  const get = (type: string) => `${type.replace(':entity.', ':query.')}_get`;
+  const unread = (own: string | null, denied: string | null) =>
+    boughtUnread(
+      view as never,
+      {
+        previewEligibility: (_: unknown, queryId: string) =>
+          Promise.resolve(queryId === denied ? 'ineligible' : 'eligible'),
+        previewOwnRecordsOnly: (_: unknown, queryId: string) =>
+          Promise.resolve(queryId === own),
+      } as never,
+      'a company',
+      types,
+    );
+  assert.deepEqual(await unread(null, null), []);
+  assert.deepEqual(await unread(get(types[0]!), null), [types[0]]);
+  assert.deepEqual(await unread(null, get(types[2]!)), [types[2]]);
 });

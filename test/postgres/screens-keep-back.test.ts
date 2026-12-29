@@ -1,4 +1,4 @@
-// postgres-suite: postgres-841 (estimate 150 s)
+// postgres-suite: postgres-669 (estimate 150 s)
 /**
  * SCREENS-JOIN-1: what a list keeps back is told by no drawing of it. Two record
  * types the code never names, moorings and berths; one person reads moorings and

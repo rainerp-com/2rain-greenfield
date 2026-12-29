@@ -6,8 +6,8 @@
       "name": "refund-choice-readable",
       "file": "packages/customization/src/customer-credit-refund.ts",
       "claim": "Offer refund choices only from the credits the author can read.",
-      "original": "const choices = customerCreditRefundTargets(authored, readable);",
-      "replacement": "const choices = customerCreditRefundTargets(\n    authored,\n    staffLineReferenceTargets(authored),\n  );",
+      "original": "  const choices = moneyBackTargets(authored, readable).filter(\n    (choice) => supplierMoney",
+      "replacement": "  const choices = moneyBackTargets(\n    authored,\n    staffLineReferenceTargets(authored),\n  ).filter(\n    (choice) => supplierMoney",
       "test": {
         "files": ["test/unit/customer-credit-refund-parity.test.ts"],
         "namePattern": "the drafter offers the refund selection"

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-840 (estimate 180 s)
+// postgres-suite: postgres-667 (estimate 180 s)
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -307,7 +307,8 @@ test(
             saved.html.slice(0, 500),
           );
 
-          // 9. An hour that the clocks skip, from the form of the record.
+          // 9. An hour that the clocks skip, from the form of the record: it is
+          // refused at once, and not asked about as a date far away.
           const hour = value('opened');
           form = await edit(first);
           again = stillThatEdit(
@@ -319,7 +320,7 @@ test(
             /data-field-error/u,
           );
           saved = await send(again, {
-            [hour]: '2031-03-09T03:30',
+            [hour]: '2027-03-14T03:30',
             [`${hour}:zone`]: 'America/New_York',
           });
           assert.ok(
@@ -328,7 +329,7 @@ test(
           );
           assert.match(
             JSON.stringify((await one(first)).values[field('opened')]),
-            /2031-03-09T03:30/u,
+            /2027-03-14T03:30/u,
           );
 
           assert.equal((await stored()).length, 3, 'no second record was made');

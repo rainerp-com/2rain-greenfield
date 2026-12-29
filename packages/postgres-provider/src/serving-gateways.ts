@@ -82,6 +82,8 @@ import { createOwnResultGateway } from './own-result-read.js';
 import './engine-readers.js';
 import './workflow-source-reads.js';
 import './links-again-read.js';
+import './find-read.js';
+import './notice-read.js';
 import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
@@ -701,6 +703,12 @@ export function composeServingGateways(
     },
     stepsNeeded: (view, operationId, recordId, companyId) =>
       approvals.stepsNeeded(view, trustedContextForRequestRuntimeView(view), {
+        operationId,
+        recordId,
+        ...(companyId ? { companyId } : {}),
+      }),
+    linesOver: (view, operationId, recordId, companyId) =>
+      approvals.linesOver(view, trustedContextForRequestRuntimeView(view), {
         operationId,
         recordId,
         ...(companyId ? { companyId } : {}),
@@ -1484,6 +1492,13 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewWithheldFields(...args);
   }
 
+  // SMALL-CURES-1: the same.
+  override async previewListFigures(
+    ...args: Parameters<SemanticQueryGateway['previewListFigures']>
+  ): ReturnType<SemanticQueryGateway['previewListFigures']> {
+    return (await this.#gateway(args[0])).previewListFigures(...args);
+  }
+
   // CODE-FLOW-1: the same.
   override async previewWithheldTotals(
     ...args: Parameters<SemanticQueryGateway['previewWithheldTotals']>
@@ -1509,6 +1524,18 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['previewSourceColumns']>
   ): ReturnType<SemanticQueryGateway['previewSourceColumns']> {
     return (await this.#gateway(args[0])).previewSourceColumns(...args);
+  }
+
+  override async previewSourceOpens(
+    ...args: Parameters<SemanticQueryGateway['previewSourceOpens']>
+  ): ReturnType<SemanticQueryGateway['previewSourceOpens']> {
+    return (await this.#gateway(args[0])).previewSourceOpens(...args);
+  }
+
+  override async countSource(
+    ...args: Parameters<SemanticQueryGateway['countSource']>
+  ): ReturnType<SemanticQueryGateway['countSource']> {
+    return (await this.#gateway(args[0])).countSource(...args);
   }
 
   override async previewOwnRecordsOnly(
@@ -1688,6 +1715,19 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
   ): ReturnType<SemanticOperationGateway['previewExchangeAsks']> {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewExchangeAsks(...args));
+  }
+  // GOING-OUT-1: what stands now, never as an older page read it.
+  override async previewGoingOut(
+    ...args: Parameters<SemanticOperationGateway['previewGoingOut']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewGoingOut(...args));
+  }
+  override async previewUnpaid(
+    ...args: Parameters<SemanticOperationGateway['previewUnpaid']>
+  ): ReturnType<SemanticOperationGateway['previewUnpaid']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewUnpaid(...args));
   }
   override async previewUnitStock(
     ...args: Parameters<SemanticOperationGateway['previewUnitStock']>

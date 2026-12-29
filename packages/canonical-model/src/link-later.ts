@@ -78,6 +78,11 @@ const LATER_RULES: Readonly<Record<string, LaterRule>> = Object.freeze({
   'documentGenerations[].rules.marks.waits[].until.relationId': emit(
     'what a line waits for, read at each press',
   ),
+  // LAST-RULES-1: what suppliers billed is read by the link as it stands when
+  // the button is pressed and once more when the bill is issued.
+  'documentGenerations[].rules.difference.bought.relationId': emit(
+    'whose supplier’s bill counts as its cost, read at each press',
+  ),
   'billingPlans[].bindings.agreedInterval.customerFieldId': emit(
     'whom the rate plan charges, read at each billing',
     ALL,

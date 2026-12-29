@@ -17,6 +17,7 @@ import {
   idleColumns,
 } from '../../../packages/canonical-model/src/source-list.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/schemas.js';
+import { figuresArgument } from '../../../packages/runtime/src/list-figures-argument.js';
 import type { SharedListTotal } from '../../../packages/runtime/src/list-behavior/index.js';
 import type { RequestRuntimeView } from '../../../packages/runtime/src/request-runtime-view.js';
 import type {
@@ -81,23 +82,41 @@ export async function mayOpenList(
   view: RequestRuntimeView,
   gateway: Pick<
     SemanticQueryGateway,
-    'previewEligibility' | 'previewSourceColumns'
-  >,
+    'previewEligibility' | 'previewSourceOpens'
+  > &
+    Partial<Pick<SemanticQueryGateway, 'previewListFigures'>>,
   page: Page,
   company: string | null,
 ): Promise<boolean> {
   const source = sourceOfList(view, page.list);
   return source && company !== null
-    ? (await gateway.previewSourceColumns(
-        view as never,
-        source.sourceId,
-        company,
-      )) !== null
+    ? await gateway.previewSourceOpens(view as never, source.sourceId, company)
     : (await gateway.previewEligibility(
         view as never,
         page.dataSourceQueryId,
         company,
-      )) === 'eligible';
+      )) === 'eligible' && mayReadFigures(view, gateway, page, company);
+}
+
+/** SMALL-CURES-1: a list whose figures rest on records this person may not
+ * read is refused whole, so it is not offered. */
+export async function mayReadFigures(
+  view: RequestRuntimeView,
+  gateway: Partial<Pick<SemanticQueryGateway, 'previewListFigures'>>,
+  page: Page,
+  company: string | null,
+): Promise<boolean> {
+  const figures = page.list && figuresArgument(page.list, undefined);
+  return (
+    !figures ||
+    !gateway.previewListFigures ||
+    gateway.previewListFigures(
+      view as never,
+      page.dataSourceQueryId,
+      figures,
+      company,
+    )
+  );
 }
 
 /** What of a page's list is not this person's to see, or is not there any
