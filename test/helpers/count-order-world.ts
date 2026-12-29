@@ -7,7 +7,7 @@ import {
   fulfillmentTable,
 } from '../../packages/postgres-provider/src/fulfillment.js';
 import { InventoryPostingError } from '../../packages/postgres-provider/src/inventory-posting-error.js';
-import { COMPANY } from '../agent/agent-world.js';
+import { COMPANY, type AgentWorld } from '../agent/agent-world.js';
 import type { countBooks, Counted, Step } from './count-books-world.js';
 
 type Counts = Awaited<ReturnType<typeof countBooks>>;
@@ -96,12 +96,7 @@ export function countOrder(
 
 /** An item kept in another unit than a piece. */
 export const itemIn = async (
-  world: {
-    invoke(
-      operation: string,
-      input: Record<string, never> | object,
-    ): Promise<{ readonly outcome: string }>;
-  },
+  world: Pick<AgentWorld, 'invoke'>,
   ns: string,
   unit: string,
 ) => {

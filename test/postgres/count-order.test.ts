@@ -1,4 +1,4 @@
-// postgres-suite: postgres-14 (estimate 120 s)
+// postgres-suite: postgres-817 (estimate 100 s)
 /**
  * COUNT-ORDER-1: two counts of one shelf never take the same piece off twice,
  * in a company that does not keep its stock in the books, on real PostgreSQL
@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fulfillmentTable } from '../../packages/postgres-provider/src/fulfillment.js';
-import { worldOver } from '../agent/agent-world.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { companyMoves, VAN } from '../helpers/company-move-world.js';
 import { countBooks } from '../helpers/count-books-world.js';
 import { countOrder, itemIn } from '../helpers/count-order-world.js';
@@ -232,7 +232,7 @@ test('COUNT-ORDER-1 outside the books', { timeout: 900_000 }, async (t) =>
     await t.test('two jobs beside each other, whoever is first', async () => {
       const items = [];
       for (let at = 0; at < 6; at += 1) items.push(await twenty());
-      const pairs = [];
+      const pairs: Awaited<ReturnType<typeof o.pair>>[] = [];
       for (const item of items)
         pairs.push(await o.pair([{ item, physical: '19' }]));
       const job = async (day: 'monday' | 'tuesday') => {
@@ -253,8 +253,49 @@ test('COUNT-ORDER-1 outside the books', { timeout: 900_000 }, async (t) =>
       }
     });
 
+    const moves = await companyMoves(w, p);
+    await t.test('lots: the same lot once, another lot beside it', async () => {
+      const item = await moves.numbered('batch', [COMPANY]);
+      for (const number of ['L-1', 'L-2'])
+        await o.adjust(item, '20', { number });
+      const first = await o.pair(
+        [{ item, physical: '19', number: 'L-1' }],
+        // The same lot, typed another way.
+        [{ item, physical: '19', number: ' l-1 ' }],
+      );
+      const beside = await c.reviewed([
+        { item, physical: '18', number: 'L-2' },
+      ]);
+      // Counted earlier than the other lot, which says nothing about it.
+      assert.equal((await o.outcome(beside)).code, 'posted');
+      assert.equal((await o.outcome(first.tuesday)).code, 'posted');
+      const refused = await o.outcome(first.monday);
+      assert.equal(refused.code, LATER);
+      assert.match(refused.words, /line 1, Pump batch.* number L-1, by count/u);
+      assert.deepEqual(
+        [
+          await o.onHand(item, w.location, 'L-1'),
+          await o.onHand(item, w.location, 'L-2'),
+        ],
+        ['19', '18'],
+      );
+    });
+
+    await t.test('serials: gone once, found once', async () => {
+      const item = await moves.numbered('unit', [COMPANY]);
+      await o.adjust(item, '1', { number: 'S-1' });
+      const gone = await o.pair([{ item, physical: '0', number: 'S-1' }]);
+      assert.equal((await o.outcome(gone.tuesday)).code, 'posted');
+      assert.equal((await o.outcome(gone.monday)).code, LATER);
+      assert.equal(await o.onHand(item), '0');
+      const found = await o.pair([{ item, physical: '1', number: 'S-2' }]);
+      assert.equal((await o.outcome(found.tuesday)).code, 'posted');
+      assert.equal((await o.outcome(found.monday)).code, LATER);
+      assert.equal(await o.onHand(item), '1');
+    });
+
     await t.test('another company is another shelf', async () => {
-      await (await companyMoves(w, p)).company(VAN, 'Van', false);
+      await moves.company(VAN, 'Van', false);
       const world = worldOver(
         w.runtime,
         w.pool.options.database!,

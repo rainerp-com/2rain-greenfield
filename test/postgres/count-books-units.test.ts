@@ -226,6 +226,24 @@ test('COUNT-BOOKS-1 units', { timeout: 900_000 }, async (t) =>
       await w.book(await w.tool('N-1', plain), 'Smith', undefined, false);
     });
 
+    await t.test('a unit that is gone is counted out once', async () => {
+      const { item } = await drills('Counted twice', 'C-1');
+      await w.tool('C-1', item);
+      const none = [{ item, physical: '0', number: 'C-1' }];
+      const before = await c.balances();
+      const [monday, tuesday] = [
+        await c.reviewed(none),
+        await c.reviewed(none),
+      ];
+      await c.post(tuesday);
+      await c.refused(
+        monday,
+        /This was counted again later.* number C-1, by count /u,
+      );
+      assert.deepEqual(await w.held(item), {});
+      assert.equal((await c.balances()).stock, before.stock - 10_000);
+    });
+
     // MOVE-IN-1: each unit that was there when the books started, at its own cost.
     await t.test('opening stock of units, each at its own cost', async () => {
       await openStockDifferences(w.pool, true, 'openingStock');
