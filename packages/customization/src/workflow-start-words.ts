@@ -104,7 +104,7 @@ export function workflowStartWords(
                 ? 'Anybody can write the name of a sender, and this workflow takes one that nobody checked.'
                 : 'Anybody can write the name of a sender, so it starts only where your mail service checked it.',
             ]
-          : []),
+          : ['It does not ask who the sender is, so anybody can start it.']),
         'What stands in an email is what a stranger wrote: this workflow gets it as text, and it gives nobody a right.',
       ].join(' ');
     }

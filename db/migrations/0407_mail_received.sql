@@ -420,7 +420,9 @@ DECLARE l platform.mailbox_looks := north_star_internal.mail_look_held(connectio
         body,CASE WHEN body IS NULL THEN coalesce(file.one->>'why','noRoom') END);
       kept := kept + coalesce(octet_length(body),0); END LOOP; END IF;
   UPDATE platform.mailbox_looks x SET place = greatest(x.place,number+1), trying = NULL, tries = 0, kept_bytes = x.kept_bytes + kept,
-      day_count = x.day_count + 1, day_bytes = x.day_bytes + CASE WHEN (said->>'size')::bigint > 26214400 THEN 0 ELSE (said->>'size')::bigint END, reason = CASE WHEN full_up THEN 'noRoom' ELSE x.reason END
+      -- What stood already, as after a new numbering, takes nothing of the day's room.
+      day_count = x.day_count + CASE WHEN made IS NULL THEN 0 ELSE 1 END,
+      day_bytes = x.day_bytes + CASE WHEN made IS NULL OR (said->>'size')::bigint > 26214400 THEN 0 ELSE (said->>'size')::bigint END, reason = CASE WHEN full_up THEN 'noRoom' ELSE x.reason END
     WHERE x.connection_id = connection;
   RETURN CASE WHEN made IS NULL THEN 'there' ELSE 'taken' END; END $$;
 

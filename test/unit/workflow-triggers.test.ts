@@ -1819,6 +1819,7 @@ test('MAIL-2: an email that starts a workflow is read in words by whoever approv
     words({}),
     /comes to a mailbox of the company starts it, once\./u,
   );
+  assert.match(words({ where: { files: 'with' } }), /so anybody can start it/u);
   const asks = words({
     where: { sender: ['@clinic.example'], subject: ['order'], files: 'with' },
   });
@@ -1827,6 +1828,7 @@ test('MAIL-2: an email that starts a workflow is read in words by whoever approv
     asks,
     /Anybody can write the name of a sender, so it starts only/u,
   );
+  assert.doesNotMatch(asks, /anybody can start it/u);
   assert.match(
     words({ where: { sender: ['a@b.example'] }, takes: ['notChecked'] }),
     /takes one that nobody checked/u,

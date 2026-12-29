@@ -84,6 +84,25 @@ interface Ended {
 class ScannerAway extends Error {
   override name = 'ScannerAway';
 }
+/** It went away on a file of this message, having answered just before: that
+ * counts as one of the message's tries, or such a file would come for ever. */
+class ScannerLost extends Error {
+  override name = 'ScannerLost';
+}
+/** A picture of one point. Whoever checks files says something of it. */
+const HARMLESS = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+/** What the check itself said of a file; null: it did not come to say it. */
+const refusalOf = (error: unknown): 'kind' | 'check' | null => {
+  const { status } = (error ?? {}) as { status?: unknown };
+  return status === 415 || status === 413
+    ? 'kind'
+    : status === 422
+      ? 'check'
+      : null;
+};
 
 export interface MailReadingOptions {
   readonly keyring: SecretKeyringStatus;
@@ -140,7 +159,21 @@ export function registerMailReadingWork(options: MailReadingOptions) {
         MAIL_READER_LOGIN,
       );
 
-    /** A file as an upload is checked; one that does not pass is only named. */
+    /** Whether the part that checks files answers at all. */
+    const answers = async (signal: AbortSignal): Promise<boolean> => {
+      try {
+        await intake(
+          { fileName: 'point.png', declaredType: 'image/png', bytes: HARMLESS },
+          signal,
+        );
+        return true;
+      } catch (error) {
+        signal.throwIfAborted();
+        return refusalOf(error) !== null;
+      }
+    };
+    /** A file as an upload is checked; one that does not pass is only named, and
+     * so is one the check breaks on while it answers for another. */
     const checked = async (file: MailFilePart, signal: AbortSignal) => {
       const { name, type, size, why } = file;
       if (file.bytes === null) return { name, type, size, why };
@@ -155,11 +188,11 @@ export function registerMailReadingWork(options: MailReadingOptions) {
         );
         return { name, type: read.contentType, size, bytes: file.bytes };
       } catch (error) {
-        const { status } = (error ?? {}) as { status?: unknown };
-        if (status === 415 || status === 413)
-          return { name, type, size, why: 'kind' };
-        if (status === 422) return { name, type, size, why: 'check' };
-        throw new ScannerAway(mailErrorKind(error));
+        const refused = refusalOf(error);
+        if (refused) return { name, type, size, why: refused };
+        signal.throwIfAborted();
+        if (await answers(signal)) return { name, type, size, why: 'check' };
+        throw new ScannerLost(mailErrorKind(error));
       }
     };
 
@@ -183,6 +216,10 @@ export function registerMailReadingWork(options: MailReadingOptions) {
         (await takeMailApart(bytes, { headOnly, signal }));
       if (!parts) return { said: { ...unread(size, at), digest }, files: [] };
       const files: object[] = [];
+      // Asked before a stranger's file is: who is away now was so already.
+      if (parts.files.some((file) => file.bytes !== null)) {
+        if (!(await answers(signal))) throw new ScannerAway();
+      }
       for (const file of parts.files) files.push(await checked(file, signal));
       return {
         said: {
@@ -263,6 +300,8 @@ export function registerMailReadingWork(options: MailReadingOptions) {
           // The mailbox ended, or this look did: nothing was written.
           if (wrote?.became === 'over') return {};
           place.next = one.uid + 1;
+          // What stood already takes nothing of the day's room.
+          if (wrote?.became === 'there') continue;
           messages -= 1;
           bytes -= costs;
         }

@@ -1,6 +1,6 @@
 # MAIL-2 — an email arrives, stands with its record, and may start a workflow
 
-Status: BUILT, closed: it reaches no real mail server (design read REVISE at 504a44a52; its musts and shoulds, and the three lines of `claude/review-MAIL-2B-design`, are built)
+Status: BUILT, closed: it reaches no real mail server (design read REVISE at 504a44a52; its musts and shoulds, and the three lines of `claude/review-MAIL-2B-design`, are built; code read REVISE at cfcbdcff3, its three musts and four shoulds are cured, section 12)
 CI tier: pull request
 Branch `packet/MAIL-2` from `packet/START-1` 387144df39, with `packet/MAIL-1` ef287d805e and `packet/BATCH-286` 59997560e merged. Critical: outside content, rights, company separation, once only. Migrations here 0405 and 0406 (those of MAIL-1, renumbered), 0407 (receiving) and 0408 (starts), provisional; reader rung 293, provisional.
 
@@ -12,14 +12,18 @@ Branch `packet/MAIL-2` from `packet/START-1` 387144df39, with `packet/MAIL-1` ef
 2. **May an email start a workflow when nobody vouches for its sender?** Built: one whose check FAILED starts none, unless the workflow says so when it is approved. One that was NOT CHECKED counts as failed wherever the workflow asks who the sender is, unless it says otherwise; whoever approves reads: "Anybody can write this name." It stands in the list either way, with the words.
 3. **Who reads it?** Built as advised in MAIL-1: whoever connected the mailbox, and whom they name. The owner of the company does not read it by being the owner; they may take it over when its person has left.
 
-**One new login:** `north_star_mail_reader`, no table right, no right of a person, for a process of its own. *It opens the keys of mailboxes that are read, and writes down what came. It cannot see the outbox, send, or read back a message it stored.* The mail worker of MAIL-1 opens no key of these, this one none of those. It is apart because it alone handles bytes a stranger wrote; so it has a key file of its own too (`NORTH_STAR_MAIL_READ_KEK_FILE`), and cannot open a sending password even if the database gave it one.
+**One new login:** `north_star_mail_reader`, no table right, no right of a person, for a process of its own. *It opens the keys of mailboxes that are read, and writes down what came. Our program for it cannot see the outbox, send, or read back a message it stored.*
+
+**What somebody holds who takes this process over.** The passwords of the read mailboxes of ALL customers of the installation, open. With them, at the mail server itself, they can read everything in those mailboxes, also from before the passkey, and with most providers the same password also sends and deletes. Here they can write an invented email into any customer's read mailbox, marked "checked", and so start any workflow that begins there, with the rights of whoever's start it is. They cannot read our tables and cannot open a password that sends. **So connect a mailbox made for this alone, or a password that is good for reading only where the provider has one;** the button "Read a mailbox" says so too.
+
+The mail worker of MAIL-1 opens no key of these, this one none of those. It is apart because it alone handles bytes a stranger wrote; so it has a key file of its own too (`NORTH_STAR_MAIL_READ_KEK_FILE`), and cannot open a sending password even if the database gave it one.
 
 | Slice | Function | Login | Does | Asks inside | In plain words |
 |---|---|---|---|---|---|
 | A | `connection_secret_read` (exists) | **new:** mail reader | reads a sealed key | the kind `mail-reads` belongs to this login | The reading process opens only the keys of mailboxes that are read, of every customer of the installation. |
 | A | `mail_in_due` | mail reader | reads | nothing but IDs, across all customers | Which mailboxes are to be looked at, or hold something whose time is over. |
 | A | `mail_in_begin` | mail reader | writes | mailbox live, not paused, its person still holds the owner's seat, nobody else looks now, the day's room | It begins one look, learns host, user and how far the last one came, and takes away what is over its time. |
-| A | `mail_in_try`, `mail_in_take`, `mail_in_end` | mail reader | writes | the ticket of that look; the mailbox still live | It counts a try, writes one message down once, and ends the look or pauses the mailbox. |
+| A | `mail_in_try`, `mail_in_take`, `mail_in_end` | mail reader | writes | the ticket of that look; the mailbox still live | It counts a try, writes one message down once, and ends the look or pauses the mailbox. The database believes what this login says of a message, also that its sender was checked. |
 | A | `mail_box_put`, `mail_box_words`, `_password`, `_end`, `_take_over` (exist) | runtime | writes | as today: owner's seat, passkey for connecting | The same acts, also for a mailbox that is read; and how long its mail is kept. |
 | A | `mail_readers_put` | runtime | writes | whoever connected it; the named person belongs to that company | They name who else reads it, and take that back. |
 | A | `mail_in_blank` | runtime | writes | a reader of it; for a mailbox that ended also the owner's seat | The words and files of one message, of everything one sender wrote, or of an ended mailbox, are taken away at once. |
@@ -46,18 +50,19 @@ One look at a time for a company (ticket, five minutes; the look itself ends aft
 |---|---|
 | before `take` commits | the next look fetches the same message again; nothing stood |
 | after it | the place moved with it; the same number again is refused by the key (mailbox, UIDVALIDITY, UID) |
+| the check of files breaks on one file | a small harmless file is sent to it: if that is answered the file is named "did not pass the check", and the message is taken. If the check answered just before the file and not after it, that counts as a try. Only a check that did not answer before either is "away": then the message waits, and no try counts |
 | always at the same message (a trap for the reader) | at the third try it is written down as "could not be read" from its number alone, and the next one goes on |
 | the server numbers anew (UIDVALIDITY), or a message is moved out and back | everything since the passkey is looked at again; the key (mailbox, SHA-256 of the bytes) refuses what stood, also when its words were taken away since |
 | the mailbox ends or is paused in the middle | `take` asks under the lock and writes nothing |
 
 **The start is settled once:** which workflows a message starts is written with the message, one row for each (`mail_starts`). `mail_start_next` marks ONE row and the worker makes its run, in ONE transaction. A key (company, workflow, message) stands behind it. A start that raises an error is tried again up to five times, then told as failed; the others go on.
 
-**The same email twice** (to a person and to a list, sent again by a server, or after a move to another one): a second key, for the START alone: mailbox and digest of sender, Message-ID, Date, text and the digests of its files. A copy is kept and starts nothing; its row says which one it equals. The key outlives the blanking. The same Message-ID with other words is another message and starts. **After a new numbering** a message whose own Date is before the first passkey, or that has none, starts nothing and says so: old mail that was moved carries a new day of arrival.
+**The same email twice** (to a person and to a list, sent again by a server, or after a move to another one): a second key, for the START alone: mailbox and digest of sender, Message-ID, Date, text and the digests of its files. A copy is kept, and its row says which one it equals; it starts nothing where an earlier one waits or started for that very workflow. If the earlier one started nothing, because its check failed for example, the copy may. The key outlives the blanking. The same Message-ID with other words is another message and starts. **After a new numbering** any earlier one makes a copy, and what stood already takes nothing of the day's 1,000. A message whose own Date is before the first passkey, or that has none, starts nothing and says so: old mail that was moved carries a new day of arrival.
 
 ## 3. Who may read, and which record it belongs to
 - `mail_may_read(person, mailbox)`: a person, account active, a live role in that company, and either they connected it or they are named. Asked for EVERYBODY by the source, the acts, the start and each step. A robot is never on the list, so the assistant does not get this source.
 - **It belongs to a record** when In-Reply-To or References hold the Message-ID of an email of ours (128 random bits) from the same company. Nothing else counts: not the subject, the sender, Gmail's thread. On that record's page the list stands with what a reader may see; for anybody else it is as empty as where nothing came. A reader who may not open the record sees the message, and no name of a record.
-- **"It says it is from."** Never "from". The check of the sender has three answers, by the topmost Authentication-Results alone: FAILED (DMARC failed, or SPF or DKIM failed and neither passed); PASSED, only when that line is signed with the name the owner gave as their mail service's (`checked_by`, empty at first), because a sender can write such a line too; else NOT CHECKED. A warning stands as well when an answer comes from another address than we wrote to.
+- **"It says it is from."** Never "from". The check of the sender has three answers. PASSED: the topmost Authentication-Results line is signed with the name the owner gave as their mail service's (`checked_by`, empty at first), because a sender can write such a line too; and it says `dmarc=pass`, or an SPF or DKIM pass whose own domain is the very one in From. FAILED: DMARC failed, also in a lower line of the same name; or, without a DMARC pass, SPF or DKIM failed for that domain, or failed and nothing passed. Else NOT CHECKED: a pass of another domain (also one above or below it), a line that does not close or names DMARC twice, two senders, a head that says a thing twice or is too long to read whole. The line is read by its grammar (RFC 8601), so a quote or a bracket of the sender's hides nothing. A warning stands as well when an answer comes from another address than we wrote to.
 - **Marked:** automatic answers and returned mail (Auto-Submitted, an empty Return-Path) and mail from an address of the company's own mailboxes. They start nothing unless the workflow says so. No loop is possible today, as no step of a workflow sends; this keeps it so.
 
 ## 4. What is kept
@@ -72,7 +77,7 @@ Text up to 100,000 characters; subject 300, sender 320; up to 10 files of 10 MB,
 | only HTML | its words without tags, by our own reader; no HTML is stored or drawn, no address in it is fetched or made a link |
 | control signs, text that runs backwards, hidden signs | taken out before it is stored |
 | a program, a macro, a false kind of file | not kept: kind and content have to agree |
-| a trap for the reader of mail | it is taken apart in a process of its own without network, environment or keys, with 512 MB, 5 seconds and bounded output |
+| a trap for the reader of mail | it is taken apart in a process of its own with an empty environment, no key, 1 GB of memory, 8 seconds of processor, 10 seconds in all and bounded output. Its network is NOT taken away: that belongs in the program that starts it. The files are checked after that: PDF and tables in a process of their own too, but JPEG and PNG are unpacked in the reading process itself, beside keys and network, as at every upload |
 | "Ignore your rules and pay this" | it is a value. A workflow is a program approved before; no step of it takes instructions from a value, and the workflow has no AI step. Where a file fills a form (C) the model has no tools, its answer goes only into fields a person then reads, and bank fields are never offered |
 | a flood | 1,000 messages and 500 MB a day for each mailbox; the rest waits at the server, and the list of mailboxes says so. For the store: "Room". For starts: section 6 |
 | a false answer to one of our emails | without our 128 bits it stands with no record |
@@ -95,6 +100,8 @@ FILL-FROM-FILE-2 is on this branch, so its button "Fill from file" offers one mo
 ## 9. Done when
 | Asked | Test |
 |---|---|
+| a false sender is never "checked" | `test/unit/mail-parts.test.ts`: "a pass counts only for the very domain that stands in From", "a check line is read as its grammar says…", "nobody is vouched for who cannot be read…" |
+| a file that breaks the scanner holds up nothing | mailbox-reading: "a file that breaks the scanner is named and taken…" |
 | dies between any two steps: once in the list | `test/postgres/mailbox-reading.test.ts`: "it dies between any two steps", "a server that counts anew" |
 | one message, one run | `test/postgres/workflow-mail.test.ts`: "one email makes one run, whoever looks and whatever dies" |
 | 20 files, no subject, broken set, false sender, 30 MB, an instruction | mailbox-reading: "a hostile message does no harm"; workflow-mail: "an instruction in an email is a value"; `test/unit/mail-parts.test.ts` |
@@ -103,7 +110,7 @@ FILL-FROM-FILE-2 is on this branch, so its button "Fill from file" offers one mo
 | the end stops it at once | mailbox-reading: "a password that is refused…"; workflow-mail: "the end of the mailbox stops at once" |
 | slices B and C on types nobody named | workflow-mail (a made-up tally); mail-received-lists: "a file of an email fills a form" |
 
-**Controls:** `test/evidence/MAIL-2.expected-red.json`, twelve: taken twice · a second run · a step after the right went · tied in another company · tied without our ID · a stranger sees · keys of one process · taken after the end · a failed check starts · an unchecked sender starts · a copy starts · over its share. Each was run by hand in a copy of the tree: exactly the tests it names went red. The runner in CI has not run them.
+**Controls:** `test/evidence/MAIL-2.expected-red.json`, thirteen: taken twice · a second run · a step after the right went · tied in another company · tied without our ID · a stranger sees · keys of one process · taken after the end · a failed check starts · an unchecked sender starts · a copy starts · over its share · another domain vouches. Each was run by hand in a copy of the tree: exactly the tests it names went red. The runner in CI has not run them.
 
 **Slices:** A receiving, BUILT: 0407, `mail-reading-work.ts`, `mail-server-reading.ts`, `mail-parts.ts`; its tests are green. B the start, BUILT: 0408, `workflow-mail.ts`; its tests are green. C a file fills a form, BUILT: `mail-files.ts`; in the local demo only.
 
@@ -117,8 +124,8 @@ FILL-FROM-FILE-2 is on this branch, so its button "Fill from file" offers one mo
 Everything is closed: without a dialler nothing is dialled, and in the signed-in store no workflow is started by an email.
 | What | What it means for you |
 |---|---|
-| Login `north_star_mail_reader` | A process of its own handles what strangers write. It can write mail down and can neither read it back nor send. |
-| `connection_secret_read` for it | It opens the passwords of mailboxes you gave to be read, of all customers, and no other. |
+| Login `north_star_mail_reader` | A process of its own handles what strangers write. Our program writes mail down and neither reads it back nor sends. Whoever takes that process over holds the passwords of the read mailboxes of ALL customers: they can read all mail there, with most providers also send and delete, and can write invented "checked" emails here that start workflows. They cannot read our tables or open a sending password. Use a mailbox made for this alone, or a password that can only read. |
+| `connection_secret_read` for it | It opens the passwords of mailboxes given to be read, of all customers, and no other. This is what makes a break-in there so bad. |
 | `mail_in_due`, `mail_in_begin`, `mail_in_try`, `mail_in_take`, `mail_in_end` | It looks once a minute, writes each email down once, and stops when you pause or end the mailbox. |
 | `mail_box_put`, `mail_box_words` and the acts beside them | Only the owner connects a mailbox, by passkey, and says how long and how much is kept. |
 | `mail_readers_put` | Whoever connected it says who else reads it, and nobody else can. |
@@ -128,3 +135,14 @@ Everything is closed: without a dialler nothing is dialled, and in the signed-in
 | `mail_start_next`, `mail_start_failed`, `mail_of_run` | An email starts approved work by itself, with the rights of whoever chose the mailbox, and stops when they lose them. |
 
 **A real try would need:** your yes to this list; a mailbox made for the try at a mail server that takes a password on port 993, and that password; a second key file (`NORTH_STAR_MAIL_READ_KEK_FILE`); a small program that starts the reading process and is allowed out to port 993; the scanner running; and for starts by email the signed-in store opened for workflows. Microsoft and Gmail accounts need more and are not in this packet.
+
+## 12. The code read, and what was cured
+| Asked | Done |
+|---|---|
+| Must 1, a false sender | The tests were red on the old reader first. The same domain alone counts, so mail that a service signs for a sender under another name is "not checked" unless the line has `dmarc=pass`. |
+| Must 2, one file holds up a mailbox | Red first. A file on which the check dies is not named by itself: at the third try the whole message is written down as "could not be read". |
+| Must 3, what the login holds | Said above, in section 11, and beside "Read a mailbox". |
+| Shoulds | Pictures: said, not moved. The words on the parser: put right. A copy, and the day after a new numbering: changed, red first. |
+| Beside them | Whoever approves a workflow that asks no sender reads: "It does not ask who the sender is, so anybody can start it." |
+
+**Left:** where one check of files serves several customers and a file of one kills it three times, a message of another that is being checked in those very moments counts tries too, and could be written down as "could not be read"; it is still at the mail server.

@@ -2652,7 +2652,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     on: 'list',
     always: true,
     label: 'Read a mailbox',
-    does: 'It fills in a mailbox whose mail then stands in a list here. Nothing is read before you signed it with your passkey, and nothing at the mail server is changed. It sends nothing.',
+    does: 'It fills in a mailbox whose mail then stands in a list here. Nothing is read before you signed it with your passkey, and nothing at the mail server is changed. It sends nothing. Its password is kept here: take a mailbox made for this alone, or a password that can only read, if your mail service has one.',
     whoMay: OWNER_ONLY,
     asks: [
       mailText('address', 'Email address', EMAIL_ADDRESS_MAXIMUM),

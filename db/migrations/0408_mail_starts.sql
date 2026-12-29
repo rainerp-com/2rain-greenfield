@@ -102,8 +102,10 @@ CREATE TRIGGER no_delete BEFORE DELETE OR TRUNCATE ON platform.mail_starts
 
 -- Whether an email fits what a workflow was approved for: null, it does not and
 -- nothing is said of it; `waits`, it starts; else why it starts nothing. Every
--- condition has to hold; letter case does not count.
-CREATE FUNCTION north_star_internal.mail_fits(m platform.mail_received,asks jsonb) RETURNS text
+-- condition has to hold; letter case does not count. It is a copy where the same
+-- email came before and waits or started for this very workflow; after a new
+-- numbering whatever stood before is enough, or a moved mailbox would start anew.
+CREATE FUNCTION north_star_internal.mail_fits(m platform.mail_received,workflow text,asks jsonb) RETURNS text
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE wants jsonb := coalesce(asks->'where','{}'::jsonb); takes jsonb := coalesce(asks->'takes','[]'::jsonb); has_file boolean; BEGIN
   IF asks IS NULL OR m.blanked_at IS NOT NULL OR 'unreadable' = ANY(m.notes) THEN RETURN NULL; END IF;
@@ -118,7 +120,9 @@ DECLARE wants jsonb := coalesce(asks->'where','{}'::jsonb); takes jsonb := coale
     IF has_file IS DISTINCT FROM (wants->>'files' = 'with') THEN RETURN NULL; END IF; END IF;
   RETURN CASE
     WHEN EXISTS (SELECT FROM platform.mail_received z WHERE z.connection_id = m.connection_id AND z.start_digest = m.start_digest
-      AND (z.taken_at,z.message_id) < (m.taken_at,m.message_id)) THEN 'copy'
+      AND (z.taken_at,z.message_id) < (m.taken_at,m.message_id)
+      AND ('renumbered' = ANY(m.notes) OR EXISTS (SELECT FROM platform.mail_starts x
+        WHERE (x.tenant_id,x.environment_id,x.message_id,x.workflow_id)=(z.tenant_id,z.environment_id,z.message_id,workflow) AND x.became IN ('waits','started')))) THEN 'copy'
     WHEN 'renumbered' = ANY(m.notes) AND (m.written_at IS NULL OR m.written_at < north_star_internal.mail_read_since(m.connection_id)) THEN 'older'
     WHEN m.sender_check = 'failed' AND NOT takes ? 'failedCheck' THEN 'checkFailed'
     WHEN m.sender_check = 'notChecked' AND wants ? 'sender' AND NOT takes ? 'notChecked' THEN 'notChecked'
@@ -137,7 +141,7 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
         CASE WHEN f.fits = 'waits' AND s.state = 'paused' THEN 'paused' WHEN f.fits = 'waits' AND s.state <> 'active' THEN 'holder' ELSE f.fits END,m.came_at
       FROM platform.mail_received m JOIN platform.schedules s ON (s.tenant_id,s.environment_id,s.company_id)=(m.tenant_id,m.environment_id,m.company_id)
         AND s.payload->>'mailbox' = m.connection_id::text AND s.state <> 'ended'
-      CROSS JOIN LATERAL (SELECT north_star_internal.mail_fits(m,north_star_internal.mail_asked_by(m.tenant_id,m.environment_id,s.payload #>> '{starts,id}')) AS fits) f
+      CROSS JOIN LATERAL (SELECT north_star_internal.mail_fits(m,s.payload #>> '{starts,id}',north_star_internal.mail_asked_by(m.tenant_id,m.environment_id,s.payload #>> '{starts,id}')) AS fits) f
       WHERE m.message_id = message AND f.fits IS NOT NULL
     ON CONFLICT DO NOTHING $$;
 DO $$ BEGIN
@@ -244,7 +248,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
         WHEN NOT north_star_internal.mail_may_read(t,e,s.owner_principal_id,m.connection_id) THEN 'noRight'
         WHEN mail.blanked_at IS NOT NULL OR north_star_internal.mail_over(b,mail.taken_at) THEN 'gone'
         -- The version that is live now, which may ask for something else.
-        ELSE nullif(coalesce(north_star_internal.mail_fits(mail,north_star_internal.mail_asked_by(t,e,m.workflow_id)),'otherVersion'),'waits') END;
+        ELSE nullif(coalesce(north_star_internal.mail_fits(mail,m.workflow_id,north_star_internal.mail_asked_by(t,e,m.workflow_id)),'otherVersion'),'waits') END;
       IF why IS NULL THEN
         PERFORM north_star_internal.mail_start_became(m,'started');
         RETURN QUERY SELECT m.message_id,m.workflow_id,m.schedule_id,m.company_id;

@@ -685,10 +685,11 @@ test(
                 ),
                 [false],
               );
-              // Those two are read now; nothing else but the two new ones came.
-              assert.equal(rows.length - before, 2 + 2, JSON.stringify(fresh));
+              // Those two are read now, and “Dies”, which stood under a made-up
+              // digest; nothing else but the two new ones came.
+              assert.equal(rows.length - before, 3 + 2, JSON.stringify(fresh));
               // What stood already takes nothing of the day's room.
-              assert.equal(await counted(), today + 2 + 2);
+              assert.equal(await counted(), today + 3 + 2);
             },
           );
 
