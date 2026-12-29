@@ -721,6 +721,11 @@ test('MAIL-1: what an act came to at an outside service stands on the page of an
   // Nothing to press again, and nobody is told more than that it was not done.
   assert.doesNotMatch(not.html!, /<form/u);
   assert.match(cameBackPage(null).html!, /Nothing was changed/u);
+  // Only what is not known yet is asked again, and by a link too.
+  assert.doesNotMatch(done.html!, /http-equiv/u);
+  const asks = cameBackPage({ ...told, lookAgain: '?state=a&b' }).html!;
+  assert.match(asks, /http-equiv="refresh" content="5;url=\?state=a&amp;b"/u);
+  assert.match(asks, /data-step-look-again href="\?state=a&amp;b"/u);
 });
 
 /** Every kind of ask, lines, and a right in a second company. */

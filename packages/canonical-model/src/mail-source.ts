@@ -71,6 +71,8 @@ export const MAIL_TAKEN = 'sent' satisfies EmailOutcome;
 export const MAILBOX_STANDS = {
   live: 'It sends',
   needsPasskey: 'It waits for the owner’s passkey',
+  needsTest:
+    'No paper goes yet: send a test, then say which sender stands on it',
   signInRefused:
     'Paused: its sign-in is not accepted any more. Give the new password, or sign in again at Outlook',
   hostRefused:
@@ -313,6 +315,7 @@ registerEngineSourceProvider({
               { label: 'Connect a mailbox', does: 'connectMailbox' },
               { label: 'Connect Outlook', does: 'connectOutlook' },
               { label: 'Send a test', does: 'testMailbox' },
+              { label: 'Who the test is from', does: 'seeSender' },
               { label: 'Name and signature', does: 'wordMailbox' },
               { label: 'New password', does: 'renewMailbox' },
               { label: 'Sign in again', does: 'signInMailbox' },

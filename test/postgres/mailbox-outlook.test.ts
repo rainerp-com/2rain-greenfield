@@ -73,7 +73,7 @@ test(
         const outlook = standInOutlook();
         const { state } = outlook;
         // One worker, as the process is: it keeps its short keys to itself.
-        const work = m.worker({ keyring, outlook: outlook.app });
+        let work = m.worker({ keyring, outlook: outlook.app });
         const engines = new Map(
           mailboxEngines({
             pool: m.runtimePool,
@@ -106,6 +106,11 @@ test(
               carry: null,
             });
           });
+        /** What the page of the way back says later, by the state alone. */
+        const look = (query: URLSearchParams, person = MANAGER) =>
+          w.runtime.entry.run(person, (view) =>
+            back(view, new URLSearchParams({ state: query.get('state')! })),
+          );
         /** To Microsoft, and back with a code. */
         const signIn = async (
           kind: StepEngineKind,
@@ -224,18 +229,42 @@ test(
                 email: undefined,
               });
               assert.equal(first.told.ok, true);
+              assert.equal(
+                (await look(first.query)).lookAgain,
+                `?${new URLSearchParams({ state: first.query.get('state')! }).toString()}`,
+              );
               const again = await w.runtime.entry.run(MANAGER, (view) =>
                 back(view, first.query),
               );
               assert.equal(again.ok, false, 'a sign-in worked twice');
               await work.poll();
               assert.deepEqual(await outcomes(), [null, 'noAddress']);
+              const nobody = await look(first.query);
+              assert.deepEqual(
+                [nobody.ok, nobody.lookAgain],
+                [false, undefined],
+              );
+              assert.match(nobody.says, /names no email address/u);
+              assert.match(
+                (await look(first.query, BUYER)).says,
+                /This sign-in is not yours/u,
+                'another person was told of a sign-in',
+              );
+              // Began, and never came back.
+              assert.match(
+                (await look(stranger.query)).says,
+                /not come back from Microsoft yet/u,
+              );
               const forged = await signIn('connectOutlook', {
                 aud: 'another-app',
               });
               assert.equal(forged.told.ok, true);
               await work.poll();
               assert.deepEqual((await outcomes()).at(-1), 'refused');
+              assert.match(
+                (await look(forged.query)).says,
+                /answer could not be used.* Begin again/u,
+              );
               assert.deepEqual(await boxes(), []);
               // Too late.
               const begun = await act('connectOutlook', { dayLimit: '100' });
@@ -253,6 +282,13 @@ test(
                 ),
               );
               assert.equal(late.ok, false);
+              await pool.query(
+                "UPDATE platform.mail_sign_ins SET begun_at = begun_at - interval '11 minutes' WHERE returned_at IS NULL",
+              );
+              assert.match(
+                (await look(stranger.query)).says,
+                /not finished in time/u,
+              );
             },
           );
 
@@ -293,6 +329,39 @@ test(
                 const [taken, says] = await visit(MANAGER);
                 assert.equal(taken, 200, says);
                 assert.match(says, /You are signed in at Microsoft/u);
+                // The page asks again by itself, and its address has no code.
+                const next =
+                  /http-equiv="refresh" content="5;url=([^"]+)"/u.exec(
+                    says,
+                  )![1]!;
+                assert.equal(
+                  next,
+                  `?${new URLSearchParams({ state: query.get('state')! }).toString()}`,
+                );
+                const waits = await (
+                  await fetch(`${open.baseUrl}/steps/back${next}`, MANAGER)
+                ).text();
+                assert.match(waits, /You are signed in at Microsoft/u);
+                // From another site a browser brings no strict cookie: only a
+                // demo that has this way back gives a looser one.
+                for (const [base, site] of [
+                  [open.baseUrl, 'Lax'],
+                  [w.app.baseUrl, 'Strict'],
+                ] as const) {
+                  const switched = await fetch(base, {
+                    method: 'POST',
+                    redirect: 'manual',
+                    headers: {
+                      origin: base,
+                      'content-type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams({ localDemoActAs: 'manager' }),
+                  });
+                  assert.equal(
+                    switched.headers.get('set-cookie'),
+                    `northstar-demo-actor=manager; Path=/; HttpOnly; SameSite=${site}`,
+                  );
+                }
                 assert.equal((await visit(MANAGER))[0], 403);
               } finally {
                 await open.close();
@@ -308,8 +377,32 @@ test(
           await t.test(
             'the mailbox Microsoft named waits for the passkey and then sends, with one key for several emails',
             async () => {
-              assert.equal((await signIn('connectOutlook')).told.ok, true);
+              // Our own key at Microsoft ran out: told as that, and in the log.
+              state.scenario = 'app-key-ended';
+              const ours = await signIn('connectOutlook');
               await work.poll();
+              assert.equal((await outcomes()).at(-1), 'appRefused');
+              assert.match(
+                (await look(ours.query)).says,
+                /this app’s own key.*nothing you did/u,
+              );
+              assert.match(
+                m.logs.join(''),
+                /^MAIL_APP_KEY_REFUSED provider=microsoft code=7000222 /mu,
+              );
+              state.scenario = 'connect';
+              // Begun before the other one stood; it comes back after that.
+              const second = await act('connectOutlook', { dayLimit: '100' });
+              assert.ok(second.kind === 'done');
+              const good = await signIn('connectOutlook');
+              assert.equal(good.told.ok, true);
+              await work.poll();
+              const stands = await look(good.query);
+              assert.equal(stands.ok, true);
+              assert.match(
+                stands.says,
+                /stands in your list.*passkey.*Send a test/u,
+              );
               const [made, ...more] = await boxes();
               assert.deepEqual(more, []);
               assert.equal(made!.address, 'office@harbour.example');
@@ -319,6 +412,67 @@ test(
               const terms = await m.signer.review(COMPANY, box);
               assert.equal(terms.address, 'office@harbour.example');
               await m.signer.sign(COMPANY, box);
+              const asked = new URL(second.away!.href).searchParams;
+              state.claims = claimsOf(asked.get('nonce')!, {
+                sub: 'someone-new',
+              });
+              const twice = new URLSearchParams({
+                code: 'made up code',
+                state: asked.get('state')!,
+              });
+              await w.runtime.entry.run(MANAGER, (view) => back(view, twice));
+              await work.poll();
+              assert.equal((await outcomes()).includes('taken'), true);
+              assert.match(
+                (await look(twice)).says,
+                /used by another mailbox/u,
+              );
+              assert.equal((await boxes())[0]!.id, box);
+
+              // No paper before the owner saw from where a test came.
+              const early = await w.issuedNote(clinic, 'Early');
+              const page = w.path('fee_note', early);
+              const no = await w.send(page);
+              assert.equal(
+                no.sent,
+                false,
+                'a paper went before a test was seen',
+              );
+              assert.match(no.html, /which sender stands on its emails/u);
+              assert.deepEqual(await w.outbox(early), []);
+              const see = (sender: string) => act('seeSender', { sender }, box);
+              const before = await see('office@harbour.example');
+              assert.ok(before.kind === 'refused');
+              assert.match(before.sentence!, /No test went/u);
+              assert.equal((await act('testMailbox', {}, box)).kind, 'done');
+              await work.poll();
+              assert.match(state.taken.at(-1)!, /To: office@harbour\.example/u);
+              const other = await see('office@another.example');
+              assert.ok(other.kind === 'refused');
+              assert.match(other.sentence!, /not the address of this mailbox/u);
+              // Not by the page alone.
+              const { rows: at } = await pool.query<{ revision: string }>(
+                'SELECT revision::text FROM platform.mailboxes WHERE connection_id=$1',
+                [box],
+              );
+              await assert.rejects(
+                m.as(m.manager, 'SELECT platform.mail_box_words($1,$2,$3,$4)', [
+                  COMPANY,
+                  box,
+                  at[0]!.revision,
+                  { senderSeen: 'office@another.example' },
+                ]),
+                /mail\.senderOther/u,
+              );
+              assert.equal((await see('Office@harbour.example')).kind, 'done');
+              assert.equal(
+                (await see('office@harbour.example')).kind,
+                'nothing',
+              );
+              state.taken.length = 0;
+              state.signedWith.length = 0;
+              // The next worker has no short key yet.
+              work = m.worker({ keyring, outlook: outlook.app });
               state.calls.length = 0;
               const one = await m.sendIssued('One', clinic);
               const two = await m.sendIssued('Two', clinic);
@@ -464,17 +618,56 @@ test(
               await work.poll();
               assert.equal((await boxes())[0]!.paused, 'signInRefused');
               state.scenario = 'connect';
-              await signIn('signInMailbox', { sub: 'somebody-else' }, box);
+              const another = await signIn(
+                'signInMailbox',
+                { sub: 'somebody-else' },
+                box,
+              );
               await work.poll();
               assert.equal((await outcomes()).at(-1), 'otherAccount');
+              assert.match(
+                (await look(another.query)).says,
+                /another account than the one/u,
+              );
               assert.equal(
                 (await boxes())[0]!.paused,
                 'signInRefused',
                 'another account took the place of the mailbox',
               );
-              await signIn('signInMailbox', {}, box);
+              const same = await signIn('signInMailbox', {}, box);
               await work.poll();
+              const goesOn = await look(same.query);
+              assert.equal(goesOn.ok, true);
+              assert.match(goesOn.says, /accepts the sign-in again/u);
               assert.equal((await boxes())[0]!.paused, null);
+              await m.later('2 minutes', waits.messageId);
+              await work.poll();
+              assert.equal((await events(waits.recordId)).at(-1), 'sent');
+            },
+          );
+
+          await t.test(
+            'our own key at Microsoft runs out: said as that, no mailbox is paused, and it goes on by itself once renewed',
+            async () => {
+              state.turns.push({ status: 401 });
+              state.scenario = 'app-key-ended';
+              m.logs.length = 0;
+              const waits = await m.sendIssued('Ours', clinic);
+              await work.poll();
+              assert.equal(
+                (await events(waits.recordId)).at(-1),
+                'later:appRefused',
+              );
+              assert.equal((await boxes())[0]!.paused, null);
+              assert.equal(
+                m.logs.join(''),
+                'MAIL_APP_KEY_REFUSED provider=microsoft code=7000222 renew the key of this app at Microsoft\n',
+              );
+              assert.match(
+                (await m.told(waits.at))!,
+                /this app’s own key.*needs nothing from you/u,
+              );
+              state.scenario = 'connect';
               await m.later('2 minutes', waits.messageId);
               await work.poll();
               assert.equal((await events(waits.recordId)).at(-1), 'sent');
@@ -498,6 +691,16 @@ test(
                 [box],
               );
               assert.equal(rowCount, 0);
+              const down = await signIn('connectOutlook');
+              // Microsoft is not there: no recorded answer fits.
+              state.scenario = 'renew';
+              await work.poll();
+              assert.equal((await outcomes()).at(-1), 'notReached');
+              assert.match(
+                (await look(down.query)).says,
+                /could not be reached/u,
+              );
+              state.scenario = 'connect';
               await signIn('connectOutlook');
               await pool.query(
                 "UPDATE platform.staff_accounts SET status='inactive' WHERE principal_id=$1",

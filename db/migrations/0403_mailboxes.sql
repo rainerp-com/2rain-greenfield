@@ -111,7 +111,7 @@ CREATE TRIGGER standing_never_a_person BEFORE INSERT OR UPDATE OF connected_by O
 CREATE TABLE platform.mailbox_events (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid NOT NULL,
   revision bigint NOT NULL,
-  what text NOT NULL CHECK (what IN ('filledIn','connected','words','password','paused','takenOver','ended')),
+  what text NOT NULL CHECK (what IN ('filledIn','connected','words','password','paused','takenOver','senderSeen','ended')),
   reason text CHECK (reason ~ '^[a-zA-Z]{1,40}$'), principal_id uuid,
   at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (connection_id,revision),
@@ -373,10 +373,27 @@ DECLARE p uuid := north_star_internal.mail_owner(company); b platform.mailboxes;
   PERFORM north_star_internal.mail_box_event(b,'password',NULL,p);
   RETURN b.revision; END $$;
 
+-- A mailbox at Outlook names its address by what Microsoft says of the account,
+-- which does not prove from where its emails come. So a test goes first, and the
+-- owner says which sender stands on it, before any paper does.
+CREATE FUNCTION north_star_internal.mail_sender_seen(b platform.mailboxes) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT b.sender <> 'outlook' OR EXISTS (SELECT FROM platform.mailbox_events v WHERE v.connection_id = b.connection_id AND v.what = 'senderSeen') $$;
+
+-- What the owner says of it: its words, or the sender they saw on a test.
 CREATE FUNCTION platform.mail_box_words(company uuid,connection uuid,expected bigint,said jsonb) RETURNS bigint
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p uuid := north_star_internal.mail_owner(company); b platform.mailboxes; BEGIN
-  PERFORM north_star_internal.mail_box_locked(company,connection,expected);
+  b := north_star_internal.mail_box_locked(company,connection,expected);
+  IF said ? 'senderSeen' THEN
+    IF north_star_internal.mail_sender_seen(b) THEN RAISE EXCEPTION 'mail.mailboxChanged'; END IF;
+    IF NOT EXISTS (SELECT FROM platform.document_email_mailboxes x JOIN platform.document_emails m USING (tenant_id,environment_id,message_id)
+        WHERE x.connection_id = connection AND m.purpose = 'test'
+          AND north_star_internal.document_email_state(m.tenant_id,m.environment_id,m.message_id) = 'sent') THEN RAISE EXCEPTION 'mail.testFirst'; END IF;
+    IF lower(said->>'senderSeen') IS DISTINCT FROM lower(b.address) THEN RAISE EXCEPTION 'mail.senderOther'; END IF;
+    UPDATE platform.mailboxes x SET revision = x.revision+1 WHERE x.connection_id = connection RETURNING * INTO b;
+    PERFORM north_star_internal.mail_box_event(b,'senderSeen',NULL,p);
+    RETURN b.revision; END IF;
   <<words>> BEGIN
     UPDATE platform.mailboxes x SET revision = x.revision+1, sender_name = said->>'name', signature = said->>'signature',
         answers_to = said->>'answersTo', day_limit = (said->>'dayLimit')::integer
@@ -826,7 +843,8 @@ DECLARE b platform.mailboxes; BEGIN
   b := north_star_internal.mail_box_sends(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company);
   IF b.connection_id IS NULL THEN RETURN; END IF;
   RETURN QUERY SELECT b.connection_id,b.revision,b.sender,b.address,b.sender_name,b.signature,b.answers_to,
-    coalesce(b.paused,CASE WHEN NOT EXISTS (SELECT FROM platform.connections c WHERE c.connection_id = b.connection_id AND c.status = 'active') THEN 'needsPasskey' END),
+    coalesce(b.paused,CASE WHEN NOT EXISTS (SELECT FROM platform.connections c WHERE c.connection_id = b.connection_id AND c.status = 'active') THEN 'needsPasskey'
+      WHEN NOT north_star_internal.mail_sender_seen(b) THEN 'needsTest' END),
     b.day_limit,greatest(0,b.day_limit - north_star_internal.mail_handed_today(b) - north_star_internal.mail_waiting(b)); END $$;
 
 -- What this person may do with the mail of a company, for a button to show. Each
@@ -844,7 +862,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp A
   IF NOT coalesce(north_star_internal.standing_is_owner(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),
       north_star_internal.connection_principal()),false) THEN RETURN; END IF;
   RETURN QUERY SELECT b.connection_id,b.revision,b.sender,b.address,b.sender_name,b.signature,b.answers_to,b.host,b.port,b.user_name,
-      CASE WHEN b.ended_at IS NOT NULL THEN 'ended' WHEN c.status = 'draft' THEN 'needsPasskey' ELSE coalesce(b.paused,'live') END,
+      CASE WHEN b.ended_at IS NOT NULL THEN 'ended' WHEN c.status = 'draft' THEN 'needsPasskey' ELSE coalesce(b.paused,CASE WHEN north_star_internal.mail_sender_seen(b) THEN 'live' ELSE 'needsTest' END) END,
       coalesce(b.ended_at,b.paused_at,b.created_at),b.day_limit,north_star_internal.mail_handed_today(b),north_star_internal.mail_waiting(b),
       north_star_internal.mail_person_name(b.tenant_id,b.environment_id,b.connected_by),
       north_star_internal.standing_is_owner(b.tenant_id,b.environment_id,b.connected_by),

@@ -199,6 +199,8 @@ export interface StepCameBack {
   readonly title: string;
   readonly ok: boolean;
   readonly says: string;
+  /** Not known yet: the page asks again by itself, at this query. */
+  readonly lookAgain?: string;
 }
 /** It is said on the page of any act: done, or why it was not. */
 export const cameBackAnswer = (told: StepCameBack | null): StepAnswer => {

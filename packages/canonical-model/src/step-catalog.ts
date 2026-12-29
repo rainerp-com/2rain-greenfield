@@ -109,6 +109,7 @@ export type StepEngineKind =
   | 'signInMailbox'
   | 'wordMailbox'
   | 'testMailbox'
+  | 'seeSender'
   | 'takeOverMailbox'
   | 'endMailbox'
   | 'mailWent'
@@ -2076,7 +2077,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
   connectOutlook: mailAct('connectOutlook', MAIL_SOURCES.mailboxes, {
     on: 'list',
     label: 'Connect Outlook',
-    does: 'It leads to the sign-in of Microsoft, where the mailbox is chosen that your company sends its papers from. Nothing goes from it before you signed it with your passkey.',
+    does: 'It leads to the sign-in of Microsoft, where the mailbox is chosen that your company sends its papers from. Nothing goes from it before you signed it with your passkey, and no paper before you saw a test.',
     whoMay: OWNER_ONLY,
     asks: MAILBOX_WORDS,
     reads: ['what Microsoft will ask you for, and that it needs your passkey'],
@@ -2119,6 +2120,21 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
     reads: ['to which address it goes, and how many may still go today'],
     again: 'The same press sends one test, however often it is sent.',
     undo: 'An email that went cannot be taken back.',
+  }),
+  seeSender: mailAct('seeSender', MAIL_SOURCES.mailboxes, {
+    label: 'Say who the test is from',
+    does: 'It writes down which sender you saw on the test. Papers may go from this mailbox after that, and only when it is the address of the mailbox.',
+    whoMay: OWNER_ONLY,
+    asks: [
+      mailText(
+        'sender',
+        'The address the test came from',
+        EMAIL_ADDRESS_MAXIMUM,
+      ),
+    ],
+    reads: ['which mailbox it is and which address you saw'],
+    again: 'A second press finds it written down and changes nothing.',
+    undo: { entry: 'endMailbox' },
   }),
   takeOverMailbox: mailAct('takeOverMailbox', MAIL_SOURCES.mailboxes, {
     label: 'Take over',

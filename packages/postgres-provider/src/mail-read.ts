@@ -130,7 +130,7 @@ registerEngineSourceReader({
       text: `SELECT b.connection_id::text AS row_id, b.revision::text AS version, b.address,
                     ${sqlOptions('b.sender', byKey(MAILBOX_WAYS, mailboxWay))} AS way,
                     ${sqlOptions('b.stands', byKey<MailboxStands>(MAILBOX_STANDS, mailboxState))} AS stands, b.since, b.handed_today,
-                    CASE WHEN b.stands = 'live' THEN greatest(0, b.day_limit - b.handed_today - b.waiting) ELSE 0 END AS left_today,
+                    CASE WHEN b.stands IN ('live','needsTest') THEN greatest(0, b.day_limit - b.handed_today - b.waiting) ELSE 0 END AS left_today,
                     b.connected_by, b.answers_to
                FROM north_star_internal.mail_boxes_read($1::uuid) b WHERE $2::uuid[] IS NULL OR b.connection_id = ANY($2::uuid[])`,
       values,

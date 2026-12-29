@@ -43,7 +43,13 @@ export function emailNotices(input: {
   return [
     ...(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : []),
     ...(mailbox?.paused
-      ? [DOCUMENT_EMAIL_REFUSALS['openItem.emailMailboxPaused']!]
+      ? [
+          DOCUMENT_EMAIL_REFUSALS[
+            mailbox.paused === 'needsTest'
+              ? 'openItem.emailSenderNotSeen'
+              : 'openItem.emailMailboxPaused'
+          ]!,
+        ]
       : mailbox && mailbox.leftToday <= 0
         ? [DOCUMENT_EMAIL_REFUSALS['openItem.emailDayLimit']!]
         : []),

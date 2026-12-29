@@ -219,6 +219,7 @@ const errorKind = (error: unknown): string => {
  * one: the tests' transport answers from recorded answers. */
 export interface OutlookApp {
   readonly clientId: string;
+  /** Read for every call: a renewed one counts at once, without a restart. */
   readonly clientSecret: string;
   readonly redirect: string;
   readonly transport: (keys: SecretResolver) => ConnectorTransport;
@@ -282,10 +283,16 @@ export function registerMailOutboxWork(options: MailOutboxOptions) {
     const good = new Map<string, number>();
     const storedAt = new Map<string, number>();
 
+    /** For who runs this app: nobody else can renew its key at Microsoft. */
+    const appRefused = (code: number) =>
+      report(
+        `MAIL_APP_KEY_REFUSED provider=microsoft code=${String(code)} renew the key of this app at Microsoft\n`,
+      );
+
     const outlookKey = async (
       scope: Scope,
       fresh: boolean,
-    ): Promise<'ready' | 'notReached' | 'signInAgain'> => {
+    ): Promise<'ready' | 'notReached' | 'signInAgain' | 'appRefused'> => {
       const id = scope.connection_id;
       if (!fresh && (good.get(id) ?? 0) > clocks.wall()) return 'ready';
       good.delete(id);
@@ -337,8 +344,13 @@ export function registerMailOutboxWork(options: MailOutboxOptions) {
             storedAt.set(id, clocks.wall());
           },
         );
-        if (answer.kind === 'refused')
+        if (answer.kind === 'refused') {
+          if (answer.appRefused !== undefined) {
+            appRefused(answer.appRefused);
+            return 'appRefused';
+          }
           return answer.signInAgain ? 'signInAgain' : 'notReached';
+        }
         // A minute early, so that none ends on its way.
         good.set(id, clocks.wall() + Math.max(0, answer.seconds - 60) * 1000);
         return 'ready';
@@ -369,7 +381,8 @@ export function registerMailOutboxWork(options: MailOutboxOptions) {
             ].join('|'),
           ),
         });
-      type Became = 'connected' | 'refused' | 'noAddress' | 'notReached';
+      type Became =
+        'connected' | 'refused' | 'noAddress' | 'notReached' | 'appRefused';
       let became: Became = 'notReached';
       let person: { account: string; address: string } | null = null;
       let sealed: SealedSecret | null = null;
@@ -411,7 +424,10 @@ export function registerMailOutboxWork(options: MailOutboxOptions) {
               );
           },
         );
-        if (answer.kind === 'refused') became = 'refused';
+        if (answer.kind === 'refused') {
+          became = answer.appRefused === undefined ? 'refused' : 'appRefused';
+          if (answer.appRefused !== undefined) appRefused(answer.appRefused);
+        }
       } catch (error) {
         report(
           `MAIL_SIGN_IN_FAILED sign_in=${one.sign_in_id} ${errorKind(error)}\n`,

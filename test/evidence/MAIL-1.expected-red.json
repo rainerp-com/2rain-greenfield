@@ -303,6 +303,40 @@
           "expected": "another-app"
         }
       ]
+    },
+    {
+      "name": "mail-paper-before-the-sender-was-seen",
+      "claim": "No paper goes from a mailbox at Outlook before its owner said which sender stands on a test.",
+      "file": "db/migrations/0404_outlook.sql",
+      "original": "  IF NOT north_star_internal.mail_sender_seen(b) AND EXISTS",
+      "replacement": "  IF false AND EXISTS",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the mailbox Microsoft named waits for the passkey and then sends, with one key for several emails",
+          "expected": "a paper went before a test was seen"
+        }
+      ]
+    },
+    {
+      "name": "mail-sign-in-told-to-another",
+      "claim": "What became of a sign-in at Microsoft is told to the one person who began it.",
+      "file": "db/migrations/0404_outlook.sql",
+      "original": "s.sign_in_id,s.principal_id)\n      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,sign_in,north_star_internal.connection_principal())",
+      "replacement": "s.sign_in_id)\n      =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,sign_in)",
+      "test": {
+        "files": ["test/postgres/mailbox-outlook.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/mailbox-outlook.test.ts",
+          "name": "the way back is of one person, once; another person and a second time get nothing",
+          "expected": "another person was told of a sign-in"
+        }
+      ]
     }
   ]
 }

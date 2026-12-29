@@ -72,7 +72,7 @@ export type OutlookTurn =
 export function standInOutlook() {
   const state = {
     /** Which recorded answers a call for a key gets: a folder of fixtures. */
-    scenario: 'connect' as 'connect' | 'renew' | 'ended',
+    scenario: 'connect' as 'connect' | 'renew' | 'ended' | 'app-key-ended',
     /** What the ID token of the next sign-in says. */
     claims: claimsOf('') as Record<string, unknown>,
     /** The answers to the next sends; after them 202. */

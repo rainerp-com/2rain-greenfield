@@ -12497,7 +12497,7 @@ export function cameBackPage(
     { url: '/', link: () => null, requestKey: '', changes: () => [] },
   );
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card step-page">${html}</main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${told?.lookAgain ? `<meta http-equiv="refresh" content="5;url=${escapeHtml(told.lookAgain)}">` : ''}<link rel="icon" href="data:,"><title>${escapeHtml(title)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card step-page">${html}${told?.lookAgain ? `<p><a data-step-look-again href="${escapeHtml(told.lookAgain)}">Look again</a></p>` : ''}</main></body></html>`,
     statusCode: status,
   });
 }

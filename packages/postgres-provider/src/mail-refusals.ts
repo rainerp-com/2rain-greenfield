@@ -20,6 +20,14 @@ export const MAIL_REFUSED: Readonly<
     'unavailable',
     'The person who connected it is still here and holds the owner’s seat, so there is nothing to take over.',
   ],
+  'mail.testFirst': [
+    'unavailable',
+    'No test went from this mailbox yet. Press “Send a test” first and wait until it arrived. Nothing was changed.',
+  ],
+  'mail.senderOther': [
+    'unavailable',
+    'That is not the address of this mailbox, so no paper goes from it. If you typed it wrong, do it again. If the test really came from another address, end this mailbox and connect the right one.',
+  ],
   'mail.notUnknown': [
     'changed',
     'It is known by now what became of this email. Look at it again.',

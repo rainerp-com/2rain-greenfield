@@ -118,6 +118,7 @@ test('MAIL-1: Outlook: a key that is not taken is renewed once, then the person 
 
 test('MAIL-1: Outlook: without a key, or too late, nothing is handed over', async () => {
   for (const [key, wanted] of [
+    ['appRefused', { outcome: 'later', reason: 'appRefused' }],
     ['notReached', { outcome: 'later', reason: 'serverNotReached' }],
     [
       'signInAgain',
@@ -207,6 +208,22 @@ test('MAIL-1: a call for a key gives the caller no key, and refuses one who keep
     () => assert.fail('there is no key to keep'),
   );
   assert.deepEqual(refused, { kind: 'refused', signInAgain: true });
+  // Ours, and no reason to ask a person to sign in again.
+  const ours = await renewOutlookKey(
+    new RecordedTransport(
+      loadConnectorFixtures('mail-outlook', 'app-key-ended'),
+      { resolver: resolver() },
+    ),
+    'one',
+    OUTLOOK_APP.clientId,
+    { appSecret: slot('app_secret'), refresh: slot('refresh') },
+    () => assert.fail('there is no key to keep'),
+  );
+  assert.deepEqual(ours, {
+    kind: 'refused',
+    signInAgain: false,
+    appRefused: 7000222,
+  });
 });
 
 test('MAIL-1: an email goes to its one address as text, and only there', () => {

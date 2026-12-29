@@ -156,6 +156,8 @@ const PORTS: readonly StepChoice[] = [
 ];
 const SIGN =
   'Then open Decisions, choose “Connect a provider account” and sign it with your passkey. Nothing goes from it before that.';
+const TEST_FIRST =
+  'Send a test after that and say which address it came from: no paper goes before.';
 const MICROSOFT =
   'Is your company’s mail at Microsoft? It takes passwords away from sending, step by step from the end of January 2027, so this way will not last there.';
 
@@ -207,10 +209,58 @@ const stateDigest = (state: string) =>
 const STATE = /^([0-9a-f-]{36})\.[A-Za-z0-9_-]{43}$/u;
 const signInOf = (state: string) => openedRecordKey(state, 'mail sign-in');
 
+/** What became of a sign-in, for the person who began it, and what to do. */
+const SIGN_IN_TOLD: Readonly<
+  Record<string, { readonly ok: boolean; readonly says: string }>
+> = {
+  connected: {
+    ok: true,
+    says: `The mailbox stands in your list. ${SIGN} ${TEST_FIRST}`,
+  },
+  goesOn: {
+    ok: true,
+    says: 'Outlook accepts the sign-in again. What waited goes on by itself. The list of mailboxes says how it stands.',
+  },
+  begun: {
+    ok: false,
+    says: 'You have not come back from Microsoft yet. Finish the sign-in there, or begin again from the list of mailboxes.',
+  },
+  refused: {
+    ok: false,
+    says: 'Microsoft’s answer could not be used, the mailbox was ended meanwhile, or you no longer hold the owner’s seat. Nothing was connected. Begin again from the list of mailboxes.',
+  },
+  noAddress: {
+    ok: false,
+    says: 'The account you chose at Microsoft names no email address that can be used. Nothing was connected. Begin again and choose an account that has a mailbox.',
+  },
+  otherAccount: {
+    ok: false,
+    says: 'That was another account than the one this mailbox was connected with. Nothing was changed. Press “Sign in again” and choose the same account; to use the other one, end this mailbox first.',
+  },
+  taken: {
+    ok: false,
+    says: 'This account or its address is used by another mailbox already, or your company has a mailbox by now. Nothing was connected. End that one first, or choose another account.',
+  },
+  notReached: {
+    ok: false,
+    says: 'Microsoft could not be reached. Nothing was connected. Begin again in a few minutes from the list of mailboxes.',
+  },
+  appRefused: {
+    ok: false,
+    says: 'Microsoft does not accept this app’s own key. Nothing was connected, and it is nothing you did: the people who run this app have to renew the key. Tell them, and begin again after that.',
+  },
+  over: {
+    ok: false,
+    says: 'The sign-in was not finished in time. Nothing was connected. Begin again from the list of mailboxes; if it happens again, the part that sends mail is not running, and the people who run this app have to start it.',
+  },
+};
+
 /**
  * The way back from Microsoft. It says one thing to everybody whose sign-in this
  * is not: another person, a second time, too late. What came back is sealed and
- * kept; it is no key yet, and this process can make none of it.
+ * kept; it is no key yet, and this process can make none of it. While the mail
+ * process asks for the key the page looks again by itself, with the state alone,
+ * until it can say what became of it: to the same person only.
  */
 export function outlookReturn(options: {
   readonly pool: Pool;
@@ -225,6 +275,7 @@ export function outlookReturn(options: {
     readonly title: string;
     readonly ok: boolean;
     readonly says: string;
+    readonly lookAgain?: string;
   }> => {
     const state = query.get('state') ?? '';
     const code = query.get('code') ?? '';
@@ -240,16 +291,31 @@ export function outlookReturn(options: {
         ok: false,
         says: 'Microsoft did not let this app send from the mailbox, or you said no there. Nothing was connected. In some companies its administrator has to agree first.',
       };
-    const keys = await keyring();
-    if (
-      !company ||
-      !UUID.test(company) ||
-      !code ||
-      code.length > 8_000 ||
-      keys.status !== 'ready'
-    )
-      return no;
+    if (!company || !UUID.test(company)) return no;
     const signIn = signInOf(state);
+    const asking = {
+      title,
+      ok: true,
+      says: 'You are signed in at Microsoft. The mailbox is being connected: this page says in a moment what became of it.',
+      lookAgain: `?${new URLSearchParams({ state }).toString()}`,
+    };
+    if (!query.has('code')) {
+      const told = await withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ told: string | null }>(
+              'SELECT platform.mail_sign_in_told($1,$2) AS told',
+              [company, signIn],
+            )
+          ).rows[0]!.told,
+      );
+      if (told === 'asking') return asking;
+      return told ? { title, ...SIGN_IN_TOLD[told]! } : no;
+    }
+    const keys = await keyring();
+    if (!code || code.length > 8_000 || keys.status !== 'ready') return no;
     const used = await withTrustedRequestTransaction(
       pool,
       trustedContextForRequestRuntimeView(view),
@@ -267,13 +333,7 @@ export function outlookReturn(options: {
         ).rows[0]!.used,
       'read committed',
     );
-    return used
-      ? {
-          title,
-          ok: true,
-          says: 'You are signed in at Microsoft. In a minute the mailbox stands in your list. If it is a new one, it then waits for your passkey on Decisions.',
-        }
-      : no;
+    return used ? asking : no;
   };
 }
 
@@ -582,7 +642,7 @@ export function mailboxEngines(options: {
         follows(
           'Microsoft asks you to choose the mailbox and shows three or four lines: who you are, your address, staying signed in, and sending mail as you. This app cannot read your mail.',
           'In some companies its administrator has to agree there first.',
-          ...(box ? ['It has to be the same mailbox.'] : [SIGN]),
+          ...(box ? ['It has to be the same mailbox.'] : [SIGN, TEST_FIRST]),
         ),
       ],
       {
@@ -814,7 +874,7 @@ export function mailboxEngines(options: {
     onBox(
       'testMailbox',
       async (view, box, company) => {
-        if (box.stands !== 'live')
+        if (box.stands !== 'live' && box.stands !== 'needsTest')
           return refused('unavailable', `${MAILBOX_STANDS[box.stands]}.`);
         const left = box.day_limit - box.handed_today - box.waiting;
         return review(
@@ -838,6 +898,11 @@ export function mailboxEngines(options: {
               ],
               said(
                 `A test is on its way to ${box.address}. Look there, and in the lists of your mail, what became of it.`,
+                ...(box.stands === 'needsTest'
+                  ? [
+                      'When it is there, read who it is from and press “Who the test is from”. No paper goes before that.',
+                    ]
+                  : []),
               ),
             ),
         );
@@ -852,6 +917,44 @@ export function mailboxEngines(options: {
         },
       },
     ),
+    onBox('seeSender', async (view, box, company, given, filled) => {
+      if (box.stands === 'live')
+        return {
+          kind: 'nothing',
+          says: 'Nothing is asked of this mailbox: papers may go from it.',
+        };
+      if (box.stands !== 'needsTest')
+        return refused('unavailable', `${MAILBOX_STANDS[box.stands]}.`);
+      const sender = (given.sender ?? '').trim();
+      if (!filled || !isEmailAddress(sender))
+        return {
+          kind: 'ask',
+          parts: [
+            follows(
+              'Open the test where it arrived, read which address stands there as the sender, and type that one. Microsoft names an address for the account, but only the email shows from which one it really comes.',
+            ),
+          ],
+          starts: {},
+          problem: filled ? 'Fill in one email address.' : null,
+        };
+      if (sender.toLowerCase() !== box.address.toLowerCase())
+        return refused(...MAIL_REFUSED['mail.senderOther']!);
+      return review(
+        [
+          ofBox(box),
+          facts([['The test came from', sender]]),
+          follows('Papers may go from this mailbox after that.'),
+        ],
+        { box: box.connection_id, revision: box.revision, sender },
+        () =>
+          write(
+            view,
+            'platform.mail_box_words($1,$2,$3,$4)',
+            [company, box.connection_id, box.revision, { senderSeen: sender }],
+            said('Written down. Papers may go from this mailbox now.'),
+          ),
+      );
+    }),
     onBox('takeOverMailbox', async (view, box, company) =>
       box.person_here
         ? refused(...MAIL_REFUSED['mail.personThere']!)

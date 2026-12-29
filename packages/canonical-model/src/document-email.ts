@@ -550,6 +550,8 @@ export const EMAIL_REASONS: Readonly<Record<string, string>> = Object.freeze({
     'The mail server could not prove who it is, so nothing was said to it.',
   serverBusy: 'The mail server was too busy.',
   serverBrokeOff: 'The mail server broke off before it had the whole email.',
+  appRefused:
+    'Microsoft does not accept this app’s own key. The people who run this app have to renew it; your mailbox needs nothing from you.',
   signInRefused: 'The mail server did not accept the password of the mailbox.',
   senderRefused:
     'Not sent: the mail server does not let this mailbox send under its address.',
@@ -636,6 +638,8 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'The mailbox your company sends from changed after you opened this page. Nothing was sent. Start again and read it once more.',
     'openItem.emailMailboxPaused':
       'The mailbox your company sends from is paused. Nothing was sent. The owner of the company sees why in the list of mailboxes.',
+    'openItem.emailSenderNotSeen':
+      'The mailbox your company sends from is new, and nobody has said yet which sender stands on its emails. Nothing was sent. The owner of the company sends a test first, in the list of mailboxes.',
     'openItem.emailDayLimit':
       'This mailbox has sent, or has waiting, all the emails it may send today. Nothing was sent. Try again tomorrow, or ask the owner of the company for a higher limit.',
     'openItem.emailFileTooLarge':

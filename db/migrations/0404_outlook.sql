@@ -7,8 +7,10 @@
 -- and address Microsoft named. After that the mailbox waits for the passkey of
 -- 0403 like any other.
 --
--- Another account never takes the place of the one that was connected, and an
--- address is only ever the one Microsoft named.
+-- Another account never takes the place of the one that was connected. An address
+-- is only ever the one Microsoft named; that proves that Microsoft said it, not
+-- that emails come from it. So no paper goes before the owner said which sender
+-- they saw on a test (0403, `mail_sender_seen`).
 CREATE OR REPLACE FUNCTION north_star_internal.connection_key_logins() RETURNS TABLE (connector_id text,key_login name)
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
   VALUES ('mail-server'::text,'north_star_mail_worker'::name),('mail-outlook','north_star_mail_worker') $$;
@@ -24,7 +26,7 @@ CREATE TABLE platform.mail_sign_ins (
   -- Sealed by the host for this sign-in; emptied when it ends.
   verifier jsonb, code jsonb,
   begun_at timestamptz NOT NULL DEFAULT clock_timestamp(), returned_at timestamptz, taken_at timestamptz, ended_at timestamptz,
-  outcome text CHECK (outcome IN ('connected','refused','noAddress','otherAccount','taken','notReached')),
+  outcome text CHECK (outcome IN ('connected','refused','noAddress','otherAccount','taken','notReached','appRefused')),
   CHECK ((ended_at IS NULL) = (outcome IS NULL)),
   CHECK (ended_at IS NULL OR (verifier IS NULL AND code IS NULL)),
   PRIMARY KEY (tenant_id,environment_id,company_id,sign_in_id)
@@ -122,6 +124,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
 -- the person is told at the yes, not after it. A test has no file.
 CREATE OR REPLACE FUNCTION north_star_internal.document_email_from(b platform.mailboxes,message uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF NOT north_star_internal.mail_sender_seen(b) AND EXISTS (SELECT FROM platform.document_emails m
+      WHERE (m.tenant_id,m.environment_id,m.message_id)=(b.tenant_id,b.environment_id,message) AND m.purpose = 'paper') THEN
+    RAISE EXCEPTION 'openItem.emailSenderNotSeen'; END IF;
   IF b.sender = 'outlook' AND EXISTS (SELECT FROM platform.document_emails m JOIN platform.document_blobs f
       ON (f.tenant_id,f.environment_id,f.owner_scope,f.digest)=(m.tenant_id,m.environment_id,m.company_id::text,m.digest)
       WHERE (m.tenant_id,m.environment_id,m.message_id)=(b.tenant_id,b.environment_id,message) AND f.byte_length >= 2000000) THEN
@@ -150,10 +155,10 @@ DECLARE c platform.connections; latest integer; BEGIN
   VALUES (c.tenant_id,c.environment_id,scope_company,c.connection_id,scope_slot,next_version,sealed_kek,sealed_nonce,sealed_ciphertext);
   RETURN c.tenant_id::text||'|'||c.environment_id::text||'|'||scope_company::text||'|'||c.connection_id::text||'|'||scope_slot||'|'||next_version::text; END $$;
 
--- What a sign-in came to, for the person who began it.
+-- What a sign-in came to, for the person who began it and nobody else.
 CREATE FUNCTION platform.mail_sign_in_told(company uuid,sign_in uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT coalesce(s.outcome,CASE WHEN s.begun_at <= clock_timestamp() - interval '20 minutes' THEN 'over' WHEN s.returned_at IS NULL THEN 'begun' ELSE 'asking' END)
+  SELECT coalesce(CASE WHEN s.outcome = 'connected' AND s.again THEN 'goesOn' ELSE s.outcome END,CASE WHEN s.begun_at <= clock_timestamp() - interval '20 minutes' THEN 'over' WHEN s.returned_at IS NULL THEN 'begun' ELSE 'asking' END)
     FROM platform.mail_sign_ins s WHERE (s.tenant_id,s.environment_id,s.company_id,s.sign_in_id,s.principal_id)
       =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),company,sign_in,north_star_internal.connection_principal()) $$;
 

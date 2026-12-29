@@ -2172,9 +2172,13 @@ async function handleRequest(
         writeHtml(response, { statusCode: 403, html: '' });
         return;
       }
+      // MAIL-1: who comes back from an outside service comes from another site,
+      // where a browser keeps a strict cookie to itself. Only the fixture's
+      // person is in it, and only a demo that has such a way back is looser: the
+      // cookie of a real sign-in is another one, made elsewhere.
       response.setHeader(
         'set-cookie',
-        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=Strict`,
+        `northstar-demo-actor=${actor.key}; Path=/; HttpOnly; SameSite=${gateways?.cameBack ? 'Lax' : 'Strict'}`,
       );
       // Return to the page, dropping any prepared Task owned by the prior actor.
       for (const name of [...url.searchParams.keys()])

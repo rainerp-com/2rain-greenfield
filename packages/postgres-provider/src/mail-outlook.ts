@@ -6,6 +6,7 @@
  * | What Microsoft answers                                  | Answer          |
  * |---------------------------------------------------------|-----------------|
  * | the key cannot be renewed: nothing was handed over yet  | later           |
+ * | `invalid_client`: OUR key at Microsoft, not theirs      | later           |
  * | `invalid_grant`, or 401 again with a fresh key          | later, `pause`  |
  * | 202                                                     | sent            |
  * | 429                                                     | later, not      |
@@ -211,7 +212,13 @@ async function askForKey(
   keep: (keys: Omit<OutlookKeys, 'seconds'>) => Promise<void> | void,
 ): Promise<
   | { readonly kind: 'kept'; readonly seconds: number }
-  | { readonly kind: 'refused'; readonly signInAgain: boolean }
+  | {
+      readonly kind: 'refused';
+      readonly signInAgain: boolean;
+      /** The app itself is refused, by its own key: no person can mend that.
+       * Microsoft's number for why (7000222: it ran out), or 0. */
+      readonly appRefused?: number;
+    }
 > {
   const answer = await transport.send(OUTLOOK, {
     operationId: 'token',
@@ -225,7 +232,12 @@ async function askForKey(
         ...(keys.id_token && { idToken: keys.id_token }),
       }),
   });
-  const { error, expires_in: seconds } = parsed(answer.body);
+  const {
+    error,
+    error_codes: codes,
+    expires_in: seconds,
+  } = parsed(answer.body);
+  const [code] = Array.isArray(codes) ? (codes as unknown[]) : [];
   return answer.status === 200
     ? { kind: 'kept', seconds: typeof seconds === 'number' ? seconds : 0 }
     : {
@@ -233,6 +245,9 @@ async function askForKey(
         signInAgain:
           answer.status === 400 &&
           (error === 'invalid_grant' || error === 'interaction_required'),
+        ...(error === 'invalid_client' && {
+          appRefused: Number.isSafeInteger(code) ? (code as number) : 0,
+        }),
       };
 }
 export const renewOutlookKey = (
@@ -317,7 +332,7 @@ export async function deliverThroughOutlook(delivery: {
   /** Puts a fresh key into `access`: `fresh` even where one stands. */
   readonly ready: (
     fresh: boolean,
-  ) => Promise<'ready' | 'notReached' | 'signInAgain'>;
+  ) => Promise<'ready' | 'notReached' | 'signInAgain' | 'appRefused'>;
   readonly began: { readonly monotonic: number; readonly wall: number };
   readonly clocks: MailClocks;
 }): Promise<OutlookAnswer> {
@@ -331,6 +346,8 @@ export async function deliverThroughOutlook(delivery: {
         reason: 'signInRefused',
         pause: 'signInRefused',
       };
+    // Not a pause: it goes on by itself once our key is renewed.
+    if (key === 'appRefused') return { outcome: 'later', reason: 'appRefused' };
     if (key === 'notReached')
       return { outcome: 'later', reason: 'serverNotReached' };
     // The last moment at which it surely has not gone, on both clocks.
