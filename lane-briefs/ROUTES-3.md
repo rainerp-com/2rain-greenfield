@@ -1,0 +1,14 @@
+# ROUTES-3: planning trips and stops, from general blocks
+
+BLOCKS-ROUND.md holds for you whole. Branch packet/ROUTES-3 from the newest origin/main; merge packet/ROUTES-2 (the route engine, c7785c7310) into it first. Do not push to packet/ROUTES-2. packet/BUILT-IN-OUT-1 takes the built-in orders out soon: rest on none of them; when it is on main, merge main. Not urgent: other branches land first.
+**Read first:** docs/execution/packets/ROUTES-2-design.md whole (it is the design), then ROUTES-2A to 2D.
+**RULE ZERO.** A trip, a stop, a load and a carrier are the company's OWN record types, under its own words. No page, list, form or button of ours. The engine never learns a type's name. Everything a company sets up is in Customize, and can be changed and taken off there.
+**Before slice 1, a short design note** in docs/execution/packets/ROUTES-3.md, pushed as DESIGN READY ROUTES-3, and go on without waiting: what main has now that the design did not know (engine-sources readers, step catalogue, lists over engine sources, work plan with own hours, clocks that start workflows), which block is widened and which is new, every new right, function, table and change kind, and what each closed place says about it.
+**Slices, one CODE FINAL each, in this order:**
+1. **Check a route** (`CODE FINAL ROUTES-3A`). "The work is at a place" on the work plan, "What fits", the Leave condition; a person puts stops in order with ordinary edits, and a list shows for each stop: arrival, load after it, latest leaving, and in words what does not hold. Straight-line times that say they are estimates. Unknown numbers are "not known", never zero.
+2. **Fit in one, and use it** (`CODE FINAL ROUTES-3B`). The best few places for one new piece of work with the reason; one yes books vehicle, trailer and person from leaving to return, through the booking writer that is there, checked again under the lock at the yes. Loading places. Critical: it makes bookings.
+3. **Plan a day** (`CODE FINAL ROUTES-3C`). All vehicles, preferences in minutes, "keep this vehicle and time", 20 vehicles and 100 stops; the search runs where it blocks no page. Critical.
+4. **Changing the plan by talking** (slice 13 of the design): only after 3 is accepted.
+**Not in this packet:** a map service, tracking a phone or vehicle, texts and calls, the customer's page, plans the AI uses by itself. They need the owner's yes. Buy nothing, connect nothing.
+**Done when** each slice works on two trades and one made-up type whose words the code does not name; the worked figures of section 8 are tests; a person without the right to a place or a unit learns nothing about it, not even by a refusal; two people who say yes at once never double-book. Controls only where bookings and rights are kept.
+Everything is built CLOSED in the signed-in store. The record ends with "What opens, and what it means for the owner", one line for each right, in plain words.
