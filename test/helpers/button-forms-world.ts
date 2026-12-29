@@ -7,6 +7,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import type { LinkTurn } from '../../apps/web/src/ask-fields.js';
 import {
   readStepSubmission,
   stepPage,
@@ -165,6 +166,8 @@ export async function withMadeUp<T>(
     readonly asks?: StepButton['asks'];
     /** Whether the person has the right. */
     readonly may?: boolean;
+    /** Whether a form with this key did its work before. */
+    readonly did?: (requestKey: string) => boolean;
     /** The companies this person works in. */
     readonly companies?: readonly string[];
     readonly inputs?: (
@@ -328,7 +331,8 @@ export async function withMadeUp<T>(
       readWith,
       gateway: createStepButtonGateway({
         engines: stepEngines([engine]),
-        receipts: () => Promise.resolve(false),
+        receipts: (_view, _operations, key) =>
+          Promise.resolve(options.did?.(key) ?? false),
         operationGateway: {
           previewTaskEligibility: () => Promise.resolve('eligible') as never,
         },
@@ -356,6 +360,7 @@ export const drawnPage = (
   answer: StepAnswer,
   sent: Readonly<Record<string, string>> = {},
   url = '/?page',
+  turn: LinkTurn | null = null,
 ): string => {
   const from = readStepSubmission({ ...sent, stepButton: 'x' });
   return stepPage(
@@ -371,6 +376,7 @@ export const drawnPage = (
       link: () => null,
       changes: () => [],
       requestKey: sent.stepKey ?? id(77),
+      turn,
     },
   ).html;
 };
@@ -427,11 +433,14 @@ export const tickedPage = (
     asks = TICK_ASKS,
     may = true,
     asksMore = asks.length > 0,
+    done,
   }: {
     readonly asks?: readonly object[];
     readonly may?: boolean;
     /** Whether the act asks its own question for all rows. */
     readonly asksMore?: boolean;
+    /** The rows that a form with any key did before. */
+    readonly done?: readonly string[];
   } = {},
 ) => {
   const action = {
@@ -503,7 +512,9 @@ export const tickedPage = (
               ]),
             ),
           ),
-        did: looked('did'),
+        did: done
+          ? () => Promise.resolve({ rows: new Set(done), made: [] })
+          : looked('did'),
         review: looked('review'),
         press: looked('press'),
         open: looked('open'),

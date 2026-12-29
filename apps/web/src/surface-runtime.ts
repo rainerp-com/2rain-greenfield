@@ -56,6 +56,7 @@ import {
   stepPage,
   type StepButtonGateway,
 } from './step-button.js';
+import { linkTurn, OPENED_BY } from './ask-fields.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
@@ -362,6 +363,7 @@ import {
   FILL,
   readButtonLink,
   START,
+  turnedLink,
   type ReadButtonLink,
 } from '../../../packages/canonical-model/src/button-link.js';
 import {
@@ -2298,7 +2300,8 @@ function startsAnywhere(
 }
 /**
  * An address that names a button of a page. A link that somebody made
- * (`button-link.ts`) opens its form, filled in, and never more than the form. A
+ * (`button-link.ts`) opens its form, filled in, and never more than the form:
+ * first it goes on to the same address as one turn, whose form is done once. A
  * scan starts what the company put on that scan: the same as pressing it, and
  * never a yes. A button that is not there leaves the page itself.
  */
@@ -2339,6 +2342,9 @@ function answerStart(
         statusCode: 303,
         location: start.page,
       });
+    const opened = turnedLink(start.address, start.turn ?? randomUUID());
+    if (!start.turn)
+      return Promise.resolve({ html: '', statusCode: 303, location: opened });
     return submitSurfaceRuntimeIntent(
       view,
       start.page,
@@ -2346,10 +2352,13 @@ function answerStart(
         ? {
             stepButton: start.actionId,
             stepStage: 'edit',
+            stepKey: linkTurn(view, opened)?.key ?? '',
+            [OPENED_BY]: opened,
             ...(start.row !== null && { stepRow: start.row }),
           }
         : {
             [TICK_BUTTON]: button.label.text,
+            [OPENED_BY]: opened,
             ...Object.fromEntries(
               start.ticked.map((recordId) => [`${TICK_ROW}${recordId}`, '0']),
             ),
@@ -12800,7 +12809,7 @@ async function submitStepButton(
     recordId: url.searchParams.get('record'),
   });
   const answer = link
-    ? await steps.fill(view, press, link)
+    ? await steps.fill(view, press, link, asked.yes)
     : asked.step === 'confirm'
       ? await steps.confirm(view, press, asked.answers, asked.yes)
       : await steps.read(
@@ -12866,6 +12875,7 @@ async function submitStepButton(
     requestKey: UUID_PATTERN.test(asked.yes.requestKey)
       ? asked.yes.requestKey
       : randomUUID(),
+    turn: linkTurn(view, submission[OPENED_BY]),
     signIn: gateways.contactStaffOrigin ?? null,
     changes: ({ changes, zone }) =>
       changeWords(

@@ -555,6 +555,8 @@ export type StepAnswer =
         readonly goesOn: string | null;
         readonly act?: StepActShown;
         readonly digest: string;
+        /** This very form did it before, and nothing was done now. */
+        readonly earlier?: true;
       });
 
 export interface StepConfirm {
@@ -606,11 +608,13 @@ export interface StepButtonGateway {
    * is checked as if it was typed; what is none, or what this person may not
    * choose, is left empty and said. It never gives a review, whatever is filled
    * in, and it writes nothing. A right that is missing answers as a press does.
+   * Where the form with this key did its work before, that is the answer.
    */
   fill(
     view: RequestRuntimeView,
     press: StepPress,
     link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+    sent?: Pick<StepConfirm, 'requestKey' | 'digest'>,
   ): Promise<StepAnswer | null>;
   confirm(
     view: RequestRuntimeView,
@@ -998,6 +1002,7 @@ export function createStepButtonGateway(options: {
       ],
       goesOn: null,
       digest,
+      earlier: true,
     };
   };
 
@@ -1514,9 +1519,11 @@ export function createStepButtonGateway(options: {
       view: RequestRuntimeView,
       press: StepPress,
       link: Pick<ReadButtonLink, 'answers' | 'tooLong'>,
+      sent?: Pick<StepConfirm, 'requestKey' | 'digest'>,
     ) {
       try {
-        return await fill(view, press, link);
+        const told = sent && (await already(view, press, sent));
+        return told ?? (await fill(view, press, link));
       } catch (error) {
         const found = uncertainFailure(error) ? open(view, press) : null;
         if (!found) throw error;

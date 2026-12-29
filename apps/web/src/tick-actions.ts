@@ -18,6 +18,7 @@ import {
   LINK_NO_FORM,
   LINK_NOT_ASKED,
   LINK_TOO_LONG,
+  linkOverRows,
   mayStandInLink,
   typeable,
   type ReadButtonLink,
@@ -57,7 +58,12 @@ import {
   askFields,
   fromLinkMark,
   fromLinkSaid,
+  LINK_ROWS,
   LINKED,
+  linkTurn,
+  openAnew,
+  OPENED_BY,
+  rowsByLink,
   stillLinked,
   type AskWidth,
 } from './ask-fields.js';
@@ -477,16 +483,20 @@ export async function tickPages(
   link: Pick<ReadButtonLink, 'answers' | 'tooLong'> | null = null,
 ): Promise<TickPage> {
   const { view, draw, gateway, company } = host;
-  const doneBeforePage = (told: number) =>
+  /** The one opening of a link that this form is: its key is the same however
+   * often the browser comes back to it. */
+  const turn = linkTurn(view, submission[OPENED_BY]);
+  const anew = (rest?: string) => (turn ? openAnew(turn.address, rest) : '');
+  const doneBeforePage = (told: number, rest?: string) =>
     host.shell(
-      `${panel('Done before', `<p>${h(`This form was sent before, and it was done then: ${rowsWord(told)}. Nothing was done again.`)}</p>`, 'status')}<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`,
+      `${panel('Done before', `<p>${h(`This form was sent before, and it was done then${turn ? '' : `: ${rowsWord(told)}`}. Nothing was done again.`)}</p>${anew(rest)}`, 'status')}<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`,
     );
-  /** How many of these rows this very form did before, whatever else changed. */
-  const doneBefore = async (
+  /** Which of these rows this very form did before, whatever else changed. */
+  const didBefore = async (
     given?: readonly TickPressed[],
-  ): Promise<number> => {
-    const key = submission[KEY] ?? '';
-    if (!new RegExp(`^${UUID}$`, 'u').test(key)) return 0;
+    key = submission[KEY] ?? '',
+  ): Promise<ReadonlySet<string>> => {
+    if (!new RegExp(`^${UUID}$`, 'u').test(key)) return new Set();
     const own =
       host.every.find(
         (one) =>
@@ -503,9 +513,11 @@ export async function tickPages(
         answers: {},
       }));
     return rows.length
-      ? (await gateway.did({ view, company, action: own, rows }, key)).rows.size
-      : 0;
+      ? (await gateway.did({ view, company, action: own, rows }, key)).rows
+      : new Set();
   };
+  const doneBefore = async (given?: readonly TickPressed[]) =>
+    (await didBefore(given)).size;
   const action = host.actions.find(
     (one) =>
       tickButtonKey(one.button) ===
@@ -520,9 +532,20 @@ export async function tickPages(
       ? doneBeforePage(told)
       : host.refuse('OPERATION_PERMISSION_DENIED', 403);
   }
+  // Before anything is asked or read out: another value under the same key would
+  // look as if it had been done.
+  if (turn && (step === 'open' || step === 'review')) {
+    const done = await didBefore(undefined, turn.key);
+    const rest = turn.ticked.filter((one) => !done.has(one));
+    if (done.size)
+      return doneBeforePage(
+        done.size,
+        rest.length ? linkOverRows(turn.address, rest) : undefined,
+      );
+  }
   /** Sent to the list's own address, never to one that a link opened. */
   const form = (marks = '') =>
-    `<form method="post" action="${h(host.here)}"${marks}>`;
+    `<form method="post" action="${h(host.here)}"${marks}>${turn ? hidden(OPENED_BY, turn.sent) : ''}`;
   const back = `<p><a href="${h(host.here)}">Back to ${h(host.listLabel)}</a></p>`;
   const say = (lines: readonly string[], title: string, status = 422) =>
     host.shell(
@@ -577,10 +600,12 @@ export async function tickPages(
           `“${action.button}” does nothing on ${rowsWord(other)} that you ticked: they are of another kind. They are left out of everything below.`,
         ]
       : []),
-    // Of a link it is said beside the link, in the one sentence there is for it.
+    // Of a link there is one sentence for it; where it opens, beside the link.
     ...(unread > other && !link
       ? [
-          'Not every row you ticked can be opened now. Those are left out of everything below.',
+          turn
+            ? leftEmpty(LINK_ROWS)
+            : 'Not every row you ticked can be opened now. Those are left out of everything below.',
         ]
       : []),
   ];
@@ -592,7 +617,7 @@ export async function tickPages(
   if (!ticked.length)
     return say(
       [
-        `None of the rows ${link ? 'of this link' : 'you ticked'} can be opened now.`,
+        `None of the rows ${link || turn ? 'of this link' : 'you ticked'} can be opened now.`,
       ],
       'Nothing was done',
     );
@@ -674,7 +699,7 @@ export async function tickPages(
   if (link) {
     if (link.tooLong) leftByLink.push(LINK_TOO_LONG);
     // Without a number: one that is hidden is told like one that is not there.
-    if (unread) leftByLink.push(leftEmpty('Ticked rows'));
+    if (unread) leftByLink.push(leftEmpty(LINK_ROWS));
     const known = new Set<string>();
     const take = (
       key: string,
@@ -1048,12 +1073,12 @@ export async function tickPages(
       .map((one) => `<p role="alert" data-far-date>${h(one)}</p>`)
       .join('');
     return host.shell(
-      `${heading(action.button)}${really(action)}${outPanel}${far}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
+      `${heading(action.button)}${really(action)}${outPanel}${turn ? rowsByLink(counted.length, !gone.includes(leftEmpty(LINK_ROWS)) && turn.ticked.some((one) => !rowOf(one))) : ''}${far}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +
             (figures.hidden ? `<p>${h(figures.hidden)}</p>` : '')
-      }${warned ? `<p role="alert"><strong>${h(`Look at ${rowsWord(warned)} first: what is said below is said on its own page too.`)}</strong></p>` : ''}${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}${form()}${hidden(TICK_BUTTON, action.button)}${hidden(KEY, randomUUID())}${hidden(DIGEST, read.digest)}${wanted
+      }${warned ? `<p role="alert"><strong>${h(`Look at ${rowsWord(warned)} first: what is said below is said on its own page too.`)}</strong></p>` : ''}${await rowTable(results)}</section>${(await Promise.all(results.map(detail))).join('')}${form()}${hidden(TICK_BUTTON, action.button)}${hidden(KEY, turn?.key ?? randomUUID())}${hidden(DIGEST, read.digest)}${wanted
         .filter((row) => counted.includes(row.recordId))
         .map((row) => {
           const seen = results.find((one) =>
@@ -1240,7 +1265,7 @@ export async function tickPages(
       return host.refuse('OPERATION_PERMISSION_DENIED', 403);
     case 'before':
       return host.shell(
-        `${heading(action.button)}${panel('Done before', `<p>This form was sent before, and it was done then. Nothing was done again.</p>${outcome.made.length ? listed(await madeLinks(outcome.made)) : ''}`, 'status')}${back}`,
+        `${heading(action.button)}${panel('Done before', `<p>This form was sent before, and it was done then. Nothing was done again.</p>${outcome.made.length ? listed(await madeLinks(outcome.made)) : ''}${anew()}`, 'status')}${back}`,
       );
     case 'question':
       return ask([], [outcome.question]);

@@ -7,6 +7,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import {
+  linkTurn,
+  openAnew,
+  OPENED_BY,
+} from '../../apps/web/src/ask-fields.js';
 import { readStepSubmission } from '../../apps/web/src/step-button.js';
 import {
   BUTTON_LINK_LIMIT,
@@ -17,6 +22,7 @@ import {
   LINK_TOO_LONG,
   readButtonLink,
   startLink,
+  turnedLink,
 } from '../../packages/canonical-model/src/button-link.js';
 import type { PopupRevision } from '../../packages/canonical-model/src/popup-actions.js';
 import { STEP_CATALOG } from '../../packages/canonical-model/src/step-catalog.js';
@@ -581,7 +587,7 @@ test('a type of ask that may not stand in an address is refused over ticked rows
 
 /** What the page says of the link, as a person reads it. */
 const saidOf = (html: string) =>
-  /<div role="status" data-link-filled><p>([^<]*)<\/p>(?:<noscript>.*?<\/noscript>)?(.*?)<\/div>/u.exec(
+  /<div role="status" data-link-filled><p>([^<]*)<\/p>(.*?)<\/div>/u.exec(
     html,
   ) ?? assert.fail(html);
 const NOTHING = { answers: {}, tooLong: false };
@@ -597,11 +603,6 @@ test('over ticked rows the page says that the link ticked them, and how many', a
     'A link opened this form. Nothing is done yet. The link ticked these 2 rows. Check that they are the ones you mean.',
   );
   assert.ok(!two.html.includes('nothing in it was filled in'));
-  // Without the page's script the browser's Back finds this form again.
-  assert.match(
-    two.html,
-    /<noscript><p>Did you say yes to it before\? Then do not go on: it would be done once more\.<\/p><\/noscript>/u,
-  );
   const one = await tickedPage(ticks(TICKED[0]), NOTHING);
   assert.match(
     saidOf(one.html)[1]!,
@@ -780,3 +781,129 @@ test('a sentence that is not the engine’s own stands beside no box', () =>
       assert.ok(!drawnPage(answer).includes('aria-invalid'));
     },
   ));
+
+const TURN_1 = '7b0f5a52-2a53-4c0e-9d54-0d6f0c1f1a01';
+const TURN_2 = '7b0f5a52-2a53-4c0e-9d54-0d6f0c1f1a02';
+const PERSON = { tenantId: 't', environmentId: 'e', principalId: 'p' };
+
+test('one opening of a link is one form of one person; another opening, link or person is another', () =>
+  withMadeUp({}, ({ revision }) => {
+    const href = hrefOf(made(revision, GOOD));
+    const once = turnedLink(href, TURN_1);
+    const read = readOf(once);
+    assert.equal(readOf(href).turn, null);
+    assert.equal(read.turn, TURN_1);
+    assert.deepEqual([read.address, read.page], [href, PAGE_OF]);
+    assert.deepEqual(read.answers, GOOD);
+    const key = linkTurn(PERSON, once)!.key;
+    assert.match(key, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
+    assert.equal(linkTurn(PERSON, once)!.key, key);
+    // What goes along with the form is that same opening.
+    assert.equal(linkTurn(PERSON, linkTurn(PERSON, once)!.sent)!.key, key);
+    const others = [
+      linkTurn(PERSON, turnedLink(href, TURN_2)),
+      linkTurn(PERSON, turnedLink(hrefOf(made(revision, {})), TURN_1)),
+      linkTurn({ ...PERSON, principalId: 'q' }, once),
+      linkTurn({ ...PERSON, tenantId: 'u' }, once),
+    ].map((one) => one!.key);
+    assert.equal(new Set([key, ...others]).size, 5);
+    // A mark that is none makes no turn, and no link holds one.
+    assert.equal(readOf(turnedLink(href, 'once')).turn, null);
+    assert.equal(hrefOf(made(revision, GOOD, { page: once })), href);
+    for (const wrong of [
+      undefined,
+      '',
+      href,
+      `//elsewhere.example${once}`,
+      'x',
+    ])
+      assert.equal(linkTurn(PERSON, wrong), null);
+    // The mark takes nothing from what a link may hold.
+    const room =
+      BUTTON_LINK_LIMIT - hrefOf(made(revision, { note: 'x' })).length;
+    const full = hrefOf(made(revision, { note: 'x'.repeat(room + 1) }));
+    assert.equal(full.length, BUTTON_LINK_LIMIT);
+    assert.equal(readOf(turnedLink(full, TURN_1)).tooLong, false);
+    assert.equal(readOf(turnedLink(`${full}x`, TURN_1)).tooLong, true);
+    return Promise.resolve();
+  }));
+
+test('a link whose form did its work says so, and offers to open it anew', () => {
+  const keys: string[] = [];
+  return withMadeUp({ did: (key) => keys.includes(key) }, async (world) => {
+    const { gateway, view, press, did, readWith, revision } = world;
+    const link = { answers: GOOD, tooLong: false };
+    const href = hrefOf(made(revision, GOOD));
+    const turn = linkTurn(PERSON, turnedLink(href, TURN_1))!;
+    const sent = { requestKey: turn.key, digest: '' };
+    assert.equal((await gateway.fill(view, press, link, sent))?.kind, 'ask');
+    keys.push(turn.key);
+    readWith.length = 0;
+    const told = await gateway.fill(view, press, link, sent);
+    assert.ok(told?.kind === 'done' && told.earlier);
+    assert.match(told.says[0]!, /done already by this very form/u);
+    assert.deepEqual([did, readWith], [[], []]);
+    const page = drawnPage(told, {}, '/?page', turn);
+    assert.ok(page.includes(openAnew(href)));
+    assert.ok(!page.includes('data-step-ask'));
+    // Another value under the same key is never answered as if it was done.
+    const other = await gateway.read(
+      view,
+      press,
+      { answers: { ...GOOD, price: '99' }, search: {} },
+      false,
+      { ...sent, proof: null, carry: null },
+    );
+    assert.ok(other?.kind === 'done' && other.earlier);
+    assert.match(
+      drawnPage(other, {}, '/?page', turn),
+      /Anything filled in since was not used/u,
+    );
+    // A form that was opened by hand is told as before.
+    assert.ok(!drawnPage(told).includes('data-link-anew'));
+  });
+});
+
+test('every form of a record’s button takes the opening of the link along', () =>
+  withMadeUp({}, async (world) => {
+    const { gateway, view, press, revision } = world;
+    const turn = linkTurn(
+      PERSON,
+      turnedLink(hrefOf(made(revision, GOOD)), TURN_1),
+    )!;
+    const review = await gateway.read(view, press, {
+      answers: GOOD,
+      search: {},
+    });
+    for (const answer of [await opened(world, GOOD), review!]) {
+      const page = drawnPage(answer, {}, '/?page', turn);
+      const forms = page.match(/<form /gu)!.length;
+      assert.equal(page.match(/name="openedBy"/gu)?.length, forms);
+      assert.ok(!drawnPage(answer).includes('openedBy'));
+    }
+  }));
+
+test('over ticked rows: a link whose form did its work says so, and opens anew, also for the rows that were not done', async () => {
+  const [first, second] = TICKED;
+  const address = `/?ticked&fill=x&fillTicked=${encodeURIComponent(TICKED.join(','))}&ask%3A${first}.a=1&ask%3A${second}.a=2&ask%3Aall=3`;
+  const sent = {
+    ...ticks(...TICKED),
+    [OPENED_BY]: turnedLink(address, TURN_1),
+  };
+  const none = await tickedPage(sent, NOTHING, { done: [] });
+  assert.match(none.html, /data-tick-ask>.*name="openedBy"/u);
+  for (const tickStep of ['open', 'review']) {
+    const all = await tickedPage({ ...sent, tickStep }, null, { done: TICKED });
+    assert.match(all.html, /Done before.*Open the form anew/u);
+    assert.ok(!/data-tick-ask|data-link-rest/u.test(all.html));
+  }
+  const some = await tickedPage(sent, NOTHING, { done: [first] });
+  const rest = readOf(
+    /href="([^"]*)" data-link-rest/u
+      .exec(some.html)![1]!
+      .replaceAll('&amp;', '&'),
+  );
+  assert.deepEqual(rest.ticked, [second]);
+  assert.deepEqual(rest.answers, { [`${second}.a`]: '2', all: '3' });
+  assert.equal(rest.turn, null);
+});

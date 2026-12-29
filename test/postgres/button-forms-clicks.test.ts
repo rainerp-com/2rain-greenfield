@@ -337,6 +337,7 @@ test(
           ) => (await world.create(of, { name }, relations)).recordId;
           const north = await made(FIRINGS, 'North kiln');
           const south = await made(FIRINGS, 'South kiln');
+          const west = await made(FIRINGS, 'West kiln');
           const mould = await made(MOULDS, 'Bowl mould', { firing: north });
           const other = await made(MOULDS, 'Vase mould');
           /** A page of the release, with its buttons. */
@@ -371,10 +372,11 @@ test(
             assert.ok('href' in link, JSON.stringify(link));
             return link.href;
           };
-          const as = async (actor: DemoActor) => {
+          const as = async (actor: DemoActor, scripts = true) => {
             const context = await browser.newContext({
               baseURL: app.baseUrl,
               viewport: { width: 390, height: 800 },
+              javaScriptEnabled: scripts,
             });
             await context.addCookies([
               { name: 'northstar-demo-actor', value: actor, url: app.baseUrl },
@@ -491,6 +493,215 @@ test(
             await page.locator(`[name="tick_${mould}"]`).first().waitFor();
           };
 
+          /**
+           * Everything a person can do with one opening of a link, on a record
+           * and over ticked rows by the same clicks: the browser's own Back, the
+           * same address in another tab and on another day, another value.
+           */
+          const oneTurn = async (ticked: boolean, scripts: boolean) => {
+            const mine = [
+              await made(MOULDS, 'Jug mould', { firing: north }),
+              await made(MOULDS, 'Cup mould', { firing: north }),
+            ].slice(0, ticked ? 2 : 1);
+            const back = async () => {
+              for (const recordId of mine) await setTo(recordId, 'first');
+            };
+            /** Changed by somebody else, in the same way as the button does. */
+            const setTo = async (recordId: string, to: 'first' | 'third') => {
+              if (ticked) {
+                const { revision } = await world.read(MOULDS, recordId);
+                const changed = await world.invoke(`${MOULDS}_update`, {
+                  recordId,
+                  expectedRevision: revision,
+                  patch: {
+                    [SEEN_ON]: to === 'first' ? '2026-01-01' : '2026-01-03',
+                  },
+                });
+                assert.equal(changed.outcome, 'succeeded');
+                return;
+              }
+              const press = {
+                surfaceId: move.surface,
+                actionId: move.actionId,
+                company: COMPANY,
+                recordId,
+                rowId: null,
+              };
+              const answers = { to: to === 'first' ? north : west };
+              const done = await run('manager', async (view) => {
+                const { stepButtons } = app.runtime;
+                const read = await stepButtons.read(view, press, {
+                  answers,
+                  search: {},
+                });
+                assert.ok(read?.kind === 'review', JSON.stringify(read));
+                return stepButtons.confirm(view, press, answers, {
+                  digest: read.digest,
+                  proof: read.proof,
+                  requestKey: randomUUID(),
+                  carry: null,
+                });
+              });
+              assert.equal(done?.kind, 'done', JSON.stringify(done));
+            };
+            const link = ticked
+              ? tickLink(mine)
+              : linkTo({ to: south }, pageOf().replace(mould, mine[0]!));
+            const plain = ticked ? list : pageOf().replace(mould, mine[0]!);
+            const box = ticked ? '[name="once_0"]' : '[name="ask:to"]';
+            const [linked, otherValue] = ticked
+              ? ['2026-05-04', '2026-06-06']
+              : [south, north];
+            const form = ticked ? '[data-tick-ask]' : '[data-step-ask]';
+            const review = ticked
+              ? '[data-confirmation-step]'
+              : '[data-step-review]';
+            const stand = async () => {
+              const { mould: _m, other: _o, ...rest } = await stands();
+              void [_m, _o];
+              return {
+                ...rest,
+                mine: await Promise.all(
+                  mine.map((one) => world.read(MOULDS, one)),
+                ),
+              };
+            };
+            const one = await as('manager', scripts);
+            const openForm = async (at: Page, address: string) => {
+              await at.goto(address);
+              await at.locator(form).waitFor();
+              assert.equal(await at.locator(box).inputValue(), linked);
+              return at.url();
+            };
+            const send = (at: Page) =>
+              at
+                .getByRole('button', {
+                  name: ticked ? 'Read what will happen' : 'Review',
+                })
+                .click();
+            const toReview = async (at: Page) => {
+              await send(at);
+              await at.locator(review).waitFor();
+            };
+            const yes = async (at: Page) => {
+              await (
+                ticked
+                  ? at.getByRole('button', { name: /^Confirm: Note them/u })
+                  : at.locator('[data-step-review] button')
+              ).click();
+              await at.waitForLoadState('load');
+            };
+            const doneNow = (at: Page) =>
+              ticked
+                ? at.getByRole('heading', { name: /^Done: 2 rows/u }).waitFor()
+                : at.locator('[data-step-done]').first().waitFor();
+            /** It says that it was done, holds no form and leads on. */
+            const doneAlready = async (at: Page) => {
+              await at.locator('[data-link-anew]').waitFor();
+              assert.match(
+                await text(at),
+                /Nothing was done (?:again|a second)/u,
+              );
+              assert.equal(await at.locator(form).count(), 0);
+              assert.equal(await at.locator(review).count(), 0);
+            };
+            /** The browser's own Back, until what is looked for stands there. */
+            const goBackTo = async (at: Page, what: string) => {
+              for (let step = 0; step < 6; step += 1) {
+                await at.goBack().catch(() => null);
+                if (await at.locator(what).count()) return;
+                assert.ok(
+                  !(await at.locator(form).count()) || what === form,
+                  'a form stands there again',
+                );
+              }
+              assert.fail(`Back finds no ${what}`);
+            };
+
+            await one.goto(plain);
+            const start = await stand();
+            const turn = await openForm(one, link);
+            assert.ok(turn.startsWith(app.baseUrl), turn);
+            // Opened again as it stands it is the same turn, still to be done.
+            await one.reload();
+            assert.equal(one.url(), turn);
+            // Nothing was done yet: Back finds the form, and it goes on (3c).
+            await toReview(one);
+            if (ticked)
+              assert.match(
+                await one.locator('[data-link-rows]').innerText(),
+                /The link ticked these 2 rows\./u,
+              );
+            await goBackTo(one, form);
+            assert.equal(one.url(), turn);
+            assert.deepEqual(await stand(), start);
+            await toReview(one);
+            // Changed by somebody else in between: refused, and the same turn
+            // goes on.
+            await setTo(mine[0]!, 'third');
+            if (ticked) await setTo(mine[1]!, 'third');
+            const changed = await stand();
+            await yes(one);
+            assert.equal(await one.locator('[data-step-done]').count(), 0);
+            assert.deepEqual(await stand(), changed);
+            await goBackTo(one, form);
+            assert.equal(one.url(), turn);
+            await toReview(one);
+            // Two more tabs of the same turn: one at the yes, one at the form.
+            const second = await one.context().newPage();
+            await openForm(second, turn);
+            await toReview(second);
+            const third = await one.context().newPage();
+            await openForm(third, turn);
+
+            await yes(one);
+            await doneNow(one);
+            const done = await stand();
+            assert.notDeepEqual(done, changed);
+            await goBackTo(one, '[data-link-anew]');
+            assert.equal(one.url(), turn);
+            await doneAlready(one);
+            await yes(second);
+            await doneAlready(second);
+            // Another value under the same turn: not done, and said (3b).
+            const other = third.locator(box);
+            await (ticked
+              ? other.fill(otherValue!)
+              : other.selectOption(otherValue!));
+            await send(third);
+            await doneAlready(third);
+            assert.match(
+              await text(third),
+              /Anything filled in since was not used/u,
+            );
+            assert.deepEqual(await stand(), done);
+            // Put back by somebody else, so that the link has work to do again.
+            await back();
+            const put = await stand();
+            // Another person with that very address has a turn of their own.
+            const buyer = await as('buyer', scripts);
+            await openForm(buyer, turn);
+            await buyer.context().close();
+            // Kept as a bookmark and opened on another day (3a).
+            await one.goto(turn);
+            await doneAlready(one);
+            await one.getByRole('link', { name: 'Open the form anew' }).click();
+            await one.locator(form).waitFor();
+            assert.equal(await one.locator(box).inputValue(), linked);
+            assert.notEqual(one.url(), turn);
+            assert.deepEqual(await stand(), put);
+            // The link itself is a new turn each time, and that is done as well.
+            const again = await openForm(one, link);
+            assert.notEqual(again, turn);
+            const before = await stand();
+            await toReview(one);
+            await yes(one);
+            await doneNow(one);
+            assert.notDeepEqual(await stand(), before);
+            assert.equal(await one.locator('[data-link-anew]').count(), 0);
+            await one.context().close();
+          };
+
           await t.test('over ticked rows', async () => {
             const was = await stands();
             await page.goto(tickLink([mould, other]));
@@ -518,39 +729,12 @@ test(
             await backToList();
           });
 
-          await t.test(
-            'over ticked rows: the browser’s own Back finds no form filled in again',
-            async () => {
-              await page.goto(list);
-              await page.goto(tickLink([mould, other]));
-              // Opened again before it is sent, the form is still the link's.
-              await page.reload();
-              assert.equal(await page.locator('[data-tick-ask]').count(), 1);
-              await read();
-              await page.locator('[data-confirmation-step]').waitFor();
-              await confirm();
-              await page
-                .getByRole('heading', { name: /^Done: 2 rows/u })
-                .waitFor();
-              const done = await stands();
-              const seen: string[] = [];
-              for (let step = 0; step < 6; step += 1) {
-                await page.goBack().catch(() => null);
-                const { search } = new URL(page.url());
-                seen.push(
-                  `${search.includes('fill') ? 'link' : 'plain'}, ${String(await page.locator('[data-tick-ask]').count())} form, ${String(await page.locator('[data-confirmation-step]').count())} review`,
-                );
-                if (await page.locator(`[name="tick_${mould}"]`).count()) break;
-              }
-              t.diagnostic(`Back: ${seen.join('; ')}`);
-              assert.ok(
-                seen.every((one) => one.startsWith('plain, 0 form')),
-                seen.join('; '),
+          for (const scripts of [true, false])
+            for (const ticked of [false, true])
+              await t.test(
+                `${ticked ? 'over ticked rows' : 'on one record'}, ${scripts ? 'with' : 'without'} scripts: one opening of a link does its work once`,
+                () => oneTurn(ticked, scripts),
               );
-              await page.locator(`[name="tick_${mould}"]`).first().waitFor();
-              assert.deepEqual(await stands(), done);
-            },
-          );
 
           await t.test(
             'over ticked rows: after a refusal the way back is the plain list as well',

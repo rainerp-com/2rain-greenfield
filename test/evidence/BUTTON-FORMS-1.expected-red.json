@@ -55,6 +55,23 @@
           "expected": "ask.crate"
         }
       ]
+    },
+    {
+      "name": "link-one-turn",
+      "claim": "One opening of a link does its work once: the browser's Back key finds the form under the same key.",
+      "file": "apps/web/src/ask-fields.ts",
+      "original": "`link ${JSON.stringify([view.tenantId, view.environmentId, view.principalId, address])}`",
+      "replacement": "`link ${String(Math.random())}`",
+      "test": {
+        "files": ["test/unit/button-link.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "one opening of a link is one form of one person; another opening, link or person is another",
+          "expected": "strictly equal"
+        }
+      ]
     }
   ]
 }

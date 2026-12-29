@@ -26,8 +26,11 @@ import {
   fromLinkMark,
   fromLinkSaid,
   LINKED,
+  openAnew,
+  OPENED_BY,
   stillLinked,
   type AskWidth,
+  type LinkTurn,
 } from './ask-fields.js';
 import { escapeHtml as h } from './html.js';
 
@@ -258,6 +261,8 @@ export function stepPage(
     readonly file?: (file: StepFile) => string;
     /** One key for the whole life of a form: it does its work once. */
     readonly requestKey: string;
+    /** The one opening of a link that this form is; it goes along with it. */
+    readonly turn?: LinkTurn | null;
     /** What changes on a record is never left out of a page: said by the words
      * of that record's own page. */
     readonly changes: ChangesInWords;
@@ -283,7 +288,7 @@ export function stepPage(
   /** The stage stands before the rest: a button of the form that names another
    * one is sent after it, and the last one counts. */
   const form = (stage: string, inner: string, mark = '') =>
-    `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${inner}</form>`;
+    `<form method="post"${mark} action="${h(page.url)}">${hidden('stepButton', button.actionId)}${from.rowId ? hidden('stepRow', from.rowId) : ''}${stage ? hidden('stepStage', stage) : ''}${page.turn ? hidden(OPENED_BY, page.turn.sent) : ''}${inner}</form>`;
   const marks = (linked: Readonly<Record<string, string>> = {}) =>
     Object.entries(linked)
       .map(([id, value]) => hidden(LINKED + id, value))
@@ -470,7 +475,7 @@ export function stepPage(
       );
     case 'done':
       return whole(
-        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
+        `${paragraphs(answer.says, 'role="status" data-step-done')}${answer.made?.length ? `<ul data-step-made>${answer.made.map((one) => `<li>${said(one)}</li>`).join('')}</ul>` : ''}${answer.earlier && page.turn ? openAnew(page.turn.address) : ''}${paragraphs(answer.left ?? [], 'data-step-left')}${answer.stopped ? `<p role="alert" data-step-stopped>${h(answer.stopped)}</p>` : ''}${
           answer.goesOn
             ? `<p>The page goes on by itself. Leave it to stop; what was done stays.</p>${answer.act ? acts(answer.act) : ''}${form(
                 'confirm',

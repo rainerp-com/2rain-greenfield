@@ -33,6 +33,11 @@ export const ANSWER = 'ask:';
 /** The row a button stands beside, and the rows that are ticked. */
 export const ROW = 'fillRow';
 export const TICKED = 'fillTicked';
+/** One opening of a link: put there by the server, never by `buttonLink`. It is
+ * no key and no proof. The key of the form is made from the person, the address
+ * and this mark, so the browser's Back key finds the same form again, and that
+ * says whether it was done; the link itself, opened anew, is another turn. */
+const TURN = 'fillTurn';
 /** Longer than this no address is made, and none is read. */
 export const BUTTON_LINK_LIMIT = 4_000;
 
@@ -216,7 +221,10 @@ function addressOf(
 function plainPage(url: URL): URL {
   const rest = new URL(url);
   for (const name of [...rest.searchParams.keys()])
-    if (name.startsWith(ANSWER) || [START, FILL, ROW, TICKED].includes(name))
+    if (
+      name.startsWith(ANSWER) ||
+      [START, FILL, ROW, TICKED, TURN].includes(name)
+    )
       rest.searchParams.delete(name);
   return rest;
 }
@@ -233,13 +241,26 @@ export interface ReadButtonLink {
   readonly tooLong: boolean;
   /** The page itself, without the button. */
   readonly page: string;
+  /** The link itself, without the mark of a turn. */
+  readonly address: string;
+  /** The turn this opening is; null where the link was only just opened. */
+  readonly turn: string | null;
 }
 export function readButtonLink(url: URL): ReadButtonLink | null {
   const mark = [FILL, START].find((one) => url.searchParams.has(one)) as
     ReadButtonLink['mark'] | undefined;
   if (!mark) return null;
   const rest = plainPage(url);
-  const tooLong = (url.pathname + url.search).length > BUTTON_LINK_LIMIT;
+  const turn =
+    url.searchParams.getAll(TURN).findLast((one) => UUID.test(one)) ?? null;
+  const bare = new URL(url);
+  if (bare.searchParams.has(TURN)) bare.searchParams.delete(TURN);
+  const address = bare.pathname + bare.search;
+  // The mark is ours and takes nothing from what the link may hold.
+  const tooLong =
+    (url.pathname + url.search).length -
+      (turn ? turnedLink('', turn).length : 0) >
+    BUTTON_LINK_LIMIT;
   return {
     mark,
     actionId: url.searchParams.get(mark)!,
@@ -260,7 +281,23 @@ export function readButtonLink(url: URL): ReadButtonLink | null {
     ],
     tooLong,
     page: rest.pathname + rest.search,
+    address,
+    turn,
   };
+}
+/** The link as one opening of it (`ReadButtonLink.address`). */
+export const turnedLink = (address: string, turn: string): string =>
+  `${address}&${TURN}=${turn}`;
+/** The same link over these of its rows alone, with what it says of them. */
+export function linkOverRows(address: string, rows: readonly string[]): string {
+  const url = new URL(address, 'http://surface.local');
+  url.searchParams.set(TICKED, rows.join(','));
+  for (const name of [...url.searchParams.keys()]) {
+    const [of] = name.slice(ANSWER.length).split('.');
+    if (name.startsWith(ANSWER) && UUID.test(of!) && !rows.includes(of!))
+      url.searchParams.delete(name);
+  }
+  return url.pathname + url.search;
 }
 
 /** What a page says of a form that a link opened. */
