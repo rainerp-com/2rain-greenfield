@@ -151,6 +151,8 @@ the record, the release, the version of rights and its age. **Two sentences of `
 - **Never the original.** A small copy (longest side 800 points) is made from the pixels, so the place and the device that a phone writes into a photo do not go along. Today a picture is sent as it was put in (`OUTSIDE-1` record, Limits).
 - `jpeg-js` is already here and reads JPEG (`pp/document-content.ts:2`, `:76`); it can write them too (*not tried*). PNG is only checked here, not turned into pixels: until piece 5 has a way without new software, such a picture is left out, and staff
   are told. The staff worker makes the copies, never a visitor's request; until one is there, its place is empty.
+- **The worker looks in small steps:** one door and at most 500 files, one company and at most 500 copies, then a rest of ten times as long. A picture that is hidden is out of reach at once, with the commit; the row of its copy is taken away
+  later, when the round comes to it (`OUTSIDE-1-PICTURES` record, Times).
 - **The address** is made of door, view, record (enciphered, section 3) and field: no file name and no company in it. Each request asks the door, whether the record is shown, and whether this view shows that field. A browser keeps it five minutes at
   most.
 
@@ -228,10 +230,12 @@ Answered by piece 4 (`0397`, `OUTSIDE-1-LINES.md`): a page of 24 with a linked r
 - **Each new login's own test runs on the joined tree:** the lists show a right too many, only that test shows one too few.
 - Made again there: the schema snapshot, the picture of a fresh installation, the lists in `ci.yml`, the count of controls and `refusal-words.ts`. Then one full run.
 
+Answered by piece 5 (`0398`, `OUTSIDE-1-PICTURES.md`): `jpeg-js` writes JPEG here. An ordinary PNG is read with node's own zlib, without new software. A visitor's own question compares the digest of the picture that stands there now, so no
+trigger is needed when one changes. Copies are made for an open door, and for one an owner wrote down in the last hour, so that they see them before their yes.
+
 - **Before the installer's word `outsideDoor` is stored for any company:** the whole general list of what a design writes into a field
   (`packet/COST-FOLLOW-1`, `design-writes.ts`) is in, and `copiesOf` and `fillsOf` read it. A way of writing that is added later changes the
   digests and asks every owner for a new yes. `describeFieldId` of a bill comes first, and in any case before lines open, for it can name an employee.
 - **Before a price goes out:** each reason that names a price list, an agreed price, a stage or how many are booked reads "Ask us".
 - Every place where a record's ID is made: company code, outside connections and all engines were not read.
 - Whether the limits of section 3 are right for real visitors; every size in section 11; how long the walk through old releases takes for a company with hundreds (it is kept for each process, as today).
-- Writing JPEG here.

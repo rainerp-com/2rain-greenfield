@@ -71,6 +71,7 @@ const NOT_ASKED: Readonly<Record<string, string>> = {
   open_item_target_sources: AMOUNTS,
   open_item_void_undos: AMOUNTS,
   open_item_voids: AMOUNTS,
+  outside_pictures: 'a small copy of a file, made by itself; the file is asked',
   personal_inbox: 'a notice to a person about something that is asked',
   record_template_creations:
     'the lines a template brought are lines of the record, which are asked',

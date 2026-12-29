@@ -43,6 +43,7 @@ import {
   TASK,
   TECHNICIAN,
 } from '../helpers/role-reads-fixture.js';
+import { smallPictureOf } from '../../packages/postgres-provider/src/small-picture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 
 type Json = Record<string, unknown>;
@@ -555,6 +556,33 @@ test('a picture is the one the company chose, by the rights to files', async () 
   // A photo of the workshop is not shown because there is no other.
   await add('Digger <b>', PHOTOS!);
   await w.holdsOnly(w.ben, all);
+  // The file itself is never shown there, only the small copy of it.
+  const waiting = await look(viewId('With pictures'));
+  assert.doesNotMatch(waiting.html, /<img/u);
+  assert.match(waiting.html, /Not made yet/u);
+  /** As the worker keeps what came of the picture of the Loader. */
+  const keep = async (copy: Buffer | null, why: string | null) => {
+    await w.admin.query('DELETE FROM platform.outside_pictures');
+    const { rowCount } = await w.admin.query(
+      `INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, copy, why)
+       SELECT tenant_id, environment_id, $1, record_id, field_id, digest, $2, $3 FROM platform.document_versions WHERE link_id = $4`,
+      [COMPANY, copy, why, chosen.linkId],
+    );
+    assert.equal(rowCount, 1);
+  };
+  for (const [why, words] of [
+    ['kind', /This kind of picture cannot be made small/u],
+    ['broken', /This file is broken, or is no picture/u],
+    ['large', /This picture is too large to be made small/u],
+  ] as const) {
+    await keep(null, why);
+    const { html } = await look(viewId('With pictures'));
+    assert.match(html, words);
+    assert.doesNotMatch(html, /<img/u);
+  }
+  const made = await smallPictureOf(PIXEL);
+  assert.ok('copy' in made);
+  await keep(made.copy, null);
   const page = await look(viewId('With pictures'));
   assert.deepEqual(page.names, ['Digger &lt;b&gt;', 'Loader']);
   const images = [
@@ -569,8 +597,20 @@ test('a picture is the one the company chose, by the rights to files', async () 
     headers: { cookie: 'northstar-demo-actor=buyer' },
   });
   assert.equal(image.status, 200);
-  assert.equal(image.headers.get('content-type'), 'image/png');
-  assert.deepEqual(Buffer.from(await image.arrayBuffer()), PIXEL);
+  assert.equal(image.headers.get('content-type'), 'image/jpeg');
+  assert.equal(image.headers.get('content-disposition'), null);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), made.copy);
+  // By another company's pages there is no such copy.
+  assert.equal(
+    (
+      await fetch(
+        app.baseUrl +
+          images[0]!.src.replace(/outside=[^&]*/u, `outside=${randomUUID()}`),
+        { headers: { cookie: 'northstar-demo-actor=buyer' } },
+      )
+    ).status,
+    404,
+  );
   // Whoever may not open files is told that something is kept, by no address.
   await w.holdsOnly(w.ben, {
     key: OFFICE,

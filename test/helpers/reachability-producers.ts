@@ -611,6 +611,7 @@ export const reachabilityProducers = [
     'test/unit/timeline-chart.test.ts',
     'test/unit/drawing-frame.test.ts',
     'test/unit/picture.test.ts',
+    'test/unit/small-picture.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',

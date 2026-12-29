@@ -113,7 +113,7 @@
     {
       "name": "outside-visitor-field-in-what-goes-out",
       "claim": "A field that waits for a yes is not read.",
-      "file": "db/migrations/0397_outside_lines.sql",
+      "file": "db/migrations/0398_outside_pictures.sql",
       "original": "WITH ORDINALITY f WHERE goes ? (f.value->>'item')))",
       "replacement": "WITH ORDINALITY f WHERE true))",
       "test": {
@@ -131,9 +131,9 @@
     {
       "name": "outside-visitor-customers-door",
       "claim": "A visitor reads nothing by the door for customers.",
-      "file": "db/migrations/0396_outside_visitor.sql",
-      "original": " AND x.audience = 'everyone';\n  IF NOT FOUND",
-      "replacement": ";\n  IF NOT FOUND",
+      "file": "db/migrations/0398_outside_pictures.sql",
+      "original": " AND x.audience = 'everyone';\n  IF NOT FOUND THEN",
+      "replacement": ";\n  IF NOT FOUND THEN",
       "test": {
         "files": ["test/postgres/outside-visitor.test.ts"],
         "namePattern": "^(?:whatever is not shown is answered with the same: nothing)$"
@@ -149,9 +149,9 @@
     {
       "name": "outside-visitor-asked-after-the-read",
       "claim": "A door that is closed while records are read gives nothing.",
-      "file": "db/migrations/0396_outside_visitor.sql",
-      "original": "  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
-      "replacement": "  IF false AND NOT EXISTS",
+      "file": "db/migrations/0398_outside_pictures.sql",
+      "original": "  -- The words of an error can hold a value; its number cannot.\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
+      "replacement": "  -- The words of an error can hold a value; its number cannot.\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF false AND NOT EXISTS",
       "test": {
         "files": ["test/postgres/outside-visitor.test.ts"],
         "namePattern": "^(?:a door that is closed during a read gives nothing)$"
@@ -167,9 +167,9 @@
     {
       "name": "outside-visitor-isolation",
       "claim": "A read that could not see a door being closed is refused.",
-      "file": "db/migrations/0396_outside_visitor.sql",
-      "original": "  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;\n",
-      "replacement": "",
+      "file": "db/migrations/0398_outside_pictures.sql",
+      "original": "kept jsonb; place jsonb; answer jsonb; BEGIN\n  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'outside.requiresReadCommitted'; END IF;\n",
+      "replacement": "kept jsonb; place jsonb; answer jsonb; BEGIN\n",
       "test": {
         "files": ["test/postgres/outside-visitor.test.ts"],
         "namePattern": "^(?:a read that would not see a door being closed is refused)$"

@@ -113,9 +113,9 @@
     {
       "name": "outside-lines-asked-after-the-read",
       "claim": "Pages that are closed while lines are read give nothing.",
-      "file": "db/migrations/0396_outside_visitor.sql",
-      "original": "  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
-      "replacement": "  IF false AND NOT EXISTS",
+      "file": "db/migrations/0398_outside_pictures.sql",
+      "original": "  -- The words of an error can hold a value; its number cannot.\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF north_star_internal.outside_out(d) IS DISTINCT FROM goes OR NOT EXISTS",
+      "replacement": "  -- The words of an error can hold a value; its number cannot.\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE; END;\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = door;\n  IF false AND NOT EXISTS",
       "test": {
         "files": ["test/postgres/outside-lines.test.ts"],
         "namePattern": "^(?:pages that are closed, or a right that is lost, while lines are read give nothing)$"

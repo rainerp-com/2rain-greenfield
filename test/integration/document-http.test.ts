@@ -337,7 +337,7 @@ test(
         return handler({});
       },
     } as AuthenticatedRequestRuntimeEntryAdapter;
-    let contentType = 'image/png';
+    let ready = true;
     let now = 0;
     let most = 0;
     let gate = Promise.withResolvers<void>();
@@ -346,11 +346,15 @@ test(
       scannerLabel: 'test',
       list: () => Promise.resolve([]),
       upload: () => Promise.reject(new Error('unused')),
-      async read(_view, _target, link, _version, deliver) {
-        if (link !== 'download') most = Math.max(most, ++now);
+      // Of a picture only its small copy is ever asked for.
+      async smallPicture() {
+        most = Math.max(most, ++now);
         asked.resolve();
-        if (link !== 'download') await gate.promise;
-        if (link !== 'download') now--;
+        await gate.promise;
+        now--;
+        return ready ? { copy: Buffer.of(1) } : { why: 'waits' };
+      },
+      async read(_view, _target, link, _version, deliver) {
         deliver(
           {
             linkId: link,
@@ -358,7 +362,7 @@ test(
             fieldId: null,
             categoryId: null,
             fileName: 'file',
-            contentType,
+            contentType: 'application/pdf',
             byteLength: 1,
           },
           Buffer.of(1),
@@ -403,7 +407,9 @@ test(
       gate.resolve();
       const all = await Promise.all(waiting);
       assert.deepEqual([...new Set(all.map(({ status }) => status))], [200]);
-      assert.match(all[0]!.headers.get('content-disposition')!, /^inline/u);
+      assert.equal(all[0]!.headers.get('content-type'), 'image/jpeg');
+      // Nothing says what the file was called.
+      assert.equal(all[0]!.headers.get('content-disposition'), null);
       assert.equal(most, 1);
       // Who leaves the queue takes no turn with them.
       gate = Promise.withResolvers<void>();
@@ -421,8 +427,8 @@ test(
       gate.resolve();
       assert.equal((await first).status, 200);
       assert.equal((await last).status, 200);
-      // And it is for pictures alone.
-      contentType = 'application/pdf';
+      // And one that is not made yet is none.
+      ready = false;
       assert.equal((await picture()).status, 404);
       assert.equal((await fetch(origin + '/?mode=preview')).status, 200);
     } finally {
@@ -446,21 +452,10 @@ test(
       scannerLabel: null,
       list: () => Promise.resolve([]),
       upload: () => Promise.reject(new Error('unused')),
-      read(_view, _target, linkId, versionId, deliver) {
+      read: () => Promise.reject(new Error('unused')),
+      smallPicture() {
         reads++;
-        deliver(
-          {
-            linkId,
-            versionId,
-            fieldId: null,
-            categoryId: null,
-            fileName: 'file.png',
-            contentType: 'image/png',
-            byteLength: 1,
-          },
-          Buffer.of(1),
-        );
-        return Promise.resolve();
+        return Promise.resolve({ copy: Buffer.of(1) });
       },
     };
     const handle = mountDocumentHttp(entry, gateway, 100);
