@@ -1,6 +1,8 @@
 # Each login that may run one of PostgreSQL's advisory lock functions, and which.
 # Migration outside_visitor gives them; outside-visitor.test.ts compares. A new
 # login has none until it needs one: then the migration gives it and a line here.
+north_star_activation_verifier pg_advisory_xact_lock_shared(bigint)
+north_star_activation_verifier pg_try_advisory_xact_lock_shared(bigint)
 north_star_fulfillment_projection_writer pg_advisory_xact_lock(bigint)
 north_star_fulfillment_projection_writer pg_advisory_xact_lock(integer,integer)
 north_star_fulfillment_projection_writer pg_advisory_xact_lock_shared(bigint)

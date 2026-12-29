@@ -260,5 +260,7 @@ GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint), pg_advisory_xact_lock(i
 GRANT EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_advisory_unlock(bigint) TO north_star_runtime;
 GRANT EXECUTE ON FUNCTION pg_advisory_lock(integer, integer), pg_advisory_unlock(integer, integer), pg_advisory_xact_lock(bigint),
   pg_try_advisory_xact_lock(bigint) TO north_star_module_materializer;
+-- The worker's verifier records an approval and switches a release.
+GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock_shared(bigint), pg_try_advisory_xact_lock_shared(bigint) TO north_star_activation_verifier;
 GRANT EXECUTE ON FUNCTION pg_advisory_xact_lock(bigint) TO north_star_identity;
 GRANT EXECUTE ON FUNCTION pg_try_advisory_xact_lock(bigint) TO north_star_workflow_worker;
