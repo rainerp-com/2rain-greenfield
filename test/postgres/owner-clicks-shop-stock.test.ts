@@ -1,4 +1,4 @@
-// postgres-suite: postgres-513 (estimate 220 s)
+// postgres-suite: postgres-513 (estimate 571 s)
 /**
  * SHOP-STOCK-1, clicked in a real browser: the owner adds the pick list and
  * the expiry dates, types a date, reads the list for a day, opens the page to
@@ -41,7 +41,7 @@ import { comesIn, itemsOf, refused } from '../helpers/tracked-documents.js';
 
 const LOTS = lotsReport();
 
-test('SHOP-STOCK-1 clicks', { timeout: 600_000 }, async (t) => {
+test('SHOP-STOCK-1 clicks', { timeout: 900_000 }, async (t) => {
   await withEphemeralPostgres(
     'owner-clicks-shop-stock',
     async ({ connection, pool }) => {

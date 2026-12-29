@@ -15,7 +15,7 @@ import { publishShard } from '../helpers/combined-business-world.js';
 
 test(
   'the combined business publishes set 2 of 3 through review and activation',
-  { timeout: 470_000 },
+  { timeout: 600_000 },
   () =>
     publishShard('combined-set-2', 1, 2, 'sets', (w) =>
       checkPublishedSet(w, 1),

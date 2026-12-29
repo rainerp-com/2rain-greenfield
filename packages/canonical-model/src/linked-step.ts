@@ -1,3 +1,4 @@
+import { taxedBy, taxFieldOf } from './document-tax-schema.js';
 import { ratePlansOf } from './rate-plans-of.js';
 import { z } from 'zod';
 
@@ -926,7 +927,7 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
     add(item.numberFieldId);
   }
   for (const tax of source?.documentTaxes ?? []) {
-    add(tax.lineTaxCodeFieldId);
+    add(taxFieldOf(tax));
     add(tax.lineExemptionReasonFieldId);
     add(tax.lineExemptComponentsFieldId);
     if (record(tax.rules)) {
@@ -948,7 +949,7 @@ function fieldsWithMeaning(revision: unknown): ReadonlySet<string> {
     if (!record(target)) continue;
     const lines = record(target.lines) ? target.lines : {};
     // What a bill reads its currency, account or tax code from.
-    for (const read of [target.currency, lines.role, lines.taxCode])
+    for (const read of [target.currency, lines.role, taxedBy(lines)])
       if (record(read)) add(read.fieldId);
   }
   for (const { lineStock, documentPosting } of source?.operations ?? []) {

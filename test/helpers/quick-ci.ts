@@ -4,7 +4,7 @@ import {
   type ReachabilityProducer,
 } from './reachability-producers.js';
 
-import { quickFiles, contractFile } from './quick-files.js';
+import { quickFiles, quickRepeat, contractFile } from './quick-files.js';
 
 export function quickSelection() {
   const { files, browserFiles } = quickFiles();
@@ -20,6 +20,13 @@ export function quickSelection() {
     'architecture',
     'architecture-long',
   ].map(getReachabilityProducer);
+  // CI-ONCE-4: the full-only jobs that this quick run repeats whole.
+  const repeated = quickRepeat();
+  producers.push(
+    ...reachabilityProducers.filter(
+      ({ ciJob, id }) => repeated.includes(ciJob) && id !== 'compiler',
+    ),
+  );
   // Architecture discovers new tests by glob. Unit and compiler have
   // reviewed explicit argv, so a new file also needs the selected-file runner.
   const covered = new Set(producers.flatMap((producer) => producer.argv));
@@ -30,7 +37,7 @@ export function quickSelection() {
       !file.startsWith('test/architecture/') &&
       !covered.has(file),
   );
-  if (files.includes(contractFile))
+  if (files.includes(contractFile) && !repeated.includes('node-suites'))
     producers.push(getReachabilityProducer('contracts'));
   if (nodeFiles.length)
     producers.push({

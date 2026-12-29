@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "packet": "BATCH-287",
+  "entries": [
+    {
+      "name": "b287-written-off-counts",
+      "claim": "What a customer never pays and is written off is, when paid, no income and no cost. The mutant counts it as income that was paid, with a cost beside it.",
+      "file": "db/migrations/0404_when_paid.sql",
+      "original": "NOT u.writes_off AND s.id IS NOT NULL",
+      "replacement": "s.id IS NOT NULL",
+      "test": {
+        "files": ["test/postgres/when-paid-cases.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "a credit of 20.00 and 80.00 paid; 40.00 paid and 60.00 written off",
+          "expected": "what was never paid counts"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "written off with its share of the sales tax, taken back, and paid after all",
+          "expected": "what was never paid counts"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "three hundred drawn cases against a plain model",
+          "expected": "a drawn case comes to another figure"
+        }
+      ]
+    },
+    {
+      "name": "b287-shared-record-named-to-a-stranger",
+      "claim": "A record of a type all companies share is named only to who may open its page, whatever company the press is asked for. The mutant asks in that one company alone.",
+      "file": "packages/runtime/src/role-reads.ts",
+      "original": "  if (!shared.size) return here;\n",
+      "replacement": "  if (shared.size >= 0) return here;\n",
+      "test": {
+        "files": ["test/postgres/own-names.test.ts"],
+        "namePattern": "BATCH-287"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/own-names.test.ts",
+          "name": "BATCH-287: a record of a type all companies share is named only to who may open its page",
+          "expected": "another person's job was named"
+        }
+      ]
+    }
+  ]
+}

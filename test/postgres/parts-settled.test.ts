@@ -243,6 +243,7 @@ test('parts taken are billed or back, to the cent', { timeout: 900_000 }, (t) =>
                       condition: condition as never,
                       names: {
                         mayRead: (queryId: string) => queryId !== denied,
+                        onlyTheirs: () => false,
                       } as never,
                     }),
                   ),
