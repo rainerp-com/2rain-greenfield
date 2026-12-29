@@ -207,13 +207,17 @@ CREATE CONSTRAINT TRIGGER outside_suspend_lapsed AFTER UPDATE OF status ON platf
 -- suspended with that commit, and a company that comes back opens nothing. The
 -- change document of a write names its record; no record type is named here.
 CREATE FUNCTION north_star_internal.outside_suspend_archived() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE door uuid; BEGIN
   IF NOT EXISTS (SELECT FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id::text, x.state)
       = (NEW.tenant_id, NEW.environment_id, NEW.record_id, 'live')) THEN RETURN NULL; END IF;
   IF NOT north_star_internal.outside_company_live(north_star_internal.outside_company(
       platform.document_storage(NEW.tenant_id, NEW.environment_id)), NEW.tenant_id, NEW.environment_id, NEW.record_id::uuid, false) THEN
-    UPDATE platform.outside_doors x SET state = 'suspended', stopped_at = clock_timestamp(), stop_reason = 'archived'
-      WHERE (x.tenant_id, x.environment_id, x.company_id, x.state) = (NEW.tenant_id, NEW.environment_id, NEW.record_id::uuid, 'live'); END IF;
+    -- One by one, in the order in which everything else takes several doors.
+    FOR door IN SELECT x.door_id FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id, x.state)
+        = (NEW.tenant_id, NEW.environment_id, NEW.record_id::uuid, 'live') ORDER BY x.door_id LOOP
+      UPDATE platform.outside_doors x SET state = 'suspended', stopped_at = clock_timestamp(), stop_reason = 'archived'
+        WHERE (x.tenant_id, x.environment_id, x.door_id, x.state) = (NEW.tenant_id, NEW.environment_id, door, 'live'); END LOOP; END IF;
   RETURN NULL; END $$;
 CREATE CONSTRAINT TRIGGER outside_suspend_archived AFTER INSERT ON platform.trust_business_change_documents
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION north_star_internal.outside_suspend_archived();
@@ -440,8 +444,8 @@ DECLARE d platform.outside_doors; generation uuid; BEGIN
             WHERE f.v->>'above' = g.key AND f.v->>'kind' = 'field'), 'nothing'), '; ' ORDER BY g.key) FROM i g WHERE g.v->>'kind' = 'view'),
       'amountsThatGoOut', coalesce((SELECT string_agg((i.v->>'label') || ' in “' || (d.signed #>> ARRAY[i.v->>'above', 'label']) || '”', ', ' ORDER BY i.key)
           FROM i WHERE i.v->'amount' = 'true'), 'none'),
-      'whatPeopleOrTheCompanysOwnCodeWriteThere', 'is seen at once, without another yes',
-      'theOrderOfPartsAndFields', 'can change without another yes',
+      'whatTheYesDoesNotCover', 'what people and the company’s own code write, the order of parts, and the company’s name at the head of the page. '
+        || 'A change of these is seen at once, without another yes',
       'closedSince', (SELECT max(x.stopped_at) FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id, x.audience)
         = (t, e, company, d.audience) AND x.opened_at IS NOT NULL),
       'audience', d.audience, 'door', d.door_id, 'release', d.release_id, 'fence', d.fence,

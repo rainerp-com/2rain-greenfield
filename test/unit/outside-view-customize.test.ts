@@ -1030,6 +1030,19 @@ test('what a cost was copied into is not offered after the copy is off', () => {
     [
       'the button “Pass on”',
       {
+        documentGenerations: [
+          {
+            label: 'Pass on',
+            target: {
+              lines: { words: { ownFieldId: WORTH, toFieldId: ESTIMATE } },
+            },
+          },
+        ],
+      },
+    ],
+    [
+      'the button “Pass on”',
+      {
         surfaces: [
           ...(on.surfaces as Json[]),
           {
@@ -1057,6 +1070,80 @@ test('what a cost was copied into is not offered after the copy is off', () => {
       once(off, copied, off).find(({ id }) => id === ESTIMATE)?.by,
       by,
     );
+  }
+});
+
+test('a cost that a step puts on a line is offered neither there nor in a total of it', () => {
+  // A machine is worth what its item costs; an action adds a line for it.
+  const change = {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'addLink',
+        entity: entity(MACHINE),
+        label: 'Item',
+        target: ITEM,
+        required: false,
+      },
+      {
+        kind: 'addField',
+        entity: entity(MACHINE),
+        field: {
+          label: 'Worth',
+          type: 'money',
+          currency: { kind: 'fixed', code: 'CAD' },
+        },
+      },
+    ],
+  };
+  const worth = field(`${MACHINE}_worth`);
+  const off = design(
+    change,
+    {
+      kind: 'declareStartingValue',
+      entity: entity(MACHINE),
+      fieldId: worth,
+      from: `${relation(`${MACHINE}_item`)} ${field('item_standard_cost_cad')}`,
+    },
+    {
+      kind: 'addDerivedValue',
+      schemaVersion: 'v6',
+      entity: entity(JOB),
+      value: {
+        kind: 'total',
+        label: 'Charged',
+        relationId: relation(`${TASK}_parent`),
+        aggregandFieldId: RATE,
+      },
+    },
+  );
+  const CHARGED = (off.rollups as Json[]).find(
+    ({ label }) => label === 'Charged',
+  )!.fieldId as string;
+  // Customize offers no total that is worked out when it is read; a design whose
+  // read gives one shows it all the same.
+  for (const query of off.queries as Json[])
+    if (query.queryId === `northstar.app:query.${JOB}_get`)
+      (query.selections as Json[]).push({ field: { targetId: CHARGED } });
+  const on = structuredClone(off);
+  const [action] = (on.stateMachines as { transitions: Json[] }[]).flatMap(
+    ({ transitions }) => transitions,
+  );
+  action!.linkedSteps = [
+    {
+      addLine: { values: { [RATE]: { kind: 'bookedField', fieldId: worth } } },
+    },
+  ];
+  const by = {
+    [RATE]: `the step “${String(action!.label)}”`,
+    [CHARGED]: 'the calculation “Charged”',
+  };
+  for (const [id, what] of Object.entries(by)) {
+    assert.ok(offeredAfter(off, off).includes(id), id);
+    assert.ok(!offeredAfter(on).includes(id), `${id} is offered`);
+    // Nor after the step is off, and what put it there is said.
+    assert.ok(!offeredAfter(off, on, off).includes(id), id);
+    assert.equal(once(off, on, off).find((one) => one.id === id)?.by, what);
   }
 });
 

@@ -29,6 +29,10 @@ import {
   type Json,
 } from '../helpers/outside-door-world.js';
 import pg from 'pg';
+import { SYSTEM_EXECUTION_PRINCIPAL } from '../../packages/platform-runtime/src/index.js';
+import { withActivationVerifierTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { personContext } from '../helpers/standing-authority.js';
+import { anyoneWaits, untilItWaits } from '../helpers/two-connections.js';
 import { outsideTypes } from '../../packages/canonical-model/src/outside-view.js';
 import {
   type EphemeralPostgres,
@@ -143,6 +147,10 @@ shopTest('one yes opens what was read, item by item', async (w) => {
     /^“What we rent” shows of Machines, where Show on the site says yes: .*Size \(Large, Small\)/u,
   );
   assert.equal(said!.amountsThatGoOut, 'Sell price in “What we rent”');
+  assert.equal(
+    said!.whatTheYesDoesNotCover,
+    'what people and the company’s own code write, the order of parts, and the company’s name at the head of the page. A change of these is seen at once, without another yes',
+  );
   assert.doesNotMatch(JSON.stringify(said), /Worth of jobs|Purchase/u);
   await w.apply(await w.issue(w.ana, door));
   assert.equal((await w.door(door)).dark, null);
@@ -890,6 +898,92 @@ shopTest(
     }
     await w.companyRow(w.west, false);
     assert.equal((await w.door(door)).dark, null);
+  },
+);
+
+shopTest(
+  'an archived company closes its doors in the order in which others take them',
+  async (w) => {
+    const doors = [
+      await w.open(),
+      await w.open(w.ana, w.west, 'customer'),
+    ].sort();
+    const other = await w.admin.connect();
+    let archiving: Promise<string> | undefined;
+    try {
+      await other.query('BEGIN');
+      await other.query("SET LOCAL lock_timeout='800ms'");
+      const take = (id: string) =>
+        outcomeOf(
+          other.query(
+            'SELECT FROM platform.outside_doors WHERE door_id=$1 FOR UPDATE',
+            [id],
+          ),
+        );
+      assert.equal(await take(doors[0]!), 'ok');
+      archiving = outcomeOf(w.archiveCompany(w.west));
+      await untilItWaits(anyoneWaits(w.admin), archiving);
+      assert.equal(await take(doors[1]!), 'ok', 'it held the later door');
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+      await archiving;
+    }
+    assert.equal(await archiving, 'ok');
+    for (const id of doors)
+      assert.equal((await w.door(id)).reason, 'archived', id);
+  },
+);
+
+shopTest(
+  'a company archived while a yes is being applied stays closed when it comes back',
+  async (w) => {
+    const door = await w.prepare();
+    const proof = await w.issue(w.ana, door);
+    let applied!: () => void;
+    const isApplied = new Promise<void>((resolve) => (applied = resolve));
+    let commit!: () => void;
+    const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+    const context = await personContext(
+      w.scope,
+      SYSTEM_EXECUTION_PRINCIPAL.principalId,
+    );
+    // The yes as the worker applies it, held just before its commit.
+    const yes = withActivationVerifierTransaction(
+      w.verifier,
+      context,
+      async (client) => {
+        await client.query(
+          'SELECT platform.staff_apply_decision($1,$2,$3,$4,$5,$6)',
+          [
+            w.scope.tenantId,
+            w.scope.environmentId,
+            w.west,
+            'openOutside',
+            proof,
+            context.requestId,
+          ],
+        );
+        applied();
+        await mayCommit;
+      },
+    );
+    await Promise.race([isApplied, yes]);
+    let ended = false;
+    const archiving = w.archiveCompany(w.west).finally(() => {
+      ended = true;
+    });
+    const waits = anyoneWaits(w.admin);
+    while (!ended && !(await waits())) await pause(25);
+    commit();
+    await yes;
+    await archiving;
+    await w.archiveCompany(w.west, false);
+    const now = await w.door(door);
+    assert.deepEqual(
+      [now.state, now.reason, now.dark],
+      ['suspended', 'archived', 'closed'],
+    );
   },
 );
 

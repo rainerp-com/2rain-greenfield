@@ -105,9 +105,9 @@ const digestOf = (value: unknown): string =>
     .digest('hex');
 
 /** The rows that say what an ID is, and all they are made of: also what the
- * design fills a field with, a starting value or a copy (`fillsOf`). What a
- * person or a company's own code writes there is not known, and the words an
- * owner signs say so. */
+ * design fills a field with, a starting value, a copy or a value of its own
+ * (`fillsOf`). What a person or a company's own code writes there is not known,
+ * and the words an owner signs say so. */
 function madeOf(def: unknown): (id: string) => readonly unknown[] {
   const known = new Map<string, unknown[]>();
   const add = (id: string, row: unknown) =>
