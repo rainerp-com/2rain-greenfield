@@ -2,7 +2,7 @@
 
 Status: BUILDING
 CI tier: pull request
-Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626; it is the first half of batch 289, whose record is `OUTSIDE-1-NEXT.md`. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
+Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626; it is the first half of batch 289, whose record is `BATCH-289.md`. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
 no password, process, page or address, and the installer's word `outsideDoor` is stored for no company, also not in a seed or the demo.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The join adds no block, page or engine. The pages are the blocks of PAGES-1 and OUTSIDE-1; the proofs are on made-up types.
 
@@ -40,7 +40,7 @@ The two merges before it (BUILT-IN-OUT-1, and what the read of `d07ddd0491` aske
 Migrations are `0408_outside_door` and `0409_outside_visitor`, after 0405 to 0407 of batch 288, renamed by `node scripts/regen-shared.mjs --after-merge` with the evidence files and records that name them; their text did not change, nor did the three of batch 288. Page reader 300 stays; batch 288 has 285 to 289. CLASSIFIED and tables are counted by the tool.
 
 ## FOR THE OWNER: every new login, role, function, right and job of the whole, checked against 0408 and 0409
-**The list that counts is the one in `OUTSIDE-1-NEXT.md`, for the whole batch, `0408` to `0412`.** This one says what stood here when this half was finished.
+**The list that counts is the one in `BATCH-289.md`, for the whole batch, `0408` to `0412`.** This one says what stood here when this half was finished.
 PAGES-1, the price, COST-FOLLOW-1 and BUILT-IN-OUT-1 bring none, and no migration. Batches 286, 287 and 288, and what BUILT-IN-OUT-1 changes for the owner, have their own lists and their own yes.
 The merge of batch 288 changes nothing in this list but the two numbers.
 - **Login** `north_star_visitor`: no password, no table, no group; at most 6 connections and 64 MB of temporary files. No process uses it. It may run `outside_records` and `outside_record`.

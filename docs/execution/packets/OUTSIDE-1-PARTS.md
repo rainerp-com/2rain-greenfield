@@ -6,7 +6,7 @@ Heads in it, by one merge (`ebd535dbaf`): `packet/OUTSIDE-1-LINES` `b7f6839c05` 
 **RULE ZERO.** Which blocks make this, and can a company build the same without us? "Outside page" and "Show outside", as Customize has them; no new block, page or catalogue. Proved on made-up types.
 
 ## FOR THE OWNER, one list, one sentence each, checked against migrations `0395` to `0398`
-**The list that counts is the one in `OUTSIDE-1-NEXT.md`, for the whole batch, with the final numbers `0408` to `0412`.** This one says what stood here when this piece was read.
+**The list that counts is the one in `BATCH-289.md`, for the whole batch, with the final numbers `0408` to `0412`.** This one says what stood here when this piece was read.
 **Logins and roles.** No right of a person or of a role in a company changes.
 - `north_star_visitor`, the login for people outside: no password, no table, no group, at most 6 connections, and no process uses it.
 - `north_star_outside_reader` cannot sign in: it reads record tables for the reader, one tenant at a time, and writes nothing. `north_star_visitor_sessions` cannot sign in: it may end sessions of the visitor's login and of no other.
