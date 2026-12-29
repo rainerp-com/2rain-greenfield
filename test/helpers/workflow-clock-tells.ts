@@ -41,6 +41,10 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
       .map(({ text }) => text[NOTICE.words])
       .sort();
   // What the tests before this one left open is no part of it.
+  // And its starts are no part of the limit of an hour (0067) here.
+  await desk.pool.query(
+    'UPDATE north_star_internal.workflow_start_limits SET starts_per_hour=5000, workflow_per_hour=5000, runnable=5000, open_runs=5000',
+  );
   await desk.stopAll();
   await desk.give(ada, WORKFLOW, bea);
   const clock = await desk.set(bea, WORKFLOW);
@@ -50,6 +54,9 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
     await desk.due(clock, `2026-09-${String(day).padStart(2, '0')}`);
     await desk.look();
   };
+
+  // What waited is stopped as well, so the last time did not go well: this does.
+  await next();
 
   await t.test('the clocks as their page shows them', async () => {
     const all = await read(ada, 'clocks', 'All');
@@ -80,7 +87,7 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
   );
 
   await t.test('a failed run is told once to whose it is', async () => {
-    await desk.world.create('custom_errand', { name: 'Glue' });
+    await desk.errands.errand('Glue');
     await next();
     await desk.fail();
     assert.deepEqual(await told(bea), [FAILED]);
@@ -101,6 +108,7 @@ export async function clockTellScenarios(t: Steps, desk: ClockDesk) {
   await t.test(
     'more than can be listed: that is said, and the others are still told',
     async () => {
+      await desk.errands.settle();
       await desk.right(bea, ['errand', 'read'], true);
       for (let from = 0; from < 520; from += 20)
         await Promise.all(

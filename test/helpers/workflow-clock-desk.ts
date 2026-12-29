@@ -437,8 +437,43 @@ export async function clockDesk(
     }
     return account(principalId, name);
   };
+  /** The errands there are, and what was reported of them. */
+  const named = new Map<string, string>();
+  const revisions = new Map<string, number>();
+  const open = new Set<string>();
+  const errand = async (name: string, report?: string) => {
+    const { recordId } = await desk.world.create('custom_errand', {
+      name,
+      ...(report && { report }),
+    });
+    named.set(recordId, name);
+    revisions.set(recordId, 1);
+    if (!report) open.add(recordId);
+    return recordId;
+  };
+  const reports = async (recordId: string, report: string | null) => {
+    const revision = revisions.get(recordId)!;
+    const done = await desk.world.invoke('custom_errand_update', {
+      recordId,
+      expectedRevision: revision,
+      patch: { [field('errand_report')]: report },
+    });
+    assert.equal(done.outcome, 'succeeded', J(done));
+    revisions.set(recordId, revision + 1);
+    if (report) open.delete(recordId);
+    else open.add(recordId);
+  };
+  /** Every errand is reported on: none is looked for any more. */
+  const settle = async () => {
+    const all = [...open];
+    for (let from = 0; from < all.length; from += 10)
+      await Promise.all(
+        all.slice(from, from + 10).map((one) => reports(one, 'Done')),
+      );
+  };
   return {
     ...desk,
+    errands: { named, errand, reports, settle },
     query,
     somebody,
     /** The pins that a run of a workflow by the clock would have now. */

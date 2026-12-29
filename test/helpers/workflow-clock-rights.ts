@@ -272,6 +272,7 @@ export async function clockRightScenarios(t: Steps, desk: ClockDesk) {
         );
         await other.query('COMMIT');
       } finally {
+        await other.query('ROLLBACK');
         other.release();
       }
       await desk.work();

@@ -28,27 +28,7 @@ export async function clockEachScenarios(t: Steps, desk: ClockDesk) {
       .map(({ record, status }) => `${named.get(record!) ?? '?'} ${status}`)
       .sort();
   };
-  const named = new Map<string, string>();
-  const revisions = new Map<string, number>();
-  const errand = async (name: string, report?: string) => {
-    const { recordId } = await desk.world.create('custom_errand', {
-      name,
-      ...(report && { report }),
-    });
-    named.set(recordId, name);
-    revisions.set(recordId, 1);
-    return recordId;
-  };
-  const reports = async (recordId: string, report: string | null) => {
-    const revision = revisions.get(recordId)!;
-    const done = await desk.world.invoke('custom_errand_update', {
-      recordId,
-      expectedRevision: revision,
-      patch: { [field('errand_report')]: report },
-    });
-    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
-    revisions.set(recordId, revision + 1);
-  };
+  const { named, errand, reports, settle } = desk.errands;
 
   await t.test('one run for each errand nobody reported on', async () => {
     assert.deepEqual(await next(), [], 'nothing there: nothing started');
@@ -82,6 +62,7 @@ export async function clockEachScenarios(t: Steps, desk: ClockDesk) {
   );
 
   await t.test('“Start now” and the clock take turns', async () => {
+    await settle();
     await errand('Eggs');
     const press = randomUUID();
     const view = await desk.gateway.loadView(ada);
@@ -124,6 +105,7 @@ export async function clockEachScenarios(t: Steps, desk: ClockDesk) {
   await t.test(
     'who may not see all of what it goes by: said, and nothing is started',
     async () => {
+      await settle();
       const bea = await desk.somebody(
         'Bea',
         { may: [], opens: true },
@@ -144,6 +126,7 @@ export async function clockEachScenarios(t: Steps, desk: ClockDesk) {
   );
 
   await t.test('more than one page: each once, none left', async () => {
+    await settle();
     const mine = await desk.set(ada, WORKFLOW);
     for (let from = 0; from < 130; from += 10)
       await Promise.all(
@@ -165,5 +148,6 @@ export async function clockEachScenarios(t: Steps, desk: ClockDesk) {
       last!,
     );
     assert.equal(Number(told?.[1]) + Number(told?.[2]), 130, last!);
+    await settle();
   });
 }

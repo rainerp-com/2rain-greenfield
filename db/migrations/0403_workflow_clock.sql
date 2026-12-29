@@ -882,8 +882,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     JOIN platform.workflow_instances i USING (tenant_id,environment_id,instance_id,workflow_id)
     LEFT JOIN LATERAL (SELECT x.due_at,x.due_day FROM platform.workflow_waits x WHERE (x.tenant_id,x.environment_id,x.run_id)
       =(r.tenant_id,r.environment_id,r.run_id) AND NOT x.ended ORDER BY x.cursor DESC LIMIT 1) w ON r.status IN ('WAITING','SUSPENDED')
-    CROSS JOIN LATERAL (SELECT north_star_internal.workflow_run_owner(i) AS id) own
-    CROSS JOIN LATERAL (SELECT north_star_internal.workflow_begun_for_gone(i) AS gone) away
+    -- Once for each run that was picked, and never for each pair of two: so both hang on the run, and are not taken apart.
+    CROSS JOIN LATERAL (SELECT CASE WHEN r.run_id IS NOT NULL THEN north_star_internal.workflow_run_owner(i) END AS id OFFSET 0) own
+    CROSS JOIN LATERAL (SELECT r.run_id IS NOT NULL AND north_star_internal.workflow_begun_for_gone(i) AS gone OFFSET 0) away
    WHERE (r.tenant_id,r.environment_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id())
      AND NOT north_star_internal.is_not_a_person(r.tenant_id,r.environment_id,nullif(current_setting('north_star.principal_id',true),'')::uuid)
      -- As for the proposals: who may read the record is asked by the application alone.
