@@ -115,13 +115,18 @@ test(
             assert.match(done.text, /Done: /u);
             const orders = w.table(entity(ORDER));
             const { rows } = await pool.query<{ id: string }>(
-              `SELECT record_id::text AS id FROM ${orders.name} WHERE ${orders.column(field(`${ORDER}_name`))} LIKE $1`,
+              `SELECT record_id::text AS id FROM ${orders.name} WHERE ${orders.column(field(`${ORDER}_name`))} LIKE $1 AND archived_at IS NULL`,
               [`Supplier A ${companyDay()}%`],
             );
             return { text: review.text, ids: rows.map(({ id }) => id) };
           };
-          const close = async (ids: readonly string[]) => {
-            for (const id of ids) await w.move(ORDER, id, 'close');
+          /** What this list ordered is gone, so that the next step starts afresh. */
+          const tidy = async () => {
+            const orders = w.table(entity(ORDER));
+            await pool.query(
+              `UPDATE ${orders.name} SET archived_at = now() WHERE ${orders.column(field(`${ORDER}_name`))} LIKE $1`,
+              [`Supplier A ${companyDay()}%`],
+            );
           };
 
           await t.test(
@@ -131,26 +136,29 @@ test(
                 [(await both('CLAY')).order, (await both('GLAZE')).order],
                 ['20 EA', '90 EA'],
               );
-              const { text, ids } = await orderAll([clay, glaze]);
-              // Said before the yes: two drafts, each with its own day.
-              assert.match(text, /a draft for each day goods can be here/u);
-              for (const day of [7, 30])
-                assert.ok(text.includes(`expected on ${companyDay(day)}`));
-              assert.equal(ids.length, 2);
-              assert.deepEqual(
-                (await p.stored(clay)).at(-1)!.expected,
-                companyDay(7),
-              );
-              assert.deepEqual(
-                (await p.stored(glaze)).at(-1)!.expected,
-                companyDay(30),
-              );
-              for (const id of ids) await w.move(ORDER, id, 'open');
-              for (const sku of ['CLAY', 'GLAZE']) {
-                const { order, missing } = await both(sku);
-                assert.deepEqual([order, missing], ['0 EA', '0 EA'], sku);
+              try {
+                const { text, ids } = await orderAll([clay, glaze]);
+                for (const id of ids) await w.move(ORDER, id, 'open');
+                for (const sku of ['CLAY', 'GLAZE']) {
+                  const { order, missing } = await both(sku);
+                  assert.deepEqual([order, missing], ['0 EA', '0 EA'], sku);
+                }
+                // Said before the yes: two drafts, each with its own day.
+                assert.match(text, /a draft for each day goods can be here/u);
+                for (const day of [7, 30])
+                  assert.ok(text.includes(`expected on ${companyDay(day)}`));
+                assert.equal(ids.length, 2);
+                for (const [item, day] of [
+                  [clay, 7],
+                  [glaze, 30],
+                ] as const)
+                  assert.equal(
+                    (await p.stored(item)).at(-1)!.expected,
+                    companyDay(day),
+                  );
+              } finally {
+                await tidy();
               }
-              await close(ids);
               assert.equal((await both('CLAY')).order, '20 EA');
             },
           );
@@ -158,26 +166,19 @@ test(
           await t.test(
             'a day a person types is the day of all: one draft',
             async () => {
-              const { text } = await orderAll([clay, glaze], {
-                expected: companyDay(6),
-              }).then(async (made) => {
-                const now = made.ids;
-                // The two of the step before are closed.
-                assert.equal(now.length, 3);
-                return made;
-              });
-              assert.doesNotMatch(text, /for each day goods/u);
-              assert.deepEqual(
-                (await p.stored(glaze))
-                  .filter(({ name }) => name === `Supplier A ${companyDay()}`)
-                  .map(({ expected }) => expected),
-                [companyDay(6)],
-              );
-              const orders = w.table(entity(ORDER));
-              await pool.query(
-                `UPDATE ${orders.name} SET archived_at = now() WHERE ${orders.column(field(`${ORDER}_name`))} LIKE $1`,
-                [`Supplier A ${companyDay()}%`],
-              );
+              try {
+                const { text, ids } = await orderAll([clay, glaze], {
+                  expected: companyDay(6),
+                });
+                assert.equal(ids.length, 1);
+                assert.doesNotMatch(text, /for each day goods/u);
+                assert.equal(
+                  (await p.stored(glaze)).at(-1)!.expected,
+                  companyDay(6),
+                );
+              } finally {
+                await tidy();
+              }
             },
           );
 
@@ -375,9 +376,6 @@ test(
                 },
               );
               assert.equal(review.status, 200, review.text.slice(-800));
-              assert.match(review.text, /Expected on/u);
-              for (const day of [7, 30])
-                assert.ok(review.text.includes(companyDay(day)));
               assert.match((await p.confirm(review)).text, /Done: /u);
               const orders = w.table(entity(ORDER));
               const { rows } = await pool.query<{ id: string }>(
@@ -389,6 +387,9 @@ test(
               await w.move(ORDER, rows[0]!.id, 'open');
               for (const sku of ['CLAY', 'GLAZE'])
                 assert.equal((await both(sku)).order, '0 EA', sku);
+              assert.match(review.text, /Expected on/u);
+              for (const day of [7, 30])
+                assert.ok(review.text.includes(companyDay(day)));
             },
           );
         } finally {

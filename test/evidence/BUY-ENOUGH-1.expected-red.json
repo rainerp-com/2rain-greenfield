@@ -140,17 +140,12 @@
         {
           "file": "test/postgres/buy-enough-again.test.ts",
           "name": "a slower item of one supplier never makes the list order the other again",
-          "expected": "a draft for each day"
-        },
-        {
-          "file": "test/postgres/buy-enough-again.test.ts",
-          "name": "a day a person types is the day of all: one draft",
-          "expected": "2 !== 3"
+          "expected": "'20 EA'"
         },
         {
           "file": "test/postgres/buy-enough-again.test.ts",
           "name": "where the day stands on the lines, one draft holds a day for each",
-          "expected": "Expected on"
+          "expected": "'20 EA' !== '0 EA'"
         }
       ]
     },
