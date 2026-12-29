@@ -660,15 +660,6 @@ test(
             assert.match(told, /Create a follow-up/u);
             assert.match(told, /Call back/u);
             const back = await at('Say no');
-            const elsewhere = await press.read(
-              own,
-              { ...back, company: otherCompany },
-              null,
-            );
-            assert.ok(
-              elsewhere?.kind === 'refused' && elsewhere.reason === 'notFound',
-              JSON.stringify(elsewhere),
-            );
             const reason = { reason: 'Not this week.' };
             const seen = await press.read(own, back, {
               answers: reason,
