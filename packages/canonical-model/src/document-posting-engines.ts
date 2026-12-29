@@ -46,6 +46,10 @@ import {
   declaresFileImport,
 } from './file-import.js';
 import {
+  RECORD_CODE_OPERATION_READER,
+  declaresRecordCodes,
+} from './record-codes.js';
+import {
   COMPANY_BUDGET_OPERATION_READER,
   companyBudgetOf,
 } from './company-budget.js';
@@ -816,6 +820,9 @@ export function postingOperationReaderFloors(
   if (declaresFarDates(revision)) declared.push(FAR_DATES_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);
+  // SCAN-1: a runtime below this rung finds no record by a code.
+  if (declaresRecordCodes(revision))
+    declared.push(RECORD_CODE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.

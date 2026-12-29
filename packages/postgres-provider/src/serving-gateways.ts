@@ -101,6 +101,15 @@ import {
   issueEngine,
   moveEngine,
 } from './open-item-step-engines.js';
+import { createRecordCodesGateway } from './record-codes.js';
+import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
+import { recordCodeEngines } from './record-code-actions.js';
+import { openLabelsEngine } from './open-labels.js';
+import {
+  countLineEngine,
+  goToEngine,
+  openCameraEngine,
+} from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
@@ -907,6 +916,8 @@ export function composeServingGateways(
         operationGateway,
         operationMediation,
         new LedgerDocumentBrandResolver(queryGateway),
+        // Made further down: asked only when a paper is made.
+        { codesOf: (...asked) => recordCodes.codesOf(...asked) },
       )
     : null;
   const companyCivilDays = (
@@ -1045,6 +1056,12 @@ export function composeServingGateways(
     queryGateway,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  // SCAN-1: which record a barcode, a QR code or a tag belongs to.
+  const recordCodes: RecordCodesGateway = createRecordCodesGateway({
+    pool: runtimePool,
+    queries: queryGateway,
+    operations: operationGateway,
+  });
   // IMPORT-FILE-1: a list takes a file of records. The key binds what a person
   // was shown to what they confirm; each host has its own.
   const fileImports = (
@@ -1161,6 +1178,7 @@ export function composeServingGateways(
     documents,
     sender: NO_MAIL_SERVICE,
   };
+  const codeEngines = recordCodeEngines({ codes: recordCodes, queryGateway });
   const engines = stepEngines([
     ...approvalAnswerEngines({
       pool: runtimePool,
@@ -1207,6 +1225,16 @@ export function composeServingGateways(
     }),
     ...companyMoveEngines({ moves: companyMoves, queryGateway }),
     ...ownCompanyBillEngines({ bills: ownCompanyBills, queryGateway }),
+    ...codeEngines,
+    goToEngine(runtimePool, queryGateway),
+    countLineEngine(queryGateway, recordCodes),
+    openCameraEngine,
+    openLabelsEngine({
+      codes: recordCodes,
+      documents,
+      // A row is called alike, whatever is done with it.
+      called: codeEngines.find(({ kind }) => kind === 'makeCode')!.called!,
+    }),
     prepareDueEngine(
       runtimePool,
       queryGateway,
@@ -1265,6 +1293,7 @@ export function composeServingGateways(
     heldRoles,
     ownResult,
     recordChanges,
+    recordCodes,
     fileImports,
     pressTold,
     recordMerges,

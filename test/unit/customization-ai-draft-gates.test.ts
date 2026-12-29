@@ -107,6 +107,7 @@ const EXPECTED_REPAIRABLE: Readonly<
   // GOING-OUT-1: another record type or number is all it takes.
   CUSTOMIZE_FAR_DATES_INVALID: true,
   CUSTOMIZE_FILE_IMPORT_INVALID: true,
+  CUSTOMIZE_RECORD_CODES_INVALID: true,
   CUSTOMIZE_BUDGET_INVALID: true,
   // FIRST-PAGE-1: every refusal names what to choose instead.
   CUSTOMIZE_FIRST_PAGE_INVALID: true,

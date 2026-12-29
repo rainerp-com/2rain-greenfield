@@ -131,6 +131,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareChangeHistory',
   'declareFarDates',
   'declareFileImport',
+  'declareRecordCodes',
   'declareClockStages',
   'declareClockStart',
   'declareClockAsks',
@@ -236,14 +237,24 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     // BUTTON-ACTS-1: a button that starts an engine's action.
     // TICK-ACT-1: one action on several rows with one yes.
-    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],
+    // SCAN-1: and one that a scan starts.
+    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows', 'scan'],
     // IMPORT-BOOKS-1: a step on every record of a list, which may post.
     declareFileImport: ['step'],
     declareBudget: ['step'],
     declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
-    addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
+    // SCAN-1: and the code of the record, or a label.
+    addDocumentTemplateRevision: [
+      'kind=linkedTable',
+      'kind=worked',
+      'via',
+      'kind=code',
+      'documentKind=label',
+    ],
+    // SCAN-1: the camera of a phone.
+    declareRecordCodes: ['camera'],
     addRecordType: ['pricedLines'],
     declareLifecycle: ['receiveStock', 'sendStockBack', 'progress'],
     // WAITING-STOCK-1: from which step lines get free stock with nobody pressing.

@@ -123,6 +123,8 @@ const HISTORY: Answers = {
     communication_participants communication_record_links
     communication_threads document_blobs document_link_events document_upload_staging
     document_versions personal_inbox`),
+  'a code stays on the record it was put on; scanning it opens that page, which says where a merged record leads':
+    words('record_codes'),
   'an email of a document stays with it; one that still waits is stopped by name when its document or customer is merged away (`document_email_next`)':
     words(`
     document_email_events document_email_queue document_email_signatures
@@ -384,6 +386,8 @@ const DESIGN: Readonly<Record<string, string>> = {
   farDates: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',
+  recordCodes:
+    'names a record type; a code stays with its record, whose page says where a merged one leads',
   dueRules:
     'asked: finished follow-ups and first figures newer than those of the one that stays, `dueLeftBehind`',
   recordFollowers:
@@ -400,6 +404,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'changeHistories',
       'farDates',
       'fileImports',
+      'recordCodes',
       'createOnlyFields',
       'dateTimeFields',
       'derivedDecimals',

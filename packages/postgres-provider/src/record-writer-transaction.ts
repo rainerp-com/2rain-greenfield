@@ -530,11 +530,13 @@ export function withRecordWrite<T>(
   pool: Pool,
   context: TrustedRequestContext,
   run: Write<T>,
+  /** Of a transaction of its own; one it joins has its own already. */
+  isolation?: Parameters<typeof withTrustedRequestTransaction>[3],
 ): Promise<T> {
   const writer = held.getStore();
   return writer
     ? join(writer, pool, context, run)
-    : withTrustedRequestTransaction(pool, context, run);
+    : withTrustedRequestTransaction(pool, context, run, isolation);
 }
 
 export function withIdempotentRecordWrite<T>(

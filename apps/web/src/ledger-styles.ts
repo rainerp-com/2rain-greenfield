@@ -644,6 +644,14 @@ details[open]>.action-overflow__menu{position:absolute;z-index:20;right:0;top:ca
 .launcher-scan__field{display:grid;gap:6px;color:var(--ink-2);font-size:12px;font-weight:500}
 .launcher-scan__field input{min-height:44px;padding:0 12px;font-family:var(--f-mono);font-size:14px}
 .launcher-scan__message{margin-top:10px}
+.launcher-scan__choices{margin:10px 0 0;padding-left:18px;display:grid;gap:8px}
+.scan-said{position:fixed;z-index:30;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:min(640px,calc(100vw - 32px));padding:10px 14px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink)}
+.scan-said[hidden]{display:none}
+.scan-said p{margin:0}
+.scan-said p~p{flex-basis:100%}
+.every-page{position:fixed;z-index:29;right:16px;bottom:16px;display:flex;gap:8px}
+.scan-camera{margin:0;padding:16px;display:grid;gap:12px;justify-items:start}
+.scan-camera video{width:100%;max-height:60vh;background:var(--ink)}
 .launcher-action button{min-height:44px}
 .launcher-empty{grid-column:1/-1;margin:24px 0 0;color:var(--muted);font-size:13px;text-align:center}
 /* The find box's button sits beside it, at the input's line (LOOK-1 round 2). */

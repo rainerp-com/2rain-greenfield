@@ -352,8 +352,10 @@ export function unshownFlowTypes(
     !acted.length ||
     surfaces.some(
       (page) =>
-        (page.list as { readonly source?: string } | undefined)?.source ===
-          WORKFLOW_OPEN_SOURCE && says(page),
+        (
+          page.list as
+            { readonly source?: { readonly sourceId?: string } } | undefined
+        )?.source?.sourceId === WORKFLOW_OPEN_SOURCE && says(page),
     )
   )
     return [];
