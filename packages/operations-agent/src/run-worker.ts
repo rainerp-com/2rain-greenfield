@@ -436,9 +436,9 @@ class Work {
     const bulk = planConfirmationClasses(
       Array.from({ length: size }, () => 'read' as const),
     ).filter((kind) => kind === 'bulk');
-    const answers = steps.map(({ kind, recordTypeIds, amount }) =>
+    const answers = steps.map(({ kind, recordTypeIds, amount, bulk: many }) =>
       aiMay(limits, {
-        kinds: [kind, ...bulk],
+        kinds: [kind, ...bulk, ...(many ? (['bulk'] as const) : [])],
         recordTypeIds,
         // A talk that only other chats keep going has nobody in it.
         somebodyThere: this.hand.run.chain === 0,
@@ -976,7 +976,10 @@ class Work {
     this.#callId = id;
     let outcome: Awaited<ReturnType<OperationsAgentSession['call']>>;
     try {
-      outcome = await session.call(name, input, { signal: hand.stop.signal });
+      outcome = await session.call(name, input, {
+        signal: hand.stop.signal,
+        leave: this.closing,
+      });
     } finally {
       this.#callId = null;
     }
@@ -1256,7 +1259,7 @@ export class RunWorker {
   /** Lets go of every run, after the deed that is being done. */
   async close(): Promise<void> {
     clearInterval(this.#timer);
-    this.#closing.abort();
+    this.#closing.abort(new Closing());
     await this.#filling;
     await Promise.all([...this.#running.values()].map(({ done }) => done));
   }

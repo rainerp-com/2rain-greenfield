@@ -1,6 +1,5 @@
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
-import { stockBesideMove } from '../../canonical-model/src/stock-beside-move.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   isOpenItemIssue,
@@ -58,7 +57,6 @@ import {
   parsePinnedOperationCatalog,
   requiresIssueReview,
   type OperationReview,
-  letsGoOfOthers,
   evaluateRegisteredOperationPrecondition,
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type RegisteredOperationDefinition,
@@ -87,6 +85,7 @@ import {
   type MetricCard,
   type PinnedCatalog,
   type QueryCatalogEntry,
+  warnsBeforeMove,
 } from './catalog.js';
 import {
   businessDayAt,
@@ -117,6 +116,21 @@ import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
 import { deedAmount, type AiDeed, type AiMay } from './run-rights.js';
 import { asData, type OperationsAgentToolId } from './tools.js';
+import {
+  bothConditions,
+  bulkConditions,
+  bulkExamples,
+  bulkLeft,
+  bulkReview,
+  bulkSentence,
+  bulkStanding,
+  bulkTerm,
+  type PlannedBulk,
+} from './bulk-plan.js';
+import type {
+  BulkJob,
+  BulkPreview,
+} from '../../postgres-provider/src/bulk-jobs.js';
 
 // Tenant-defined scalar lookups are release-specific. Only the active
 // compiled catalog can extend the exact-identity requirement.
@@ -149,7 +163,10 @@ export type AgentRuntime = Pick<
   'entry' | 'operationGateway' | 'operationMediation' | 'queryGateway'
 > &
   Partial<
-    Pick<ComposedApplicationRuntime, 'recordTemplates' | 'documentSends'>
+    Pick<
+      ComposedApplicationRuntime,
+      'recordTemplates' | 'documentSends' | 'bulkJobs'
+    >
   >;
 
 export interface PlanForApproval {
@@ -182,8 +199,11 @@ export interface PlanForApproval {
 export interface DeedFacts {
   readonly kind: ConfirmationClass;
   readonly recordTypeIds: readonly string[];
-  /** What it moves, where the operation declares an amount; else `null`. */
+  /** What it moves, where the operation declares an amount; else `null`. Of
+   * many records it is all of them together, never less than the largest. */
   readonly amount: AiDeed['amount'];
+  /** BULK-1: one deed that changes many records. */
+  readonly bulk?: true;
 }
 
 /** One step of a plan, as it is written down before the gateway is called. */
@@ -369,6 +389,9 @@ export type UndoOutcome =
 
 type StepRef = string | { readonly fromStep: number };
 
+/** So long the AI does a job itself before it says that it runs on. */
+const BULK_WAIT_MILLISECONDS = 10_000;
+
 interface PlanStep {
   /** AI-BASE-1: a kept plan has no `grant`: it is a key, made when it is used. */
   readonly issue?: { grant?: string; review: OperationReview };
@@ -412,6 +435,8 @@ interface PlanStep {
   readonly amount?: { readonly currency: string; readonly total: string };
   /** A role this plan adds to a record it also makes: its step. */
   readonly partOf?: number;
+  /** BULK-1: a job over many records; `recordId` is then the job's. */
+  readonly bulk?: PlannedBulk;
 }
 
 interface ChildSnapshot {
@@ -444,6 +469,8 @@ export interface StepResult {
   /** PRICED-SUPPLY-1: what the press said (lines left out or taken off). */
   readonly notes?: readonly string[];
   readonly error?: string;
+  /** BULK-1: how far the job was when this was written. */
+  readonly bulk?: ImmutableJsonValue;
 }
 
 /** The release a plan was made on: approval binds it, execution checks it. */
@@ -558,12 +585,22 @@ export class OperationsAgentSession {
   async call(
     tool: string,
     input: unknown,
-    options: { readonly signal?: AbortSignal } = {},
+    options: {
+      readonly signal?: AbortSignal;
+      /** BULK-1: this process ends. What only waits is left as it was asked,
+       * so that the next one waits for it. */
+      readonly leave?: AbortSignal;
+    } = {},
   ): Promise<ToolOutcome> {
     let outcome: ToolOutcome;
     try {
       if (!isRecord(input)) throw new ToolInputError('input must be an object');
-      const content = await this.#dispatch(tool, input, options.signal);
+      const content = await this.#dispatch(
+        tool,
+        input,
+        options.signal,
+        options.leave,
+      );
       outcome = { content: this.#bounded(content), isError: false };
     } catch (error) {
       if (error instanceof DeedNotKept) throw error;
@@ -592,6 +629,7 @@ export class OperationsAgentSession {
     tool: string,
     input: Record<string, ImmutableJsonValue>,
     signal?: AbortSignal,
+    leave?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
     switch (tool as OperationsAgentToolId) {
       case 'erp_discover':
@@ -603,7 +641,7 @@ export class OperationsAgentSession {
       case 'erp_execute':
         return this.#execute(input, signal);
       case 'erp_verify':
-        return this.#verify(input);
+        return this.#verify(input, signal, leave);
       default:
         throw new ToolInputError(`no such tool ${tool}`);
     }
@@ -1392,6 +1430,7 @@ export class OperationsAgentSession {
     return {
       amount: deedAmount(money?.currency, money?.total),
       kind: confirmationClassOf(step.operation, step.risk),
+      ...(step.bulk ? { bulk: true as const } : {}),
       recordTypeIds: [
         step.entity,
         ...(step.opening ? [step.opening.entityId] : []),
@@ -1956,24 +1995,16 @@ export class OperationsAgentSession {
     };
   }
 
-  async #list(
-    view: RequestRuntimeView,
+  /** Which rows of a list are asked for: a view of it, exact values, a parent. */
+  #narrowed(
     query: QueryCatalogEntry,
     request: {
-      search?: string;
       view?: string;
       filters?: readonly ImmutableJsonValue[];
       parent?: Record<string, ImmutableJsonValue>;
-      scope?: 'parentScope' | 'referenceScope';
-      cursor?: string;
     },
-    limit: number,
-    catalog: PinnedCatalog = pinnedCatalog(view),
-  ): Promise<{
-    records: readonly SemanticRecordDto[];
-    nextCursor: string | null;
-    presentationFields?: readonly string[];
-  }> {
+    catalog: PinnedCatalog,
+  ) {
     const preset = catalog.preset(query.queryId);
     const presetView = request.view
       ? preset?.views?.find(
@@ -2049,6 +2080,32 @@ export class OperationsAgentSession {
           ).toLowerCase(),
         }
       : null;
+    return { preset, presetView, filters, parent };
+  }
+
+  async #list(
+    view: RequestRuntimeView,
+    query: QueryCatalogEntry,
+    request: {
+      search?: string;
+      view?: string;
+      filters?: readonly ImmutableJsonValue[];
+      parent?: Record<string, ImmutableJsonValue>;
+      scope?: 'parentScope' | 'referenceScope';
+      cursor?: string;
+    },
+    limit: number,
+    catalog: PinnedCatalog = pinnedCatalog(view),
+  ): Promise<{
+    records: readonly SemanticRecordDto[];
+    nextCursor: string | null;
+    presentationFields?: readonly string[];
+  }> {
+    const { preset, presetView, filters, parent } = this.#narrowed(
+      query,
+      request,
+      catalog,
+    );
     const savedView = presetView?.columns !== undefined;
     const progress =
       savedView && isRecord(preset?.progress) ? preset.progress : null;
@@ -2317,15 +2374,8 @@ export class OperationsAgentSession {
     pins?: ReadonlyMap<string, number>,
     signal?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
-    if (
-      input.requestedBulkMode !== undefined &&
-      input.requestedBulkMode !== null
-    )
-      throw new ToolInputError('bulk plans are not supported in this release');
     if (!Array.isArray(input.intents) || input.intents.length === 0)
       throw new ToolInputError('intents must be a non-empty array');
-    if (input.intents.length > 12)
-      throw new ToolInputError('at most 12 steps in one plan');
     const intents = input.intents;
     if (
       intents.length === 1 &&
@@ -2336,6 +2386,13 @@ export class OperationsAgentSession {
       return Promise.resolve({ outcome: 'customization-request' });
     if (intents.some((intent) => isRecord(intent) && 'kind' in intent))
       throw new ToolInputError('Request a customization on its own.');
+    const many = intents.find(isBulkIntent);
+    if (many && intents.length > 1)
+      throw new ToolInputError(
+        'A change to many records, or a word about a job, is a plan of its own.',
+      );
+    if (many && isRecord(many) && 'job' in many && many.turn !== 'undo')
+      return this.#turnJob(many);
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const steps: PlanStep[] = [];
@@ -2347,7 +2404,15 @@ export class OperationsAgentSession {
             `step ${String(step)}: intent must be an object`,
           );
         const operationId = requiredText(
-          intent.operationId,
+          'job' in intent
+            ? (
+                await this.#bulkJobs.look(
+                  view,
+                  this.#options.companyId,
+                  requiredText(intent.job, 'job'),
+                )
+              ).description.operationId
+            : intent.operationId,
           `step ${String(step)} operationId`,
         );
         const operation = catalog.operation(operationId);
@@ -2359,6 +2424,12 @@ export class OperationsAgentSession {
             reason:
               'no active registered operation has this id; the plan was not created',
           };
+        if (many) {
+          const built = await this.#bulkStep(view, catalog, operation, intent);
+          steps.push(built);
+          checks.push('each record is checked again when its turn comes');
+          continue;
+        }
         // MONEY-ASKS-1: a void asks why, and whether each line it makes due
         // is billed again; that is read and answered on the document's page.
         if (
@@ -2402,7 +2473,9 @@ export class OperationsAgentSession {
       for (const [index, step] of steps.entries())
         steps[index] = {
           ...step,
-          ...(await this.#noun(view, catalog, words, step)),
+          ...(step.bulk
+            ? { noun: words.typeLabel(step.entity) }
+            : await this.#noun(view, catalog, words, step)),
         };
       for (const [index, step] of steps.entries()) {
         const templateRequest = await this.#templateRequest(
@@ -2456,6 +2529,8 @@ export class OperationsAgentSession {
           );
       for (const [index, step] of steps.entries()) {
         if (!requiresIssueReview(view, step.operation.operationId)) continue;
+        // BULK-1: each of its records is read and compared at its own turn.
+        if (step.bulk) continue;
         // LINKED-STEP S1 (Q10, A6): the assistant cannot confirm a move that
         // also does a linked step; the person confirms it on the record's
         // page (prepareMoveReview refuses channel AGENT as well).
@@ -2500,7 +2575,7 @@ export class OperationsAgentSession {
         for (const [index, step] of steps.entries())
           if (step.issue)
             steps[index] = { ...step, issue: { review: step.issue.review } };
-          else
+          else if (!step.bulk)
             steps[index] = {
               ...step,
               ...(await this.#declaredAmount(view, catalog, step)),
@@ -2509,7 +2584,8 @@ export class OperationsAgentSession {
       // record an earlier step makes is not there to look at yet: that move is
       // looked at when it runs, and stops there if it must be warned of.
       for (const [index, step] of steps.entries())
-        if (warnsBeforeMove(catalog.operations, step.operation))
+        // BULK-1: a record with a warning is left out of a job, with the words.
+        if (!step.bulk && warnsBeforeMove(catalog.operations, step.operation))
           steps[index] = {
             ...step,
             warnings:
@@ -2551,7 +2627,11 @@ export class OperationsAgentSession {
             .map((step) => step.risk.reason),
         ]),
       ];
-      if (only?.risk.riskClass === 'reversible' && !only.prior)
+      if (only?.bulk)
+        reasons.push(
+          `This changes ${String(only.bulk.job.total - only.bulk.job.skipped)} records.`,
+        );
+      else if (only?.risk.riskClass === 'reversible' && !only.prior)
         reasons.push(
           'Undo needs the previous value of every changed field, so this needs your OK.',
         );
@@ -2586,7 +2666,9 @@ export class OperationsAgentSession {
                 },
               }
             : {}),
+          ...(step.bulk ? { review: bulkReview(step.bulk) } : {}),
           effect:
+            (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
             step.issue?.review.summary ??
             step.lineFillReview ??
             [
@@ -2672,7 +2754,11 @@ export class OperationsAgentSession {
             by: personsUndo ? 'person' : 'noLimit',
             riskClass,
           });
-        return { planId, waits: !atOnce };
+        return {
+          planId,
+          waits: !atOnce,
+          ...(only?.bulk ? { preview: previewOf(only.bulk) } : {}),
+        };
       }
       const approved =
         automatic || bySetting || personsUndo
@@ -2711,6 +2797,7 @@ export class OperationsAgentSession {
           precondition: checks[index] ?? null,
           readBackQueryId: steps[index]!.operation.readBackQueryId,
         })),
+        ...(only?.bulk ? { preview: previewOf(only.bulk) } : {}),
         ...(approved
           ? {
               next: 'call erp_execute with this planId and a fresh executionIdempotencyKey',
@@ -3433,6 +3520,35 @@ export class OperationsAgentSession {
         continue;
       }
       try {
+        if (step.bulk) {
+          const facts = {
+            ...this.#factsOf(step),
+            planId,
+            step: step.step,
+            operationId: step.operation.operationId,
+            input: { job: step.bulk.job.jobId },
+            byPerson: plan.approvedByPerson,
+          };
+          const written = keeper
+            ? await kept(() => keeper.begin(facts))
+            : { key: derivedKey(planId, key, step.step) };
+          if ('refused' in written) {
+            stopped = true;
+            results.push({
+              step: step.step,
+              operationId: step.operation.operationId,
+              outcome: 'not-run',
+              recordId: null,
+              revision: null,
+              error: written.refused,
+            });
+            continue;
+          }
+          begun = keeper !== undefined;
+          results.push(await this.#runJob(plan, step, written.key, signal));
+          await settle();
+          continue;
+        }
         const recordId = resolveRef(step.recordId, results);
         const keys = new Set(
           step.operation.inputContract?.closedArgumentKeys ?? [],
@@ -3696,10 +3812,359 @@ export class OperationsAgentSession {
     return executionReport(plan);
   }
 
+  // ------------------------------------------------- BULK-1: many records
+
+  get #bulkJobs() {
+    const { bulkJobs } = this.#options.runtime;
+    if (!bulkJobs)
+      throw new ToolInputError('Changes to many records are not open here.');
+    return bulkJobs;
+  }
+
+  /** One operation over the records of a list, read and kept by the engine. */
+  async #bulkStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    operation: RegisteredOperationDefinition,
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<PlanStep> {
+    const { companyId } = this.#options;
+    if (this.#options.aiEmployee)
+      throw new ToolInputError(
+        'An AI employee cannot begin a change to many records yet; a person or their own AI can.',
+      );
+    const entity = catalog.operationEntity(operation);
+    const fixed: Record<string, ImmutableJsonValue> = {};
+    let bulk: BulkPreview;
+    if ('job' in intent)
+      bulk = await this.#bulkJobs.undo(
+        view,
+        companyId,
+        requiredText(intent.job, 'job'),
+      );
+    else {
+      const { selection, change } = intent;
+      if (!isRecord(selection))
+        throw new ToolInputError('selection says which records of a list');
+      const list = catalog.query(
+        requiredText(selection.queryId, 'selection.queryId'),
+      );
+      if (!list || list.queryType !== 'list')
+        throw new ToolInputError(
+          `selection.queryId: ${String(selection.queryId)} is no list`,
+        );
+      const prefix = localName(entity);
+      const inputs = new Map(
+        (operation.inputContract?.fields ?? []).map((one) => [
+          one.fieldId,
+          one,
+        ]),
+      );
+      const shown = list.selections.map(({ fieldId }) => fieldId);
+      const kinds = new Map(
+        catalog.operations
+          .filter((one) => catalog.operationEntity(one) === entity)
+          .flatMap((one) =>
+            (one.inputContract?.fields ?? []).map(
+              ({ fieldId, fieldKind }) => [fieldId, fieldKind] as const,
+            ),
+          ),
+      );
+      const fieldOf = (name: string) =>
+        matchId(name, new Set([...shown, ...inputs.keys()]), prefix);
+      const wanted: Record<string, unknown> = {};
+      for (const [asked, raw] of Object.entries(
+        isRecord(change) ? change : {},
+      )) {
+        const fieldId = matchId(asked, inputs.keys(), prefix);
+        const target = fieldId === undefined ? null : inputs.get(fieldId);
+        if (!fieldId || !target)
+          throw new ToolInputError(
+            `change: ${asked} is not a field this operation writes`,
+          );
+        if (isRecord(raw) && 'work' in raw) {
+          wanted[fieldId] = { work: bulkTerm(raw.work!, fieldOf) };
+          continue;
+        }
+        if (!isRecord(raw) || !('set' in raw))
+          throw new ToolInputError(
+            `change ${asked}: {"set": value} or {"work": expression}`,
+          );
+        const value = raw.set!;
+        fixed[fieldId] = normalizeValue(
+          typeof value === 'string' && target.enumOptionIds.length > 0
+            ? (matchId(value, target.enumOptionIds, localName(fieldId)) ??
+                value)
+            : value,
+          target.fieldKind,
+          target.enumOptionIds,
+          1,
+          `change ${asked}`,
+        );
+        wanted[fieldId] = { set: fixed[fieldId] };
+      }
+      bulk = await this.#bulkJobs
+        .prepare(view, companyId, {
+          operationId: operation.operationId,
+          queryId: list.queryId,
+          list: this.#selected(list, selection, catalog, (name) => {
+            const fieldId = matchId(name, shown, prefix);
+            return fieldId
+              ? { fieldId, fieldKind: kinds.get(fieldId) ?? 'textFieldType' }
+              : undefined;
+          }),
+          ...(Array.isArray(selection.recordIds)
+            ? {
+                recordIds: selection.recordIds.map((id) =>
+                  String(id).toLowerCase(),
+                ),
+              }
+            : {}),
+          change: wanted,
+          ...(isRecord(intent.arguments)
+            ? { arguments: intent.arguments }
+            : {}),
+        })
+        .catch((error: unknown) => {
+          throw error instanceof Error && error.name === 'BulkRefusal'
+            ? new ToolInputError(error.message)
+            : error;
+        });
+    }
+    if (bulk.job.total === bulk.job.skipped)
+      throw new ToolInputError(
+        `There is nothing to change: ${bulk.job.total === 0 ? 'no record of the list is meant' : JSON.stringify(bulkLeft(bulk.left))}`,
+      );
+    const totals = Object.entries(bulk.amounts ?? {});
+    const { description, ...job } = bulk.job;
+    return {
+      step: 1,
+      operation,
+      entity,
+      recordId: bulk.job.jobId,
+      pinnedRevision: null,
+      patch: fixed,
+      risk: writeRisk(
+        catalog,
+        operation,
+        this.#options.immediateEdits,
+        Object.fromEntries(
+          Object.keys(description.change).map((id) => [id, null]),
+        ),
+        null,
+      ),
+      bulk: { ...bulk, job },
+      targetLabel: null,
+      // In several currencies nobody can say how much it is together.
+      ...(totals.length === 1
+        ? { amount: { currency: totals[0]![0], total: totals[0]![1] } }
+        : {}),
+    };
+  }
+
+  /** The request of a list for exactly these rows, as its page would ask. */
+  #selected(
+    list: QueryCatalogEntry,
+    selection: Record<string, ImmutableJsonValue>,
+    catalog: PinnedCatalog,
+    field: Parameters<typeof bulkConditions>[1],
+  ): Record<string, ImmutableJsonValue> {
+    const asked =
+      selection.view === undefined || selection.view === null
+        ? undefined
+        : requiredText(selection.view, 'selection.view');
+    const preset = catalog.preset(list.queryId);
+    // A view that compares values: its own condition goes along.
+    const compared =
+      asked === undefined || preset?.source !== undefined
+        ? undefined
+        : preset?.compared?.find(
+            ({ viewId, label }) =>
+              label === asked || matchId(asked, [viewId]) !== undefined,
+          );
+    const { presetView, filters, parent } = this.#narrowed(
+      list,
+      {
+        ...(asked === undefined || compared ? {} : { view: asked }),
+        ...(Array.isArray(selection.filters)
+          ? { filters: selection.filters }
+          : {}),
+        ...(isRecord(selection.parent) ? { parent: selection.parent } : {}),
+      },
+      catalog,
+    );
+    // Never more records than the view shows: what narrows it beside plain
+    // values either goes along or refuses it.
+    if (
+      (compared && comparedFigures(compared.conditions).length > 0) ||
+      presetView?.open ||
+      presetView?.band ||
+      presetView?.supply
+    )
+      throw new ToolInputError(
+        'That view goes by a figure that is worked out when it is opened, so it cannot choose records here. Say the conditions instead.',
+      );
+    const conditions = bothConditions(
+      compared?.conditions,
+      selection.conditions === undefined || selection.conditions === null
+        ? undefined
+        : bulkConditions(selection.conditions, field),
+    );
+    const all = [...(compared?.fieldFilters ?? []), ...filters];
+    return withScope(
+      list,
+      {
+        includeArchived: selection.archived === true,
+        list: {
+          search: typeof selection.search === 'string' ? selection.search : '',
+          ...(preset?.searchChildren
+            ? { searchChildren: preset.searchChildren }
+            : {}),
+          ...(all.length > 0 ? { fieldFilters: all } : {}),
+          ...(presetView?.before
+            ? {
+                beforeFilters: [
+                  {
+                    fieldId: presetView.before.fieldId,
+                    before: startOfUtcDay(
+                      this.#options.clock?.() ?? new Date(),
+                    ),
+                  },
+                ],
+              }
+            : {}),
+          ...(conditions
+            ? { conditions: conditions as unknown as ImmutableJsonValue }
+            : {}),
+          ...(parent ? { parentScope: parent } : {}),
+        },
+      },
+      this.#options.companyId,
+    );
+  }
+
+  /** Pause, go on or stop: no new change, so nobody is asked. */
+  #turnJob(
+    intent: Record<string, ImmutableJsonValue>,
+  ): Promise<ImmutableJsonValue> {
+    const { turn } = intent;
+    const jobId = requiredText(intent.job, 'job');
+    if (turn !== 'pause' && turn !== 'goOn' && turn !== 'stop')
+      throw new ToolInputError('turn: pause, goOn, stop or undo');
+    const { companyId } = this.#options;
+    return this.#run(async (view) => ({
+      outcome: 'done',
+      bulk: await this.#standing(
+        view,
+        await this.#bulkJobs.turn(view, companyId, jobId, turn),
+      ),
+    }));
+  }
+
+  async #standing(
+    view: RequestRuntimeView,
+    job: BulkJob,
+  ): Promise<ImmutableJsonValue> {
+    const bulkJobs = this.#bulkJobs;
+    const [left, notDone] =
+      job.skipped + job.failed > 0
+        ? await Promise.all([
+            bulkJobs.reasons(view, job.companyId, job.jobId),
+            bulkJobs.records(
+              view,
+              job.companyId,
+              job.jobId,
+              ['failed', 'skipped'],
+              0,
+              10,
+            ),
+          ])
+        : [[], []];
+    return bulkStanding(job, left, notDone);
+  }
+
+  /**
+   * Begins the job under its key and does it for a moment, so that a small one
+   * is over with this answer. A larger one runs on without this chat.
+   */
+  async #runJob(
+    plan: StoredPlan,
+    step: PlanStep,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<StepResult> {
+    const { companyId } = this.#options;
+    const { jobId } = step.bulk!.job;
+    await this.#run(
+      (view) => this.#bulkJobs.begin(view, companyId, jobId, key),
+      plan.approvedByPerson,
+    );
+    const job = await this.#whileItRuns(jobId, BULK_WAIT_MILLISECONDS, signal);
+    return {
+      step: step.step,
+      operationId: step.operation.operationId,
+      outcome: 'succeeded',
+      recordId: null,
+      revision: null,
+      bulk: await this.#run((view) => this.#standing(view, job)),
+    };
+  }
+
+  /** Does its pieces here until it is over or the time is. A person's Stop of
+   * this chat stops the job that it waits for. */
+  async #whileItRuns(
+    jobId: string,
+    milliseconds: number,
+    signal?: AbortSignal,
+    leave?: AbortSignal,
+  ): Promise<BulkJob> {
+    const { companyId } = this.#options;
+    const until = performance.now() + milliseconds;
+    for (let before = -1; ;) {
+      if (leave?.aborted) throw new DeedNotKept({ cause: leave.reason });
+      if (signal?.aborted)
+        return this.#run((view) =>
+          this.#bulkJobs.turn(view, companyId, jobId, 'stop'),
+        );
+      const job = await this.#run((view) =>
+        this.#bulkJobs.advance(view, companyId, jobId, 1_000, signal),
+      );
+      if (job.state !== 'running') return job;
+      if (performance.now() >= until) return job;
+      const now = job.done + job.skipped + job.failed;
+      // The rest is in other hands.
+      if (now === before)
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      before = now;
+    }
+  }
+
+  /** Every change was read back by its own operation; this counts them. */
+  async #verifyJob(
+    planId: string,
+    jobId: string,
+    toTheEnd: boolean,
+    signal?: AbortSignal,
+    leave?: AbortSignal,
+  ): Promise<ImmutableJsonValue> {
+    const { companyId } = this.#options;
+    const job = toTheEnd
+      ? await this.#whileItRuns(jobId, Number.POSITIVE_INFINITY, signal, leave)
+      : await this.#run((view) => this.#bulkJobs.look(view, companyId, jobId));
+    this.#verified.add(planId);
+    return {
+      operationSessionId: planId,
+      verified: job.state === 'done' && job.failed === 0,
+      bulk: await this.#run((view) => this.#standing(view, job)),
+    };
+  }
+
   // ------------------------------------------------------------------ verify
 
   async #verify(
     input: Record<string, ImmutableJsonValue>,
+    signal?: AbortSignal,
+    leave?: AbortSignal,
   ): Promise<ImmutableJsonValue> {
     const planId = requiredText(
       input.operationSessionId ?? input.planId,
@@ -3709,6 +4174,14 @@ export class OperationsAgentSession {
     if (!plan?.execution)
       throw new ToolInputError(`no executed plan ${planId} in this session`);
     const execution = plan.execution;
+    if (plan.steps[0]?.bulk && execution.results[0]?.outcome === 'succeeded')
+      return this.#verifyJob(
+        planId,
+        plan.steps[0].bulk.job.jobId,
+        input.verificationScope === 'finished',
+        signal,
+        leave,
+      );
     return this.#run(async (view) => {
       const catalog = pinnedCatalog(view);
       const checks: ImmutableJsonValue[] = [];
@@ -4081,23 +4554,28 @@ function relationIds(catalog: PinnedCatalog): readonly string[] {
  * An execution's receipt. Values are the execution's own read-back, or, for a
  * replay, `fresh` reads made now (a step missing from it shows no values).
  */
-/** Does the owner want a person warned of something before this move? */
-const warnsBeforeMove = (
-  catalog: readonly RegisteredOperationDefinition[],
-  operation: RegisteredOperationDefinition,
-): boolean =>
-  letsGoOfOthers(catalog, operation) ||
-  // SELL-HOME-1: which slip its stock still needs.
-  stockBesideMove(catalog, operation.effect) !== null ||
-  (operation.effect.kind === 'transitionStateEffect' &&
-    operation.effect.conditions?.some(
-      (c) =>
-        c.otherwise === 'warn' ||
-        // SELL-HOME-1: who has it is said before the yes, a refusal too.
-        (c.kind === 'notBooked' && c.nobodyHas === true),
-    ) === true);
 const warningsOf = (step: PlanStep | undefined) =>
   step?.warnings?.length ? { warnings: step.warnings } : {};
+
+const startOfUtcDay = (now: Date): string =>
+  `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+
+const isBulkIntent = (
+  intent: ImmutableJsonValue,
+): intent is Record<string, ImmutableJsonValue> =>
+  isRecord(intent) && ('selection' in intent || 'job' in intent);
+
+/** What the AI is told of a job before it runs: numbers, a few examples. */
+const previewOf = (preview: PlannedBulk): ImmutableJsonValue => ({
+  job: preview.job.jobId,
+  willChange: preview.job.total - preview.job.skipped,
+  leftAsTheyAre: preview.job.skipped,
+  examples: bulkExamples(preview.examples),
+  ...(preview.left.length > 0 ? { reasons: bulkLeft(preview.left) } : {}),
+  ...(preview.amounts && Object.keys(preview.amounts).length > 0
+    ? { together: preview.amounts }
+    : {}),
+});
 
 function executionReport(
   plan: StoredPlan,
@@ -4115,6 +4593,7 @@ function executionReport(
       ...warningsOf(plan.steps[result.step - 1]),
       ...(result.recordId ? { recordId: result.recordId } : {}),
       ...(result.error ? { error: result.error } : {}),
+      ...(result.bulk === undefined ? {} : { bulk: result.bulk }),
       ...(fresh
         ? fresh.has(result.step)
           ? { values: fresh.get(result.step)! }
@@ -4455,6 +4934,7 @@ function planDigest(
           patch: step.patch ?? null,
           arguments: step.arguments ?? null,
           children: step.children ?? null,
+          ...(step.bulk ? { bulk: step.bulk } : {}),
         })),
       }),
     )

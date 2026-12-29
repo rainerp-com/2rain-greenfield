@@ -395,7 +395,8 @@ const isId = (value: unknown): value is string =>
 const isScale = (value: unknown, maximum: number): value is number =>
   Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= maximum;
 
-function parseTerm(value: unknown, depth: number): DerivedTerm | null {
+/** The one expression language; `null`: this is none. */
+export function parseTerm(value: unknown, depth = 0): DerivedTerm | null {
   if (!isRecord(value) || depth > MAXIMUM_DERIVED_DEPTH) return null;
   // UNIVERSAL-CALCULATIONS-1: least, greatest, round, if/else, day counts.
   const calculation = parseCalculationTerm<DerivedTerm>(

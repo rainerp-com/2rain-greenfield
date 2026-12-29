@@ -161,6 +161,7 @@ import {
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
 import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
+import { BulkJobs } from './bulk-jobs.js';
 import { AgentRunsOfPerson } from './agent-run-store.js';
 import type { WorkflowScope } from './workflow-consumer.js';
 import {
@@ -416,6 +417,8 @@ export interface ComposedApplicationRuntime {
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly tickRun: TickRunGateway;
+  /** BULK-1: one change to many records, in pieces; for every surface. */
+  readonly bulkJobs: BulkJobs;
   /** INTERCO-BILL-1: an invoice to one of your own companies and its bill. */
   readonly ownCompanyBills: OwnCompanyBills;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
@@ -870,11 +873,22 @@ export async function createComposedApplicationRuntime(
       ),
       ledgerFiles,
       // TICK-ACT-1: it finds an engine by the entry's kind, as a button does.
+      ...({ __pool: runtimePool } as object),
       tickRun: tickRun(
         runtimePool,
         operationGateway,
         operationMediation,
         engines,
+      ),
+      bulkJobs: new BulkJobs(
+        runtimePool,
+        operationGateway,
+        queryGateway,
+        operationMediation,
+        (work) =>
+          withReadSnapshot(runtimePool!, work, { opening: STOCK_PARTS_SHOWN }),
+        (operationId, key) =>
+          deedReceipt(runtimePool!, runtimeContext, operationId, key),
       ),
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),

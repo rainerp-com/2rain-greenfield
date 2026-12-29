@@ -67,6 +67,7 @@ import {
   type AssistantEndpointOptions,
 } from './assistant-endpoint.js';
 import { createAssistantRuns } from './assistant-runs.js';
+import { startBulkWorker } from './bulk-worker.js';
 import { budgetedDraftingModel, DRAFT_BUDGET } from './draft-budget.js';
 
 import {
@@ -220,8 +221,9 @@ export async function startComposedApplication(
   let workflows: ReturnType<typeof startWorkflowScheduler> | undefined;
   let runs: ReturnType<typeof createAssistantRuns> | undefined;
   let runWorkerPool: ReturnType<typeof rolePool> | undefined;
+  let bulk: ReturnType<typeof startBulkWorker> | undefined;
   const closeRuns = async () => {
-    await runs?.close();
+    await Promise.all([runs?.close(), bulk?.close()]);
     await runWorkerPool?.end();
   };
   let bills: Awaited<ReturnType<typeof startPreparingBills>> | undefined;
@@ -303,6 +305,14 @@ export async function startComposedApplication(
       );
       runs = createAssistantRuns({
         ...shared,
+        workerPool: runWorkerPool,
+        cookies: (runtime.localDemoActors ?? []).map(
+          ({ key }) => `northstar-demo-actor=${key}`,
+        ),
+      });
+      // BULK-1: jobs that go on without a page and after a restart.
+      bulk = startBulkWorker({
+        runtime,
         workerPool: runWorkerPool,
         cookies: (runtime.localDemoActors ?? []).map(
           ({ key }) => `northstar-demo-actor=${key}`,

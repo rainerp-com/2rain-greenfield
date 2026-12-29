@@ -355,6 +355,7 @@ export * from './stock-sources.js';
 export * from './source-condition.js';
 export * from './settling-document.js';
 export * from './tick-actions.js';
+export * from './bulk-change.js';
 export * from './catalog-pricing.js';
 export * from './linked-view-filter.js';
 export * from './list-conditions.js';

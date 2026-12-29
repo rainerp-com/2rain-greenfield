@@ -20,11 +20,11 @@ const descriptions: Record<OperationsAgentToolId, string> = {
   erp_query:
     'Run one registered query by queryId. get: arguments {"recordId"}. list: arguments {"search"?, "view"? (a viewId from the contract), "filters"? [{"fieldId","value"}] exact match on returned fields (record ids and option ids are values), "parent"? {"relationId","recordId"} for the rows that belong to one record}. search/resolve: {"text"}. aggregate: the declared parameters. Optional selection (field ids to return), limit, cursor. The company and permissions are applied by the host.',
   erp_plan:
-    'Create a plan for one or more writes; nothing is written. intents is an ordered list of steps: {"operationId", "target"? (recordId of an existing record, or {"fromStep": n} for a record an earlier step creates; steps count from 1), "values"? / "patch"? (field id -> value), "relations"? (relation id -> recordId or {"fromStep": n}), "arguments"?}. Creates never take a target: the host mints the id. Exact decimals are strings ("12.5"), integers are strings ("1"), dates are ISO-8601 UTC. A reversible in-app change is approved by its risk class and runs when executed (the person can Undo it); any other plan is shown to the person, who approves or declines it. The result says which.',
+    'Create a plan for one or more writes; nothing is written. intents is an ordered list of steps: {"operationId", "target"? (recordId of an existing record, or {"fromStep": n} for a record an earlier step creates; steps count from 1), "values"? / "patch"? (field id -> value), "relations"? (relation id -> recordId or {"fromStep": n}), "arguments"?}. Creates never take a target: the host mints the id. Exact decimals are strings ("12.5"), integers are strings ("1"), dates are ISO-8601 UTC. A reversible in-app change is approved by its risk class and runs when executed (the person can Undo it); any other plan is shown to the person, who approves or declines it. The result says which. To change MANY records, never list them or read them first: one intent of its own {"operationId", "selection": {"queryId" (a list of that record type), "search"?, "view"?, "filters"? as in erp_query, "conditions"? [{"fieldId", "is": equal|notEqual|lessThan|atMost|moreThan|atLeast|filled|empty, "value"? (a date may be {"today": days})}] all of them true, "parent"?, "recordIds"?, "archived"?}, "change": {field id: {"set": value} or {"work": expression}}, "arguments"?}. An expression works out each record\'s value from its own fields: {"kind":"arithmetic","operator":"multiply","left":{"kind":"field","fieldId":...},"right":{"kind":"decimalLiteral","value":"1.05"}} is five percent up; add, subtract and divide (with "scale") as well; {"kind":"field","fieldId":...} copies; {"kind":"shift","unit":"days","from":{"kind":"field","fieldId":...},"amount":{"kind":"decimalLiteral","value":"7"}} moves a date. Leave change out for an operation without fields (archive, a status). Any number of records; the answer gives the number, examples with old and new values, and what is left out and why. About a job that was begun: one intent {"job": id, "turn": pause|goOn|stop|undo}.',
   erp_execute:
-    'Run an approved plan exactly as approved, step by step, through the same operations the screens use. Give planId and a new executionIdempotencyKey (any unique string; reusing it replays the same result). A step that fails stops the plan; earlier steps stay committed.',
+    'Run an approved plan exactly as approved, step by step, through the same operations the screens use. Give planId and a new executionIdempotencyKey (any unique string; reusing it replays the same result). A step that fails stops the plan; earlier steps stay committed. A change to many records runs on in the background when it takes longer; the answer then says how far it is.',
   erp_verify:
-    "Read back every executed step through its operation's declared read-back query and compare it with what was planned. Give operationSessionId (the planId). Report success only when this says verified.",
+    'Read back every executed step through its operation\'s declared read-back query and compare it with what was planned. Give operationSessionId (the planId). Report success only when this says verified. For a change to many records it says how far it is; verificationScope "finished" waits for its end.',
 };
 
 const schemas: Record<OperationsAgentToolId, Record<string, unknown>> = {
@@ -71,13 +71,34 @@ const schemas: Record<OperationsAgentToolId, Record<string, unknown>> = {
             patch: { type: 'object' },
             relations: { type: 'object' },
             arguments: { type: 'object' },
+            selection: {
+              type: 'object',
+              properties: {
+                queryId: { type: 'string' },
+                search: { type: 'string' },
+                view: { type: 'string' },
+                filters: { type: 'array', items: { type: 'object' } },
+                conditions: { type: 'array', items: { type: 'object' } },
+                parent: { type: 'object' },
+                recordIds: { type: 'array', items: { type: 'string' } },
+                archived: { type: 'boolean' },
+              },
+              required: ['queryId'],
+              additionalProperties: false,
+            },
+            change: { type: 'object' },
+            job: { type: 'string' },
+            turn: { type: 'string', enum: ['pause', 'goOn', 'stop', 'undo'] },
           },
-          oneOf: [{ required: ['operationId'] }, { required: ['kind'] }],
+          oneOf: [
+            { required: ['operationId'] },
+            { required: ['kind'] },
+            { required: ['job', 'turn'] },
+          ],
         },
       },
       targetSet: { type: 'object' },
       dependencyBindings: { type: 'object' },
-      requestedBulkMode: { type: 'string' },
     },
     required: ['intents'],
     additionalProperties: false,
@@ -135,6 +156,7 @@ How to work:
 - Turn names and numbers into record ids with erp_discover resolve or a list query. Make lookups that do not depend on each other in the same turn, together.
 - Answer questions with erp_query. Quote the figures the queries return; do not estimate.
 - For any change: read what you need first, then erp_plan. Before planning anything that consumes stock, money or capacity, read the current availability; if the request cannot be met, say so and plan nothing.
+- When the same change is meant for many records, plan it once with a selection; never read them all, never plan them one by one, and never leave some out. Then say the number done, and how many were left as they are and why.
 - Only do what the person asked. If what they ask is not something a registered operation does, say that plainly; you may name the nearest operations that exist, but do not run one they did not ask for.
 - Never ask "shall I?" in text before planning: plan, and the host decides. One eligible update to master or draft fields can run at once with Undo. Creates and multi-step plans need a yes; anything that moves stock, posts money or archives waits for the person's yes, which erp_plan reports.
 - After erp_plan is approved, erp_execute it, then erp_verify it. Report success only when erp_verify says verified; otherwise report exactly which step stopped and why.
