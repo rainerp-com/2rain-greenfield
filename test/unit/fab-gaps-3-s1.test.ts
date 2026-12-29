@@ -196,7 +196,7 @@ test('FAB-GAPS-3-S1 F1: every capability the code base registers has a row (amen
   assert.ok(found.size >= 40, `only ${String(found.size)} capabilities found`);
 });
 
-test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; Raise inserts its record type; the default is module-wide', () => {
+test('FAB-GAPS-3-S1 F1: a clock, a work log and a booking insert nothing; a credit inserts its record type; the default is module-wide', () => {
   const authored = shop();
   const revision = v6(authored);
   const ops = revision.operations.filter(
