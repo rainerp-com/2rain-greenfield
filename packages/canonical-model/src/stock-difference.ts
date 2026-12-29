@@ -39,6 +39,21 @@ export function postsStockDifference(operation: {
   );
 }
 
+/**
+ * COUNT-ORDER-2: the lines Return to counting takes out of a reviewed count,
+ * by record id. The count then stays reviewed: the other lines keep their
+ * figures and the moment they were counted.
+ */
+export const LINES_TAKEN_OUT = 'takeOut';
+
+/** Whether an operation is a command of a stock document that posts nothing,
+ * one of which may carry `LINES_TAKEN_OUT`; the executor says which. */
+export const mayTakeLinesOut = (
+  operation: Parameters<typeof postsStockDifference>[0],
+): boolean =>
+  operation.confirmation === 'none' &&
+  postsStockDifference({ ...operation, confirmation: 'humanRequired' });
+
 const LINE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 export const STATED_COST = /^\d{1,12}(?:\.\d{1,6})?$/u;
 
@@ -79,3 +94,12 @@ export function parseStockDifferenceInput(
     return null;
   return value as StockDifferenceInput;
 }
+
+/** The lines named, each once; null when it is anything else. */
+export const parseLinesTakenOut = (value: unknown): readonly string[] | null =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((id) => typeof id === 'string' && LINE.test(id)) &&
+  new Set(value).size === value.length
+    ? (value as readonly string[])
+    : null;

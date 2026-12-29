@@ -102,6 +102,23 @@
           "expected": "The input was expected to not match"
         }
       ]
+    },
+    {
+      "name": "count-line-out-rights",
+      "claim": "A line is taken out of a reviewed count only by a person who may remove a line and review the count as well, as it always was. The mutant asks for the right to return a count to counting alone.",
+      "file": "packages/postgres-provider/src/inventory-posting-capability-executor.ts",
+      "original": "      ...(takeOut && { alsoNeeds: takeOut.needs }),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/count-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-again.test.ts",
+          "name": "only by who may do each part of it",
+          "expected": "taken out without stock_count_line_archive"
+        }
+      ]
     }
   ]
 }

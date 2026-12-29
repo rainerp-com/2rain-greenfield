@@ -6,6 +6,7 @@
  * through the released operations. Every quantity is this file's own sum.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { companyMoves, VAN } from '../helpers/company-move-world.js';
@@ -46,7 +47,7 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.match(
         refused.words,
         new RegExp(
-          `^Stock moved here after it was counted: line 1\\. Line 1, Part \\d+ \\(PART-\\d+\\): taken from stock, 4 EA; counted again \\(${number}\\)\\. Nothing was changed\\. Count again: press Edit, .*The other line keeps its figure\\.$`,
+          `^Stock moved here after it was counted: line 1\\. Line 1, Part \\d+ \\(PART-\\d+\\): taken from stock, 4 EA; counted again \\(${number}\\)\\. Nothing was changed\\. Count again: press Edit, .*The other line keeps its figure, unless its goods move before then\\.$`,
           'u',
         ),
       );
@@ -124,7 +125,7 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.equal(refused.code, STALE);
       assert.match(
         refused.words,
-        /^Stock was written off or added here by hand after it was counted: line 1\. Line 1, Part \d+ \(PART-\d+\): taken out by an adjustment, 1 EA \(.+\)\. Posting this count too could book the same difference twice\. Nothing was posted and stock did not change\. Press Return to counting\. Count again: /u,
+        /^Stock was written off, added, or moved to or from another of your companies here after it was counted: line 1\. Line 1, Part \d+ \(PART-\d+\): taken out by an adjustment, 1 EA \(.+\)\. Posting this count too could book the same difference twice\. Nothing was posted and stock did not change\. Count again: press Return to counting\. Then press Edit, /u,
       );
       // The same before the yes.
       assert.ok(shown?.kind === 'refused');
@@ -192,16 +193,226 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.equal(refused.code, LATER);
       assert.match(
         refused.words,
-        /The difference on line 1 was not booked either\. To book it, press Return to counting, then Edit, remove line 2, save and confirm the removal\. Then review and post again\. If something is still wrong, count again or write an adjustment\.$/u,
+        /The difference on line 1 was not booked either\. To book it, take line 2, Part \d+ \(PART-\d+\), out of this count\. The other line keeps its figure and the moment it was counted\. Whoever may change a count and remove its lines has a button for it on the page of Post\. Then post again\. If something is still wrong, count again or write an adjustment\.$/u,
       );
-      // As told, and nothing is counted twice.
+      // The long way, for whoever wants to change more, still goes.
       const back = await o.reopen(monday);
       await o.removeLine(count.lines[1]!);
       await o.post(await c.review(back));
       assert.deepEqual([await o.onHand(a), await o.onHand(b)], ['19', '19']);
     });
 
+    /** The count and its lines as they are stored, the ones that left too. */
+    const stored = async (step: { recordId: string }) => {
+      const count = await w.world.read('stock_count', step.recordId);
+      return {
+        revision: count.revision,
+        at: count.values[`${w.ns}field.stock_count_counted_at`],
+        state: String(count.values[`${w.ns}field.stock_count_state`])
+          .split('_')
+          .at(-1),
+      };
+    };
+    /** Monday: a and c one short of twenty; c sold from since, b counted later. */
+    const overtaken = async () => {
+      const [a, b, sold] = [await twenty(), await twenty(), await twenty()];
+      const count = await c.counting([
+        { item: a, physical: '19' },
+        { item: b, physical: '19' },
+        { item: sold, physical: '19' },
+      ]);
+      const monday = await c.review(count);
+      await p.take(sold, '4');
+      await o.post(await c.reviewed([{ item: b, physical: '19' }]));
+      const held = async () => [
+        await o.onHand(a),
+        await o.onHand(b),
+        await o.onHand(sold),
+      ];
+      return { count, monday, held };
+    };
+
+    await t.test('a line taken out: the others keep Monday', async () => {
+      const { count, monday, held } = await overtaken();
+      const way = (await o.wayOut(monday))!;
+      assert.match(way.label, /^Take out line 2, Part \d+ \(PART-\d+\)$/u);
+      const before = await stored(monday);
+      const key = randomUUID();
+      const step = await o.takeOut(monday, key, way);
+      const after = await stored(monday);
+      assert.deepEqual(
+        after,
+        { ...before, revision: before.revision + 1 },
+        'the count kept neither its moment nor its state',
+      );
+      // Pressed again under its key: the same answer, and nothing more leaves.
+      assert.deepEqual(await o.takeOut(monday, key, way), step);
+      assert.deepEqual(await stored(monday), after);
+      // What was read before with that line in it is not posted.
+      await assert.rejects(c.confirm(monday, null));
+      assert.deepEqual(await held(), ['20', '19', '16']);
+      await o.post(step);
+      // Four were sold from the third line since, and nobody counted it again.
+      assert.deepEqual(await held(), ['19', '19', '15']);
+      // The line that left is history of its own, as any removed line.
+      const { rows } = await w.pool.query<{ changes: unknown }>(
+        `SELECT changes FROM platform.trust_business_change_documents
+          WHERE record_id=$1 AND record_type=$2 ORDER BY revision DESC LIMIT 1`,
+        [count.lines[1], `${w.ns}entity.stock_count_line`],
+      );
+      assert.match(JSON.stringify(rows), /archiveStatus/u);
+    });
+
+    await t.test('a line taken out after an adjustment by hand', async () => {
+      const [item, still] = [await twenty(), await twenty()];
+      const step = await c.reviewed([
+        { item, physical: '19' },
+        { item: still, physical: '18' },
+      ]);
+      await o.adjust(item, '-1');
+      const refused = await o.outcome(step);
+      assert.match(
+        refused.words,
+        /To post the others, take line 1, Part \d+ \(PART-\d+\), out of this count\. The other line keeps its figure and the moment it was counted\. .*Or count again: press Return to counting\. .*Review then asks for every other line too whose goods moved since it was counted\.$/u,
+      );
+      await o.post(await o.takeOut(step));
+      assert.deepEqual(
+        [await o.onHand(item), await o.onHand(still)],
+        ['19', '18'],
+      );
+    });
+
+    await t.test('only by who may do each part of it', async () => {
+      const { monday, held } = await overtaken();
+      const way = (await o.wayOut(monday))!;
+      const before = [await stored(monday), await held()];
+      for (const permission of [
+        'stock_count_reopen',
+        'stock_count_line_archive',
+        'stock_count_review',
+      ])
+        await c.without(permission, async () => {
+          assert.equal(await o.wayOut(monday), null, permission);
+          await assert.rejects(
+            o.takeOut(monday, randomUUID(), way),
+            { code: 'SEMANTIC_OPERATION_POLICY_DENIED' },
+            `taken out without ${permission}`,
+          );
+        });
+      assert.deepEqual([await stored(monday), await held()], before);
+    });
+
+    await t.test('nothing else is taken out', async () => {
+      const { count, monday } = await overtaken();
+      const other = await overtaken();
+      const way = (await o.wayOut(monday))!;
+      const press = (takeOut: unknown, revision = monday.expectedRevision) =>
+        c.press(way.operationId, {
+          recordId: monday.recordId,
+          expectedRevision: revision,
+          takeOut: takeOut as string[],
+        });
+      const before = await stored(monday);
+      for (const lines of [
+        [],
+        ['line 2'],
+        [count.lines[0], count.lines[0]],
+        // Of another count, alone and beside one of this one.
+        [other.count.lines[1]],
+        [count.lines[1], other.count.lines[1]],
+        // All of them: that count is put away instead.
+        count.lines,
+      ])
+        await assert.rejects(press(lines), JSON.stringify(lines));
+      await assert.rejects(press([count.lines[1]], before.revision - 1));
+      for (const command of ['start', 'review'])
+        await assert.rejects(
+          c.press(way.operationId.replace('reopen', command), way.input),
+          /the lines to take out are not stated/u,
+        );
+      assert.deepEqual(await stored(monday), before);
+      // Not of a count that is being counted, nor of one that is posted.
+      const step = await o.takeOut(monday);
+      await o.post(step);
+      const posted = await stored(monday);
+      await assert.rejects(press([count.lines[0]], posted.revision));
+      const open = await o.reopen(other.monday);
+      await assert.rejects(
+        c.press(way.operationId, {
+          recordId: open.recordId,
+          expectedRevision: open.revision,
+          takeOut: [other.count.lines[1]!],
+        }),
+      );
+    });
+
+    await t.test('taken out twice at once, and beside its Post', async () => {
+      for (let at = 0; at < 3; at += 1) {
+        const { monday, held } = await overtaken();
+        const way = (await o.wayOut(monday))!;
+        const both = await Promise.allSettled([
+          o.takeOut(monday, randomUUID(), way),
+          o.takeOut(monday, randomUUID(), way),
+        ]);
+        const done = both.flatMap((one) =>
+          one.status === 'fulfilled' ? [one.value] : [],
+        );
+        assert.equal(done.length, 1, 'both took the line out');
+        await o.post(done[0]!);
+        assert.deepEqual(await held(), ['19', '19', '15']);
+        // A count that can post: whole, or without the line, never between.
+        const [one, two] = [await twenty(), await twenty()];
+        const count = await c.counting([
+          { item: one, physical: '19' },
+          { item: two, physical: '19' },
+        ]);
+        const step = await c.review(count);
+        const [, posted] = await Promise.allSettled([
+          c.press(way.operationId, {
+            recordId: step.recordId,
+            expectedRevision: step.expectedRevision,
+            takeOut: [count.lines[1]!],
+          }),
+          c.confirm(step, null),
+        ]);
+        assert.deepEqual(
+          [await o.onHand(one), await o.onHand(two)],
+          posted.status === 'fulfilled' ? ['19', '19'] : ['20', '20'],
+        );
+      }
+    });
+
     const moves = await companyMoves(w, p);
+    await t.test('taken out: a lot, and a serial', async () => {
+      const lot = await moves.numbered('batch', [COMPANY]);
+      for (const number of ['L-7', 'L-8'])
+        await o.adjust(lot, '20', { number });
+      const serial = await moves.numbered('unit', [COMPANY]);
+      for (const number of ['S-7', 'S-8'])
+        await o.adjust(serial, '1', { number });
+      const step = await c.reviewed([
+        { item: lot, physical: '19', number: 'L-7' },
+        { item: lot, physical: '19', number: 'L-8' },
+        { item: serial, physical: '0', number: 'S-7' },
+        { item: serial, physical: '0', number: 'S-8' },
+      ]);
+      await o.adjust(lot, '-1', { number: 'L-8' });
+      await o.adjust(serial, '-1', { number: 'S-7' });
+      assert.match(
+        (await o.wayOut(step))!.label,
+        /^Take out line 2, Pump batch.* number L-8; line 3, Pump unit.* number S-7$/u,
+      );
+      await o.post(await o.takeOut(step));
+      assert.deepEqual(
+        [
+          await o.onHand(lot, w.location, 'L-7'),
+          await o.onHand(lot, w.location, 'L-8'),
+          await o.onHand(serial),
+        ],
+        ['19', '19', '0'],
+      );
+    });
+
     await t.test('lots and serials: by number', async () => {
       const lot = await moves.numbered('batch', [COMPANY]);
       for (const number of ['L-1', 'L-2'])
@@ -261,6 +472,28 @@ test('COUNT-ORDER-2 outside the books', { timeout: 900_000 }, async (t) =>
       assert.deepEqual(
         [await o.onHand(item), await theirs.onHand(item)],
         ['19', '18'],
+      );
+    });
+
+    await t.test('moved to another own company: said as it is', async () => {
+      await moves.open();
+      const [item, still] = [await twenty(), await twenty()];
+      const step = await c.reviewed([
+        { item, physical: '19' },
+        { item: still, physical: '19' },
+      ]);
+      await moves.move(moves.goods(COMPANY, VAN, [{ item, quantity: '1' }]));
+      const refused = await o.outcome(step);
+      assert.equal(refused.code, STALE);
+      assert.match(
+        refused.words,
+        /Line 1, Part \d+ \(PART-\d+\): moved to another of your companies, 1 EA/u,
+      );
+      assert.doesNotMatch(refused.words, /by hand|by an adjustment/u);
+      await o.post(await o.takeOut(step));
+      assert.deepEqual(
+        [await o.onHand(item), await o.onHand(still)],
+        ['19', '19'],
       );
     });
   }),

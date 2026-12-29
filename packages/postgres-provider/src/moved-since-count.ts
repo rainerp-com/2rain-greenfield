@@ -32,6 +32,9 @@ export interface StockMoves {
   readonly role: string;
   /** The role of a movement a person wrote down by hand. */
   readonly byHand: string;
+  /** The kind of source of what the engine writes by itself: with that role it
+   * is a merge of two products, and no hand. */
+  readonly notByHand: string;
   readonly sourceType: string;
   readonly sourceId: string;
 }
@@ -63,6 +66,8 @@ interface Place {
 
 /** So many movements of a line are named, and so many lines. */
 export const NAMED = 3;
+
+const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 /** The lines whose stock moved here the way `when` says, `mark` being what the
  * question knows of each line. Read as the module role. */
@@ -166,7 +171,9 @@ export const movedSinceEntered = <
  * as the difference of the line. Whether it is the same piece nobody can know
  * from here; only a second look at the shelf tells. Asked by whoever posts,
  * who holds the stock locks, so it sees what another one just posted. What is
- * dated up to `countedAt` is in the ledger the count is compared with.
+ * dated up to `countedAt` is in the ledger the count is compared with. A move
+ * between two own companies is written as such a document too: it holds as
+ * well, and the words say what it is.
  */
 export const adjustedSinceCounted = <
   Line extends Asked & { readonly difference: string },
@@ -183,7 +190,8 @@ export const adjustedSinceCounted = <
     at,
     lines,
     (line) => line.difference,
-    `m.${quoted(moves.role)} = '${moves.byHand.replaceAll("'", "''")}'
+    `m.${quoted(moves.role)} = ${literal(moves.byHand)}
+           AND m.${quoted(moves.sourceType)} <> ${literal(moves.notByHand)}
            AND m.${quoted(moves.effectiveAt)} > $8::timestamptz
            AND m.${quoted(moves.recordedAt)} > $8::timestamptz
            AND sign(m.${quoted(moves.quantity)}) = sign(l.mark::numeric)`,

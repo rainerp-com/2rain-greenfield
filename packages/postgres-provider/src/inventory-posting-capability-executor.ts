@@ -1,5 +1,9 @@
 import { canonicalizeAndHash } from '@north-star/canonical-model';
 import { withoutTrailing } from '../../canonical-model/src/linear-text.js';
+import {
+  LINES_TAKEN_OUT,
+  parseLinesTakenOut,
+} from '../../canonical-model/src/stock-difference.js';
 import { reviewsStockTransfer } from '../../canonical-model/src/stock-accounting.js';
 import { approvalRequired, unavailable } from './document-stock.js';
 import {
@@ -33,6 +37,7 @@ import type { ImmutableJsonValue } from '@north-star/runtime/request-runtime-vie
 
 import {
   evaluateRegisteredOperationPrecondition,
+  parsePinnedOperationCatalog,
   type IssueReviewRequest,
   type OperationReview,
   SEMANTIC_OPERATION_RESULT_VERSION,
@@ -42,6 +47,7 @@ import {
   type RegisteredCapabilityOperationExecutor,
   type RegisteredCapabilityOperationDefinition,
   type SemanticOperationResultEnvelope,
+  type StepWayOut,
   type TaskStepPreview,
   type TaskStepPreviewRequest,
 } from '../../runtime/src/semantic-operation-gateway.js';
@@ -74,7 +80,10 @@ import {
   countedLaterError,
   countedLaterRefusal,
   countedLaterWords,
+  othersKeep,
   settledLater,
+  WAY_OUT,
+  type LinesWayOut,
   type PostingCount,
 } from './later-count.js';
 import { adjustedSinceCounted, movedSinceError } from './moved-since-count.js';
@@ -90,6 +99,7 @@ import {
   stockCountBinding,
   stockCountPostingCommand,
   type HydratedStockCount,
+  type LinesTakenOut,
   type StockCountBinding,
   type StockCountCommand,
 } from './stock-count-route.js';
@@ -165,6 +175,8 @@ interface PreparedInventoryPosting {
   readonly input: {
     readonly expectedRevision: number;
     readonly recordId: string;
+    /** COUNT-ORDER-2: the lines that Return to counting only takes out. */
+    readonly takeOut?: LinesTakenOut;
   };
   readonly inputDigest: string;
   readonly readBackDefinition: RegisteredCapabilityOperationAuthorizationRequest['readBackDefinition'];
@@ -441,7 +453,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     request: RegisteredCapabilityOperationAuthorizationRequest,
     command: StockCountCommand,
   ): Promise<RegisteredCapabilityOperationAuthorization> {
-    const input = postingInput(request.input);
+    const takeOut = this.#takenOut(request, command);
+    const input = {
+      ...postingInput(request.input),
+      ...(takeOut && { takeOut: takeOut.lines }),
+    };
     const hydrated = await hydrateStockCount(
       this.context,
       this.#count!,
@@ -478,6 +494,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         [scope.operand.parameterId]: hydrated.legalEntityId,
         recordId: input.recordId,
       }),
+      ...(takeOut && { alsoNeeds: takeOut.needs }),
     });
     this.#prepared.set(
       authorization,
@@ -492,6 +509,85 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       }),
     );
     return authorization;
+  }
+
+  /** COUNT-ORDER-2: the lines this press takes out, and what else a person
+   * needs for it: a line was always removed by who may return the count to
+   * counting, remove a line and review it again. */
+  #takenOut(
+    request: Pick<
+      RegisteredCapabilityOperationAuthorizationRequest,
+      'input' | 'view'
+    >,
+    command: StockCountCommand,
+  ): { readonly lines: LinesTakenOut; readonly needs: string[] } | null {
+    const asked = isRecord(request.input)
+      ? request.input[LINES_TAKEN_OUT]
+      : undefined;
+    if (asked === undefined) return null;
+    const lines = parseLinesTakenOut(asked);
+    const by = this.#removing(request.view);
+    if (command !== 'reopen' || !lines || !by)
+      throw inputError('the lines to take out are not stated');
+    return {
+      lines: { lines, archiveOperationId: by.archive, storage: this.storage },
+      needs: [by.archive, by.review],
+    };
+  }
+
+  /** The actions of this release that take a line out; null without one. */
+  #removing(view: TaskStepPreviewRequest['view']) {
+    const { count, line } = this.#count!;
+    const active = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter((operation) => operation.lifecycle === 'active');
+    const command = (name: StockCountCommand) =>
+      active.find(
+        (operation) =>
+          operation.effect.kind === 'registeredCapabilityEffect' &&
+          legacyInventoryRoute(
+            operation as Parameters<typeof legacyInventoryRoute>[0],
+            count.entityId,
+            () => true,
+          ) === name,
+      )?.operationId;
+    const archive = active.find(
+      ({ effect }) =>
+        effect.kind === 'archiveRecordEffect' &&
+        effect.entity.targetId === line.entityId,
+    )?.operationId;
+    const [reopen, review] = [command('reopen'), command('review')];
+    return archive && reopen && review ? { archive, reopen, review } : null;
+  }
+
+  /** The lines a refusal names, as a button: the others can then be posted. */
+  #waysOut(
+    request: TaskStepPreviewRequest,
+    document: DifferenceDocument,
+    refused: InventoryPostingError,
+  ): { readonly ways?: readonly StepWayOut[] } {
+    const stated = refused.details[WAY_OUT];
+    const by = stated ? this.#removing(request.view) : null;
+    if (!stated || !by) return {};
+    const { lines, named } = JSON.parse(stated) as LinesWayOut;
+    const out = document.lines.filter((line) => lines.includes(line.number));
+    const left = document.lines.length - out.length;
+    if (out.length !== lines.length || left === 0) return {};
+    return {
+      ways: [
+        {
+          label: `Take out ${named}`,
+          operationId: by.reopen,
+          input: {
+            recordId: request.recordId,
+            expectedRevision: request.expectedRevision,
+            [LINES_TAKEN_OUT]: out.map(({ id }) => id),
+          },
+          needs: [by.archive, by.review],
+          done: `Taken out of this count: ${named}. ${othersKeep(left)} Nothing is posted yet.`,
+        },
+      ],
+    };
   }
 
   async execute(
@@ -841,7 +937,11 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           ? await this.#overtaken(request, document, count)
           : null;
       if (refused)
-        return { kind: 'refused', message: refused.details.sentence! };
+        return {
+          kind: 'refused',
+          message: refused.details.sentence!,
+          ...this.#waysOut(request, document, refused),
+        };
     } else if (route === 'document') {
       const draft = await this.#readDraft(
         request,

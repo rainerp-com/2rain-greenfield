@@ -26,13 +26,6 @@ test(
       waitsChange('Draft'),
       async ({ w, tab, o, page }) => {
         const { bring, countedAll } = waitingSteps(w);
-        /** A task of the count's page, up to and with its yes. */
-        const task = async (name: string) => {
-          const opened = await o.inDialog(name);
-          if (opened.includes(`Review ${name}`))
-            await o.inDialog(`Review ${name}`, `Confirm ${name}`);
-          return o.inDialog(`Confirm ${name}`);
-        };
         /** What the ledger holds, added up in PostgreSQL. */
         const held = () =>
           Promise.all(
@@ -58,25 +51,26 @@ test(
         const said = await o.inDialog('Review Post');
         assert.match(
           said,
-          /line 2, Sample SEAL.*The difference on line 1 was not booked either\. To book it, press Return to counting, then Edit, remove line 2, save and confirm the removal\. Then review and post again\./su,
+          /line 2, Sample SEAL.*The difference on line 1 was not booked either\. To book it, take line 2, Sample SEAL.*, out of this count\. The other line keeps its figure and the moment it was counted\./su,
         );
-        await o.visit(count);
+        // One press on that very form: the line is out, and Post is read anew.
+        const button = tab.getByRole('button', {
+          name: /^Take out line 2, Sample SEAL/u,
+        });
+        const box = (await button.boundingBox())!;
+        assert.ok(
+          box.x >= 0 && box.x + box.width <= tab.viewportSize()!.width,
+          'the button does not fit on the phone',
+        );
+        await button.click();
+        const done = tab.locator('[data-task-way-done]');
+        await done.waitFor();
         assert.match(
-          await task('Return to counting'),
-          /Return to counting: done/u,
+          await done.innerText(),
+          /^Taken out of this count: line 2, Sample SEAL.*\. The other line keeps its figure and the moment it was counted\. Nothing is posted yet\.$/u,
         );
-        await o.visit(count);
-        await o.press('Edit');
-        const lines = tab.locator('tr[data-draft-line]');
-        assert.equal(await lines.count(), 2);
-        await tab.getByRole('button', { name: 'Remove line 2' }).click();
-        await tab.locator('tr.draft-line--removed').waitFor();
-        await o.press('Save draft');
-        await o.press('Confirm removal and save');
-        await o.visit(count);
-        assert.match(await task('Review'), /Review: done/u);
-        await o.visit(count);
-        assert.match(await task('Post'), /Post: done/u);
+        assert.deepEqual(await held(), ['20', '19']);
+        assert.match(await o.inDialog('Confirm Post'), /Post: done/u);
         assert.deepEqual(await held(), ['19', '19']);
       },
       devices['iPhone 13'],

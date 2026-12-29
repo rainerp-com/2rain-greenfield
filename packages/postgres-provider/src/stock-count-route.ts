@@ -23,7 +23,9 @@ import {
   type StockMoves,
 } from './moved-since-count.js';
 import { loadInventoryPostingConfiguration } from './migrations.js';
+import { keptAfterArchive } from './kept-records.js';
 import {
+  assertNoActiveDependents,
   auditFieldId,
   withModuleRuntimeRole,
 } from './module-runtime-interpreter.js';
@@ -48,6 +50,13 @@ type StorageColumnTarget = StorageEntityTarget['columns'][number];
 
 export type StockCountCommand =
   'start' | 'review' | 'post' | 'reopen' | 'cancel';
+/** The lines that leave, and the action that removes a line by itself: what is
+ * written down of each is what that action writes. */
+export interface LinesTakenOut {
+  readonly lines: readonly string[];
+  readonly archiveOperationId: string;
+  readonly storage: StorageTargetPayloadV1;
+}
 /** Each command's states before and after; Post is the kernel's own. */
 const TRANSITIONS: Readonly<
   Record<
@@ -60,6 +69,7 @@ const TRANSITIONS: Readonly<
   reopen: [['reviewed'], 'counting'],
   cancel: [['draft', 'counting', 'reviewed'], 'cancelled'],
 };
+const EVENT_SCHEMA = 'northstar.inventory-stock-count-event/v1';
 type CountState = 'cancelled' | 'counting' | 'draft' | 'posted' | 'reviewed';
 
 export interface StockCountBinding {
@@ -341,6 +351,10 @@ export function stockCountPostingCommand(
  * entries and clears the figures derived at Review. Cancel count (draft,
  * counting or reviewed -> cancelled) ends a count without changing its lines.
  *
+ * COUNT-ORDER-2: Return to counting that names lines takes only those out. The
+ * count stays reviewed, at the moment it was counted, so what was sold since
+ * from the others need not be counted again.
+ *
  * Each runs as an idempotent accepted mutation: a key with a receipt replays
  * it whatever the count's revision is now, and only a new execution is held
  * to the shown revision, the reversal rule and the declared precondition,
@@ -352,7 +366,11 @@ export async function executeStockCountChange(
   moves: StockMoves,
   request: RegisteredCapabilityOperationExecutionRequest,
   command: Exclude<StockCountCommand, 'post'>,
-  input: { readonly expectedRevision: number; readonly recordId: string },
+  input: {
+    readonly expectedRevision: number;
+    readonly recordId: string;
+    readonly takeOut?: LinesTakenOut;
+  },
   authorizedLegalEntityId: string,
 ): Promise<{
   readonly changeDocumentId: string;
@@ -427,10 +445,7 @@ export async function executeStockCountChange(
         // one before this runs), so the count must still be as it was shown,
         // and the operation's declared precondition must hold on it now.
         if (count.currentRevision !== input.expectedRevision) {
-          throw new InventoryPostingError(
-            'INVENTORY_TRANSACTION_STATE_CONFLICT',
-            'the count changed since it was shown',
-          );
+          throw conflict('the count changed since it was shown');
         }
         // A reversal's lines are derived from the count it reverses, never
         // counted, so it is not returned to counting: a reviewed reversal is
@@ -453,18 +468,21 @@ export async function executeStockCountChange(
               : 'the count precondition does not hold',
           );
         }
-        const [states, to] = TRANSITIONS[command];
+        const { takeOut } = input;
+        const [states, after] = TRANSITIONS[command];
+        const to = takeOut ? 'reviewed' : after;
         const from = states.find(
           (state) => count.state === binding.states[state],
         );
         if (!from) {
-          throw new InventoryPostingError(
-            'INVENTORY_TRANSACTION_STATE_CONFLICT',
-            'the count changed since it was shown',
-          );
+          throw conflict('the count changed since it was shown');
         }
         let lineCount = 0;
-        if (command === 'start') {
+        let left: HydratedStockCount['lines'] = [];
+        if (takeOut) {
+          left = await takeLinesOut(client, binding, request, count, takeOut);
+          lineCount = left.length;
+        } else if (command === 'start') {
           lineCount = await startCount(client, binding, request, count, now);
         } else if (command === 'review') {
           const role = count.kind === 'initial' ? 'count' : 'correction';
@@ -536,10 +554,7 @@ export async function executeStockCountChange(
           updated.rowCount !== 1 ||
           updated.rows[0]!.revision !== input.expectedRevision + 1
         ) {
-          throw new InventoryPostingError(
-            'INVENTORY_TRANSACTION_STATE_CONFLICT',
-            'the count changed while it was being updated',
-          );
+          throw conflict('the count changed while it was being updated');
         }
         const metadata = {
           lines: { classification: 'INTERNAL' as const, value: lineCount },
@@ -548,27 +563,66 @@ export async function executeStockCountChange(
             value: request.definition.operationId,
           },
         };
-        return {
-          mutationResult: {
-            legalEntityId: count.legalEntityId,
-            recordId: input.recordId,
+        const common = {
+          actionId: request.definition.operationId,
+          causationId: null,
+          channel: request.channel,
+          correlationId: randomUUID(),
+          metadata,
+          releaseContentHash: request.view.release.contentHash,
+          releaseId: request.view.release.releaseId,
+          policy: {
+            decision: 'ALLOW' as const,
+            evaluatorVersion: request.policyEvaluatorVersion,
+            policyVersion: request.policyVersion,
+            relevantInputs: metadata,
+            schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
           },
-          command: {
-            actionId: request.definition.operationId,
-            causationId: null,
-            channel: request.channel,
-            correlationId: randomUUID(),
+        };
+        const mutationResult = {
+          legalEntityId: count.legalEntityId,
+          recordId: input.recordId,
+        };
+        if (takeOut) {
+          // Each line that left has the history of any line that was removed.
+          const [command, ...furtherCommands] = left.map((line) => ({
+            ...common,
             invocationId: randomUUID(),
-            metadata,
-            releaseContentHash: request.view.release.contentHash,
-            releaseId: request.view.release.releaseId,
-            policy: {
-              decision: 'ALLOW' as const,
-              evaluatorVersion: request.policyEvaluatorVersion,
-              policyVersion: request.policyVersion,
-              relevantInputs: metadata,
-              schemaVersion: POLICY_DECISION_EVIDENCE_VERSION,
+            change: {
+              changeDocumentId: randomUUID(),
+              recordId: line.stockCountLineId,
+              recordType: binding.line.entityId,
+              revision: line.revision + 1,
+              changes: [
+                {
+                  classification: 'INTERNAL' as const,
+                  fieldId: 'archiveStatus',
+                  oldState: { state: 'VALUE' as const, value: false },
+                  newState: { state: 'VALUE' as const, value: true },
+                },
+              ],
             },
+            event: {
+              eventId: randomUUID(),
+              eventSchemaVersion: EVENT_SCHEMA,
+              eventType: takeOut.archiveOperationId.replace(
+                ':operation.',
+                ':event.',
+              ),
+              payload: metadata,
+            },
+            outbox: {
+              outboxId: randomUUID(),
+              deduplicationKey: `${request.definition.operationId}:${request.context.principalId}:${request.idempotencyKey}:${line.stockCountLineId}`,
+            },
+          }));
+          return { mutationResult, command: command!, furtherCommands };
+        }
+        return {
+          mutationResult,
+          command: {
+            ...common,
+            invocationId: randomUUID(),
             change: {
               changeDocumentId: randomUUID(),
               recordId: input.recordId,
@@ -611,7 +665,7 @@ export async function executeStockCountChange(
             },
             event: {
               eventId: randomUUID(),
-              eventSchemaVersion: 'northstar.inventory-stock-count-event/v1',
+              eventSchemaVersion: EVENT_SCHEMA,
               eventType: request.definition.operationId.replace(
                 ':operation.',
                 ':event.',
@@ -627,6 +681,64 @@ export async function executeStockCountChange(
       });
     },
   );
+}
+
+/**
+ * The lines leave as any line that is removed, and nothing of the others is
+ * written. The count's own revision moves, so a Post that was read before with
+ * these lines in it is refused.
+ */
+async function takeLinesOut(
+  client: PoolClient,
+  binding: StockCountBinding,
+  request: RegisteredCapabilityOperationExecutionRequest,
+  count: HydratedStockCount,
+  { lines, storage }: LinesTakenOut,
+): Promise<HydratedStockCount['lines']> {
+  const asked = new Set(lines);
+  const left = count.lines.filter((line) => asked.has(line.stockCountLineId));
+  if (left.length !== asked.size)
+    throw inputError('a line to take out is not on this count');
+  if (left.length === count.lines.length) {
+    const words =
+      'These are all the lines of this count. Put it away with Cancel count instead. Nothing was changed.';
+    throw inputError(words, words);
+  }
+  const stays = keptAfterArchive(request.view.projections.operation.payload);
+  const revision = quoted(binding.line.optimisticRevision.column);
+  const archived = quoted(binding.line.archive.archivedAtColumn);
+  for (const line of left) {
+    await client.query(
+      'SELECT north_star_internal.require_record_archivable($1,$2)',
+      [binding.line.entityId, line.stockCountLineId],
+    );
+    await assertNoActiveDependents(
+      client,
+      storage,
+      binding.line,
+      line.stockCountLineId,
+      stays,
+    );
+  }
+  const { rowCount } = await client.query(
+    `UPDATE ${table(binding.line)}
+        SET ${archived} = clock_timestamp(), ${revision} = ${revision} + 1
+      WHERE tenant_id = $1 AND environment_id = $2
+        AND ${quoted(binding.legalEntityColumn)} = $3
+        AND ${quoted(binding.lineSessionColumn)} = $4
+        AND ${quoted(binding.line.recordIdentity.column)} = ANY($5::uuid[])
+        AND ${archived} IS NULL`,
+    [
+      request.context.tenantId,
+      request.context.environmentId,
+      count.legalEntityId,
+      count.recordId,
+      left.map((line) => line.stockCountLineId),
+    ],
+  );
+  if (rowCount !== left.length)
+    throw conflict('a count line changed while it was taken out');
+  return left;
 }
 
 async function startCount(
@@ -1254,8 +1366,7 @@ async function updateLine(
     ],
   );
   if (updated.rowCount !== 1) {
-    throw new InventoryPostingError(
-      'INVENTORY_TRANSACTION_STATE_CONFLICT',
+    throw conflict(
       `count line ${line.lineNumber} changed while updating its review figures`,
     );
   }
@@ -1374,6 +1485,10 @@ function safeIdentifier(value: string): string {
 function invalid(message: string): never {
   throw inputError(message);
 }
+
+/** Somebody else changed it since it was shown. */
+const conflict = (message: string) =>
+  new InventoryPostingError('INVENTORY_TRANSACTION_STATE_CONFLICT', message);
 
 /** `sentence`: what the page says instead of the code (plain-refusals.ts). */
 function inputError(message: string, sentence?: string): InventoryPostingError {

@@ -263,6 +263,15 @@ export async function countBooks(
     assert.ok(shown?.kind === 'preview', JSON.stringify(shown));
     return shown;
   };
+  /** Any action of the count by its whole id, as a button presses it. */
+  const press = (
+    operationId: string,
+    input: Readonly<Record<string, ImmutableJsonValue>>,
+    key: string = randomUUID(),
+  ) =>
+    world.invoke(operationId.slice(`${ns}operation.`.length), input, {
+      idempotencyKey: key,
+    });
   /** The yes to what `shown` said. */
   const confirm = (
     step: Step,
@@ -425,6 +434,7 @@ export async function countBooks(
     reviewed,
     reversal,
     adjustment,
+    press,
     preview,
     said,
     confirm,

@@ -45,6 +45,7 @@ import {
   translateInventoryPostingError,
 } from './inventory-posting-service.js';
 import { getOf } from './line-stock-position-read.js';
+import { companyMoveKey } from './company-move-key.js';
 import { uuidV5 } from './linked-step-runner.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import {
@@ -565,7 +566,7 @@ export function createCompanyMoveGateway(options: {
             schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
             operationId,
             input,
-            idempotencyKey: uuidV5(recordId, 'company-move|make'),
+            idempotencyKey: companyMoveKey(recordId, 'make'),
             confirmationGrant: null,
           },
           mediation.issueInvocation(child, 'UI', company),
@@ -671,7 +672,7 @@ export function createCompanyMoveGateway(options: {
               },
               channel: 'UI',
               effectiveAt: at,
-              idempotencyKey: uuidV5(document, 'company-move|post'),
+              idempotencyKey: companyMoveKey(document, 'post'),
               legalEntityId: company,
               lines,
               reason,

@@ -4637,6 +4637,7 @@ function resolvePostingStorage(
         .name,
       role: movementPostingRole.name,
       byHand: requiredEnumOption(movementPostingRole, 'adjustment'),
+      notByHand: 'documentStock',
       sourceType: requiredField(movement, 'inventory_movement_source_type')
         .name,
       sourceId: requiredField(movement, 'inventory_movement_source_id').name,

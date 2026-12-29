@@ -97,6 +97,8 @@ export function whatHappened(
   if (kind === 'receive') return 'Received into stock';
   if (kind === 'correction')
     return source === 'stockCount' ? 'Count corrected' : 'Corrected';
+  if (source === 'documentStock')
+    return out ? 'Moved to the product it was merged into' : 'Merged in';
   return out ? 'Taken out by an adjustment' : 'Added by an adjustment';
 }
 

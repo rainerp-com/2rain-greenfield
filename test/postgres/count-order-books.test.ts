@@ -121,6 +121,27 @@ test('COUNT-ORDER-1 in the books', { timeout: 900_000 }, async (t) =>
         assert.deepEqual(await two.moved(), [-2000, 2000]);
       });
 
+      await t.test('a line taken out: the other books its own', async () => {
+        const [one, two] = [await twenty(), await twenty()];
+        const monday = await c.reviewed([
+          { item: one.item, physical: '18' },
+          { item: two.item, physical: '19' },
+        ]);
+        await o.post(await c.reviewed([{ item: two.item, physical: '19' }]));
+        const step = await o.takeOut(monday);
+        await o.post(step);
+        assert.deepEqual(
+          [await o.onHand(one.item), await o.onHand(two.item)],
+          ['18', '19'],
+        );
+        assert.deepEqual(await c.entry(step.recordId), [
+          'stock.difference D stock_differences 2000',
+          'stock.difference C inventory_asset 2000',
+        ]);
+        // Two at 10.00 of the one, and one of the other, once.
+        assert.deepEqual(await two.moved(), [-3000, 3000]);
+      });
+
       await t.test('not taken back under a later one', async () => {
         const { item, moved } = await twenty();
         const monday = await c.reviewed([{ item, physical: '19' }]);

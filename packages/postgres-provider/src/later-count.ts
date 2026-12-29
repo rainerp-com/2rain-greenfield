@@ -270,6 +270,7 @@ export function countedLaterError(
       : 'a later posted count of the same stock stands, so this one would book its difference twice',
     {
       [FOUND]: JSON.stringify(found),
+      lines: String(count.lines.length),
       ...(others.length && { others: others.join(', ') }),
       ...(takesBack && { takesBack: 'yes' }),
     },
@@ -366,6 +367,38 @@ export const lineWords = (lines: readonly { readonly line: string }[]) =>
   (lines.length === 1 ? 'line ' : 'lines ') +
   lines.map(({ line }) => line).join(', ');
 
+/** COUNT-ORDER-2: a refused count whose other lines can be posted without the
+ * ones it names. The lines travel in the details as far as the page's own side,
+ * which offers to take them out. */
+export const WAY_OUT = 'wayOut';
+export interface LinesWayOut {
+  readonly lines: readonly string[];
+  /** "line 2, Bolt": by its product, for the numbers of a page can differ. */
+  readonly named: string;
+}
+
+/** What to press so that the others can be posted, and what it leaves. */
+export function linesWayOut(
+  found: readonly (CountedStock & { readonly line: string })[],
+  names: { readonly item: (stock: CountedStock) => string },
+  others: number,
+) {
+  const shown = found.slice(0, NAMED);
+  const named =
+    shown.map((line) => `line ${line.line}, ${names.item(line)}`).join('; ') +
+    more(found.length - shown.length, 'line', 'lines');
+  const way: LinesWayOut = { lines: found.map(({ line }) => line), named };
+  return {
+    details: { [WAY_OUT]: JSON.stringify(way) },
+    sentence: `take ${named}, out of this count. ${othersKeep(others)} Whoever may change a count and remove its lines has a button for it on the page of Post. Then post again.`,
+  };
+}
+
+export const othersKeep = (others: number) =>
+  others === 1
+    ? 'The other line keeps its figure and the moment it was counted.'
+    : 'The other lines keep their figures and the moment they were counted.';
+
 const more = (left: number, one: string, many: string) =>
   left > 0 ? ` and ${String(left)} more ${left === 1 ? one : many}` : '';
 
@@ -399,13 +432,19 @@ export async function countedLaterRefusal(
   const [which, was, it] = others?.includes(',')
     ? [`differences on lines ${others}`, 'were', 'them']
     : [`difference on line ${others}`, 'was', 'it'];
-  const way = others
-    ? `The ${which} ${was} not booked either. To book ${it}, press Return to counting, then Edit, remove ${lineWords(found)}, save and confirm the removal. Then review and post again.`
+  const out = others
+    ? linesWayOut(found, names, Number(error.details.lines) - found.length)
+    : null;
+  const way = out
+    ? `The ${which} ${was} not booked either. To book ${it}, ${out.sentence}`
     : 'Put this count away with Cancel count.';
   const sentence = error.details.takesBack
     ? `This count cannot be taken back alone. What it left was counted again since: ${lines}. Taking it back would change stock that was counted. Nothing was posted and stock did not change. Take the later count back first. Or put this one away with Cancel count and, if something is still wrong, count again or write an adjustment.`
     : `This was counted again later, and that count is posted: ${lines}. Posting this one too would book the same difference twice. Nothing was posted and stock did not change. ${way} If something is still wrong, count again or write an adjustment.`;
-  return new InventoryPostingError(error.code, sentence, { sentence });
+  return new InventoryPostingError(error.code, sentence, {
+    sentence,
+    ...(!error.details.takesBack && out?.details),
+  });
 }
 
 /**
