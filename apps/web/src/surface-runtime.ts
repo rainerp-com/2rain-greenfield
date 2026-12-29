@@ -16,6 +16,16 @@ import {
   tickPages,
   type TickRunGateway,
 } from './tick-actions.js';
+import { BULK_ALL, BULK_JOB, bulkable, bulkPages } from './bulk-pages.js';
+import {
+  type BulkCompanyJob,
+  type BulkJobs,
+  BulkNotNow,
+  BulkRefusal,
+} from '../../../packages/postgres-provider/src/bulk-jobs.js';
+import type { ColumnReads } from '../../../packages/runtime/src/import-profile/sheet-table.js';
+import { FILE_JOB_MILLISECONDS, FILE_JOB_PRESSES } from './file-job-page.js';
+import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
 import {
@@ -347,6 +357,7 @@ import {
 } from '../../../packages/runtime/src/record-import.js';
 import {
   FileImportUnavailable,
+  type FileImportPageOffered,
   type FileImportStart,
   type FileImportState,
   type FileImportTarget,
@@ -1392,7 +1403,19 @@ export interface SurfaceRuntimeGateways {
   readonly repeatingJournals?: RepeatingJournalsGateway;
   /** TICK-ACT-1: one action on several ticked rows, with one yes. */
   readonly tickRun?: TickRunGateway;
+  /** BULK-1: the same for all records that match; only in the local demo. */
+  readonly bulkJobs?: BulkJobs | null;
+  /** The same as an owner of the business sees them, on the company's page. */
+  readonly companyJobs?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly BulkCompanyJob[]>;
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
+  /** AI-BASE-1: the limits of one company's AI; only where chats are kept. */
+  readonly aiLimits?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+    company: string,
+  ) => Promise<readonly AiLimit[]>;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -3874,7 +3897,18 @@ async function renderSurfaceRuntimeWithDataInContext(
           url,
           data.records,
         );
-        if (ticks) data = { ...data, ticks };
+        const bulk =
+          ticks &&
+          (await bulkFor(
+            view,
+            gateways,
+            selection,
+            binding,
+            url,
+            ticks.actions,
+            data.result?.listCoverage?.totalCount ?? 0,
+          ));
+        if (ticks) data = { ...data, ticks: bulk ? { ...ticks, bulk } : ticks };
       }
       if (
         data.status === 'READY' &&
@@ -8053,19 +8087,24 @@ function fileImportTarget(
 ): FileImportTarget | null {
   const entityId = surfaceSourceEntityId(view, selected);
   const form = findRelatedSurface(view, selected, surfaces, 'form');
+  const own =
+    entityId === undefined || entityId === null
+      ? undefined
+      : fileImportOf(view.projections.surface.payload, entityId, page);
   if (
     !entityId ||
     !form?.fields ||
     // A document of lines is made by hand, except where the design says which
     // of its columns a row has.
-    (form.documentEditor &&
-      !fileImportOf(view.projections.surface.payload, entityId, page)
-        ?.columns) ||
+    (form.documentEditor && !own?.columns && !own?.lines) ||
     selected.surfaceRole !== 'list' ||
     selected.report ||
     selected.openItemAccount
   )
     return null;
+  // EXCEL-IN-1: a row may also say what stands on a line of the record.
+  const line = own?.lines && lineSurfaces(view, surfaces, own.lines.entityId);
+  if (own?.lines && !line) return null;
   // A field that holds another record's ID (its form fills it by choosing a
   // record, or the platform names it `..._id`) never takes words from a file.
   // An owner's own field may be called "Site ID" and is ordinary text.
@@ -8108,8 +8147,93 @@ function fileImportTarget(
           required: relation.required,
         }),
       ),
+      ...(line ?? []),
     ],
   };
+}
+
+/** EXCEL-IN-1: every page of files that a company has set up, for the assistant
+ * of a person who brings one; whether they may use it is asked by each. */
+export function fileImportPages(
+  view: RuntimeViewContract.RequestRuntimeView,
+  company: string,
+): readonly FileImportPageOffered[] {
+  const manifest = readCompiledSurfaceManifest(view);
+  const surfaces = manifest.surfaces.filter(
+    (surface) => surface.lifecycle === 'active',
+  );
+  const seen = new Set<string>();
+  return surfaces.flatMap((selected) => {
+    if (selected.surfaceRole !== 'list') return [];
+    const entityId = surfaceSourceEntityId(view, selected);
+    if (!entityId) return [];
+    const selection = { selected, surfaces, navigation: manifest.navigation };
+    return fileImportsFor(view.projections.surface.payload, entityId).flatMap(
+      (page) => {
+        const { query } = readCompiledSurfaceDataBinding(view, selected);
+        const target = fileImportTarget(
+          view,
+          selection,
+          query.queryId,
+          company,
+          page.id,
+        );
+        const key = `${entityId} ${page.id ?? ''}`;
+        if (!target || seen.has(key)) return [];
+        seen.add(key);
+        return [
+          {
+            target,
+            title: page.title ?? null,
+            href: fileImportHref(selected, company, page.id),
+          },
+        ];
+      },
+    );
+  });
+}
+
+/** What a form of a kind of lines shows, each field named with its lines. */
+function lineSurfaces(
+  view: RuntimeViewContract.RequestRuntimeView,
+  surfaces: readonly CompiledSurfaceDefinition[],
+  entityId: string,
+): FileImportTarget['fields'] | null {
+  const form = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'form' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  if (!form?.fields) return null;
+  const shown = new Set(formFieldIds(form));
+  const authority = readCompiledSurfaceDataBinding(view, form).relationInputs;
+  const named = (id: string) =>
+    `${entityLabel(form)}: ${fieldLabel(id, entityId, form)}`;
+  return [
+    ...form.fields
+      .filter(({ fieldId }) => shown.has(fieldId))
+      .map((field) => ({
+        fieldId: field.fieldId,
+        label: named(field.fieldId),
+        formLabel: fieldLabel(field.fieldId, entityId, form),
+        kind: field.kind,
+        required: false,
+        line: entityId,
+        ...(field.kind === 'enumFieldType' ? { options: field.options } : {}),
+        ...fileImportCurrency(field, form.fields ?? []),
+      })),
+    ...(authority.status === 'known' ? authority.relationInputs : []).map(
+      (relation) => ({
+        fieldId: relation.relationId,
+        label: named(relation.relationId),
+        formLabel: fieldLabel(relation.relationId, entityId, form),
+        kind: 'link',
+        required: relation.required,
+        line: entityId,
+      }),
+    ),
+  ];
 }
 
 /**
@@ -8161,10 +8285,13 @@ export async function renderFileImport(
   const surfaceId = url.searchParams.get('importFile');
   const company = url.searchParams.get('importCompany');
   const importPage = url.searchParams.get('importPage') ?? undefined;
+  const importJob = url.searchParams.get('importJob') ?? undefined;
   if (
     !surfaceId ||
     !company ||
-    [...url.searchParams.keys()].length !== (importPage === undefined ? 2 : 3)
+    [...url.searchParams.keys()].length !==
+      2 + Number(importPage !== undefined) + Number(importJob !== undefined) ||
+    (importJob !== undefined && !UUID_PATTERN.test(importJob))
   )
     return missing();
   const selection = selectSurface(
@@ -8262,9 +8389,37 @@ export async function renderFileImport(
     const name =
       (form?.fileName ?? '').trim().slice(0, 200) ||
       (importAction === 'paste' ? 'Pasted rows' : 'file.csv');
+    const reads = choices.map((_, i): ColumnReads | null => {
+      const at = `-${String(i + 1)}`;
+      const own = {
+        ...(['whole', 'fraction'].includes(form?.[`percent${at}`] ?? '') && {
+          percent: form![`percent${at}`] as 'whole',
+        }),
+        ...(['dot', 'comma'].includes(form?.[`numbers${at}`] ?? '') && {
+          numbers: form![`numbers${at}`] as 'dot',
+        }),
+        ...(['dayFirst', 'monthFirst'].includes(form?.[`dates${at}`] ?? '') && {
+          dates: form![`dates${at}`] as 'dayFirst',
+        }),
+      };
+      return Object.keys(own).length ? own : null;
+    });
+    const wholeNumber = (text: string | undefined) =>
+      /^[1-9]\d{0,6}$/u.test(text ?? '') ? Number(text) : undefined;
+    const sheet = wholeNumber(form?.sheet);
+    const headerRow =
+      // Another sheet has a row of names of its own.
+      form?.sheet === form?.sheetBefore
+        ? wholeNumber(form?.headerRow)
+        : undefined;
+    const kept = form?.importJob;
+    if (kept !== undefined && !UUID_PATTERN.test(kept)) return missing();
     const file = {
       bytes,
       name,
+      ...(kept !== undefined && { job: kept, reads }),
+      ...(sheet !== undefined && { sheet }),
+      ...(headerRow !== undefined && { headerRow }),
       ...(choices.length ? { choices, currencies } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(repeats ? { repeats } : {}),
@@ -8281,6 +8436,7 @@ export async function renderFileImport(
       typed,
       saidCurrency,
       ...(style ? { style } : {}),
+      ...(repeats ? { repeats } : {}),
     };
     /** What an engine raised, as every other page says it. */
     const wordsOf = ({ cause, reason }: { cause?: unknown; reason: string }) =>
@@ -8333,11 +8489,86 @@ export async function renderFileImport(
       // Shown only to who may propose changes; every step asks again.
       mayPropose: (await gateway.field?.(view, target.entityId, probe)) != null,
     });
+    const { jobs } = gateway;
+    const job = async (state: Promise<FileImportState>) => {
+      const now = await state.catch((error: unknown) => {
+        if (error instanceof BulkNotNow || error instanceof BulkRefusal)
+          return error;
+        throw error;
+      });
+      return now instanceof Error
+        ? shown(
+            {
+              ...opened,
+              state: { stage: 'file', problem: now.message },
+              files: (await jobs?.mine(view, target)) ?? [],
+              earlier: await gateway.imports(view, target),
+            },
+            409,
+          )
+        : shown({ ...opened, state: now });
+    };
+    if (importJob !== undefined && !form)
+      return jobs
+        ? job(jobs.look(view, target, importJob, FILE_JOB_MILLISECONDS))
+        : missing();
     if (!form)
-      return shown({ ...opened, earlier: await gateway.imports(view, target) });
+      return shown({
+        ...opened,
+        files: (await jobs?.mine(view, target)) ?? [],
+        earlier: await gateway.imports(view, target),
+      });
     if (bytes.toString('base64') !== artifact) return missing();
+    if (form.tooLarge)
+      return shown(
+        {
+          ...opened,
+          state: {
+            stage: 'file',
+            problem:
+              'The file is larger than 16 MB. Split it and bring each part; a row that is in already is not added again.',
+          },
+        },
+        413,
+      );
     switch (importAction) {
+      case 'job': {
+        const press = FILE_JOB_PRESSES.find((one) => one === form.press);
+        const { jobId = '', key = '' } = form;
+        return jobs &&
+          press &&
+          UUID_PATTERN.test(jobId) &&
+          UUID_PATTERN.test(key)
+          ? job(
+              jobs.press(
+                view,
+                target,
+                jobId,
+                press,
+                key,
+                FILE_JOB_MILLISECONDS,
+              ),
+            )
+          : missing();
+      }
       case 'takeBack': {
+        const { importId = '' } = form;
+        // One that came in as a job goes back as one, with its own review.
+        if (
+          jobs &&
+          UUID_PATTERN.test(importId) &&
+          (await jobs.isMine(view, target, importId))
+        )
+          return job(
+            jobs.press(
+              view,
+              target,
+              importId,
+              'undo',
+              randomUUID(),
+              FILE_JOB_MILLISECONDS,
+            ),
+          );
         const taken = await gateway.takeBack(view, target, form.importId ?? '');
         return shown({
           ...opened,
@@ -8349,6 +8580,8 @@ export async function renderFileImport(
       case 'paste': {
         const page = await matching();
         const { state } = page;
+        if (state.stage === 'file' && state.job === undefined)
+          return shown({ ...page, ...opened, state }, 422);
         // The company named the columns, and every one was found under its
         // name: there is nothing left to match, so the rows are checked.
         if (state.stage === 'match' && start.columns && !state.missing.length) {
@@ -8362,7 +8595,14 @@ export async function renderFileImport(
               choices: own,
               currencies: own.map((id) => saidCurrency[id] ?? null),
             };
-            const now = await gateway.check(view, target, { ...file, ...more });
+            const now = await gateway.check(view, target, {
+              ...file,
+              ...more,
+              ...(state.job !== undefined && {
+                job: state.job,
+                bytes: new Uint8Array(),
+              }),
+            });
             if (now.stage !== 'match') return checked(now, more);
             return shown({ ...page, state: now, ...more }, 422);
           }
@@ -8610,6 +8850,137 @@ async function ticksFor(
       }
   }
   return { actions, rows };
+}
+/** BULK-1: the company a job over this list belongs to: the list's own, or, for
+ * records every company shares, the one the person works in now. */
+async function bulkCompany(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+): Promise<string | null> {
+  return (
+    tickCompany(binding, url) ??
+    (binding.query.legalEntityScope
+      ? null
+      : ((
+          await landingCompanyContext(
+            view,
+            selection,
+            gateways.queryGateway,
+            url,
+          )
+        )?.selectedRecordId ?? null))
+  );
+}
+/** What the bar of a list needs for all records that match. */
+async function bulkFor(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  actions: readonly CompiledTickAction[],
+  matching: number,
+) {
+  const { bulkJobs } = gateways;
+  const may = bulkable(actions);
+  if (!bulkJobs || may.length === 0 || selection.selected.list?.source)
+    return undefined;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (company === null) return undefined;
+  const jobs = await bulkJobs.mine(view, company);
+  return {
+    actions: may,
+    matching,
+    jobs: jobs.filter(
+      ({ description }) =>
+        description.queryId === binding.query.queryId &&
+        // Files have their own page, and are listed there.
+        !description.file,
+    ),
+    labelOf: (fieldId: string) =>
+      fieldLabel(fieldId, binding.query.sourceEntityId, selection.selected),
+  };
+}
+/** Every step of a job over all records of a list, at the list's own address. */
+async function submitBulk(
+  view: RuntimeViewContract.RequestRuntimeView,
+  gateways: SurfaceRuntimeGateways,
+  selection: SelectedSurface,
+  binding: CompiledSurfaceDataBinding,
+  url: URL,
+  workspaceContext: WorkspaceContextBar | null,
+  submission: SurfaceRuntimeSubmission,
+): Promise<SurfaceRuntimeResponse> {
+  const { selected, surfaces, navigation } = selection;
+  const { list } = selected;
+  const company = await bulkCompany(view, gateways, selection, binding, url);
+  if (
+    !gateways.bulkJobs ||
+    company === null ||
+    !list ||
+    list.source ||
+    selected.surfaceRole !== 'list'
+  )
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const context = {
+    view,
+    legalEntitySelection: binding.query.legalEntityScope ? [company] : [],
+  };
+  const entityId = binding.query.sourceEntityId;
+  const page = surfaces.find(
+    (surface) =>
+      surface.surfaceRole === 'record' &&
+      surface.lifecycle === 'active' &&
+      surfaceSourceEntityId(view, surface) === entityId,
+  );
+  return bulkPages(
+    {
+      view,
+      draw: tickDraw(view),
+      jobs: gateways.bulkJobs,
+      actions: bulkable(
+        await tickActionsHere(
+          view,
+          gateways,
+          selected,
+          tickCompany(binding, url) ?? null,
+        ),
+      ),
+      company,
+      // The rows of the page, its search, view and filters: as a tab counts them.
+      list: {
+        queryId: binding.query.queryId,
+        list: declaredListArguments(list, readDeclaredListState(list, url), {
+          mode: 'count',
+          now: gateways.clock?.() ?? new Date(),
+          queryId: binding.query.queryId,
+          scopeArguments: legalEntityScopeArguments(binding, url),
+        }) as Record<string, never>,
+      },
+      entityId,
+      labelOf: (fieldId) => fieldLabel(fieldId, entityId, selected),
+      hrefOf: (recordId) =>
+        page ? surfaceHref(page, recordId, false, context) : null,
+      here: `${url.pathname}${url.search}`,
+      listLabel: selected.label,
+      shell: (body, statusCode = 200) => ({
+        statusCode,
+        html: shellDocument(
+          view,
+          surfaces,
+          navigation,
+          selected,
+          body,
+          workspaceContext,
+        ),
+      }),
+      refuse: (code, status) => operationDiagnostic(code, status),
+    },
+    submission,
+  );
 }
 /** Every step of an action on ticked rows, at the list's own address. */
 async function submitTicked(
@@ -9456,11 +9827,14 @@ async function submitSurfaceRuntimeIntentInContext(
       submission,
     );
   }
-  if (Object.hasOwn(submission, TICK_BUTTON)) {
+  // The button that was pressed decides; the ticked rows only go along.
+  const bulk =
+    Object.hasOwn(submission, BULK_ALL) || Object.hasOwn(submission, BULK_JOB);
+  if (bulk || Object.hasOwn(submission, TICK_BUTTON)) {
     if (!sameOrigin || fragment)
       return operationDiagnostic('OPERATION_UNSUPPORTED', 403);
     const url = new URL(requestUrl, 'http://surface-runtime.local');
-    return submitTicked(
+    return (bulk ? submitBulk : submitTicked)(
       view,
       gateways,
       selection,

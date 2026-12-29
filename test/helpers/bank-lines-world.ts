@@ -5,7 +5,7 @@ import pg, { type PoolClient } from 'pg';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { withEphemeralPostgres } from './postgres.js';
-import { worldOver } from './composed-world.js';
+import { worldOver } from '../agent/agent-world.js';
 
 const NS = 'northstar.app:';
 const BANK = 'northstar.ledger:capability.bank';
@@ -82,7 +82,12 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
   const runtime = new pg.Pool({ ...c, user: 'north_star_runtime' });
   const owner = new pg.Pool({ ...c, max: 4 });
   const at = (
-    await pool.query<{ tenant: string; environment: string; release: string; fence: string }>(
+    await pool.query<{
+      tenant: string;
+      environment: string;
+      release: string;
+      fence: string;
+    }>(
       `SELECT p.tenant_id AS tenant, p.environment_id AS environment, p.release_id AS release, p.fence::text AS fence
          FROM platform.active_release_pointers p JOIN platform.tenants t ON t.id = p.tenant_id WHERE t.slug = $1`,
       [name],
@@ -161,7 +166,13 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
         account[code] = randomUUID();
         await client.query(
           'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,true)',
-          [id, account[code], code, `northstar.ledger:role.${role}`, `Account ${code}`],
+          [
+            id,
+            account[code],
+            code,
+            `northstar.ledger:role.${role}`,
+            `Account ${code}`,
+          ],
         );
       }
     });
@@ -172,7 +183,10 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
     kind: keyof typeof STEPS,
     companyId: string,
     args: Readonly<Record<string, unknown>>,
-  ): Promise<{ readonly said: string; readonly made?: Record<string, unknown> }> => {
+  ): Promise<{
+    readonly said: string;
+    readonly made?: Record<string, unknown>;
+  }> => {
     const [fn, capability] = STEPS[kind];
     const [grant, key] = [randomUUID(), randomUUID()];
     const operation = `${NS}operation.${capability}`;
@@ -184,7 +198,19 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
     });
     await issuer.query(
       'SELECT platform.ledger_attest_approval($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-      [grant, `northstar.ledger:capability.${capability}`, ...ids, who, who, at.release, at.fence, operation, key, input, 'UI'],
+      [
+        grant,
+        `northstar.ledger:capability.${capability}`,
+        ...ids,
+        who,
+        who,
+        at.release,
+        at.fence,
+        operation,
+        key,
+        input,
+        'UI',
+      ],
     );
     try {
       return await as(who, async (client) => {
@@ -234,9 +260,13 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
     currency: 'CAD',
     way: 'file',
     fileName: 'statement.csv',
-    fileSha256: createHash('sha256').update(JSON.stringify([lines, more.salt])).digest('hex'),
+    fileSha256: createHash('sha256')
+      .update(JSON.stringify([lines, more.salt]))
+      .digest('hex'),
     lines,
-    ...Object.fromEntries(Object.entries(more).filter(([key]) => key !== 'salt')),
+    ...Object.fromEntries(
+      Object.entries(more).filter(([key]) => key !== 'salt'),
+    ),
   });
   const bringIn = async (
     who: string,
@@ -256,7 +286,10 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
   const rows = async <T extends pg.QueryResultRow>(
     who: string,
     companyId: string,
-    source: 'bank_source_lines' | 'bank_source_statements' | 'bank_source_not_matched',
+    source:
+      | 'bank_source_lines'
+      | 'bank_source_statements'
+      | 'bank_source_not_matched',
   ) =>
     as(
       who,
@@ -326,7 +359,12 @@ async function open(name: string, c: pg.ClientConfig, pool: pg.Pool) {
     standing,
     entry,
     close: async () => {
-      await Promise.all([issuer.end(), reader.end(), runtime.end(), owner.end()]);
+      await Promise.all([
+        issuer.end(),
+        reader.end(),
+        runtime.end(),
+        owner.end(),
+      ]);
       await app.close();
     },
   };

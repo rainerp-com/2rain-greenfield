@@ -226,6 +226,10 @@ test('the signed-in chat: only what the person may read, a press before every ch
         'not the calendar of the company',
       );
 
+      // This host makes no record with its lines at once: no word tells of it.
+      for (const { system, tools } of script.calls)
+        assert.doesNotMatch(JSON.stringify([system, tools]), /"lines\\?"/u);
+
       // 4. After the press it runs, once, as the person.
       script.say(look, rename('Assistant yard'), () => ({ text: 'Renamed.' }));
       const asked = mine.ask('Rename it after all', page, { conversation: id });

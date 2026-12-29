@@ -426,6 +426,7 @@ import {
   writeTogether,
   withRecordWrite,
 } from './record-writer-transaction.js';
+import { noteRuleReads } from './rule-reads.js';
 import {
   mapPageBinding,
   finishMapPage,
@@ -9815,6 +9816,9 @@ async function startFromPlaces(
     return input;
   }
   const target = found.value as string | null;
+  // The person may not see whom the link is about, and then only this tells
+  // that it became another since they looked.
+  noteRuleReads(() => [entity.entityId, input.recordId, fieldId, target]);
   if (!prior)
     return target === null
       ? input
@@ -12576,6 +12580,7 @@ async function applyLogicBlocksToWrite(
       stateFieldId,
       added,
     );
+  noteRuleReads(() => [entity.entityId, input.recordId, added]);
   if (!Object.keys(added).length) return { ...none, prior, operations };
   return {
     input: Object.freeze({
@@ -15841,6 +15846,12 @@ async function loadFormulaPaths(
         ),
       );
   }
+  noteRuleReads(() => [
+    source.entityId,
+    input.recordId,
+    relationKeys,
+    pathValues,
+  ]);
   return { pathValues, previousRelationKeys, relationKeys, unseen };
 }
 
@@ -25646,6 +25657,13 @@ async function listSharedRecords(
         [...list.query.recordIds],
       )}::uuid[])`,
     );
+  if (list.query.afterRecordId)
+    predicates.push(
+      `${qualified(sourceAlias, entity.recordIdentity.column)} > ${parameter(
+        values,
+        list.query.afterRecordId,
+      )}::uuid`,
+    );
   if (relatedFilter) {
     // Ahead of the count and the page window, like the parent scope: a page of
     // customers is a page of the eligible set, never a filtered broader page.
@@ -25931,10 +25949,12 @@ async function listSharedRecords(
   // any other page asks the database (SPEED-1: one statement, not two, for
   // every short list on a page).
   const shortFirstPage = list.query.pageOffset === 0 && !hasMore;
+  // Behind a row the caller holds, how many there are is not asked again.
+  const behind = list.query.afterRecordId !== undefined;
   const countValues = [...values];
   const countRow =
     counted ??
-    (!byRow && (!shortFirstPage || viewCounts || summed)
+    (!byRow && ((!shortFirstPage && !behind) || viewCounts || summed)
       ? (
           await client.query<Record<string, string>>(
             `SELECT ${[
@@ -25951,9 +25971,10 @@ async function listSharedRecords(
           )
         ).rows[0]
       : undefined);
-  const totalCount = shortFirstPage
-    ? found.length
-    : Number(countRow?.total_count ?? '0');
+  const totalCount =
+    shortFirstPage || behind
+      ? found.length
+      : Number(countRow?.total_count ?? '0');
   if (!Number.isSafeInteger(totalCount) || totalCount < 0) {
     throw failure(
       'MODULE_LIST_RESULT_INVALID',
@@ -30174,7 +30195,17 @@ async function requireActiveCreateLegalEntity(
       definition.operationId,
     );
   }
-  if (!(await lockActiveCompany(client, storage, input.systemInput.value))) {
+  if (
+    !(await lockActiveCompany(
+      client,
+      storage,
+      input.systemInput.value,
+      // EXCEL-IN-1: a rehearsal is undone, so nothing of it can outlive its
+      // company. It reads the row and holds nobody up who saves meanwhile; what
+      // moves stock or money keeps the lock and the order that it gives.
+      rehearsingRecordWrite() && definition.tier === 'o0',
+    ))
+  ) {
     throw failure(
       'MODULE_LEGAL_ENTITY_CREATE_INACTIVE',
       'legal entity is not active for new work',
@@ -30187,6 +30218,7 @@ async function lockActiveCompany(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   companyId: string,
+  onlyRead = false,
 ): Promise<boolean> {
   const masters = storage.entities.filter(
     (candidate) => candidate.legalEntityMaster !== undefined,
@@ -30218,7 +30250,7 @@ async function lockActiveCompany(
       WHERE tenant_id = north_star_internal.trusted_tenant_id()
         AND environment_id = north_star_internal.trusted_environment_id()
         AND ${quoted(master.recordIdentity.column)} = $1
-      FOR NO KEY UPDATE`,
+      ${onlyRead ? '' : 'FOR NO KEY UPDATE'}`,
     [companyId],
   );
   return (

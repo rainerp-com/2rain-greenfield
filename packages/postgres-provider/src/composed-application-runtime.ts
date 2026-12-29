@@ -25,6 +25,7 @@ import type { HeldRolesGateway } from './held-roles-read.js';
 import type { OwnResultGateway } from './own-result-read.js';
 import type { RecordChangesGateway } from './record-changes-read.js';
 import type { RecordCodesGateway } from '../../runtime/src/record-codes.js';
+import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import type { PressTold } from './press-told.js';
 import type { OpenAccountsGateway } from './open-accounts.js';
@@ -119,6 +120,7 @@ import {
   type TrustedRequestContext,
 } from '@north-star/runtime';
 import {
+  trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
   AuthenticatedRequestRuntimeEntryAdapter,
 } from '@north-star/runtime/request-runtime-view';
@@ -163,6 +165,10 @@ import {
   releaseVerificationBinding,
 } from './release-verification-service.js';
 import { PostgresRequestRuntimeViewService } from './request-runtime-view-service.js';
+import { AgentLimitsOfPerson, deedReceipt } from './agent-limits.js';
+import { BulkJobs } from './bulk-jobs.js';
+import { AgentRunsOfPerson } from './agent-run-store.js';
+import type { WorkflowScope } from './workflow-consumer.js';
 import {
   createAiEmployeeDirectory,
   type AiEmployeeDirectory,
@@ -346,6 +352,13 @@ export interface ComposedApplicationRuntime {
   readonly entry: AuthenticatedRequestRuntimeEntryAdapter;
   /** AI-EMPLOYEE-S1: AI employee accounts, the owner's decisions, issuance. */
   readonly aiEmployees: AiEmployeeDirectory;
+  /** AI-BASE-1: the kept chats of the AI; `null` outside the local demo. */
+  readonly agentRuns: {
+    readonly scope: WorkflowScope;
+    ofPerson(view: RequestRuntimeView, companyId: string): AgentRunsOfPerson;
+    limitsOf(view: RequestRuntimeView, companyId: string): AgentLimitsOfPerson;
+    receipt(operationId: string, key: string): ReturnType<typeof deedReceipt>;
+  } | null;
   companyCivilDays(
     view: RequestRuntimeView,
     company: string,
@@ -375,6 +388,8 @@ export interface ComposedApplicationRuntime {
   readonly recordCodes: RecordCodesGateway;
   /** IMPORT-FILE-1: a list takes a file of records, where its design says so. */
   readonly fileImport: RecordFileImportGateway;
+  /** LINES-AT-ONCE-1: a record with its lines from given values, in one press. */
+  readonly recordWithLines: RecordWithLinesGateway;
   /** LOST-UNIT-2: who was faster, and which roles may. */
   readonly pressTold: PressTold;
   /** MERGE-RECORDS-1: one duplicate record becomes another. */
@@ -405,6 +420,10 @@ export interface ComposedApplicationRuntime {
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** COUNT-BOOKS-1: what a posted count or stock document booked. */
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
+  /** AI-BASE-1: the types that a type of lines is part of, up to the top. */
+  partOfTypes(
+    view: RequestRuntimeView,
+  ): Promise<(entityId: string) => readonly string[]>;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends: ReturnType<typeof documentSendReader>;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
@@ -426,6 +445,9 @@ export interface ComposedApplicationRuntime {
   /** BOOKS-MONTH-1: absent where people sign in, until its own review. */
   readonly repeatingJournals: ReturnType<typeof repeatingJournals>;
   readonly tickRun: TickRunGateway;
+  /** BULK-1: one change to many records, in pieces; for every surface. `null`
+   * outside the local demo, as the kept chats, until its own review. */
+  readonly bulkJobs: BulkJobs | null;
   /** INTERCO-BILL-1: an invoice to one of your own companies and its bill. */
   readonly ownCompanyBills: OwnCompanyBills;
   readonly workPlanDates: ReturnType<typeof workPlanDates>;
@@ -718,6 +740,7 @@ export async function createComposedApplicationRuntime(
       recordChanges,
       recordCodes,
       fileImports,
+      recordWithLines,
       pressTold,
       recordMerges,
       companyMoves,
@@ -771,6 +794,27 @@ export async function createComposedApplicationRuntime(
     ];
     let closed = false;
 
+    // BULK-1: one change to many records; EXCEL-IN-1: and a file of many rows.
+    const bulkJobs = options.localDemoIdentity
+      ? new BulkJobs(
+          runtimePool,
+          operationGateway,
+          queryGateway,
+          operationMediation,
+          (work) =>
+            withReadSnapshot(runtimePool!, work, {
+              opening: STOCK_PARTS_SHOWN,
+            }),
+          (operationId, key) =>
+            deedReceipt(runtimePool!, runtimeContext, operationId, key),
+          (view, companyId) =>
+            new AgentLimitsOfPerson(
+              runtimePool!,
+              trustedContextForRequestRuntimeView(view),
+              companyId,
+            ).list(),
+        )
+      : null;
     return Object.freeze({
       customizationUpgrade,
       activeReleaseId: serving.releaseId,
@@ -781,6 +825,32 @@ export async function createComposedApplicationRuntime(
       },
       entry,
       aiEmployees,
+      // AI-BASE-1: the local demo only. In the real sign-in nothing says yet who
+      // a run acts as when nobody is signed in, so it is closed there.
+      agentRuns: options.localDemoIdentity
+        ? Object.freeze({
+            scope: {
+              tenant_id: identities.runtime.tenantId,
+              environment_id: identities.runtime.environmentId,
+            },
+            ofPerson: (view: RequestRuntimeView, companyId: string) =>
+              new AgentRunsOfPerson(
+                runtimePool!,
+                trustedContextForRequestRuntimeView(view),
+                companyId,
+              ),
+            limitsOf: (view: RequestRuntimeView, companyId: string) =>
+              new AgentLimitsOfPerson(
+                runtimePool!,
+                trustedContextForRequestRuntimeView(view),
+                companyId,
+              ),
+            // Asked for the installation, not for a person: what was done was
+            // done, also when they have lost every right since.
+            receipt: (operationId: string, key: string) =>
+              deedReceipt(runtimePool!, runtimeContext, operationId, key),
+          })
+        : null,
       addresses,
       recordTemplates,
       recordApprovals,
@@ -792,7 +862,8 @@ export async function createComposedApplicationRuntime(
       ownResult,
       recordChanges,
       recordCodes,
-      fileImport: fileImports(randomBytes(32)),
+      fileImport: fileImports(randomBytes(32), undefined, bulkJobs),
+      recordWithLines,
       pressTold,
       recordMerges,
       companyMoves,
@@ -828,6 +899,21 @@ export async function createComposedApplicationRuntime(
             company,
           )) === 'eligible',
       ),
+      partOfTypes: async (view: RequestRuntimeView) => {
+        const { relations } = await storageOf(runtimePool!, view);
+        return (entityId: string) => {
+          const types = [entityId];
+          for (const type of types)
+            for (const one of relations)
+              if (
+                one.ownership === 'parentScopedChild' &&
+                one.sourceEntityId === type &&
+                !types.includes(one.targetEntityId)
+              )
+                types.push(one.targetEntityId);
+          return types.slice(1);
+        };
+      },
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
@@ -866,6 +952,7 @@ export async function createComposedApplicationRuntime(
         operationMediation,
         engines,
       ),
+      bulkJobs,
       whoHas: whoHasRead(runtimePool, queryGateway),
       kindShort: kindShortRead(runtimePool, queryGateway),
       bookingPlaces: bookingPlacesRead(runtimePool, queryGateway),
