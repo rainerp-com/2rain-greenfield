@@ -16,3 +16,10 @@ DONE WHEN, on a made-up type: three steps as above with a linked field and a tot
 CONTROLS: a condition that cannot be read skips the step; the same person twice; an old yes after a change.
 SPEED: the list of what waits with 10,000 waiting records.
 Push DESIGN READY APPROVAL-STEPS-1, later CODE FINAL APPROVAL-STEPS-1.
+
+
+## THE DESIGN IS READ at 3e4d2b25c1, 29 December: the direction is right, seven musts (claude/review-APPROVAL-STEPS-1-design). THE PROPOSED RULINGS HOLD as they stand there; build, no second read of the design
+In place of point 3 of "BUILD" above, which was looser than it should be: **every step covers the whole record with its lines and files, as today: any change asks again. A company that wants less ticks, for one step, "this yes stays when something else changes"**, and the form then names what is free to change without a new yes. Also with the tick a yes covers which records its links name, and a yes to what cannot be told always covers the whole record.
+The others in one line each: (2) after the action a skipped step is held like an asked one, by its condition, as amounts are held today; the press answers every condition again under the lock. (3) the tick for one person with several steps never lets somebody approve what they asked for. (4) a withdrawn request must not block the record, its lines or a merge: the three functions named there are restated. (5) the record's rows are found by index first; the list is measured with 10,000 waiting requests that HAVE steps. (6) the limit by line (BILL-CONTROL-1) is carried as a step or refused in words, never lost in silence. (7) the table of steps goes only to who is told today and who may press; its keys are allowed by name, and a hidden value gives away neither state nor reason.
+The eight small ones: all, or one line in the record why not.
+Controls beside yours: a skipped step raised after the action; the asker approves by the tick; the limit by line lost when steps are set.
