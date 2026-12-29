@@ -57,3 +57,14 @@ Push CODE FINAL AGAIN DOOR-1A; the same reader reads that difference alone. Then
 4. A table in a new schema is on the list by itself too, or the test is red.
 5. The owner's table and the sentences on what remains: word for word as in the read.
 Write the design of 1b in your record before you build it, at most 60 lines, with what it costs, then push DESIGN READY DOOR-1B: the same reader reads it. Go on with the parts of 1b that do not hang on it.
+
+
+## THE DESIGN OF 1b IS READ at eb7611bed, 29 December: build it with these; no second read of the design (claude/review-DOOR-1B-design)
+1. B1: the migration puts the new rule and the read right on the tables that EXIST, and the schema right joins the check's list; else no company with older tables could change its design. Test: a store with a type made before the upgrade goes live with a change after it.
+2. B2: the sentences for the owner word for word as in the read.
+3. RULING: the rule in the database also asks for the TICK of the record type (what the owner gave this app), not only for customer and company, so that a taken-over process reads no invoices or costs of a company whose app may only read items. Measure it on a list of 10,000, a list with links and a real report. If it costs an app more than about a fifth, push QUESTION FOR THE ORCHESTRATOR with the numbers and go on. Staff pages pay nothing.
+4. A test that no second rule applies to this login on a table that it reads (rules add up).
+5. A key can be ended at once, also one that already has an end date. A list with a column the door does not give says so and never shows blank or zero. The owner's table gets the lines on who connects. Showing a new key once is a general block ("shown once"), named in the record and usable by others.
+6. Reading no longer switches roles for this login.
+7. The four additions for slice 2 go into the design of slice 2.
+Order: the tie first, then who connects, key and calls. CODE FINAL DOOR-1B.
