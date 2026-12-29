@@ -458,23 +458,23 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
 ] as const);
 export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 
+/** `stockRelease` is no name of its own to open: it goes with `stockHold`. */
+type TickPart = StaffPart | 'stockRelease';
+
 /** A tick that waits for a yes of its own beside the ticks': ROLE-PDF-1,
  * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
-export const ROLE_TICK_PARTS: Readonly<
-  Partial<Record<RoleChoice, StaffPart | 'stockRelease'>>
-> = Object.freeze({
-  addParties: 'rolePartiesAdd',
-  holdStock: 'stockHold',
-  makePapers: 'rolePapers',
-  ownResult: 'ownResult',
-  prepareMonth: 'roleMonthPrepare',
-  // Open with `stockHold`, and while anything is held (0403).
-  releaseStock: 'stockRelease',
-  sendPapers: 'roleSends',
-});
-const tickParts = (
-  change: unknown,
-): readonly (StaffPart | 'stockRelease')[] => {
+export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, TickPart>>> =
+  Object.freeze({
+    addParties: 'rolePartiesAdd',
+    holdStock: 'stockHold',
+    makePapers: 'rolePapers',
+    ownResult: 'ownResult',
+    prepareMonth: 'roleMonthPrepare',
+    // Open with `stockHold`, and while anything is held (0403).
+    releaseStock: 'stockRelease',
+    sendPapers: 'roleSends',
+  });
+const tickParts = (change: unknown): readonly TickPart[] => {
   const choices = (change as { role?: { choices?: unknown } }).role?.choices;
   return Array.isArray(choices)
     ? [
@@ -494,9 +494,7 @@ const namesResultPerson = (change: unknown): boolean => {
   );
 };
 
-const partsHeld = (
-  change: unknown,
-): readonly (StaffPart | 'stockRelease')[] => {
+const partsHeld = (change: unknown): readonly TickPart[] => {
   const makes = carries(change, 'gathers') || carries(change, 'ownLine');
   const members = (change as { patches?: unknown }).patches;
   return [
