@@ -557,9 +557,12 @@ export class RunTalk {
       reported: this.reported,
       answered: this.answered,
       // Letters outside ASCII as their numbers, so that no piece ends inside one.
-    }).replace(
-      /[\u007f-\uffff]/gu,
-      (one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    }).replace(/[\u007f-\u{10ffff}]/gu, (letter) =>
+      [...Array(letter.length).keys()]
+        .map(
+          (at) => `\\u${letter.charCodeAt(at).toString(16).padStart(4, '0')}`,
+        )
+        .join(''),
     );
     const of = Math.ceil(text.length / MOST_IN_PART);
     return Array.from({ length: of }, (_, no) => ({

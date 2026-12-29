@@ -73,6 +73,7 @@ export interface AssistantRunsOptions extends Pick<
   readonly store?: RunStore;
   readonly pollMilliseconds?: number;
   readonly beatMilliseconds?: number;
+  readonly tryCallAgain?: readonly number[];
   readonly onTrouble?: (error: unknown, runId: string | null) => void;
 }
 
@@ -258,6 +259,7 @@ export function createAssistantRuns(
     ...(options.beatMilliseconds === undefined
       ? {}
       : { beatMilliseconds: options.beatMilliseconds }),
+    ...(options.tryCallAgain ? { tryCallAgain: options.tryCallAgain } : {}),
     onEvent(runId, event) {
       const label =
         event.kind === 'step'

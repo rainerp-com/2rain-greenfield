@@ -98,6 +98,8 @@ interface Seen {
   readonly all: readonly string[];
   /** Results of tools since then. */
   readonly results: readonly Record<string, unknown>[];
+  /** All of it, as the model has it. */
+  readonly talk: string;
 }
 function seen(conversation: readonly ConversationEntry[]): Seen {
   const last = conversation.findLastIndex((entry) => entry.role === 'user');
@@ -107,6 +109,7 @@ function seen(conversation: readonly ConversationEntry[]): Seen {
   return {
     said: texts.at(-1)!.split('\n\nContext (JSON)')[0]!.split('\n\n').at(-1)!,
     all: texts,
+    talk: JSON.stringify(conversation),
     results: conversation
       .slice(last)
       .flatMap((entry) =>
@@ -153,9 +156,20 @@ let made = 0;
 const adapter = (
   think: (what: Seen) => Asked[] | string | Promise<Asked[] | string>,
   modelId = 'made-up',
+  /** How much it can read at once; asked for notes, it writes these. */
+  small?: { readonly contextTokens: number; readonly notes: string },
 ): ModelAdapter => ({
   modelId,
-  async next({ conversation, signal, onText }) {
+  ...(small ? { contextTokens: small.contextTokens } : {}),
+  async next({ conversation, signal, tools, onText }) {
+    const spent = {
+      inputTokens: 100,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    };
+    if (small && tools.length === 0)
+      return { text: small.notes, toolCalls: [], stop: 'end', usage: spent };
     // As a real service does: a tool that was asked for has its result.
     for (const [at, entry] of conversation.entries())
       if (entry.role === 'assistant' && entry.toolCalls.length > 0) {
@@ -182,12 +196,7 @@ const adapter = (
               id: `call-${String((made += 1))}`,
             })),
       stop: typeof said === 'string' ? 'end' : 'tools',
-      usage: {
-        inputTokens: 100,
-        outputTokens: 10,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-      },
+      usage: spent,
     };
   },
 });
@@ -228,6 +237,7 @@ const mortalStore = (store: RunStore, life: Life): RunStore => ({
     life.dead ? Promise.resolve(null) : store.claim(...asked),
   add: (held, entries) => life.does(() => store.add(held, entries)),
   heard: (held) => life.lives(() => store.heard(held)),
+  save: (...asked) => life.does(() => store.save(...asked)),
   stopHelpers: (held) => life.lives(() => store.stopHelpers(held)),
   words: (held, after, most) =>
     life.lives(() => store.words(held, after, most)),
@@ -506,7 +516,11 @@ test('the worker of the AI on the real gateway', async (t) => {
         ),
       );
     /** Until it rests, or `enough`. A plan that waits gets its yes. */
-    const come = async (runId: string, enough = () => false) => {
+    const come = async (
+      runId: string,
+      enough = () => false,
+      patience = 20_000,
+    ) => {
       for (const began = performance.now(); ;) {
         const run = await stateOf(runId);
         if (enough() || runStanding(run).now === 'resting') return run;
@@ -527,7 +541,7 @@ test('the worker of the AI on the real gateway', async (t) => {
             );
           }
         assert.ok(
-          performance.now() - began < 20_000,
+          performance.now() - began < patience,
           `it does not come to rest: ${JSON.stringify([run, troubles.map(String)])}`,
         );
         await new Promise((done) => setTimeout(done, 10));
@@ -1174,6 +1188,188 @@ test('the worker of the AI on the real gateway', async (t) => {
           );
         },
       );
+
+      const beginWith = (runId: string, text: string) =>
+        asPerson('buyer', LONG_AGO, (person) =>
+          person.begin({ runId, limit: null, mayWrite: true }, [
+            {
+              what: 'said',
+              body: {
+                text,
+                page: '',
+                screen: null,
+                company: 'Foothills Supply',
+              },
+            },
+          ]),
+        );
+
+      await t.test(
+        'over 600 calls, more talk than the model can read at once, and a death in the middle: it goes on to the end',
+        async (t) => {
+          const LAST = 620;
+          const RULE = 'Only what Cascade sent counts';
+          const life = new Life(Infinity);
+          let most = 0;
+          /** Knows only what it is given: the last page that it looked up. */
+          const reader = (dies: boolean) =>
+            adapter(
+              ({ talk }) => {
+                most = Math.max(most, talk.length);
+                assert.ok(talk.includes(RULE), 'the words of the person');
+                const last = Math.max(
+                  0,
+                  ...[...talk.matchAll(/page (\d+) of/gu)].map((m) =>
+                    Number(m[1]),
+                  ),
+                );
+                if (dies && last >= 310) life.dead = true;
+                if (last >= LAST) return `read ${String(last)}`;
+                return Array.from({ length: 10 }, (_, i) =>
+                  resolve('party', `page ${String(last + i + 1)} of all`),
+                );
+              },
+              'made-up',
+              { contextTokens: 60_000, notes: 'Pages are read in order.' },
+            );
+          const runId = randomUUID();
+          await beginWith(runId, `Read every page. ${RULE}.`);
+          const began = performance.now();
+          const first = createAssistantRuns(
+            options(reader(true), {
+              store: mortalStore(
+                new AgentRunWorker(working, scope, randomUUID(), LONG_AGO),
+                life,
+              ),
+              onTrouble: () => undefined,
+            }),
+          );
+          await come(runId, () => life.dead, 240_000).finally(() =>
+            first.close(),
+          );
+          assert.ok(life.dead);
+          const app = await process(reader(false));
+          try {
+            const run = await come(runId, undefined, 240_000);
+            t.diagnostic(
+              `${String(run.steps.length)} calls in ${((performance.now() - began) / 1000).toFixed(0)} s; the talk was at most ${String(most)} letters`,
+            );
+            assert.ok(run.steps.length >= LAST);
+            const open = (await app.page().history(runId))!;
+            assert.equal(open.running, false);
+            assert.deepEqual(
+              open.transcript.map(({ type, text }) => [type, text]),
+              [
+                ['said', `Read every page. ${RULE}.`],
+                ['answer', `read ${String(LAST)}`],
+              ],
+            );
+            // Nothing of the history is gone: each call and its result.
+            const { rows } = await admin.query<{ what: string; n: number }>(
+              'SELECT what,count(*)::integer AS n FROM platform.agent_run_contents WHERE run_id=$1 AND body IS NOT NULL GROUP BY what',
+              [runId],
+            );
+            const kept = new Map(rows.map(({ what, n }) => [what, n]));
+            assert.ok(kept.get('result')! >= LAST);
+            assert.ok(kept.get('summed')! >= 1, 'it was summed up');
+            const saves = await admin.query<{ talk: number | null }>(
+              'SELECT talk_from AS talk FROM platform.agent_run_saves WHERE run_id=$1',
+              [runId],
+            );
+            assert.equal(saves.rowCount, 1);
+            // It listens as before.
+            const more = await app.page().whole('and now?', runId);
+            assert.equal(more.answer.text, `read ${String(LAST)}`);
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+        },
+      );
+
+      await t.test(
+        'the same answer again and again: another way, and then the person',
+        async () => {
+          /** "stubborn" never listens; "wise" does, "led" is a chat of a chat. */
+          const round = (what: Seen): Asked[] | string => {
+            if (/^ask the other/mu.test(what.said))
+              return what.results.length === 0
+                ? [
+                    call('chat_open', {
+                      name: 'Stubborn',
+                      request: 'stubborn please',
+                    }),
+                  ]
+                : [call('chat_wait', { chat: what.results[0]!.chat })];
+            const last = JSON.stringify(what.results.at(-1) ?? null);
+            if (what.said.startsWith('wise') && /"host":/u.test(last))
+              return [resolve('party', NAMES.cascade)];
+            if (what.said.startsWith('wise') && last.includes(NAMES.cascade))
+              return `found another way after ${String(what.results.length)}`;
+            return /^(?:wise|stubborn)|"text":"stubborn/u.test(what.said)
+              ? [resolve('party', 'Nobody')]
+              : `heard: ${what.said}`;
+          };
+          const app = await process(adapter(round));
+          try {
+            const page = app.page();
+            const wise = await page.whole('wise');
+            assert.equal(wise.answer.text, 'found another way after 5');
+
+            const { id, answer } = await page.whole('stubborn');
+            assert.match(String(answer.text), /Tell me how to go on/u);
+            const run = await stateOf(id);
+            assert.equal(run.steps.length, RUN_LIMITS.circle);
+            assert.equal(runStanding(run).now, 'waitsForPerson');
+            // What the person says is an answer to it, and it begins afresh.
+            const after = await page.whole('leave it', id);
+            assert.equal(after.answer.text, 'heard: leave it');
+            assert.equal((await stateOf(id)).same, 0);
+
+            // Nobody sits at a chat that a chat opened: its opener is told.
+            const lead = await page.whole('ask the other');
+            assert.match(
+              JSON.stringify(lead.events),
+              /the same answer (?:came|comes) back/u,
+            );
+            const helper = (await stateOf(lead.id)).helpers[0]!;
+            assert.equal(
+              runStanding(await stateOf(helper.runId)).now,
+              'failed',
+            );
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+        },
+      );
+
+      await t.test('an AI service that is away for a while', async () => {
+        let away = 2;
+        const app = await process(
+          adapter((what) => {
+            if (away > 0) {
+              away -= 1;
+              throw new Error('503');
+            }
+            return `heard: ${what.said}`;
+          }),
+          { tryCallAgain: [5, 5, 5] },
+        );
+        try {
+          const page = app.page();
+          assert.equal((await page.whole('hello')).answer.text, 'heard: hello');
+          away = 4;
+          const { id, answer } = await page.whole('and now');
+          assert.equal(answer.stop, 'model-error');
+          assert.equal(
+            (await page.whole('again', id)).answer.text,
+            'heard: again',
+          );
+        } finally {
+          await app.close();
+        }
+      });
 
       await t.test(
         'one list of tasks for the person and the chats',

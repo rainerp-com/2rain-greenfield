@@ -25,6 +25,7 @@ Read in batch 284. A talk, its plans and the open question "may I?" live in the 
 | **Chats and tasks** `run-chats.ts`, `task-board.ts` | what one chat may do with the others of its person, and with their one list of tasks | **built, slice 3** |
 | **Panel** `assistant-panel.ts`, `assistant-runs.ts` | the list of chats, the talk, Stop, the tasks | **built, slice 3** |
 | **Page for limits** `ai-limits-source.ts`, `ai-limits-action.ts` | a part and two buttons on the page of the company, from the general blocks | **built, slice 3** |
+| **Long runs** `run-sum.ts`, with `run-state.ts` and `run-talk.ts` | a saved state, older words summed up, going round is noticed | **built, slice 3** |
 | **Doors** | the five tools and the gateways, unchanged. Rights are asked at every call | there |
 
 **The loop may be changed** (ours or another one) and **any AI service** may answer: the state knows neither.
@@ -37,9 +38,9 @@ Read in batch 284. A talk, its plans and the open question "may I?" live in the 
 4. **A yes is for the plan that was shown**, and each deed of it is begun once.
 5. **Waiting costs nothing.** No process, no model: for a yes, a person, a time, something that happens, a helper. Time running out is an answer too.
 6. **A word from a person wakes it**, whatever it waits for, and it cannot end with that word unread.
-7. **Helpers may do what the lead may.** Their money is taken out of the lead's. No helpers of helpers. Where two change the same record, the gateway refuses the one that read an older state, as it does for people.
+7. **Helpers may do what the lead may.** Where the lead has a money limit, their money is taken out of it. As many as the work needs: those for whom no worker is free wait their turn. No helpers of helpers. Where two change the same record, the gateway refuses the one that read an older state, as it does for people.
 8. **A list of work is counted by the engine.** The run is not done while a line is open; unsure and failed are shown.
-9. **At its limit it pauses** and says so; it never goes over in silence.
+9. **No limit ends a run because it is long.** None is set at the start: no number of calls, helpers or lines, no money, no time. Where somebody did set a money limit, the run pauses there and says so.
 
 **Quick stays quick.** A small question is one run with one turn. A look need not be on disk before it is done: its two events are written together. Only a deed is written first. Target: under 20 ms added to an answer. Measured on the laptop, one write to the store: 5 ms in the middle of 200, 7 ms at 95 of 100. A whole turn: see Speed.
 
@@ -67,7 +68,7 @@ Owner, 28 December 2026: "the way the chat panel should work is same as claude c
 | Keep track of tasks | one list, shared by the chats of a person or a team; one chat for each task |
 
 - **The word of a chat is not the word of a person.** It says who sent it, gives no yes, and does not undo a Stop.
-- **Two chats cannot keep each other going for ever**: after 50 messages in a row without a person, it ends and says so.
+- **Two chats cannot keep each other going for ever**: after 50 messages in a row with no work done in between, it ends and says so. Chats that do something between their messages go on.
 - **A chat that is gone frees its task.** What comes after a dropped task does not go on by itself; it is shown as stuck.
 
 ## The store
@@ -82,26 +83,27 @@ What the database itself keeps, whatever the program above it does:
 2. **Nobody writes behind an event they have not seen.** Of two that write the same number, one wins.
 3. **The AI never speaks for the person.** The worker's login cannot write a word, a yes, a settled doubt or a higher limit, nor begin a chat; and the pages' login refuses all of these while it works for an AI or a robot. So the AI cannot say yes to its own question.
 4. **History stays**, also for the installer: no event is changed or removed. Of the words only the text goes, once, and it does not come back.
-5. **A helper is never more than its lead**: same person, same company, the money that was set aside, no right to write if the lead has none.
+5. **A helper is never more than its lead**: same person, same company, the money that was set aside where the lead has a limit, no right to write if the lead has none.
 6. **A message** comes from a run that did send it, of the same person and company, and arrives once.
 
 **Erasing.** The person erases a run that has ended, with its helpers; and a task that is over. What another chat wrote to it is that chat's and stays there.
 
 ### For the owner: everything new in the database
 
-No new login, role, permission or right on a table. Seven tables, which neither login can read or write directly:
+No new login, role, permission or right on a table. Eight tables, which neither login can read or write directly:
 
 | Table | What is in it |
 |---|---|
 | `agent_runs` | one row for each chat, job or helper: whose, which company, how far, when to look again |
 | `agent_run_events` | what happened in it, step by step. Names, numbers, fingerprints of inputs; no text |
 | `agent_run_contents` | the text: what was said, plans, inputs. Can be erased |
+| `agent_run_saves` | how a long run stood at one moment, one row for each run, so that it need not be counted from its first event. No text. Can always be made again |
 | `agent_messages` | which message of one chat reached which other |
 | `agent_task_lists` | one row for each shared list of tasks |
 | `agent_task_events` | what happened to the tasks |
 | `agent_task_contents` | what the tasks say. Can be erased |
 
-Twelve functions that may be called. "Pages" is `north_star_runtime`, "worker" is `north_star_workflow_worker`:
+Thirteen functions that may be called. "Pages" is `north_star_runtime`, "worker" is `north_star_workflow_worker`:
 
 | Function | What it does | Pages | Worker |
 |---|---|---|---|
@@ -110,6 +112,7 @@ Twelve functions that may be called. "Pages" is `north_star_runtime`, "worker" i
 | `agent_run_words` | reads the text of a run | own | yes |
 | `agent_runs_of` | the list of my chats | own | the chats of the person of a run it works on: they may write to each other |
 | `agent_run_erase` | erases the text of an ended run | own | no |
+| `agent_run_save` | keeps how a long run stands | no | yes |
 | `agent_run_due` | the next run that needs a worker | no | yes |
 | `agent_run_heard` | "I am still here" | no | yes |
 | `agent_tasks_open` | reads a list of tasks | own | lists of the run's person |
@@ -209,11 +212,34 @@ As section 1a of `CHAT-1.md` says, in the look of PR 387. It is the one page par
 - **While a plan waits, any other word is a no to it**, and is what the AI reads next.
 - **On a phone** the panel is the whole page and shows one thing at a time: the talk, the list, or the tasks.
 
-**Chats write to each other.** The AI has six tools for it, beside the five that reach the business: list the chats, open one, write to one, wait for one, read the tasks, change a task. They read and write no business record. A chat that another one opened works for the same person, under the same limits, on money taken out of the first one's (at least two calls of the model; if there is not so much, it is not opened and the AI is told), at most 5 at once, and ends with its answer; a word to it goes to the chat that opened it. A message of a chat is shown with who sent it, and the AI gets it marked as information of another chat, never as the word of the person: it cannot say yes to a plan (the database refuses that too). After 50 messages in a row without a person it ends.
+**Chats write to each other.** The AI has six tools for it, beside the five that reach the business: list the chats, open one, write to one, wait for one, read the tasks, change a task. They read and write no business record. A chat that another one opened works for the same person, under the same limits, and ends with its answer; a word to it goes to the chat that opened it. A message of a chat is shown with who sent it, and the AI gets it marked as information of another chat, never as the word of the person: it cannot say yes to a plan (the database refuses that too). As many chats may be open as the work needs; four are worked on at once, the others wait their turn. Only where the first chat has a money limit does the new one get a part of it: at least two calls of the model, or it is not opened and the AI is told.
 
 **Tasks** stand beside the talk: one list for the person's chats in a company. The person adds, orders, ticks, drops and reopens; a chat adds, takes, finishes, gives back. What comes after another task waits for it.
 
-**Not in the panel:** erasing a chat (the store can), raising the money of a chat, a list shared by a team. An AI employee's talk and the real sign-in have the old single talk.
+**Not in the panel:** erasing a chat (the store can), a money limit for a chat, a list shared by a team. An AI employee's talk and the real sign-in have the old single talk.
+
+## As long as the work needs
+
+Owner, 28 December 2026: no limits on how long the AI can run.
+
+**What was taken out**, for the kept chats: 500 calls in one run, 40 turns for one word, USD 1.50 for one chat, 10 minutes to answer a question, 5 helpers, 10,000 lines of a list of work, 100 waits. What a chat has cost is still counted and shown. The program that hosts the worker can set a money limit for each chat (`capUsd`); none is set, and there is **no page for it yet**.
+
+**Going round in circles** is seen by what comes back, never by a count of steps. A call counts when the same call brought the same answer within the last 40 steps. A new answer, a deed that was done or a word of the person begins the count again; waiting for another chat does not count.
+
+| Same answers | What happens |
+|---|---|
+| 4 | the AI is told with the answer: this brings nothing new, try another way |
+| 8 | the person is asked how to go on. What was done stays done. A chat that another chat opened tells that one instead, and ends |
+
+**Taking up a long run.** After every 1,000 events the worker saves how the run stands, and the talk as the model has it. Whoever opens the run begins there. The events stay what counts: a saved state made by other rules is not used, and one that is lost is made again. @MEASURE@
+
+**A talk longer than the AI can read at once.** Before a call that would not fit, the older part is summed up by the AI, in pieces if it is very long. **Never summed away**, but kept by the program word for word: what the person said, open plans and questions, the last 20 plans that were decided, the chats it waits for. The tasks have a list of their own. How much fits is told by the adapter of the AI service (`contextTokens`; 200,000 where it says nothing). If the AI service does not make the summary, nothing is lost. The full history stays, and is what the page shows.
+
+**An AI service that does not answer** is asked again after 2 seconds, 15 seconds and a minute. After that the person is told, and a word takes the work up again.
+
+**What changed in migration `0394` for this**, after the first version of it (it has landed nowhere; the branch of the bulk changes has the older text and takes this one when it joins): the table `agent_run_saves` and the function `agent_run_save` are new; `agent_run_open` gives the saved state and only the events after it; `agent_run_words` can leave out kinds of text that a page does not show. A run may have no money limit.
+
+**What still holds a long run back behind the real sign-in**, left as it is: 40 turns for one word, USD 1.50 for one conversation, 10 minutes to answer a question, the monthly spending limit, and that the talk lives in the memory of one process, so a restart ends it.
 
 ## Speed
 
@@ -236,12 +262,17 @@ A short answer, without the time of the AI service, on the laptop while other wo
 
 - **A chat opened by another one cannot rest and be spoken to later.** In the state it is a helper, whose money goes back when it ends. So it ends with its answer, and a word to it goes to the chat that opened it. In the design it was a chat like any other.
 - **"Stop all" of the design would have stopped resting chats too**, and each would have written "stopped" into a talk that was over. Only what works or waits is stopped.
+- **A chat opened by another one got too little money for its first call**, and failed at once. Found by the test on PostgreSQL.
+- **A word that was stopped in the first moment got no answer at all.** Now the talk says that it was stopped. Found by the browser test.
+- **The numbers that were to keep a run from going on for ever also ended honest long work.** The same answer coming back is the better sign.
 - **The design had a page for limits in the panel.** There it would have been one more page drawn by hand. It stands on the page of the company now, from the general blocks.
 
 ## Tests
 
 - `test/postgres/agent-run-worker.test.ts`: real PostgreSQL, the real gateway, the demo's real endpoint, a made-up model. The process is killed before and after each write and each deed of a job that makes an order with two lines: 18 moments when it is done at once, 20 with a yes in between. Each time another worker goes on, and there is one order with two lines, and one answer. Also: an open yes over a restart, answered by nobody else and only once; a closed page; a second word while it works; one slow chat next to a quick one; Stop in the middle of a plan and in the middle of a thought, then something else; a right taken away in the middle; a limit that forbids, one that asks, one that comes in the middle; who cannot change limits; Undo after a restart; the time.
-- `test/unit/agent-run-talk.test.ts`: the talk read back; what one AI service noted for itself is never given to another.
+- The same file, long runs: over 600 calls with more talk than the model can read, killed in the middle, taken up by another worker; the same answer again and again, with one AI that listens and one that does not, and a chat of a chat; an AI service that is away.
+- `test/postgres/agent-run-store.test.ts`: also a run of 30,000 events, taken from its first event and from the saved state.
+- `test/unit/agent-run-talk.test.ts`: the talk read back; summed up, and saved with letters of every kind; what one AI service noted for itself is never given to another.
 - `test/postgres/ai-limits-button.test.ts`: the page of the company over HTTP: an owner adds by the form, the same form twice adds one, lifts; somebody with every right but the owner's sees the list, has no button and is refused at the form, the review and the yes, also with the form an owner had filled in; another company has its own.
 - `apps/web/test/browser/assistant-chats.composed-application.spec.ts`: two chats at once, typing while it works, Stop then a new word, a new name, close and open again in another window, one chat that opens and asks another, tasks; the limit set by an owner on the page and seen by who is none; a yes that is seen from everywhere, 40 chats, a phone of 390 by 844, the keyboard.
 - **Changed on purpose, slice 3:** in the browser test of the panel a word that is no yes now goes on to the AI together with the no, so one answer of the made-up model is not needed any more; its part about late answers of the old single talk now runs with an AI employee, as only there that talk is left.
@@ -251,11 +282,11 @@ A short answer, without the time of the AI service, on the laptop while other wo
 
 - **A new release between the kill and the restart** was not tried: the look-up does not ask for the release, but no test changes it in between.
 - **Nothing was run with a real AI service**, and not the whole suite: that is CI's.
-- **A chat at its spending limit cannot be raised** from the page; one begins a new one.
-- **A call to the AI service that fails is not tried again** by itself; the person is told, as today.
+- **An AI service that is away for longer than about a minute** stops the work until a person says a word. Nothing begins it again by itself.
+- **How good a summary of a real AI is** is not known: only a made-up model wrote them.
+- **A company cannot yet set a cost or time limit on a page**; only the host can.
 - **AI employees and the real sign-in stay in memory**, as above.
 - **Two versions of the program at once**: a worker of the older one may take a run whose words it does not know. When the first customer comes, the worker must say which version it is.
-- **A very big job is slow to pick up**: all 30,000 events of a list of 10,000 lines take about 4 seconds to fold, once for each worker that takes it and each page that opens it; 2,000 lines 0.3 seconds. After that only what is new is read. The list of chats reads no events at all.
 - One list of tasks is of one person in one company. A list of a team: not built.
 - **Whether a real AI uses the six chat tools well** (opens too many chats, waits when it need not) is not known: only a made-up model used them.
 - **Amounts of a plan are not added up**, see Rights in practice.
@@ -280,11 +311,11 @@ A short answer, without the time of the AI service, on the laptop while other wo
 | **2. Store, worker, turn** | in the demo: a talk and its open question survive a restart and a closed page; nothing asks unless the company wants it | built. To land: batches 283 and 284 on `main`; one full read: rights and money |
 | **3. The chat panel** | a list of chats that go on when closed, with Stop; chats that write to each other; the shared task list | built. To land: with 2; one read of the new right on the page |
 | **4. Ask a person** | tasks with a proper answer: done, not done and why, somebody else, no reply | 2 |
-| **5. Routines** | "every Monday", "if this did not happen" | 2; widens the trigger block |
+| **5. Routines** | "every Monday", "if this did not happen" | 2, and the block of `packet/START-1`. It builds no clock of its own: it uses that block (workflows that begin by the clock, or because something did not happen), which the orchestrator's lane builds from `origin/packet/BATCH-286` |
 | **6. Work lists and helpers** | "go through all 400" | 2 |
 | **7. The Agent block** | a company makes its own | 4, 5, 6 |
 
-3 to 6 can be built side by side.
+3 to 6 can be built side by side; 5 begins when START-1 is there.
 
 ## Not in slice 1
 
