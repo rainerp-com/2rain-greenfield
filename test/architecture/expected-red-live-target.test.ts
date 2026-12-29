@@ -815,7 +815,7 @@ const CLASSIFIED = 2643;
 
 /**
  * Entries the gate cannot classify, each reviewed by hand (CONTROL-ROT-2 fix
- * round 1; recounted by HARDEN-1): 12 GRANT, 6 DO blocks (4 dynamic SQL,
+ * round 1; recounted by HARDEN-1, DOOR-1): 14 GRANT, 7 DO blocks (5 dynamic SQL,
  * 2 one-shot checks), 2 DO-block data UPDATEs (0201), 3 INSERT seed rows,
  * 1 ALTER FUNCTION, 2 ALTER ROLE ... SET, 4 unnamed constraints (3 FOREIGN KEY,
  * 1 UNIQUE), 1 identity column (0298).
@@ -828,6 +828,9 @@ const PINNED_UNCLASSIFIED = [
   'confirmation-grant-issuer-log-parameters', // ALTER ROLE (0213 issuer log parameters; nothing later resets them)
   'confirmation-grant-runtime-login-issues', // GRANT (0213 confirmation_grant_issue to the approval issuer only)
   'daily-step-worker-only', // GRANT (0255 item functions to the worker login only)
+  'door-1b-design-asks-the-call', // DO-block dynamic SQL (0403 adds the question to read_tenant_release_artifacts, 0033; nothing later rewrites it)
+  'door-1b-member-of-nothing', // GRANT (0403: the answering login; the control makes it a member of the pages' login)
+  'door-1b-no-rule-for-everybody', // GRANT (0403; the control adds a row rule for everybody after it)
   'fa-cost-line-company', // unnamed FOREIGN KEY (0191 fixed_assets source entry)
   'fa-wiring-explicit-only', // INSERT seed (0206 capability_engine_grants; no later migration rewrites the row)
   'g12-company', // unnamed FOREIGN KEY (0083 open_item_post_dispositions)

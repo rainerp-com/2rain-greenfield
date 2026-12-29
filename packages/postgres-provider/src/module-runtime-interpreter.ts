@@ -28729,17 +28729,17 @@ export async function withModuleRuntimeRole<T>(
       'module role assumption requires the trusted runtime login',
     );
   }
+  // DOOR-1: the login of a program has its own rights and takes no other role.
+  if (changesNoRole(client)) return run();
   // PUBLISH-SPEED-1: the switch and the read of its result go in one round
   // trip (one simple query, two statements, run in order); the read still
   // follows the switch and is checked before any DML runs.
   const assumed = await roleFacts(
     client,
-    changesNoRole(client)
-      ? undefined
-      : 'SET LOCAL ROLE north_star_module_runtime',
+    'SET LOCAL ROLE north_star_module_runtime',
   );
   if (
-    assumed.currentRole !== moduleRoleOf(client) ||
+    assumed.currentRole !== 'north_star_module_runtime' ||
     !isRuntimeLogin(assumed.sessionRole) ||
     assumed.superuser ||
     assumed.bypassRls
@@ -28750,10 +28750,7 @@ export async function withModuleRuntimeRole<T>(
     );
   }
   const result = await run();
-  const reset = await roleFacts(
-    client,
-    changesNoRole(client) ? undefined : 'RESET ROLE',
-  );
+  const reset = await roleFacts(client, 'RESET ROLE');
   if (!worksAsRuntimeLogin(reset.currentRole, reset.sessionRole)) {
     throw failure(
       'MODULE_ROLE_RESET_FAILED',
