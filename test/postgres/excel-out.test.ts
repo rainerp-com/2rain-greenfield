@@ -191,7 +191,7 @@ test(
           await page.goto(url(COMPANY));
           const [download] = await Promise.all([
             page.waitForEvent('download'),
-            page.getByRole('link', { name: 'Excel (2)' }).click(),
+            page.getByRole('link', { name: 'Excel', exact: true }).click(),
           ]);
           assert.match(download.suggestedFilename(), /^kennel-dogs-.*\.xlsx$/u);
           const bytes = await readFile((await download.path())!);

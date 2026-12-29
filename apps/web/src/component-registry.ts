@@ -10035,10 +10035,12 @@ function listExportControl(
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
   const file = list.views.find((view) => view.viewId === state.viewId)?.file;
   const link = (kind: 'csv' | 'xlsx', says: string) =>
-    `<a class="secondary-action list-${kind === 'csv' ? 'export' : 'excel'}" data-list-export="${kind}" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=${kind}`)}" download>${says} (${escapeHtml(String(coverage.totalCount))})</a>`;
+    `<a class="secondary-action list-${kind === 'csv' ? 'export' : 'excel'}" data-list-export="${kind}" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=${kind}`)}" download>${says}</a>`;
+  const count = ` (${escapeHtml(String(coverage.totalCount))})`;
   // EXCEL-OUT-1: whatever leaves as CSV leaves as an Excel file too.
   return coverage.totalCount > 0
-    ? link('csv', file ? 'Download the file' : 'Export CSV') +
+    ? link('csv', (file ? 'Download the file' : 'Export CSV') + count) +
+        // Short, and without the count again: the filter row stays one row.
         link('xlsx', 'Excel')
     : '';
 }
