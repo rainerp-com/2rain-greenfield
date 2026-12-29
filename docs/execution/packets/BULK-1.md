@@ -1,36 +1,50 @@
 # BULK-1: one change to many records, said once
 
-Status: BUILT, 28 December 2026. In the local demo only; behind the real sign-in it is closed.
+Status: CODE FINAL, 29 December 2026: the read is cured. In the local demo only; behind the real sign-in it is closed.
 CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** One general job for any record type. The AI and a company's own button on a list describe it in the same words; it names an operation of the design, so it works on a type that was made this morning. The button is the one that exists (`tickedRows`): Customize adds, changes and takes it off.
 
+## The read of 29 December (REVISE at e4f332c5e), and what became of each point
+
+| | Cure | Test that was red |
+|---|---|---|
+| **B1** lines changed after the yes | the preview keeps one digest of all the yes was given to (lines and what belongs to them, the amount, the whole input of the review). It is compared in the transaction that writes, where every write takes its fence, with the record held so that no line can come. For every operation that goes one by one | `bulk-rest`: a bill of 900.00 and a line of 4,000.00, a line changed, taken off, another name; on a type a company made a tax, a discount, a customer; a line in the last moment. `bulk-agent`: purchase order, sales order, a stock document |
+| **B2** done twice | "Go on with the rest" makes a job of exactly what was not done, read as it is now, with a yes of its own, once. Beside it "Put back what was done". The AI hears the same two ways | the design changes on the way: 140 prices, each raised once; asked again: refused |
+| **B3** undo beside a piece | undo and rest refuse with the sentence while a record is held or was sent; no piece begins after a stop; a later undo takes what an earlier one did not get to | stop and undo in the middle of a piece; an undo stopped halfway |
+| **S1** a publish in between | such a record waits for the next turn, none is lost | together and one by one |
+| **S2** begun, told as failed | after the yes a fault is "it runs on"; after a restart the job is looked up by its key | a broken wait; an answer that was lost |
+| **S3** words where jobs are closed | the AI is told only where they are open; there a plan has at most twelve steps again, as before | the words, both ways |
+
+**The two rulings.** An owner sees which jobs run on the page of the company (whose, what kind of record, how many, how far, no value) and stops one: a part and a button from the general blocks, as the limits of the AI. Values are kept as long as a job can be put back, 90 days at the most: one day after it was put back whole or when nothing of it can be put back, seven days for one that was only looked at. Then they go, a day's page of reasons with them; the counts stay.
+
+**What I chose.** The rest leaves out what was *left as it is*: somebody else changed it, perhaps to the same end. It takes along what was refused, because nothing was done to it. A record that is no longer in the list is named, not dropped. An undo job compares no lines: it puts back fields of the record, at the revision that the job left. An invoice whose review refuses already at the preview stays in the job, and its turn says why, as before.
+
+**The notes for the lane** (after the cures, in a merge commit of its own): AI-BASE-1 at `056a7c1d44`. One job is one deed of the sum, whole, before it starts, stopped or not; the card says "began", and that a rest counts again. A yes answers only the limits its card showed, also while the job runs. Tests in `agent-limits-amount`. Its two open faults (F1, F2) are not cured here. The brief of this run said not to merge another packet; the later notes asked for it.
+
 ## For the owner: everything new in the database (migration `0400_bulk_jobs.sql`)
 
-No new login, role, permission or right on a table. Two tables, which no login can read or write directly:
+Two new tables. No login can read or write them directly. No new login, role, permission or right on a table.
 
-| Table | What is in it |
+| Table | What is really in it |
 |---|---|
-| `bulk_jobs` | one row for each job: whose, which company, what it does, how far it is, and what an AI said of it when it began |
-| `bulk_job_records` | one row for each record of a job: the revision that was seen, old values, new values, and what became of it |
+| `bulk_jobs` | one row for each job: whose, which company, the operation, the search and filters, the ticked records, the new values or the sum they come from, how far it is, why it waits, and what an AI said when it began |
+| `bulk_job_records` | one row for each record: its name, the revision seen, old values, new values, a digest of its lines and amount, what became of it and why. Nobody but that person can read it, the owner neither. **The values go when the job can no longer be put back, after 90 days at the most** |
 
-Twelve functions may be called. Eleven by the pages' login (`north_star_runtime`), each only for the signed-in person's own jobs, in a company they work in; an AI employee, an automation and a robot are refused:
+Fourteen functions can be called, thirteen by the pages and one by the worker. An AI employee, an automation and a robot are refused in all of them:
 
-| Function | What it does |
+| Function | In plain words |
 |---|---|
-| `bulk_job_make` | starts a job that has no records yet and does nothing |
-| `bulk_job_gather` | puts records into it, only while it is being put together |
-| `bulk_job_show` | says that all are there; then it can be read and begun |
-| `bulk_job_undo` | makes the job that puts another one back |
-| `bulk_job_turn` | begins it once, pauses it, goes on, stops it |
-| `bulk_job_take` | gives the next records to whoever works on it, each to one alone |
-| `bulk_job_mark` | writes down what became of them |
-| `bulk_job_look` | says how far one job is |
-| `bulk_jobs_mine` | the person's own jobs that run, wait, or ended in the last day |
-| `bulk_job_rows` | reads its records: examples, and what was not done |
-| `bulk_job_reasons` | counts what was not done, for each reason |
+| `bulk_job_make`, `bulk_job_gather`, `bulk_job_show` | puts a job together, also the rest of a stopped one; it changes nothing yet |
+| `bulk_job_turn` | the one yes (the same yes twice counts once), pause, go on, stop |
+| `bulk_job_take`, `bulk_job_mark` | gives out the next records, and writes down what became of them |
+| `bulk_job_undo` | makes the job that puts another one back; it refuses while the last piece is ending |
+| `bulk_job_look`, `bulk_jobs_mine`, `bulk_job_rows`, `bulk_job_reasons` | how far it is, my jobs, examples and what was not done, counted reasons |
+| **new:** `bulk_jobs_company` | for an owner of the business alone: which jobs run in the company, whose, with what operation, how many and how far. No value, no search, no record |
+| **new:** `bulk_job_company_stop` | for an owner of the business alone: stops one of them. What was done stays done |
+| `bulk_jobs_due` (worker only) | which jobs run, whose, in which company; not what they do. Each time it also empties one job whose time is over |
 
-One by the worker's login (`north_star_workflow_worker`): `bulk_jobs_due` says which jobs run and whose they are, and no word of what they do. Three more can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and what was done never changes, also for the installer). **Its number is 0400:** the loader refuses a gap, so 0485 to 0488 are not used; it is numbered again when it lands.
+They write down a job, they never change a business record: that is done by the ordinary door, as that person. Taking the right away pauses the job. Three more functions can be called by nobody: `bulk_job_of` (whose job is it), `bulk_job_said`, `bulk_job_kept` (what was meant and done never changes, also for the installer, until its time is over). The number 0400 is provisional.
 
 ## WHAT OTHERS MAY USE
 
@@ -41,7 +55,9 @@ One by the worker's login (`north_star_workflow_worker`): `bulk_jobs_due` says w
 | `prepare(view, company, description)` | finds the records, works out each new value, keeps all of it, changes nothing. Gives the number, five examples, what is left out and why, the amounts together |
 | `begin(view, company, jobId, key, deed?)` | the one yes. The same key again begins nothing. `deed`: an AI begins it, and what it says of it; without one the history says a person did it |
 | `advance(view, company, jobId, milliseconds)` | does the next pieces, as this person. Safe by several at once and after a break. The worker does it too |
-| `turn(..., 'pause' \| 'goOn' \| 'stop')`, `undo`, `look`, `mine`, `records`, `reasons` | the buttons, how far it is, the lists of what was not done |
+| `turn(..., 'pause' \| 'goOn' \| 'stop')`, `undo`, `rest`, `look`, `mine`, `records`, `reasons`, `ofCompany` | the buttons, how far it is, the lists of what was not done; what an owner is told |
+
+Two more that others may use: `whileItStillRests` (`write-fence.ts`), a condition of a yes that is asked in the transaction that writes, whichever writer opens it; `linesSeen` (`lines-seen.ts`), whether anything about the lines of a record changed.
 
 A **description** (`packages/canonical-model/src/bulk-change.ts`) is `{operationId, queryId, list, recordIds?, change, arguments?}`. `list` is the request of the list itself, so every filter a list has works. `change` is `{fieldId: {"set": value}}` or `{"work": expression}`, in the expression language of calculated fields.
 
@@ -53,12 +69,10 @@ A **description** (`packages/canonical-model/src/bulk-change.ts`) is `{operation
 1. **What was shown is what is done.** The records are fixed at the preview, each with its revision. One that anybody changed since, for whatever reason, is left as it is and named, also when it would still fit the filter. One that no longer fits because of its own values has changed. One that no longer fits because of something else (a linked record, a new day) is done: it was shown.
 2. **Many together** only for a plain edit of a record's own fields: no yes, no money, no stock, no status. Up to 50 in one transaction, at most a second long, two beside each other. All else goes one by one, three beside each other, each under its own key. What the many do not take goes one by one too, so the ordinary door says why.
 3. **Rights** are read from the database again before every record, not only for each piece. Ten refusals in a row pause the job: the right is gone.
-4. **The AI's limits** are asked with "many at once", the kind of the operation itself and all amounts together, which is never less than the largest one. Jobs begun by a person's own button ask no limit of the AI, and two jobs are two sums. In two currencies, or where the operation declares no amount (issuing an invoice), a limit above an amount asks: too often, never too seldom. **A limit set while the job runs stops the rest of it**: it is asked before every piece, after a pause and after a restart. One for "when nobody is there" is asked when the job begins: its records are one deed of that moment.
-   A limit on a type holds for its lines, as everywhere.
-   **For the join with the sum of AI-BASE-1:** a job's amount goes into it at one place, `#execute` in `packages/operations-agent/src/session.ts`, in the branch `if (step.bulk)`: `keeper.begin(facts)` hands over `amount` (all records together, `null` where it cannot be read) with `bulk: true`. Nothing else of a job is to be counted. There is no test of the sum here yet: it is still being built.
-5. **An amount is looked at again** at each record's turn, by the read that the operation names. The lines of a document can change it while its own revision stays; then the record is left as it is and named. So what is done is never more than what was shown and allowed.
-6. **Undo** is for changed fields. It is a job of its own, with its own preview. A status, an archive or a booking is not put back by it.
-7. **The cap of twelve steps is gone.** A plan may have as many as the work needs.
+4. **The AI's limits** are asked with "many at once", the kind of the operation and all amounts together, which is one deed of the sum of its chat. In two currencies, or where neither the operation nor its review says an amount, a limit above an amount asks: too often, never too seldom. A job begun by a person's own button asks no limit of the AI and is not in the sum. **A limit set while the job runs stops the rest of it**: it is asked before every piece, after a pause and after a restart. One for "when nobody is there" is asked when the job begins. A limit on a type holds for its lines.
+5. **What the yes was given to is looked at again** at each record's turn, in the transaction that writes. What changed is left as it is and named.
+6. **Undo** is for changed fields. It is a job of its own, with its own preview. A status, an archive or a booking is not put back by it. It can be begun again for what it did not get to.
+7. **The cap of twelve steps is gone** where jobs are open. A plan may have as many as the work needs.
 
 ## What I kept and what I changed in the work I took over
 
@@ -71,7 +85,6 @@ Kept: the two tables, the way pieces are taken and marked in the transaction tha
 - It was open behind the real sign-in. It is closed there now, like the kept chats, until its own review.
 - 35 ms a record, now about 7: see Speed. A list was read by page number, so 30,000 records would have taken many minutes only to look.
 - Records that Undo cannot put back were left out in silence. They are named.
-- A document whose amount changed by a line after the preview would have been moved on with the new amount. Now it is left.
 
 ## Speed
 
@@ -88,7 +101,7 @@ Measured in the cloud sandbox (4 cores), real PostgreSQL and the real gateway:
 
 ## The button on a list
 
-Under a list with a company's button over ticked rows, the bar has the same button once more: "Reprice: all 140 that match". It asks what the button asks, once for all: becomes, up or down by a percent or an amount, a date later or earlier. Then the number, examples with old and new values, what is left out and why, one yes; then how far it is, with Look again, Pause, Stop and Put it back. This person's jobs of the last day stand under the list.
+Under a list with a company's button over ticked rows, the bar has the same button once more: "Reprice: all 140 that match". It asks what the button asks, once for all: becomes, up or down by a percent or an amount, a date later or earlier. Then the number, examples with old and new values, what is left out and why, one yes; then how far it is, with Look again, Pause, Stop and Put it back; where it ended early, "Go on with the rest" and "Put back what was done". This person's jobs of the last day stand under the list.
 
 **Only for buttons that change fields and are done row by row.** A button that says "all rows or none" cannot be kept for any number. A button that moves a status warns on its page of things the engine does not know yet (money held, work not billed), so all that match would be a weaker check: it stays with the ticked rows. The AI can do a status for many: a record with a warning is left out, with the words.
 
@@ -100,25 +113,19 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - `test/postgres/bulk-agent.test.ts`: the AI's whole way: as many calls of the model for 3 records as for 60; undo by one word; a limit that asks, with number and examples, answered no and yes; orders released; invoices issued, one of them impossible, and not a second time; three claims that together are above a limit though none is; a limit on a type and its lines; fifteen steps in one plan; the worker goes on alone.
 - `test/postgres/bulk-list.test.ts`: the button by clicking, in a browser.
 - `test/unit/bulk-change.test.ts`: the values and the AI's words.
-- **Controls** (`test/evidence/BULK-1.expected-red.json`), each seen red for its own reason and put back: the rights of the record before; a limit after the start; a list of another company (these three by hand, with only their own part of the file); what was sent is not sent again; an amount changed by a line (these two by the official runner).
+- `test/postgres/bulk-rest.test.ts` (new): the cures B1 to B3 and S1, the two rulings, on the running application with a bill and two more types a company made; the owner's list and button by their pages.
+- **Controls** (`test/evidence/BULK-1.expected-red.json`), nine. Four are new: lines changed since the yes; the rest holds only what was not done; undo beside a piece; an owner alone. Two were pointed at the new code: a limit after the start, an amount changed by a line. CONTROLS_RAN
 
-**Everything I saw red, with its cause**
-
-- In the work I took over, never run before: nearly all of the two PostgreSQL files. The tests asked for a company on parts that belong to all, used other connections than the gateways, and one waited for itself. Behind them stood the real faults listed above.
-- `ticked-button-customize` ("the design is walked once") and `merge-points-at` ("every table has an answer"): red on AI-BASE-1 alone too; that lane mended both, and they are green here since its last merge.
-- `agent-run-store.test.ts` did not pass the types before AI-BASE-1 mended it.
-- Mine, mended: the guard of the AI's limits found that the engine held the object that can change them; it only gets to read them now. Three refusals without a sentence. A table no undo was told of. A changed value made over while it was checked. Two shards over their time.
-- Mine, mended: the list of who signs an ordinary confirmation did not know the job.
-- **Cannot run here.** No Docker: `dependency-boundaries` (the three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"). The sandbox is root: `test-lock-observability` ("cannot record its lease", two tests).
-
-**What ran.** On the last tree: types, all controls by name, `test/unit/agent-*` and seven of the eight files of `test/agent` (156 tests), and on PostgreSQL `bulk-agent` 9, `agent-run-worker` 22, `agent-limits-amount` 5, all green. One merge earlier (B2 touches nothing they use): `bulk-jobs` 16, `bulk-list` 4, the database picture. Three merges of AI-BASE-1 earlier (B1, B3 and B2 came after): `test/agent` (111 tests), `test/unit/agent-*`, all 54 files of architecture and the 103 unit and integration files that touch what I changed, green but for the above; what the later merges and changes touch ran again. Before that, on PostgreSQL, green: `agent-run-store`, `ai-limits-button`, `current-policy`, `record-import`, `file-import-rights`, `shared-list-names`, `role-reads`, `ticked-rows-clicks`. The other unit files were not run to their end: that is CI's.
+**What ran.** GATES
+**Cannot run here.** No Docker: `dependency-boundaries` (the three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"). The sandbox is root: `test-lock-observability` ("cannot record its lease").
 
 ## Test it yourself (local demo, `pnpm dev`)
 
 1. Customize, "Add a button", a list of yours, "over the ticked rows"; "Change fields", "The others are done: each row by itself", ask for a price once.
 2. Open the list, search for something, tick one row. Beside your button stands the same one for "all … that match". Press it, choose "goes up by, in percent", 5.
 3. Read the number and the examples, confirm, then "Put it back".
-4. Tell the assistant: "raise the price of all parts with BOLT in their name by five percent", then "undo that".
+4. The page of your company, as its owner: "Changes to many records" shows what runs. Customize puts the button "Stop this change" there.
+5. Tell the assistant: "raise the price of all parts with BOLT in their name by five percent", then "undo that".
 
 ## Not proven, and what is left
 
@@ -128,9 +135,10 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - **A step of a workflow** cannot use it yet, for the same reason: it has no person present.
 - **Behind the real sign-in** it is closed. While nobody is signed in nothing says as whom it acts.
 - **No real AI** used the words; only a scripted one did.
-- **The text of a job stays**: old and new values are kept with the job and nothing erases them yet.
+- **The page of the rest by clicking in a browser**: its buttons were pressed by their forms, over HTTP.
+- **S4 to S10 of the read** are not cured here, but for S4 (no line can come between the look and the write), S5 (what a missing right refused is in the rest) and S6 (what a dead server left is looked up at undo and rest).
 - A server that dies while it does one record by itself: another one looks that record up after two minutes.
 - `fresh-tenant-full-replay-schema.snapshot.json` is made when it lands, after the number is final.
 - **Reading an amount that is worked out from lines** takes one read for each record, because no list has it: a preview of thousands of such documents takes longer than the figures above. Not measured.
-- **It holds AI-BASE-1 up to `ae497d6132`**: B1, B2 and B3. The sum is not in it. **For the join:** `planMay` in `run-rights.ts` has to keep `bulk`; without it a limit on "many at once" holds for no job, and `bulk-agent` turns red.
+- **It holds AI-BASE-1 up to `056a7c1d44`.** When its F1 comes, the added kind of money goes through `kindsOf`, and a job gets it in `#factsOf` as every deed.
 - **Shards and the migration number** are provisional.
