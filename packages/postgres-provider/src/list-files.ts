@@ -42,6 +42,7 @@ export interface MadeFile {
   /** The day the file bears, and the moment it was made, in words. */
   readonly day: string;
   readonly at: string;
+  readonly madeAt: string;
   /** Null where the person may not be told a name. */
   readonly by: string | null;
   readonly records: number;
@@ -53,6 +54,7 @@ export interface MadeFile {
   readonly digest: string;
   readonly takenBack: {
     readonly at: string;
+    readonly moment: string;
     readonly by: string | null;
     readonly reason: string;
   } | null;
@@ -90,7 +92,11 @@ export interface ListFilesGateway {
   readonly read: (
     view: RequestRuntimeView,
     of: FilesOf,
-    asked: { readonly viewId: string } | { readonly fileId: string },
+    asked:
+      | { readonly viewId: string }
+      | { readonly fileId: string }
+      /** Those that count and hold one of these records. */
+      | { readonly holding: readonly string[] },
   ) => Promise<readonly MadeFile[]>;
   /** False when somebody had taken it back before. */
   readonly takeBack: (
@@ -145,6 +151,7 @@ async function filesRead(
     readonly viewId?: string;
     readonly files?: readonly string[];
     readonly records?: readonly string[];
+    readonly most?: number;
   },
 ): Promise<readonly MadeFile[]> {
   const { rows } = await client.query<Row>(
@@ -158,7 +165,7 @@ async function filesRead(
       asked.viewId ?? null,
       asked.files ?? null,
       asked.records ?? null,
-      asked.viewId ? FILES_SHOWN : FILES_NAMED,
+      asked.most ?? (asked.viewId ? FILES_SHOWN : FILES_NAMED),
     ],
   );
   if (!rows.length) return [];
@@ -180,6 +187,7 @@ async function filesRead(
     number: row.file_number,
     day: row.file_day,
     at: moment(row.made_at),
+    madeAt: row.made_at.toISOString(),
     by: row.made_by,
     records: row.record_count,
     sums: row.sums,
@@ -187,6 +195,7 @@ async function filesRead(
     takenBack: row.taken_back_at
       ? {
           at: moment(row.taken_back_at),
+          moment: row.taken_back_at.toISOString(),
           by: row.taken_back_by,
           reason: row.taken_back_reason!,
         }
@@ -195,17 +204,21 @@ async function filesRead(
   }));
 }
 
-/** The files that count and hold one of these records; none where the person
- * may not read the type. For a review that has to say so. */
-export const filesHolding = async (
+/** Every file of a type, for a list of them; read as the serving login. */
+export const allFilesOf = async (
   client: PoolClient,
   view: RequestRuntimeView,
   of: FilesOf,
-  records: readonly string[],
+  most: number,
 ): Promise<readonly MadeFile[]> => {
   const permission = readRightOf(view, of.entityId);
-  return permission ? filesRead(client, permission, of, { records }) : [];
+  return permission ? filesRead(client, permission, of, { most }) : [];
 };
+/** What a file adds up to, "Amount CAD 1493.38". */
+export const inFileWords = ({ sums }: Pick<MadeFile, 'sums'>) =>
+  sums.map(({ label, value, unit }) =>
+    [label, unit, value].filter(Boolean).join(' '),
+  );
 
 export function createListFiles(
   pool: Pool,
@@ -250,7 +263,9 @@ export function createListFiles(
     read: async (view, of, asked) =>
       'fileId' in asked
         ? read(view, of, { files: [asked.fileId] })
-        : read(view, of, asked),
+        : 'holding' in asked
+          ? read(view, of, { records: asked.holding })
+          : read(view, of, asked),
     make: async (view, of, file) => {
       const before = await one(view, of, file.fileId);
       if (before) return { outcome: 'made', file: before };

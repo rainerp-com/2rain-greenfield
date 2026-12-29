@@ -1662,10 +1662,7 @@ function renderListTitle(context: SurfaceComponentContext): string {
       '<h1>' +
         escapeHtml(context.surface.label) +
         '</h1>' +
-        collectionSwitcher(context) +
-        (context.data && 'keptFiles' in context.data
-          ? (context.data.keptFiles?.made ?? '')
-          : ''),
+        collectionSwitcher(context),
       'surface-title-slot',
     );
   const create = listCreateLink(context);
@@ -1704,7 +1701,10 @@ function renderListTitle(context: SurfaceComponentContext): string {
   return slotPanel(
     context,
     `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
-      collectionSwitcher(context),
+      collectionSwitcher(context) +
+      (context.data && 'keptFiles' in context.data
+        ? (context.data.keptFiles?.made ?? '')
+        : ''),
     'surface-title-slot',
   );
 }

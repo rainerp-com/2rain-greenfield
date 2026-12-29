@@ -54,8 +54,7 @@ LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$ BEGIN
       IF OLD.taken_back_at IS NULL AND NEW.taken_back_at IS NOT NULL
         AND to_jsonb(NEW)-ARRAY['taken_back_by','taken_back_at','taken_back_reason']
           = to_jsonb(OLD)-ARRAY['taken_back_by','taken_back_at','taken_back_reason'] THEN RETURN NEW; END IF;
-    ELSIF OLD.counts AND NOT NEW.counts AND to_jsonb(NEW)-'counts'=to_jsonb(OLD)-'counts' THEN RETURN NEW; END IF;
-  END IF;
+    ELSIF OLD.counts AND NOT NEW.counts AND to_jsonb(NEW)-'counts'=to_jsonb(OLD)-'counts' THEN RETURN NEW; END IF; END IF;
   RAISE EXCEPTION 'listFile.kept' USING ERRCODE='55000'; END $$;
 REVOKE ALL ON FUNCTION north_star_internal.list_file_kept() FROM PUBLIC;
 DO $$ DECLARE one text; BEGIN

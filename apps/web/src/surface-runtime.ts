@@ -16,6 +16,7 @@ import {
   FILE_REASON,
   FILE_STEP,
   filesMade,
+  fileWords,
   layoutDownload,
   MADE_FILE,
   madePage,
@@ -12314,8 +12315,24 @@ async function submitSurfaceRuntimeIntentInContext(
             : null,
         }),
       );
+    // PAY-FILE-1: voiding it takes it out of no file another program has.
+    const inFiles = gateways.listFiles
+      ? await gateways.listFiles
+          .read(
+            view,
+            { entityId: binding.query.sourceEntityId, company },
+            { holding: [submission.recordId ?? ''].filter(Boolean) },
+          )
+          .catch(() => [])
+      : [];
     voidReview = {
-      summary: voidAnswerWords(due, answer.reason, answer.again ?? 'bill'),
+      summary: [
+        voidAnswerWords(due, answer.reason, answer.again ?? 'bill'),
+        ...inFiles.map(
+          (file) =>
+            `It stands in ${fileWords(file).replace(/^File/u, 'file')}. Voiding it here does not stop the program that has the file.`,
+        ),
+      ].join(' '),
       due: answer.again === 'notBilled' ? '' : voidDueHtml(due),
     };
   }

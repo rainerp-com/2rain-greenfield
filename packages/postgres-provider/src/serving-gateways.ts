@@ -87,6 +87,7 @@ import './workflow-source-reads.js';
 import './links-again-read.js';
 import './find-read.js';
 import './notice-read.js';
+import './files-source-read.js';
 import './approval-read.js';
 import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
