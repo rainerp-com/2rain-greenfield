@@ -348,7 +348,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         ? [right, about]
         : [right, about, 'all'],
     );
-  const priceLists = AGREED_PRICE_TYPES.flatMap((type) =>
+  const agreedReads = AGREED_PRICE_TYPES.flatMap((type) =>
     queries
       .filter(
         (one) =>
@@ -396,7 +396,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           : []),
         // Whom it names is told by lists of their own.
         ...says.flatMap((list) => (list === null ? [] : asks(list))),
-        ...(amount && (line || to) ? priceLists : []),
+        ...(amount && (line || to) ? agreedReads : []),
       ];
       items[key] = {
         kind,
@@ -528,7 +528,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       ...(view.stateFieldId && { stateField: view.stateFieldId }),
       needs: once([
         ...needs,
-        ...(type.fields.some(({ id }) => amounts.has(id)) ? priceLists : []),
+        ...(type.fields.some(({ id }) => amounts.has(id)) ? agreedReads : []),
       ]),
     };
   }
