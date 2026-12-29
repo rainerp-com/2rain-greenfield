@@ -1,6 +1,6 @@
 # BULK-1: one change to many records, said once
 
-Status: BUILDING, 28 December 2026. Everything is built; the last runs are going.
+Status: BUILT, 28 December 2026. In the local demo only; behind the real sign-in it is closed.
 CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** One general job for any record type. The AI and a company's own button on a list describe it in the same words; it names an operation of the design, so it works on a type that was made this morning. The button is the one that exists (`tickedRows`): Customize adds, changes and takes it off.
@@ -54,8 +54,11 @@ A **description** (`packages/canonical-model/src/bulk-change.ts`) is `{operation
 2. **Many together** only for a plain edit of a record's own fields: no yes, no money, no stock, no status. Up to 50 in one transaction, at most a second long, two beside each other. All else goes one by one, three beside each other, each under its own key. What the many do not take goes one by one too, so the ordinary door says why.
 3. **Rights** are read from the database again before every record, not only for each piece. Ten refusals in a row pause the job: the right is gone.
 4. **The AI's limits** are asked with "many at once", the kind of the operation itself and all amounts together, which is never less than the largest one. Jobs begun by a person's own button ask no limit of the AI, and two jobs are two sums. In two currencies, or where the operation declares no amount (issuing an invoice), a limit above an amount asks: too often, never too seldom. **A limit set while the job runs stops the rest of it**: it is asked before every piece, after a pause and after a restart. One for "when nobody is there" is asked when the job begins: its records are one deed of that moment.
-5. **Undo** is for changed fields. It is a job of its own, with its own preview. A status, an archive or a booking is not put back by it.
-6. **The cap of twelve steps is gone.** A plan may have as many as the work needs.
+   A limit on a type holds for its lines, as everywhere.
+   **For the join with the sum of AI-BASE-1:** a job's amount goes into it at one place, `#execute` in `packages/operations-agent/src/session.ts`, in the branch `if (step.bulk)`: `keeper.begin(facts)` hands over `amount` (all records together, `null` where it cannot be read) with `bulk: true`. Nothing else of a job is to be counted. There is no test of the sum here yet: it is still being built.
+5. **An amount is looked at again** at each record's turn, by the read that the operation names. The lines of a document can change it while its own revision stays; then the record is left as it is and named. So what is done is never more than what was shown and allowed.
+6. **Undo** is for changed fields. It is a job of its own, with its own preview. A status, an archive or a booking is not put back by it.
+7. **The cap of twelve steps is gone.** A plan may have as many as the work needs.
 
 ## What I kept and what I changed in the work I took over
 
@@ -68,6 +71,7 @@ Kept: the two tables, the way pieces are taken and marked in the transaction tha
 - It was open behind the real sign-in. It is closed there now, like the kept chats, until its own review.
 - 35 ms a record, now about 7: see Speed. A list was read by page number, so 30,000 records would have taken many minutes only to look.
 - Records that Undo cannot put back were left out in silence. They are named.
+- A document whose amount changed by a line after the preview would have been moved on with the new amount. Now it is left.
 
 ## Speed
 
@@ -76,9 +80,9 @@ Measured in the cloud sandbox (4 cores), real PostgreSQL and the real gateway:
 | | Aim | Quiet machine | Four test files at once |
 |---|---|---|---|
 | 1,000 ordinary changes | under 10 s | **7.5 s** | about 17 s |
-| 3,000 ordinary changes | | 29 s | 50 s |
+| 3,000 ordinary changes | | 23 to 29 s | 50 s |
 | preview of 3,000 | under 3 s | **1.3 s** | 1.5 s |
-| one by one, a status | | 21 ms each | 32 ms each |
+| one by one, a status | | 16 to 21 ms each | 32 ms each |
 
 **Where the time went.** At first 34 ms a record: 17 of them ten questions about rights, asked one at a time. Now the rights of a record are read once, and only if the version of the policy moved since the record before. The list of queries was written out anew for each record (1.7 ms); now once. Two pieces run beside each other, because the program mostly waits. **Where it goes now:** 23 statements for each record, 11 ms in all: the change itself, its history, its event, its receipt and the checks of who is asking. Fewer would mean writing many records in one statement, past the ordinary door, so I stopped here.
 
@@ -92,23 +96,29 @@ Under a list with a company's button over ticked rows, the bar has the same butt
 
 On real PostgreSQL and the real gateway, with types a company made, a scripted model and invented names.
 
-- `test/postgres/bulk-jobs.test.ts`: **both doors leave the same behind**, compared row by row over every table of the database, for a built-in type and a company's own (the only thing more is one line of the batch writer for each transaction); 3,000 records; the whole process killed at eight moments of the many together and at three of the one by one, nothing twice; two jobs over the same records; one that cannot does not stop the others; pause, go on, stop; undo with some changed since; a right taken away while it runs, and between two records of one transaction; the AI's limits set while it runs, asked again after a pause and by another process; amounts added up; every kind of field; only what this person sees; another company untouched.
-- `test/postgres/bulk-agent.test.ts`: the AI's whole way: as many calls of the model for 3 records as for 60; undo by one word; a limit that asks, with number and examples, answered no and yes; orders released; invoices issued, one of them impossible, and not a second time; fifteen steps in one plan; the worker goes on alone.
+- `test/postgres/bulk-jobs.test.ts`: **both doors leave the same behind**, compared row by row over every table of the database, for a built-in type and a company's own (the only thing more is one line of the batch writer for each transaction); 3,000 records; the whole process killed at eight moments of the many together and at three of the one by one, nothing twice; two jobs over the same records; one that cannot does not stop the others; pause, go on, stop; undo with some changed since; a right taken away while it runs, and between two records of one transaction; the AI's limits set while it runs, asked again after a pause and by another process; amounts added up and looked at again; every kind of field; only what this person sees; another company untouched.
+- `test/postgres/bulk-agent.test.ts`: the AI's whole way: as many calls of the model for 3 records as for 60; undo by one word; a limit that asks, with number and examples, answered no and yes; orders released; invoices issued, one of them impossible, and not a second time; three claims that together are above a limit though none is; a limit on a type and its lines; fifteen steps in one plan; the worker goes on alone.
 - `test/postgres/bulk-list.test.ts`: the button by clicking, in a browser.
 - `test/unit/bulk-change.test.ts`: the values and the AI's words.
-- **Controls** (`test/evidence/BULK-1.expected-red.json`), each run red and put back: the rights of the record before; a limit after the start; a list of another company; what was sent is not sent again.
+- **Controls** (`test/evidence/BULK-1.expected-red.json`), each seen red for its own reason and put back: the rights of the record before; a limit after the start; a list of another company (these three by hand, with only their own part of the file); what was sent is not sent again; an amount changed by a line (these two by the official runner).
 
 **Everything I saw red, with its cause**
 
 - In the work I took over, never run before: nearly all of the two PostgreSQL files. The tests asked for a company on parts that belong to all, used other connections than the gateways, and one waited for itself. Behind them stood the real faults listed above.
-- `ticked-button-customize` ("the design is walked once"): red on AI-BASE-1 alone too, last at `eaf4534efa`. Not touched: this packet changes nothing in what it counts.
+- `ticked-button-customize` ("the design is walked once") and `merge-points-at` ("every table has an answer"): red on AI-BASE-1 alone too; that lane mended both, and they are green here since its last merge.
 - `agent-run-store.test.ts` did not pass the types before AI-BASE-1 mended it.
 - Mine, mended: the guard of the AI's limits found that the engine held the object that can change them; it only gets to read them now. Three refusals without a sentence. A table no undo was told of. A changed value made over while it was checked. Two shards over their time.
-- `merge-points-at` ("every table has an answer to what a merge does with it"): nine tables `agent_*` of AI-BASE-1 have none, there too. **For that lane.** The two of this packet have theirs.
 - Mine, mended: the list of who signs an ordinary confirmation did not know the job.
 - **Cannot run here.** No Docker: `dependency-boundaries` (the three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"). The sandbox is root: `test-lock-observability` ("cannot record its lease", two tests).
 
-**What ran on the merged tree:** the three PostgreSQL files; all of `test/agent` (8 files, 111 tests) and `test/unit/agent-*` (4 files), green; all 54 files of architecture and the 103 unit and integration files that touch what I changed, green but for the above; `current-policy`, `record-import`, `file-import-rights`, `ticked-rows-clicks`, `shared-list-names`, `role-reads`, `ai-limits-button`, `agent-run-store`, `agent-run-worker` on PostgreSQL, green, before the last merge. The other unit files were not run to their end: that is CI's.
+**What ran.** On the last tree: types, lint, the database picture, all controls by name, and on PostgreSQL `bulk-jobs` 16, `bulk-agent` 9, `bulk-list` 4 and `agent-limits-amount` 5, all green. Two merges of AI-BASE-1 earlier (B1 and B3 came after): `test/agent` (111 tests), `test/unit/agent-*`, all 54 files of architecture and the 103 unit and integration files that touch what I changed, green but for the above; what the later merges and changes touch ran again. Before that, on PostgreSQL, green: `agent-run-worker`, `agent-run-store`, `ai-limits-button`, `current-policy`, `record-import`, `file-import-rights`, `shared-list-names`, `role-reads`, `ticked-rows-clicks`. The other unit files were not run to their end: that is CI's.
+
+## Test it yourself (local demo, `pnpm dev`)
+
+1. Customize, "Add a button", a list of yours, "over the ticked rows"; "Change fields", "The others are done: each row by itself", ask for a price once.
+2. Open the list, search for something, tick one row. Beside your button stands the same one for "all … that match". Press it, choose "goes up by, in percent", 5.
+3. Read the number and the examples, confirm, then "Put it back".
+4. Tell the assistant: "raise the price of all parts with BOLT in their name by five percent", then "undo that".
 
 ## Not proven, and what is left
 
@@ -121,4 +131,6 @@ On real PostgreSQL and the real gateway, with types a company made, a scripted m
 - **The text of a job stays**: old and new values are kept with the job and nothing erases them yet.
 - A server that dies while it does one record by itself: another one looks that record up after two minutes.
 - `fresh-tenant-full-replay-schema.snapshot.json` is made when it lands, after the number is final.
+- **Reading an amount that is worked out from lines** takes one read for each record, because no list has it: a preview of thousands of such documents takes longer than the figures above. Not measured.
+- **It holds AI-BASE-1 up to `5788d41fda`** (B1 and B3). B2 (`ae497d6132`, a chat with an AI employee) came later; it joins.
 - **Shards and the migration number** are provisional.
