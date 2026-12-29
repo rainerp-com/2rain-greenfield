@@ -217,22 +217,11 @@ test('BUILT-IN-OUT-1: the prices of the catalog do not take Undo from a rename',
 /** Tests, by themselves or through a helper or a server they start, of posting
  * code that still recognises the old records. */
 const STILL_ON_THE_OLD_DESIGN = 'test/architecture/frozen-design-users.json';
-/** The first full run found these six, which reached it only through a helper.
- * They MAY ONLY LOSE LINES too, and join the file with the next batch. */
-const FOUND_BY_THE_FULL_RUN = [
-  'test/postgres/customization-world.test.ts',
-  'test/postgres/inventory-reconciliation.test.ts',
-  'test/postgres/pause-rent-readings.test.ts',
-  'test/postgres/pool-of-one.test.ts',
-  'test/postgres/rent-stops-readings.test.ts',
-  'test/postgres/stock-tracking-upgrade.test.ts',
-];
 
 test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
-  const listed = JSON.parse(readFileSync(STILL_ON_THE_OLD_DESIGN, 'utf8')) as {
+  const told = JSON.parse(readFileSync(STILL_ON_THE_OLD_DESIGN, 'utf8')) as {
     readonly tests: readonly string[];
   };
-  const told = { tests: [...listed.tests, ...FOUND_BY_THE_FULL_RUN] };
   const found = frozenDesignUsers();
   // MAY ONLY LOSE LINES: a new test runs on the application as it ships.
   assert.deepEqual(
@@ -245,8 +234,7 @@ test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
     [],
     `take these lines out of ${STILL_ON_THE_OLD_DESIGN}: they no longer need the frozen design`,
   );
-  assert.deepEqual(listed.tests, [...new Set(listed.tests)].sort());
-  assert.equal(new Set(told.tests).size, told.tests.length);
+  assert.deepEqual(told.tests, [...new Set(told.tests)].sort());
 });
 
 test('BUILT-IN-OUT-1: a test is found through its helpers and the servers it starts', () => {
