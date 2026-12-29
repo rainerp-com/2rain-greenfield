@@ -12,7 +12,7 @@
  * dated the day of the press, and the moment it was counted is what decides.
  */
 import type { Pool, PoolClient } from 'pg';
-import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
+import { canonicalStockTrackingNumber } from '../../canonical-model/src/stock-tracking.js';
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import {
   trustedContextForRequestRuntimeView,
@@ -22,14 +22,6 @@ import {
   SEMANTIC_QUERY_REQUEST_VERSION,
   type SemanticQueryGateway,
 } from '../../runtime/src/semantic-query-gateway.js';
-import {
-  canonicalNumber,
-  fulfillmentColumn,
-  fulfillmentOption,
-  fulfillmentTable,
-  optionalColumn,
-  quoteFulfillmentIdentifier as quoted,
-} from './fulfillment.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
 import { companyAccountHorizon } from './open-item-detail.js';
@@ -40,6 +32,7 @@ import {
   typeReadQuery,
   UNOPENABLE_RECORD,
 } from './record-labels.js';
+import { quotedIdentifier as quoted, recordTable } from './record-table.js';
 import { withRecordWrite } from './record-writer-transaction.js';
 
 export interface CountedStock {
@@ -58,56 +51,68 @@ interface Scope {
 }
 type Found<Stock> = readonly (Stock & { readonly later: LaterCount })[];
 
-const NAMED = 3;
-
-const entityOf = (target: StorageTargetPayloadV1, local: string) =>
-  target.entities.find(({ entityId }) => entityId.endsWith(`:entity.${local}`));
-
-/** The columns a count is read by; null in a design that has no counts. */
-function countColumns(target: StorageTargetPayloadV1) {
-  const count = entityOf(target, 'stock_count');
-  const line = entityOf(target, 'stock_count_line');
-  if (!count || !line) return null;
-  const relation = (local: string) => {
-    const found = target.relations.find(({ relationId }) =>
-      relationId.endsWith(`:relation.${local}`),
-    );
-    if (!found)
-      throw new InventoryPostingError(
-        'INVENTORY_POSTING_STORAGE_INVALID',
-        `stock count storage lacks ${local}`,
-      );
-    return quoted(found.relationColumn.physicalName);
-  };
-  const field = (local: string) => quoted(fulfillmentColumn(count, local));
-  const number = optionalColumn(line, 'stock_count_line_tracking_number');
-  return {
-    count: fulfillmentTable(count),
-    line: fulfillmentTable(line),
-    countId: quoted(count.recordIdentity.column),
-    countArchived: quoted(count.archive.archivedAtColumn),
-    countCompany: quoted(count.legalEntity!.column),
-    lineArchived: quoted(line.archive.archivedAtColumn),
-    lineCompany: quoted(line.legalEntity!.column),
-    countedAt: field('stock_count_counted_at'),
-    kind: field('stock_count_kind'),
-    location: field('stock_count_location_id'),
-    recordedAt: field('stock_count_recorded_at'),
-    state: field('stock_count_state'),
-    item: quoted(fulfillmentColumn(line, 'stock_count_line_item_id')),
-    number: number === null ? null : quoted(number),
-    session: relation('stock_count_line_session'),
-    supersedes: relation('stock_count_supersedes'),
-    posted: fulfillmentOption(count, 'stock_count_state', 'posted'),
-    reversal: fulfillmentOption(count, 'stock_count_kind', 'reversal'),
+/**
+ * Where the counts of a design are kept, as the posting engine resolved it: all
+ * this file knows of them. Names are as stored; `number`, the lot or serial, is
+ * null in a design without numbers.
+ */
+export interface PostedCounts {
+  readonly entityId: string;
+  readonly itemEntityId: string;
+  readonly placeEntityId: string;
+  readonly countedAtFieldId: string;
+  readonly table: string;
+  readonly id: string;
+  readonly company: string;
+  readonly archived: string;
+  readonly countedAt: string;
+  readonly recordedAt: string;
+  readonly kind: string;
+  readonly place: string;
+  readonly state: string;
+  readonly supersedes: string;
+  readonly posted: string;
+  readonly takenBack: string;
+  readonly line: {
+    readonly table: string;
+    readonly company: string;
+    readonly archived: string;
+    readonly count: string;
+    readonly item: string;
+    readonly number: string | null;
   };
 }
+
+const sql = ({ line, ...head }: PostedCounts) => ({
+  table: recordTable({ physicalTableName: head.table }),
+  id: quoted(head.id),
+  company: quoted(head.company),
+  archived: quoted(head.archived),
+  countedAt: quoted(head.countedAt),
+  recordedAt: quoted(head.recordedAt),
+  kind: quoted(head.kind),
+  place: quoted(head.place),
+  state: quoted(head.state),
+  supersedes: quoted(head.supersedes),
+  line: {
+    table: recordTable({ physicalTableName: line.table }),
+    company: quoted(line.company),
+    archived: quoted(line.archived),
+    count: quoted(line.count),
+    item: quoted(line.item),
+    number: line.number === null ? 'NULL::text' : `l.${quoted(line.number)}`,
+  },
+});
+
+const NAMED = 3;
+const canonicalNumber = (typed: string | null | undefined) =>
+  typed?.trim() ? canonicalStockTrackingNumber(typed) : '';
 
 const keyOf = ({ itemId, locationId, trackingNumber }: CountedStock) =>
   [
     itemId.toLowerCase(),
     locationId.toLowerCase(),
-    canonicalNumber(trackingNumber) ?? '',
+    canonicalNumber(trackingNumber),
   ].join('\u001f');
 
 /**
@@ -119,14 +124,15 @@ const keyOf = ({ itemId, locationId, trackingNumber }: CountedStock) =>
  */
 export async function countedAfter<Stock extends CountedStock>(
   client: PoolClient,
-  target: StorageTargetPayloadV1,
+  counts: PostedCounts,
   scope: Scope,
   company: string,
   stocks: readonly Stock[],
   since: string,
 ): Promise<Found<Stock>> {
-  const c = countColumns(target);
-  if (!c || !stocks.length) return [];
+  if (!stocks.length) return [];
+  const head = sql(counts);
+  const { line } = head;
   const { rows } = await client.query<{
     item: string;
     location: string;
@@ -134,30 +140,30 @@ export async function countedAfter<Stock extends CountedStock>(
     countId: string;
     countedAt: Date;
   }>(
-    `SELECT l.${c.item}::text AS item, c.${c.location}::text AS location,
-            ${c.number ? `l.${c.number}` : 'NULL::text'} AS number,
-            c.${c.countId}::text AS "countId", c.${c.countedAt} AS "countedAt"
-       FROM ${c.line} l
-       JOIN ${c.count} c
+    `SELECT l.${line.item}::text AS item, c.${head.place}::text AS location,
+            ${line.number} AS number,
+            c.${head.id}::text AS "countId", c.${head.countedAt} AS "countedAt"
+       FROM ${line.table} l
+       JOIN ${head.table} c
          ON c.tenant_id = l.tenant_id AND c.environment_id = l.environment_id
-        AND c.${c.countCompany} = l.${c.lineCompany}
-        AND c.${c.countId} = l.${c.session}
+        AND c.${head.company} = l.${line.company}
+        AND c.${head.id} = l.${line.count}
       WHERE l.tenant_id = $1 AND l.environment_id = $2
-        AND l.${c.lineCompany} = $3
-        AND l.${c.item} = ANY($4::uuid[])
-        AND l.${c.lineArchived} IS NULL
-        AND c.${c.location} = ANY($5::uuid[])
-        AND c.${c.countedAt} > $6::timestamptz
-        AND c.${c.state} = $7 AND c.${c.kind} <> $8
-        AND c.${c.countArchived} IS NULL
+        AND l.${line.company} = $3
+        AND l.${line.item} = ANY($4::uuid[])
+        AND l.${line.archived} IS NULL
+        AND c.${head.place} = ANY($5::uuid[])
+        AND c.${head.countedAt} > $6::timestamptz
+        AND c.${head.state} = $7 AND c.${head.kind} <> $8
+        AND c.${head.archived} IS NULL
         AND NOT EXISTS (
-          SELECT FROM ${c.count} back
+          SELECT FROM ${head.table} back
            WHERE back.tenant_id = $1 AND back.environment_id = $2
-             AND back.${c.countCompany} = $3
-             AND back.${c.supersedes} = c.${c.countId}
-             AND back.${c.state} = $7 AND back.${c.kind} = $8
-             AND back.${c.countArchived} IS NULL)
-      ORDER BY c.${c.countedAt}, c.${c.countId}`,
+             AND back.${head.company} = $3
+             AND back.${head.supersedes} = c.${head.id}
+             AND back.${head.state} = $7 AND back.${head.kind} = $8
+             AND back.${head.archived} IS NULL)
+      ORDER BY c.${head.countedAt}, c.${head.id}`,
     [
       scope.tenantId,
       scope.environmentId,
@@ -165,8 +171,8 @@ export async function countedAfter<Stock extends CountedStock>(
       [...new Set(stocks.map(({ itemId }) => itemId))],
       [...new Set(stocks.map(({ locationId }) => locationId))],
       since,
-      c.posted,
-      c.reversal,
+      counts.posted,
+      counts.takenBack,
     ],
   );
   const last = new Map(
@@ -212,7 +218,7 @@ interface CountedLine extends CountedStock {
  */
 export async function settledLater(
   client: PoolClient,
-  target: StorageTargetPayloadV1,
+  counts: PostedCounts,
   scope: Scope,
   count: PostingCount,
 ): Promise<Found<CountedLine>> {
@@ -227,19 +233,19 @@ export async function settledLater(
   if (!stocks.length) return [];
   let since: string | undefined = count.countedAt;
   if (count.takesBack !== null) {
-    const c = countColumns(target)!;
+    const head = sql(counts);
     since = (
       await client.query<{ at: Date | null }>(
-        `SELECT ${c.recordedAt} AS at FROM ${c.count}
+        `SELECT ${head.recordedAt} AS at FROM ${head.table}
           WHERE tenant_id = $1 AND environment_id = $2
-            AND ${c.countCompany} = $3 AND ${c.countId} = $4`,
+            AND ${head.company} = $3 AND ${head.id} = $4`,
         [scope.tenantId, scope.environmentId, count.company, count.takesBack],
       )
     ).rows[0]?.at?.toISOString();
     // Not a posted count: the engine's own check says so.
     if (since === undefined) return [];
   }
-  return countedAfter(client, target, scope, count.company, stocks, since);
+  return countedAfter(client, counts, scope, count.company, stocks, since);
 }
 
 /** The refusal of the engine and of Review. The lines travel in the details as
@@ -270,26 +276,24 @@ interface Reader {
 async function namesFor(
   reader: Reader,
   view: RequestRuntimeView,
-  target: StorageTargetPayloadV1,
+  source: PostedCounts,
   company: string,
   stocks: Found<CountedStock>,
 ) {
-  const count = entityOf(target, 'stock_count')!.entityId;
-  const ns = count.split(':')[0]!;
   const read = (entityId: string, ids: string[]) =>
     readRecordLabels(reader.queryGateway, view, entityId, ids, company, true);
   const items = await read(
-    `${ns}:entity.item`,
+    source.itemEntityId,
     stocks.map(({ itemId }) => itemId),
   );
   const places = await read(
-    `${ns}:entity.location`,
+    source.placeEntityId,
     stocks.map(({ locationId }) => locationId),
   );
   // The count itself is read whole, so its moment is told only to a person who
   // may read that too, not to one who may see names alone.
   const counts = new Map<string, { name: string; at: string | null }>();
-  const get = typeReadQuery(view, count);
+  const get = typeReadQuery(view, source.entityId);
   for (const id of get
     ? new Set(stocks.map(({ later }) => later.countId))
     : []) {
@@ -307,8 +311,8 @@ async function namesFor(
       .then((answer) => answer.records.find((one) => one.recordId === id))
       // A read that is refused shows nothing.
       .catch(() => undefined);
-    const name = recordLabel(row, recordLabelFields(view, count));
-    const counted = `${ns}:field.stock_count_counted_at`;
+    const name = recordLabel(row, recordLabelFields(view, source.entityId));
+    const counted = source.countedAtFieldId;
     const at = row?.withheldFieldIds?.includes(counted)
       ? undefined
       : row?.values[counted];
@@ -355,7 +359,7 @@ export async function countedLaterRefusal(
   error: unknown,
   reader: Reader,
   view: RequestRuntimeView,
-  target: StorageTargetPayloadV1,
+  source: PostedCounts,
   company: string,
 ): Promise<InventoryPostingError | null> {
   if (
@@ -366,7 +370,7 @@ export async function countedLaterRefusal(
     return null;
   const found = JSON.parse(error.details[FOUND]) as Found<CountedLine>;
   const shown = found.slice(0, NAMED);
-  const names = await namesFor(reader, view, target, company, shown);
+  const names = await namesFor(reader, view, source, company, shown);
   const lines =
     shown
       .map((line) => {
@@ -388,7 +392,7 @@ export async function countedLaterRefusal(
 export async function countedLaterWords(
   reader: Reader,
   view: RequestRuntimeView,
-  target: StorageTargetPayloadV1,
+  source: PostedCounts,
   company: string,
   effectiveAt: string,
   stocks: readonly CountedStock[],
@@ -396,13 +400,13 @@ export async function countedLaterWords(
   const context = trustedContextForRequestRuntimeView(view);
   const found = await withRecordWrite(reader.pool, context, (client) =>
     withModuleRuntimeRole(client, () =>
-      countedAfter(client, target, context, company, stocks, effectiveAt),
+      countedAfter(client, source, context, company, stocks, effectiveAt),
     ),
   );
   const each = [...new Map(found.map((one) => [keyOf(one), one])).values()];
   if (!each.length) return '';
   const shown = each.slice(0, NAMED);
-  const names = await namesFor(reader, view, target, company, shown);
+  const names = await namesFor(reader, view, source, company, shown);
   const said = shown.map((stock) => {
     const count = names.count(stock.later);
     return `${names.item(stock)} at ${names.place(stock)}${count ? `${count.moment ? ` on ${count.moment}` : ''} (count ${count.name})` : ''}`;

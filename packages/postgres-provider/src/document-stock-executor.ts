@@ -61,6 +61,7 @@ import {
 import {
   PostgresInventoryPostingService,
   documentStockCompanionId,
+  postedCountsOf,
   INVENTORY_POSTING_CAPABILITY_ID,
   INVENTORY_POSTING_CAPABILITY_VERSION,
   requireDocumentReads,
@@ -763,7 +764,7 @@ export class DocumentStockExecutor {
     const later = await countedLaterWords(
       this.service,
       request.view,
-      this.storage,
+      postedCountsOf(this.storage),
       request.company,
       image.effectiveAt,
       image.lines.map((l) => ({

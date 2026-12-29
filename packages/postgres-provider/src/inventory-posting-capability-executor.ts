@@ -59,6 +59,7 @@ import {
   INVENTORY_POSTING_DEPENDENCY_SET_ROOT,
   InventoryPostingError,
   PostgresInventoryPostingService,
+  postedCountsOf,
   translateInventoryPostingError,
   type InventoryAdjustmentPostingCommandV1,
   type InventoryTransferPostingCommandV1,
@@ -643,12 +644,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     return {
       company: draft.legalEntityId,
       entityId: this.#binding.transaction.entityId,
-      effectiveAt: requiredInstant(
-        draft.values[
-          fieldId(draft.values, 'inventory_transaction_effective_at')
-        ],
-        'effectiveAt',
-      ),
+      effectiveAt: momentOf(draft),
       lines: transferLines(draft),
     };
   }
@@ -662,12 +658,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
       company: draft.legalEntityId,
       effect: 'adjustment',
       entityId: this.#binding.transaction.entityId,
-      effectiveAt: requiredInstant(
-        draft.values[
-          fieldId(draft.values, 'inventory_transaction_effective_at')
-        ],
-        'effectiveAt',
-      ),
+      effectiveAt: momentOf(draft),
       reversal: false,
       opening: isOpening(draft),
       lines: adjustmentLines(draft).map((line) => ({
@@ -707,16 +698,16 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
 
   /** COUNT-ORDER-1: the words of Post's own refusal, before the yes. */
   async #settledLater(
-    request: TaskStepPreviewRequest,
+    request: Pick<TaskStepPreviewRequest, 'context' | 'view'>,
     document: DifferenceDocument,
     count: HydratedStockCount,
-  ): Promise<string | null> {
+  ): Promise<InventoryPostingError | null> {
     const found = await withTrustedRequestTransaction(
       this.context.pool,
       request.context,
       (client) =>
         withModuleRuntimeRole(client, () =>
-          settledLater(client, this.storage, request.context, {
+          settledLater(client, postedCountsOf(this.storage), request.context, {
             company: document.company,
             locationId: count.locationId,
             countedAt: count.countedAt,
@@ -731,14 +722,13 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         ),
     );
     if (!found.length) return null;
-    const refusal = await countedLaterRefusal(
+    return countedLaterRefusal(
       countedLaterError(found, document.reversal),
       this.context,
       request.view,
-      this.storage,
+      postedCountsOf(this.storage),
       document.company,
     );
-    return refusal!.details.sentence!;
   }
 
   /** COUNT-ORDER-1: what this document moves that was counted since. */
@@ -749,14 +739,9 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
     return countedLaterWords(
       this.context,
       view,
-      this.storage,
+      postedCountsOf(this.storage),
       draft.legalEntityId,
-      requiredInstant(
-        draft.values[
-          fieldId(draft.values, 'inventory_transaction_effective_at')
-        ],
-        'effectiveAt',
-      ),
+      momentOf(draft),
       draft.lines.flatMap(
         ({ itemId, trackingNumber, fromLocationId, toLocationId }) =>
           [fromLocationId, toLocationId].flatMap((locationId) =>
@@ -823,7 +808,8 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
         revision === request.expectedRevision
           ? await this.#settledLater(request, document, count)
           : null;
-      if (refused) return { kind: 'refused', message: refused };
+      if (refused)
+        return { kind: 'refused', message: refused.details.sentence! };
     } else if (route === 'document') {
       const draft = await this.#readDraft(
         request,
@@ -985,11 +971,39 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
           error,
           this.context,
           request.view,
-          this.storage,
+          postedCountsOf(this.storage),
           count.hydrated.legalEntityId,
         )) ?? error
       );
     };
+    // Its lines are the ones of the count it takes back, which Review derives:
+    // told here already, and asked again by Post under the stock locks.
+    const { hydrated } = count;
+    if (
+      count.command === 'review' &&
+      document.reversal &&
+      hydrated.supersedesStockCountId !== null &&
+      hydrated.currentRevision === input.expectedRevision
+    ) {
+      const original = await hydrateStockCount(
+        this.context,
+        this.#count!,
+        request.context,
+        hydrated.supersedesStockCountId,
+      );
+      const refused =
+        original.legalEntityId === document.company
+          ? await this.#settledLater(
+              request,
+              {
+                ...document,
+                lines: (await this.#counted(request, original)).lines,
+              },
+              hydrated,
+            )
+          : null;
+      if (refused) throw refused;
+    }
     const trust =
       count.command === 'post'
         ? (
@@ -1014,7 +1028,7 @@ class InventoryPostingCapabilityExecutor implements RegisteredCapabilityOperatio
             count.command,
             input,
             count.hydrated.legalEntityId,
-          ).catch(named);
+          );
     let readBack;
     try {
       readBack = await this.context.queryGateway.invoke(request.view, {
@@ -1208,10 +1222,7 @@ function commandEnvelope(
       policyVersion: request.policyVersion,
     }),
     channel: request.channel,
-    effectiveAt: requiredInstant(
-      draft.values[fieldId(draft.values, 'inventory_transaction_effective_at')],
-      'effectiveAt',
-    ),
+    effectiveAt: momentOf(draft),
     idempotencyKey: request.idempotencyKey,
     legalEntityId: draft.legalEntityId,
     reason: Object.freeze({
@@ -1306,6 +1317,14 @@ function trackingOf(line: { readonly trackingNumber: string | null }) {
 function reasonCode(draft: HydratedAdjustmentDraft): string | null {
   return nullableText(
     draft.values[fieldId(draft.values, 'inventory_transaction_reason_code')],
+  );
+}
+
+/** The moment the document states its stock moved. */
+function momentOf(draft: HydratedAdjustmentDraft): string {
+  return requiredInstant(
+    draft.values[fieldId(draft.values, 'inventory_transaction_effective_at')],
+    'effectiveAt',
   );
 }
 

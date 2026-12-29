@@ -17,7 +17,6 @@ import {
   InventoryPostingError,
   type InventoryStockCountPostingCommandV2,
 } from './inventory-posting-service.js';
-import { countedLaterError, settledLater } from './later-count.js';
 import { loadInventoryPostingConfiguration } from './migrations.js';
 import {
   auditFieldId,
@@ -100,8 +99,6 @@ export interface StockCountBinding {
   readonly states: Readonly<Record<CountState, string>>;
   /** Count types whose Start lists no product: the counter adds each. */
   readonly startsEmpty: ReadonlySet<string>;
-  /** The design all of this was read from. */
-  readonly storage: StorageTargetPayloadV1;
   readonly countTypeFieldId: string;
   /** The type of a count of what was there when the books started. */
   readonly openingType: string;
@@ -239,7 +236,6 @@ export function stockCountBinding(
       posted: requiredOption(state, 'stock_count_state_posted'),
       reviewed: requiredOption(state, 'stock_count_state_reviewed'),
     }),
-    storage,
     startsEmpty: new Set(
       ['correction', 'opening'].map((type) =>
         requiredOption(
@@ -1006,20 +1002,6 @@ async function deriveReversalLines(
       reversed,
     ],
   );
-  // COUNT-ORDER-1: told here already; Post asks it again under the stock locks.
-  const settled = await settledLater(client, binding.storage, request.context, {
-    company: count.legalEntityId,
-    locationId: count.locationId,
-    countedAt: count.countedAt,
-    takesBack: reversed,
-    lines: original.lines.map((line) => ({
-      line: line.lineNumber,
-      itemId: line.itemId,
-      trackingNumber: line.trackingNumber,
-      difference: line.varianceQuantity,
-    })),
-  });
-  if (settled.length) throw countedLaterError(settled, true);
   const bySourceLine = new Map(
     movements.rows.map((row) => [String(row.sourceLine), row]),
   );
