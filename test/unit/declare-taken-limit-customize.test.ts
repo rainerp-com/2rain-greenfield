@@ -65,7 +65,7 @@ const limit = {
   total: id('field.custom_pool_drawn'),
   atMost: id('field.custom_pool_agreed'),
 };
-const { atMost: _, ...off } = limit;
+const off = { kind: limit.kind, entity: limit.entity, total: limit.total };
 const parse = (input: unknown) => {
   const parsed = customization.parseCustomizationPatch(input);
   assert.equal(parsed.status, 'parsed', JSON.stringify(parsed));
