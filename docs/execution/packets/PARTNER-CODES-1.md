@@ -1,8 +1,8 @@
 # PARTNER-CODES-1 — a code or a name that belongs to one partner
 
-Status: BUILDING
+Status: BUILT (gates green in lane; full CI rides the orchestrator batch)
 CI tier: pull request
-Branch `packet/PARTNER-CODES-1` from `packet/BATCH-286` 95b47e264; 0d9effdda is merged. Critical by content: rights, company separation, a rule held in the write's transaction. The orchestrator saw the design at 73a25296c and gave six rulings; all six are built.
+Branch `packet/PARTNER-CODES-1` from `packet/BATCH-286` 95b47e264; 59997560e is merged. Critical by content: rights, company separation, a rule held in the write's transaction. The orchestrator saw the design at 73a25296c and gave six rulings; all six are built.
 
 **Which blocks make this, and can a company build the same without us?** Yes. The codes are rows of a record type the company makes itself: two links it must have, a text it must have, and another text if it wants. One new block, "Codes of a partner" (`declarePartnerCodes`), says how those rows are read. Nothing names a trade, a type or a field.
 
@@ -42,7 +42,13 @@ In the browser, from the last key to the answer: by code 241 to 269 ms, by name 
 - The box beside a plain list to choose from is an addition of ours: such a list cannot be searched, so a code had no way in.
 - Two rows that give the same code to the same thing are allowed: they say nothing else, and a merge can lead to them.
 
-GATES_HERE
+## Gates (Node 22.22.2, PostgreSQL 16; the program's files are those of dabe6ad7b)
+- Done when: `partner-codes` (rule, two at once, rights, companies, files, taken off), `partner-codes-clicks` (boxes, learning, scan, paper, search, assistant, 20,000 codes), `partner-codes-customize-clicks` (on and off by clicking). All on made-up types.
+- PostgreSQL neighbours, 18 files, 0 failed: `record-codes`, `-import`, `-merged`; `file-import`, `-rights`, `-clicks`; `paper-names`, `-issued`, `-clicks`; `linked-paper`; `scan-forms-clicks`, `scan-starts-clicks`, `scan-lines-kept-clicks`; `find-anything`, `unique-scope`, `staff-open-kinds`, `link-later`, `approved-amount`.
+- All unit and integration files, in two parts because the first run reached its time limit. Seven reds, each green again alone: five closed lists and fingerprints that lacked the new part, one older commit missing in this shallow copy, one that wants a committed tree. The recorded pages moved in their script only; the assistant's words grew by this one kind only. The new part goes with every other part of Customize (`part-pairs`), none refused.
+- Compiler and assistant 355 passed; two timed ones and one that reads an older commit are green alone. Types, eslint, prettier, `regen-shared --check`, `check-expected-red.sh`: green.
+- Architecture 509 passed. Eight red that this machine cannot do, for the orchestrator to run: three "matrix pre-lock guard" and "refuses to start", "matrix lock and legacy-process waits", two on recording a lease (no Docker, user root), and two of `ci-checkout` (shallow history).
+- NOT VERIFIED: the full CI; `check-records.sh`, which stops here on a commit the shallow copy lacks; a real scanner; a live model.
 
 ## Test it yourself
 1. Customize: add the types Partner, Thing and Code (a text "Number"), with two required links from Code to the others. "Codes of a partner", Code: choose the two links and the text, publish.
