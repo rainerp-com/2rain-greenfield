@@ -7,7 +7,7 @@
       "claim": "The AI cannot change the settings that govern it: ai_require_owner refuses an AI employee caller even when it holds the manager role (and with it the manage permission).",
       "file": "db/migrations/0156_ai_employee_accounts.sql",
       "original": "  IF p IS NULL OR platform.is_ai_employee(t, e, p)\n",
-      "replacement": "  IF p IS NULL\n",
+      "replacement": "  IF p IS NULL OR (false AND platform.is_ai_employee(t, e, p))\n",
       "test": {
         "files": ["test/postgres/ai-employee.test.ts"]
       },
@@ -182,7 +182,7 @@
       "claim": "Review fix 1: an AI employee never holds staff decision authority, even with the manager role and an eligibility event.",
       "file": "db/migrations/0156_ai_employee_accounts.sql",
       "original": "    OR platform.is_ai_employee(t,e,p)\n",
-      "replacement": "",
+      "replacement": "    OR (false AND platform.is_ai_employee(t,e,p))\n",
       "test": {
         "files": ["test/postgres/ai-employee.test.ts"]
       },

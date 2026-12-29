@@ -25,6 +25,7 @@ import {
   SemanticQueryPolicyDeniedError,
   SEMANTIC_QUERY_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-query-gateway.js';
+import { writesOf } from '../helpers/definer-writes.js';
 import {
   NS,
   QUILLONS,
@@ -683,12 +684,90 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           await spend(pools.runtime, table);
         }
         await pool.query('DROP FUNCTION public.door_probe(regclass)');
-        const { rows: guarded } = await pool.query<{ tab: string }>(
-          `SELECT g.tgrelid::regclass::text AS tab FROM pg_trigger g WHERE g.tgname='standing_never_a_person'
-             AND NOT EXISTS (SELECT FROM pg_trigger x WHERE x.tgrelid=g.tgrelid AND x.tgname='program_never_decides')`,
-        );
-        assert.deepEqual(guarded, []);
         await world.close(held);
+      },
+    );
+
+    await t.test(
+      'the answering login writes three tables of the platform and no other, whatever function it runs',
+      async () => {
+        const open = {
+          'platform.trust_action_invocations':
+            'the trail row of a program, held by its own guard',
+          'platform.connection_calls': 'its call: taken and closed',
+          'platform.connection_refusals': 'the count of what it refused',
+        };
+        const { rows: bare } = await pool.query<{ name: string }>(
+          `SELECT c.oid::regclass::text AS name FROM pg_class c
+            WHERE c.relnamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace) AND c.relkind IN ('r','p')
+              AND NOT EXISTS (SELECT FROM pg_trigger g WHERE g.tgrelid=c.oid AND g.tgname='program_never_writes' AND g.tgenabled='O')`,
+        );
+        assert.deepEqual(
+          bare.map((row) => row.name).sort(),
+          Object.keys(open).sort(),
+          'a new table: SELECT north_star_internal.program_guard_tables(); at the end of its migration',
+        );
+        // The same from the other side: every function with rights of its own
+        // that this login may run, and all that it writes.
+        const { rows: functions } = await pool.query<{
+          name: string;
+          source: string;
+          run: boolean;
+        }>(
+          `SELECT p.pronamespace::regnamespace||'.'||p.proname AS name, p.prosrc AS source,
+              p.prosecdef AND p.prorettype<>'trigger'::regtype AND has_function_privilege('north_star_program',p.oid,'EXECUTE') AS run
+             FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)`,
+        );
+        const writes = writesOf(functions);
+        const runs = [
+          ...new Set(
+            functions.filter(({ run }) => run).map(({ name }) => name),
+          ),
+        ].sort();
+        assert.ok(runs.length > 400, `only ${runs.length} were read`);
+        assert.ok(
+          writes('platform.fixed_asset_dispose').tables.includes(
+            'platform.ledger_entries',
+          ),
+          'what a called function writes is not read',
+        );
+        const known = new Set(
+          (
+            await pool.query<{ name: string }>(
+              `SELECT c.oid::regclass::text AS name FROM pg_class c WHERE c.relkind IN ('r','p')
+                AND c.relnamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace)`,
+            )
+          ).rows.map((row) => row.name),
+        );
+        assert.deepEqual(
+          runs.flatMap((name) =>
+            writes(name)
+              .tables.filter((table) => !known.has(table))
+              .map((table) => `${name} writes ${table}`),
+          ),
+          [],
+          'a table that is not read as one',
+        );
+        // Records of the company's own types, whose table such a function puts
+        // together. Each writes a guarded table in the same call, so it is
+        // refused as a whole.
+        const records: Readonly<Record<string, string>> = {
+          'north_star_internal.credit_limit_begin':
+            'platform.credit_limit_starts',
+          'platform.card_prepare': 'platform.card_collections',
+          'platform.card_recover': 'platform.card_collections',
+          'platform.custody_append': 'platform.custody_grant_uses',
+          'platform.ledger_apply_document_post':
+            'platform.ledger_approval_grants',
+          'platform.ledger_apply_stock_setup':
+            'platform.ledger_approval_grants',
+        };
+        assert.deepEqual(
+          runs.filter((name) => writes(name).dynamic),
+          Object.keys(records),
+        );
+        for (const [name, table] of Object.entries(records))
+          assert.ok(writes(name).tables.includes(table), `${name}: ${table}`);
       },
     );
 
@@ -896,7 +975,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
             'its own scope: names it',
           'north_star_internal.is_not_a_person': 'names it',
           'north_star_internal.program_call': 'for it alone',
-          'north_star_internal.program_never_decides': 'refuses it',
+          'north_star_internal.program_guard_tables': 'refuses it',
           'north_star_internal.program_row_allowed': 'names it',
           'north_star_internal.staff_change_admission_written':
             'writes down who it was',
@@ -932,7 +1011,7 @@ test('a program reads one list through the door, and nothing else', async (t) =>
           `SELECT policyname AS name FROM pg_policies
              WHERE permissive='RESTRICTIVE' OR regexp_replace(coalesce(qual,'')||coalesce(with_check,''),
                'CURRENT_USER = ''north_star_(receipt|fulfillment)_projection_writer''','','g') ~* 'session_user|current_user|north_star_runtime'
-           UNION ALL SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND pg_get_triggerdef(oid) ~* 'session_user|current_user|''north_star_(runtime|program)'
+           UNION ALL SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname<>'program_never_writes' AND pg_get_triggerdef(oid) ~* 'session_user|current_user|''north_star_(runtime|program)'
            UNION ALL SELECT conname FROM pg_constraint WHERE pg_get_constraintdef(oid) ~* 'session_user|current_user'`,
         );
         assert.deepEqual(others, []);

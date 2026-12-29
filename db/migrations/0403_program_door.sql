@@ -88,10 +88,10 @@ CREATE TRIGGER program_stands_in_its_company BEFORE INSERT OR UPDATE ON platform
 -- Who asked only "is it an AI employee" took everybody else for a person. These are a
 -- person's to do, so they ask the one question. The rest, each with its reason, is
 -- listed in test/postgres/program-door.test.ts.
--- Each is taken as it stands and one question in it is exchanged; that all of them were
--- found is held by the same test, against the installed database.
+-- Each is taken as it stands and one question in it is exchanged; one that is not found
+-- stops the installation.
 DO $$ DECLARE x record; BEGIN
-  FOR x IN SELECT p.oid, v.original, v.replacement FROM (VALUES
+  FOR x IN SELECT p.oid, v.named, v.original, v.replacement FROM (VALUES
     ('north_star_internal', 'staff_require_decision_authority', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
     ('north_star_internal', 'ai_require_owner', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
     ('platform', 'ai_employee_issue', 'platform.is_ai_employee(', 'north_star_internal.is_not_a_person('),
@@ -116,7 +116,8 @@ DO $$ DECLARE x record; BEGIN
     ('north_star_internal', 'inventory_business_period', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'','),
     ('north_star_internal', 'advance_semantic_aggregate_generation', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'',')
   ) AS v(place, named, original, replacement)
-    JOIN pg_catalog.pg_proc p ON p.pronamespace = v.place::regnamespace AND p.proname = v.named AND strpos(p.prosrc, v.original) > 0 LOOP
+    LEFT JOIN pg_catalog.pg_proc p ON p.pronamespace = v.place::regnamespace AND p.proname = v.named AND strpos(p.prosrc, v.original) > 0 LOOP
+    IF x.oid IS NULL THEN RAISE EXCEPTION 'program door: % no longer asks what is exchanged here', x.named; END IF;
     EXECUTE replace(pg_catalog.pg_get_functiondef(x.oid), x.original, x.replacement); END LOOP; END $$;
 
 -- ---------------------------------------------------------------------------
@@ -394,17 +395,28 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$ BE
 CREATE TRIGGER program_change_attribution_guard BEFORE INSERT ON platform.trust_business_change_documents
   FOR EACH ROW EXECUTE FUNCTION north_star_internal.program_change_attribution_guard();
 
--- That login says and spends no yes, and gives nobody a right: not one row of any table
--- where a person is written down (0245's own list), nor of the rights themselves.
-CREATE FUNCTION north_star_internal.program_never_decides() RETURNS trigger
+-- Beside that row the answering login writes nothing of the platform's: no posting, no
+-- yes, no approval, no right, no setting, in nobody's name. It inherits the right to run
+-- some two hundred functions that write as the person a setting names, so it is refused at
+-- the tables, where the rights of a function do not help. Every table refuses it but these
+-- three; a slice that lets a program do more takes a table off with its own read.
+-- A migration that makes a table calls this at its end (program-door.test.ts says so).
+CREATE FUNCTION north_star_internal.program_never_writes() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$ BEGIN
-  IF session_user = 'north_star_program' THEN RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END IF;
-  RETURN NULL; END $$;
-DO $$ DECLARE tab regclass; BEGIN
-  FOR tab IN SELECT g.tgrelid FROM pg_catalog.pg_trigger g WHERE g.tgname = 'standing_never_a_person'
-    UNION SELECT 'platform.current_policy_roles'::regclass UNION SELECT 'platform.current_policy_permission_grants'::regclass LOOP
-    EXECUTE format('CREATE TRIGGER program_never_decides BEFORE INSERT OR UPDATE OR DELETE ON %s
-      FOR EACH STATEMENT EXECUTE FUNCTION north_star_internal.program_never_decides()', tab); END LOOP; END $$;
+  RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END $$;
+CREATE FUNCTION north_star_internal.program_guard_tables() RETURNS integer
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE tab regclass; guarded integer := 0; BEGIN
+  FOR tab IN SELECT c.oid FROM pg_catalog.pg_class c
+      WHERE c.relnamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace) AND c.relkind IN ('r', 'p')
+        AND c.oid <> ALL (ARRAY['platform.trust_action_invocations', 'platform.connection_calls', 'platform.connection_refusals']::regclass[])
+        AND NOT EXISTS (SELECT FROM pg_catalog.pg_trigger g WHERE g.tgrelid = c.oid AND g.tgname = 'program_never_writes')
+      ORDER BY c.oid::regclass::text LOOP
+    EXECUTE format('CREATE TRIGGER program_never_writes BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON %s
+      FOR EACH STATEMENT WHEN (session_user = ''north_star_program'') EXECUTE FUNCTION north_star_internal.program_never_writes()', tab);
+    guarded := guarded + 1; END LOOP;
+  RETURN guarded; END $$;
+SELECT north_star_internal.program_guard_tables();
 
 -- ---------------------------------------------------------------------------
 -- 6. Who may run what.

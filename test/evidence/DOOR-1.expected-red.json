@@ -122,23 +122,6 @@
       ]
     },
     {
-      "name": "door-1-no-yes-on-that-login",
-      "claim": "That login writes and spends no confirmation and no approval, with any function's rights.",
-      "file": "db/migrations/0403_program_door.sql",
-      "original": "  IF session_user = 'north_star_program' THEN RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END IF;\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/program-door.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/program-door.test.ts",
-          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "an approval in confirmation_grants"
-        }
-      ]
-    },
-    {
       "name": "door-1-trail-needs-its-call",
       "claim": "A row of a program needs its live call.",
       "file": "db/migrations/0403_program_door.sql",
@@ -275,28 +258,6 @@
       ]
     },
     {
-      "name": "door-1-scope-of-that-login",
-      "claim": "A check that holds the pages' login to its own customer holds the answering login too.",
-      "file": "db/migrations/0403_program_door.sql",
-      "original": "    ('north_star_internal', 'inventory_business_period', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'','),\n",
-      "replacement": "",
-      "test": {
-        "files": ["test/postgres/program-door.test.ts"]
-      },
-      "kills": [
-        {
-          "file": "test/postgres/program-door.test.ts",
-          "name": "whatever asks for a login by name asks the answering one no less",
-          "expected": "Missing expected rejection"
-        },
-        {
-          "file": "test/postgres/program-door.test.ts",
-          "name": "who asks only for an AI employee or a robot is listed with its reason",
-          "expected": "inventory_business_period"
-        }
-      ]
-    },
-    {
       "name": "door-1-no-key-for-anothers-kind",
       "claim": "A connection whose sealed keys another login opens takes no key of a program.",
       "file": "db/migrations/0403_program_door.sql",
@@ -310,6 +271,75 @@
           "file": "test/postgres/program-door.test.ts",
           "name": "a connection whose keys another login opens takes no key of a program",
           "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-1-no-yes-on-that-login",
+      "claim": "That login writes and spends no confirmation and no approval, with any function's rights.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  RAISE EXCEPTION 'program.needsAPerson' USING ERRCODE = '42501'; END ",
+      "replacement": "  RETURN NULL; END ",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "an approval in confirmation_grants"
+        }
+      ]
+    },
+    {
+      "name": "door-1-books-nothing",
+      "claim": "That login posts nothing in the books, though it may run the functions that do and names a person who may.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "'platform.connection_calls', 'platform.connection_refusals']::regclass[])",
+      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.ledger_entries', 'platform.ledger_lines', 'platform.ledger_balances', 'platform.ledger_dimension_sets', 'platform.ledger_entry_counters', 'platform.fixed_assets', 'platform.fixed_asset_depreciations']::regclass[])",
+      "test": {
+        "files": ["test/postgres/fixed-assets.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/fixed-assets.test.ts",
+          "name": "the answering login of a program books nothing for a person who may",
+          "expected": "the answering login ran platform.fixed_asset_register"
+        }
+      ]
+    },
+    {
+      "name": "door-1-every-table-refuses-it",
+      "claim": "A table of the platform that does not refuse that login is found.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "'platform.connection_calls', 'platform.connection_refusals']::regclass[])",
+      "replacement": "'platform.connection_calls', 'platform.connection_refusals', 'platform.document_tolerances']::regclass[])",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login writes three tables of the platform and no other, whatever function it runs",
+          "expected": "platform.document_tolerances"
+        }
+      ]
+    },
+    {
+      "name": "door-1-closing-only-looks",
+      "claim": "Closing a page of a program only looks at its call: the transaction may not lock.",
+      "file": "packages/postgres-provider/src/request-context.ts",
+      "original": "        whoActs(identity).kind === 'program' ? 'read' : 'write',",
+      "replacement": "        'write',",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"],
+        "namePattern": "^(?:a program reads one list through the door, and nothing else|switched off in the middle of a page: the page is not sent)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "switched off in the middle of a page: the page is not sent",
+          "expected": "read-only transaction"
         }
       ]
     }
