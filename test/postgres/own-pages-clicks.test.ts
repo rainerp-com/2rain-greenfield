@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import test, { after, afterEach, before } from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import { renderScanAnswer } from '../../apps/web/src/surface-launcher.js';
 import { scriptedModel } from '../../packages/operations-agent/src/index.js';
 import {
   firstPageWorld,
@@ -149,6 +150,35 @@ test('what is typed is asked about before it goes: Close, another row, a form’
   await page.locator('[data-own-close]').click();
   await on.panel().waitFor({ state: 'hidden' });
   assert.equal(await on.row('Round 2').count(), 1);
+});
+
+test('a scan on the page takes nobody away from what is typed beside it', async () => {
+  const { page } = clicks;
+  await on.open(on.yard());
+  await on.row('Round 2').getByRole('link', { name: /^Edit/u }).click();
+  const name = on.beside().getByLabel('Name', { exact: false }).first();
+  await name.fill('Round 2 half');
+  const there = page.url();
+  const record = on.row('Round 3').locator('a.record-link');
+  const href = (await record.getAttribute('href'))!;
+  // The one code of a record whose page the scan would open.
+  await page.route(/[?&]scanned=/u, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: renderScanAnswer(
+        [{ entityId: ROUND, recordId: ROUND, href, label: 'Round 3' }],
+        false,
+      ),
+    }),
+  );
+  // The page around the panel has the focus; the scanner types there.
+  await page.locator('#own-page-title').focus();
+  await page.keyboard.type('R-0003');
+  await page.keyboard.press('Enter');
+  const said = page.locator('[data-scan-said]');
+  await said.getByText('Round 3 has no place on this form.').waitFor();
+  assert.equal(page.url(), there);
+  assert.equal(await name.inputValue(), 'Round 2 half');
 });
 
 test('new-record-from-the-page, and a value typed in a row', async () => {
