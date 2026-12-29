@@ -1,53 +1,50 @@
 # OUTSIDE-1-JOIN — the outside pages, the door, the visitor, the price of time and the company's own pages, joined
 
-Status: BUILDING
+Status: BUILT
 CI tier: pull request
-Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
+Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626; it becomes batch 289. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
 no password, process, page or address, and the installer's word `outsideDoor` is stored for no company, also not in a seed or the demo.
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The join adds no block, page or engine. The pages are the blocks of PAGES-1 and OUTSIDE-1; the proofs are on made-up types.
 
 ## Heads in it (merged as merges, in this order)
-batch 286 `8362754479`, again `5402467863` and as built `95b47e2644` · PAGES-1 as built `c563d73d57` · OUTSIDE-1-VISITOR (the door in it) `9ad58de98c` · the visitor as built `9ac35638e0` ·
-OUTSIDE-1-PRICE `f93ef867be` · COST-FOLLOW-1 `2728ffd23e` · **batch 287 `e254341536`**, exactly that head. Not in it: `packet/DATES-PRICE-1`, `packet/OUTSIDE-1-PICTURES`.
+batch 286 `8362754479`, `5402467863`, `95b47e2644` · PAGES-1 `c563d73d57` · OUTSIDE-1-VISITOR (the door in it) `9ad58de98c`, as built `9ac35638e0` · OUTSIDE-1-PRICE `f93ef867be` · COST-FOLLOW-1 `2728ffd23e` ·
+batch 287 `e254341536` · **BUILT-IN-OUT-1 `2db8f127c3`**, exactly that commit (it holds batch 287 at `1144b05546`). Not in it: `packet/DATES-PRICE-1`, `packet/OUTSIDE-1-PICTURES`, batch 288.
+Accepted before BUILT-IN-OUT-1: `d07ddd0491` (`claude/review-OUTSIDE-1-JOIN-code-2`). What was settled and cured up to there stands in this file at that commit.
 
-## Steps of OUTSIDE-1.md section 11
-The outside page takes `outsidePartSchema`, `partsStandOnce`, `pagePartKey` and the form of `page-form.ts`; its own union, spelling, layouts and form are gone. Our limits stay (32, 16, 8, 4,000),
-and so do `outsidePageProblem` and `outsidePartChoices`. **Proof:** `outside-page-stored.test.ts`: three kinds written by hand, with bytes and digests taken on 9ad58de98c, before the move.
+## What an owner can put on an outside page of the application as it ships
+Words, links to other outside pages, and records of the customers and suppliers, items and locations (once the company adds the yes-or-no field that says which ones), of its companies and of journal drafts by stage.
+No shipped record type has a link to a customer, and none is an order, slip, invoice, bill or payment: a page for one customer shows records only of types that the company makes itself, with that link.
 
-## Conflicts that were more than two lists
+## The merge of BUILT-IN-OUT-1
 | Place | How it was settled |
 |---|---|
-| `surface-runtime.ts`, start of a page (PAGES-1, 286) | The frame is asked first, then a scan, then the company's own page, then an address that starts a button. A list piece takes no scan and starts nothing. |
-| `app-server.ts` `writeHtml` (PAGES-1, 286) | First what a frame changes, then the page script, so the script's text is not read as tags. |
-| `billing-quote.ts` (PRICE, main) | One `askingTheRecordOnly`, main's. `start: planned?.start ?? booked.start` beside the worked-out `booked`; `calledOff` and `asOf` both stay. No path of a bill changed. |
-| `builder.ts`; `declare-first-page.ts`, `change-member.ts` | The control `texts` once, PAGES-1's, with `shown`; PAGES-1's words, ours were a shorter form of the old ones. |
-| `outside-costs.ts` (COST-FOLLOW-1) | `writesOf` is gone; `fillsOf` and the copies ask `design-writes.ts`. Left out of the costs is only what goes into the amount a customer is billed (P1 below); a copied mark-up stays followed. **Digests:** on the test designs one kind changes, the lines of a view, for the list knows that the engine fills their link and number. **Less is offered outside:** the unit cost of a receipt line and the unit price of a purchase line start from an item's cost on their forms, so "Show outside" offers them no more (two limits of OUTSIDE-1's record). |
-| `design-writes.test.ts` (287) | Both sides ruled on the 28 steps of batch 286. Each has one ruling now, 287's, read again beside what the step writes: `fillLines` and `clockInNamed` are followed, no other copies a cost. `declareRecordCodes` and `recordCodes` stand once. Our own sections and kinds are added to it. |
-| `company-rule-pins.json` (287) | Three digests are new. Taken apart by kind of change, all 105 read as on our side or as on 287's, none as on neither, and what the form offers is the old plus both additions. |
-| lists of tests and shards, `ci.yml` (287) | 287's side, then the repository's tools: `regen-shared --after-merge`, `pack-postgres-shards`. `ci.yml` is 287's file with the lists made anew; the plain merge had held `postgres-b` twice. No job, shard or file stands twice. |
+| `ci.yml`, `package.json`, `reachability-producers.ts` | BUILT-IN-OUT-1's side, with the tests of both in the lists; then `regen-shared --after-merge`, `pack-postgres-shards`. 863 shards; no job, shard or file twice. |
+| `company-rule-pins.json` | Three digests are new. Taken apart by kind of change, all 105 read as on one of the two sides, none as on neither: ours are `declareFirstPage`, `declareOutsideView`, `declareOutsidePage`, the starting value and the set; theirs `addField` and `saveWorkflow`. What the form offers is each side's additions beside each other; the prompt is theirs. |
+| picture of a fresh installation, shipped and frozen design | Made anew. On the frozen design our migrations add the same 81 entries as before the merge. On the shipped one they add 45: one right and one policy less for each of the 18 record types that went. |
+| recorded pages (`section-blocks-s1`) | Taken anew. Our page script and style sheet differ in 104 lines, the same as before this merge; PAGES-1 had left them. |
 
-## Where git merged alone, and what was found there
-- **Cured, red first:** a scan on a page of the company's own went away from what was typed in the panel beside it (`scan-client.ts`; `own-pages-clicks`). **Cured:** an address with `surface` and `outside` put the preview of an outside page into a frame of ours; now never (`WHOLE_WINDOW_ONLY`; `outside-preview`).
-- **Cured, read-only price:** a record billed by use, cancelled after its agreed start and never out, would have been priced as if it had been out; its bill asks nothing. Now 0.00
-  and "It was cancelled." (`price-of-time-cancelled`, with a control). One line cancelled alone, as the design note asks, cannot exist: Customize and the compiler refuse it. The test takes a record with two lines.
-- Read, nothing found: `customize-screen.ts`, `descriptor.ts`, `link-start.ts`, `item-costs.ts`, `billing-generate.ts`, `charge-so-far.ts`, `engine-source-list.ts` (`shownFigureValues` kept), `page-part-answers.ts` (`revision` kept),
-  `arrears.ts`, `targets.ts`, `customization-service.ts`, both composition roots (every gateway line there), `engine-answers/` (both sides).
-- **A holder with roles in two companies** (second note): rows, both counts and the holder's rights go by the door's company alone, and a type without a company by the tenant. New test in `outside-visitor`.
+**Read where git merged alone; nothing that runs had to change after the merge:**
+- `surface-runtime.ts`, `component-registry.ts`, `app-server.ts`, both composition roots: nothing of ours used the seam for the old pages, and no trace of it is left. A page of the company's own, its frames and the panel never went through it.
+- `outside-costs.ts`, `design-writes.ts`, `item-costs.ts`, `agreed-prices.ts`: what a cost is follows from the item's own fields and from copies, never from an old document. That a typed cost is now told to the owner before the first arrival (BUILT-IN-OUT-1) changes nothing outside: a standard cost is offered to nobody there, and the form asks the design, not the person.
+- **Cured, older than this merge:** the page runtime named the database layer for two types of the outside pages, which a web contract refuses. It takes them from `outside-door.ts` and `outside-page.ts` now, as other blocks do; types alone.
+- `apply.ts`, `targets.ts`, `customization-service.ts`, `upgrade-replay.ts`, `serving-gateways.ts`, `composed-application-runtime.ts`, `scan-client.ts`: both sides' lines stand, each once. The price of time and "Charge so far" name no built-in document.
 
-**Batch 287, merged alone by git.** Both sides changed `design-writes.ts` and `agreed-prices.ts` (the text is ours with 287's reading of the tax added, and nothing else), `engine-source-reads.ts`, `projections.ts`,
-`reader-rungs.ts`, `refusal-words.ts` and the list of fields (two additions beside each other). 287 did not touch `billing-quote.ts`, any `billing-*`, `surface-runtime.ts`, `app-server.ts` or `outside-costs.ts`. Looked for, nothing found:
-- **Money:** a bill, a quote or the price of time that reads the ledger or 287's new functions: none does. No amount of a bill or of the price of time moved in the tests below.
-- **Costs and agreed prices:** a page for outside has words, records and links to pages, no report and no engine's figure, so the new report cannot stand on one. What the cost rule follows is the same list for staff and for outside.
-- **Names OWN-NAMES-1 no longer tells:** a press on a page of the company's own goes through the same action and gets the same refusal. The preview reads links by the person's own reads, and a type of all companies as its page does; else it says "Not shown to you".
-- **Locks:** 287 brings no login, no job and no function that takes a lock, so `lock-rights.txt` has no new line; `outside-visitor` checks it on the joined database. Its two grants are the ones its own record names.
+**Tests that rested on what went, claims unchanged:**
+- `outside-view-customize`, "the number of another record": the lines of a type that a company prices from its price lists itself. Each field of evidence is now asked by the rule that names it.
+- `price-of-time-meter`: its fixture took the type of a moment from the old order; it takes the same type from a stock transaction.
+- `module-storage-transition` (red on `2db8f127c3` too): the pages of the holds belong to the Stock module; `assert-composed-inventory` says so. The seven other files that ask it ran.
+- On the frozen design, by BUILT-IN-OUT-1 and in its list: `communication-threads`, `customization-upgrade`, `design-writes`. No line was added to `frozen-design-users.json`.
+
+**Looked at for tests that stay green and prove nothing:** every file of ours, and what it loads, for a name that only the old design has. Found: the one above in `outside-view-customize`. The rights `vendor_bill_read` that `role-shown-prices`, `item-cost-hidden`, `role-line`
+and `mark-up` take away exist on the frozen design they run on. `outside-visitor`, `outside-preview`, `outside-former-costs`, `own-pages*`, `first-page*`, `engine-figures`, `price-of-time*` and the unit tests of the pages ask types made in the test, or the item. The assistant's cases (`build-eval-cases`) for old orders are BUILT-IN-OUT-1's to replace.
 
 ## Numbers
-Migrations `0405_outside_door`, `0406_outside_visitor`, provisional. **Places that name one:** the two files; `test/evidence/OUTSIDE-1.expected-red.json` and `OUTSIDE-1-VISITOR.expected-red.json`; the records of the door, the visitor and this one.
-`renumber-migrations.mjs --base <main>` changes all of them. 287 keeps `0404_when_paid` and page reader 292; ours is 300, above every other. Shards: 863 in all, ours from 855. CLASSIFIED 2,700, tables 384.
-The schema picture (406 migrations) and that of a fresh installation were made again: byte for byte what the merge gave.
+Migrations stay `0405_outside_door`, `0406_outside_visitor`. Batch 288 holds 0405 to 0407, so ours become **0408 and 0409**; both the tool and the runner of the migrations refuse a gap, so not before 288 is merged. The one command then:
+`node scripts/regen-shared.mjs --after-merge origin/packet/BATCH-288`. Tried in a copy with its three migrations: it renames both files and every place that names them, which are `OUTSIDE-1.expected-red.json`, `OUTSIDE-1-VISITOR.expected-red.json` and the records of the door, the visitor and this one.
+Page reader 300 stays. CLASSIFIED and tables are counted by the tool.
 
 ## FOR THE OWNER: every new login, role, function, right and job of the whole, checked against 0405 and 0406
-PAGES-1, the price and COST-FOLLOW-1 bring none. Batches 286 and 287 have their own lists and ask their own yes.
+PAGES-1, the price, COST-FOLLOW-1 and BUILT-IN-OUT-1 bring none, and no migration. Batches 286 and 287, and what BUILT-IN-OUT-1 changes for the owner, have their own lists and ask their own yes.
 - **Login** `north_star_visitor`: no password, no table, no group; at most 6 connections and 64 MB of temporary files. No process uses it. It may run `outside_records` and `outside_record`.
 - **Role** `north_star_outside_reader`: cannot sign in; owns the one function that reads (`outside_read`), with one right to read and one policy on each record table.
 - **Role** `north_star_visitor_sessions`: cannot sign in; may end sessions of the visitor's login only, and holds that login's rights, which it needs for that. **Job** `outside_sessions_end`, every 5 seconds, run by `north_star_workflow_worker`.
@@ -58,23 +55,17 @@ PAGES-1, the price and COST-FOLLOW-1 bring none. Batches 286 and 287 have their 
 - **Passkey kind** `openOutside`, behind the installer's word `outsideDoor`, which is off everywhere.
 - **Taken away from everybody:** PostgreSQL's lock functions (each login has only its own, `lock-rights.txt`), temporary tables, and functions that make large objects. No right of a person or a company's role changes.
 
-## Cures after the read of 8cb970bc5b (ACCEPT, `claude/review-OUTSIDE-1-JOIN-code`), each in a commit of its own
-- `module-press-law`: the type `LeastAdded` stands in the shared model (`billing-cover.ts`); its text and the law are the same. 77 cases green.
-- `own-pages`, "a list that finds the one exact record": an order, no time. The test read on to the end of the page, into the next list, where an earlier test makes two clients. It reads its own list now; the page was right. 20 green.
-- `new-document-names`, `price_list`: `item-costs.ts` alone says which record types tell an agreed price; the door and `agreed-prices.ts` ask it under a name that is no type's. Nothing went on the check's list.
-- **P1:** what goes into the amount of a bill is left out of the costs only where a customer pays it (`direction` receivable). A supplier's bill and a credit from one are followed. Red first, in `outside-view-customize`.
-- **P2:** the band for staff above the preview holds the one script of our pages where it has a button, so the Enter of a hand scanner presses none; the page for outside holds none. Red first, in `outside-door` (unit) and `outside-door-clicks`. **P3:** two sentences in the list for the owner.
-
-## Tests (sandbox, Node 22.22.2, PostgreSQL 16), all on `fae6bed2da`, the last program text
-- **PostgreSQL, 66 files, 597 cases, all green:** every `outside-*`, `own-pages*`, `first-page*`, `price-of-time*`, `charge-so-far*`, `role-reads*`, `item-cost-hidden*`, `when-paid-*`, `books-gaps-*` and `module-storage-*`; `billing-binding-rollback`, `-possession`,
-  `-exchange`, `-drafts`, `-terms-compiler`; `several-units-bills`, `cancelled-charges`, `-together`, `engine-figures`, `record-parts-rights`, `own-names`, `added-line-costs`, `job-gaps-276`, `-rights`, `open-accounts`, `role-shown-prices`,
-  `source-rights-everywhere`, `application-grants`, `migrations`, `trust-substrate`, `storage-payload-family`.
-- **Unit without the pairs of blocks:** 643 files, 6,892 cases, all green, each file by itself.
-- **Architecture, 55 files:** 528 green, 6 red, the six that need a real Docker or a user who is not root, for the orchestrator: three in `dependency-boundaries` ("matrix pre-lock guard" twice, "matrix refuses to start"),
+## Tests (sandbox, Node 22.22.2, PostgreSQL 16)
+All on the program text of the merge; after them only the two types above moved, and the page runtime is the same but for one comma. What the merge was red on was cured and ran again whole.
+- **PostgreSQL, 80 files, 736 cases, all green:** every `outside-*`, `own-pages*`, `first-page*`, `price-of-time*`, `charge-so-far*`, `billing-binding-*`, `cancelled-charges*`, `role-reads*`, `item-cost-hidden*`, `when-paid-*`, `module-storage-*`, `starter-complete*`;
+  `billing-drafts`, `-exchange`, `-terms-compiler`, `-many-possession`, `several-units-bills`, `role-shown-prices`, `added-line-costs`, `engine-figures`, `source-rights-everywhere`, `credit-hold-own`, `company-moves-step`, `open-accounts`, `application-grants`,
+  `migrations`, `trust-substrate`, `storage-payload-family`, `communication-threads`, `companies-together-rights`, `scan-starts-clicks`, `standing-authority`, `inventory-backup-restore` (with a stand-in for Docker that runs `pg_dump`), and six more that ask the helper of the holds.
+- **On a busy machine three ran out of time, green when repeated on a quieter one:** `own-pages-talk` (a click, 15 s), `starter-complete-last` and the unit file `compile-perf-combined` (a compile, 90 s).
+- **Unit without the pairs of blocks:** 634 files, 6,716 cases, all green, each file by itself. Compiler and assistant 30 files, integration 31, the web contracts 94 cases: all green.
+- **Architecture, 55 files:** 530 green, 6 red, the six that need a real Docker or a user who is not root, for the orchestrator: three in `dependency-boundaries` ("matrix pre-lock guard" twice, "matrix refuses to start"),
   one in `repository-hygiene` ("matrix lock and legacy-process waits"), two in `test-lock-observability` ("cannot record its lease", "its own lease").
-- **Quick checks:** both parts of the types, lint whole with `new-document-names`, prettier, `regen-shared --check`, `check-expected-red.sh` (8,797), shard packing, language coverage, the application and demo release checks.
-- **Controls:** of the outside packets no quoted line moved, only the numbers of the two migrations in the names of files, so none ran again. Those run before, red for their own reason and restored: outside-door-steps-fill-a-field, -former-cost, -rights-per-login,
-  -right-in-this-company; outside-visitor-effective-rights, -lock-functions, -policy-of-the-reader, -company-in-the-condition; outside-price-cancelled-never-out.
+- **Quick checks:** both parts of the types, lint whole with `new-document-names`, prettier, boundaries, `regen-shared --check`, `check-expected-red.sh` (8,721), shard packing, language coverage, the application and demo release checks, the schema picture (406 migrations).
+- **Controls:** no quoted line of the outside packets or PAGES-1 moved. Three whose test files changed ran red and were restored: outside-door-steps-fill-a-field, outside-price-may-read, outside-price-meter-named.
 
 ## Not checked
-The pairs of blocks, the full combination run, the controls and the other tests of batches 286 and 287, the demo by eye. A cancelled line of a pool still reads "Nothing is booked on it yet": no amount, but not the reason.
+The pairs of blocks, the full combination run, the browser specs of `apps/web/test/browser`, the controls and the other database tests of BUILT-IN-OUT-1 and batch 287, the demo by eye. A cancelled line of a pool still reads "Nothing is booked on it yet": no amount, but not the reason.
