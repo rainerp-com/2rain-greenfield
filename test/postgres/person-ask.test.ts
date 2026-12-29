@@ -391,6 +391,50 @@ test(
             yes: (html: string) => http.post(list, engineForm(html, 'review')),
           };
         };
+        /** The panel of Ana, as her browser speaks to it. */
+        const panel = async (app: ReturnType<typeof process>) => {
+          const endpoint = createAssistantEndpoint({
+            runtime,
+            immediateEdits: firstPartyImmediateEdits(),
+            businessCalendar: BUSINESS_CALENDAR,
+            model: () => Promise.resolve(adapter),
+            company: () =>
+              Promise.resolve({ companyId: COMPANY, label: 'Foothills' }),
+            runs: app,
+          });
+          const server = createServer((request, response) => {
+            void endpoint.handle(
+              request,
+              response,
+              new URL(request.url!, 'http://local'),
+            );
+          });
+          await new Promise<void>((done) =>
+            server.listen(0, '127.0.0.1', done),
+          );
+          const url = `http://127.0.0.1:${String((server.address() as { port: number }).port)}`;
+          return {
+            post: async (action: string, body: object) => {
+              const response = await fetch(`${url}/?assistant=${action}`, {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  'x-northstar-assistant': '1',
+                  origin: url,
+                  cookie: cookie('buyer'),
+                },
+                body: JSON.stringify({ page: '', screen: null, ...body }),
+              });
+              return { status: response.status, text: await response.text() };
+            },
+            close: async () => {
+              server.closeAllConnections();
+              await new Promise((done) => server.close(done));
+              endpoint.close();
+              await app.close();
+            },
+          };
+        };
         t.beforeEach(() => {
           troubles.length = 0;
         });
@@ -729,27 +773,30 @@ test(
             assert.equal(await answer('manager', ask!), 'lapsed');
           });
 
-          await t.test('stopped: the question is gone with it', async () => {
-            const app = process();
+          await t.test('Stop and Stop all: the question goes too', async () => {
+            const { post, close } = await panel(process());
             try {
-              const runId = await begin(
-                'buyer',
-                `ask ${JSON.stringify([COUNT])}`,
-              );
-              await until('buyer', runId, waits);
-              const [ask] = await rows(runId);
-              await runsOf('buyer', (runs) =>
-                runs.add(runId, [{ event: { kind: 'stopAsked' } }]),
-              );
-              await until('buyer', runId, (run) => run.status === 'stopped');
-              assert.deepEqual(
-                (await rows(runId)).map(({ status, reason }) => [
-                  status,
-                  reason,
-                ]),
-                [['lapsed', 'run-stopped']],
-              );
-              assert.equal(await answer('manager', ask!), 'lapsed');
+              let runId = '';
+              for (const press of ['stop', 'stopAll']) {
+                runId = await begin('buyer', `ask ${JSON.stringify([COUNT])}`);
+                await until('buyer', runId, waits);
+                const [ask] = await rows(runId);
+                const pressed = await post(
+                  press,
+                  press === 'stop' ? { conversation: runId } : {},
+                );
+                assert.equal(pressed.status, 204, pressed.text);
+                await until('buyer', runId, (run) => run.status === 'stopped');
+                assert.deepEqual(
+                  (await rows(runId)).map(({ status, reason }) => [
+                    status,
+                    reason,
+                  ]),
+                  [['lapsed', 'run-stopped']],
+                  press,
+                );
+                assert.equal(await answer('manager', ask!), 'lapsed');
+              }
               // Erased with the chat, for both.
               await runsOf('buyer', (runs) => runs.erase(runId));
               const { rows: kept } = await w.pool.query<{ all: string }>(
@@ -762,7 +809,7 @@ test(
               for (const word of ['bin 14', 'give me the number', BEN])
                 assert.ok(!kept[0]!.all.includes(word), word);
             } finally {
-              await app.close();
+              await close();
             }
           });
 
@@ -1210,39 +1257,7 @@ test(
             'an open question keeps nobody from their own chat',
             async () => {
               const app = process();
-              const endpoint = createAssistantEndpoint({
-                runtime,
-                immediateEdits: firstPartyImmediateEdits(),
-                businessCalendar: BUSINESS_CALENDAR,
-                model: () => Promise.resolve(adapter),
-                company: () =>
-                  Promise.resolve({ companyId: COMPANY, label: 'Foothills' }),
-                runs: app,
-              });
-              const server = createServer((request, response) => {
-                void endpoint.handle(
-                  request,
-                  response,
-                  new URL(request.url!, 'http://local'),
-                );
-              });
-              await new Promise<void>((done) =>
-                server.listen(0, '127.0.0.1', done),
-              );
-              const url = `http://127.0.0.1:${String((server.address() as { port: number }).port)}`;
-              const post = async (action: string, body: object) => {
-                const response = await fetch(`${url}/?assistant=${action}`, {
-                  method: 'POST',
-                  headers: {
-                    'content-type': 'application/json',
-                    'x-northstar-assistant': '1',
-                    origin: url,
-                    cookie: cookie('buyer'),
-                  },
-                  body: JSON.stringify({ page: '', screen: null, ...body }),
-                });
-                return { status: response.status, text: await response.text() };
-              };
+              const { post, close } = await panel(app);
               try {
                 const runId = await begin(
                   'buyer',
@@ -1322,12 +1337,34 @@ test(
                     ),
                 );
                 assert.equal((await rows(runId))[0]!.status, 'open');
+
+                // She takes it back, and the question still stands.
+                const state = (
+                  await post('watch', { conversation: runId, after: 0 })
+                ).text
+                  .trim()
+                  .split('\n')
+                  .map(
+                    (line) =>
+                      JSON.parse(line) as {
+                        type: string;
+                        rests?: boolean;
+                        did?: { changeId: string } | null;
+                      },
+                  )
+                  .findLast(({ type }) => type === 'state')!;
+                assert.equal(state.rests, true);
+                assert.ok(state.did, 'the change is not offered to be undone');
+                const undone = await post('undo', {
+                  conversation: runId,
+                  changeId: state.did.changeId,
+                });
+                assert.match(undone.text, /"outcome":"undone"/u);
+                await until('buyer', runId, waits);
+                assert.equal((await rows(runId))[0]!.status, 'open');
                 await limits((them) => them.lift(limitId));
               } finally {
-                server.closeAllConnections();
-                await new Promise((done) => server.close(done));
-                endpoint.close();
-                await app.close();
+                await close();
               }
             },
           );

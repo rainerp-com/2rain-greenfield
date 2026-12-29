@@ -130,14 +130,15 @@ const firstName = (text: string): string => {
 };
 /** Nothing is done in it, and nothing waits for the person. */
 const rests = (run: RunState) =>
-  [
-    'resting',
-    'waitsForAnother',
-    'paused',
-    'done',
-    'stopped',
-    'failed',
-  ].includes(runStanding(run).now);
+  ['resting', 'paused', 'done', 'stopped', 'failed'].includes(
+    runStanding(run).now,
+  );
+/**
+ * Nothing is done in it now, though somebody else may still answer it. Its
+ * person can go on, or undo; and stop it, as `rests` is not said of it.
+ */
+const still = (run: RunState) =>
+  rests(run) || runStanding(run).now === 'waitsForAnother';
 
 /** Its own person can answer it. What somebody else was asked, only they can. */
 const forItsPerson = (it: RunState['waits'][number]['for']) =>
@@ -147,7 +148,7 @@ const forItsPerson = (it: RunState['waits'][number]['for']) =>
  * waits for more. Stop still reaches it, as `rests` is not said of it.
  */
 const answered = (run: RunState) =>
-  rests(run) || runStanding(run).now === 'waitsForPerson';
+  still(run) || runStanding(run).now === 'waitsForPerson';
 
 /** Where a chat stands in the list, and what the list says of it. */
 const LISTED: Record<
@@ -718,7 +719,7 @@ export function createAssistantRuns(
           leadId: now.run.leadId,
           pending: waiting(now)?.card ?? null,
           did: now.talk.lastChange(),
-          rests: rests(now.run),
+          rests: still(now.run),
           lastAt: now.run.at,
           step: goes(standing.now) ? (steps.get(runId) ?? 'Working') : null,
         });
@@ -891,7 +892,7 @@ export function createAssistantRuns(
     const { changeId } = body;
     if (
       !now ||
-      !rests(now.run) ||
+      !still(now.run) ||
       now.run.status === 'paused' ||
       typeof changeId !== 'string' ||
       now.talk.lastChange()?.changeId !== changeId
@@ -915,7 +916,7 @@ export function createAssistantRuns(
             finish(event.card);
         } else if (event.kind === 'left') {
           if (seq === Number.POSITIVE_INFINITY) early.push(event);
-          else if (event.seq >= seq && rests(event.run)) finish(null);
+          else if (event.seq >= seq && still(event.run)) finish(null);
         }
       };
       const leave = watch(runId, hear);
