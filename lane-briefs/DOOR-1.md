@@ -25,5 +25,5 @@ THE READ OF THE DESIGN: REVISE at f58fdf634 (29 December, 02:25Z). Full text: `g
 - Slice 5 is 5a (a message kept, shown, erased, handed to readings) after 1a, and 5b (a message becomes a record) after 2.
 - Who may connect: one ruling for every connection of any kind. Build: the owner's seat alone, with the owner's yes for each connection. Naming further people is written on the owner's list as a question for later, not built.
 - An app reading types shared by all companies: built as a tick of its own, off; the sentence of the yes says "customers and items of all your companies". On the owner's list.
-- 13. You own the changed 0150 (keys read only for one's own work) and the one guarded outgoing connection; a mail packet uses both later. The one list "Waits for a yes" is widened here, "asked by" an open kind.
+- 13. CHANGED at 02:35Z: MAIL-1 builds first and so owns the narrowed reading of sealed keys of 0150 and the one guarded outgoing connection; you use both later (slices 3 and 5) and touch neither in 1a. Your other changes of 0150 stay yours. The one list "Waits for a yes" is widened here, "asked by" an open kind.
 - The plan of an outside AI is a row, not memory; a yes of a person or a change of the design is refused by the server on this way, not only left out of the words.
