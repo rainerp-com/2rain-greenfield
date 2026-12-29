@@ -117,7 +117,7 @@
       "kills": [
         {
           "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census",
+          "name": "unbound-permission acknowledgement: the unchanged frozen design builds only with its exact evaluator-binding census",
           "expected": "COMPILER_PERMISSION_EVALUATOR_UNBOUND.*northstar\\.app:permission\\.party_create"
         },
         {
@@ -150,7 +150,7 @@
       "kills": [
         {
           "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census",
+          "name": "unbound-permission acknowledgement: the unchanged frozen design builds only with its exact evaluator-binding census",
           "expected": "COMPILER_PERMISSION_ACKNOWLEDGEMENT_STALE.*northstar\\.app:permission\\.stock_count_probe_stale"
         },
         {
@@ -183,7 +183,7 @@
         },
         {
           "file": "test/compiler/g2-module-conformance.test.ts",
-          "name": "unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census",
+          "name": "unbound-permission acknowledgement: the unchanged frozen design builds only with its exact evaluator-binding census",
           "expected": "names no entries for package northstar\\.app:package\\.application;"
         },
         {

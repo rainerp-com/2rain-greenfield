@@ -257,6 +257,7 @@ export const reachabilityProducers = [
     'test/unit/declare-far-dates-customize.test.ts',
     'test/unit/company-query-design.test.ts',
     'test/unit/stock-source-own-documents.test.ts',
+    'test/unit/stored-release-reads-shipped.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -737,6 +738,7 @@ export const reachabilityProducers = [
     'test/compiler/report-company-access.test.ts',
     'test/compiler/report-analysis.test.ts',
     'test/compiler/app-size-limits.test.ts',
+    'test/compiler/shipped-design-censuses.test.ts',
   ]),
   nodeProducer('performance', 'performance', 'test:performance', [
     'test/compiler/performance-budget.test.ts',

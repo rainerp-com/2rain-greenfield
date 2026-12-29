@@ -141,12 +141,12 @@
       "replacement": "",
       "test": {
         "files": ["test/performance/page-budget.test.ts"],
-        "namePattern": "^SPEED-1 page budget: each page and task step stays within its database work ceilings$"
+        "namePattern": "^SPEED-1 page budget, frozen design: each page and task step stays within its database work ceilings$"
       },
       "kills": [
         {
           "file": "test/performance/page-budget.test.ts",
-          "name": "SPEED-1 page budget: each page and task step stays within its database work ceilings",
+          "name": "SPEED-1 page budget, frozen design: each page and task step stays within its database work ceilings",
           "expected": "purchase order detail: statements 39 exceeds 38"
         }
       ]
