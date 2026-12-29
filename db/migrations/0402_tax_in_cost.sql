@@ -675,13 +675,14 @@ CREATE TRIGGER return_one_bill BEFORE INSERT ON platform.stock_return_credits_du
 -- moves no cost and counts for nothing), and only on a billed line, whose credit is still to
 -- come: of several, the one that arrived first; and never more than 5 cents in one return,
 -- however often its items moved. Anything more is refused as before.
--- `lastOfItem` in document-stock-back-cost.ts is the same rule.
+-- `lastOfItem` in document-stock-back-cost.ts is the same rule. It counts what was there before
+-- this return and nothing later, so the check of the books asks it again, long afterwards.
 CREATE FUNCTION north_star_internal.stock_return_last(c uuid,tx uuid,cur text,plan jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   WITH scope AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e
   ), own AS (SELECT m.movement_id,m.item_id,m.source_line_id,m.quantity_delta,(plan#>>ARRAY[m.movement_id::text,'minor'])::numeric AS minor,
       (plan#>>ARRAY[m.movement_id::text,'billed'])::boolean AS billed,
-      date_trunc('milliseconds',o.effective_at) AS effective,date_trunc('milliseconds',o.recorded_at) AS recorded
+      date_trunc('milliseconds',o.effective_at) AS effective,date_trunc('milliseconds',o.recorded_at) AS recorded,m.effective_at AS at,m.recorded_at AS written
     FROM scope JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
     JOIN platform.inventory_movement_facts o ON (o.tenant_id,o.environment_id,o.company_id,o.movement_id)=(t,e,c,m.reversal_of_movement_id)
   ), bears AS (SELECT DISTINCT ON (item_id) * FROM own WHERE billed ORDER BY item_id,effective,recorded,source_line_id
@@ -692,13 +693,80 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
           AND (date_trunc('milliseconds',m.effective_at),date_trunc('milliseconds',m.recorded_at))>(b.effective,b.recorded)) AS moves,
         coalesce(sum(k.minor_delta),0)+coalesce((SELECT sum(s.stocked_minor) FROM platform.stock_cost_shares s
           JOIN platform.stock_cost_additions v USING (tenant_id,environment_id,company_id,addition_id)
-          WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id,v.currency_code)=(t,e,c,b.item_id,cur)),0) AS minor
+          WHERE (s.tenant_id,s.environment_id,s.company_id,s.item_id,v.currency_code)=(t,e,c,b.item_id,cur) AND (s.effective_at,s.recorded_at)<=(b.at,b.written)
+            -- Written in the same moment: the numbers of the two entries say which came first.
+            AND NOT EXISTS (SELECT FROM platform.stock_accounting_outcomes y JOIN platform.ledger_entries mine USING (tenant_id,environment_id,company_id,entry_id)
+              JOIN platform.ledger_entries its ON (its.tenant_id,its.environment_id,its.company_id,its.entry_id)=(t,e,c,v.entry_id)
+              WHERE (y.tenant_id,y.environment_id,y.company_id,y.transaction_id)=(t,e,c,tx) AND its.entry_number>mine.entry_number)),0) AS minor
       FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k
         ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id,k.currency)=(t,e,c,m.movement_id,cur)
-      WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(t,e,c,b.item_id) AND m.transaction_id<>tx) held
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.item_id)=(t,e,c,b.item_id)
+        AND (m.effective_at,m.recorded_at,m.transaction_id)<(b.at,b.written,tx)) held
   ), takes AS (SELECT * FROM left_over WHERE units=0 AND cents<>0 AND abs(cents)<=moves AND minor<=cents)
   SELECT plan||coalesce((SELECT jsonb_object_agg(movement_id,(plan->movement_id::text)||jsonb_build_object('minor',minor-cents))
     FROM takes HAVING sum(abs(cents))<=5),'{}')
+$$;
+
+-- What each line of a stored return had to give by its bill or its arrival, before any rounding
+-- of the last goods: worked out again from the bills, the voids and the returns that were there
+-- before it, never read from the return. The numbers of the entries say which came first; a
+-- return worth nothing has none, and then the moments do.
+CREATE FUNCTION north_star_internal.stock_return_shares(c uuid,tx uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH scope AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e
+  ), own AS (SELECT m.movement_id,m.reversal_of_movement_id AS receipt,-m.quantity_delta AS units,m.effective_at,m.recorded_at,n.entry_number
+    FROM scope JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.transaction_id)=(t,e,c,tx)
+    LEFT JOIN platform.stock_accounting_outcomes o ON (o.tenant_id,o.environment_id,o.company_id,o.transaction_id)=(t,e,c,tx)
+    LEFT JOIN platform.ledger_entries n ON (n.tenant_id,n.environment_id,n.company_id,n.entry_id)=(t,e,c,o.entry_id)
+  ), gone AS (SELECT w.movement_id,coalesce(sum(s.quantity) FILTER (WHERE s.kind='open'),0) AS open_units,
+      coalesce(sum(s.clearing_minor) FILTER (WHERE s.kind='open'),0) AS open_minor,
+      coalesce(sum(s.quantity) FILTER (WHERE s.kind<>'open'),0) AS due_units,coalesce(sum(s.clearing_minor) FILTER (WHERE s.kind<>'open'),0) AS due_minor
+    FROM scope CROSS JOIN north_star_internal.stock_sent_back(c) s
+    -- Goods taken in again name the return they come from, and that one names the arrival.
+    LEFT JOIN platform.stock_return_credits_due d ON s.kind='takeBack' AND (d.tenant_id,d.environment_id,d.company_id,d.movement_id)=(t,e,c,s.receipt_movement)
+    JOIN own w ON w.receipt=coalesce(d.receipt_movement_id,s.receipt_movement)
+    JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=(t,e,c,s.movement_id)
+      AND (m.effective_at,m.recorded_at,m.transaction_id)<(w.effective_at,w.recorded_at,tx) GROUP BY w.movement_id
+  ), bills AS (SELECT w.movement_id,sum(s.quantity) AS units,sum(s.clearing_minor) AS cleared,sum(s.line_cost_minor) AS minor
+    FROM scope CROSS JOIN own w JOIN platform.bill_clearing_settlements s ON (s.tenant_id,s.environment_id,s.company_id,s.movement_id)=(t,e,c,w.receipt)
+    JOIN platform.bill_clearing_claims h USING (tenant_id,environment_id,company_id,claim_id)
+    JOIN platform.open_item_post_dispositions p USING (tenant_id,environment_id,company_id,entity_id,record_id,reason_code,grant_id)
+    JOIN platform.ledger_entries n USING (tenant_id,environment_id,company_id,entry_id)
+    WHERE h.reason_code IN ('openItem.issue','openItem.void')
+      AND CASE WHEN w.entry_number IS NULL THEN n.recorded_at<=w.recorded_at ELSE n.entry_number<w.entry_number END GROUP BY w.movement_id
+  ), found AS (SELECT w.movement_id,w.units AS now,r.quantity_delta AS came,coalesce(k.minor_delta,0) AS worth,
+      (k.unit_cost->>'n')::numeric*power(10::numeric,k.minor_scale) AS n,(k.unit_cost->>'d')::numeric AS d,
+      coalesce(b.units,0) AS units,coalesce(b.cleared,0) AS cleared,coalesce(b.minor,0) AS minor,
+      coalesce(g.open_units,0) AS open_units,coalesce(g.open_minor,0) AS open_minor,coalesce(g.due_units,0) AS due_units,coalesce(g.due_minor,0) AS due_minor
+    FROM scope CROSS JOIN own w JOIN platform.inventory_movement_facts r ON (r.tenant_id,r.environment_id,r.company_id,r.movement_id)=(t,e,c,w.receipt)
+    LEFT JOIN platform.inventory_cost_components k ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(t,e,c,w.receipt)
+    LEFT JOIN bills b ON b.movement_id=w.movement_id LEFT JOIN gone g ON g.movement_id=w.movement_id)
+  -- As `stock_receipt_position` has it: what is not billed goes back first, at its own cost.
+  SELECT jsonb_object_agg(movement_id,jsonb_build_object('billed',units>0 AND units+open_units>=came,'minor',
+      -CASE WHEN units>0 AND units+open_units>=came THEN north_star_internal.stock_live_part(units,minor,due_units,due_minor,now)
+        ELSE north_star_internal.stock_unbilled_part(came-units-open_units,worth-cleared-open_minor,n,d,now) END)) FROM found
+$$;
+
+-- Whether the cents that a line gone whole gave more or less than it is worth (`off`) are the
+-- rounding of the last goods, exactly: asked of the last return of that line.
+CREATE FUNCTION north_star_internal.stock_return_rounded(c uuid,receipt uuid,off numeric) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+  WITH scope AS (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e
+  ), last AS (SELECT m.transaction_id AS tx,m.movement_id AS line,m.item_id,k.currency,k.minor_delta AS gave
+    FROM scope CROSS JOIN north_star_internal.stock_sent_back(c) s
+    JOIN platform.inventory_movement_facts m ON (m.tenant_id,m.environment_id,m.company_id,m.movement_id)=(t,e,c,s.movement_id)
+    JOIN platform.inventory_cost_components k ON (k.tenant_id,k.environment_id,k.company_id,k.movement_id)=(t,e,c,s.movement_id)
+    WHERE s.receipt_movement=receipt AND s.kind IN ('due','open') ORDER BY m.effective_at DESC,m.recorded_at DESC,m.transaction_id DESC LIMIT 1
+  ), told AS (SELECT last.*,due.shares,north_star_internal.stock_return_last(c,tx,currency,due.shares) AS plan
+    FROM last CROSS JOIN LATERAL (SELECT north_star_internal.stock_return_shares(c,tx) AS shares) due
+  ), line_told AS (SELECT told.*,(shares#>>ARRAY[line::text,'minor'])::numeric AS share,(plan#>>ARRAY[line::text,'minor'])::numeric AS takes FROM told)
+  SELECT EXISTS (SELECT FROM scope CROSS JOIN line_told WHERE takes<>share AND gave-share=off
+    -- What the rule says leaves the item at 0 units and at exactly 0.00.
+    AND gave=takes
+    -- One line of the item took it: every other gave its own share.
+    AND NOT EXISTS (SELECT FROM platform.inventory_movement_facts m JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+      WHERE (m.tenant_id,m.environment_id,m.company_id,m.transaction_id,m.item_id,k.currency)=(t,e,c,tx,line_told.item_id,line_told.currency)
+        AND m.movement_id<>line AND k.minor_delta IS DISTINCT FROM (plan#>>ARRAY[m.movement_id::text,'minor'])::numeric))
 $$;
 
 -- 0261 whole, but for the return that takes the last of an item.
@@ -1509,7 +1577,199 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
           ELSE jsonb_build_object('account', lines#>ARRAY[taken->>(l->>'lineId'), 'account']) END ORDER BY n), '[]')
     FROM jsonb_array_elements(facts->'lines') WITH ORDINALITY AS x(l, n))); END $$;
 
+-- 0384's check of stock against the books, whole, but for the last goods of an item.
+CREATE OR REPLACE FUNCTION north_star_internal.stock_books_reconcile_movements(c uuid)
+ RETURNS TABLE(currency_code text, fact_minor bigint, asset_minor bigint, held_minor bigint, entitlement_minor bigint, clearing_minor bigint, first_movement uuid, difference bigint)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
+  RETURN QUERY WITH
+  facts AS (SELECT coalesce(k.currency,o.currency_code) AS code,o.known_minor,cardinality(o.movement_ids) AS expected_count,o.returns_of,m.movement_id,
+      m.effect='receive' AND m.reversal_of_movement_id IS NULL AS actual_receipt,m.quantity_delta,m.item_id,m.base_unit_id,m.source_record_id,m.source_entity_id,
+      CASE WHEN m.effect='receive' AND m.reversal_of_movement_id IS NULL THEN
+        o.mirror_of IS NOT NULL OR m.movement_id<>ALL(o.movement_ids) OR k.currency IS DISTINCT FROM o.currency_code OR NOT EXISTS (
+          SELECT FROM platform.inventory_document_grants a
+          WHERE (a.tenant_id,a.environment_id,a.company_id,a.transaction_id)=(t,e,c,m.transaction_id)
+            AND north_star_internal.stock_receipt_line_matches(a,m)
+            AND north_star_internal.inventory_cost_matches(a,m))
+        ELSE false END AS changed_cost,
+      CASE WHEN m.effect IN ('issue','return') THEN 'shipment' WHEN m.effect='receive' THEN 'receipt' ELSE m.effect END AS effect,m.transaction_id,m.source_line_id,m.reversal_of_movement_id AS reverses,m.effective_at,m.recorded_at,
+      k.minor_delta::bigint AS minor,coalesce(o.entry_id,x.entry_id) AS entry,(o.disposition='held' AND x.entry_id IS NULL) AS unbooked
+    FROM platform.inventory_movement_facts m LEFT JOIN platform.inventory_cost_components k USING (tenant_id,environment_id,company_id,movement_id)
+    JOIN (SELECT y.* FROM platform.stock_accounting_outcomes y WHERE y.currency_code IS NOT NULL) o USING (tenant_id,environment_id,company_id,transaction_id)
+    LEFT JOIN platform.stock_accounting_releases x USING (tenant_id,environment_id,company_id,transaction_id)
+    WHERE (m.tenant_id,m.environment_id,m.company_id)=(t,e,c)),
+  -- Mirrors copy the original ledger ordering, even when their own line
+  -- identifiers sort differently. Zero-value lines never have journal pairs.
+  issued AS (SELECT f.movement_id,f.entry,f.minor,
+      2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS asset_line
+    FROM facts f WHERE f.effect='shipment' AND f.reverses IS NULL AND f.minor<>0),
+  -- COUNT-BOOKS-1: two lines for each difference, the debit first.
+  differences AS (SELECT f.movement_id,f.entry,f.minor,2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS credit_line
+    FROM facts f WHERE f.effect IN ('count','correction','adjustment') AND f.reverses IS NULL AND f.minor<>0),
+  -- RETURN-PART-1: a part return has its own lines, in its own order.
+  parts AS (SELECT f.movement_id,2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS asset_line
+    FROM facts f WHERE f.returns_of IS NOT NULL AND f.minor<>0),
+  -- What came back of one issued movement is worth its share of the issue's cents.
+  unshared AS (SELECT i.movement_id FROM facts i JOIN facts back ON back.reverses=i.movement_id AND back.code=i.code
+    WHERE i.effect='shipment' AND i.reverses IS NULL GROUP BY i.movement_id,i.minor,i.quantity_delta
+    HAVING bool_or(back.returns_of IS NOT NULL) AND sum(back.minor) IS DISTINCT FROM
+      north_star_internal.stock_part_minor(-i.minor,-i.quantity_delta,0,sum(back.quantity_delta))),
+  -- Also compare the reverse direction. A component that shrinks to
+  -- zero (or disappears) must not make its journal disappear from the check.
+  -- Matched nonzero pairs below plus the exact line count exclude extra legs.
+  -- A held component contributes to both the fact and the held amount.
+  -- Compare against the independent decision even before a journal exists.
+  document_totals AS (
+    SELECT f.transaction_id,f.entry,f.code,
+      count(*) FILTER (WHERE f.minor<>0) AS pairs,
+      count(f.minor)<>max(f.expected_count) OR sum(f.minor) IS DISTINCT FROM max(f.known_minor) AS damaged
+    FROM facts f WHERE f.effect IN ('shipment','mergeOut','mergeIn','count','correction','adjustment') OR EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)
+      OR f.actual_receipt GROUP BY f.transaction_id,f.entry,f.code),
+  books AS (SELECT l.currency_code AS code,
+      sum(CASE l.side WHEN 'D' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.kind_role_id='northstar.ledger:role.inventory_asset') AS asset,
+      sum(CASE l.side WHEN 'C' THEN l.amount ELSE -l.amount END) FILTER (WHERE a.account_id IN
+        (SELECT b.clearing_account FROM platform.stock_accounting_companies b WHERE (b.tenant_id,b.environment_id,b.company_id)=(t,e,c)
+         UNION SELECT r.clearing_account_id FROM platform.stock_clearing_entitlements r WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c))) AS clearing
+    FROM platform.ledger_lines l JOIN platform.ledger_accounts a USING (tenant_id,environment_id,company_id,account_id)
+    WHERE (l.tenant_id,l.environment_id,l.company_id)=(t,e,c) GROUP BY l.currency_code),
+  -- Live entitlements: every entitlement less those a mirror has retired (a held mirror retires at once).
+  rights AS (SELECT r.currency_code AS code,sum(r.amount_minor) FILTER (WHERE x.movement_id IS NULL) AS minor
+    FROM platform.stock_clearing_entitlements r LEFT JOIN platform.stock_clearing_retirements x USING (tenant_id,environment_id,company_id,movement_id)
+    WHERE (r.tenant_id,r.environment_id,r.company_id)=(t,e,c) GROUP BY r.currency_code),
+  -- SUPPLIER-CREDIT-1: goods sent back out of a receipt have their own journal,
+  -- in their own order. Their settlement names them.
+  sent AS (SELECT f.movement_id,2*row_number() OVER (PARTITION BY f.transaction_id ORDER BY f.source_line_id) AS clearing_line
+    FROM facts f JOIN north_star_internal.stock_sent_back(c) s ON s.movement_id=f.movement_id WHERE f.minor<>0),
+  -- What is gone of one receipt line never passes its cents, and is all of them
+  -- once every unit is gone. TAX-IN-COST-1: or the return that took the last of the item took
+  -- what stock held, off by rounding only; the rule of that return itself says so.
+  unshared_receipts AS (SELECT coalesce(o.reverses,o.movement_id) AS receipt_movement FROM north_star_internal.stock_sent_back(c) s
+    JOIN facts f ON f.movement_id=s.movement_id JOIN facts o ON o.movement_id=f.reverses JOIN facts r ON r.movement_id=coalesce(o.reverses,o.movement_id)
+    CROSS JOIN LATERAL (SELECT r.minor+north_star_internal.bill_price_on(c,r.movement_id) AS minor) worth
+    GROUP BY 1,worth.minor,r.quantity_delta HAVING CASE WHEN -sum(f.minor) NOT BETWEEN 0 AND worth.minor OR -sum(f.quantity_delta) NOT BETWEEN 0 AND r.quantity_delta
+      OR (sum(f.quantity_delta)=-r.quantity_delta AND sum(f.minor)<>-worth.minor)
+      THEN sum(f.quantity_delta)<>-r.quantity_delta OR NOT north_star_internal.stock_return_rounded(c,coalesce(o.reverses,o.movement_id),sum(f.minor)+worth.minor) ELSE false END),
+  -- A booked movement whose entitlement, asset line or clearing line is not its stored component: the
+  -- entitlement amount, the asset line (role, amount, side) and the clearing line (account, amount, side),
+  -- in the movement's own entry; a mirror movement also needs the retirement of the entitlement it reverses.
+  wrong AS (SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f WHERE f.effect='receipt' AND f.minor<>0 AND NOT f.unbooked
+    AND NOT EXISTS (SELECT FROM north_star_internal.stock_sent_back(c) s WHERE s.movement_id=f.movement_id)
+    AND NOT EXISTS (SELECT FROM platform.stock_clearing_entitlements r JOIN platform.ledger_lines l
+      ON (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.line_number)=(r.tenant_id,r.environment_id,r.company_id,f.entry,r.original_line_number-1)
+      JOIN platform.ledger_lines g
+      ON (g.tenant_id,g.environment_id,g.company_id,g.entry_id,g.line_number)=(r.tenant_id,r.environment_id,r.company_id,f.entry,r.original_line_number)
+      WHERE (r.tenant_id,r.environment_id,r.company_id,r.movement_id)=(t,e,c,coalesce(f.reverses,f.movement_id))
+        AND r.amount_minor=abs(f.minor) AND r.currency_code=f.code
+        AND (NOT f.actual_receipt OR (r.quantity=f.quantity_delta
+          AND (r.transaction_id,r.source_entity_id,r.source_record_id,r.source_line_id,r.item_id,r.base_unit_id)=
+            (f.transaction_id,f.source_entity_id,f.source_record_id,f.source_line_id,f.item_id,f.base_unit_id)))
+        AND (f.reverses IS NOT NULL OR r.original_entry_id=f.entry)
+        AND (f.reverses IS NULL OR EXISTS (SELECT FROM platform.stock_clearing_retirements x
+          WHERE (x.tenant_id,x.environment_id,x.company_id,x.movement_id,x.reversal_movement_id)=(t,e,c,r.movement_id,f.movement_id)))
+        AND l.role_id='northstar.ledger:role.inventory_asset' AND l.amount=abs(f.minor) AND l.side=CASE WHEN f.minor>0 THEN 'D' ELSE 'C' END
+        AND g.account_id=r.clearing_account_id AND g.amount=abs(f.minor) AND g.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    WHERE f.changed_cost OR (f.effect='shipment' AND f.minor IS NULL)
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    WHERE f.effect='shipment' AND f.returns_of IS NULL AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (
+      SELECT FROM issued i CROSS JOIN platform.stock_accounting_companies b
+      JOIN platform.stock_cost_of_sales_accounts s USING(tenant_id,environment_id,company_id)
+      JOIN platform.stock_books_claims claim USING(tenant_id,environment_id,company_id)
+      JOIN platform.ledger_lines a USING(tenant_id,environment_id,company_id)
+      JOIN platform.ledger_lines x USING(tenant_id,environment_id,company_id,entry_id,currency_code)
+      WHERE (b.tenant_id,b.environment_id,b.company_id,claim.transaction_id)=(t,e,c,f.transaction_id)
+        AND i.movement_id=coalesce(f.reverses,f.movement_id)
+        AND claim.original_entry_id IS NOT DISTINCT FROM CASE WHEN f.reverses IS NOT NULL THEN i.entry END
+        AND i.minor=CASE WHEN f.reverses IS NULL THEN f.minor ELSE -f.minor END
+        AND (a.entry_id,a.currency_code,a.line_number,a.account_id,a.amount)=(f.entry,f.code,i.asset_line,b.asset_account,abs(f.minor))
+        AND a.role_id='northstar.ledger:role.inventory_asset' AND a.side=CASE WHEN f.minor>0 THEN 'D' ELSE 'C' END
+        AND (x.line_number,x.account_id,x.amount)=(i.asset_line-1,s.cost_account,abs(f.minor))
+        AND x.role_id='northstar.ledger:role.cost_of_sales' AND x.side=CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END)
+    UNION ALL
+    -- A booked part: debit stock, credit cost of sales, on the accounts and the
+    -- record of the line it puts back, for its own frozen cents.
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    WHERE f.returns_of IS NOT NULL AND f.minor<>0 AND NOT f.unbooked AND NOT EXISTS (
+      SELECT FROM parts p JOIN issued i ON i.movement_id=f.reverses
+      JOIN platform.stock_books_claims claim ON (claim.tenant_id,claim.environment_id,claim.company_id,claim.transaction_id)=(t,e,c,f.transaction_id)
+        AND claim.original_entry_id IS NULL
+      JOIN platform.ledger_lines a ON (a.tenant_id,a.environment_id,a.company_id,a.entry_id,a.currency_code,a.line_number)=
+        (t,e,c,f.entry,f.code,p.asset_line)
+      JOIN platform.ledger_lines x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id,x.currency_code,x.line_number)=
+        (t,e,c,f.entry,f.code,p.asset_line-1)
+      JOIN platform.ledger_lines oa ON (oa.tenant_id,oa.environment_id,oa.company_id,oa.entry_id,oa.currency_code,oa.line_number)=
+        (t,e,c,i.entry,f.code,i.asset_line)
+      JOIN platform.ledger_lines ox ON (ox.tenant_id,ox.environment_id,ox.company_id,ox.entry_id,ox.currency_code,ox.line_number)=
+        (t,e,c,i.entry,f.code,i.asset_line-1)
+      WHERE p.movement_id=f.movement_id AND (a.side,a.amount,x.side,x.amount)=('D',f.minor,'C',f.minor)
+        AND (a.account_id,a.role_id,x.account_id,x.role_id)=(oa.account_id,oa.role_id,ox.account_id,ox.role_id)
+        AND x.dimension_set_id IS NOT DISTINCT FROM ox.dimension_set_id)
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    WHERE f.effect IN ('count','correction','adjustment') AND (f.minor IS NULL OR (f.minor<>0 AND NOT EXISTS (
+      SELECT FROM differences o JOIN platform.stock_accounting_companies b ON (b.tenant_id,b.environment_id,b.company_id)=(t,e,c)
+      JOIN platform.stock_books_claims claim ON (claim.tenant_id,claim.environment_id,claim.company_id,claim.transaction_id)=(t,e,c,f.transaction_id)
+        AND claim.original_entry_id IS NOT DISTINCT FROM CASE WHEN f.reverses IS NOT NULL AND NOT north_star_internal.stock_opening_booked(c,f.transaction_id) THEN o.entry END
+      JOIN platform.ledger_lines a ON (a.tenant_id,a.environment_id,a.company_id,a.entry_id,a.currency_code,a.line_number)=
+        (t,e,c,f.entry,f.code,o.credit_line-CASE WHEN o.minor>0 THEN 1 ELSE 0 END)
+      JOIN platform.ledger_lines x ON (x.tenant_id,x.environment_id,x.company_id,x.entry_id,x.currency_code,x.line_number)=
+        (t,e,c,f.entry,f.code,o.credit_line-CASE WHEN o.minor>0 THEN 0 ELSE 1 END)
+      WHERE o.movement_id=coalesce(f.reverses,f.movement_id) AND o.minor=CASE WHEN f.reverses IS NULL THEN f.minor ELSE -f.minor END
+        AND (a.account_id,a.role_id,a.side,a.amount)=(b.asset_account,'northstar.ledger:role.inventory_asset',CASE WHEN f.minor>0 THEN 'D' ELSE 'C' END,abs(f.minor))
+        AND NOT EXISTS (SELECT FROM north_star_internal.stock_company_move_counter(c,f.transaction_id) z WHERE z.account<>x.account_id)
+        AND (x.role_id,x.side,x.amount)=(coalesce((SELECT z.role FROM north_star_internal.stock_company_move_counter(c,f.transaction_id) z),
+          CASE WHEN north_star_internal.stock_opening_booked(c,f.transaction_id)
+          THEN 'northstar.ledger:role.opening_balance' ELSE 'northstar.ledger:role.stock_differences' END),CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END,abs(f.minor)))))
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f JOIN unshared u ON u.movement_id=f.movement_id
+    UNION ALL
+    -- Goods sent back, or in again: the stock account against the clearing
+    -- account their receipt was booked on, for their own frozen cents.
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    JOIN north_star_internal.stock_sent_back(c) s ON s.movement_id=f.movement_id JOIN facts o ON o.movement_id=f.reverses
+    WHERE f.minor IS NOT NULL AND (EXISTS (SELECT FROM unshared_receipts u WHERE u.receipt_movement=coalesce(o.reverses,o.movement_id))
+      OR s.clearing_minor IS DISTINCT FROM -f.minor OR s.quantity IS DISTINCT FROM -f.quantity_delta
+      OR (f.minor<>0 AND NOT EXISTS (
+        SELECT FROM sent p JOIN platform.stock_clearing_entitlements r
+          ON (r.tenant_id,r.environment_id,r.company_id,r.movement_id)=(t,e,c,coalesce(o.reverses,o.movement_id))
+        JOIN platform.stock_accounting_companies b ON (b.tenant_id,b.environment_id,b.company_id)=(t,e,c)
+        JOIN platform.ledger_lines a ON (a.tenant_id,a.environment_id,a.company_id,a.entry_id,a.currency_code,a.line_number)=
+          (t,e,c,f.entry,f.code,p.clearing_line-1)
+        JOIN platform.ledger_lines g ON (g.tenant_id,g.environment_id,g.company_id,g.entry_id,g.currency_code,g.line_number)=
+          (t,e,c,f.entry,f.code,p.clearing_line)
+        WHERE p.movement_id=f.movement_id AND s.receipt_movement=f.reverses AND s.account_id=r.clearing_account_id
+          AND (a.account_id,a.role_id,a.side,a.amount)=(b.asset_account,'northstar.ledger:role.inventory_asset',CASE WHEN f.minor<0 THEN 'C' ELSE 'D' END,abs(f.minor))
+          AND (g.account_id,g.side,g.amount)=(r.clearing_account_id,CASE WHEN f.minor<0 THEN 'D' ELSE 'C' END,abs(f.minor)))))),
+  -- Prefer the exact discrepant movement to a document-level discrepancy.
+  -- Only fall back to the affected document if no broken pair can be named.
+  problems AS (
+    SELECT * FROM wrong
+    UNION ALL
+    SELECT f.code,f.movement_id,f.effective_at,f.recorded_at FROM facts f
+    JOIN document_totals z ON z.transaction_id=f.transaction_id
+    WHERE (z.damaged OR (z.entry IS NOT NULL AND z.pairs*2<>(SELECT count(*) FROM platform.ledger_lines l
+      WHERE (l.tenant_id,l.environment_id,l.company_id,l.entry_id,l.currency_code)=(t,e,c,z.entry,z.code))))
+      AND NOT EXISTS (SELECT FROM wrong w JOIN facts related ON related.movement_id=w.movement_id
+        WHERE related.transaction_id=f.transaction_id)),
+  codes AS (SELECT f.code FROM facts f UNION SELECT b.code FROM books b UNION SELECT r.code FROM rights r)
+  SELECT cur.code,
+    coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code),0)::bigint,
+    coalesce((SELECT b.asset FROM books b WHERE b.code=cur.code),0)::bigint,
+    coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code AND f.unbooked),0)::bigint,
+    coalesce((SELECT r.minor FROM rights r WHERE r.code=cur.code),0)::bigint,
+    coalesce((SELECT b.clearing FROM books b WHERE b.code=cur.code),0)::bigint,
+    (SELECT w.movement_id FROM problems w WHERE w.code=cur.code ORDER BY w.effective_at,w.recorded_at,w.movement_id LIMIT 1),
+    (coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code),0)
+      -coalesce((SELECT b.asset FROM books b WHERE b.code=cur.code),0)
+      -coalesce((SELECT sum(f.minor) FROM facts f WHERE f.code=cur.code AND f.unbooked),0))::bigint
+    FROM codes cur ORDER BY cur.code; END $function$;
+
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='north_star_internal'
-      AND p.proname IN ('bill_tax_claims','bill_cost_told','bill_plan_told','stock_bill_left','stock_bills_taxed','stock_return_one_bill','stock_return_last') LOOP
+      AND p.proname IN ('bill_tax_claims','bill_cost_told','bill_plan_told','stock_bill_left','stock_bills_taxed','stock_return_one_bill','stock_return_last','stock_return_shares','stock_return_rounded') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,north_star_runtime,north_star_module_runtime',f); END LOOP; END $$;

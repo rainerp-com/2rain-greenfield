@@ -95,6 +95,11 @@ const GONE = {
     "(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),leg->>'qualifier');",
   ],
   open_item_credited_roles: [],
+  stock_books_reconcile_movements: [
+    '-- once every unit is gone.',
+    'GROUP BY 1,worth.minor,r.quantity_delta HAVING -sum(f.minor) NOT BETWEEN 0 AND worth.minor OR -sum(f.quantity_delta) NOT BETWEEN 0 AND r.quantity_delta',
+    'OR (sum(f.quantity_delta)=-r.quantity_delta AND sum(f.minor)<>-worth.minor)),',
+  ],
 };
 
 test('the functions stated again lose no clause but the ones named here', () => {

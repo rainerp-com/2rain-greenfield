@@ -249,6 +249,12 @@ const LATER: Readonly<Record<string, readonly string[]>> = {
     'AND (x.role_id,x.side,x.amount)=(CASE WHEN north_star_internal.stock_opening_booked(c,f.transaction_id)',
     "THEN 'northstar.ledger:role.opening_balance' ELSE 'northstar.ledger:role.stock_differences' END,CASE WHEN f.minor>0 THEN 'C' ELSE 'D' END,abs(f.minor)))))",
   ],
+  // The last goods of an item take along what is rounding, to the cent (0402).
+  'tax_in_cost.sql': [
+    '-- once every unit is gone.',
+    'GROUP BY 1,worth.minor,r.quantity_delta HAVING -sum(f.minor) NOT BETWEEN 0 AND worth.minor OR -sum(f.quantity_delta) NOT BETWEEN 0 AND r.quantity_delta',
+    'OR (sum(f.quantity_delta)=-r.quantity_delta AND sum(f.minor)<>-worth.minor)),',
+  ],
 };
 
 test('every later statement of the check of stock against the books keeps each clause of the one before', () => {
