@@ -25,7 +25,7 @@ import {
 } from '../helpers/monthly-books-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
 import { ownStockDesign, withOwnStock } from '../helpers/own-stock-world.js';
-import { changed, SUPPLY_STEPS } from '../helpers/part-for-record-designs.js';
+import { supplyChanges } from '../helpers/part-for-record-designs.js';
 import { everyColumnToldTruly } from '../helpers/source-rights.js';
 
 const JOB = `${NS}:entity.custom_project`;
@@ -45,22 +45,12 @@ const JOBS = [
   },
 ];
 
-/** An item's cost is told where something of the company's own brings goods in
- * at one (COST-HOME-1). */
-const arrivals = () => {
-  let design: unknown = baseAuthored();
-  return SUPPLY_STEPS.map(({ draft }) => {
-    const change = draft(design);
-    design = changed(design, change);
-    return change as unknown as Record<string, unknown>;
-  });
-};
-
 test(
   'no right that goes changes a figure of the books without a word',
   { timeout: 1_200_000 },
   async () => {
-    const chain = [supplierTypes(), ...JOBS, ...arrivals()];
+    // An item's cost is told where something brings goods in at one.
+    const chain = [supplierTypes(), ...JOBS, ...supplyChanges(baseAuthored())];
     await withMonthlyBooks('source-rights', chain, async (w) => {
       const supplier = await w.supplier('Supplier A');
       await w.bill(supplier, 'Paint', '150');

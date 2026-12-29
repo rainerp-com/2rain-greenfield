@@ -149,6 +149,15 @@ export const SUPPLY_STEPS = [
   { name: 'Orders', draft: orderDraft },
   { name: 'Arrivals', draft: arrivalDraft },
 ] as const;
+/** The two changes themselves, for a release that is made from its changes. */
+export function supplyChanges(application: unknown): readonly Json[] {
+  let made = application;
+  return SUPPLY_STEPS.map(({ draft }) => {
+    const change = draft(made) as unknown as Json;
+    made = changed(made, change);
+    return change;
+  });
+}
 /** Those two, where the application has nothing of its own that does. */
 export const supplyFirst = (application: unknown = firstPartyAuthored) =>
   (application as { entities: Json[] }).entities.some(
