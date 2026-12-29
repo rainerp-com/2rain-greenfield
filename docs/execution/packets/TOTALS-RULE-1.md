@@ -38,7 +38,7 @@ Branch `packet/TOTALS-RULE-1` on `packet/BATCH-286` 95b47e2644, with `packet/PRO
 | rows of a file; who is told; a button; size; clicked in Customize | `totals-rule-import`, `-told`, `-made`, `-size`, `-clicks` |
 | what Customize refuses; the form and the assistant agree | `test/unit/declare-taken-limit-customize.test.ts` |
 
-PROVE-1's gap tests (`prove-1-frame-order`, `prove-1-made-to-size`) are turned round; none is deleted.
+PROVE-1's gap tests are turned round; none is deleted.
 
 ## The code read, point by point
 | Point | Cure | Red before it |
@@ -60,16 +60,18 @@ Found on the way: a starting value whose record is busy was taken for a refused 
 
 ## Older tests and controls that changed
 - `fab-gaps-3-s1.test.ts`: a total over records a button makes compiles now (ruling 2b); the refusal is kept for a credit. `H29c` in the handyman list compiles, too. Ten pairs of `part-pairs.json` go together now; the new part `rule.taken` goes with every other.
-- Controls that quoted changed lines are pointed at the new ones: `hs2-total-asks-elsewhere`, `fab3-f1-docgen-create-inserts`, `g13-direct-writer-refused`; since the code read two of STEPS-1 and one each of BATCH-262 and LINE-TOTALS-s1 (not run again).
+- Controls that quoted changed lines are pointed at the new ones: `hs2-total-asks-elsewhere`, `fab3-f1-docgen-create-inserts`, `g13-direct-writer-refused`; since the code read one each of STEPS-1, BATCH-262 and LINE-TOTALS-s1 (not run again).
 - `company-rule-pins.json` is taken again: Customize and the assistant have one more kind.
 
 ## What it does not do
 - The page shown before a list of steps names the stages and asks no rule, as before; the press refuses.
 - Other row locks of a list of steps keep their own order; there PostgreSQL ends one of two after a second and nothing is saved, as today.
-- No warning instead of a refusal, no margin, no column "what is left" on papers.
-- Operation reader 284 and the test shard numbers are to be settled at landing.
+- No warning instead of a refusal, no margin, no column "what is left" on papers. Operation reader 284 and the test shard numbers are to be settled at landing.
 
-CHECKS
+## Checks after the code read
+- Database, on the cured code: the eight files of this packet, the two of PROVE-1, nineteen with starting values, four of lists of steps, three of file imports and `line-totals-maximum-and-template`: all green.
+- Unit: `declare-taken-limit-customize`, `step-list`, `step-edges`, `linked-step-witness`: 28 green. Architecture: the new file, `record-table-writes`, `ci-tiers`, `repository-hygiene`: green but "matrix lock and legacy-process waits fail busy at their bounded deadline", which needs a real Docker.
+- Both type checks, eslint and prettier on the changed files, `regen-shared --check`, `check-expected-red`: green. Of the controls only the new one was run. Not run: the whole unit, compiler and integration suites on this tree (they were green before the read), the other database files, the browser suites.
 
 ## Test it yourself
 1. Customize: make "Pool" with a number "Quantity", and "Draw" with a number "Quantity" and a link to Pool.
