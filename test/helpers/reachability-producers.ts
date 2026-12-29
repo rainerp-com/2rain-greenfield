@@ -228,6 +228,7 @@ export const reachabilityProducers = [
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/company-code.test.ts',
     'test/unit/bill-first-chain.test.ts',
+    'test/unit/pay-file-customize.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -348,6 +349,7 @@ export const reachabilityProducers = [
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/picture.test.ts',
     'test/unit/rate-asks.test.ts',
+    'test/unit/amount-words.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -471,6 +473,7 @@ export const reachabilityProducers = [
     'test/unit/withheld-list-names.test.ts',
     'test/unit/brought-buttons-saved.test.ts',
     'test/unit/tax-in-cost.test.ts',
+    'test/unit/file-layout.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
