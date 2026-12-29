@@ -60,6 +60,7 @@ export function changeKindFormInput(
   for (const field of fields) {
     if (field.when && form[field.when.field] !== field.when.value) continue;
     if (field.control === 'checkboxes') {
+      if (field.shown?.(offer) === false) continue;
       values[field.name] = (field.options?.(offer) ?? [])
         .filter((o) => form[`${field.name}:${o.value}`] === 'yes')
         .map((o) => o.value);
@@ -71,6 +72,18 @@ export function changeKindFormInput(
         { length: field.places ?? 0 },
         (_, at) => form[`${field.name}:${String(at + 1)}`] ?? '',
       ).filter((value) => value !== '');
+      continue;
+    }
+    if (field.control === 'texts') {
+      if (field.shown?.(offer) === false) continue;
+      const texts = Array.from({ length: field.places ?? 0 }, (_, at) =>
+        (form[`${field.name}:${String(at + 1)}`] ?? '')
+          .replaceAll('\r\n', '\n')
+          .trim(),
+      );
+      // The places after the last text say nothing.
+      while (texts.at(-1) === '') texts.pop();
+      values[field.name] = texts;
       continue;
     }
     // A browser sends the line breaks of a text box as CRLF.

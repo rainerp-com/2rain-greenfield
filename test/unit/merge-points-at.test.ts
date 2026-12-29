@@ -405,6 +405,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'derivedDecimals',
       'documentTaxes',
       'firstPages',
+      'ownPages',
       'formulaRules',
       'hashAlgorithm',
       'impactAnalyses',

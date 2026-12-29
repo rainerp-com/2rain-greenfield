@@ -104,6 +104,7 @@ import {
 import { boundConditionSchema, conditionSchema } from './condition.js';
 import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
+import { ownPageSchemas } from './own-page.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
@@ -3870,7 +3871,11 @@ const dueAgain = dueAgainSchemas(CanonicalIdSchema);
 const recordFollowers = recordFollowerSchemas(CanonicalIdSchema);
 // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
-const firstPages = firstPageSchemas(CanonicalIdSchema);
+const firstPages = {
+  ...firstPageSchemas(CanonicalIdSchema),
+  // PAGES-1: pages of the company's own beside them.
+  ...ownPageSchemas(CanonicalIdSchema),
+};
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {

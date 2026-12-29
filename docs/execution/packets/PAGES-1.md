@@ -1,6 +1,6 @@
 # PAGES-1 — a company's own pages where people see and act
 
-Status: DESIGN
+Status: BUILDING
 CI tier: pull request
 Branch `packet/PAGES-1` from `packet/BATCH-286` d13877511. No migration (0460 is not used), role, right, table grant or dependency.
 
@@ -44,12 +44,12 @@ Branch `packet/PAGES-1` from `packet/BATCH-286` d13877511. No migration (0460 is
 | `create` | `surface` | yes | no | no |
 | `records` | `viewId`, `as` | no | yes | yes |
 
-- `partsFor(id, reader)` gives the schema for one reader; the compiler refuses another kind. The form and the assistant offer only what is for that reader.
+- `staffPartSchema` and `outsidePartSchema` give the schema for a page's readers; the compiler refuses another kind. The form and the assistant offer only what is for that reader.
 - Spelling: `card`, `list`, `report`, `create` as `firstPagePartKey` writes them today; `page <id>`; `records` as `cards <view>` / `table <view>`, exactly as `outsidePartKey` does, because the outside door signs it. `words` has no spelling; the form places it as `text 1` to `text 8`.
 - `packages/customization/src/page-form.ts` holds the form both use: name, texts, parts in order, and the way from the form's words to parts and back.
 
 **PAGES-1 changes:** makes both files; `first-page.ts` takes its parts from them.
-**OUTSIDE-1 changes, after this is accepted:** `outside-page-schema.ts` takes `partsFor(id, 'everyone')` and drops its own union; `outsidePartKey` becomes `pagePartKey`; `applyOutsidePage` and `outsidePageKind` use `page-form.ts`. Its stored bytes, spellings, address, audience and "opens first" stay as they are. A `page` part names a page of the same side only: staff pages lead to staff pages, outside pages to outside pages.
+**OUTSIDE-1 changes, after this is accepted:** `outside-page-schema.ts` takes `outsidePartSchema(id)` and drops its own union; `outsidePartKey` becomes `pagePartKey`; `applyOutsidePage` and `outsidePageKind` use `page-form.ts`. Its stored bytes, spellings, address, audience and "opens first" stay as they are. A `page` part names a page of the same side only: staff pages lead to staff pages, outside pages to outside pages.
 `records` is written into the list now with its schema, so OUTSIDE-1 adds no kind.
 
 ## 5. What is stored
@@ -90,6 +90,13 @@ Dragging parts, widths and columns of a page; pages for outside; a page that ref
 ## 10. Done when
 `test/postgres/own-pages-clicks.test.ts`, on a made-up type no code names: a page made by talking, changed three times, five rows acted on by a person of a role without leaving it, by mouse, by keyboard and on a phone; the second company sees none of it; taken off again by hand.
 
-## Questions for the reader
-1. The frame rule in section 6: is `'self'` under these two headers accepted?
-2. `ownPages` beside `firstPages`, instead of changing stored first pages: agreed?
+## 11. Read of 29 December (REVISE at 03ef60422): the seven cures, taken
+1. **Nobody judges "done".** The script in the frame tells the page "a press was sent" and "an answer stands", for a loaded page and for a replaced piece. After every answer the page is read again, once nothing runs any more. Another press before that is asked: "The last press is not finished", Wait or Go on anyway. Never a lock; for a file the page is read again after a short pause. A list asked for in the panel shuts the panel.
+2. **A list stands at a place.** Every id, `for`, `form=` and `#` of its piece carries the place; each of its forms has the list's address; the place is the part's spelling. Display works on each list alone, again after each reading.
+3. **One company for the page.** It is written into every part and into `show`; the state or record of another company is dropped. From `at.` only search, filters, view, order, page, columns, groups and archived are taken.
+4. `late` is a kind of the shared list, stored only, offered to nobody, refused on an own page.
+5. **In a frame** only record pages, forms and the answers to their presses are answered, GET and POST; everything else, and every link to another address, opens the whole window. The page that holds the panel gets `frame-src 'self'`, in one directive with the map's. After each load the script looks whether our page is there; else it says "This cannot be shown here", or that one is signed out, with a way on.
+6. **Unsent answers** are asked about before Close, Esc or another row. Esc goes to an open question first, then to Cancel, then shuts the panel.
+7. **The assistant** is sent the page, the company and the record in the panel, not the address.
+
+Taken along, each with its test: the newest reading wins; one part that fails keeps what it showed; what a person pressed keeps the session, the reading after it does not; Back leaves in one press; the menu asks for roles only where there are own pages; a framed page is bare; "new" opens in the panel; a change by the assistant is read again.

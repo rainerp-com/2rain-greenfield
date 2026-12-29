@@ -159,7 +159,7 @@ import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing
 import { orderedCostProblem } from '../../canonical-model/src/ordered-cost.js';
 import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
-import { firstPageProblem } from '../../canonical-model/src/first-page.js';
+import { pagesProblem } from '../../canonical-model/src/own-page.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
@@ -986,7 +986,7 @@ function compileApplicationInternal(
     );
   // FIRST-PAGE-1: the same two checks Customize apply calls.
   const deadline = stepDeadlineProblem(packageRevision);
-  const page = firstPageProblem(packageRevision);
+  const page = pagesProblem(packageRevision);
   if (deadline || page)
     return failure(
       [

@@ -1,5 +1,6 @@
 import { compareCodeUnits } from './diagnostics.js';
 import { z } from 'zod';
+import { pagePartKey, pagePartSchemas } from './page-parts.js';
 
 /**
  * FIRST-PAGE-1: what each role of the company meets first, in the company's
@@ -11,28 +12,11 @@ import { z } from 'zod';
 export const FIRST_PAGE_SURFACE_READER = 233;
 export const MAX_FIRST_PAGE_PARTS = 12;
 
-const part = (id: z.ZodType<string>) =>
-  z.discriminatedUnion('kind', [
-    /** How many records a list, or one saved view of it, holds, or their sum. */
-    z.strictObject({
-      kind: z.literal('card'),
-      surface: id,
-      view: id.optional(),
-      sumField: id.optional(),
-    }),
-    /** The first rows of a list, or of one saved view of it. */
-    z.strictObject({
-      kind: z.literal('list'),
-      surface: id,
-      view: id.optional(),
-    }),
-    z.strictObject({ kind: z.literal('report'), surface: id }),
-    /** The empty form of a record type. */
-    z.strictObject({ kind: z.literal('create'), surface: id }),
-    /** The older spelling of a card of the list “Late”, kept as companies stored
-     * it; nobody is offered it any more (`lateCard`). */
-    z.strictObject({ kind: z.literal('late') }),
-  ]);
+const part = (id: z.ZodType<string>) => {
+  const { card, list, report, create, late } = pagePartSchemas(id);
+  // A list shows its first rows here.
+  return z.discriminatedUnion('kind', [card, list, report, create, late]);
+};
 
 export const firstPageSchemas = (id: z.ZodType<string>) => ({
   firstPages: z
@@ -66,15 +50,8 @@ export interface FirstPage {
 }
 
 /** One spelling of a part: what a form and the assistant choose it by. */
-export function firstPagePartKey(one: FirstPagePart): string {
-  if (one.kind === 'late') return one.kind;
-  return [
-    one.kind,
-    one.surface,
-    ...('view' in one && one.view ? [`view=${one.view}`] : []),
-    ...('sumField' in one && one.sumField ? [`sum=${one.sumField}`] : []),
-  ].join(' ');
-}
+export const firstPagePartKey = (one: FirstPagePart): string =>
+  pagePartKey(one);
 
 type Row = Readonly<Record<string, unknown>>;
 const rows = (def: unknown, key: string): readonly Row[] => {
@@ -226,11 +203,14 @@ export function firstPageChoices(
   return choices;
 }
 
-/** The sources of the lists that first pages show. */
+/** The sources of the lists that first pages and own pages show. */
 export function firstPageSources(def: unknown): readonly string[] {
   const shown = new Set(
-    firstPagesOf(def).flatMap(({ parts }) =>
-      parts.flatMap((one) => ('surface' in one ? [one.surface] : [])),
+    // PAGES-1: a company's own pages show lists as well.
+    [...rows(def, 'firstPages'), ...rows(def, 'ownPages')].flatMap((page) =>
+      rows(page, 'parts').flatMap((one) =>
+        typeof one.surface === 'string' ? [one.surface] : [],
+      ),
     ),
   );
   return shown.size === 0

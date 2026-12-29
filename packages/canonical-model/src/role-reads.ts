@@ -372,6 +372,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   recordFollowers: 'a record that follows another',
   entities: 'the figures offered to reports',
   firstPages: 'the first page of a role',
+  ownPages: 'a page of your own',
   formulaRules: 'a check made when a record is saved',
   ledgerDimensions: 'the books',
   lineFills: 'lines filled from a list',
