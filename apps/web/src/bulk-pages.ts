@@ -18,13 +18,15 @@ import {
 import {
   BulkNotNow,
   BulkRefusal,
+  type BulkCompanyJob,
   type BulkJob,
   type BulkJobs,
   type BulkPreview,
   type BulkReason,
   type BulkRecord,
 } from '../../../packages/postgres-provider/src/bulk-jobs.js';
-export type { BulkJob };
+/** The pages take these from here: they name no database package. */
+export type { BulkCompanyJob, BulkJob, BulkJobs };
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,

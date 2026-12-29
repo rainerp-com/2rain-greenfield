@@ -18,11 +18,14 @@ import {
   type TickRunGateway,
 } from './tick-actions.js';
 import type { LimitNames } from '../../../packages/operations-agent/src/limit-words.js';
-import { BULK_ALL, BULK_JOB, bulkable, bulkPages } from './bulk-pages.js';
-import type {
-  BulkCompanyJob,
-  BulkJobs,
-} from '../../../packages/postgres-provider/src/bulk-jobs.js';
+import {
+  BULK_ALL,
+  BULK_JOB,
+  bulkable,
+  bulkPages,
+  type BulkCompanyJob,
+  type BulkJobs,
+} from './bulk-pages.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
