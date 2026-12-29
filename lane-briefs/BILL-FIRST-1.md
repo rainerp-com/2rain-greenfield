@@ -42,3 +42,11 @@ THE SECOND READ OF THE DESIGN: ACCEPT at 40e96d095 (28 December). `git show orig
 The smaller ones under "take along" as the review says. Part 1 is right as code. Build 2, 3a, 3b, 3c and 4 now. No yes of the owner is needed for what the design lists; anything beyond it is.
 
 THE CHECK AT THE END OF THE TRANSACTION (28 December): build it, in the TIGHTER form of `git show origin/claude/review-BILL-FIRST-1-same-press`: every stock entry of the transaction is a document's arrival, of the same company, written by this very transaction, and EVERY costed line of it is settled by this bill; it reads the settlements, not the names in `movements`. Restate the function with SECURITY DEFINER (0181 set it by ALTER; a plain CREATE OR REPLACE drops it) and check its owner and grants afterwards. All the tests the review names: those that turn red without the condition, and the two that must pass (6 of 10; void, then bill again). It is told to the owner in one sentence; it needs no wait. Put the sentence among what the owner should know, and take the question off the top of the record.
+
+
+## THE CODE READ, 29 December: REVISE at fc5f3327b, one cure, then done
+The whole read: claude/review-BILL-FIRST-1-code. Money and stock: no fault.
+1. (B1, rights) `same-record.ts`: the refusal names the other record only if it passes the own-records rule for the person who presses (`ownRecordsFor` + `isOwnRecord`), beside the questions already asked; otherwise "Another one is Booked already." The refusal itself stays. One PostgreSQL test with a role that sees only its own papers, on a made-up type, and the unit test that set the title to null itself goes through the real way.
+2. `module-runtime-interpreter.ts`: "who waits now" is asked again also when nobody waited at first (drop `&& hosts.length`).
+3. `copy-day.ts`: cast the other side, so the join on stock movements uses its index.
+Push CODE FINAL AGAIN BILL-FIRST-1. Do not merge anything: it joins after batch 287 together with TAX-IN-COST-1 and MADE-COST-1.
