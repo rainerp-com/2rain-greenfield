@@ -601,6 +601,7 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
     await t.test(
       'a customer who sent some of it back, or all of it, stays in the trace with how much',
       async () => {
+        await release();
         const primer = await w.item('batch', 'Primer');
         await post('adjustment', [[primer, 'P', '20', null, home]]);
         const sold = async (quantity: string, back: string) => {
