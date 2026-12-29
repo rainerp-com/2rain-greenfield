@@ -211,6 +211,10 @@ number is changed. Opening a real company's site stays a yes of its own.
 Answered by piece 2: the plan reads the outside part of a design from the worker's note, not from the release. The owner's own seat cannot be kept from a field: "What a role does not see" is for the company's roles only.
 
 - That today's functions pass row security as the installer (inferred: no migration gives a function another owner); whether the policy holds the reader with its own owner, and whether the installer may give it one.
+- **Before the installer's word `outsideDoor` is stored for any company:** the whole general list of what a design writes into a field
+  (`packet/COST-FOLLOW-1`, `design-writes.ts`) is in, and `copiesOf` and `fillsOf` read it. A way of writing that is added later changes the
+  digests and asks every owner for a new yes. `describeFieldId` of a bill comes first, and in any case before lines open, for it can name an employee.
+- **Before a price goes out:** each reason that names a price list, an agreed price, a stage or how many are booked reads "Ask us".
 - **For piece 3:** the reader takes what goes out from `outside_out`, which asks `outside_dark` first (state, word, restore number, holder, plan, company) and drops a button whose other door is shut. It must not read a plan by itself.
 - Every place where a record's ID is made: company code, outside connections and all engines were not read.
 - Whether the limits of section 3 are right for real visitors; every size in section 11; the speed of any read; how long the walk through old releases takes for a company with hundreds (it is kept for each process, as today).
