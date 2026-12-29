@@ -556,6 +556,7 @@ const suiteDefinitions = [
       'test/unit/schedule-work.test.ts',
       'test/unit/search-key.test.ts',
       'test/unit/sell-home.test.ts',
+      'test/unit/send-step.test.ts',
       'test/unit/settled-plan.test.ts',
       'test/unit/several-units-forms.test.ts',
       'test/unit/several-units-twice.test.ts',
