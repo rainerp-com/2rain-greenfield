@@ -1,24 +1,53 @@
-# DOOR-1C: a role for an app, a yes that names what it reads, reports, the kit
+# DOOR-1C: a role for an app, a yes that names what it reads, reports, the page for its programmer
 
-Status: BUILDING. Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Closed: nothing opens. Critical: rights.
+Status: BUILDING. Branch `packet/DOOR-1`, on 1b (accepted at 8002dd73b). Migration `0404_program_door.sql`, one for 1a, 1b and this. Critical: rights.
 CI tier: pull request
 
-## 1. A role for an app (the general role block)
-- Two more ticks on a role that a company makes in Customize: `app` ("This role is for an app, not for a person") and `appShared` ("The app reads the whole of lists that all your companies share"). Ticks have all that is needed: they are versions of the role, fewer hold at the go-live, more wait for an assignment, the approver reads each in one sentence, and staff cannot use one before its own yes (`roleForApps`).
-- A role with `app` holds reads and nothing else, no other tick, no shared names. Do and Ask come with slice 2, in the same place.
-- The database keeps the two apart: a person never holds such a role, an app never holds another role of the company.
+## For the owner: every new right of 1c (the older ones: DOOR-1B, same place)
+Nothing is open. No login is new, no login gets a table, no person and no role you have gains a right. For staff the two new ticks wait for a yes of their own (`roleForApps`).
 
-## 2. The yes names the rights, and only they count
-- The owner chooses a role for an app in the list "Connected apps" ("What it may read"). That gives nothing. The yes with the passkey names the lists, what is new since the last yes, and the fields of a confidential class.
-- What was signed is kept as pairs of a right and a type (`connection_program_rights`). **The database counts a right of an app only when its role holds it AND the last signed yes names it:** in the rule of every table (`program_type`) and in the rule by which the answering part reads the rights at all. So a wider version, another role, a role put in by hand and "Turn on again" give nothing that was not signed. Fewer hold at once: at the go-live, or when the owner chooses a narrower role.
-- An app that was signed when the page said "Nothing yet" has signed nothing, and reads nothing until the next yes.
-- A new field of a type that was signed is told, as the yes says, but for one of the class `confidential` or `restricted`: that waits for a yes that names it, and the answer says that it is not given.
+| New or changed | Who | In plain words |
+|---|---|---|
+| ticks `app` and `appShared` of a role | a role you make in Customize | "This role is for an app, not for a person", and "The app reads the whole of lists that all your companies share". Only the owner can make or change such a role. No person can hold it. |
+| `program_app_role_put` | the pages | Only the owner chooses which role an app reads by. More than you signed waits for your passkey. |
+| `program_app_roles`, `program_kit_apps`, `program_kit_design` | the reading half of the pages | The roles to choose from, and the page for the programmer. For the owner alone. |
+| `program_signed_now`, `program_fields_signed` | the part that answers | What the last yes says of the app that is calling now. Without a call: nothing. |
+| `lock_timeout` 2 s, `statement_timeout` 10 s, `idle_in_transaction_session_timeout` 15 s | the login of the part that answers | It waits briefly, and nobody waits long for it. |
+| table `connection_program_rights` | nobody directly | Each choice you made for an app, and which yes signed it. |
+| `connection_key_end`, `connection_key_end_all`: bodies changed | the pages, as before | The end of the keys can no longer be held up. |
 
-## 3. Reports
-Every way to a figure that runs a function with rights of its own is closed to this login (it may run none), so it is told as "not given". The test lists them; one that is opened has to ask for the live call and the tick first.
+## RULE ZERO: which blocks make this, and can a company build the same without us?
+The role is made by the general role block, with two more ticks. The choice is one more act of the step catalog. The page for the programmer is two more engine sources in ordinary lists. A company makes, moves and leaves out all of it in Customize. No page is drawn and nothing is written for one type.
 
-## 4. The kit
-One more source, "What apps can ask", worked out from the running design: a row for each list a signed app may ask, with the address, an example call, the fields of the answer and what is not given; and a row for each refusal in words. Any company puts it on a page of its own. Nothing is written by hand for a type.
+## 1. A role for an app
+- It holds reads and nothing else: no other tick, no names of other lists. Do and Ask come with slice 2, in the same place.
+- Its ticks are versions of a role as any: fewer hold when the change goes live, more wait. The approver reads each tick in one sentence.
+- The database keeps the two apart: a person in such a role is refused; an app in another role of the company gets nothing by it, also when the tick is taken off a role that an app holds.
 
-## 5. What a taken-over answering part can do to the pages, and its bounds
-To be measured: `lock_timeout`, `statement_timeout` and `idle_in_transaction_session_timeout` of that login, beside staff pages.
+## 2. The yes names the rights, and only they count (condition of the read)
+- The owner presses "What it may read" on an app and chooses a role. That gives nothing. The page of the passkey names the lists, what it read until now, and each field of a confidential class.
+- Kept is what was signed: pairs of a right and a type, the fields of a confidential class that were named, and the fields that were hidden. **A right of an app counts only when its role holds it AND the last yes names it.** The database asks it twice: in the rule by which the answering part sees rights at all, and in the rule of every table.
+- Tried one by one, with real go-lives (`program-app-rights.test.ts`): a yes that said "Nothing"; a role put in by hand past every page; a wider version of the role; turned off and on again; another role; back to a role that an older yes named; a field that was hidden and is shown now. None gives anything without a new yes. A narrower role and a narrower version hold at once.
+- **A new field** of a type that was signed is told, as the page of the yes says. One of the class confidential or restricted waits. No design can have one today, because the compiler refuses the class; so this is tried on the function and on a planted class, not with a go-live.
+- The answer leaves out a field that waits, with everything that would tell it (a price made of a hidden cost), and names it as not given.
+
+## 3. Reports (condition of the read)
+- A program can ask lists. A saved report, a card or a file is not a list: "Nothing here that this app may use."
+- What the pages work out through a function with rights of its own is closed: the login may run eight such functions, all of the door itself. The test holds that list, says what each asks first, and runs each without a live call: nothing comes. One more function on that login makes it red.
+- **Found:** a column like "Supplier" shows staff a name out of another list, and an app got the ID without a word. It is now told: "Supplier: the name (the ID is given)", also where the other list is ticked.
+
+## 4. The page for the programmer
+Two lists. **What apps can ask:** for each app and each list it may ask now: address, an example to send, each field of the answer with its ID, what is not given. **When an app is refused:** each refusal, its status and what to do. Both follow the running design and what is signed, by the same file that the door answers by (`program-lists.ts`). The test sends every example as it stands on the page through the door, for a role with items, contacts, purchase orders and own types: each is answered, with no field that the page does not name.
+
+## 5. If the part that answers is taken over: what it can do to the pages
+It still reads and writes no more than DOOR-1B says. MEASURED
+
+- **The three limits hold an honest part that hangs.** A login can lift its own limits, for itself and for good, so they do not hold a hostile one. PostgreSQL has no way to forbid that.
+- **Turning off could be held up for ever.** A write of an app holds its connection, and the end waited for it. Now ending the keys waits 2 seconds and then goes ahead, and with the keys all reading ends, also inside the call that is held. Turning off gives up after 5 seconds and says: end its keys.
+- **It cannot lock a table** against reading or writing (refused by its rights). A transaction it keeps open holds up a change of the design that needs that table.
+- **It can take PostgreSQL's named locks** (`pg_advisory_lock`), which every login may, and many of our writes wait on one. A hostile part that knows the name of a lock can stop those writes until it is stopped. It can also fill temporary space. This stays open: the cure is to take these functions from everybody and give them to our own logins by name, which touches every login. **For the reader: do that before the door faces the internet, or not?**
+- **To stop it at once:** `ALTER ROLE north_star_program NOLOGIN` and end its sessions. No page uses that login.
+
+## 6. Known, and left
+- An order of a list goes by all its values, so a list sorted by a field that waits for a yes tells the order, never the value.
+- A field that started from a hidden value under a rule of an older design is told once its own hiding is lifted and signed.

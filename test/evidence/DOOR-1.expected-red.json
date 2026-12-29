@@ -770,6 +770,79 @@
           "expected": "Missing expected rejection"
         }
       ]
+    },
+    {
+      "name": "door-1c-keys-end-all-the-same",
+      "claim": "An answering part that holds the connection does not hold up the end of the keys.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "  EXCEPTION WHEN lock_not_available THEN\n    SELECT * INTO c",
+      "replacement": "  EXCEPTION WHEN unique_violation THEN\n    SELECT * INTO c",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login waits briefly, and holds nobody up for long",
+          "expected": "lock timeout"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-no-report-without-a-line",
+      "claim": "A function with rights of its own is not run by the answering login until it is on the list.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "GRANT EXECUTE ON FUNCTION north_star_internal.program_scope(), north_star_internal.program_signed_now(),",
+      "replacement": "GRANT EXECUTE ON FUNCTION north_star_internal.program_scope(), platform.document_app(uuid,uuid,uuid), platform.staff_role_choices_held(uuid,uuid,uuid,jsonb), north_star_internal.program_signed_now(),",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the logins hold exactly what the list for the owner says",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "no report runs past the live call and the tick: a function with rights of its own asks first",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-name-of-another-list",
+      "claim": "A name that comes from another list is told as not given.",
+      "file": "packages/postgres-provider/src/program-lists.ts",
+      "original": "reference !== undefined && relation !== true && given.has(field),",
+      "replacement": "false,",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a column that an engine works out is named as not given, never blank or zero",
+          "expected": "Open,Ordered"
+        }
+      ]
+    },
+    {
+      "name": "door-1c-kit-for-the-owner",
+      "claim": "What an app may ask is told to the owner alone.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "   WHERE may.owner AND c.status IN ('active', 'paused')\n",
+      "replacement": "   WHERE c.status IN ('active', 'paused')\n",
+      "test": {
+        "files": ["test/postgres/program-apps.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-apps.test.ts",
+          "name": "the page for its programmer says of every list what the door does",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
     }
   ]
 }

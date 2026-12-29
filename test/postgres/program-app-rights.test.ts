@@ -182,11 +182,14 @@ test('an app reads what the last yes names, and nothing more', async (t) => {
         ) => {
           const id = await world.role(grants);
           await world.member(principal, id, company);
-          await then();
-          await pool.query(
-            'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE role_id=$1',
-            [id],
-          );
+          try {
+            await then();
+          } finally {
+            await pool.query(
+              'UPDATE platform.current_policy_memberships SET revoked_at=clock_timestamp() WHERE role_id=$1',
+              [id],
+            );
+          }
         };
         const everything = [...all, sharedRead('custom_quillon')];
         const roles = async () =>
