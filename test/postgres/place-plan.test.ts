@@ -6,6 +6,7 @@
  * part of it is told nothing by it.
  */
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import test, { before } from 'node:test';
 
 import { oneListAway } from '../helpers/one-list-away.js';
@@ -39,10 +40,10 @@ const may = (id: string) =>
 
 const does = (trade: typeof HAULAGE, what: string) => names(trade).does(what);
 const lorry = {
-  carries: '8000.00',
-  empty: '10000.00',
-  pulls: '14000.00',
-  whole: '40000.00',
+  carries: '8000',
+  empty: '10000',
+  pulls: '14000',
+  whole: '40000',
 };
 let run: string;
 let drops: Record<'a' | 'b' | 'c', string>;
@@ -52,22 +53,22 @@ test('a run of three: times, what is on board, and the latest leaving', async ()
   const truck = await w.make('Runs things', { name: 'Blue lorry', ...lorry });
   const trailer = await w.make('Runs things', {
     name: 'Trailer 3',
-    carries: '12000.00',
-    empty: '4000.00',
+    carries: '12000',
+    empty: '4000',
   });
   const model = await w.make('Diggers models', {
     name: 'X9',
-    weight: '6000.00',
+    weight: '6000',
   });
   // The unit has no weight of its own: its model has.
   digger = await w.make('Diggers', { name: 'Digger 1' }, { model });
   const light = await w.make('Diggers', {
     name: 'Pump',
-    own_weight: '3000.00',
+    own_weight: '3000',
   });
   const heavy = await w.make(
     'Diggers',
-    { name: 'Crane', own_weight: '7000.00' },
+    { name: 'Crane', own_weight: '7000' },
     { model },
   );
   run = await w.make(
@@ -126,7 +127,7 @@ test('a run of three: times, what is on board, and the latest leaving', async ()
       title,
       String(n + 1),
       '30',
-      '50.0',
+      '50',
       `On the Lorry: 0 of 8,000; On the Trailer: ${sum!} of 12,000; Pulled: ${{ '3,000': '7,000', '10,000': '14,000', '7,000': '11,000' }[sum!]!} of 14,000; All together: ${{ '3,000': '17,000', '10,000': '24,000', '7,000': '21,000' }[sum!]!} of 40,000`,
       'northstar.routes:holds.yes',
     ]),
@@ -229,20 +230,20 @@ test('another trade, with nothing on board', async () => {
     ['Boiler', 'Tap'].map((one) => [one, '0', undefined]),
   );
   // Leaves at 08:30, not 08:00: nobody waits at the door.
-  assert.match(rows[0]!.text.arrives ?? '', /09:00/u);
+  assert.match(rows[0]!.text.arrives ?? '', /9:00/u);
 });
 
 test('a made-up type, by its lines: none is not known, and not 0', async () => {
   const quax = await w.make('Flims things', {
     name: 'Quax 1',
-    carries: '10.00',
+    carries: '10',
   });
   const flim = await w.make(
     'Flims',
     { name: 'F', leaves: time('07:00'), base: pinned(0) },
     { quax },
   );
-  const plonk = await w.make('Plonks', { name: 'P', own_weight: '1.00' });
+  const plonk = await w.make('Plonks', { name: 'P', own_weight: '1' });
   const zorb = await w.make(
     'Zorbs',
     {
@@ -257,10 +258,15 @@ test('a made-up type, by its lines: none is not known, and not 0', async () => {
   );
   const why = async () => (await w.rows(MADE_UP)).rows[0]!;
   assert.match(String((await why()).load_why), /“By its lines” is not known/u);
+  let number = 0;
   const line = (heft: string) =>
-    w.make('Zorbs lines', { what_it_is: 'x', heft }, { parent: zorb });
-  await line('4.00');
-  await line('7.50');
+    w.make(
+      'Zorbs lines',
+      { what_it_is: 'x', heft, line_number: (number += 1) },
+      { parent: zorb },
+    );
+  await line('4');
+  await line('7.5');
   assert.match(
     String((await why()).load_why),
     /“By its lines” when it leaves: 11\.5, 1\.5 more than the 10 there may be\./u,
@@ -292,7 +298,7 @@ test('nobody leaves with an order that does not hold, or is not known', async ()
     'Set off is not possible now. Whether “Drops” holds on North is not known: School: “Takes” is empty or no time. Nothing was changed.',
   );
   await w.edit('Drops', drops.c, { takes: 15 });
-  await w.edit('Diggers', digger, { own_weight: '20000.00' });
+  await w.edit('Diggers', digger, { own_weight: '20000' });
   await w.edit('Drops', drops.b, { turn: 2 });
   const spare = await w.make(
     'Drops',
@@ -327,18 +333,11 @@ test('a stop that is being changed at that moment: nobody waits, and it is said'
   const held = await w.admin.connect();
   try {
     await held.query('BEGIN');
-    const { rows: tables } = await held.query<{ name: string }>(
-      `SELECT tablename AS name FROM pg_tables WHERE schemaname = 'north_star_module' ORDER BY 1`,
+    const { name, id } = await w.stored(drops.b);
+    await held.query(
+      `SELECT 1 FROM north_star_module."${name}" WHERE "${id}" = $1 FOR UPDATE`,
+      [drops.b],
     );
-    for (const { name } of tables) {
-      await held.query('SAVEPOINT one');
-      await held
-        .query(
-          `SELECT 1 FROM north_star_module."${name}" r WHERE to_jsonb(r)::text LIKE '%' || $1 || '%' AND to_jsonb(r)::text LIKE '%Quay%' FOR UPDATE NOWAIT`,
-          [drops.b],
-        )
-        .catch(() => held.query('ROLLBACK TO one'));
-    }
     assert.equal(
       await leave(HAULAGE, run),
       'Something that belongs to North is being changed by somebody else at this moment. Nothing was changed. Try again.',
@@ -384,4 +383,26 @@ test('with any one list away: the same, or nothing', async () => {
     asked,
     [HAULAGE, REPAIRS, MADE_UP].map((one) => names(one).source).sort(),
   );
+});
+
+test('five thousand stops are worked out, and more is refused in words', async (t) => {
+  const trip = await w.make('Days out', {
+    name: 'Many',
+    leaves: time('08:00'),
+    base: pinned(0),
+  });
+  const stop = await w.make(
+    'House calls',
+    { name: 'One of many', turn: 1, takes: 5, where: pinned(1) },
+    { goes_with: trip },
+  );
+  await w.many(trip, stop, 990, 5);
+  const began = performance.now();
+  const { rows } = await w.rows(REPAIRS);
+  t.diagnostic(
+    `one page of 4,953 stops: ${String(Math.round(performance.now() - began))} ms`,
+  );
+  assert.equal(rows.length, 100);
+  await w.many(trip, stop, 10, 5);
+  assert.equal(await w.said(w.rows(REPAIRS)), 'SOURCE_LIST_TOO_MANY');
 });

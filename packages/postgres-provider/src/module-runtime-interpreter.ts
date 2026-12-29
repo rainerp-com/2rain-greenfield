@@ -629,6 +629,11 @@ import {
   FIGURES_SEEN,
   letsThroughCredit,
 } from '../../canonical-model/src/credit-limit.js';
+import {
+  boundPlacePlans,
+  planRests,
+  planTold,
+} from '../../canonical-model/src/place-plan.js';
 import { recordFactReads } from '../../canonical-model/src/record-fact.js';
 import {
   undoesFinish,
@@ -7475,7 +7480,13 @@ export class PostgresModuleRuntimeInterpreter
   ) {
     if (!reads.size) return authorized;
     if (this.#documentNumbers === 'verificationSentinel')
-      return new Set([...reads.keys(), CREDIT_AMOUNTS]);
+      return new Set([
+        ...reads.keys(),
+        CREDIT_AMOUNTS,
+        ...boundPlacePlans(view.projections.surface.payload).map((plan) =>
+          planTold(plan.entityId),
+        ),
+      ]);
     if (!this.#validationReadPolicy) return authorized;
     const current = (decided: string) =>
       policyVersion === null || decided === policyVersion;
@@ -7551,6 +7562,20 @@ export class PostgresModuleRuntimeInterpreter
         !(await countsOthersRecords(policy, view, rules, company))
       )
         authorized.add(CREDIT_AMOUNTS);
+      // ROUTES-3: nor why a trip does not hold, by a field that is kept.
+      if (authorized.size)
+        for (const plan of boundPlacePlans(view.projections.surface.payload)) {
+          const { fieldIds, nameFieldIds = [] } = planRests(plan);
+          const named = [...fieldIds, ...nameFieldIds];
+          const kept = await fieldsWithheldFrom(
+            policy,
+            view,
+            named,
+            undefined,
+            company === null ? [] : [company],
+          );
+          if (!kept.size) authorized.add(planTold(plan.entityId));
+        }
     } catch (error) {
       // The session's own refusal is never read as a missing permission.
       if (isStaffSessionRefusal(error)) throw error;

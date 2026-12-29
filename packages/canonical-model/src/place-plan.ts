@@ -472,6 +472,9 @@ export function planRests(plan: BoundPlacePlan): EngineRests {
     ],
   };
 }
+/** What a person holds who may see every field a plan is worked out from, asked
+ * beside its lists wherever a refusal may say why (`CREDIT_AMOUNTS`). */
+export const planTold = (stopEntityId: string) => `placePlan:${stopEntityId}`;
 export const planHasLoads = (plan: {
   readonly limits: readonly unknown[];
   readonly carriers: readonly unknown[];

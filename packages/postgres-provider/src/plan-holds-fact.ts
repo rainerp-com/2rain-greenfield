@@ -15,11 +15,10 @@ import {
 } from '../../canonical-model/src/move-condition.js';
 import {
   boundPlacePlans,
-  planRests,
+  planTold,
   type BoundPlacePlan,
 } from '../../canonical-model/src/place-plan.js';
 import { tripHolds } from '../../canonical-model/src/place-plan-route.js';
-import { roleHiddenFieldIds } from '../../runtime/src/role-reads.js';
 import { companyDays } from './condition-sql.js';
 import { dueStorage } from './meter-readings.js';
 import { readPlannedTrips } from './place-plan-read.js';
@@ -104,15 +103,9 @@ export async function planHoldsFact(
   if (!found) throw new Error('The trip that moves cannot be read');
   const holds = tripHolds(found.trip);
   if (holds === 'yes') return null;
-  // A field that some role does not see is told to nobody here: the list, which
-  // asks each person's own rights, tells it.
-  const kept = roleHiddenFieldIds(given.view);
-  const rests = planRests(plan);
-  const may =
-    condition.readQueryIds.every((queryId) => names.mayRead(queryId)) &&
-    ![...rests.fieldIds, ...(rests.nameFieldIds ?? [])].some((id) =>
-      kept.has(id),
-    );
+  const may = [...condition.readQueryIds, planTold(plan.entityId)].every(
+    (one) => names.mayRead(one),
+  );
   const fails = holds === 'no';
   const { trip, titles } = found;
   const said = [

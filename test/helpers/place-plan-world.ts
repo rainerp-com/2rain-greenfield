@@ -141,7 +141,81 @@ export async function placeWorld(name: string, release = placeRelease()) {
         [add],
       )
     ).rows[0]!.day;
-  return { ...w, rows, make, edit, day };
+  /** Where a record is stored, and its columns with what they hold. */
+  const stored = async (id: string) => {
+    const { rows: tables } = await w.admin.query<{ name: string; id: string }>(
+      `SELECT DISTINCT t.tablename AS name, k.attname AS id
+         FROM pg_tables t
+         JOIN pg_index i ON i.indrelid = ('north_star_module.' || quote_ident(t.tablename))::regclass AND i.indisprimary
+         JOIN pg_attribute k ON k.attrelid = i.indrelid AND k.attnum = ANY(i.indkey)
+          AND k.attname NOT IN ('tenant_id', 'environment_id', 'legal_entity_id')
+        WHERE t.schemaname = 'north_star_module'`,
+    );
+    for (const table of tables) {
+      const { rows: found } = await w.admin.query<Row>(
+        `SELECT * FROM north_star_module."${table.name}" WHERE "${table.id}"::text = $1`,
+        [id],
+      );
+      if (found[0]) return { ...table, row: found[0] };
+    }
+    throw new Error('the record is stored nowhere');
+  };
+  /** So many more trips like this one, each with so many stops like that. */
+  const many = async (
+    tripId: string,
+    stopId: string,
+    n: number,
+    each: number,
+  ) => {
+    const [trip, stop] = [await stored(tripId), await stored(stopId)];
+    const names = async (table: string) =>
+      (
+        await w.admin.query<{ c: string }>(
+          `SELECT attname::text AS c FROM pg_attribute
+            WHERE attrelid = ('north_star_module.' || quote_ident($1))::regclass
+              AND attnum > 0 AND NOT attisdropped AND attgenerated = ''`,
+          [table],
+        )
+      ).rows.map(({ c }) => c);
+    const link = Object.entries(stop.row).find(([, v]) => v === tripId)![0];
+    const turn = Object.entries(stop.row).find(([c]) => /turn/u.test(c))![0];
+    const copy = async (
+      { name, id }: { name: string; id: string },
+      from: string,
+      own: Record<string, string>,
+    ) => {
+      const columns = await names(name);
+      return `INSERT INTO north_star_module."${name}" (${columns.map((c) => `"${c}"`).join(',')})
+              SELECT ${columns.map((c) => own[c] ?? `r."${c}"`).join(',')}
+                FROM ${from} CROSS JOIN north_star_module."${name}" r WHERE r."${id}" = $1`;
+    };
+    const client = await w.admin.connect();
+    try {
+      await client.query("SET session_replication_role = 'replica'");
+      await client.query('DROP TABLE IF EXISTS made_trips');
+      await client.query(
+        `CREATE TEMP TABLE made_trips AS SELECT gen_random_uuid() AS id FROM generate_series(1, ${String(n)})`,
+      );
+      await client.query(
+        await copy(trip, 'made_trips m', { [trip.id]: 'm.id' }),
+        [tripId],
+      );
+      await client.query(
+        await copy(
+          stop,
+          `made_trips m CROSS JOIN generate_series(1, ${String(each)}) s(n)`,
+          { [stop.id]: 'gen_random_uuid()', [link]: 'm.id', [turn]: 's.n' },
+        ),
+        [stopId],
+      );
+      await client.query(`ANALYZE north_star_module."${trip.name}"`);
+      await client.query(`ANALYZE north_star_module."${stop.name}"`);
+    } finally {
+      await client.query("SET session_replication_role = 'origin'");
+      client.release();
+    }
+  };
+  return { ...w, rows, make, edit, day, stored, many };
 }
 export type PlaceWorld = Awaited<ReturnType<typeof placeWorld>>;
 export { ROUTE, COMPANY };
