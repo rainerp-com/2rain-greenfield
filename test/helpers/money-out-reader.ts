@@ -19,6 +19,9 @@ export const moneyOutAsked = { source: 0, shown: 0 };
 registerEngineSourceReader({
   provider: MONEY_OUT_PROVIDER,
   figure: ({ storage, companies }, figureId) => {
+    // As an engine that has no such half for it.
+    if (figureId === BILL_SAID)
+      throw new Error('It is known for shown records only.');
     const [{ company, day }] = companies as readonly [
       (typeof companies)[number],
     ];

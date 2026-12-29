@@ -19,6 +19,7 @@ import type { Pool, PoolClient } from 'pg';
 import type {
   EngineOnly,
   EngineSourceDeclaration,
+  ProvidedFigure,
 } from '../../canonical-model/src/engine-sources.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { StorageTargetPayloadV1 } from '../../compiler/src/storage.js';
@@ -290,6 +291,34 @@ export function engineSourceReader(provider: string): EngineSourceReader {
   if (!reader)
     throw new Error(`Engine source provider ${provider} has no reader`);
   return reader;
+}
+
+/** A figure that is known for shown records only, and what stands beside it. No
+ * other value the reader gives is told. */
+export async function shownFigureValues(
+  at: EngineShownAt,
+  figure: ProvidedFigure,
+  records: Parameters<NonNullable<EngineSourceReader['shownFigure']>>[2],
+): Promise<ReadonlyMap<string, EngineRow>> {
+  const reader = engineSourceReader(figure.provider);
+  const named = new Set([
+    figure.figureId,
+    ...(figure.beside ?? []).map(({ columnId }) => columnId),
+  ]);
+  const found = new Map<string, EngineRow>();
+  // More may be asked than this figure is read for at once.
+  const most = figure.limits.page ?? records.length;
+  for (let from = 0; from < records.length; from += most)
+    for (const [recordId, row] of await reader.shownFigure!(
+      at,
+      figure.figureId,
+      records.slice(from, from + most),
+    ))
+      found.set(
+        recordId,
+        Object.fromEntries(Object.entries(row).filter(([id]) => named.has(id))),
+      );
+  return found;
 }
 
 /** Whether an engine registered an answer of its own about one record; any other

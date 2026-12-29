@@ -57,6 +57,7 @@ import {
 import { personOf, SourceListRefusal } from './engine-read-common.js';
 import {
   engineSourceReader,
+  shownFigureValues,
   type EngineReadAt,
   type EngineRelation,
   type EngineRow,
@@ -347,27 +348,13 @@ export function createSourceListReader(options: {
       withoutReadSnapshot(async () => {
         const at = { view, company, pool, queryGateway };
         const found = new Map<string, EngineRow>();
-        for (const { figure } of figures) {
-          const reader = engineSourceReader(figure.provider);
-          const named = new Set([
-            figure.figureId,
-            ...(figure.beside ?? []).map(({ columnId }) => columnId),
-          ]);
-          // A list may have longer pages than this figure is read for at once.
-          const most = figure.limits.page ?? records.length;
-          for (let from = 0; from < records.length; from += most)
-            for (const [recordId, row] of await reader.shownFigure!(
-              at,
-              figure.figureId,
-              records.slice(from, from + most),
-            ))
-              found.set(recordId, {
-                ...found.get(recordId),
-                ...Object.fromEntries(
-                  Object.entries(row).filter(([id]) => named.has(id)),
-                ),
-              });
-        }
+        for (const { figure } of figures)
+          for (const [recordId, row] of await shownFigureValues(
+            at,
+            figure,
+            records,
+          ))
+            found.set(recordId, { ...found.get(recordId), ...row });
         return found;
       }),
     withheldColumns: async (view, sourceId, company) =>
