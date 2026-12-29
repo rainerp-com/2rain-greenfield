@@ -276,7 +276,9 @@ $$;
 CREATE FUNCTION north_star_internal.bank_lines_plan(company uuid, account uuid, currency text, lines jsonb,
   first date, last date, whole boolean, says jsonb, starting uuid)
 RETURNS TABLE (n integer, day date, amount bigint, words text, bank_number text, verdict text, line_id uuid, late boolean)
-LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+-- Nothing tells the planner how long a list is, so it takes each for a short one and goes
+-- through them pair by pair, 7 s for 5,000 lines. Hashed, as the reports of 0404.
+LANGUAGE plpgsql STABLE ROWS 5000 SET search_path = pg_catalog, pg_temp SET jit = off SET enable_nestloop = off SET enable_mergejoin = off AS $$
 #variable_conflict use_column
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY
@@ -415,7 +417,7 @@ CREATE FUNCTION north_star_internal.bank_keep(company uuid, account uuid, curren
   whole boolean, says jsonb, came jsonb, opening bigint, closing bigint, closing_day date, invocation uuid) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
 DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_internal.trusted_environment_id();
-  who uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; made uuid := gen_random_uuid(); plan jsonb; BEGIN
+  who uuid := nullif(current_setting('north_star.principal_id', true), '')::uuid; made uuid := gen_random_uuid(); plan jsonb; why text; BEGIN
   SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.n), '[]') INTO plan
     FROM north_star_internal.bank_lines_plan(company, account, currency, lines, first, last, whole, says,
       (came->>'reconciliationId')::uuid) p;
@@ -429,10 +431,11 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
       count(*) FILTER (WHERE p->>'verdict' = 'here'),
       (came->>'reconciliationId')::uuid, who, invocation
       FROM jsonb_array_elements(plan) p;
-  UPDATE platform.bank_lines l SET live = false, gone_reason = p->>'verdict', gone_import_id = made, gone_principal_id = who,
-      gone_invocation_id = invocation, gone_at = clock_timestamp()
-    FROM jsonb_array_elements(plan) p
-    WHERE p->>'verdict' IN ('changed', 'gone') AND (l.tenant_id, l.environment_id, l.line_id) = (t, e, (p->>'line_id')::uuid);
+  FOREACH why IN ARRAY ARRAY['changed', 'gone'] LOOP
+    UPDATE platform.bank_lines l SET live = false, gone_reason = why, gone_import_id = made, gone_principal_id = who,
+        gone_invocation_id = invocation, gone_at = clock_timestamp()
+      WHERE (l.tenant_id, l.environment_id) = (t, e) AND l.line_id = ANY (ARRAY(SELECT (p->>'line_id')::uuid
+        FROM jsonb_array_elements(plan) p WHERE p->>'verdict' = why)); END LOOP;
   INSERT INTO platform.bank_lines (tenant_id, environment_id, company_id, account_id, currency_code, import_id, place, day, amount,
       words, bank_number, replaces)
     SELECT t, e, company, account, currency, made, (p->>'n')::integer, (p->>'day')::date, (p->>'amount')::bigint, p->>'words',
