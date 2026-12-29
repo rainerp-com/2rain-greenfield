@@ -103,12 +103,12 @@
         {
           "file": "test/postgres/partner-codes-issued.test.ts",
           "name": "archived, replaced and moved since, it says the same",
-          "expected": "4711"
+          "expected": "Nut\\s+B-1"
         },
         {
           "file": "test/postgres/partner-codes-issued.test.ts",
           "name": "the grower the bill named that day",
-          "expected": "4711"
+          "expected": "Nut\\s+B-1"
         },
         {
           "file": "test/postgres/partner-codes-issued.test.ts",
