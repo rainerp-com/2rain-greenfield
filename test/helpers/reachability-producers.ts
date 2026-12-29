@@ -48,6 +48,7 @@ export const reachabilityProducers = [
   nodeProducer('unit-1', 'unit', 'test:unit:core:1', [
     'test/unit/part-pairs-6.test.ts',
     'test/unit/language-conformance-ledger.test.ts',
+    'test/unit/engine-buttons-stored.test.ts',
     'test/unit/part-pairs.test.ts',
     'test/unit/stored-release-reads.test.ts',
     'test/unit/universal-calculations-2.test.ts',
@@ -107,7 +108,6 @@ export const reachabilityProducers = [
   ]),
   nodeProducer('unit-2', 'unit', 'test:unit:core:2', [
     'test/unit/part-pairs-8.test.ts',
-    'test/unit/engine-buttons-stored.test.ts',
     'test/unit/publish-set-review.test.ts',
     'test/unit/billing-binding-customize.test.ts',
     'test/unit/logical-field.test.ts',
