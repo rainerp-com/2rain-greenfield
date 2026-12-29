@@ -7183,7 +7183,11 @@ async function submitTaskStage(
       const listed = refusalWords(failure);
       const words =
         stockDifferenceRefusal(failure) ??
-        (listed?.certain ? listed.sentence : null);
+        (listed?.certain
+          ? listed.sentence
+          : typedRefusal(failure)
+            ? 'This was refused, perhaps because you may not do it any more. Nothing was changed. Open the record again to see how it stands.'
+            : null);
       // Not known whether it was done: the same press asks for its receipt.
       return taskDocument(
         () =>
