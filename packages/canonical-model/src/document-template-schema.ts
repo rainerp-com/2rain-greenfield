@@ -37,7 +37,7 @@ const lineOrder = place.extend({
   direction: z.enum(['ascending', 'descending']),
 });
 /** An older reader would refuse a design with any of these. */
-export const PAPER_GAPS_SURFACE_READER = 292;
+export const PAPER_GAPS_SURFACE_READER = 294;
 // PAPERS-LINKED-1: a table of records that link here, or stand under one.
 const linkedRows = {
   queryId: id,
