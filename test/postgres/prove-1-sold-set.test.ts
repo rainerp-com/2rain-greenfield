@@ -1,3 +1,4 @@
+// postgres-suite: postgres-886 (estimate 420 s)
 /**
  * PROVE-1, item 6: a set that is sold as one, made with Customize changes
  * alone, on record types a company builds (the order is the line-stock
@@ -320,7 +321,9 @@ test(
                 [],
               );
             await assert.rejects(other.read(`custom_${LIST}`, hamper));
-            await assert.rejects(w.review(slip, ISSUE, elsewhere));
+            await assert.rejects(
+              w.review(slip, ISSUE, elsewhere as typeof COMPANY),
+            );
             const theirs = await w.world
               .invoke(`custom_${ORDER}_create`, {
                 recordId: randomUUID(),

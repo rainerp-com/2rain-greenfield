@@ -1,4 +1,4 @@
-// postgres-suite: postgres-765 (estimate 380 s)
+// postgres-suite: postgres-883 (estimate 380 s)
 /**
  * PROVE-1, item 1: a partner's score, made as a company would make it, on the
  * made-up types Partner and Delivery. Counts whose condition compares two
