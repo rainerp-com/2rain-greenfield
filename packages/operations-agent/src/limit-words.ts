@@ -61,6 +61,12 @@ export function amountWords({
 export interface LimitNames {
   type(entityId: string): string;
   steps(entityId: string, operationIds: readonly string[]): readonly string[];
+  /** The steps it has now that are not among these, by other names. */
+  otherSteps(
+    entityId: string,
+    named: readonly string[],
+    then: readonly string[],
+  ): readonly string[];
   amount(entityId: string, id: string): string;
 }
 
@@ -99,17 +105,29 @@ export function limitWords(
     when,
     above,
     steps,
+    stepsThen,
     goesBy,
   }: Omit<AiLimit, 'limitId'>,
   names: LimitNames,
 ): LimitWords {
   const [typeId] = recordTypeIds === 'all' ? [] : recordTypeIds;
   const named = steps && typeId ? names.steps(typeId, steps) : null;
+  // What the type got after the limit was set is held as well, so it is said.
+  const newer =
+    steps && typeId ? names.otherSteps(typeId, steps, stepsThen ?? []) : [];
+  const also =
+    newer.length === 0
+      ? ''
+      : `. ${
+          stepsThen
+            ? 'New since then, and held as well'
+            : 'It is not known whether these came later, so the AI asks first'
+        }: ${newer.join(', ')}`;
   const amount = above && goesBy && typeId ? names.amount(typeId, goesBy) : '';
   const words = {
     how: HOW_WORDS[how],
     deeds: named
-      ? named.join(', ')
+      ? `${named.join(', ')}${also}`
       : kinds === 'all'
         ? ALL_DEEDS
         : kinds.map((kind) => DEED_WORDS[kind]).join(', '),
@@ -119,7 +137,7 @@ export function limitWords(
         : recordTypeIds.map((id) => names.type(id)).join(', '),
     when: WHEN_WORDS[when],
     above: above ? `${amountWords(above)} in one chat` : EVERY_AMOUNT,
-    by: above ? amount || 'What the step itself names' : '',
+    by: above ? amount || 'What the step itself names or books' : '',
   };
   const by = amount ? ` by ${amount}` : '';
   const sentence =
@@ -135,7 +153,7 @@ export function limitWords(
           words.when,
           ...(above ? [`above ${words.above}${by}`] : []),
         ];
-  return { ...words, sentence: sentence.join(', ') };
+  return { ...words, sentence: `${sentence.join(', ')}${also}` };
 }
 
 /** On the card, for each limit with an amount: what the yes then answers. */

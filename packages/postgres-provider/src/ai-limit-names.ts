@@ -70,6 +70,14 @@ export async function limitNames(
         ...(gone ? ['a step that is not there any more'] : []),
       ];
     },
+    otherSteps: (entityId, named, then) =>
+      limitSteps(view, entityId)
+        .filter(
+          ({ operationIds }) =>
+            !operationIds.some((id) => named.includes(id)) &&
+            operationIds.some((id) => !then.includes(id)),
+        )
+        .map(({ label }) => label),
     amount: (entityId, id) =>
       money(entityId).find((one) => one.id === id)?.label ??
       'an amount that is not there any more',

@@ -21,6 +21,13 @@ export interface AiLimit {
   readonly recordTypeIds: readonly string[] | 'all';
   /** Only these steps of its one record type, by operation; else every one. */
   readonly steps?: readonly string[];
+  /**
+   * Every step that this type had when the limit was set. One that is not here
+   * came later, so nobody left it out, and the limit is about it too. Absent
+   * beside `steps`: not known. Then every other step may be such a one, and the
+   * AI asks first.
+   */
+  readonly stepsThen?: readonly string[];
   readonly how: 'ask' | 'never';
   readonly when: 'always' | 'nobodyThere';
   /**
@@ -51,6 +58,8 @@ export interface AiDeed {
   } | null;
   /** The operations that it is; absent: not known, so it may be any. */
   readonly steps?: readonly string[];
+  /** Of which type each of them is, in the same order; absent: not known. */
+  readonly stepTypes?: readonly string[];
   /** The record it is about, where there is one already. */
   readonly recordId?: string | null;
   /**
@@ -108,7 +117,7 @@ export const NO_LIMITS: readonly AiLimit[] = Object.freeze([]);
 type Amount = NonNullable<AiDeed['amount']>;
 
 /** The amount of a deed, and what tells whether it is the same as another. */
-type Moved = Pick<AiDeed, 'amount' | 'steps' | 'recordId' | 'by'>;
+type Moved = Pick<AiDeed, 'amount' | 'steps' | 'stepTypes' | 'recordId' | 'by'>;
 
 /** A deed that was done, or of which nobody knows that it was not. */
 export interface DoneDeed extends Moved {
@@ -150,13 +159,18 @@ export function aiMay(
   const asked = Array.isArray(deeds)
     ? (deeds as readonly AiDeed[])
     : [deeds as AiDeed];
-  const hit = limits.flatMap((limit) => {
+  const hit = limits.flatMap((set) => {
     const about = asked.filter(
       (deed) =>
-        isAbout(limit, deed) &&
-        !(limit.when === 'nobodyThere' && deed.somebodyThere),
+        isAbout(set, deed) &&
+        !(set.when === 'nobodyThere' && deed.somebodyThere),
     );
     if (about.length === 0) return [];
+    // Nobody knows whether these steps came later: a person says.
+    const limit: AiLimit =
+      set.steps && !set.stepsThen && !about.some((deed) => isNamed(set, deed))
+        ? { ...set, how: 'ask' }
+        : set;
     const { above, limitId } = limit;
     if (above === null) return [{ limit, sum: [] }];
     const earlier = done.filter(
@@ -295,9 +309,10 @@ export const planMay = (
     done,
   );
 
-const movedOf = ({ amount, steps, recordId, by }: Moved): Moved => ({
+const movedOf = ({ amount, steps, stepTypes, recordId, by }: Moved): Moved => ({
   amount,
   ...(steps && { steps }),
+  ...(stepTypes && { stepTypes }),
   ...(recordId === undefined ? {} : { recordId }),
   ...(by === undefined ? {} : { by }),
 });
@@ -353,6 +368,7 @@ export const movesOf = (deed: PlannedFacts, size: number): RunMoves => ({
   currency: deed.amount?.currency ?? null,
   amount: deed.amount?.amount.toString() ?? null,
   steps: deed.steps ?? null,
+  stepTypes: deed.stepTypes ?? null,
   recordId: deed.recordId ?? null,
   by: deed.by
     ? Object.fromEntries(
@@ -401,6 +417,7 @@ export function doneIn(
           recordTypeIds: moves?.recordTypeIds ?? [],
           amount: amountIn(moves ?? null),
           ...(moves?.steps && { steps: moves.steps }),
+          ...(moves?.stepTypes && { stepTypes: moves.stepTypes }),
           recordId: moves?.recordId ?? null,
           by: moves?.by
             ? Object.fromEntries(
@@ -445,11 +462,31 @@ export function whyNot(may: AiMay): string | null {
       : null;
 }
 
+/** Whether a limit names a step of this deed; one that is not known may be it. */
+const isNamed = ({ steps }: AiLimit, deed: Pick<DoneDeed, 'steps'>): boolean =>
+  !steps || !deed.steps || deed.steps.some((id) => steps.includes(id));
+
+/** Whether a step of this deed, on a type of the limit, came after it was set. */
+const isNewer = (
+  { recordTypeIds, stepsThen }: AiLimit,
+  { steps = [], stepTypes }: Pick<DoneDeed, 'steps' | 'stepTypes'>,
+): boolean =>
+  steps.some((id, at) => {
+    const type = stepTypes?.[at];
+    return (
+      !stepsThen?.includes(id) &&
+      (type === undefined ||
+        recordTypeIds === 'all' ||
+        recordTypeIds.includes(type))
+    );
+  });
+
 /** Whether a limit is about this deed. In doubt it is: somebody set it. */
 function isAbout(
-  { kinds, recordTypeIds, steps }: AiLimit,
-  deed: Pick<DoneDeed, 'kinds' | 'recordTypeIds' | 'steps'>,
+  limit: AiLimit,
+  deed: Pick<DoneDeed, 'kinds' | 'recordTypeIds' | 'steps' | 'stepTypes'>,
 ): boolean {
+  const { kinds, recordTypeIds } = limit;
   return (
     (kinds === 'all' ||
       deed.kinds.length === 0 ||
@@ -458,6 +495,6 @@ function isAbout(
     (recordTypeIds === 'all' ||
       deed.recordTypeIds.length === 0 ||
       deed.recordTypeIds.some((id) => recordTypeIds.includes(id))) &&
-    (!steps || !deed.steps || deed.steps.some((id) => steps.includes(id)))
+    (isNamed(limit, deed) || isNewer(limit, deed))
   );
 }

@@ -270,6 +270,7 @@ test('a limit on a step, and the amount of the record that it goes by', () => {
     kinds: 'all',
     recordTypeIds: ['x:thing'],
     steps: ['x:lift', 'x:drop'],
+    stepsThen: ['x:lift', 'x:drop', 'x:turn'],
     goesBy: 'x:worth',
     above: { currency: 'CAD', amount: 500_000n },
   });
@@ -296,6 +297,46 @@ test('a limit on a step, and the amount of the record that it goes by', () => {
   void _by;
   assert.equal(may([plain], lift()), 'ask');
   assert.equal(may([plain], lift({ amount: cad(1n) })), 'do');
+});
+
+test('a step that came after the limit was set is held by it as well', () => {
+  const one = limit({
+    kinds: 'all',
+    recordTypeIds: ['x:thing'],
+    steps: ['x:lift'],
+    stepsThen: ['x:lift', 'x:turn'],
+  });
+  const does = (
+    which: AiLimit,
+    steps: readonly string[],
+    stepTypes: readonly string[] | undefined = steps.map(() => 'x:thing'),
+  ) => may([which], { steps, stepTypes });
+  assert.equal(does(one, ['x:lift']), 'ask');
+  assert.equal(does(one, ['x:turn']), 'do');
+  assert.equal(does(one, ['x:spin']), 'ask');
+  assert.equal(does({ ...one, how: 'never' }, ['x:spin']), 'never');
+  // The step of a line of it, or of a record that is opened beside it, is not
+  // one of its own; and one whose type is not known may be.
+  assert.equal(does(one, ['x:line'], ['x:part']), 'do');
+  assert.equal(does(one, ['x:turn', 'x:line'], ['x:thing', 'x:part']), 'do');
+  assert.equal(does(one, ['x:line', 'x:spin'], ['x:part', 'x:thing']), 'ask');
+  assert.equal(may([one], { steps: ['x:line'] }), 'ask');
+  // Stored without which steps there were: any other may be new, so it asks.
+  const { stepsThen: _then, ...unknown } = one;
+  void _then;
+  assert.equal(does(unknown, ['x:turn']), 'ask');
+  assert.equal(does({ ...unknown, how: 'never' }, ['x:turn']), 'ask');
+  assert.equal(does({ ...unknown, how: 'never' }, ['x:lift']), 'never');
+  assert.equal(does(unknown, ['x:line'], ['x:part']), 'do');
+  // What was done by such a step counts in the sum.
+  const cad = (amount: bigint) => ({ currency: 'CAD', amount });
+  const spun = { amount: cad(300n), steps: ['x:spin'], stepTypes: ['x:thing'] };
+  assert.equal(
+    aiMay([{ ...one, above: cad(500n) }], deed(spun), [
+      { ...deed(spun), cleared: () => false },
+    ]).may,
+    'ask',
+  );
 });
 
 test('the amount of a record counts once for each record and step', () => {
@@ -374,13 +415,18 @@ test('a limit in words, on types and steps that the code never names', () => {
   const names: LimitNames = {
     type: (id) => ({ a: 'Site entry', b: 'RMA box' })[id] ?? id,
     steps: (_, ids) => ids.map((id) => `Do ${id}`),
+    otherSteps: (_, named, then) =>
+      ['x', 'y', 'z']
+        .filter((id) => !named.includes(id) && !then.includes(id))
+        .map((id) => `Do ${id}`),
     amount: () => 'Worth',
   };
   const says = (over: Partial<AiLimit>) =>
     limitWords(limit({ kinds: 'all', recordTypeIds: ['a'], ...over }), names);
   const above = { currency: 'CAD', amount: 500_000n };
   assert.equal(
-    says({ steps: ['x'], above, goesBy: 'w' }).sentence,
+    says({ steps: ['x'], stepsThen: ['x', 'y', 'z'], above, goesBy: 'w' })
+      .sentence,
     'Asks first before Do x on site entries, above 5,000.00 CAD by Worth',
   );
   assert.equal(
@@ -388,9 +434,21 @@ test('a limit in words, on types and steps that the code never names', () => {
       how: 'never',
       recordTypeIds: ['b'],
       steps: ['x', 'y'],
+      stepsThen: ['x', 'y', 'z'],
       when: 'nobodyThere',
     }).sentence,
     'Never does Do x or Do y on RMA boxes, only when nobody is in the chat',
+  );
+  // A step that came later is named, and so is that nobody knows it.
+  const later = says({ steps: ['x'], stepsThen: ['x', 'y'] });
+  assert.equal(later.deeds, 'Do x. New since then, and held as well: Do z');
+  assert.equal(
+    later.sentence,
+    'Asks first before Do x on site entries. New since then, and held as well: Do z',
+  );
+  assert.equal(
+    says({ steps: ['x'] }).deeds,
+    'Do x. It is not known whether these came later, so the AI asks first: Do y, Do z',
   );
   // As before for a limit without steps, with what it goes by where it says so.
   assert.equal(
@@ -399,7 +457,7 @@ test('a limit in words, on types and steps that the code never names', () => {
   );
   assert.deepEqual(
     [says({ above, goesBy: 'w' }).by, says({ above }).by, says({}).by],
-    ['Worth', 'What the step itself names', ''],
+    ['Worth', 'What the step itself names or books', ''],
   );
 });
 

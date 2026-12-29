@@ -76,6 +76,8 @@ export interface RunMoves {
   /** The operations it was, its record, and the amounts of that record that a
    * limit went by (`AiDeed`). Absent in what was written before there were any. */
   readonly steps?: readonly string[] | null;
+  /** Of which type each of them is, in the same order. */
+  readonly stepTypes?: readonly string[] | null;
   readonly recordId?: string | null;
   readonly by?: Readonly<
     Record<

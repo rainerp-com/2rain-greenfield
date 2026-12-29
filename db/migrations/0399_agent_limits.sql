@@ -24,12 +24,16 @@ CREATE TABLE platform.agent_limits (
   -- the amount that a step names itself.
   step_ids text[] CHECK (cardinality(step_ids) BETWEEN 1 AND 1000 AND array_position(step_ids,NULL) IS NULL),
   goes_by text CHECK (length(goes_by) BETWEEN 1 AND 300),
+  -- Every step that the type had when the limit was set. One that is not here came later, and the limit is about it too.
+  -- NULL beside steps: not known, so any other step may be such a one, and the AI asks first.
+  step_ids_then text[] CHECK (cardinality(step_ids_then) BETWEEN 1 AND 1000 AND array_position(step_ids_then,NULL) IS NULL),
   added_by uuid NOT NULL, added_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   lifted_by uuid, lifted_at timestamptz,
   PRIMARY KEY (tenant_id,environment_id,limit_id),
   CHECK ((above_currency IS NULL)=(above_amount IS NULL)),
   CHECK ((step_ids IS NULL AND goes_by IS NULL) OR coalesce(cardinality(record_type_ids),0)=1),
   CHECK (goes_by IS NULL OR above_amount IS NOT NULL),
+  CHECK (coalesce(step_ids<@step_ids_then,step_ids_then IS NULL)),
   CHECK ((lifted_by IS NULL)=(lifted_at IS NULL)),
   FOREIGN KEY (tenant_id,environment_id) REFERENCES platform.environments(tenant_id,id)
 );
@@ -69,7 +73,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
   PERFORM north_star_internal.agent_caller(c);
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('limitId',l.limit_id,'kinds',l.kinds,'recordTypeIds',l.record_type_ids,'how',l.how,
       'onlyAlone',l.only_alone,'currency',l.above_currency,'amount',l.above_amount::text,
-      'steps',l.step_ids,'goesBy',l.goes_by) ORDER BY l.added_at,l.limit_id),'[]') FROM platform.agent_limits l
+      'steps',l.step_ids,'goesBy',l.goes_by,'stepsThen',l.step_ids_then) ORDER BY l.added_at,l.limit_id),'[]') FROM platform.agent_limits l
     WHERE (l.tenant_id,l.environment_id,l.company_id)=(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c)
       AND l.lifted_at IS NULL); END $$;
 
@@ -81,16 +85,16 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
 
 -- `which` is the key of the form: the same form sent twice adds one limit.
 CREATE FUNCTION platform.agent_limit_add(c uuid,which uuid,for_kinds text[],for_types text[],do_what text,alone boolean,currency text,amount numeric,
-  for_steps text[],by_amount text) RETURNS uuid
+  for_steps text[],by_amount text,steps_then text[]) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
-  INSERT INTO platform.agent_limits(tenant_id,environment_id,company_id,limit_id,kinds,record_type_ids,how,only_alone,above_currency,above_amount,step_ids,goes_by,added_by)
-    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,which,for_kinds,for_types,do_what,alone,currency,amount,for_steps,by_amount,who)
+  INSERT INTO platform.agent_limits(tenant_id,environment_id,company_id,limit_id,kinds,record_type_ids,how,only_alone,above_currency,above_amount,step_ids,goes_by,step_ids_then,added_by)
+    VALUES(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,which,for_kinds,for_types,do_what,alone,currency,amount,for_steps,by_amount,steps_then,who)
     ON CONFLICT (tenant_id,environment_id,limit_id) DO NOTHING;
   IF NOT EXISTS(SELECT FROM platform.agent_limits l WHERE (l.tenant_id,l.environment_id,l.company_id,l.limit_id,l.added_by)
       =(north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),c,which,who)
-    AND (l.kinds,l.record_type_ids,l.how,l.only_alone,l.above_currency,l.above_amount,l.step_ids,l.goes_by)
-      IS NOT DISTINCT FROM (for_kinds,for_types,do_what,alone,currency,amount,for_steps,by_amount))
+    AND (l.kinds,l.record_type_ids,l.how,l.only_alone,l.above_currency,l.above_amount,l.step_ids,l.goes_by,l.step_ids_then)
+      IS NOT DISTINCT FROM (for_kinds,for_types,do_what,alone,currency,amount,for_steps,by_amount,steps_then))
     THEN RAISE EXCEPTION 'agent.limitOther' USING ERRCODE='23505'; END IF;
   RETURN which; END $$;
 
@@ -104,9 +108,9 @@ DECLARE who uuid:=north_star_internal.agent_limit_owner(c); BEGIN
   RETURN FOUND; END $$;
 
 REVOKE ALL ON FUNCTION platform.agent_limits_of(uuid),platform.agent_limits_mine(uuid),
-  platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric,text[],text),platform.agent_limit_lift(uuid,uuid) FROM PUBLIC;
+  platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric,text[],text,text[]),platform.agent_limit_lift(uuid,uuid) FROM PUBLIC;
 -- Both: read.
 GRANT EXECUTE ON FUNCTION platform.agent_limits_of(uuid) TO north_star_runtime,north_star_workflow_worker;
 -- The person alone.
-GRANT EXECUTE ON FUNCTION platform.agent_limits_mine(uuid),platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric,text[],text),
+GRANT EXECUTE ON FUNCTION platform.agent_limits_mine(uuid),platform.agent_limit_add(uuid,uuid,text[],text[],text,boolean,text,numeric,text[],text,text[]),
   platform.agent_limit_lift(uuid,uuid) TO north_star_runtime;

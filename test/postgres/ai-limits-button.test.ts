@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { openCustomizeService } from '../../apps/api/src/composition-root.js';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { aiLimitButtons } from '../helpers/ai-limit-buttons.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
@@ -16,6 +17,7 @@ import { ledgerFileWorld } from '../helpers/ledger-file-world.js';
 import {
   booksAuthored,
   NS,
+  type Json,
   withMonthlyBooks,
 } from '../helpers/monthly-books-world.js';
 import {
@@ -28,6 +30,8 @@ import { visibleText } from '../helpers/visible-text.js';
 
 const NOT_THEIRS =
   'Only an owner of the business adds and lifts the limits of the AI. Nothing was changed.';
+/** A type of the company's own, with a step that it gets later. */
+const ENTRY = `${NS}:entity.custom_site_entry`;
 const NO_LIMIT = 'No limit is set. The AI may do everything';
 
 test(
@@ -39,7 +43,26 @@ test(
       string,
       string,
     ];
-    await withMonthlyBooks('ai-limits-button', chain, async (books) => {
+    const own: Json[] = [
+      {
+        kind: 'addRecordType',
+        label: 'Site entry',
+        companyOwnership: 'entityOwned',
+        fields: [{ label: 'Name', type: 'text' }],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: ENTRY,
+        initial: 'Draft',
+        states: [{ label: 'Draft' }, { label: 'Agreed' }, { label: 'Parked' }],
+        transitions: [
+          { label: 'Agree', from: 'Draft', to: 'Agreed' },
+          { label: 'Park', from: 'Draft', to: 'Parked' },
+        ],
+      },
+    ];
+    const design = [...chain, ...own];
+    await withMonthlyBooks('ai-limits-button', design, async (books) => {
       const w = await ledgerFileWorld(books);
       const [mill, other] = [
         await w.company('MILL', 'River Mill'),
@@ -112,6 +135,14 @@ test(
             '>Purchase order<',
           ])
             assert.ok(form.html.includes(word), word);
+          assert.match(
+            visibleText(form.html),
+            /That amount goes by \(empty: only by an amount that the step itself names or books\)/u,
+          );
+          assert.match(
+            visibleText(form.html),
+            /A limit on a step such as “Place order” is not about changing the lines of an order that is placed: those are steps of the lines\./u,
+          );
           assert.match(
             visibleText(form.html),
             /Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing a purchase order, can be “Adding and changing records”\. “Everything it does” covers every step\./u,
@@ -192,6 +223,10 @@ test(
             visibleText(review.html),
             /counts once for each record and step/u,
           );
+          assert.match(
+            visibleText(review.html),
+            /A step that this kind of record gets later is held as well, and is named on this page\. If that is not meant, lift the limit and add it again\./u,
+          );
           const done = await owner.yes(review.html);
           assert.ok(
             visibleText(done.html).includes(
@@ -235,7 +270,10 @@ test(
           assert.ok(pressed.status >= 403, String(pressed.status));
           assert.ok(visibleText(pressed.html).includes(NOT_THEIRS));
         }
-        assert.deepEqual((await kept())[0], { limit_id: limit, lifted: false });
+        assert.deepEqual((await kept())[0], {
+          limit_id: limit,
+          lifted: false,
+        });
       });
 
       await t.test(
@@ -257,6 +295,69 @@ test(
             lifted: true,
           });
           assert.ok(visibleText(await owner.page()).includes(NO_LIMIT));
+        },
+      );
+
+      await t.test(
+        'the page names a step that the design got after the limit was set',
+        async () => {
+          const about = {
+            how: 'never',
+            deeds: 'all',
+            records: ENTRY,
+            when: 'always',
+            above: '',
+            currency: 'CAD',
+            'steps.0.step': `${NS}:operation.custom_site_entry_action_agree`,
+          };
+          const done = await owner.yes((await owner.review(about)).html);
+          assert.match(
+            visibleText(done.html),
+            /Never does Agree on site entries\. This holds now\./u,
+          );
+          assert.doesNotMatch(
+            visibleText(await owner.page()),
+            /New since then/u,
+          );
+          // Read before the design changed, and said yes to after it.
+          const early = await owner.review(about);
+          const customize = await openCustomizeService({
+            compiledApplication: w.compiledApplication,
+            databaseUrl: w.world.databaseUrl,
+            tenantSlug: w.world.tenantSlug,
+          });
+          try {
+            const drafted = await customize.service.draft(
+              {
+                kind: 'extendLifecycle',
+                entity: ENTRY,
+                states: [],
+                transitions: [
+                  { label: 'Agree at once', from: 'Draft', to: 'Agreed' },
+                ],
+              },
+              'visualBuilder',
+            );
+            assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+            await customize.service.approve(drafted.patchId);
+            const live = await customize.service.activate(drafted.patchId);
+            assert.equal(live.status, 'activated', JSON.stringify(live));
+          } finally {
+            await customize.close();
+          }
+          assert.match(
+            visibleText(await owner.page()),
+            /Agree\. New since then, and held as well: Agree at once\s*Site entry/u,
+          );
+          const before = await kept();
+          await owner.yes(early.html);
+          assert.deepEqual(await kept(), before, 'the new step was not read');
+          // Who lifts it reads the same.
+          const which = before.at(-1)!.limit_id;
+          assert.match(
+            visibleText((await owner.open(lift, which)).html),
+            /New since then, and held as well: Agree at once/u,
+          );
         },
       );
     });

@@ -13,13 +13,15 @@ Slices 1, 2 and 3 are built, 28 December 2026. In the local demo the assistant's
 
 - **Which blocks, and can a company do it without us?** The same button and list as before, widened for all: a group of asks may be left empty (`optional`), and beside an ask on which others depend stands "Update the choices below" (`after`, until now only written down). No new block.
 - **Steps**: every operation of the type that the AI can take, as the design names it. Two moves with one name ("Cancel order" on a draft and on a placed one) are one step. None chosen: every step.
+- **A step that comes later is held too.** The limit keeps which steps the type had when it was set. One that was not there then was left out by nobody, so the limit holds for it as well, for the plan and right before the step. The page names it: "Approve. New since then, and held as well: Approve at once." The review says so in one sentence. Not meant: lift the limit and set it again. A step of the lines, or of a record that is opened beside it, is not a new step of the type.
+- **A limit stored without that knowledge asks**: every other step of the type may be a new one, so the AI asks first, also where the limit says "never" (the steps it names are still never done). The form always stores it; only the table allows such a row.
 - **The amount**: every amount or total of the type that is money and is made only of the record itself, the same list as for an approval by amount (`ownMoneyOf`). An amount always in USD takes no limit in CAD.
 - **Which amount counts:** the one the step names for its approval, or that stands on its review; else the one the limit goes by; else, for a limit that names none, what a posting rule books on the step (the larger of its two sides, all lines read). None of these is known: it asks, as today.
 - **Read twice**, for the plan and right before the step. What a step writes itself counts as written: an amount changed from 1.00 to 6,000.00 is 6,000.00. Where a change may move a total, it is not known.
 - **Once for each record and step**, the larger one if it changed in between. A yes covers what its card showed, no more.
-- **A limit that stands reads as before.** Limits without steps and amount are unchanged, in the database and in words.
-- **An AI employee's own settings** now see a step that posts, or that names an amount for its approval, as a change AND as money: either set to "ask" asks. So with "money: ask, changes: run" such a step asks now, where it ran before. **This holds behind the real sign-in too**; it only asks more.
-- **Database:** two columns of `agent_limits` (`step_ids`, `goes_by`) and two more answers in the form of `agent_limit_add`, inside `0399` (the limits stand there, not in 0398; neither is on main). No new function, right or role.
+- **A limit that stands reads as before.** Limits without steps and amount are unchanged, in the database and in words. One thing they do differently: a limit on money above an amount asked at every step that a posting rule books, because the amount was not known. It is known now, so a step of 3,000.00 under a limit of 5,000.00 runs.
+- **An AI employee's own settings** now see a step that posts, or that names an amount for its approval, as a change AND as money: either set to "ask" asks. So with "money: ask, changes: run" such a step asks now, where it ran before. It only asks more. Behind the real sign-in nothing changes today: the chat there has no AI employees.
+- **Database:** three columns of `agent_limits` (`step_ids`, `goes_by`, `step_ids_then`) and three more answers in the form of `agent_limit_add`, inside `0399` (the limits stand there, not in 0398; neither is on main). No new function, right or role.
 
 **QUESTION FOR THE ORCHESTRATOR: setting a limit by talking.** By hand it is built. By talking it is not: the AI has no tool that reaches the limits, and that is the only wall against an AI that lifts its own limit, as the database cannot tell it from the person it talks for. Three ways: (a) the AI answers with a link to the form, filled in, and the owner reads it and presses yes with their own hand; (b) a tool that writes after a yes on a card; (c) by hand only. **I advise (a)**: the wall stays whole and the owner still only has to talk and press. It needs a form that can be opened filled in, for every button: a small general block of its own.
 
@@ -33,9 +35,22 @@ Slices 1, 2 and 3 are built, 28 December 2026. In the local demo the assistant's
 - A limit by amount on a type with every step also asks when a line is added, or a field is changed on a type that goes by a total: what that comes to is not known. Choosing the steps avoids it.
 - What the lines of an unissued invoice or bill add up to is not offered. Its Issue knows its amount without that.
 - Plain numbers without a currency are not offered (the amount of a payment in the shipped design is one).
-- A step that the design gets later under a name that a limit already has is not in that limit.
 - **The form is cramped**: labels and fields of every such button's form run on in one line. The page has no layout for them, on any type; seen in the pictures of this one.
 - "Enter" in the form now brings the choices up to date first, as in forms that look up a record.
+
+## The fourth read, 29 December 2026
+
+Read at `e407fbc87b`: REVISE, one fault (`reviews/AI-BASE-1-code-4.md` on `claude/review-AI-BASE-1-code-4`).
+
+| Point | Now | Test |
+|---|---|---|
+| **F1** a step that the design gets later was silently outside a limit that names steps | See "A step that comes later is held too" | `agent-limits-amount`, "a step that the design gets later is held by a limit that names others": a real second release, for the plan and right before the step, an old step and a line left alone; `ai-limits-button`, "the page names a step that the design got after the limit was set"; `agent-run-rights`. Each red without its part |
+| Words | "by an amount that the step itself names or books", on the form and on the page; one sentence that a limit on "Place order" is not about changing the lines of a placed order | `ai-limits-button` |
+| This record | what holds behind the real sign-in; what a limit on money now lets run | |
+
+A yes to a limit that was read before a new release is refused, as for every button: nobody can leave out a step they were not shown.
+
+**Counts after F1**, Node 22.22.2, PostgreSQL 16: `agent-limits-amount` 22, `ai-limits-button` 7, `agent-run-worker` 25 (each count includes the test around the parts); `operations-agent` 21; unit `agent-*`, `step-buttons` and `learn-tour` 100; none red. Types, lint, the schema snapshot, `regen-shared --check` and `check-expected-red` clean. Not run again: the browser, the store, the other files.
 
 ## The third read, 29 December 2026
 
@@ -95,7 +110,7 @@ Nine tables:
 - `agent_task_lists`: one row for each shared list of tasks.
 - `agent_task_events`: what happened to the tasks; never changed or removed.
 - `agent_task_contents`: what the tasks say, which the person can erase.
-- `agent_limits`: what a company does not want its AI to do by itself, for which records, which steps of them, above which amount and by which one; a limit is lifted, never changed or removed.
+- `agent_limits`: what a company does not want its AI to do by itself, for which records, which steps of them, which steps there were when it was set, above which amount and by which one; a limit is lifted, never changed or removed.
 
 Seventeen functions that a login may call. Granted to the pages and the worker:
 - `agent_run_open` reads one run and its history: the pages only the person's own in this company, the worker any.
@@ -105,13 +120,13 @@ Seventeen functions that a login may call. Granted to the pages and the worker:
 - `agent_tasks_open` reads a list of tasks: the pages the person's own, the worker those of the run's person.
 - `agent_tasks_append` adds what happened to a task: the pages for the person, the worker only for its own run.
 - `agent_task_lists_of` says which lists of tasks there are, with the same bounds.
-- `agent_limits_of` reads the limits that hold now in one company, with the steps and the amount they go by.
+- `agent_limits_of` reads the limits that hold now in one company, with the steps, the steps there were when they were set, and the amount they go by.
 
 Granted to the pages only:
 - `agent_run_erase` erases the text of the person's own run that has ended or rests.
 - `agent_task_erase` erases the text of the person's own task that is over.
 - `agent_limits_mine` says whether the signed-in person may change the limits.
-- `agent_limit_add` adds a limit, which may name steps of one kind of record and the amount it goes by, only for an owner of the business; the same form sent twice adds one.
+- `agent_limit_add` adds a limit, which may name steps of one kind of record and the amount it goes by, and then keeps which steps that kind had, only for an owner of the business; the same form sent twice adds one.
 - `agent_limit_lift` lifts a limit, only for an owner of the business.
 
 Granted to the worker only:

@@ -7,7 +7,10 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
 import { createAssistantRuns } from '../../apps/api/src/assistant-runs.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
@@ -679,6 +682,9 @@ test('a limit above an amount, on a type that a company made', async (t) => {
       /** Above 5,000.00 by its total, on one step that names no amount. */
       const CHECKS = {
         steps: [op(`${TYPE}_action_check`)],
+        stepsThen: ['agree', 'check', 'uncheck'].map((local) =>
+          op(`${TYPE}_action_${local}`),
+        ),
         goesBy: f(`${TYPE}_total`),
       };
 
@@ -1246,6 +1252,95 @@ test('a limit above an amount, on a type that a company made', async (t) => {
           },
         );
       });
+      // The last one: from here on another release is live.
+      await t.test(
+        'a step that the design gets later is held by a limit that names others',
+        async () => {
+          const move = (target: string, local: string) => ({
+            look: [target],
+            plans: [[check(target, local)]],
+          });
+          const { steps, stepsThen } = CHECKS;
+          const unknown = { steps, above: null };
+          const always = { ...unknown, stepsThen };
+          await limited({ ...always, how: 'never' }, async () => {
+            const customize = await openCustomizeService({
+              compiledApplication: release,
+              databaseUrl: world.databaseUrl,
+              tenantSlug: world.tenantSlug,
+            });
+            try {
+              const drafted = await customize.service.draft(
+                {
+                  kind: 'extendLifecycle',
+                  entity: ERRAND,
+                  states: [],
+                  transitions: [
+                    { label: 'Check at once', from: 'Draft', to: 'Checked' },
+                  ],
+                },
+                'visualBuilder',
+              );
+              assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+              await customize.service.approve(drafted.patchId);
+              const live = await customize.service.activate(drafted.patchId);
+              assert.equal(live.status, 'activated', JSON.stringify(live));
+            } finally {
+              await customize.close();
+            }
+            const { recordId } = await errand('1');
+            for (const local of ['check_at_once', 'check']) {
+              const { answer: text } = await ask(move(recordId, local));
+              assert.match(text, /^Your company does not let the AI do this/u);
+              assert.deepEqual(deeds, []);
+            }
+            // One that was there and was left out is none of its business, nor
+            // is a step of its lines.
+            const line = await ask({
+              look: [recordId],
+              plans: [[part(recordId, '1', '2')]],
+            });
+            assert.match(line.answer, /; succeeded$/u);
+            const old = await ask(move(recordId, 'agree'));
+            assert.match(old.answer, /; succeeded$/u);
+          });
+          // The limit comes between the plan and its second step.
+          const [a, b] = [await errand('1'), await errand('1')];
+          let late: Promise<void> | undefined;
+          let done: () => void = () => undefined;
+          after = async (operationId) => {
+            if (operationId !== op(`${TYPE}_action_agree`) || late) return;
+            await new Promise<void>((set) => {
+              late = limited(always, () => {
+                set();
+                return new Promise<void>((lift) => (done = lift));
+              });
+            });
+          };
+          const stopped = await ask({
+            look: [a.recordId, b.recordId],
+            plans: [
+              [check(a.recordId, 'agree'), check(b.recordId, 'check_at_once')],
+            ],
+          }).finally(async () => {
+            after = nothing;
+            done();
+            await late;
+          });
+          assert.match(
+            stopped.answer,
+            /; succeeded; not-run Your company now wants a person to say yes/u,
+          );
+          assert.deepEqual(deeds, [op(`${TYPE}_action_agree`)]);
+          // Stored without which steps there were: a person is asked.
+          await limited({ ...unknown, how: 'never' }, async () => {
+            const { recordId } = await errand('1');
+            const asked = await ask(move(recordId, 'agree'));
+            assert.equal(asked.asks, true, asked.answer);
+            await answer(asked.runId, false);
+          });
+        },
+      );
     } finally {
       await runs.close();
       await working.end();

@@ -149,6 +149,7 @@ function limitFrom(
     above: amount,
     ...(named.length > 0 && {
       steps: named.flatMap(({ operationIds }) => operationIds),
+      stepsThen: steps.flatMap(({ operationIds }) => operationIds),
     }),
     ...(by && { goesBy: by.id }),
   };
@@ -215,6 +216,7 @@ export function aiLimitEngines(
               'Without a limit the AI does whatever the person it works for may do.',
               'Not every step of an order is “Money, stock and postings”: one that only changes its stage, such as placing a purchase order, can be “Adding and changing records”. “Everything it does” covers every step.',
               'To be asked about one step above an amount, choose its kind of record under “On”, update the choices, and choose the step and the amount of the record that the limit goes by.',
+              'A limit on a step such as “Place order” is not about changing the lines of an order that is placed: those are steps of the lines.',
               'Where it cannot be told how much something moves, a limit with an amount holds as well.',
               NOT_ADDED,
             ],
@@ -228,6 +230,11 @@ export function aiLimitEngines(
             {
               kind: 'follows',
               sentences: [
+                ...(limit.steps
+                  ? [
+                      'A step that this kind of record gets later is held as well, and is named on this page. If that is not meant, lift the limit and add it again.',
+                    ]
+                  : []),
                 ...(limit.goesBy
                   ? [
                       `“${words.by}” is read from the record right before the step, and counts once for each record and step. A step that names an amount for its own approval goes by that one.`,

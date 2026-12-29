@@ -220,6 +220,8 @@ export interface DeedFacts {
   readonly amount: AiDeed['amount'];
   /** Its operation, and those of a record that it opens. */
   readonly steps: readonly string[];
+  /** Of which type each of them is, in the same order. */
+  readonly stepTypes: readonly string[];
   /** Its record, where there is one already. */
   readonly recordId: string | null;
   /** The amounts of that record that a limit goes by (`run-rights.ts`). */
@@ -1466,16 +1468,20 @@ export class OperationsAgentSession {
       step.entity,
       ...(step.opening ? [step.opening.entityId] : []),
     ];
+    const catalog = pinnedCatalog(view);
+    const opened = step.opening?.moves ?? [];
     return {
       ...amountsOf(step),
-      steps: [step.operation.operationId, ...(step.opening?.moves ?? [])],
+      steps: [step.operation.operationId, ...opened],
+      stepTypes: [
+        catalog.operationEntity(step.operation),
+        ...opened.map(() => step.opening!.entityId),
+      ],
       recordId: typeof step.recordId === 'string' ? step.recordId : null,
-      also: [step.operation.operationId, ...(step.opening?.moves ?? [])].some(
-        (id) => {
-          const operation = pinnedCatalog(view).operation(id);
-          return operation !== undefined && movesMoney(view, operation);
-        },
-      )
+      also: [step.operation.operationId, ...opened].some((id) => {
+        const operation = catalog.operation(id);
+        return operation !== undefined && movesMoney(view, operation);
+      })
         ? ['moneyMoving']
         : [],
       kind: confirmationClassOf(step.operation, step.risk),

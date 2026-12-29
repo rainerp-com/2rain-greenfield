@@ -1560,7 +1560,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         {
           id: 'goesBy',
           label:
-            'That amount goes by (empty: only by an amount that the step itself names)',
+            'That amount goes by (empty: only by an amount that the step itself names or books)',
           type: 'choice',
           required: false,
           starts: 'empty',
