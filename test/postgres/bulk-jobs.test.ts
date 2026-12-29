@@ -151,46 +151,55 @@ test('one change to many records', async (t) => {
     links: (index: number) => Record<string, string> = () => ({}),
   ) => {
     const ids = Array.from({ length: count }, () => randomUUID());
-    for (let from = 0; from < count; from += 100)
-      await w.run(ana.actor, (view) =>
+    const some = (from: number) =>
+      w.run(ana.actor, (view) =>
         commitRecordWrites(
           runtimePool,
           trustedContextForRequestRuntimeView(view),
           randomUUID(),
           async () => {
             for (const [at, recordId] of ids.slice(from, from + 100).entries())
-              await withRecordWriterChildRequest(view, (child) =>
-                runtime.operationGateway.invoke(
-                  child,
-                  {
-                    schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
-                    operationId: of('operation', `${type}_create`),
-                    input: {
-                      recordId,
-                      ...(OF_ALL.has(type) ? {} : { legalEntityId: company }),
-                      values: Object.fromEntries(
-                        Object.entries(values(from + at)).map(([k, v]) => [
-                          of('field', `${type}_${k}`),
-                          v,
-                        ]),
-                      ),
-                      relations: Object.fromEntries(
-                        Object.entries(links(from + at)).map(([k, v]) => [
-                          of('relation', `${type}_${k}`),
-                          v,
-                        ]),
-                      ),
-                    } as never,
-                    idempotencyKey: randomUUID(),
-                    confirmationGrant: null,
-                  },
-                  runtime.operationMediation.issueInvocation(child, 'UI'),
-                ),
+              await withRecordWriterChildRequest(
+                view,
+                (child) =>
+                  runtime.operationGateway.invoke(
+                    child,
+                    {
+                      schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+                      operationId: of('operation', `${type}_create`),
+                      input: {
+                        recordId,
+                        ...(OF_ALL.has(type) ? {} : { legalEntityId: company }),
+                        values: Object.fromEntries(
+                          Object.entries(values(from + at)).map(([k, v]) => [
+                            of('field', `${type}_${k}`),
+                            v,
+                          ]),
+                        ),
+                        relations: Object.fromEntries(
+                          Object.entries(links(from + at)).map(([k, v]) => [
+                            of('relation', `${type}_${k}`),
+                            v,
+                          ]),
+                        ),
+                      } as never,
+                      idempotencyKey: randomUUID(),
+                      confirmationGrant: null,
+                    },
+                    runtime.operationMediation.issueInvocation(child, 'UI'),
+                  ),
+                'once',
               );
           },
           { statementMs: 30_000, lockMs: 5_000, totalMs: 120_000 },
         ),
       );
+    const next = { from: 0 };
+    await Promise.all(
+      [1, 2, 3].map(async () => {
+        while (next.from < count) await some((next.from += 100) - 100);
+      }),
+    );
     return ids;
   };
   /** Every record of a type that is found by a text, by its id. */
@@ -555,7 +564,7 @@ test('one change to many records', async (t) => {
 
     await t.test(
       'one by one: a status, killed before, between and after',
-      async () => {
+      async (step) => {
         await many(JOB, 12, (index) => ({
           name: `Move ${String(index)}`,
           value: '5',
@@ -630,6 +639,20 @@ test('one change to many records', async (t) => {
         assert.deepEqual(
           [again.job.total, again.job.skipped, again.left[0]?.why],
           [12, 12, BULK_SAYS.notInState],
+        );
+        await many(JOB, 100, (index) => ({
+          name: `Pace ${String(index)}`,
+          value: '5',
+        }));
+        const pace = await prepare(ana, {
+          ...described,
+          ...{ list: describe(JOB, 'Pace ', {}).list },
+        });
+        await begin(ana, pace.job.jobId);
+        const from = performance.now();
+        assert.equal((await advance(pace.job.jobId)).done, 100);
+        step.diagnostic(
+          `100 records one by one: ${((performance.now() - from) / 100).toFixed(1)} ms each`,
         );
       },
     );
