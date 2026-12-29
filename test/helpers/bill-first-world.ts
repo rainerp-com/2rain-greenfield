@@ -158,8 +158,20 @@ async function onTop(
         w.keys,
       )
     ).rows.map(({ day, legs }) => `${day}: ${legs}`);
+  /** What the presses on a record posted, as "How to undo it" reads it. */
+  const undoOf = (type: string, record: string) =>
+    w.runtime.entry.run(
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+      (view) =>
+        w.runtime.operationGateway.readStepPostings(
+          view,
+          id('entity', type),
+          record,
+        ),
+    );
   return {
     ...w,
+    undoOf,
     books,
     supplierId,
     operation,

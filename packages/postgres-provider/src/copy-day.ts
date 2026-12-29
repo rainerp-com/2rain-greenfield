@@ -76,6 +76,111 @@ async function lastMoved(
     : null;
 }
 
+interface Bill {
+  readonly openItem?: {
+    readonly item?: {
+      readonly entityId: string;
+      readonly scale: number;
+      readonly lines?: {
+        readonly relationId: string;
+        readonly amountFieldId: string;
+      };
+      readonly posting?: {
+        readonly documentDateFieldId?: string;
+        readonly counterRole: {
+          readonly stockLines?: {
+            readonly quantityFieldId: string;
+            readonly receiptLink: string;
+          };
+        };
+      };
+    };
+  };
+  readonly stockCost?: {
+    readonly entityId: string;
+    readonly billPrice?: string;
+  };
+}
+
+/** When the goods of this bill came in, and whether it says another price than
+ * they came in at; null for anything that is no bill of goods. */
+async function goodsOfBill(
+  read: PressStepRead,
+  step: CompiledLinkedStep,
+  recordId: string,
+  company: string,
+): Promise<{ readonly at: Date; readonly otherPrice: boolean } | null> {
+  const { client, storage, scope, under, view } = read;
+  const catalog = catalogOf(view);
+  const item = catalog
+    .map((operation) => (operation as Bill).openItem?.item)
+    .find(
+      (one) =>
+        one?.entityId === step.targetEntityId &&
+        one.posting?.documentDateFieldId === step.setField!.fieldId,
+    );
+  const goods = item?.posting?.counterRole.stockLines;
+  if (!item?.lines || !goods) return null;
+  const relation = (id: string) =>
+    storage.relations.find(({ relationId }) => relationId === id);
+  const [parent, link] = [
+    relation(item.lines.relationId),
+    relation(goods.receiptLink),
+  ];
+  const entity = (id: string | undefined) =>
+    storage.entities.find(({ entityId }) => entityId === id);
+  const [lines, came] = [
+    entity(parent?.sourceEntityId),
+    entity(link?.targetEntityId),
+  ];
+  const cost = catalog
+    .map((operation) => (operation as Arrival).documentPosting)
+    .find(
+      (one) =>
+        one?.costing === 'actual' &&
+        !!came &&
+        relation(one.lines?.relation ?? '')?.sourceEntityId === came.entityId,
+    )?.roles?.unitCost;
+  if (!parent || !link || !lines || !came || !cost)
+    throw new Error('A bill of goods names no arrival');
+  const cell = (of: typeof lines, alias: string, id: string) => {
+    const found = of.columns.find((one) => one.canonicalFieldId === id);
+    if (!found) throw new Error('A bill of goods lacks a column');
+    return `${alias}.${identifier(found.physicalName)}::numeric`;
+  };
+  const { table, column, effectiveAt } = movementsOf(storage);
+  const { rows } = await under(() =>
+    client.query<{ at: Date | null; other: boolean | null }>(
+      `SELECT max(${effectiveAt}) AS at,
+              bool_or(round(${cell(lines, 'l', item.lines!.amountFieldId)},$5)
+                <>round(${cell(lines, 'l', goods.quantityFieldId)}*${cell(came, 'a', cost)},$5)) AS other
+         FROM ${fulfillmentTable(lines)} l
+         JOIN ${fulfillmentTable(came)} a ON (a.tenant_id,a.environment_id)=($1,$2)
+          AND a.${identifier(came.recordIdentity.column)}=l.${identifier(link.relationColumn.physicalName)}
+         JOIN ${table} m ON (m.tenant_id,m.environment_id,m.legal_entity_id)=($1,$2,$3)
+          AND ${column('sourceLine')}::text=a.${identifier(came.recordIdentity.column)}::text
+        WHERE (l.tenant_id,l.environment_id)=($1,$2) AND l.archived_at IS NULL
+          AND l.${identifier(parent.relationColumn.physicalName)}=$4`,
+      [scope.tenantId, scope.environmentId, company, recordId, item.scale],
+    ),
+  );
+  const { at, other } = rows[0]!;
+  return (
+    at && {
+      at,
+      otherPrice:
+        other === true &&
+        catalog.some((operation) => {
+          const { stockCost } = operation as Bill;
+          return (
+            stockCost?.entityId === step.targetEntityId &&
+            stockCost.billPrice !== undefined
+          );
+        }),
+    }
+  );
+}
+
 export async function copyDay(
   read: PressStepRead,
   step: CompiledLinkedStep,
@@ -125,7 +230,20 @@ export async function copyDay(
     .find(({ entityId }) => entityId === step.targetEntityId)
     ?.columns.find(({ canonicalFieldId }) => canonicalFieldId === fieldId)
     ?.fieldContract.fieldKind;
-  if (kind !== 'dateTimeFieldType') return answer(day, [`It is ${day}.`]);
+  if (kind !== 'dateTimeFieldType') {
+    // The goods may stand on a later day than the bill of them says.
+    const goods = await goodsOfBill(read, step, at.recordId, at.company);
+    const here =
+      goods && (await dayOf(read, at.company, goods.at.toISOString()));
+    if (!here || here <= day) return answer(day, [`It is ${day}.`]);
+    return goods.otherPrice
+      ? answer(here, [
+          `It is ${here}, the day its goods come in, and not ${day}: it says another price than they came in at, and that can only follow goods that are there.`,
+        ])
+      : answer(day, [
+          `It is ${day}, before its goods come in on ${here}. On the days between, the books show these goods as billed and not received.`,
+        ]);
+  }
   const { zone, boundary } = await companyAccountHorizon(client, at.company);
   const { rows } = await client.query<{ start: Date }>(
     `SELECT ($1::date+$2::time) AT TIME ZONE $3 AS start`,

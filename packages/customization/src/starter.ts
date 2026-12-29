@@ -90,6 +90,14 @@ export type StarterStep = StarterStepBase &
         readonly kind: 'parts';
         readonly second?: string;
         readonly prefix?: string;
+        /** BILL-FIRST-1: its name is that of a record type it makes, so a
+         * person may give it another one. */
+        readonly named?: true;
+        /** What the second name is of. */
+        readonly secondLabel?: string;
+        /** Another way of working: a company takes it on purpose, so it is
+         * never ticked for it. */
+        readonly choice?: true;
         /** The steps whose records its parts name. */
         readonly needs: readonly string[];
         /** It has to come before this step; once that is live it is left out. */
@@ -100,6 +108,8 @@ export type StarterStep = StarterStepBase &
       }
   );
 type PartsStep = Extract<StarterStep, { kind: 'parts' }>;
+const makesTypes = (step: PartsStep) =>
+  step.named === true || step.second !== undefined;
 
 export interface StarterDefinition {
   readonly id: string;
@@ -475,6 +485,8 @@ export interface StarterStepProgress {
   readonly renames: boolean;
   /** It is reviewed by itself. */
   readonly alone?: true;
+  /** Another way of working: ticked by nobody but a person. */
+  readonly choice?: true;
   /** What the step waits for, or why it stopped. */
   readonly reason?: string;
   readonly patchId?: string;
@@ -511,17 +523,28 @@ export function starterProgress(
     read.set(change, members);
     return members;
   };
+  const chosen = new Set(
+    starter.steps.flatMap((one) =>
+      one.kind === 'parts' && one.choice ? [one.id] : [],
+    ),
+  );
   const steps = starter.steps.map((step): StarterStepProgress => {
     const shared = {
       id: step.id,
       about: step.about,
-      renames: step.kind !== 'parts' || step.second !== undefined,
+      renames: step.kind !== 'parts' || makesTypes(step),
       ...(step.kind === 'parts' && step.alone && { alone: true as const }),
+      // What goes with such a step is one too, until that step is taken.
+      ...((chosen.has(step.id) ||
+        starterLinks(step).some((id) => chosen.has(id) && !live.has(id))) && {
+        choice: true as const,
+      }),
       ...(starterNames(step).second !== undefined && {
         secondLabel:
-          step.kind === 'settlement' || step.kind === 'parts'
+          (step.kind === 'parts' && step.secondLabel) ||
+          (step.kind === 'settlement' || step.kind === 'parts'
             ? 'Payment application record name'
-            : 'Invoice record name',
+            : 'Invoice record name'),
       }),
     };
     label.set(step.id, step.name);
@@ -623,21 +646,25 @@ function partsProgress(
   });
   const usual = starterNames(step);
   const parts = partsNow(live, step.parts);
+  const types = step.second === undefined ? 1 : 2;
   /** The names a saved change gives the types this step makes. */
   const given = (change: unknown): readonly StarterNames[] =>
-    step.second === undefined
+    !makesTypes(step)
       ? [usual]
-      : stretches(change, 2).flatMap((one) => {
+      : stretches(change, types).flatMap((one) => {
           const created = createdRecordTypes(namespace, one);
           const prefix = membersOf(one).find(
             (m) => m.kind === 'declareOpenItem',
           )?.numbering as { prefix?: string } | undefined;
-          return created.length === 2 && prefix?.prefix
+          return created.length === types &&
+            (step.prefix === undefined || prefix?.prefix)
             ? [
                 {
                   name: created[0]!.label,
-                  second: created[1]!.label,
-                  prefix: prefix.prefix,
+                  ...(step.second !== undefined && {
+                    second: created[1]!.label,
+                  }),
+                  ...(step.prefix !== undefined && { prefix: prefix!.prefix! }),
                 },
               ]
             : [];
@@ -645,6 +672,12 @@ function partsProgress(
   let left: readonly string[] | null | undefined;
   /** A step that makes record types is read back from what it made. */
   const holds = ({ change }: StarterChange, names: StarterNames) => {
+    if (step.named) {
+      // Nothing of it is there yet, so it can be drafted again and compared.
+      const mine = starterPartsLeft(design, place(names), parts);
+      const saved = mine && membersIn(change);
+      return !!saved && mine!.every((member) => saved.has(member));
+    }
     if (step.second === undefined) {
       // Null is an answer too: it cannot be drafted, whatever waits.
       if (left === undefined)
@@ -654,7 +687,7 @@ function partsProgress(
     }
     return parts.every((part) => starterPartMadeBy(place(names), part, change));
   };
-  if (step.second === undefined) {
+  if (!makesTypes(step)) {
     if (parts.every((part) => starterPartThere(design, place(usual), part)))
       return { shown: { state: 'live' } };
   } else

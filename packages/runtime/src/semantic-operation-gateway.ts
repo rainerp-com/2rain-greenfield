@@ -1672,7 +1672,7 @@ export interface StepPosting {
   readonly posted: readonly {
     /** DELIVER-UNIT-1: a unit handed over with its stock, or taken back; the
      * record is the one whose booking it is. */
-    readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
+    readonly kind: 'taken' | 'issued' | 'moved' | 'handedOver' | 'returned';
     readonly entityId: string;
     readonly recordId: string;
   }[];

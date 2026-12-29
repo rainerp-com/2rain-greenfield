@@ -320,6 +320,8 @@ const IssuedFacts = z.strictObject({
   customerEntityId: id,
   documentDateFieldId: id.optional(),
   dueDateFieldId: id.optional(),
+  /** BILL-FIRST-1: it is owed to them: a supplier, not a customer. */
+  supplier: z.literal(true).optional(),
 });
 export type IssuedFacts = z.infer<typeof IssuedFacts>;
 
@@ -1473,6 +1475,7 @@ export function issuedFacts(
   const source = revision as {
     readonly openItems?: readonly {
       readonly entityId: string;
+      readonly direction?: string;
       readonly counterpartyRelationId: string;
       readonly documentDateFieldId?: string;
       readonly dueDateFieldId?: string;
@@ -1498,6 +1501,7 @@ export function issuedFacts(
       ? { documentDateFieldId: item.documentDateFieldId }
       : {}),
     ...(item.dueDateFieldId ? { dueDateFieldId: item.dueDateFieldId } : {}),
+    ...(item.direction === 'payable' ? { supplier: true as const } : {}),
     needsDate:
       !!source?.openItemPostings?.some(
         ({ openItemEntityId }) => openItemEntityId === item.entityId,

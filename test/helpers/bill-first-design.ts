@@ -228,6 +228,7 @@ const saysHowMuch = (authored: Json) =>
     .flatMap((of) =>
       [
         { label: 'Billed', type: 'decimal', scale: 9 },
+        { label: 'Billed price', type: 'decimal', scale: 9 },
         { label: 'Billed amount', ...MONEY },
       ].map((one) => ({
         kind: 'addField',
@@ -244,6 +245,7 @@ export function billFirstDesign({ parts = false } = {}): Json {
   const part: Pairs = parts
     ? [
         ['billed', 'billed'],
+        ['billed_price', 'billed_price'],
         ['billed_amount', 'billed_amount'],
       ]
     : [];
@@ -318,7 +320,7 @@ export function billFirstDesign({ parts = false } = {}): Json {
         fields: [
           [parts ? 'billed' : 'received', 'billed'],
           ['unit', 'unit'],
-          ['unit_cost', 'price'],
+          [parts ? 'billed_price' : 'unit_cost', 'price'],
           [parts ? 'billed_amount' : 'amount', 'amount'],
         ],
         links: [

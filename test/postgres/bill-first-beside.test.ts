@@ -74,7 +74,7 @@ test('BILL-FIRST-1: a bill beside its own goods, and no others', async (t) => {
     const checked = async (sku: string, more = {}, links = {}) => {
       const paper = await w.paper(
         await w.item(sku),
-        { billed: '10', billed_amount: '120', ...more },
+        { billed: '10', billed_price: '12', billed_amount: '120', ...more },
         links,
       );
       await w.move(R.paper, paper, 'check');
@@ -134,17 +134,21 @@ test('BILL-FIRST-1: a bill beside its own goods, and no others', async (t) => {
     };
 
     await t.test('6 of the 10 that came are on the bill', async () => {
-      assert.deepEqual(
-        await wrote(
-          await checked('PART', { billed: '6', billed_amount: '72' }),
-          'book_it',
-        ),
-        [
-          `${dayOf(ago(5))}: inventory_asset 12000, accrued_liability -12000`,
-          `${dayOf(ago(1))}: accrued_liability 7200, payable -7200`,
-        ],
-      );
+      const paper = await checked('PART', { billed: '6', billed_amount: '72' });
+      assert.deepEqual(await wrote(paper, 'book_it'), [
+        `${dayOf(ago(5))}: inventory_asset 12000, accrued_liability -12000`,
+        `${dayOf(ago(1))}: accrued_liability 7200, payable -7200`,
+      ]);
       await w.agree('a part is billed');
+      const { posted } = (await w.undoOf(R.paper, paper))[0]!;
+      assert.deepEqual(
+        posted.map(({ kind, entityId }) => [kind, entityId]),
+        [
+          ['moved', id('entity', R.arrival)],
+          ['issued', id('entity', R.bill)],
+        ],
+        'the goods, then the bill',
+      );
     });
 
     await t.test('goods that are not on the bill come in too', async () => {
@@ -169,6 +173,53 @@ test('BILL-FIRST-1: a bill beside its own goods, and no others', async (t) => {
       await w.move(D.sent, back, 'mark_ready');
       const paper = await checked('AWAY', {}, { goods_back: back });
       await refused(paper, 'book_with_goods_back');
+    });
+
+    await t.test('the goods stand on a later day than the bill', async () => {
+      const item = await w.item('LATER');
+      const paper = async (more = {}) => {
+        const one = await w.paper(item, {
+          billed: '10',
+          billed_price: '12',
+          billed_amount: '120',
+          dated: dayOf(ago(4)),
+          ...more,
+        });
+        await w.move(R.paper, one, 'check');
+        return one;
+      };
+      const moved = await paper({ came: dayOf(ago(2)), dated: dayOf(ago(1)) });
+      await wrote(moved, 'book_it');
+      const told = async (one: string) =>
+        ((await w.look(one, press('book_it'))).review.actionLines ?? [])
+          .flatMap(({ notes }) => notes ?? [])
+          .join(' ');
+      const late = await paper();
+      assert.match(
+        await told(late),
+        new RegExp(
+          `It is ${dayOf(ago(4))}, before its goods come in on ${dayOf(ago(2))}\\. On the days between, the books show these goods as billed and not received`,
+          'u',
+        ),
+      );
+      assert.deepEqual(await wrote(late, 'book_it'), [
+        `${dayOf(ago(2))}: inventory_asset 12000, accrued_liability -12000`,
+        `${dayOf(ago(4))}: accrued_liability 12000, payable -12000`,
+      ]);
+      // Another price follows the goods, so the bill waits for them.
+      const dearer = await paper({ billed_price: '13', billed_amount: '130' });
+      assert.match(
+        await told(dearer),
+        new RegExp(
+          `It is ${dayOf(ago(2))}, the day its goods come in, and not ${dayOf(ago(4))}: it says another price`,
+          'u',
+        ),
+      );
+      assert.deepEqual(await wrote(dearer, 'book_it'), [
+        `${dayOf(ago(2))}: inventory_asset 12000, accrued_liability -12000`,
+        `${dayOf(ago(2))}: accrued_liability 12000, inventory_asset 1000, payable -13000`,
+      ]);
+      await w.agree('a later day, another price');
     });
 
     await t.test('each clause of the check at the end', async () => {

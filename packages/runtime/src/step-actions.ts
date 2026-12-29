@@ -88,7 +88,7 @@ export class StepOutcomeChanged extends Error {
   ) {
     super(
       figures
-        ? `What “${label}” would post changed since you read it, so nothing was done. ${moved.length ? `${movedParts(moved)} ` : ''}Now: ${[figures.summary, issuedWords(figures)].filter(Boolean).join(' ')} Read it again below and confirm again.`
+        ? `What “${label}” would post changed since you read it, so nothing was done. ${moved.length ? `${movedParts(moved, figures.issued?.supplier)} ` : ''}Now: ${[figures.summary, issuedWords(figures)].filter(Boolean).join(' ')} Read it again below and confirm again.`
         : `What “${label}” would draft changed since you read it, so nothing was done. Read it again below and confirm again.`,
     );
   }
@@ -302,6 +302,8 @@ export interface IssuedInvoice {
   };
   readonly documentDate?: string | null;
   readonly dueDate?: string | null;
+  /** BILL-FIRST-1: a supplier's bill: the money goes the other way. */
+  readonly supplier?: true;
 }
 
 /** The lines of a draft as the asker's own page drew them, for the approver. */
@@ -360,10 +362,10 @@ export function issuedWords({
   day,
 }: Pick<StepFigures, 'issued' | 'day'>): string {
   if (!issued) return '';
-  const { customer, documentDate, dueDate } = issued;
+  const { customer, documentDate, dueDate, supplier } = issued;
   const iso = (value: string | null | undefined): value is string =>
     typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value);
-  const said = [`Customer: ${customer}.`];
+  const said = [`${supplier ? 'Supplier' : 'Customer'}: ${customer}.`];
   if (documentDate !== undefined)
     said.push(
       documentDate === null
@@ -391,8 +393,8 @@ const PART_WORDS: Readonly<Record<IssuedPart, string>> = {
   accounts: 'the accounts or their amounts',
   day: 'the day in the company',
 };
-const movedParts = (moved: readonly IssuedPart[]) =>
-  `What changed: ${moved.map((part) => PART_WORDS[part]).join(', ')}.`;
+const movedParts = (moved: readonly IssuedPart[], supplier?: true) =>
+  `What changed: ${moved.map((part) => (part === 'customer' && supplier ? 'the supplier' : PART_WORDS[part])).join(', ')}.`;
 
 /** STEPS-2 (c): one short digest for each thing told of an issued invoice. */
 export function issuedParts(

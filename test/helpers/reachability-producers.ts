@@ -679,6 +679,7 @@ export const reachabilityProducers = [
     'test/unit/stored-set-replay.test.ts',
     'test/unit/time-clock-web.test.ts',
     'test/unit/whole-shops-amounts.test.ts',
+    'test/unit/starter-bill-first.test.ts',
   ]),
   nodeProducer(
     'unit-walkthroughs',

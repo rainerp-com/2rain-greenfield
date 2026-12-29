@@ -9829,7 +9829,7 @@ async function submitSurfaceRuntimeIntentInContext(
       )[0] ?? null)
     : null;
   const targetLabel = (entityId: string) => {
-    const surface = selection.surfaces.find((candidate) => {
+    const surfaces = selection.surfaces.filter((candidate) => {
       try {
         return (
           readCompiledSurfaceDataBinding(view, candidate).query
@@ -9839,6 +9839,9 @@ async function submitSurfaceRuntimeIntentInContext(
         return false;
       }
     });
+    // Its own page has its name; a list over it may be called anything.
+    const surface =
+      surfaces.find(({ label }) => /\sdetail$/iu.test(label)) ?? surfaces[0];
     return surface ? entityLabel(surface) : 'linked record';
   };
   /** Stores the request; `confirm`: go on, one for this version exists. */
@@ -10520,7 +10523,7 @@ async function submitSurfaceRuntimeIntentInContext(
                   },
                 }
               : {}),
-            ...(kind === 'setField'
+            ...(kind === 'setField' || kind === 'copyDay'
               ? { sets: setFieldNames(line, catalog, stepFieldLabels(view)) }
               : {}),
           });
