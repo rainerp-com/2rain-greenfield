@@ -46,3 +46,5 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 - START-1 rests at 387144df39 (accepted 295e2e0a1c, then joined with batch 286 at 20055a1c5b by its own lane): join THIS head. Its migration says 0404, which batch 287 holds: give it the next free number by the script. Its shards 854 and 855 are 286's too now (854 is approval-source): pack again.
 - LIST-SPEED-1 ACCEPT 607ee39dba (review LIST-SPEED-1-code-2). At its join with BUY-ENOUGH-1 the refusal above 2,000 items goes and `listRows` stays the one way, with `LIST_PORTION` as its portion: read ALL portions of one list in one snapshot, so that a list that changes meanwhile cannot lose a row in silence; one test with a row added between two portions.
 - ENTRY-SPEED-1 stands on LIST-SPEED-1 (opening a list no longer reads every record).
+
+- **SETS-1** ACCEPT 959ae6d992. At its join: S1 (a line with own goods out AND live parts still offers the rest of its own goods: say so and offer none; one test: 5 sold, 3 carts out, 15 wheels as parts), one test of a save and a Take at once on the same line; S2 and S3 of claude/review-SETS-1-code-2 in Limits.
