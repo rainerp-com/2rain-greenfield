@@ -32,8 +32,8 @@ A report on the counted records takes a date range that whoever looks picks, gro
 |---|---|
 | "Called off" and "Left" for each line, by clicks, then taken off again | `prove-1-frame-order` 6/6 (its gap round turned) |
 | a percentage opens the deliveries behind it (4 in the test), also for the stored period | `prove-1-partner-score` 7/7 (its gap round turned) |
-| a person who sees only their own gets their own figure and list; a total of such totals stays closed; without the right nothing is told; the condition by hand | `totals-line` 7/7, new |
-| the columns offered, by hand and to the assistant; decimals; reader | `test/unit/totals-line.test.ts` 5/5, new |
+| a person who sees only their own gets their own figure and list; a total of such totals stays closed; without the right nothing is told; the condition by hand | `totals-line` 8/8, new |
+| the columns offered, by hand and to the assistant; decimals; reader; a row that could not be read | `test/unit/totals-line.test.ts` 7/7, new |
 
 A second company gets nothing: both turned proofs still say so, and `totals-line` opens a beacon under another company's address and is refused.
 
@@ -44,6 +44,7 @@ A second company gets nothing: both turned proofs still say so, and `totals-line
 - A formula over records of several types has no one list: it names its totals, each opened by itself. More than 10,000 rows behind one record are not listed, and it says so.
 - A total that adds up totals lists its records, without what each adds.
 - Opened lines are called "Without a name", each with what it adds: a line type has no list, and the shared naming of the reports' records (`openedRecords`) takes the name from there. Found by the new test, not changed here.
+- **Found, older, not changed:** a total that counts has room for as many digits as its bound of lines (1,000 by default, so four). A record with more than 9,999 such records opens no figure: "Your app could not be opened just now" (`MODULE_ROLLUP_VALUE_OVERFLOW`). The 10,001 are therefore tested with a sum.
 - In a list the column stays left out for who sees only their own; "See your own" is on the record page.
 - A total cannot be added to a type that has records (older rule, met here by hand too).
 - The records stand in no order of their own. The main table of lines on a page is not changed; the columns stand in the part.
@@ -67,7 +68,9 @@ Customize said "One record that names this one as its “undefined”": a link's
 5. Tests: an archived landing of each person, the second page, a record's own lines, 10,000 listed and 10,001 not.
 6. The line on `page-budget` is taken out: it is green on GitHub, and the sandbox figures behind it were no reason to call it red.
 
-GATES_AGAIN
+**Speed with many links:** the totals behind five links of 200 records take 158 ms (median of 7, slowest 196). A line table takes at most four links: a page of 200 lines with two totals each and one behind each of its four links, 259 ms before the part and 293 ms with it. Measured beside other running tests, so not to be compared with the figures above.
+
+**Gates again (sandbox, 0 failed):** `totals-line` 8, `role-reads` 12, `role-reads-clicks` 2, `report-opens` 11, `prove-1-partner-score` 7, `prove-1-frame-order` 6, `record-parts-rows` 5, `time-totals` 15, `totals-shown` 3; unit and integration files that read totals 79, `test/unit/totals-line.test.ts` 7, `general-blocks` 6; types (both halves), eslint, prettier, boundaries, `regen-shared --check`, `check-expected-red`; the three controls red again and restored.
 
 ## Gates (sandbox, Node 22.22.2, PostgreSQL 16)
 - Types (both halves, exit code 0), eslint and prettier on touched files, boundaries, `regen-shared --check`, `check-expected-red.sh`: clean.
