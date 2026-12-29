@@ -120,6 +120,42 @@ test('an app is given the fields that the last yes told, and no other', async (t
         }
       };
 
+      await t.test('the yes names each confidential field', async () => {
+        // No design may have one yet (the compiler refuses the class), so it is
+        // put in the design as the database reads it, and undone.
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `ALTER FUNCTION platform.document_app(uuid,uuid,uuid) RENAME TO document_app_kept`,
+          );
+          await client.query(
+            `CREATE FUNCTION platform.document_app(t uuid,e uuid,r uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE AS $$
+                 SELECT jsonb_set(d,'{fields}',(SELECT jsonb_agg(CASE WHEN f->>'fieldId'='${field('rate')}' THEN f||'{"classification":"confidential"}' ELSE f END) FROM jsonb_array_elements(d->'fields') f))
+                   FROM platform.document_app_kept(t,e,r) d $$`,
+          );
+          const { rows } = await client.query(
+            `SELECT field, label, confidential, hidden FROM north_star_internal.program_fields($1,$2,'yard-app',$3::jsonb) WHERE confidential`,
+            [
+              tenant,
+              environment,
+              JSON.stringify([[`${NS}permission.custom_zibbet_read`, ZIBBET]]),
+            ],
+          );
+          assert.deepEqual(rows, [
+            {
+              field: field('rate'),
+              label: 'Rate',
+              confidential: true,
+              hidden: false,
+            },
+          ]);
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      });
+
       await t.test('what is hidden from its role is not given', async () => {
         assert.equal(await choose(), 'needsPasskey');
         await sign();
@@ -162,41 +198,6 @@ test('an app is given the fields that the last yes told, and no other', async (t
           await given('signed', 'name', 'weight', 'rate', 'margin');
         },
       );
-      await t.test('the yes names each confidential field', async () => {
-        // No design may have one yet (the compiler refuses the class), so it is
-        // put in the design as the database reads it, and undone.
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN');
-          await client.query(
-            `ALTER FUNCTION platform.document_app(uuid,uuid,uuid) RENAME TO document_app_kept`,
-          );
-          await client.query(
-            `CREATE FUNCTION platform.document_app(t uuid,e uuid,r uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE AS $$
-                 SELECT jsonb_set(d,'{fields}',(SELECT jsonb_agg(CASE WHEN f->>'fieldId'='${field('rate')}' THEN f||'{"classification":"confidential"}' ELSE f END) FROM jsonb_array_elements(d->'fields') f))
-                   FROM platform.document_app_kept(t,e,r) d $$`,
-          );
-          const { rows } = await client.query(
-            `SELECT field, label, confidential, hidden FROM north_star_internal.program_fields($1,$2,'yard-app',$3::jsonb) WHERE confidential`,
-            [
-              tenant,
-              environment,
-              JSON.stringify([[`${NS}permission.custom_zibbet_read`, ZIBBET]]),
-            ],
-          );
-          assert.deepEqual(rows, [
-            {
-              field: field('rate'),
-              label: 'Rate',
-              confidential: true,
-              hidden: false,
-            },
-          ]);
-        } finally {
-          await client.query('ROLLBACK');
-          client.release();
-        }
-      });
     },
   );
 });
