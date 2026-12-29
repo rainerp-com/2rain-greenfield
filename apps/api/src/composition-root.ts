@@ -311,6 +311,10 @@ export async function startComposedApplication(
       assistant = createAssistantEndpoint({
         ...shared,
         runs,
+        aiLimits: (cookie, companyId) =>
+          runtime.entry.run({ headers: { cookie } }, (view) =>
+            runtime.agentRuns!.limitsOf(view, companyId).list(),
+          ),
         authorities: () => authorities,
         aiEmployees: runtime.aiEmployees,
         // The page's company, proved through the person's workspace

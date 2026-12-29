@@ -456,6 +456,14 @@ test('the worker of the AI on the real gateway', async (t) => {
         model: chosen.model,
         company: () =>
           Promise.resolve({ companyId: COMPANY, label: 'Foothills Supply' }),
+        aiEmployees: runtime.aiEmployees,
+        aiLimits: (cookie, companyId) =>
+          runtime.entry.run({ headers: { cookie } }, (view) =>
+            runtime.agentRuns!.limitsOf(view, companyId).list(),
+          ),
+        ...(chosen.somebodyThere
+          ? { somebodyThere: chosen.somebodyThere }
+          : {}),
         ...(runs ? { runs } : {}),
       });
       const server = createServer((request, response) => {
@@ -1266,6 +1274,206 @@ test('the worker of the AI on the real gateway', async (t) => {
             JSON.stringify(await wordsOf(runId)),
             /too little money is left in this chat/u,
           );
+        },
+      );
+
+      await t.test(
+        'a chat with an AI employee asks the limits too, whatever its settings allow',
+        async () => {
+          const owner = { headers: { cookie: cookie('manager') } };
+          const { aiEmployees } = runtime;
+          const rae = await aiEmployees.create(owner, 'Rae');
+          await aiEmployees.assignRole(
+            owner,
+            rae,
+            'local-demo-full-release',
+            null,
+          );
+          const { settings } = await aiEmployees.settings(owner, rae);
+          await aiEmployees.setSettings(owner, rae, {
+            ...settings,
+            confirmation: Object.fromEntries(
+              Object.keys(settings.confirmation).map((kind) => [kind, 'run']),
+            ) as typeof settings.confirmation,
+          });
+          /** A stock document that is ready to be posted. */
+          const draft = async () => {
+            const recordId = randomUUID();
+            const at = new Date().toISOString();
+            await world.create(
+              'inventory_transaction',
+              {
+                actor_id: 'arranged',
+                recorded_at: at,
+                source_id: recordId,
+                source_type: 'inventoryTransaction',
+                state: `${NS}:option.inventory_transaction_state_draft`,
+                effective_at: at,
+                reason_code: 'SETUP',
+                reason_narrative: 'Made up',
+                type: `${NS}:option.inventory_transaction_type_adjustment`,
+              },
+              {},
+              recordId,
+            );
+            await world.create(
+              'inventory_transaction_line',
+              {
+                from_location_id: null,
+                to_location_id: ids().calgary,
+                item_id: ids().notebook,
+                line_number: '1',
+                quantity: '1',
+                unit_id: 'EA',
+              },
+              { transaction: recordId },
+            );
+            return recordId;
+          };
+          const posted = async (recordId: string) =>
+            String(
+              (await world.read('inventory_transaction', recordId)).values[
+                f('inventory_transaction_state')
+              ],
+            ).endsWith('_posted');
+          const posts = (what: Seen): Asked[] | string => {
+            const which = /^post (.+)$/mu.exec(what.said)![1]!.split(' ');
+            if (what.results.length === 0)
+              return which.map((recordId) => ({
+                name: 'erp_query',
+                input: {
+                  queryId: q('inventory_transaction_get'),
+                  arguments: { recordId },
+                },
+              }));
+            if (what.results.length === which.length)
+              return [
+                plan(
+                  ...which.map((target) => ({
+                    operationId: op('inventory_transaction_post'),
+                    target,
+                  })),
+                ),
+              ];
+            const last = what.results.at(-1)!;
+            // What a setting lets it do, this AI does itself.
+            if (String(last.next).startsWith('call erp_execute'))
+              return [
+                {
+                  name: 'erp_execute',
+                  input: {
+                    planId: last.planId,
+                    executionIdempotencyKey: randomUUID(),
+                  },
+                },
+              ];
+            const { steps = [] } = (last.execution ?? last) as {
+              steps?: { outcome: string; error?: string }[];
+            };
+            return [
+              String(last.reason ?? last.error ?? 'done'),
+              ...steps.map(({ outcome, error = '' }) => `${outcome} ${error}`),
+            ].join('; ');
+          };
+          let after = (): Promise<unknown> => Promise.resolve();
+          const app = await process(adapter(posts), {
+            runtime: around(runtime, async (_operation, work) => {
+              const done = await work();
+              await after();
+              return done;
+            }),
+          });
+          const page = app.page();
+          const ask = async (...which: string[]) => {
+            const response = await page.post('ask', {
+              text: `post ${which.join(' ')}`,
+              startId: randomUUID(),
+              employee: rae,
+            });
+            const events: Card[] = [];
+            let rest = '';
+            for await (const chunk of response.body!.pipeThrough(
+              new TextDecoderStream(),
+            )) {
+              rest += chunk;
+              const lines = rest.split('\n');
+              rest = lines.pop()!;
+              for (const line of lines) {
+                const event = JSON.parse(line) as Card;
+                events.push(event);
+                if (event.type === 'plan')
+                  assert.equal(
+                    await page.decide(String(events[0]!.id), event, true),
+                    204,
+                  );
+              }
+            }
+            return {
+              asked: events.filter(({ type }) => type === 'plan').length,
+              text: String(
+                events.findLast(({ type }) => type === 'answer')!.text,
+              ),
+            };
+          };
+          const NEVER = {
+            kinds: ['moneyMoving'],
+            recordTypeIds: 'all',
+            how: 'never',
+            when: 'always',
+            above: null,
+          } as const;
+          const under = async (
+            limit: Omit<Parameters<Limits['add']>[0], 'limitId'>,
+            work: () => Promise<void>,
+          ) => {
+            const limitId = await limits('manager', (them) =>
+              them.add({ ...limit, limitId: randomUUID() }),
+            );
+            await work().finally(() =>
+              limits('manager', (them) => them.lift(limitId)),
+            );
+          };
+          try {
+            // Its settings let it post by itself.
+            const free = await draft();
+            const alone = await ask(free);
+            assert.equal(alone.asked, 0);
+            assert.equal(await posted(free), true, alone.text);
+
+            const one = await draft();
+            await under(NEVER, async () => {
+              const { asked, text } = await ask(one);
+              assert.equal(asked, 0);
+              assert.match(text, /^Your company does not let the AI do this/u);
+              assert.equal(await posted(one), false);
+            });
+            await under({ ...NEVER, how: 'ask' }, async () => {
+              assert.equal((await ask(one)).asked, 1, 'nobody was asked');
+              assert.equal(await posted(one), true);
+            });
+
+            // One that comes after the first of two deeds stops the second.
+            const [first, second] = [await draft(), await draft()];
+            let late: string | null = null;
+            after = async () => {
+              late ??= await limits('manager', (them) =>
+                them.add({ ...NEVER, limitId: randomUUID() }),
+              );
+            };
+            const { text } = await ask(first, second);
+            await limits('manager', (them) => them.lift(late!));
+            assert.match(
+              text,
+              /; succeeded ; not-run Your company does not let the AI do this/u,
+            );
+            assert.deepEqual(
+              [await posted(first), await posted(second)],
+              [true, false],
+            );
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
         },
       );
 

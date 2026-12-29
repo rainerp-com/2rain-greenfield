@@ -96,6 +96,7 @@ export {
   type BusinessMapStructure,
 } from './business-map.js';
 export { limitSentence, limitWords } from './limit-words.js';
+export type { AiLimit } from './run-rights.js';
 export { SomebodyThere, THERE_MILLISECONDS } from './run-there.js';
 export {
   BULK_PLAN_STEPS,

@@ -25,8 +25,7 @@ import {
   type ModelPrices,
 } from './metering.js';
 import type { ModelAdapter, ToolCall } from './model.js';
-import { planConfirmationClasses } from './risk.js';
-import { aiMay, type AiLimit, type AiMay } from './run-rights.js';
+import { planMay, whyNot, type AiLimit, type AiMay } from './run-rights.js';
 import {
   applyRunEvent,
   nextRunAct,
@@ -501,23 +500,11 @@ class Work {
   };
 
   async #may(steps: readonly DeedFacts[], size: number): Promise<AiMay> {
-    const limits = await this.host.limits(this.hand.held);
-    const somebodyThere = this.host.somebodyThere(this.hand.run.runId);
-    const bulk = planConfirmationClasses(
-      Array.from({ length: size }, () => 'read' as const),
-    ).filter((kind) => kind === 'bulk');
-    const answers = steps.map(({ kind, recordTypeIds, amount }) =>
-      aiMay(limits, {
-        kinds: [kind, ...bulk],
-        recordTypeIds,
-        somebodyThere,
-        // Not known: a limit above an amount then counts for it.
-        amount,
-      }),
-    );
-    return (
-      answers.find(({ may }) => may === 'never') ??
-      answers.find(({ may }) => may === 'ask') ?? { may: 'do' }
+    return planMay(
+      await this.host.limits(this.hand.held),
+      this.host.somebodyThere(this.hand.run.runId),
+      steps,
+      size,
     );
   }
 
@@ -534,13 +521,8 @@ class Work {
       ? // Their yes answers a limit that asks. One that forbids still counts.
         await this.#mayStill(deed, plan.kept.steps.length)
       : await this.#may([deed], plan.kept.steps.length);
-    if (may.may === 'never')
-      return { refused: 'Your company does not let the AI do this.' };
-    if (may.may === 'ask')
-      return {
-        refused:
-          'Your company now wants a person to say yes to this. Plan it again.',
-      };
+    const refused = whyNot(may);
+    if (refused !== null) return { refused };
     if (hand.run.status !== 'open')
       return {
         refused: 'stopped by the person before this step; it did not run',
