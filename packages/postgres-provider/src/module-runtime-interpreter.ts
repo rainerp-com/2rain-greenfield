@@ -419,6 +419,7 @@ import {
   actionLineOwner,
   letActionTakeNumber,
   letActionWriteLine,
+  putOffTotals,
   recordWriterAttempt,
   withConfirmedStepRequest,
   withRecordRead,
@@ -14561,14 +14562,36 @@ async function prepareMutationBody(
       null,
       input.patch,
     );
-    if (bindings.length)
+    // COPY-RECORD-1: of a record that comes with its lines, a rule that reads a
+    // total is asked once they all stand, never on a total of none.
+    const later =
+      authorizeAggregate !== undefined &&
+      bindings.some((binding) => binding.aggregates?.length) &&
+      putOffTotals(input.recordId, request.context, (writer) =>
+        withModuleRuntimeRole(writer, () =>
+          requireCreatedTotalsValidation(
+            writer,
+            request,
+            storage,
+            entity,
+            input,
+            verifying,
+            authorizedValidationReads,
+            authorizeAggregate,
+          ),
+        ),
+      );
+    const asked = later
+      ? bindings.filter((binding) => !binding.aggregates?.length)
+      : bindings;
+    if (asked.length)
       await requireFormulaValidation(
         client,
         request,
         storage,
         entity,
         input,
-        bindings,
+        asked,
         pinnedBusinessDate,
         authorizedValidationReads,
         undefined,

@@ -113,6 +113,7 @@ import {
 import { recordFileImport } from './record-file-import.js';
 import { recordWithLines } from './record-with-lines.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
+import type { RecordWithLinesGateway } from '../../runtime/src/record-with-lines.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
@@ -123,6 +124,7 @@ import { clockInNamedEngine } from './clock-named-action.js';
 import { lotEngine } from './lot-expiry-action.js';
 import { lotExpiryScreens } from './lot-expiry-screens.js';
 import { fillLinesEngine } from './line-fill-action.js';
+import { copyRecordEngine } from './record-copy-action.js';
 import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
@@ -244,6 +246,7 @@ import { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
 import {
   detachedFromReadSnapshot,
+  withManyReads,
   withoutReadSnapshot,
   withTrustedRequestRead,
   withTrustedRequestTransaction,
@@ -1087,7 +1090,7 @@ export function composeServingGateways(
       },
     );
   // LINES-AT-ONCE-1: a record with its lines from given values, in one press.
-  const withLines = recordWithLines(
+  const withLines: RecordWithLinesGateway = recordWithLines(
     runtimePool,
     operationGateway,
     queryGateway,
@@ -1213,6 +1216,12 @@ export function composeServingGateways(
       ...acting,
       queryGateway,
       storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
+    copyRecordEngine({
+      operationGateway,
+      queryGateway,
+      records: withLines,
+      readTogether: (work) => withManyReads(runtimePool, work),
     }),
     changeLinkEngine({
       ...acting,

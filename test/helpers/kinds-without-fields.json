@@ -43,6 +43,7 @@
   "declareDue",
   "declareFileImport",
   "declareRecordCodes",
+  "declareRecordCopy",
   "declareFirstPage",
   "declareFollower",
   "declareHeldMoney",

@@ -77,6 +77,7 @@ import {
   preparePatchForRecording,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { recordCopyOffers } from '../../packages/customization/src/change-kinds/declare-record-copy.js';
 import { calculatedDisplayDraft } from '../../packages/customization/src/calculated-display-draft.js';
 import {
   collectTargets,
@@ -365,6 +366,22 @@ part('line.fill', 'Job tasks filled from the order', 'declareLineFill', {
   ],
   states: [state(`${JOB}_open`)],
 });
+// Everything that may go along does: an order cannot be saved without most.
+part(
+  'line.copy',
+  'A copy of an order with its lines',
+  'declareRecordCopy',
+  (authored: Row) =>
+    ({
+      kind: 'declareRecordCopy',
+      entity: entity(ORDER),
+      name: 'Again',
+      along: recordCopyOffers(authored as never)
+        .find((one) => one.entityId === entity(ORDER))!
+        .parts.map(({ value }) => value),
+      starts: 'asTheyWere',
+    }) as never,
+);
 part(
   'line.structure',
   'An order line can be another order',

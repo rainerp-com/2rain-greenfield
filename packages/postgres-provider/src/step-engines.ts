@@ -346,6 +346,9 @@ export interface StepEngine {
       readonly search: StepAnswers;
       /** The asks answered by the button itself, and not by who presses it. */
       readonly byButton?: readonly string[];
+      /** The form's own key, the same at its review and at its yes, for an
+       * act that says beforehand what it will be made under. */
+      readonly requestKey?: string;
       /** Only at the yes: the proof its review gave, to read the same thing
        * again. It came back from a browser, so nothing in it is believed. */
       readonly proof?: string | null;
@@ -582,6 +585,8 @@ export interface StepButtonGateway {
     editing?: boolean,
     /** What this form was sent with before; a `digest` where a yes was given. */
     sent?: StepConfirm,
+    /** The key this form will give its yes under. */
+    requestKey?: string,
   ): Promise<StepAnswer | null>;
   confirm(
     view: RequestRuntimeView,
@@ -1282,6 +1287,7 @@ export function createStepButtonGateway(options: {
     typed: StepTyped | null,
     editing: boolean,
     proof: string | null = null,
+    requestKey?: string,
   ) => {
     const before = await filledBefore(view, stored, press);
     const button = askingWhatIsMissing(stored, before);
@@ -1308,7 +1314,7 @@ export function createStepButtonGateway(options: {
         open &&
         (ask.type === 'lines' || ask.required || !button.entry.button.opens),
     );
-    const filled = nothingAsked || (!editing && typed !== null);
+    let filled = nothingAsked || (!editing && typed !== null);
     // A record the company named itself is looked for by that name.
     const search: StepAnswers = {
       ...Object.fromEntries(
@@ -1331,6 +1337,7 @@ export function createStepButtonGateway(options: {
         filled: filled && problem === null && open === undefined,
         search,
         proof,
+        ...(requestKey && UUID.test(requestKey) && { requestKey }),
         byButton: Object.keys(before).filter(
           (id) => before[id] === answers[id],
         ),
@@ -1349,6 +1356,22 @@ export function createStepButtonGateway(options: {
         const already = Object.keys(closed).length;
         closed = { ...closed, ...seen.closed };
         if (Object.keys(closed).length > already) continue;
+      }
+      // The engine asks nothing of this person: the button opens on its review.
+      if (
+        !filled &&
+        typed === null &&
+        seen.problem === null &&
+        seen.closed &&
+        wordedAsks(button).top.every(
+          ({ ask, open: asks }) => !asks || Object.hasOwn(seen.closed!, ask.id),
+        )
+      ) {
+        filled = true;
+        // As its yes will send it: every question, and no answer.
+        answers = { ...answers, ...taken(button, {}) };
+        closed = { ...closed, ...seen.closed };
+        continue;
       }
       const named = turn < 8 ? byName(button, before, seen, answers) : null;
       if (!named) {
@@ -1440,11 +1463,12 @@ export function createStepButtonGateway(options: {
       typed: StepTyped | null,
       editing = false,
       sent?: StepConfirm,
+      requestKey: string | undefined = sent?.requestKey,
     ) {
       try {
         // "Look again" first says whether this form has done it by now.
         const told = sent && (await already(view, press, sent));
-        return told ?? (await look(view, press, typed, editing));
+        return told ?? (await look(view, press, typed, editing, requestKey));
       } catch (error) {
         if (!uncertainFailure(error)) throw error;
         const found = open(view, press);
@@ -1537,6 +1561,7 @@ export function createStepButtonGateway(options: {
     press: StepPress,
     typed: StepTyped | null,
     editing: boolean,
+    requestKey?: string,
   ): Promise<StepAnswer | null> {
     const found = open(view, press);
     if (!found) return null;
@@ -1558,6 +1583,8 @@ export function createStepButtonGateway(options: {
       press,
       typed,
       editing,
+      null,
+      requestKey,
     );
     if (seen?.kind === 'refused') return refused(button, settled(seen));
     if (seen?.kind === 'nothing') return { ...seen, button: shown(button) };
@@ -1638,6 +1665,7 @@ export function createStepButtonGateway(options: {
       { answers: typed, search: {} },
       false,
       yes.proof,
+      yes.requestKey,
     );
     if (seen?.kind === 'refused') return stopped(seen);
     if (seen?.kind === 'nothing')

@@ -64,6 +64,7 @@ import {
   discloseUpgradeReport,
   type UpgradeReport,
 } from '../../packages/postgres-provider/src/customization-service.js';
+import { recordCopyOffers } from '../../packages/customization/src/change-kinds/declare-record-copy.js';
 import { replayCustomizationPatches } from '../../packages/customization/src/upgrade-replay.js';
 import {
   BookingSlotPatch,
@@ -724,6 +725,10 @@ declaration(
   'entityId',
   COST_LINES.entity as string,
 ).lifecycle = 'retired';
+// COPY-RECORD-1: everything of it that may go along.
+const repairOrderParts = recordCopyOffers(repairOrders as never)
+  .find((one) => one.entityId === id('entity.custom_repair_order'))!
+  .parts.map(({ value }) => value);
 // BOOKS-MONTH-1: the journal draft, and the same retired.
 const retiredJournal = structuredClone(base);
 declaration(
@@ -2237,6 +2242,20 @@ const cases = {
     change: COST_LINES,
     code: 'RETIRED_TARGET',
     subject: COST_LINES.entity as string,
+  },
+  // COPY-RECORD-1: a retired record type identifies it.
+  declareRecordCopy: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareRecordCopy',
+      entity: id('entity.custom_repair_order'),
+      name: 'Again',
+      along: repairOrderParts,
+      starts: 'asTheyWere',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

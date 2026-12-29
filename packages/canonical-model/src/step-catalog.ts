@@ -81,6 +81,7 @@ export type StepEngineKind =
   | 'changeLink'
   | 'mergeDuplicate'
   | 'fillLines'
+  | 'copyRecord'
   | 'clockInNamed'
   | 'markSent'
   | 'customerAccess'
@@ -1036,6 +1037,27 @@ const fillsLines = ({
       ? [{ entityId, operationIds: [String(edit.operationId)], needs: 'any' }]
       : [];
   });
+/** COPY-RECORD-1: the types a company set a copy up for. It rests on the create
+ * of the type and of each kind of lines that goes along; which of them, the
+ * chosen copy says, so its engine asks for exactly those. */
+const copiesRecords = ({
+  part,
+  operationsOf,
+}: DesignIndex): readonly StepOffer[] =>
+  [
+    ...new Set(part('recordCopies').map(({ entityId }) => String(entityId))),
+  ].flatMap((entityId) => {
+    const [create, ...more] = operationsOf(entityId, 'createRecordEffect');
+    return create && !more.length
+      ? [
+          {
+            entityId,
+            operationIds: [String(create.operationId)],
+            needs: 'any' as const,
+          },
+        ]
+      : [];
+  });
 /** MERGE-RECORDS-1: a type whose records are archived and edited by actions of
  * its own. A line belongs to its record, and a company is no record to merge. */
 const mergesRecords = ({
@@ -1841,12 +1863,65 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         unwritableTarget: 'The lines are unavailable for this fill.',
         requiresReadCommitted: 'The lines are unavailable for this fill.',
         follows: 'A record that follows these lines cannot be made.',
+        leavesOut:
+          'A line cannot be saved without something that is not filled in. Nothing was added.',
       },
       again:
         'The same lines are never added twice from one state of their source.',
       undo: 'Remove the lines that were added.',
       compared: 'underLocks',
       keys: 'form',
+    },
+  }),
+  copyRecord: engine('copyRecord', ['record', 'value', 'figures'], {
+    notAStep: 'a person reads the new record before it is made',
+    button: {
+      version: 1,
+      on: 'record',
+      label: 'Make a copy',
+      does: 'It makes a new record of the same type, with its lines, from what this one says now. The first one is not changed. Numbers, stages, days and what must be different on each start anew; nothing that was posted, signed, paid or sent goes along.',
+      asks: [
+        {
+          id: 'copy',
+          label: 'Which copy',
+          type: 'choice',
+          required: true,
+          starts: 'now',
+        },
+        {
+          id: 'to',
+          label: 'For which one',
+          type: 'record',
+          required: false,
+          starts: 'empty',
+          after: 'copy',
+        },
+        {
+          id: 'name',
+          label: 'What it is called',
+          type: 'text',
+          required: false,
+          starts: 'now',
+          maximumLength: 200,
+        },
+      ],
+      offered: { byDesign: copiesRecords },
+      reads: [
+        'the new record and every line of it, as it will stand',
+        'what differs from the first one, or from what your setup says today',
+        'what starts anew, and what is left out because the person may not see it',
+      ],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'You may not add this in this company.',
+        doubts: 'It cannot be made like this. Nothing was made.',
+        said: 'It cannot be made like this. Nothing was made.',
+      },
+      again:
+        'The same form makes one record, however often it is sent. Another form makes another copy.',
+      undo: 'Archive the new record. The first one was not changed.',
+      compared: 'underLocks',
+      keys: 'derived',
     },
   }),
   clockInNamed: engine('clockInNamed', ['record', 'value'], {

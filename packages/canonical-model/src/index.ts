@@ -381,6 +381,7 @@ export * from './change-history.js';
 export * from './far-dates.js';
 export * from './file-import.js';
 export * from './record-codes.js';
+export * from './record-copy.js';
 export * from './company-budget.js';
 export * from './report-chart.js';
 export * from './report-papers.js';

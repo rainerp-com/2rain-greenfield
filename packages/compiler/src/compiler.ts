@@ -153,6 +153,7 @@ import { farDatesProblem } from '../../canonical-model/src/far-dates.js';
 import { changeHistoryProblem } from '../../canonical-model/src/change-history.js';
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
+import { recordCopyStops } from '../../canonical-model/src/record-copy.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
@@ -900,6 +901,23 @@ function compileApplicationInternal(
             codeProblem.entityId,
           ),
           rule: codeProblem.message,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // COPY-RECORD-1: a copy stands on a type that is there.
+  const copyProblem = recordCopyStops(packageRevision);
+  if (copyProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.recordCopies',
+            copyProblem.entityId,
+          ),
+          rule: copyProblem.message,
         },
       ],
       maximumDiagnostics,

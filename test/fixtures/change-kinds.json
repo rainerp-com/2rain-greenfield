@@ -4888,5 +4888,26 @@
       "types": {},
       "versions": ["gatheredCost/v1"]
     }
+  },
+  "declareRecordCopy": {
+    "change": {
+      "kind": "declareRecordCopy",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "name": "Again",
+      "along": [
+        "northstar.app:field.custom_repair_order_name",
+        "northstar.app:relation.custom_repair_order_take_from",
+        "northstar.app:field.custom_repair_order_lines_description",
+        "northstar.app:field.custom_repair_order_lines_qty",
+        "northstar.app:field.custom_repair_order_lines_price",
+        "northstar.app:relation.custom_repair_order_lines_item"
+      ],
+      "starts": "asTheyWere"
+    },
+    "writes": {
+      "ids": ["northstar.app:copy.custom_repair_order_again"],
+      "types": {},
+      "versions": []
+    }
   }
 }

@@ -12694,6 +12694,11 @@ async function submitStepButton(
     company,
     recordId: url.searchParams.get('record'),
   });
+  // A form keeps its key until it has done its work, so that it is never done
+  // twice; the button on a page starts another one.
+  const requestKey = UUID_PATTERN.test(asked.yes.requestKey)
+    ? asked.yes.requestKey
+    : randomUUID();
   const answer =
     asked.step === 'confirm'
       ? await steps.confirm(view, press, asked.answers, asked.yes)
@@ -12703,6 +12708,7 @@ async function submitStepButton(
           asked.step === 'open' ? null : asked,
           asked.step === 'edit',
           asked.yes.requestKey ? asked.yes : undefined,
+          requestKey,
         );
   if (!answer) return missing();
   if (answer.kind === 'opens') {
@@ -12755,11 +12761,7 @@ async function submitStepButton(
         archived,
       ),
     file: recordFileHref,
-    // A form keeps its key until it has done its work, so that it is never done
-    // twice; the button on a page starts another one.
-    requestKey: UUID_PATTERN.test(asked.yes.requestKey)
-      ? asked.yes.requestKey
-      : randomUUID(),
+    requestKey,
     signIn: gateways.contactStaffOrigin ?? null,
     changes: ({ changes, zone }) =>
       changeWords(

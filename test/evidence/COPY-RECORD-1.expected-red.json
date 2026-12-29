@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "packet": "COPY-RECORD-1",
+  "entries": [
+    {
+      "name": "copy-price-past-a-right-is-told",
+      "claim": "A price the person may not set never goes into a copy without a word: the lines that take the setup’s own are named.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "    const notTheirs = copy.starts === 'asTheyWere' ? ready.anew : [];",
+      "replacement": "    const notTheirs =\n      copy.starts === 'asTheyWere' ? ready.anew.slice(1) : [];",
+      "test": {
+        "files": ["test/postgres/record-copy-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy-prices.test.ts",
+          "name": "the customer is chosen by name, and where a price came from is told with its end",
+          "expected": "You may not set"
+        },
+        {
+          "file": "test/postgres/record-copy-prices.test.ts",
+          "name": "who may not set a price gets the setup’s own, line by line, and is told",
+          "expected": "You may not set"
+        }
+      ]
+    },
+    {
+      "name": "copy-todays-prices",
+      "claim": "A copy at today’s prices never takes another price than the first record’s without a word.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "        one.kept === 'ours' && left.has(keyOf(one)) && one.given !== one.ours,",
+      "replacement": "        one.kept === 'ours' &&\n        one.line !== 1 &&\n        left.has(keyOf(one)) &&\n        one.given !== one.ours,",
+      "test": {
+        "files": ["test/postgres/record-copy-prices.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy-prices.test.ts",
+          "name": "a price that is over is asked anew",
+          "expected": "deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "copy-as-it-was-read",
+      "claim": "A copy that would differ from what the person read is never made.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "        parts: canonicalizeAndHash(parts as never).contentHash,",
+      "replacement": "        parts: canonicalizeAndHash([] as never).contentHash,",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what changes between the look and the yes is read again",
+          "expected": "kind"
+        }
+      ]
+    },
+    {
+      "name": "copy-yes-compared-in-its-write",
+      "claim": "The yes never keeps a record that came out otherwise than the page said, since its review is not made again beforehand.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "            (now) => stillAgreed(agreedTo(now.seen, partsNow(now))),",
+      "replacement": "            () => true,",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what changes between the look and the yes is read again",
+          "expected": "kind"
+        }
+      ]
+    },
+    {
+      "name": "copy-withheld-is-told",
+      "claim": "What a person may not see is never left out of a copy without a word.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "            hidden.add(id);\n          else if (value !== null && value !== '') values[id] = whole(value);",
+      "replacement": "            void hidden;\n          else if (value !== null && value !== '') values[id] = whole(value);",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what a person may not see is named and left out; who may not add makes nothing",
+          "expected": "not shown to you"
+        }
+      ]
+    },
+    {
+      "name": "copy-right-to-add",
+      "claim": "Nobody copies a record who may not add one of its type and of its lines.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "      )) === 'eligible'\n    );\n  };",
+      "replacement": "      )) !== ''\n    );\n  };",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what a person may not see is named and left out; who may not add makes nothing",
+          "expected": "notAllowed"
+        }
+      ]
+    },
+    {
+      "name": "given-record-rule-over-its-lines",
+      "claim": "A record that comes with its lines never passes a rule over them because they did not stand yet.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "  if (!put) return;\n  const { client } = parent;",
+      "replacement": "  if (!put || recordId) return;\n  const { client } = parent;",
+      "test": {
+        "files": ["test/postgres/record-with-lines-totals.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-totals.test.ts",
+          "name": "at most so many lines: too many are refused in the look, and nothing is made",
+          "expected": "ready"
+        },
+        {
+          "file": "test/postgres/record-with-lines-totals.test.ts",
+          "name": "at least so many lines: a record that brings them is made",
+          "expected": "ready"
+        }
+      ]
+    },
+    {
+      "name": "given-record-rights-stand-still",
+      "claim": "The rights read once for all lines of a record never outlive a change of them: that change waits for the press.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "    client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [",
+      "replacement": "    client.query('SELECT $1::uuid, $2::uuid', [",
+      "test": {
+        "files": ["test/postgres/record-with-lines-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-people.test.ts",
+          "name": "the rights of all its lines stand still until it is kept",
+          "expected": "the rights were changed under a press"
+        }
+      ]
+    }
+  ]
+}

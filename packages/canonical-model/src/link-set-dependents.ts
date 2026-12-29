@@ -38,6 +38,19 @@ export interface LinkDependentRule {
 export const LINK_DEPENDENT_REGISTRY: Readonly<
   Record<string, LinkDependentRule>
 > = Object.freeze({
+  // COPY-RECORD-1: a copy reads the link when it is made, and keeps its own.
+  'recordCopies[].along[]': {
+    class: 'emit',
+    reason: 'a copy reads the link at the press; an earlier one keeps its own',
+  },
+  'recordCopies[].backLink': {
+    class: 'emit',
+    reason: 'filled in once, on the new record; it is a name from then on',
+  },
+  'recordCopies[].asksLink': {
+    class: 'emit',
+    reason: 'whoever presses fills it in on the new record alone',
+  },
   // The set operation itself (S1 writer).
   'operations[].effect.relationId': {
     class: 'emit',

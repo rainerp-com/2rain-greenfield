@@ -236,6 +236,17 @@ const DESIGNS = [
       camera: 'on',
     },
   ]),
+  // COPY-RECORD-1: a firing is started from the one before it.
+  design([
+    ...firings,
+    {
+      kind: 'declareRecordCopy',
+      entity: `${N}entity.${KILN}`,
+      name: 'Fire again',
+      along: [`${N}field.${KILN}_name`],
+      starts: 'asTheyWere',
+    },
+  ]),
 ];
 test('a list that comes ready brings its buttons, beside its rows and over the ticked ones', () => {
   for (const [authored, source, wanted] of [
@@ -2259,6 +2270,7 @@ const FORGED_IN: Readonly<Record<string, string>> = {
   'moveToCompany.toPlace': 'company-moves-step',
   'moveToCompany.goods.item': 'company-moves-step',
   'countLine.what': 'scan-units-clicks',
+  'copyRecord.to': 'record-copy',
   'moveCode.to': 'record-codes',
 };
 test('every ask for a record has a test that forges its answer', () => {
