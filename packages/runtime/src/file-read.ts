@@ -409,6 +409,8 @@ export function admitProposal(
   >[],
   object: unknown,
   drawn: readonly DrawnField[] = fields,
+  /** BILL-IN-1: a value of one of many lines, where many rows are no doubt. */
+  line = false,
 ): ProposalOutcome {
   if (typeof object !== 'object' || object === null) return { kind: 'dropped' };
   const o = object as Record<string, unknown>;
@@ -423,7 +425,7 @@ export function admitProposal(
       ? files[o.file - 1]
       : undefined;
   if (!file) return { kind: 'dropped' };
-  if (file.tables) return admitCell(drawn, field, files, file, o);
+  if (file.tables) return admitCell(drawn, field, files, file, o, line);
   if (typeof o.value !== 'string' || !o.value.trim())
     return { kind: 'dropped' };
   const unsure = (reason: UnsureReason): ProposalOutcome => ({
@@ -456,7 +458,7 @@ export function admitProposal(
     ...(proof.kind === 'proven'
       ? headingNotes(drawn, field, proof.heading)
       : []),
-    ...placeNotes(files, file, { page }),
+    ...placeNotes(files, file, { page }, line),
   ];
   return {
     kind: 'proposal',
@@ -628,6 +630,7 @@ function admitCell(
   files: readonly Pick<FileReadInput, 'tables' | 'pages'>[],
   file: Pick<FileReadInput, 'fileName' | 'tables' | 'pages'>,
   o: Record<string, unknown>,
+  line: boolean,
 ): ProposalOutcome {
   const located = locateCell(file.tables!, o.cell);
   const row = located?.table.rows.find((r) => r.row === located.row);
@@ -666,8 +669,8 @@ function admitCell(
     ...(counts
       ? numberNotes(field, file.fileName, located)
       : totalNotes(located)),
-    ...cellNotes(drawn, field, located, counts),
-    ...placeNotes(files, file, { table }),
+    ...cellNotes(drawn, field, located, counts, line),
+    ...placeNotes(files, file, { table }, line),
   ];
   const percent = cell.kind === 'number' && cell.percent === true;
   const header =
@@ -801,20 +804,58 @@ export function admitReply(
   reply: string,
   others: readonly DrawnField[] = [],
 ): FormFillAnswer {
-  const drawn = [...fields, ...others];
-  let objects: unknown;
+  const { places: _, ...answer } = admitObjects(
+    fields,
+    files,
+    replyParts(reply).fields,
+    others,
+  );
+  return { ...answer, notices: fileNotices(files) };
+}
+
+/** The reader's reply, or the refusal every caller gives when it is none. */
+export function replyParts(reply: string): {
+  readonly fields: readonly unknown[];
+  readonly lines: unknown;
+} {
+  let read: { fields?: unknown; lines?: unknown } | null = null;
   try {
-    objects = (JSON.parse(reply) as { fields?: unknown } | null)?.fields;
+    read = JSON.parse(reply) as typeof read;
   } catch {
-    objects = undefined;
+    // Said below.
   }
-  if (!Array.isArray(objects))
+  if (!Array.isArray(read?.fields))
     throw new FileReadRefusal(502, 'The file could not be read. Try again.');
+  return { fields: read.fields as unknown[], lines: read.lines };
+}
+
+/** What was not read of these files, whatever the reader answered. */
+export const fileNotices = (files: readonly FileReadInput[]): string[] => [
+  ...spreadsheetTexts(files).cut.map(
+    (sheet) => `Sheet "${sheet}" is long; only its first rows were read.`,
+  ),
+  ...(files.some(({ tables }) => tables && hidesCells(tables))
+    ? ['Hidden sheets, rows and columns were not read.']
+    : []),
+];
+
+/** One record's worth of answers: the form itself, or one of its lines. */
+export function admitObjects(
+  fields: readonly FillField[],
+  files: readonly FileReadInput[],
+  objects: readonly unknown[],
+  others: readonly DrawnField[] = [],
+  line = false,
+): Omit<FormFillAnswer, 'notices'> & {
+  /** Where in a spreadsheet each value was copied from, by its field. */
+  readonly places: ReadonlyMap<string, CellPlace>;
+} {
+  const drawn = [...fields, ...others];
   const filled = new Map<string, FieldProposal>();
   const places = new Map<string, CellPlace>();
   const unsure = new Map<string, UnsureReason>();
-  for (const object of objects as unknown[]) {
-    const outcome = admitProposal(fields, files, object, drawn);
+  for (const object of objects) {
+    const outcome = admitProposal(fields, files, object, drawn, line);
     if (outcome.kind === 'dropped') continue;
     if (outcome.kind === 'unsure') {
       unsure.set(outcome.fieldId, outcome.reason);
@@ -860,14 +901,7 @@ export function admitReply(
     unread: fields
       .filter((f) => !filled.has(f.fieldId) && !unsure.has(f.fieldId))
       .map(({ fieldId, label }) => ({ fieldId, label })),
-    notices: [
-      ...spreadsheetTexts(files).cut.map(
-        (sheet) => `Sheet "${sheet}" is long; only its first rows were read.`,
-      ),
-      ...(files.some(({ tables }) => tables && hidesCells(tables))
-        ? ['Hidden sheets, rows and columns were not read.']
-        : []),
-    ],
+    places,
   };
 }
 

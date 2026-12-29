@@ -420,6 +420,7 @@ const suiteDefinitions = [
       'test/unit/pack-postgres-shards.test.ts',
       'test/unit/page-look.test.ts',
       'test/unit/pairs-fix.test.ts',
+      'test/unit/paper-lines.test.ts',
       'test/unit/paper-names.test.ts',
       'test/unit/part-for-record.test.ts',
       'test/unit/part-pairs-1.test.ts',

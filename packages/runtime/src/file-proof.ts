@@ -173,6 +173,8 @@ export function placeNotes(
   files: readonly Pick<FileReadInput, 'tables' | 'pages'>[],
   file: Pick<FileReadInput, 'tables' | 'pages'>,
   at: { readonly table?: FileTable; readonly page?: number | null },
+  /** BILL-IN-1: the lines of one paper go over its pages. */
+  line = false,
 ): string[] {
   const sheets = (file.tables?.tables ?? []).filter((table) =>
     table.rows.some((row) => valued(row).length > 0),
@@ -184,7 +186,7 @@ export function placeNotes(
           `from sheet ${clip(at.table!.sheet)}, one of ${String(sheets.length)} sheets`,
         ]
       : []),
-    ...(file.pages > 1
+    ...(file.pages > 1 && !line
       ? [
           `from ${at.page ? `page ${String(at.page)}, one` : 'one'} of ${String(file.pages)} pages`,
         ]
@@ -209,6 +211,8 @@ export function cellNotes(
   field: FillField,
   place: CellPlace,
   counts: boolean,
+  /** BILL-IN-1: a line is one of many rows by its nature. */
+  line = false,
 ): string[] {
   const form = formOf(fields);
   const { rows, top, names, stray } = form.layout(place.table);
@@ -278,7 +282,7 @@ export function cellNotes(
     ...(twin && fits(over)
       ? [`the column “${clip(textOf(twin))}” could also be it`]
       : []),
-    ...(records > 1
+    ...(records > 1 && !line
       ? [`${rowName(place)}, one of ${String(records)} rows with values`]
       : []),
     ...beside.slice(0, 2),
