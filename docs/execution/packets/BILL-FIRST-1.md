@@ -17,7 +17,7 @@ Branch `packet/BILL-FIRST-1` from `packet/BATCH-286` 3a11c645a. Critical: money,
 1. **Days back** (`declareFarDates`): a company chooses how far back goods are dated, for all or one type; 7 when nothing is chosen. The closed month stays the wall.
 2. **The arrival alone** (`receiptComparison`): a bill compared with the arrival's supplier, item, quantity and price, only where arrivals count on no order. Such goods go back alone, never more than came.
 3. **Steps on what a step made** (`addLinkedStep`): its moves, the next record, a day copied from the paper, its goods (`moveGoods`), its bill (`issueBill`). All in one transaction or nothing; never by a rule, an assistant or a company's code.
-4. **No other record says the same** (`guardMove`, `noOther`): chosen fields and stages. It sees papers a person may not read and then names none.
+4. **No other record says the same** (`guardMove`, `noOther`): chosen fields and stages. It sees papers a person may not read, or that are not their own where they see only their own, and then names none.
 5. **Ready-made, as data** (`bill-first-steps.ts`): "Supplier papers", "The same paper is never taken twice", "The bill comes first", "No orders". Offered on Customize, ticked for nobody, renamed by the company, closed in the signed-in Builder like every step made of parts.
 
 ## Never twice
@@ -50,9 +50,15 @@ It stands at **0402**, which BATCH-286 uses as well. The loader refuses a gap, a
 ## Out, and where each would join
 Tax not claimed back in the cost of goods: `open_item_post_claim_plan` (TAX-IN-COST-1 joins there and must keep `movements`). Freight on the goods' own bill: `bill_issue_exact_review`. Goods on the way: an entry of the order before the arrival. Consignment: an arrival without a clearing entitlement.
 
+## The code read (REVISE at fc5f3327b): three cures
+- **Rights.** The refusal named another person's paper to somebody whose role sees only its own. It is named now only when it passes that very rule (`isTheirs`: `ownRecordsFor`, `isOwnRecord`; not known counts as no). Test on "Jobs", a made-up type: the own one is named, one of somebody else and one of nobody are not, all are refused; it is red without the cure.
+- Who waits is asked again also when nobody waited at first. No test: in the ready-made set-up nobody can begin to wait then. Opening an order waits for the stock key the press holds, and an open one takes no new line.
+- `copy-day.ts` puts the cast on the arrival line's side. **It brings no index into use:** the only one with the movement's line has it in eighth place, so the read still grows with the movements. An index of its own would be a migration: for the orchestrator.
+
 ## Proof
 PostgreSQL, each file whole and green; since the last of them only tests, texts and this record changed: `bill-first-days-back` 4, `-arrival-alone` 7, `-chain` 6, `-same-paper` 6, `-beside` 7, `-waiting` 3, `-clicks` 1 (a signed-in owner, in a browser), `step-actions` 11, `step-posting-locks` 26, `supplier-credit` 14, `staff-stored-charge` 2, `stage-bills-shop` 12, `starter-complete` 1 (three rounds, clicked).
 Unit, compiler, integration and architecture files this touches: 405, all green but six tests that need a real Docker or a user who is not root (`dependency-boundaries` 17, 18, 19; `repository-hygiene` 10; `test-lock-observability` 8, 20) and `performance-budget` 1 and 2, which want an idle machine. Types, lint, `regen-shared --check`, language coverage, `check-schema` (402 applied) and `check-expected-red.sh` are green.
+After the three cures, whole files, all green: the eight `bill-first-*` (39), `step-posting-locks` 26, `step-posting` 7, `step-actions` 11, `role-reads` 12, `credit-limit` 6; the 19 unit and integration files that name a changed file (369). Types, ESLint, Prettier, `regen-shared --check` and `check-expected-red.sh` are clean. No control added or changed. Architecture: the nine files that name one, 54 of 55; the one is `repository-hygiene` 10 below, which needs Docker.
 Controls seen red and restored: `bill-first-days-of-the-type`, `-supplier-of-the-arrival`, `-only-its-own-goods`, `-no-held-arrival-in-a-list`, `-one-paper-at-one-moment`; of the older ones on functions stated again `claim-history-backing` and `b271-plan-forgets-the-payment`. The other older ones were pointed at 0402 and read: each quotes the line of the way with an order. No control for "an order is not hidden": two walls refuse it (`bill_issue_exact_review`, `match_posted_source`), so no single change lets it through; its test stands.
 
 **Not from this work, red on the base 3a11c645a as well:** `staff-receipt-payable.test.ts` line 305: the address `/?merge=` now leads to Today. With those lines left out in a throwaway copy the rest of it is green here, so the exact comparison with an order holds. Its owner has to say where the merge page went. `starter-complete.test.ts` counted 21 steps where the base has 24; the numbers are corrected here.
