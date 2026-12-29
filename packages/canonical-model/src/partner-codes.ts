@@ -14,7 +14,7 @@ import { recordReadQuery } from './record-read-query.js';
  */
 
 /** A lower runtime would let one code stand for two records, without a word. */
-export const PARTNER_CODE_OPERATION_READER = 292;
+export const PARTNER_CODE_OPERATION_READER = 293;
 export const MAX_PARTNER_CODE_TYPES = 32;
 /** The longest text that is looked up as a code. */
 export const PARTNER_CODE_MAXIMUM_LENGTH = 120;
