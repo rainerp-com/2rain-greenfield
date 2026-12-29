@@ -48,6 +48,7 @@ import { readApp } from '../helpers/labour-cost-fixture.js';
 import {
   column,
   ERRANDS,
+  LOGBOOK,
   MOORINGS,
   PUMPS,
   RADIO,
@@ -286,8 +287,15 @@ test('Customize offers what a page of this server shows, and keeps what stands t
   // stands there, to be moved or taken off.
   assert.deepEqual(offers(), { here: [RADIO], parts: [pumps] });
   const some = offers(({ provider }) => provider === 'test.harbour');
-  assert.deepEqual(some.here.toSorted(), [ERRANDS, PUMPS, RADIO].toSorted());
-  assert.deepEqual(some.parts.toSorted(), [`known ${ERRANDS} as ticks`, pumps]);
+  assert.deepEqual(
+    some.here.toSorted(),
+    [ERRANDS, LOGBOOK, PUMPS, RADIO].toSorted(),
+  );
+  assert.deepEqual(some.parts.toSorted(), [
+    `known ${ERRANDS} as ticks`,
+    `known ${LOGBOOK} as talk`,
+    pumps,
+  ]);
   assert.ok(offers(() => true).here.includes(AI_TALK_SOURCE));
 });
 

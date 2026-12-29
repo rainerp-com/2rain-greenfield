@@ -29,6 +29,8 @@ export interface LivePart {
   readonly fixed?: true;
   /** What the page says of itself, where its address does not. */
   readonly page?: string;
+  /** In the place at the side: the company of the page it stands beside. */
+  readonly company?: string | undefined;
   /** It is about the person alone, whatever record is on the screen. */
   readonly mine?: true;
   /** What one row is called, and several. */
@@ -120,7 +122,7 @@ export const liveDoorMarks = ({
 /** A part of a page, under the title the company gave it. */
 export function renderLivePart(part: LivePart, id: string): string {
   const inner = `${othersOnPage(part, id)}${livePartInner(part, id, false)}`;
-  const marks = `${part.page ? ` data-live-page="${h(part.page)}"` : ''}${part.mine ? ' data-live-mine' : ''}${liveDoorMarks(part)}`;
+  const marks = `${part.page ? ` data-live-page="${h(part.page)}"` : ''}${part.company ? ` data-live-company="${h(part.company)}"` : ''}${part.mine ? ' data-live-mine' : ''}${liveDoorMarks(part)}`;
   // Two drawings with one sign are the same part, whatever happened in it.
   const sign = createHash('sha256').update(`${marks} ${inner}`).digest('hex');
   return `<div class="live-scope live-on-page" data-live-sign="${sign.slice(0, 16)}" data-live-holder="${part.form.kind}" data-live-with="${h(part.form.kind === 'standing' ? (part.form.opens ?? part.source) : part.source)}"${marks}>${inner}</div>`;

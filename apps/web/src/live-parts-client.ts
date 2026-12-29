@@ -75,9 +75,12 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   // A talk brings the list of the others along. Where that list stands here as
   // a part of its own, this one is not used.
   const listedHere = holders.some((one) => one.dataset.liveHolder === 'standing');
-  const alongside = root.querySelector('[data-live-others]');
+  // What stands inside another holder is that one's alone: the place at the side
+  // holds whole parts of other doors too, above and below its own.
+  const owns = (one, at) => [null, one].includes(at.closest('[data-live-holder]'));
+  const alongside = [...root.querySelectorAll('[data-live-others]')].find((at) => owns(root, at));
   if (alongside) alongside.hidden = listedHere;
-  const find = (one, what) => [...one.querySelectorAll(what)].find((at) => !listedHere || !at.closest('[data-live-others]'));
+  const find = (one, what) => [...one.querySelectorAll(what)].find((at) => owns(one, at) && (!listedHere || !at.closest('[data-live-others]')));
   const part = (name) => {
     for (const one of holders) {
       const at = find(one, '[data-live-' + name + ']');
@@ -674,7 +677,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   let sending = [];
   const nameNow = (id) => chats.find((one) => one.id === id)?.name;
   /** Of the talk of a page: with the record, or else the company, it is about. */
-  const ABOUT = FIXED ? '-' + (root.dataset.livePage ?? (root.hasAttribute('data-live-mine') ? '' : screenNow()?.recordId) ?? '') : '';
+  const ABOUT = FIXED ? '-' + (root.dataset.livePage ?? root.dataset.liveCompany ?? (root.hasAttribute('data-live-mine') ? '' : screenNow()?.recordId) ?? '') : '';
   const draftOf = (id) => '-draft-' + (id || 'new') + ABOUT;
   const keepDraft = (id, text) => remember(draftOf(id), text || null);
 

@@ -140,12 +140,13 @@ const STYLES = `
 .side-bar button{gap:6px}
 .side-bar button[aria-expanded=true]{border-color:var(--accent);color:var(--accent-text)}
 .side-bar [data-live-new]{margin-left:auto}
-.side-place[data-show=chats] .live-chats,.side-place[data-show=tasks] .live-tasks{position:absolute;inset:0;z-index:2;display:flex}
+/* Its own parts: those above and below have lists of their own. */
+.side-place[data-show=chats] .side-body .live-chats,.side-place[data-show=tasks] .side-body .live-tasks{position:absolute;inset:0;z-index:2;display:flex}
 /* One talk alone: no list, no tasks. */
-.side-place[data-live-one] :is(.side-bar [aria-controls],.live-named,.live-naming,.live-side,.live-empty,.live-over){display:none}
+.side-place[data-live-one] :is(.side-bar [aria-controls],.side-body :is(.live-named,.live-naming,.live-side,.live-empty,.live-over)){display:none}
 @container live (min-width:720px){
-  .side-place:not([data-live-one]) .live-chats{position:static;display:flex;flex:0 0 clamp(220px,24%,300px);border-right:1px solid var(--rule)}
-  .side-place[data-show=tasks]:not([data-live-one]) .live-tasks{position:static;flex:0 0 clamp(230px,26%,340px);border-left:1px solid var(--rule)}
+  .side-place:not([data-live-one]) .side-body .live-chats{position:static;display:flex;flex:0 0 clamp(220px,24%,300px);border-right:1px solid var(--rule)}
+  .side-place[data-show=tasks]:not([data-live-one]) .side-body .live-tasks{position:static;flex:0 0 clamp(230px,26%,340px);border-left:1px solid var(--rule)}
   .side-bar [data-live-show-chats]{display:none}
 }
 .side-place [data-live-wide][aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
@@ -209,6 +210,8 @@ export interface SideArranged {
   /** Where its drawn parts are asked for. */
   readonly asks: string;
   readonly title: string;
+  /** The company of the page: words not sent are kept with it. */
+  readonly company?: string | undefined;
   readonly parts: readonly SidePart[];
 }
 /** What a company arranged for this person, told by whoever draws the page: it
@@ -253,10 +256,14 @@ const listed = (parts: readonly SidePart[], served: LiveSources) =>
     const one = served.of(part.source, part.declared);
     return one ? [{ ...one, source: part.source, title: part.title }] : [];
   });
-const stacked = (part: Docked | { readonly place: string }, at: number) =>
+const stacked = (
+  part: Docked | { readonly place: string },
+  at: number,
+  company: string | undefined,
+) =>
   'place' in part
     ? `<div class="side-part" data-side-part="${h(part.place)}"><p class="live-muted">Loading</p></div>`
-    : `<section class="side-part" aria-label="${h(part.title)}"><h3>${h(part.title)}</h3>${renderLivePart({ ...part, mine: true }, `side-part-${String(at)}`)}</section>`;
+    : `<section class="side-part" aria-label="${h(part.title)}"><h3>${h(part.title)}</h3>${renderLivePart({ ...part, mine: true, company }, `side-part-${String(at)}`)}</section>`;
 
 /** A talk without the list of its talks: the list comes along behind a button,
  * so that one that needs an answer is never out of reach. */
@@ -294,7 +301,9 @@ function drawnPlace({ place, arranged, served }: SidePlace): Drawn | null {
   const stack = (from: number, to: number) =>
     parts
       .map((one, index) =>
-        index >= from && index < to && !docks(one) ? stacked(one, index) : '',
+        index >= from && index < to && !docks(one)
+          ? stacked(one, index, arranged.company)
+          : '',
       )
       .join('');
   return {

@@ -1,8 +1,9 @@
 /**
  * CHAT-BLOCK-1: a harbour and an engine that no line of the program names. "The
  * harbour radio" is a talk about one mooring, between whoever may read it; "My
- * pumps" run and can be stopped; "My errands" are ticked off. What was said is
- * kept in this file: a block asks the source and knows nothing of that.
+ * pumps" run and can be stopped; "My errands" are ticked off; "My logbook" is a talk
+ * about the person alone. What was said is kept in this file: a block asks the
+ * source and knows nothing of that.
  */
 import {
   registerEngineSourceProvider,
@@ -18,6 +19,7 @@ const P = 'test.harbour';
 export const RADIO = `${P}:source.radio`;
 export const PUMPS = `${P}:source.pumps`;
 export const ERRANDS = `${P}:source.errands`;
+export const LOGBOOK = `${P}:source.logbook`;
 export const column = (local: string) => `${P}:column.${local}`;
 const ref = (local: string) => ({ columnId: column(local) });
 const text = (local: string, label: string) => ({
@@ -132,11 +134,37 @@ registerEngineSourceProvider({
           takes: ['add', 'tick', 'reorder'],
         },
       },
+      {
+        ...common(LOGBOOK, 'My logbook'),
+        rows: 'mine',
+        row: 'One line this person wrote.',
+        columns: [
+          text('book', 'Book'),
+          text('who', 'Who'),
+          moment('when', 'When'),
+          text('words', 'Words'),
+          choice('entry', 'Entry', 'mine'),
+        ],
+        narrowedBy: [column('book')],
+        order: [{ columnId: column('when'), direction: 'ascending' }],
+        form: {
+          kind: 'talk',
+          of: ref('book'),
+          by: ref('who'),
+          when: ref('when'),
+          words: ref('words'),
+          entry: ref('entry'),
+          box: { label: 'Write in the logbook', hint: 'A line' },
+          takes: ['say'],
+        },
+      },
     ];
   },
 });
 
 export const said: { at: string; who: string; words: string }[] = [];
+/** The lines of a logbook, by its person and company. */
+export const logged = new Map<string, string[]>();
 export const stopped = new Set<string>();
 /** What came through the door to the half that puts one before another. */
 export const asked: string[] = [];
@@ -187,21 +215,39 @@ registerEngineSourceReader({
                   },
                 },
               ]
-            : errandsOf(person.principalId, company).map((one, place) => ({
-                rowId: one.id,
-                values: {
-                  [column('errand')]: one.title,
-                  [column('state')]: one.done ? 'done' : 'open',
-                  [column('place')]: String(place + 1),
-                },
-              })),
+            : sourceId === LOGBOOK
+              ? (logged.get(mine) ?? []).map((words, no) => ({
+                  rowId: `line-${String(no)}`,
+                  values: {
+                    [column('book')]: 'mine',
+                    [column('who')]: 'Me',
+                    [column('when')]: new Date(
+                      Date.parse('2026-12-10T08:00:00Z') + no * 60_000,
+                    ).toISOString(),
+                    [column('words')]: words,
+                    [column('entry')]: 'mine',
+                  },
+                }))
+              : errandsOf(person.principalId, company).map((one, place) => ({
+                  rowId: one.id,
+                  values: {
+                    [column('errand')]: one.title,
+                    [column('state')]: one.done ? 'done' : 'open',
+                    [column('place')]: String(place + 1),
+                  },
+                })),
     });
   },
 });
 /** The name a call stands under: the test says who is who. */
 export const callers = new Map<string, string>();
 registerFormActs(P, {
-  say: ({ view, company, record }, { text: words }) => {
+  say: ({ view, company, record, sourceId }, { text: words }) => {
+    if (sourceId === LOGBOOK) {
+      const book = `${view.principalId} ${company}`;
+      logged.set(book, [...(logged.get(book) ?? []), words!]);
+      return Promise.resolve(null);
+    }
     said.push({
       at: `${record!.entityId} ${record!.recordId} ${company}`,
       who: callers.get(view.principalId) ?? 'Somebody',

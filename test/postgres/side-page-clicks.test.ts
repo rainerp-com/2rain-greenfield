@@ -30,7 +30,13 @@ import type { ModelAdapter } from '../../packages/operations-agent/src/index.js'
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
-import { MOORINGS, PUMPS } from '../helpers/live-parts-fixture.js';
+import {
+  ERRANDS,
+  LOGBOOK,
+  logged,
+  MOORINGS,
+  PUMPS,
+} from '../helpers/live-parts-fixture.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -131,6 +137,7 @@ const chain = [
   },
   role('harbour', 'Harbour'),
   role('office', 'Office'),
+  role('yard', 'Yard'),
   {
     kind: 'declareFirstPage',
     title: 'Quay side',
@@ -144,6 +151,18 @@ const chain = [
     roles: ['office'],
     menu: 'side',
     parts: [CARD, TALK],
+  },
+  {
+    kind: 'declareFirstPage',
+    title: 'All hands',
+    roles: ['yard'],
+    menu: 'side',
+    parts: [
+      PUMP,
+      `known ${LOGBOOK} as talk`,
+      TALK,
+      `known ${ERRANDS} as ticks`,
+    ],
   },
   {
     kind: 'declareFirstPage',
@@ -229,7 +248,7 @@ test(
             },
           });
           const roleIds = new Map<string, string>();
-          for (const key of ['harbour', 'office']) {
+          for (const key of ['harbour', 'office', 'yard']) {
             const id = randomUUID();
             roleIds.set(key, id);
             await pool.query(
@@ -824,6 +843,125 @@ test(
                 ),
               );
               await page.context().close();
+            },
+          );
+
+          await t.test(
+            'parts of another engine above and below a talk that stands alone: each has its own rows, words and presses, on a phone',
+            async () => {
+              // One role more for her, whose panel comes first by its name.
+              const yard = [
+                tenantId,
+                environmentId,
+                await who('manager'),
+                roleIds.get('yard'),
+              ];
+              await pool.query(
+                `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+                 VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)`,
+                yard,
+              );
+              try {
+                const spare = await mooring('Spare 8');
+                const page = await as('manager');
+                const ticked: string[] = [];
+                page.on('request', (request) => {
+                  if (/[?&]\w+=tick$/u.test(request.url()))
+                    ticked.push(new URL(request.url()).search);
+                });
+                await page.setViewportSize({ width: 390, height: 844 });
+                await open(page, north);
+                assert.equal(await button(page).innerText(), 'All hands');
+                await button(page).click();
+                const region = (name: string) =>
+                  side(page).getByRole('region', { name, exact: true });
+                const [pumps, book, errands] = [
+                  region('My pumps'),
+                  region('My logbook'),
+                  region('My errands'),
+                ];
+                const talk = side(page).locator('.side-body');
+                const box = book.getByLabel('Write in the logbook');
+                await has(pumps, /Working[\s\S]*North pump/u);
+
+                // What is written in a talk goes to that talk.
+                await box.fill('Low water at six');
+                await box.press('Enter');
+                for (let n = 0; n < 50 && !logged.size; n += 1)
+                  await page.waitForTimeout(100);
+                await has(book, /Low water at six/u);
+                assert.deepEqual([...logged.values()], [['Low water at six']]);
+                await say(page, talk, `Archive ${spare}`);
+                await talk.locator('[data-live-plan]').waitFor();
+                await side(page)
+                  .getByRole('button', { name: 'New chat' })
+                  .click();
+                await say(page, talk, 'Never ending work');
+                await has(talk, /I am at it/u);
+                assert.doesNotMatch(await talk.innerText(), /Low water/u);
+                assert.doesNotMatch(await book.innerText(), /Archive|Never/u);
+
+                // The chat that waits is found, in a list of its own rows alone.
+                const others = side(page).getByRole('button', {
+                  name: /^Other chats/u,
+                });
+                await has(others, /1/u);
+                const list = side(page).getByRole('navigation', {
+                  name: 'Other chats',
+                });
+                const place = async (one: Locator) => {
+                  const { x, y, width, height } = (await one.boundingBox())!;
+                  return [x, y, width, height].map(Math.round);
+                };
+                const pumpsAt = await place(pumps);
+                await others.click();
+                await has(list, /Needs you[\s\S]*Archive/u);
+                assert.doesNotMatch(await list.innerText(), /North pump/u);
+                await has(pumps, /Working[\s\S]*North pump/u);
+                assert.doesNotMatch(await pumps.innerText(), /Archive|Never/u);
+                // It covers the place of the talk and nothing else.
+                assert.deepEqual(await place(list), await place(talk));
+                assert.deepEqual(await place(pumps), pumpsAt);
+                await shoot(page, 'panel-other-engine-390');
+                await others.click();
+                await list.waitFor({ state: 'hidden' });
+                await others.click();
+                await list
+                  .locator('[data-live-group=needsYou] .live-chat')
+                  .click();
+                await talk.getByRole('button', { name: 'Yes, do it' }).click();
+                await has(talk, /You said yes\./u);
+
+                // An errand is an errand, and no task of the AI.
+                await errands.getByLabel('New task').fill('Buy rope');
+                await errands.getByLabel('New task').press('Enter');
+                await errands
+                  .getByRole('checkbox', { name: 'Buy rope' })
+                  .waitFor();
+                assert.deepEqual(ticked, ['?live=tick']);
+
+                // Words not sent stay with the company they were begun in.
+                await box.fill('Half a line');
+                await open(page, abroad, second);
+                await has(pumps, /North pump/u);
+                assert.equal(await box.inputValue(), '');
+                await open(page, north);
+                await has(pumps, /North pump/u);
+                assert.equal(await box.inputValue(), 'Half a line');
+
+                await others.click();
+                await list
+                  .getByRole('button', { name: /^Stop Never/u })
+                  .click();
+                await has(list, /Resting[\s\S]*Never ending work/u);
+                await page.context().close();
+              } finally {
+                await pool.query(
+                  `DELETE FROM platform.current_policy_memberships
+                  WHERE tenant_id=$1 AND environment_id=$2 AND principal_id=$3 AND role_id=$4`,
+                  yard,
+                );
+              }
             },
           );
 

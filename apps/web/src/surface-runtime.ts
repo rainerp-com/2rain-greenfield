@@ -19784,6 +19784,7 @@ export async function loadSidePanel(
   tellSide({
     asks: `/?${new URLSearchParams({ [SIDE_PARAMETER]: page.pageId }).toString()}`,
     title: page.title,
+    company: rememberedCompany(view),
     parts: page.parts.flatMap((part): readonly SidePart[] => {
       if (part.kind !== 'known') return [{ place: placeOf(sidePartKey(part)) }];
       const declared = view.engines?.sources.find(
