@@ -15,3 +15,14 @@ RULES
 - The assistant writes them too; its first call must not grow: pay with shorter words.
 DONE WHEN: a table test of the 50 names with three cases each, in a calculated field, a rule and a bulk change of a made-up type; by hand in Customize once (a full name from two texts, "overdue" as yes/no, end of month plus 30 days); 10,000 records worked out in about the time of today.
 Push DESIGN READY FORMULAS-1, later CODE FINAL FORMULAS-1.
+
+
+## THE DESIGN IS READ (orchestrator), 29 December 09:27Z: ACCEPT at 0958df9c45. Build it, with these rulings
+1. **Question 1, plus with an empty number:** your default. `+` stays as it is, SUM leaves empty ones out, and the form shows the tick "Empty numbers count as 0". My order was wrong there.
+2. **Question 2, IF on an empty value:** your default: a formula typed from now on answers "no", stored ones keep their value to the last digit. But nobody may change results without knowing: an old formula that is opened and saved unchanged keeps its meaning; when its text is changed, the review says in one sentence that an empty value now counts as "no", with the example of the values on the page. An assistant's change says the same.
+3. **Question 3, a rule without an example:** do not refuse it for that. The form asks the person for one example that passes and one that is refused (the values the formula reads, no more), and the draft kind takes them too; refuse only where these do not do what they say.
+4. **Texts are compared without regard to capitals**, as people know it from Excel (one plain fold, the same everywhere in the evaluator; no language of its own). Where a condition is asked by the database and compares otherwise, say so in the list of functions, or make it the same if it costs little. Standing rules and conditions keep what they do.
+5. **An empty result says why on the record too**, not only in Customize: where the page shows a calculated field that is empty because of an error, a short hint tells the sentence ("Cannot be worked out: divided by nothing"), to whoever may see all it reads; to others nothing. If that needs more than the page's own read, leave it out and write the price.
+6. A record's history and the import show the value; a file of a list has text as text and yes/no in the words of the page.
+7. Left out: agreed. Two steps by a calculated field on the linked record is right; let the refusal in Customize say exactly that.
+One independent read of the code follows at CODE FINAL FORMULAS-1: exactness, stored formulas, rights.
