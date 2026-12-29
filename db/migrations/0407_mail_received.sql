@@ -440,8 +440,9 @@ DECLARE b platform.mailboxes; l platform.mailbox_looks; BEGIN
       place = CASE WHEN next_number IS NULL THEN x.place WHEN x.validity = numbering THEN greatest(x.place,next_number) ELSE next_number END,
       validity = CASE WHEN next_number IS NULL THEN x.validity ELSE numbering END,
       first_validity = coalesce(x.first_validity,CASE WHEN next_number IS NOT NULL THEN numbering END),
-      -- The part that checks files was away: that is no fault of the message.
-      tries = CASE WHEN why = 'scannerAway' THEN 0 ELSE x.tries END,
+      -- The part that checks files was away: this look's own try is given back, and
+      -- none that the message earned before.
+      tries = CASE WHEN why = 'scannerAway' THEN greatest(0,x.tries - 1) ELSE x.tries END,
       reason = coalesce(why,CASE WHEN x.kept_bytes >= b.room_gb * 1073741824::bigint - 10485760 THEN x.reason END),
       due_at = clock_timestamp() + CASE WHEN why IN ('dayFull','roomOver') THEN interval '1 hour' WHEN why IS NOT NULL THEN interval '5 minutes'
         WHEN more THEN interval '0' ELSE interval '1 minute' END

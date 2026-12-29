@@ -111,6 +111,8 @@ export interface MailReadingOptions {
   /** Only the tests have one (guarded-connection.ts). */
   readonly dialler?: GuardedDialler;
   readonly lookMs?: number;
+  /** How long whoever checks files has for the harmless one; over it, it is away. */
+  readonly answerMs?: number;
   readonly report?: (line: string) => void;
 }
 
@@ -140,6 +142,7 @@ export function registerMailReadingWork(options: MailReadingOptions) {
     intake,
     dialler,
     lookMs = MAIL_LOOK_MS,
+    answerMs = 20_000,
     report = (line) => process.stderr.write(line),
   } = options;
   return (pool: Pool): ScheduledWorker => {
@@ -164,7 +167,7 @@ export function registerMailReadingWork(options: MailReadingOptions) {
       try {
         await intake(
           { fileName: 'point.png', declaredType: 'image/png', bytes: HARMLESS },
-          signal,
+          AbortSignal.any([signal, AbortSignal.timeout(answerMs)]),
         );
         return true;
       } catch (error) {
@@ -173,8 +176,12 @@ export function registerMailReadingWork(options: MailReadingOptions) {
       }
     };
     /** A file as an upload is checked; one that does not pass is only named, and
-     * so is one the check breaks on while it answers for another. */
-    const checked = async (file: MailFilePart, signal: AbortSignal) => {
+     * so is one the check breaks on twice while it answers for another. */
+    const checked = async (
+      file: MailFilePart,
+      signal: AbortSignal,
+      again = false,
+    ): Promise<object> => {
       const { name, type, size, why } = file;
       if (file.bytes === null) return { name, type, size, why };
       try {
@@ -191,8 +198,10 @@ export function registerMailReadingWork(options: MailReadingOptions) {
         const refused = refusalOf(error);
         if (refused) return { name, type, size, why: refused };
         signal.throwIfAborted();
-        if (await answers(signal)) return { name, type, size, why: 'check' };
-        throw new ScannerLost(mailErrorKind(error));
+        if (!(await answers(signal)))
+          throw new ScannerLost(mailErrorKind(error));
+        if (!again) return checked(file, signal, true);
+        return { name, type, size, why: 'check' };
       }
     };
 

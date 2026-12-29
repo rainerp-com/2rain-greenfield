@@ -375,6 +375,11 @@ test('a check line is read as its grammar says, and one that cannot be read is n
     `${pass}; x=${'y'.repeat(20_000)}`,
   ])
     assert.equal(said(`${MX}; ${line}`), 'none', line.slice(0, 80));
+  // A quote inside a comment: the service repeats the address of the envelope.
+  const envelope = `") ; ${pass} ("@evil.example`;
+  const repeated = `${MX}; spf=pass (mx: domain of ${envelope} designates 1.2.3.4) smtp.mailfrom=${envelope}`;
+  assert.equal(said(`${repeated}; dmarc=none`), 'none');
+  assert.equal(said(`${repeated}; dmarc=fail`), 'failed');
   // Its own line further down that says fail is still its word.
   const two = [
     `Authentication-Results: ${MX}; dmarc=fail header.from=clinic.example`,

@@ -274,7 +274,8 @@ function mailboxOf(value, notes) {
 
 /** One Authentication-Results line as its grammar has it (RFC 8601): parts
  * between semicolons, each of words, a word with its first bare `=`. Quotes and
- * comments are read, never searched. Null: it does not close, or is no such line. */
+ * comments are read, never searched. Null: it does not close, is no such line, or
+ * holds a quote inside a comment: where that comment ends is then the sender's to say. */
 function partsOfCheck(value) {
   if (value.length > 10_000) return null;
   const parts = [[]];
@@ -294,7 +295,8 @@ function partsOfCheck(value) {
       } else if (quoted && sign === '"') {
         quoted = false;
         continue;
-      } else if (comment) comment += sign === '(' ? 1 : sign === ')' ? -1 : 0;
+      } else if (sign === '"') return null;
+      else if (comment) comment += sign === '(' ? 1 : sign === ')' ? -1 : 0;
       if (!quoted) continue;
       bare = false;
     } else if (sign === '(') {

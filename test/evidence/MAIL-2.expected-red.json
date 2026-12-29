@@ -15,7 +15,7 @@
         {
           "file": "test/postgres/mailbox-reading.test.ts",
           "name": "a server that counts anew, or a message moved out and back, brings nothing twice",
-          "expected": "\\d+ !== 5"
+          "expected": "\\d+ !== 6"
         },
         {
           "file": "test/postgres/mailbox-reading.test.ts",

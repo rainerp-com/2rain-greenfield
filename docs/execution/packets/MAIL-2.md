@@ -1,6 +1,6 @@
 # MAIL-2 — an email arrives, stands with its record, and may start a workflow
 
-Status: BUILT, closed: it reaches no real mail server (design read REVISE at 504a44a52; its musts and shoulds, and the three lines of `claude/review-MAIL-2B-design`, are built; code read REVISE at cfcbdcff3, its three musts and four shoulds are cured, section 12)
+Status: BUILT, closed: it reaches no real mail server (design read REVISE at 504a44a52; its musts and shoulds, and the three lines of `claude/review-MAIL-2B-design`, are built; code read REVISE at cfcbdcff3, its three musts and four shoulds are cured; the difference read REVISE at cc9fb7573, its two musts and two shoulds are cured, section 12)
 CI tier: pull request
 Branch `packet/MAIL-2` from `packet/START-1` 387144df39, with `packet/MAIL-1` ef287d805e and `packet/BATCH-286` 59997560e merged. Critical: outside content, rights, company separation, once only. Migrations here 0405 and 0406 (those of MAIL-1, renumbered), 0407 (receiving) and 0408 (starts), provisional; reader rung 293, provisional.
 
@@ -50,7 +50,7 @@ One look at a time for a company (ticket, five minutes; the look itself ends aft
 |---|---|
 | before `take` commits | the next look fetches the same message again; nothing stood |
 | after it | the place moved with it; the same number again is refused by the key (mailbox, UIDVALIDITY, UID) |
-| the check of files breaks on one file | a small harmless file is sent to it: if that is answered the file is named "did not pass the check", and the message is taken. If the check answered just before the file and not after it, that counts as a try. Only a check that did not answer before either is "away": then the message waits, and no try counts |
+| the check of files breaks on one file | a small harmless file is sent to it: if that is answered the file is checked once more, and if it breaks again it is named "did not pass the check", and the message is taken. If the check answered just before the file and not after it, that counts as a try. Only a check that did not answer before either, or not within 20 seconds, is "away": then the message waits, and that look gives back its own try, never one earned before |
 | always at the same message (a trap for the reader) | at the third try it is written down as "could not be read" from its number alone, and the next one goes on |
 | the server numbers anew (UIDVALIDITY), or a message is moved out and back | everything since the passkey is looked at again; the key (mailbox, SHA-256 of the bytes) refuses what stood, also when its words were taken away since |
 | the mailbox ends or is paused in the middle | `take` asks under the lock and writes nothing |
@@ -62,7 +62,7 @@ One look at a time for a company (ticket, five minutes; the look itself ends aft
 ## 3. Who may read, and which record it belongs to
 - `mail_may_read(person, mailbox)`: a person, account active, a live role in that company, and either they connected it or they are named. Asked for EVERYBODY by the source, the acts, the start and each step. A robot is never on the list, so the assistant does not get this source.
 - **It belongs to a record** when In-Reply-To or References hold the Message-ID of an email of ours (128 random bits) from the same company. Nothing else counts: not the subject, the sender, Gmail's thread. On that record's page the list stands with what a reader may see; for anybody else it is as empty as where nothing came. A reader who may not open the record sees the message, and no name of a record.
-- **"It says it is from."** Never "from". The check of the sender has three answers. PASSED: the topmost Authentication-Results line is signed with the name the owner gave as their mail service's (`checked_by`, empty at first), because a sender can write such a line too; and it says `dmarc=pass`, or an SPF or DKIM pass whose own domain is the very one in From. FAILED: DMARC failed, also in a lower line of the same name; or, without a DMARC pass, SPF or DKIM failed for that domain, or failed and nothing passed. Else NOT CHECKED: a pass of another domain (also one above or below it), a line that does not close or names DMARC twice, two senders, a head that says a thing twice or is too long to read whole. The line is read by its grammar (RFC 8601), so a quote or a bracket of the sender's hides nothing. A warning stands as well when an answer comes from another address than we wrote to.
+- **"It says it is from."** Never "from". The check of the sender has three answers. PASSED: the topmost Authentication-Results line is signed with the name the owner gave as their mail service's (`checked_by`, empty at first), because a sender can write such a line too; and it says `dmarc=pass`, or an SPF or DKIM pass whose own domain is the very one in From. FAILED: DMARC failed, also in a lower line of the same name; or, without a DMARC pass, SPF or DKIM failed for that domain, or failed and nothing passed. Else NOT CHECKED: a pass of another domain (also one above or below it), a line that does not close or names DMARC twice, two senders, a head that says a thing twice or is too long to read whole. The line is read by its grammar (RFC 8601), so a quote or a bracket of the sender's hides nothing; a line with a quote inside a comment cannot be read and is no pass. A warning stands as well when an answer comes from another address than we wrote to.
 - **Marked:** automatic answers and returned mail (Auto-Submitted, an empty Return-Path) and mail from an address of the company's own mailboxes. They start nothing unless the workflow says so. No loop is possible today, as no step of a workflow sends; this keeps it so.
 
 ## 4. What is kept
@@ -144,7 +144,12 @@ Everything is closed: without a dialler nothing is dialled, and in the signed-in
 | Must 3, what the login holds | Said above, in section 11, and beside "Read a mailbox". |
 | Shoulds | Pictures: said, not moved. The words on the parser: put right. A copy, and the day after a new numbering: changed, red first. |
 | Beside them | Whoever approves a workflow that asks no sender reads: "It does not ask who the sender is, so anybody can start it." |
+| Second read, must 1 | A quote inside a comment makes the line unreadable: no pass, and a `dmarc=fail` in it still counts. In "a check line is read as its grammar says…". |
+| Second read, must 2 | A look that finds the scanner away takes back its own try alone. mailbox-reading: "a look that finds the scanner away takes back its own try alone…". |
+| Second read, shoulds | The harmless file has 20 seconds (same test); a file is checked twice before it is named ("one short failure of the scanner does not name a good file"). |
 
 **Left:** where one check of files serves several customers and a file of one kills it three times, a message of another that is being checked in those very moments counts tries too, and could be written down as "could not be read"; it is still at the mail server.
 
 **Run after the cures:** `mailbox-reading` 17 of 17, `workflow-mail` 11 of 11, `mail-received-lists` 7 of 7 on PostgreSQL, the unit files that reach what was touched (none red), the three controls, both type checks, `regen-shared --check`, the schema snapshot made anew. `check-records.sh` could not run here (the clone holds no older history); CI runs it.
+
+**Run after the second read:** the new tests were red on the old lines first; then `mailbox-reading` 19 of 19 on PostgreSQL, `mail-parts` 17 of 17, the controls "taken twice" (its count is now 6) and "another domain vouches", both type checks, `regen-shared --check`, the schema snapshot made anew. `workflow-mail` and `mail-received-lists` were not run again: they do not reach these lines.

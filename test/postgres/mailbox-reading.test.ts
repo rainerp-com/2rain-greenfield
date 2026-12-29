@@ -478,6 +478,80 @@ test(
           );
 
           await t.test(
+            'a look that finds the scanner away takes back its own try alone, and one that never answers is away',
+            async () => {
+              const real = fileIntake(cleanScanner);
+              const away = () =>
+                Object.assign(new Error('away'), { status: 503 });
+              const lookKills = async () => {
+                let lives = true;
+                await r.look({
+                  intake: (file, signal) => {
+                    if (file.fileName === 'trap.png') lives = false;
+                    return lives ? real(file, signal) : Promise.reject(away());
+                  },
+                });
+              };
+              const tries = async () =>
+                (
+                  await pool.query<{ tries: number }>(
+                    'SELECT tries FROM platform.mailbox_looks WHERE connection_id = $1',
+                    [box],
+                  )
+                ).rows[0]!.tries;
+              server.put(
+                email({ subject: 'Kills again', files: [png('trap.png')] }),
+              );
+              server.put(email({ subject: 'Behind the kills' }));
+              await lookKills();
+              assert.equal(await tries(), 1);
+              await r.look({ intake: () => Promise.reject(away()) });
+              assert.equal(await tries(), 1, 'the try it had earned');
+              // It takes the connection and says nothing.
+              await r.look({
+                answerMs: 50,
+                intake: (_file, signal) =>
+                  new Promise((_done, fail) => {
+                    signal!.addEventListener('abort', () => {
+                      fail(away());
+                    });
+                  }),
+              });
+              assert.equal(await tries(), 1, 'silence is away');
+              await lookKills();
+              assert.equal((await bySubject('Behind the kills')).length, 0);
+              await lookKills();
+              assert.equal((await bySubject('Behind the kills')).length, 1);
+              assert.equal((await bySubject('Kills again')).length, 0);
+            },
+          );
+
+          await t.test(
+            'one short failure of the scanner does not name a good file',
+            async () => {
+              const real = fileIntake(cleanScanner);
+              let fails = 1;
+              server.put(
+                email({ subject: 'Short failure', files: [png('good.png')] }),
+              );
+              await r.look({
+                intake: (file, signal) =>
+                  file.fileName === 'good.png' && fails-- > 0
+                    ? Promise.reject(
+                        Object.assign(new Error('away'), { status: 503 }),
+                      )
+                    : real(file, signal),
+              });
+              assert.deepEqual(
+                (await bySubject('Short failure')).map(({ files }) =>
+                  files!.map(({ name, why }) => [name, why]),
+                ),
+                [[['good.png', null]]],
+              );
+            },
+          );
+
+          await t.test(
             'an answer stands with its record by our own ID alone',
             async () => {
               const clinic = await w.account(
@@ -671,7 +745,7 @@ test(
               const unreadable = rows.filter(({ notes }) =>
                 notes.includes('unreadable'),
               ).length;
-              assert.equal(unreadable, 2);
+              assert.equal(unreadable, 3);
               const fresh = rows.slice(before).map(({ subject }) => subject);
               assert.deepEqual(
                 rows
@@ -685,11 +759,11 @@ test(
                 ),
                 [false],
               );
-              // Those two are read now, and “Dies”, which stood under a made-up
+              // Those three are read now, and “Dies”, which stood under a made-up
               // digest; nothing else but the two new ones came.
-              assert.equal(rows.length - before, 3 + 2, JSON.stringify(fresh));
+              assert.equal(rows.length - before, 4 + 2, JSON.stringify(fresh));
               // What stood already takes nothing of the day's room.
-              assert.equal(await counted(), today + 3 + 2);
+              assert.equal(await counted(), today + 4 + 2);
             },
           );
 
