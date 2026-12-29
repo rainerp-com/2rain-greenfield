@@ -14,3 +14,13 @@ BUILD:
 RIGHTS: who may not see the partner or the thing does not learn of either by a code. A second company has its own.
 DONE WHEN, on made-up types: the case above whole; 20,000 codes, found in a list box as fast as a name; an import with their numbers; a paper with them; taken off again in Customize.
 Push CODE FINAL PARTNER-CODES-1.
+
+
+## YOUR DESIGN IS SEEN by the orchestrator at 73a25296c4, 29 December: right as it stands. Six rulings, then build
+1. Import: whoever maps the file may say of a column "their number" (codes of the row's partner only, never names) or "ours" (names and own codes only). Only where nobody said it, both are asked, and two different answers refuse the row as you wrote.
+2. One thing may have several codes at one partner (an old and a new one). All of them find it; a paper prints the one that was added last and is not archived. The set-up says so.
+3. The refusal of a second thing says that this partner's code is in use already, and names the thing only to a person who may open it.
+4. The words by which codes are compared (no capitals, no spaces) are the words of the uniqueness too; leading zeros and signs count ("0471" and "471" are two).
+5. A record with two links to the partner's type (who pays, who receives): codes of both are asked, and a scan or an import that finds two different things asks or refuses, never guesses.
+6. A pack of a partner ("their 4711 is a box of 12") stays out, but say in Limits what a company does today instead.
+Then CODE FINAL PARTNER-CODES-1; one independent reader follows.
