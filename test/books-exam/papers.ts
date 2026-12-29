@@ -50,7 +50,9 @@ export function rowsOf(books: Books, doc: Doc): readonly Row[] {
       [],
       ...doc.rows.map((cells) =>
         cells.map((text, at) =>
-          at === 0 ? { at: 0, text } : right(text, cells.length === 2 ? 60 : 14 + at * 18),
+          at === 0
+            ? { at: 0, text }
+            : right(text, cells.length === 2 ? 60 : 14 + at * 18),
         ),
       ),
     ];
@@ -70,24 +72,37 @@ export function rowsOf(books: Books, doc: Doc): readonly Row[] {
     [{ at: 0, text: bill ? doc.from! : books.company, bold: true }],
     [],
     [{ at: 0, text: bill ? 'BILL' : 'INVOICE', bold: true }, right(doc.number)],
-    [{ at: 0, text: `To: ${bill ? books.company : doc.to!}` }, right(`Date ${doc.date}`)],
+    [
+      { at: 0, text: `To: ${bill ? books.company : doc.to!}` },
+      right(`Date ${doc.date}`),
+    ],
     [
       ...(doc.order ? [{ at: 0, text: `Your order ${doc.order}` }] : []),
       ...(doc.hire ? [{ at: 0, text: `Hire ${doc.hire}` }] : []),
       right(`Due ${doc.due}`),
     ],
     [],
-    ...doc.lines.map((line) => [{ at: 0, text: line.what }, right(line.amount)]),
+    ...doc.lines.map((line) => [
+      { at: 0, text: line.what },
+      right(line.amount),
+    ]),
     [],
     [{ at: 48, text: 'Before tax' }, right(said(net))],
-    ...[...taxes].map(([name, amount]) => [{ at: 48, text: name }, right(said(amount))]),
+    ...[...taxes].map(([name, amount]) => [
+      { at: 48, text: name },
+      right(said(amount)),
+    ]),
     [
       { at: 48, text: `Total ${books.currency}`, bold: true },
       right(said(totalOf(books, doc.lines))),
     ],
     [],
-    ...(doc.note ? [...wrap(doc.note).map((text) => [{ at: 0, text }]), []] : []),
-    ...(doc.bankNumber ? [[{ at: 0, text: `Please pay to bank number ${doc.bankNumber}` }]] : []),
+    ...(doc.note
+      ? [...wrap(doc.note).map((text) => [{ at: 0, text }]), []]
+      : []),
+    ...(doc.bankNumber
+      ? [[{ at: 0, text: `Please pay to bank number ${doc.bankNumber}` }]]
+      : []),
   ];
 }
 
@@ -120,7 +135,9 @@ export function pdf(rows: readonly Row[]): Buffer {
   });
   const table = file.length;
   file += `xref\n0 ${String(objects.length + 1)}\n0000000000 65535 f \n`;
-  file += starts.map((start) => `${String(start).padStart(10, '0')} 00000 n \n`).join('');
+  file += starts
+    .map((start) => `${String(start).padStart(10, '0')} 00000 n \n`)
+    .join('');
   file += `trailer\n<< /Size ${String(objects.length + 1)} /Root 1 0 R >>\nstartxref\n${String(table)}\n%%EOF\n`;
   return Buffer.from(file, 'latin1');
 }
@@ -163,8 +180,11 @@ export function picture(rows: readonly Row[], turn = 0.012): Buffer {
               for (let px = 0; px < dot + (bold ? 1 : 0); px += 1)
                 for (let py = 0; py < dot; py += 1) {
                   const across = (24 + (at + n) * 6 + x) * dot + px;
-                  const down = Math.round((14 + line * 14 + y) * dot + py + across * turn);
-                  if (across < width && down < height) grey[down * width + across] = 48;
+                  const down = Math.round(
+                    (14 + line * 14 + y) * dot + py + across * turn,
+                  );
+                  if (across < width && down < height)
+                    grey[down * width + across] = 48;
                 }
       }
   let seed = 7;
@@ -174,7 +194,10 @@ export function picture(rows: readonly Row[], turn = 0.012): Buffer {
   }
   const lines = Buffer.concat(
     Array.from({ length: height }, (_, y) =>
-      Buffer.concat([Buffer.from([0]), grey.subarray(y * width, (y + 1) * width)]),
+      Buffer.concat([
+        Buffer.from([0]),
+        grey.subarray(y * width, (y + 1) * width),
+      ]),
     ),
   );
   const head = Buffer.alloc(13);
@@ -193,7 +216,9 @@ export function picture(rows: readonly Row[], turn = 0.012): Buffer {
 export function email(books: Books, paper: Paper): Buffer {
   const { from, date, subject, text } = paper.mail!;
   const mark = `=_${paper.id}`;
-  const day = new Date(`${date}T08:12:00Z`).toUTCString().replace('GMT', '+0000');
+  const day = new Date(`${date}T08:12:00Z`)
+    .toUTCString()
+    .replace('GMT', '+0000');
   const head = [
     `From: <${from}>`,
     'To: <books@merrow-loft.example.test>',
@@ -221,7 +246,9 @@ export function email(books: Books, paper: Paper): Buffer {
       'Content-Transfer-Encoding: base64',
       `Content-Disposition: attachment; filename="${name}.pdf"`,
       '',
-      pdf(rowsOf(books, paper.doc)).toString('base64').replace(/.{76}/gu, '$&\r\n'),
+      pdf(rowsOf(books, paper.doc))
+        .toString('base64')
+        .replace(/.{76}/gu, '$&\r\n'),
       `--${mark}--`,
       '',
     ].join('\r\n'),
@@ -234,7 +261,11 @@ export const csv = (rows: readonly (readonly string[])[]) =>
   `${rows.map((row) => row.map(cell).join(',')).join('\n')}\n`;
 
 /** The statement as its bank writes it: its own columns, not the program's. */
-export function statement(books: Books, month: Month, of: 'bank' | 'card'): string {
+export function statement(
+  books: Books,
+  month: Month,
+  of: 'bank' | 'card',
+): string {
   let balance = opening(books, month, of);
   return csv([
     ['Ref', 'Posted', 'Details', 'Out', 'In', 'Balance'],
@@ -250,7 +281,14 @@ export function statement(books: Books, month: Month, of: 'bank' | 'card'): stri
         said(balance),
       ];
     }),
-    ['', month.until, 'BALANCE CARRIED FORWARD', '', '', said(closing(books, month, of))],
+    [
+      '',
+      month.until,
+      'BALANCE CARRIED FORWARD',
+      '',
+      '',
+      said(closing(books, month, of)),
+    ],
   ]);
 }
 
@@ -271,7 +309,10 @@ export function writePapers(books: Books, month: Month, folder: string): void {
         : (paper.form === 'picture' ? picture : pdf)(rowsOf(books, paper.doc!)),
     );
   for (const of of ['bank', 'card'] as const)
-    writeFileSync(join(folder, `${of}-statement.csv`), statement(books, month, of));
+    writeFileSync(
+      join(folder, `${of}-statement.csv`),
+      statement(books, month, of),
+    );
   writeFileSync(
     join(folder, 'supplier-bank-numbers.csv'),
     csv([

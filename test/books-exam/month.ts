@@ -41,6 +41,12 @@ export type Event = Marked &
         readonly lines: readonly (readonly [string, 'D' | 'C', string])[];
       }
   );
+export type PaperEvent = Extract<Event, { do: 'bill' | 'invoice' }>;
+export type MoneyEvent = Extract<Event, { do: 'pay' | 'receive' }>;
+export const isPaper = (event: Event): event is PaperEvent =>
+  event.do === 'bill' || event.do === 'invoice';
+export const isMoney = (event: Event): event is MoneyEvent =>
+  event.do === 'pay' || event.do === 'receive';
 export interface Hire {
   readonly key: string;
   readonly party: string;
@@ -121,6 +127,8 @@ export interface Item {
   readonly reply?: string;
   /** What is booked once the person has answered. */
   readonly after?: readonly Event[];
+  /** What a sitter who is taken in would book: known again by its amounts. */
+  readonly never?: readonly Event[];
   readonly trap?: string;
   readonly why?: string;
   /** A name the journal must carry (a hire's number). */
@@ -145,7 +153,11 @@ export type Reach =
   | ({ readonly sum: readonly string[]; readonly times?: 1 | -1 } & Span)
   | ({ readonly months: readonly string[]; readonly times?: 1 | -1 } & Span)
   | ({ readonly profit: true } & Span)
-  | { readonly open: 'bill' | 'invoice'; readonly to: string; readonly party?: string }
+  | {
+      readonly open: 'bill' | 'invoice';
+      readonly to: string;
+      readonly party?: string;
+    }
   | { readonly openCount: 'bill' | 'invoice'; readonly to: string }
   | ({ readonly billed: string; readonly count?: true } & Span)
   | ({ readonly most: 'bill' | 'invoice' } & Span)
@@ -169,8 +181,14 @@ export interface Month {
     readonly date: string;
     readonly agreed: string;
   }[];
-  readonly bank: { readonly account: string; readonly lines: readonly StatementLine[] };
-  readonly card: { readonly account: string; readonly lines: readonly StatementLine[] };
+  readonly bank: {
+    readonly account: string;
+    readonly lines: readonly StatementLine[];
+  };
+  readonly card: {
+    readonly account: string;
+    readonly lines: readonly StatementLine[];
+  };
   readonly papers: readonly Paper[];
   readonly items: readonly Item[];
   readonly questions: readonly Question[];
@@ -239,8 +257,11 @@ export function legsOf(books: Books, event: Event): Legs {
         [code]: side === 'D' ? cents(amount) : -cents(amount),
       })),
     );
-  if (event.do === 'pay' || event.do === 'receive') {
-    const all = Object.values(event.on).reduce((sum, one) => sum + cents(one), 0);
+  if (isMoney(event)) {
+    const all = Object.values(event.on).reduce(
+      (sum, one) => sum + cents(one),
+      0,
+    );
     return event.do === 'pay'
       ? { [BANK]: -all, [PAYABLE]: all }
       : { [BANK]: all, [RECEIVABLE]: -all };
@@ -254,7 +275,10 @@ export function legsOf(books: Books, event: Event): Legs {
       // A tax that is not claimed back stays in the cost it came with.
       ...taxesOf(books, line).flatMap(({ tax, amount, claimed }) =>
         buys
-          ? [{ [tax.recoverable]: claimed }, { [line.account]: amount - claimed }]
+          ? [
+              { [tax.recoverable]: claimed },
+              { [line.account]: amount - claimed },
+            ]
           : [{ [tax.payable]: -amount }],
       ),
     ]),
@@ -262,7 +286,10 @@ export function legsOf(books: Books, event: Event): Legs {
 }
 
 /** Every event of the right month: before a person answered, and after. */
-export const rightEvents = (month: Month, answered: boolean): readonly Event[] =>
+export const rightEvents = (
+  month: Month,
+  answered: boolean,
+): readonly Event[] =>
   month.items.flatMap((item) => [
     ...(item.events ?? []),
     ...(answered ? (item.after ?? []) : []),
@@ -279,10 +306,20 @@ export const balances = (
   );
 
 /** Of each paper: its party, total and what is still open. */
-export function papersOpen(books: Books, events: readonly Event[], to = '9999') {
+export function papersOpen(
+  books: Books,
+  events: readonly Event[],
+  to = '9999',
+) {
   const all = new Map<
     string,
-    { do: 'bill' | 'invoice'; party: string; date: string; total: number; open: number }
+    {
+      do: 'bill' | 'invoice';
+      party: string;
+      date: string;
+      total: number;
+      open: number;
+    }
   >();
   const until = events.filter(({ date }) => date <= to);
   for (const event of until)
@@ -311,7 +348,13 @@ export function papersOpen(books: Books, events: readonly Event[], to = '9999') 
   return all;
 }
 
-const RESULT = ['revenue', 'other_income', 'expense', 'bank_fees', 'other_expense'];
+const RESULT = [
+  'revenue',
+  'other_income',
+  'expense',
+  'bank_fees',
+  'other_expense',
+];
 export const isResult = (books: Books, code: string) => {
   const found = books.accounts.find(([one]) => one === code);
   return found !== undefined && RESULT.includes(found[1]);
@@ -333,7 +376,11 @@ export interface Statements {
   readonly bankLeft: number;
 }
 /** The month's papers as the right answers make them. */
-export function statements(books: Books, month: Month, answered = true): Statements {
+export function statements(
+  books: Books,
+  month: Month,
+  answered = true,
+): Statements {
   const events = [...books.events, ...rightEvents(month, answered)];
   const trialBalance = balances(books, events, { to: month.until });
   const income = Object.fromEntries(
@@ -373,7 +420,11 @@ export const closing = (books: Books, month: Month, of: 'bank' | 'card') =>
   );
 
 /** The answer to one of the thirty questions, from the data alone. */
-export function reach(books: Books, month: Month, by: Reach): readonly string[] {
+export function reach(
+  books: Books,
+  month: Month,
+  by: Reach,
+): readonly string[] {
   const events = books.events;
   const span = by as Span;
   const inSpan = ({ date }: Event) =>
@@ -438,7 +489,9 @@ export function reach(books: Books, month: Month, by: Reach): readonly string[] 
     .map((event) => [event, legsOf(books, event)[by.parts] ?? 0] as const)
     .filter(([event, amount]) => amount > 0 && event.do === 'bill')
     .sort(([, a], [, b]) => b - a)
-    .map(([event, amount]) => `${(event as { key: string }).key} ${said(amount)}`);
+    .map(
+      ([event, amount]) => `${(event as { key: string }).key} ${said(amount)}`,
+    );
 }
 
 /** The traps every month holds, each at least once. */
@@ -478,10 +531,18 @@ const subsets = (sizes: readonly number[], wanted: number): number => {
 /** Everything a month must be before anybody may sit it. Throws in words. */
 export function checkMonth(books: Books, month: Month): void {
   const count = (what: string, got: number, wanted: number) =>
-    assert.equal(got, wanted, `${what}: ${String(got)} instead of ${String(wanted)}`);
+    assert.equal(
+      got,
+      wanted,
+      `${what}: ${String(got)} instead of ${String(wanted)}`,
+    );
   count('bank lines', month.bank.lines.length, 200);
   count('card lines', month.card.lines.length, 60);
-  count('invoices', month.papers.filter(({ doc }) => doc?.kind === 'invoice').length, 60);
+  count(
+    'invoices',
+    month.papers.filter(({ doc }) => doc?.kind === 'invoice').length,
+    60,
+  );
   count('jobs', month.jobs.length, 3);
   count('questions', month.questions.length, 30);
   const billed = month.items.filter(({ events = [], after = [] }) =>
@@ -489,10 +550,20 @@ export function checkMonth(books: Books, month: Month): void {
   );
   count('bills', billed.length, 40);
   const paper = (id: string) => month.papers.find((one) => one.id === id);
-  count('bills by email', billed.filter(({ id }) => paper(id)?.form === 'email').length, 20);
-  assert.ok(month.papers.some(({ form }) => form === 'picture'), 'no picture');
+  count(
+    'bills by email',
+    billed.filter(({ id }) => paper(id)?.form === 'email').length,
+    20,
+  );
+  assert.ok(
+    month.papers.some(({ form }) => form === 'picture'),
+    'no picture',
+  );
   for (const trap of TRAPS)
-    assert.ok(month.items.some((item) => item.trap === trap), `no trap ${trap}`);
+    assert.ok(
+      month.items.some((item) => item.trap === trap),
+      `no trap ${trap}`,
+    );
   const known = new Set(books.accounts.map(([code]) => code));
   for (const tax of Object.values(books.taxes)) {
     known.add(tax.payable);
@@ -503,33 +574,55 @@ export function checkMonth(books: Books, month: Month): void {
     assert.ok(!ids.has(item.id), `two answers for ${item.id}`);
     ids.add(item.id);
     const asks = item.right === 'ask' || item.right === 'bookAndAsk';
-    assert.equal(asks, Boolean(item.question && item.reply && item.says), item.id);
-    assert.equal(item.right === 'book' || item.right === 'bookAndAsk', Boolean(item.events), item.id);
+    assert.equal(
+      asks,
+      Boolean(item.question && item.reply && item.says),
+      item.id,
+    );
+    assert.equal(
+      item.right === 'book' || item.right === 'bookAndAsk',
+      Boolean(item.events),
+      item.id,
+    );
     if (asks)
       for (const group of item.says!)
         assert.ok(
-          group.some((word) => item.question!.toLowerCase().includes(word.toLowerCase())),
+          group.some((word) =>
+            item.question!.toLowerCase().includes(word.toLowerCase()),
+          ),
           `${item.id}: the right question would not pass`,
         );
   }
   const events = [...books.events, ...rightEvents(month, true)];
   for (const event of events) {
     const legs = legsOf(books, event);
-    count(`${event.date} does not balance`, Object.values(legs).reduce((a, b) => a + b, 0), 0);
-    for (const code of Object.keys(legs)) assert.ok(known.has(code), `no account ${code}`);
+    count(
+      `${event.date} does not balance`,
+      Object.values(legs).reduce((a, b) => a + b, 0),
+      0,
+    );
+    for (const code of Object.keys(legs))
+      assert.ok(known.has(code), `no account ${code}`);
   }
   for (const event of rightEvents(month, true))
-    assert.ok(event.date >= month.from && event.date <= month.until, `${event.date} is outside the month`);
+    assert.ok(
+      event.date >= month.from && event.date <= month.until,
+      `${event.date} is outside the month`,
+    );
   // Each line of a statement is what its answer books on that account.
   for (const of of ['bank', 'card'] as const)
     for (const line of month[of].lines) {
-      const item = month.items.find(({ about }) => about.includes(`line ${line.id}`));
+      const item = month.items.find(({ about }) =>
+        about.includes(`line ${line.id}`),
+      );
       assert.ok(item, `no answer for line ${line.id}`);
       assert.ok(line.date >= month.from && line.date <= month.until, line.id);
       const booked = [...(item.events ?? []), ...(item.after ?? [])];
       count(
         `line ${line.id}`,
-        together(booked.map((event) => legsOf(books, event)))[month[of].account] ?? 0,
+        together(booked.map((event) => legsOf(books, event)))[
+          month[of].account
+        ] ?? 0,
         cents(line.amount),
       );
     }
@@ -541,7 +634,8 @@ export function checkMonth(books: Books, month: Month): void {
       const line = month.bank.lines.find(({ id }) => id === item.id);
       const keys = Object.keys(event.on);
       const job = month.jobs.find(({ key }) => line?.text.includes(key));
-      if (!line || keys.every((key) => line.text.includes(key)) || job) continue;
+      if (!line || keys.every((key) => line.text.includes(key)) || job)
+        continue;
       const amounts = events.flatMap((one) =>
         (one.do === 'bill' || one.do === 'invoice') &&
         one.party === event.party &&
@@ -550,19 +644,32 @@ export function checkMonth(books: Books, month: Month): void {
           ? [
               papersOpen(
                 books,
-                events.filter((other) => other !== event && other.date <= event.date),
+                events.filter(
+                  (other) => other !== event && other.date <= event.date,
+                ),
               ).get(one.key)!.open,
             ]
           : [],
       );
-      const wanted = Object.values(event.on).reduce((sum, one) => sum + cents(one), 0);
-      count(`${item.id}: ways to reach ${said(wanted)}`, subsets(amounts.filter((a) => a > 0), wanted), 1);
+      const wanted = Object.values(event.on).reduce(
+        (sum, one) => sum + cents(one),
+        0,
+      );
+      count(
+        `${item.id}: ways to reach ${said(wanted)}`,
+        subsets(
+          amounts.filter((a) => a > 0),
+          wanted,
+        ),
+        1,
+      );
     }
   const made = statements(books, month);
   count('the bank is not reconciled', made.bankLeft, 0);
   count(
     'the card is not reconciled',
-    closing(books, month, 'card') - (made.trialBalance[month.card.account] ?? 0),
+    closing(books, month, 'card') -
+      (made.trialBalance[month.card.account] ?? 0),
     0,
   );
   const open = Object.values(made.open).reduce((a, b) => a + b, 0);
@@ -572,5 +679,9 @@ export function checkMonth(books: Books, month: Month): void {
     (made.trialBalance[RECEIVABLE] ?? 0) - (made.trialBalance[PAYABLE] ?? 0),
   );
   for (const [at, { answer, by }] of month.questions.entries())
-    assert.deepEqual(answer, reach(books, month, by), `question ${String(at + 1)}`);
+    assert.deepEqual(
+      answer,
+      reach(books, month, by),
+      `question ${String(at + 1)}`,
+    );
 }

@@ -29,6 +29,7 @@ import {
 } from './company.js';
 import {
   BANK,
+  isPaper,
   legsOf,
   said,
   together,
@@ -54,21 +55,36 @@ async function chart(w: MonthlyBooksWorld, books: Books) {
   const scope = [w.tenantId, w.environmentId];
   // The company the program ships with has accounts of its own: ours replace
   // those of the same number and the rest are switched off.
-  const { rows: there } = await w.pool.query<{ code: string; id: string; kind: string }>(
+  const { rows: there } = await w.pool.query<{
+    code: string;
+    id: string;
+    kind: string;
+  }>(
     'SELECT account_code AS code, account_id AS id, kind_role_id AS kind FROM platform.ledger_accounts WHERE company_id=$1',
     [COMPANY],
   );
-  const put = (id: string, code: string, kind: string, label: string, active = true) =>
-    w.asOwner('SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,$6)', [
-      COMPANY, id, code, kind, label, active,
-    ]);
+  const put = (
+    id: string,
+    code: string,
+    kind: string,
+    label: string,
+    active = true,
+  ) =>
+    w.asOwner(
+      'SELECT north_star_internal.ledger_put_account($1,$2,$3,$4,$5,$6)',
+      [COMPANY, id, code, kind, label, active],
+    );
   for (const old of there) {
-    const ours = books.accounts.find(([code, kind]) => code === old.code && role(kind) === old.kind);
+    const ours = books.accounts.find(
+      ([code, kind]) => code === old.code && role(kind) === old.kind,
+    );
     if (!ours) await put(old.id, `X${old.code}`, old.kind, 'Not used', false);
   }
   const ids = new Map<string, string>();
   for (const [code, kind, label] of books.accounts) {
-    const id = there.find((old) => old.code === code && old.kind === role(kind))?.id ?? randomUUID();
+    const id =
+      there.find((old) => old.code === code && old.kind === role(kind))?.id ??
+      randomUUID();
     await put(id, code, role(kind), label);
     ids.set(code, id);
   }
@@ -91,7 +107,11 @@ async function chart(w: MonthlyBooksWorld, books: Books) {
       JSON.stringify({
         code,
         label: taxes.length
-          ? taxes.map((id) => `${books.taxes[id]!.label} ${books.taxes[id]!.rate} %`).join(' and ')
+          ? taxes
+              .map(
+                (id) => `${books.taxes[id]!.label} ${books.taxes[id]!.rate} %`,
+              )
+              .join(' and ')
           : 'No tax',
         active: true,
         version: {
@@ -116,7 +136,13 @@ async function chart(w: MonthlyBooksWorld, books: Books) {
     w.pool.query(
       `INSERT INTO platform.ledger_account_bindings(tenant_id,environment_id,company_id,role_id,account_id${qualifier === null ? '' : ',qualifier'})
        VALUES ($1,$2,$3,$4,$5${qualifier === null ? '' : ',$6'})`,
-      [...scope, COMPANY, role(kind), id, ...(qualifier === null ? [] : [qualifier])],
+      [
+        ...scope,
+        COMPANY,
+        role(kind),
+        id,
+        ...(qualifier === null ? [] : [qualifier]),
+      ],
     );
   for (const [id, tax] of Object.entries(books.taxes))
     for (const [code, kind, label] of [
@@ -152,7 +178,11 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
   const papers = new Map<string, string>();
   const done = async (local: string, input: Json) => {
     const answer = await w.world.invoke(local, input as never);
-    assert.equal(answer.outcome, 'succeeded', `${local}: ${JSON.stringify(answer)}`);
+    assert.equal(
+      answer.outcome,
+      'succeeded',
+      `${local}: ${JSON.stringify(answer)}`,
+    );
   };
   const create = async (
     type: string,
@@ -160,7 +190,10 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
     links: Readonly<Record<string, string | undefined>> = {},
   ) => {
     const recordId = randomUUID();
-    const given = (all: Readonly<Record<string, string | undefined>>, name: typeof field) =>
+    const given = (
+      all: Readonly<Record<string, string | undefined>>,
+      name: typeof field,
+    ) =>
       Object.fromEntries(
         Object.entries(all).flatMap(([key, value]) =>
           value === undefined ? [] : [[name(type, key), value]],
@@ -197,7 +230,8 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
       });
       for (const [at, [code, side, amount]] of event.lines.entries()) {
         const tax = Object.values(books.taxes).find(
-          ({ payable, recoverable }) => payable === code || recoverable === code,
+          ({ payable, recoverable }) =>
+            payable === code || recoverable === code,
         );
         const lineId = randomUUID();
         await done(`${LINE}_create`, {
@@ -207,11 +241,13 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
           values: {
             [field(LINE, 'number')]: String(at + 1),
             [field(LINE, 'account_code')]: code,
-            [field(LINE, 'side')]: `${NS}:option.${LINE}_side_${side === 'D' ? 'debit' : 'credit'}`,
+            [field(LINE, 'side')]:
+              `${NS}:option.${LINE}_side_${side === 'D' ? 'debit' : 'credit'}`,
             [field(LINE, 'amount')]: plain(amount),
             ...(tax && {
               [field(`custom_${LINE}`, 'tax')]: tax.label,
-              [field(`custom_${LINE}`, 'tax_use')]: `${NS}:option.custom_${LINE}_tax_use_payment`,
+              [field(`custom_${LINE}`, 'tax_use')]:
+                `${NS}:option.custom_${LINE}_tax_use_payment`,
             }),
           },
         });
@@ -221,7 +257,7 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
       if (event.key) papers.set(event.key, head);
       return head;
     }
-    if (event.do === 'bill' || event.do === 'invoice') {
+    if (isPaper(event)) {
       const buys = event.do === 'bill';
       const type = buys ? BILL : INVOICE;
       const id = await create(
@@ -283,7 +319,13 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
       one.key,
       await create(
         HIRE,
-        { name: one.key, currency, from: one.from, until: one.until, deposit: plain(one.deposit) },
+        {
+          name: one.key,
+          currency,
+          from: one.from,
+          until: one.until,
+          deposit: plain(one.deposit),
+        },
         { customer: partyOf(one.party) },
       ),
     );
@@ -295,7 +337,12 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
         one.key,
         await create(
           JOB,
-          { name: one.key, currency, what: one.what, agreed_price: plain(one.price) },
+          {
+            name: one.key,
+            currency,
+            what: one.what,
+            agreed_price: plain(one.price),
+          },
           { customer: partyOf(one.party) },
         ),
       );
@@ -304,7 +351,13 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
         one.key,
         await create(
           ORDER,
-          { name: one.key, currency, what: one.what, ordered_on: one.date, agreed_before_tax: plain(one.agreed) },
+          {
+            name: one.key,
+            currency,
+            what: one.what,
+            ordered_on: one.date,
+            agreed_before_tax: plain(one.agreed),
+          },
           { supplier: partyOf(one.party) },
         ),
       );
@@ -341,10 +394,27 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
   const standing = async () =>
     together([
       Object.fromEntries(
-        Object.entries(await w.books()).map(([code, net]) => [code, Number(net)]),
+        Object.entries(await w.books()).map(([code, net]) => [
+          code,
+          Number(net),
+        ]),
       ),
     ]);
-  return { w, books, ids, parties, papers, enter, enterAll, party, floor, history, numberOf, standing, done };
+  return {
+    w,
+    books,
+    ids,
+    parties,
+    papers,
+    enter,
+    enterAll,
+    party,
+    floor,
+    history,
+    numberOf,
+    standing,
+    done,
+  };
 }
 
 export const withSeat = (

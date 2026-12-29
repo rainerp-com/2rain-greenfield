@@ -110,10 +110,18 @@ export function companyChanges(): readonly Json[] {
     link(ORDER, 'Supplier', PARTY),
     paper(BILL, 'Yard bill', 'YB', 'payable', ['expense', 'prepaid_expense']),
     link(BILL, 'Order', entity(ORDER)),
-    paper(INVOICE, 'Loft invoice', 'LI', 'receivable', ['revenue', 'other_income']),
+    paper(INVOICE, 'Loft invoice', 'LI', 'receivable', [
+      'revenue',
+      'other_income',
+    ]),
     link(INVOICE, 'Hire', entity(HIRE)),
   ];
-  const settles = (label: string, target: string, uses: string, prefix: string) => {
+  const settles = (
+    label: string,
+    target: string,
+    uses: string,
+    prefix: string,
+  ) => {
     const change = draftSettlement(booksAuthored(chain), label, {
       target: entity(target),
       applicationLabel: uses,
