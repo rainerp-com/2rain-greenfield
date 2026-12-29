@@ -108,8 +108,8 @@ test('steps wait for their own yes in SQL, and a withdrawn request ends for good
             [
               'change_approval_consumed_here',
               'lines_move_facts',
-              'move_approval_answers',
               'link_rests',
+              'move_approval_answers',
               'move_approval_apply_change',
               'move_approval_caller_refused',
               'move_approval_consume',
