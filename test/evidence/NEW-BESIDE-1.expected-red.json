@@ -72,6 +72,11 @@
           "file": "test/postgres/new-beside-rights.test.ts",
           "name": "offered at the ticked links only",
           "expected": "strictly equal"
+        },
+        {
+          "file": "test/postgres/new-beside-rights.test.ts",
+          "name": "no longer offered at that link: the way back holds what was typed",
+          "expected": "strictly equal"
         }
       ]
     }
