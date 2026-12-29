@@ -194,7 +194,9 @@ import {
   placeOf,
   type OutsideRecordPart,
 } from '../../../packages/canonical-model/src/outside-view.js';
+import type { OutsideDoorsGateway } from '../../../packages/postgres-provider/src/outside-door.js';
 import type { OutsideLinked } from '../../../packages/postgres-provider/src/outside-records-read.js';
+import { outsideDoorWords, type OutsideDoorPress } from './outside-door.js';
 import {
   CUSTOMER_PARAMETER,
   OUTSIDE_PARAMETER,
@@ -1669,6 +1671,8 @@ export interface SurfaceRuntimeGateways {
   /** FIRST-PAGE-1: what is late, and which roles this person holds. */
   /** OUTSIDE-1: which records a view of “Show outside” shows. */
   readonly outsideRecords?: OutsideRecordsPageGateway;
+  /** OUTSIDE-1: whether those pages are open to people outside. */
+  readonly outsideDoors?: OutsideDoorsGateway;
   readonly heldRoles?: HeldRolesPageGateway;
   /** ONE-SHOP-ROLE-1: the result of the one shop that names this person. */
   readonly ownResult?: MyResultPageGateway;
@@ -18653,15 +18657,17 @@ async function outsideLines(
  * OUTSIDE-1: a page for people outside, one view alone, or one record of a
  * view, as staff see it before anybody does. Each part is asked with this
  * person's own rights, so it never shows them more than the application does;
- * the note says so. Nothing is opened, stored or sent by looking.
+ * the note says so. Nothing is opened, stored or sent by looking. `press`: an
+ * owner closes these pages, or writes down what they are about to sign.
  */
 export async function renderOutsidePreview(
   view: RuntimeViewContract.RequestRuntimeView,
   url: URL,
   gateways: Pick<
     SurfaceRuntimeGateways,
-    'documents' | 'outsideRecords' | 'queryGateway'
+    'documents' | 'outsideDoors' | 'outsideRecords' | 'queryGateway'
   >,
+  press?: OutsideDoorPress,
 ): Promise<SurfaceRuntimeResponse> {
   const { payload } = view.projections.surface;
   const asked = url.searchParams.get(OUTSIDE_PARAMETER);
@@ -18683,6 +18689,14 @@ export async function renderOutsidePreview(
     : (companies.find(({ main }) => main) ?? companies[0]);
   if (!page || !outsideRecords || !company)
     return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const { outsideDoors } = gateways;
+  const at = [view as never, company.recordId, page.audience] as const;
+  if (press && !outsideDoors)
+    return renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' });
+  const refusal = press
+    ? await outsideDoors![press === 'open' ? 'prepare' : 'close'](...at)
+    : null;
+  const doorShown = await outsideDoors?.shown(...at);
   const customer = url.searchParams.get(CUSTOMER_PARAMETER);
   // One record of the view alone. A page has no records of its own.
   const only = url.searchParams.get('record');
@@ -19077,6 +19091,13 @@ export async function renderOutsidePreview(
             : []),
       ],
       back: '/?customize',
+      ...(doorShown && {
+        door: outsideDoorWords(
+          doorShown,
+          page.audience,
+          press && { press, refusal },
+        ),
+      }),
     }),
     statusCode: 200,
   });

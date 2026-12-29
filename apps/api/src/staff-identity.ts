@@ -758,13 +758,14 @@ export class StaffIdentity {
     // SCHED-3A: scheduled work is switched off, so no page offers its decision.
     // SIGNIN-YES-1: nor a workflow step; a waiting one brings its own choice.
     // SEND-MAIL-1: an app that has not added "Send by email" does not see it.
+    // OUTSIDE-1: nor "Show pages outside" without the installer's word.
     return (
       await this.pool.query<{
         kind: string;
         outcomes: string[];
         label: string;
       }>(
-        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) ORDER BY display_order,kind",
+        "SELECT kind,outcomes,label FROM platform.staff_decision_kinds WHERE kind<>'standingAuthority' AND kind<>'workflow' AND (kind<>'documentEmail' OR platform.document_email_offered($1,$2)) AND (kind<>'openOutside' OR platform.outside_door_offered($1,$2)) ORDER BY display_order,kind",
         [this.realm.tenantId, this.realm.environmentId],
       )
     ).rows;
@@ -782,6 +783,23 @@ export class StaffIdentity {
               field(company, 36),
             ],
           )
+        ).rows,
+    );
+  }
+  /** OUTSIDE-1: whose account keeps a company's pages open outside. */
+  async outsideHolders() {
+    return this.scoped(
+      async (c) =>
+        (
+          await c.query<{
+            holder: string;
+            name: string;
+            company: string;
+            audience: 'customer' | 'everyone';
+          }>('SELECT * FROM platform.outside_door_holders($1,$2)', [
+            this.realm.tenantId,
+            this.realm.environmentId,
+          ])
         ).rows,
     );
   }

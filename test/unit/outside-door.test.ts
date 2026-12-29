@@ -1,0 +1,208 @@
+/**
+ * OUTSIDE-1, "the door": the items a design is signed by, and the words the
+ * preview says. The record types are made up in the test.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  outsideDoorWords,
+  type OutsideDoorWords,
+} from '../../apps/web/src/outside-door.js';
+import { outsideDocument } from '../../apps/web/src/outside-page.js';
+import { outsideNoteOf } from '../../packages/canonical-model/src/outside-door.js';
+import {
+  OUTSIDE_DOOR_REFUSALS,
+  type OutsideDoorShown,
+} from '../../packages/postgres-provider/src/outside-door.js';
+import {
+  design,
+  PRICE,
+  SIZE,
+  type Json,
+} from '../helpers/outside-door-world.js';
+import { field, MACHINE } from '../helpers/role-reads-fixture.js';
+
+const note = (change?: (of: Json) => void) =>
+  outsideNoteOf(design(change), new Map());
+const before = note();
+/** The items that are not the same any more, or gone, or new. */
+const changed = (change: (of: Json) => void) => {
+  const now = note(change);
+  return (['everyone', 'customer'] as const)
+    .flatMap((audience) =>
+      [
+        ...new Set([
+          ...Object.keys(before[audience]),
+          ...Object.keys(now[audience]),
+        ]),
+      ]
+        .filter(
+          (key) => before[audience][key]?.digest !== now[audience][key]?.digest,
+        )
+        .map((key) => {
+          const one = now[audience][key] ?? before[audience][key]!;
+          return `${one.kind} ${one.label}`;
+        }),
+    )
+    .sort();
+};
+const inFields = (id: string, change: (one: Json) => void) => (of: Json) => {
+  change((of.fields as Json[]).find(({ fieldId }) => fieldId === id)!);
+};
+
+test('a change makes the items different that people would read differently, and no other', () => {
+  for (const [what, change, items] of [
+    ['nothing', () => undefined, []],
+    [
+      'where staff find it on their own form',
+      inFields(PRICE, (one) => {
+        one.orderKey = 999;
+        one.searchable = true;
+      }),
+      [],
+    ],
+    [
+      'the name of a field',
+      inFields(PRICE, (one) => {
+        one.label = 'Price a day';
+      }),
+      // A total of machines that uses it would be another as well.
+      ['field Price a day'],
+    ],
+    [
+      'the name of a choice',
+      inFields(SIZE, (one) => {
+        ((one.fieldType as Json).options as Json[])[0]!.label = 'Tiny';
+      }),
+      ['choice Tiny'],
+    ],
+    [
+      'the page itself',
+      (of: Json) => {
+        (of.outsidePages as Json[]).find(
+          ({ title }) => title === 'Our machines',
+        )!.title = 'All machines';
+      },
+      ['page All machines'],
+    ],
+    [
+      'which records are shown',
+      (of: Json) => {
+        delete (of.outsideViews as Json[]).find(
+          ({ title }) => title === 'Your jobs',
+        )!.stateIds;
+      },
+      ['stage Done', 'view Your jobs'],
+    ],
+  ] as const)
+    assert.deepEqual(changed(change as (of: Json) => void), items, what);
+});
+
+test('a value that is worked out changes with what it is made of', () => {
+  const touched = changed((of) => {
+    const total = (of.rollups as Json[]).find(
+      ({ label }) => label === 'Worth of jobs',
+    )!;
+    total.aggregateFunction = 'max';
+  });
+  assert.deepEqual(touched, ['field Worth of jobs']);
+});
+
+test('only what a page shows is an item, with each right it rests on', () => {
+  const none = note((of) => {
+    of.outsidePages = [];
+  });
+  assert.deepEqual([none.everyone, none.customer], [{}, {}]);
+  const view = Object.values(before.everyone).find(
+    ({ kind }) => kind === 'view',
+  )!;
+  assert.deepEqual([view.type, view.only], ['Machines', 'Show on the site']);
+  const rights = view.needs!.map(([right]) => right.split('.').at(-1));
+  assert.ok(rights.includes(`${MACHINE}_read`), rights.join());
+  assert.ok(rights.length > 1, 'an amount rests on the price lists too');
+  assert.equal(
+    Object.values(before.everyone).some(({ shows }) =>
+      shows?.includes(field(`${MACHINE}_purchase_price`)),
+    ),
+    false,
+  );
+});
+
+const shown = (
+  door: Partial<OutsideDoorShown['door']> = {},
+): OutsideDoorShown => ({
+  mayOpen: true,
+  mayClose: true,
+  door: {
+    state: 'live',
+    dark: null,
+    openedAt: '2026-12-28T10:00:00Z',
+    openedBy: 'Ana',
+    stoppedAt: null,
+    stoppedBy: null,
+    stopReason: null,
+    leftOut: [],
+    ...door,
+  },
+});
+const pressed = (words: OutsideDoorWords) =>
+  words.buttons.map(({ press }) => press);
+
+test('the preview says whether the pages are open, why not, and what can be pressed', () => {
+  const never = outsideDoorWords({ ...shown(), door: null }, 'everyone');
+  assert.match(never.said[0]!, /^Closed\. Nobody/u);
+  assert.deepEqual(pressed(never), ['open']);
+  const open = outsideDoorWords(shown(), 'everyone');
+  assert.match(open.said[0]!, /^These pages are open: opened by Ana/u);
+  assert.deepEqual(pressed(open), ['close']);
+  const waits = outsideDoorWords(
+    shown({ leftOut: [{ item: 'x', label: '<b>Size', why: 'waits' }] }),
+    'everyone',
+  );
+  assert.match(waits.said[1]!, /^1 change waits for an owner’s yes/u);
+  assert.deepEqual(
+    waits.buttons.map(({ label }) => label),
+    ['Sign as it stands now', 'Close now'],
+  );
+  for (const dark of ['checking', 'word', 'restored'] as const) {
+    const words = outsideDoorWords(shown({ dark }), 'customer');
+    assert.doesNotMatch(words.said[0]!, /are open/u);
+    assert.ok(pressed(words).includes('close'), dark);
+  }
+  for (const reason of ['account', 'seat', 'company', 'right'] as const)
+    // Written down, or found by the question before anything goes out.
+    for (const door of [
+      shown({ state: 'suspended', dark: 'closed', stopReason: reason }),
+      shown({ dark: reason }),
+    ])
+      assert.match(
+        outsideDoorWords(door, 'everyone').said[0]!,
+        /^Closed.*They stay closed until an owner opens them\.$/u,
+      );
+  // Staff who are no owner read it and press nothing.
+  assert.deepEqual(
+    pressed(
+      outsideDoorWords(
+        { ...shown(), mayOpen: false, mayClose: false },
+        'everyone',
+      ),
+    ),
+    [],
+  );
+  for (const refusal of OUTSIDE_DOOR_REFUSALS)
+    assert.ok(
+      outsideDoorWords(shown(), 'everyone', { press: 'open', refusal }).said[0]!
+        .length > 20,
+      refusal,
+    );
+  const page = outsideDocument({ title: 'T' }, 'A company', [], {
+    note: 'n',
+    choices: [],
+    back: '/',
+    door: waits,
+  });
+  assert.match(page, /&lt;b&gt;Size/u);
+  assert.doesNotMatch(page, /<b>Size/u);
+  assert.match(page, /<form method="post"><button name="outsideDoor"/u);
+});

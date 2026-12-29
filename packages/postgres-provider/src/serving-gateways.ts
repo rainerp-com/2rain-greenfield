@@ -67,6 +67,7 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
+import { createOutsideDoorsGateway } from './outside-door.js';
 import { createOutsideRecordsGateway } from './outside-records-read.js';
 import './step-due-read.js';
 import './links-again-read.js';
@@ -921,6 +922,7 @@ export function composeServingGateways(
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
   });
+  const outsideDoors = createOutsideDoorsGateway(runtimePool);
   queryGateway.listSourcesWith(sourceLists);
   // RECORD-PARTS-1: what engines work out about one record, for its page.
   const figuresRead = figuresOfRecord({
@@ -1085,6 +1087,7 @@ export function composeServingGateways(
     viewer,
     openAccounts,
     dueAgain,
+    outsideDoors,
     outsideRecords,
     heldRoles,
     ownResult,

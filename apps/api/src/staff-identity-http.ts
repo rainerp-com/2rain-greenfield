@@ -28,7 +28,11 @@ import {
   STAFF_STYLE,
   validateRealm,
 } from './staff-protocol.js';
-import { selfGivenLine, waitSentence } from './staff-names.js';
+import {
+  outsideHolderLine,
+  selfGivenLine,
+  waitSentence,
+} from './staff-names.js';
 
 const flowCookie = '__Host-identity-flow',
   idCookie = '__Host-identity-session';
@@ -455,6 +459,14 @@ export function identityHandler(
                   ' on ' +
                   row.occurred_at.toISOString() +
                   '</p>',
+              )
+              .join('');
+          // OUTSIDE-1: said first, on the page that ends an account.
+          if (url.pathname === '/staff')
+            details += (await identity.outsideHolders())
+              .map(
+                (one) =>
+                  `<p data-outside-holder>${escapeHtml(outsideHolderLine(one))}</p>`,
               )
               .join('');
           // SOLE-GIVER-1: what people gave themselves, and the way to it.

@@ -1783,13 +1783,21 @@ async function handleRequest(
     // OUTSIDE-1: a page for people outside, as staff see it before anybody.
     if (
       gateways?.outsideRecords &&
-      request.method === 'GET' &&
-      url.searchParams.has(OUTSIDE_PARAMETER)
+      url.searchParams.has(OUTSIDE_PARAMETER) &&
+      !submission?.localDemoActAs
     ) {
+      const press = submission?.outsideDoor;
+      if (
+        submission &&
+        (!sameOriginRequest(request) || (press !== 'open' && press !== 'close'))
+      ) {
+        writeHtml(response, { statusCode: 403, html: '' });
+        return;
+      }
       writeHtml(
         response,
         await entry.run({ headers: request.headers }, (view) =>
-          renderOutsidePreview(view, url, gateways),
+          renderOutsidePreview(view, url, gateways, press),
         ),
       );
       return;

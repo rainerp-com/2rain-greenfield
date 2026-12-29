@@ -8,6 +8,7 @@ import type {
   OutsideLinked,
   OutsideRecords,
 } from '../../../packages/postgres-provider/src/outside-records-read.js';
+import type { OutsideDoorWords } from './outside-door.js';
 import { FONT_STYLESHEET_HREF, registerStaticAsset } from './surface-assets.js';
 
 /**
@@ -89,6 +90,9 @@ export interface OutsidePreview {
     }[];
   }[];
   readonly back: string;
+  /** Whether these pages are open to people outside; none where that is not
+   * offered. */
+  readonly door?: OutsideDoorWords;
 }
 
 const h = (text: string) =>
@@ -109,6 +113,9 @@ const STYLES = `
 .outside-preview nav{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
 .outside-preview a{min-height:32px;display:inline-flex;align-items:center}
 .outside-preview a[aria-current]{font-weight:600;text-decoration:none}
+.outside-preview section{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;border-top:1px solid #465063;padding-top:8px}
+.outside-preview form{display:flex;gap:12px}
+.outside-preview button{font:inherit;min-height:36px;padding:0 16px;border:1px solid #fff;border-radius:999px;background:transparent;color:#fff;cursor:pointer}
 .outside-head{max-width:1120px;margin:0 auto;padding:28px 24px 0;font-weight:600;letter-spacing:-.01em}
 .outside-main{max-width:1120px;margin:0 auto;padding:24px 24px 96px;display:grid;grid-template-columns:minmax(0,1fr);gap:56px}
 .outside-words{max-width:680px}
@@ -324,5 +331,12 @@ export function outsideDocument(
           .join('')}</nav>`,
     )
     .join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="data:,"><title>${h(page.title)} · ${h(company)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}"></head><body class="outside"><aside class="outside-preview" aria-label="Preview" data-outside-preview><p>${h(preview.note)}</p>${choices}<a href="${h(preview.back)}">Back to Customize</a></aside><header class="outside-head">${h(company)}</header><main class="outside-main">${title}${drawn}</main></body></html>`;
+  const door = preview.door
+    ? `<section aria-label="Open or closed" data-outside-door>${preview.door.said.map((one) => `<p>${h(one)}</p>`).join('')}${preview.door.sign ? `<p><span data-staff-decisions>${h(preview.door.sign)}</span></p>` : ''}${
+        preview.door.buttons.length
+          ? `<form method="post">${preview.door.buttons.map((one) => `<button name="outsideDoor" value="${one.press}">${h(one.label)}</button>`).join('')}</form>`
+          : ''
+      }</section>`
+    : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="data:,"><title>${h(page.title)} · ${h(company)}</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${OUTSIDE_STYLESHEET_HREF}"></head><body class="outside"><aside class="outside-preview" aria-label="Preview" data-outside-preview><p>${h(preview.note)}</p>${choices}<a href="${h(preview.back)}">Back to Customize</a>${door}</aside><header class="outside-head">${h(company)}</header><main class="outside-main">${title}${drawn}</main></body></html>`;
 }
