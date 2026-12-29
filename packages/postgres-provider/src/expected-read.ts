@@ -24,6 +24,7 @@ import {
   timeAfter,
   timeOf,
   TIMES_A_YEAR,
+  TIMES_BACK,
   type ExpectedOfItem,
   type KeptNumber,
   type StandingNumber,
@@ -61,6 +62,8 @@ type Queries = Pick<
 >;
 /** Sums or numbers one read gives. More are never left out in silence. */
 const MOST = 1_000_000;
+/** More sums than one read gives: nothing of it is told. */
+export class TooMuchPast extends Error {}
 
 /** Every kind of expected numbers of a release, resolved by its storage. */
 export function expectedNumbersIn(
@@ -221,9 +224,8 @@ export async function readPast(
       sum: string;
       began: string;
     }>(
-      `SELECT thing, unit, time::text AS time, trim_scale(sum)::text AS sum,
-              (min(first) OVER (PARTITION BY thing))::text AS began
-         FROM (SELECT r.${linkOf(target, past.thing)}::text AS thing,
+      `SELECT thing, unit, time::text AS time, trim_scale(sum)::text AS sum, began::text AS began
+         FROM (SELECT sums.*, min(first) OVER (PARTITION BY thing) AS began FROM (SELECT r.${linkOf(target, past.thing)}::text AS thing,
                       ${unit ? `nullif(trim(r.${quote(unit)}::text), '')` : 'NULL::text'} AS unit,
                       date_trunc($2, ${at(past.day)}::timestamp)::date AS time,
                       sum(${at(past.amount)}::numeric) AS sum,
@@ -241,12 +243,19 @@ export async function readPast(
                   AND ${at(past.amount)} IS NOT NULL
                   AND ${at(past.day)} < $3::date
                   ${past.stage ? `AND NOT (${at(past.stage.field)}::text = ANY($4::text[]))` : 'AND $4::text[] IS NOT NULL'}
-                GROUP BY 1, 2, 3) sums
+                GROUP BY 1, 2, 3) sums) sums
+        WHERE time >= $5::date
         LIMIT ${String(MOST + 1)}`,
-      [company, every, before, past.stage?.not ?? []],
+      [
+        company,
+        every,
+        before,
+        past.stage?.not ?? [],
+        timeAfter(before, every, -TIMES_BACK[every]),
+      ],
     ),
   );
-  if (rows.length > MOST) throw new Error('too much past to add up at once');
+  if (rows.length > MOST) throw new TooMuchPast();
   const entered = rows.filter((one) => one.unit !== null);
   const factorOf = await unitFactors(
     pool,

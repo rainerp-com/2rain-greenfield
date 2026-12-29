@@ -63,6 +63,7 @@ import {
   runningTime,
   startsFrom,
   thingsOf,
+  TooMuchPast,
   whoseWords,
 } from './expected-read.js';
 import {
@@ -363,14 +364,13 @@ registerEngineSourceReader({
       Object.values(expectedSourceIds(one.entityId)).includes(sourceId),
     );
     if (!numbers) return { kind: 'rows', rows: [] };
-    const all = await readOnce(
-      pool,
-      queryGateway,
-      view,
-      target,
-      numbers,
-      company,
-    );
+    let all: ExpectedRead;
+    try {
+      all = await readOnce(pool, queryGateway, view, target, numbers, company);
+    } catch (error) {
+      if (error instanceof TooMuchPast) return { kind: 'tooMany' };
+      throw error;
+    }
     const by =
       only?.by?.columnId === EXPECTED_TIME.thing
         ? new Set(only.by.values.map((one) => one.split(' ').at(-1)!))

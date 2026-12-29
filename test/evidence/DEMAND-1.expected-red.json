@@ -230,7 +230,7 @@
         {
           "file": "test/postgres/expected-need.test.ts",
           "name": "an order without a day is of the week it was written in, once",
-          "expected": "'5 EA'"
+          "expected": "'5 EA' !== '15 EA'"
         }
       ]
     },
@@ -264,7 +264,17 @@
         {
           "file": "test/postgres/expected-need-real.test.ts",
           "name": "an order of this week eats, open and once it is closed",
-          "expected": "'20 EA'"
+          "expected": "'20 EA' !== '16 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "a draft of an order eats nothing",
+          "expected": "'20 EA' !== '16 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-real.test.ts",
+          "name": "without the numbers there is no plan, and no smaller one",
+          "expected": "'19 EA' !== '15 EA'"
         }
       ]
     }
