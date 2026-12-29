@@ -231,7 +231,7 @@ Owner, 28 December 2026: no limits on how long the AI can run.
 | 4 | the AI is told with the answer: this brings nothing new, try another way |
 | 8 | the person is asked how to go on. What was done stays done. A chat that another chat opened tells that one instead, and ends |
 
-**Taking up a long run.** After every 1,000 events the worker saves how the run stands, and the talk as the model has it. Whoever opens the run begins there. The events stay what counts: a saved state made by other rules is not used, and one that is lost is made again. @MEASURE@
+**Taking up a long run.** After every 1,000 events the worker saves how the run stands, and the talk as the model has it. Whoever opens the run begins there. The events stay what counts: a saved state made by other rules is not used, and one that is lost is made again. Measured on the laptop with 29,803 events: 3.4 seconds from the first event, 0.11 seconds from the saved state.
 
 **A talk longer than the AI can read at once.** Before a call that would not fit, the older part is summed up by the AI, in pieces if it is very long. **Never summed away**, but kept by the program word for word: what the person said, open plans and questions, the last 20 plans that were decided, the chats it waits for. The tasks have a list of their own. How much fits is told by the adapter of the AI service (`contextTokens`; 200,000 where it says nothing). If the AI service does not make the summary, nothing is lost. The full history stays, and is what the page shows.
 
