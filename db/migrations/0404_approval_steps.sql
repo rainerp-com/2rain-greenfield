@@ -408,9 +408,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
       operation, record_type, permission, resource, excluded, requester_permission, requester_resource, requester_excluded,
       approver_role, step, steps, n)),
   -- What waits or stands, or the history of one record. What was decided long ago is not looked at to be left out.
-  found AS MATERIALIZED (SELECT a AS whole, a.approval_id AS id, a.status, a.record_type AS of_type, a.record_id AS of_record,
+  open_or_old AS MATERIALIZED (SELECT a AS whole, a.approval_id AS id, a.status, a.record_type AS of_type, a.record_id AS of_record,
       a.requested_by AS asker, a.decided_by AS giver, a.withdrawn_at IS NULL AND a.status IN ('PENDING', 'APPROVED') AS open,
-      coalesce(a.legal_entity_id, '00000000-0000-0000-0000-000000000000') AS at, a.requester_may_decide AS may, b.*
+      coalesce(a.legal_entity_id, '00000000-0000-0000-0000-000000000000') AS at, a.requester_may_decide AS may,
+      coalesce(a.staged_input ? 'approvalStep', false) AS stepped, b.*
     FROM me JOIN platform.record_move_approvals AS a ON (a.tenant_id, a.environment_id) = (me.t, me.e)
     JOIN bound b ON (a.operation_id, a.record_type, a.decider_permission_id, a.decider_resource_id)
        = (b.operation, b.record_type, b.permission, b.resource)
@@ -418,6 +419,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
       AND b.step = least(north_star_internal.move_approval_step(a), b.steps)
    WHERE CASE WHEN p_record IS NULL THEN a.status IN ('PENDING', 'APPROVED') AND a.withdrawn_at IS NULL
          ELSE a.record_id = p_record AND a.legal_entity_id IS NOT DISTINCT FROM p_company END),
+  -- Beside each step the other open steps of its record, by one pass and not by comparing each with every other.
+  found AS MATERIALIZED (SELECT f.*, array_agg(CASE WHEN f.open AND f.stepped THEN f.id END) OVER beside AS ids,
+      array_agg(f.asker) OVER beside AS askers, array_agg(f.giver) OVER beside AS givers,
+      array_agg(f.n) OVER beside AS sorts, array_agg(f.may) OVER beside AS mays,
+      -- How the open steps of the record stand. An older form's steps hang on their own image: there each is its own.
+      CASE WHEN f.open AND f.stepped THEN string_agg(CASE WHEN f.open AND f.stepped THEN ROW(f.step, f.operation, f.n,
+        (f.whole).release_id, (f.whole).pointer_fence, (f.whole).approval_kind, f.status, f.asker, f.may, f.giver,
+        (f.whole).decided_as, (f.whole).approver_role_key, (f.whole).staged_input#>'{approvalStep,several}',
+        CASE WHEN (f.whole).staged_input#>'{approvalStep,inOrder}' = 'true'::jsonb THEN NULL ELSE f.id END)::text END, ';')
+        OVER (PARTITION BY f.of_type, f.of_record, f.at ORDER BY f.step, f.id
+          ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) END AS stand
+    FROM open_or_old f WINDOW beside AS (PARTITION BY f.of_type, f.of_record, f.at)),
   -- Who qualifies (0300) goes by the approval, the company and whether they asked themselves, and by nothing else of a
   -- request: it is worked out once for each of those and each person, however many requests there are.
   sorts AS MATERIALIZED (SELECT DISTINCT ON (f.n, f.at, f.may) f.n, f.at, f.may, f.whole, f.excluded, f.approver_role
@@ -428,31 +441,39 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
     FROM sorts s
     CROSS JOIN (SELECT id AS person FROM me WHERE id IS NOT NULL UNION SELECT giver FROM found WHERE open AND giver IS NOT NULL) p
     CROSS JOIN (VALUES (true), (false)) own(own)),
-  -- A yes can only be in the way (0300) where its giver could give another step of the same record that is open.
-  between AS MATERIALIZED (SELECT DISTINCT f.id FROM found f
-    JOIN found o ON o.of_record = f.of_record AND o.of_type = f.of_type AND o.at = f.at AND o.id <> f.id AND o.open
-    JOIN basis b ON (b.n, b.at, b.may, b.person) = (o.n, o.at, o.may, f.giver) AND b.own = (o.asker = f.giver)
-   WHERE f.open AND f.status = 'APPROVED' AND b.basis <> 'selfRefused' AND (f.whole).staged_input ? 'approvalStep'),
-  -- And somebody had a part in another step only where they asked for or gave an open one of the same record.
-  parts AS MATERIALIZED (SELECT f.of_type, f.of_record, f.at, p.person, count(*) AS many, min(f.id::text) AS one
-    FROM found f CROSS JOIN LATERAL (SELECT f.asker AS person UNION SELECT f.giver WHERE f.giver IS NOT NULL) p
-   WHERE f.open AND (f.whole).staged_input ? 'approvalStep' GROUP BY 1, 2, 3, 4),
-  seen AS MATERIALIZED (SELECT f.*, v.basis AS viewer,
-      CASE WHEN f.open AND v.basis <> 'selfRefused' AND mine.person IS NOT NULL THEN
-        north_star_internal.move_approval_instead(f.whole, me.id, f.excluded, f.approver_role) END AS instead,
-      CASE WHEN NOT f.open OR f.status <> 'APPROVED' THEN false
-        WHEN f.approver_role IS NULL THEN g.basis IS NOT NULL
-        ELSE coalesce(g.basis, 'selfRefused') <> 'selfRefused' AND NOT (w.id IS NOT NULL
-          AND north_star_internal.move_approval_gives_way(f.whole, f.excluded, f.approver_role)) END AS stands,
+  close AS MATERIALIZED (SELECT f.*, v.basis AS viewer, g.basis AS given,
+      -- Somebody had a part in another step only where they asked for or gave an open one of the same record.
+      f.open AND f.stepped AND coalesce(v.basis <> 'selfRefused', false) AND ((f.giver = me.id AND near.may_be) OR EXISTS (
+          SELECT FROM unnest(f.ids, f.askers, f.givers) o(id, asker, giver)
+           WHERE o.id <> f.id AND (o.asker = me.id OR o.giver = me.id))) AS ask_instead,
+      near.may_be AND f.approver_role IS NOT NULL AND coalesce(g.basis, 'selfRefused') <> 'selfRefused' AS ask_way,
       coalesce(g.basis, 'selfRefused') <> 'selfRefused' AS able,
       f.open AND f.status = 'PENDING' AND f.approver_role IS NOT NULL AND v.basis IS NULL
         AND f.asker IS DISTINCT FROM me.id AND platform.staff_has_role(me.t, me.e, me.id, 'staff-owner') AS owner
     FROM me CROSS JOIN found f
     LEFT JOIN basis v ON (v.n, v.at, v.may, v.person) = (f.n, f.at, f.may, me.id) AND v.own = (f.asker = me.id)
     LEFT JOIN basis g ON (g.n, g.at, g.may, g.person) = (f.n, f.at, f.may, f.giver) AND g.own = (f.asker = f.giver)
-    LEFT JOIN between w ON w.id = f.id
-    LEFT JOIN parts mine ON (mine.of_type, mine.of_record, mine.at, mine.person) = (f.of_type, f.of_record, f.at, me.id)
-      AND (mine.many > 1 OR mine.one <> f.id::text OR f.giver = me.id)),
+    -- A yes can only be in the way (0300) where its giver could give another open step of the same record.
+    CROSS JOIN LATERAL (SELECT f.open AND f.stepped AND f.status = 'APPROVED' AND EXISTS (
+      SELECT FROM unnest(f.ids, f.askers, f.sorts, f.mays) o(id, asker, n, may) JOIN basis b ON (b.n, b.may) = (o.n, o.may)
+       WHERE o.id <> f.id AND b.at = f.at AND b.person = f.giver AND b.own = (o.asker = f.giver)
+         AND b.basis <> 'selfRefused') AS may_be) near),
+  -- Who gives which step (0300) goes by how the open steps of a record stand and by nothing else of the record. So one
+  -- request answers for all of the same step and sort in records that stand alike.
+  alike AS MATERIALIZED (SELECT c.*, CASE WHEN c.stand IS NULL THEN c.id
+      ELSE first_value(c.id) OVER (PARTITION BY c.stand, c.at, c.step, c.n, c.may, c.status, c.asker, c.giver ORDER BY c.id) END AS one
+    FROM close c),
+  answered AS MATERIALIZED (SELECT a.*,
+      CASE WHEN a.ask_instead AND a.one = a.id THEN
+        north_star_internal.move_approval_instead(a.whole, me.id, a.excluded, a.approver_role) END AS one_instead,
+      CASE WHEN a.ask_way AND a.one = a.id THEN
+        north_star_internal.move_approval_gives_way(a.whole, a.excluded, a.approver_role) END AS one_way
+    FROM me CROSS JOIN alike a),
+  seen AS MATERIALIZED (SELECT a.*, CASE WHEN NOT a.open OR a.status <> 'APPROVED' THEN false
+        WHEN a.approver_role IS NULL THEN a.given IS NOT NULL
+        ELSE a.able AND NOT coalesce(a.way, false) END AS stands
+    FROM (SELECT a.*, first_value(a.one_instead) OVER same AS instead, first_value(a.one_way) OVER same AS way
+        FROM answered a WINDOW same AS (PARTITION BY a.one ORDER BY a.id)) a),
   told AS MATERIALIZED (SELECT s.*, CASE
       WHEN (s.whole).approval_kind <> 'move' OR NOT s.open OR s.status <> 'APPROVED' OR s.approver_role IS NULL THEN NULL
       WHEN ((s.whole).release_id, (s.whole).pointer_fence) IS DISTINCT FROM (p_release, p_fence) THEN 'release'
@@ -480,7 +501,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
     LEFT JOIN platform.staff_accounts a ON (a.tenant_id, a.environment_id, a.principal_id) = (me.t, me.e, p.person)
    WHERE coalesce(north_star_internal.move_approval_qualifies(p.person,
       jsonb_populate_record(s.whole, jsonb_build_object('requested_by', CASE WHEN own.own THEN p.person END)),
-      s.excluded, s.approver_role), 'selfRefused') <> 'selfRefused')
+      s.excluded, s.approver_role), 'selfRefused') <> 'selfRefused'),
+  -- Whoever of them had a part in another step, and what they give instead: once for the requests that stand alike.
+  firsts AS MATERIALIZED (SELECT x.*, CASE WHEN x.wanted AND x.stepped AND x.first THEN (
+      SELECT jsonb_object_agg(i.person, i.instead) FROM (SELECT p.person,
+          north_star_internal.move_approval_instead(x.whole, p.person, x.excluded, x.approver_role) AS instead
+        FROM staff p WHERE (p.n, p.at, p.may) = (x.n, x.at, x.may) AND p.own = (x.asker = p.person)
+          AND (x.giver = p.person OR EXISTS (SELECT FROM unnest(x.ids, x.askers, x.givers) o(id, asker, giver)
+            WHERE o.id <> x.id AND (o.asker = p.person OR o.giver = p.person)))) i WHERE i.instead IS NOT NULL) END AS one_apart
+    FROM (SELECT x.*, row_number() OVER (PARTITION BY x.one, x.wanted ORDER BY x.id) = 1 AS first FROM asked x) x),
+  parted AS MATERIALIZED (SELECT x.*, first_value(x.one_apart) OVER (PARTITION BY x.one, x.wanted ORDER BY x.id) AS apart
+    FROM firsts x),
+  roles AS MATERIALIZED (SELECT c.role_key, c.label
+    FROM (SELECT me.t, me.e FROM me WHERE EXISTS (SELECT FROM asked x WHERE x.wanted)) m
+    CROSS JOIN LATERAL north_star_internal.staff_role_catalog(m.t, m.e) c)
   SELECT x.id, (x.whole).approval_kind, x.of_record, x.of_type, (x.whole).legal_entity_id,
          (x.whole).operation_id, (x.whole).staged_input, x.asker,
          x.status, x.giver, (x.whole).decision_reason, (x.whole).target_id,
@@ -500,17 +534,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET j
              AND o.status IN ('APPROVED', 'CONSUMED') AND o.decided_by = x.giver
              AND north_star_internal.move_approval_other_step(o, x.whole)),
          (x.whole).decided_at, (x.whole).withdrawn_at IS NOT NULL
-    FROM me CROSS JOIN asked x
+    FROM me CROSS JOIN parted x
     LEFT JOIN LATERAL (SELECT 'Owner' AS label WHERE x.wanted AND x.approver_role = '@owner' UNION ALL SELECT c.label
-        FROM north_star_internal.staff_role_catalog(me.t, me.e) c
-       WHERE x.wanted AND c.role_key = x.approver_role LIMIT 1) AS named ON true
+        FROM roles c WHERE x.wanted AND c.role_key = x.approver_role LIMIT 1) AS named ON true
     CROSS JOIN LATERAL (
       SELECT coalesce(jsonb_agg(p.name ORDER BY p.name, p.person) FILTER (WHERE p.name IS NOT NULL AND mine.instead IS NULL), '[]'::jsonb) AS names,
              count(*) = 0 AS nobody
         FROM staff p
-        CROSS JOIN LATERAL (SELECT CASE WHEN x.giver = p.person OR EXISTS (SELECT FROM parts o
-            WHERE (o.of_type, o.of_record, o.at, o.person) = (x.of_type, x.of_record, x.at, p.person))
-          THEN north_star_internal.move_approval_instead(x.whole, p.person, x.excluded, x.approver_role) END AS instead) AS mine
+        CROSS JOIN LATERAL (SELECT x.apart->p.person::text AS instead) AS mine
        WHERE x.wanted AND (p.n, p.at, p.may) = (x.n, x.at, x.may) AND p.own = (x.asker = p.person)
          -- Whoever can give it once somebody else gave the other step is not nobody.
          AND (mine.instead IS NULL OR (mine.instead->>'step')::integer <> north_star_internal.move_approval_step(x.whole))) AS can
