@@ -1,0 +1,12 @@
+Verdict: REVISE
+06232a9fa1985c7939396c585e890dd5c7cf421a
+
+Read with git only: the changed lines of the note, 0067, `workflow-execution.ts`. Nothing was run. **Slice B may begin now with musts 1 to 3 taken in as written here; no third look, the code read checks them.** Musts 1 (room) and 2 (side by side) of the first read stand clearly. Its must 3 (share) and must 4 (copies) are right in kind and each has a hole.
+
+1. **Must: a flood can still hold up other workflows.** 0067 has a fourth limit the note does not name: 200 runs that are RUNNABLE at once, for all workflows of a customer. A run whose step fails and is tried again stays RUNNABLE between its ten tries, so 500 mail starts an hour with a failing step fill it; then no other workflow starts and no waiting one wakes. *Cure:* mail starts nothing while 100 mail runs are RUNNABLE.
+2. **Must: "never in `workflow_deferred_starts`" does not hold yet.** 200 ordinary starts and 400 of mail reach the 600, and the next email is deferred by the trigger of 0067. *Cure:* `mail_start_next` takes the lock of 0067 (`workflow_limit_key`) and, under it, asks all limits of 0067 as well as mail's own share, before it hands anything out. Mail at 300 starts an hour at first instead of 500 leaves the others half; at 500 they have 100.
+3. **Must: one full workflow can stop all mail.** A message is settled as a whole. If it fits workflow X (500 open runs nobody answers) and Y, it stays unsettled: Y never starts, and as the oldest it may keep every later message waiting. *Cure:* settled for each message AND workflow; what is over a share is passed over, and the next one is taken.
+
+**Can one email start twice?** Not by a second delivery, a new numbering or a move, as long as the text is the same. A list that adds a line under the text makes another message; that is a limit to be written down.
+**Can a different one be swallowed?** Yes, rarely: the key leaves out the subject and does not say what counts of files that are not kept. *Should:* without a Message-ID the subject belongs to the key; every file counts with name, size and digest, also one that is only named; the text counts whole, before it is cut; a message of which only the head was fetched is never a copy.
+**Should (A), a gap in my own first cure:** text goes on being kept over the room without an end. At twice the room the look takes nothing more, and the list says so. The three answers about the sender, the marks and the key file are good.
