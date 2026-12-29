@@ -2,7 +2,10 @@
 
 Status: DESIGN
 CI tier: pull request
-Branch `packet/BOOKS-PARTS-1` from 450f1bc32 (BATCH-288). Critical: rights, money acts. Design read: REVISE at 08ef5b22f4; its seven musts and seven shoulds are in here. Building slice 1.
+Branch `packet/BOOKS-PARTS-1` from 450f1bc32 (BATCH-288). Critical: rights, money acts. Design read: REVISE at 08ef5b22f4; its seven musts and seven shoulds are in here. Slice 1 is built; slice 2 is being built.
+
+**Slice 1, where it stands.** The register, the kind, `placedThings`, lists, the wall, and the 24 acts on any record type (`books-acts.ts`, one engine half `company-act-step.ts`). Green here: unit `placed-things` 6, `declare-engine-part-customize` 6 (a made-up part with a button and a list), `change-kind-descriptors` 280, `step-buttons` 100, `ai-builder-parity` 52, `design-writes`, `engine-buttons-stored`; PostgreSQL `books-parts` 4, `books-parts-wall` 4; four controls red and restored; types of everything but the PostgreSQL tests. Not run yet: the whole suites, the pairs of parts, the upgrade cases.
+**Found on the way:** a role that is for one company alone cannot open the company's record, so it could not press these acts before and cannot now; the button is not shown and says so.
 
 **RULE ZERO.** Blocks: the button block (`addPopupActionRevision`, `STEP_CATALOG`), lists over a source (`saveListView`), saved designs (`starter.ts`). A company places, words, moves and takes off each in Customize, on its own record types, without us. The hand-made company page of 24 Tasks goes.
 
