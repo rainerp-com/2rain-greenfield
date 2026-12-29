@@ -42,3 +42,5 @@ An act is done alone only if every answer is yes; a part of the design that nobo
 
 ## What comes next: slice 2, Do
 **One change to `DOOR-2.md`, section 2, for the reader.** Reading the write path showed a shorter way that asks more: the answering login gets **no write right at all**, neither on records nor on the six tables beside them. The gateway works out and checks the values as for a person; then one database function asks the call, the tick, the yes, the line of the design, the stage and the revision, writes the one record and its history itself, and ends the act. So points 5 to 10 of the read are answered in one place, no rule or trigger is added to a table of staff, and staff pages pay nothing. I build it that way unless a note says otherwise.
+
+The eight controls `door-2-*` were each red and restored, six at 26844175d9 and the last two at 7e8eafb230. Those two stayed green at first: the test also added a field, and that alone asked for the passkey. The owner signs in between now, so only the act that was lost decides.
