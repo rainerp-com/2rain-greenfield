@@ -1,6 +1,6 @@
 # OUTSIDE-1, slice 5 · The window, the two logins, opening and closing
 
-Status: DESIGN, 28 December 2026. An independent security read said "change first"; this is the corrected text. Pieces 1 and 2 are built, and what building piece 2 taught is written in here. Tier: **Critical** (outside access, company separation). Read on `packet/OUTSIDE-1` 2033ef3df0; batch 283 on
+Status: DESIGN, 28 December 2026. An independent security read said "change first"; this is the corrected text. Pieces 1 to 4 are built, and what building them taught is written in here. Tier: **Critical** (outside access, company separation). Read on `packet/OUTSIDE-1` 2033ef3df0; batch 283 on
 ca55169412, not merged. `pp` = `packages/postgres-provider/src`, `cm` = `packages/canonical-model/src`, `rt` = `packages/runtime/src`; four digits and a line = `db/migrations`.
 
 ## 1. In short
@@ -41,7 +41,7 @@ design's parts hang together. So the note is trusted, and the login of the staff
 
 | Login | May run, and nothing else |
 |---|---|
-| `north_star_visitor` | `outside_records(door, view, after)` · `outside_record(door, view, record)` · `outside_lines(door, view, record, after)` · `outside_picture(door, view, record, field)` |
+| `north_star_visitor` | `outside_records(door, view, after)` · `outside_record(door, view, record)`, with its lines · `outside_picture(door, view, record, field)` |
 | `north_star_customer` | The same four, each with the session of the signed-in person (section 7) |
 
 - **What a page may send:** the name of the door, of a view, a record, a field with a picture, and where to go on. Never a company, customer, order or condition. The functions take tenant and company from the door, ignore what the connection carries,
@@ -129,6 +129,8 @@ the record, the release, the version of rights and its age. **Two sentences of `
   ask all of it again and then for one record; the picture also whether this view shows that field. "What waits for you" is a question of its own in slice 7, not a filter of these.
 - **Lines and linked records** (visitors too): lines come only through their record, after it was found, by their number, at most 100. A linked record is one step away, in the same tenant, in this company or shared, and not archived; only its chosen
   fields come along.
+- **As built by piece 4 (`0397`).** The lines are a part of `outside_record` and no function of their own: one question, one moment, one look before and one after. Of more than a hundred it is said that there are more; there is no next page. A part
+  whose right the holder lacks is off, and the page stays. A link that names nothing and one that names what may not be shown answer the same, so the words do not tell that something is linked.
 - **A linked record of another customer.** In a view for customers: if the linked record's own type names a customer of the same type, it must name **the same** customer; if it is itself of that type, it must **be** that customer. Otherwise "not
   available", also when it is reached from a line. With several such links, each one that is filled must fit, and one must be filled. What this costs: where customers and suppliers are one type, an item that names its supplier is not available to a
   customer. Customize says so when the part is chosen; the way out is a field on the line that is filled from the item.
@@ -213,6 +215,8 @@ Answered by piece 2: the plan reads the outside part of a design from the worker
 Answered by piece 3 (`0396`, `OUTSIDE-1-VISITOR.md`): the policy holds a function with its own owner under forced row security, and the installer may give it one. The plan carries where the reader looks (`outside_plans.reads`), made in the
 same commit. The clean-up login of the staff worker may run the job; the job's function has an owner with that power over the visitor's login alone. Which logins need the lock functions stands in `test/postgres/lock-rights.txt`.
 A page of 24 out of 100,000 records takes about 10 ms, so no index is made. An amount carries its currency, which is part of its digest. Left as they are: the text of functions and the estimates in PostgreSQL's catalogues; nothing rests on them.
+
+Answered by piece 4 (`0397`, `OUTSIDE-1-LINES.md`): a page of 24 with a linked record each takes about 18 ms, one record with 10 lines about 12, among 100,000 records and 1,000,000 lines, by the indexes each table has already.
 
 **For the join** (from the review of piece 3):
 
