@@ -9,7 +9,7 @@ import {
 } from '../../packages/canonical-model/src/buying-needs-source.js';
 import { expectedSourceIds } from '../../packages/canonical-model/src/expected-source.js';
 import { COMPANY } from '../agent/agent-world.js';
-import { OUTLOOK } from './expected.js';
+import { DREAMS, OUTLOOK } from './expected.js';
 import {
   changed,
   entity,
@@ -64,7 +64,7 @@ export function withBuyingList(
     { kind: 'changeSet', patches: [...members(change), ...members(list)] },
   ];
 }
-type Buying = 'order' | 'plan' | 'expected' | 'misses';
+type Buying = 'order' | 'plan' | 'expected' | 'misses' | 'dreams';
 const LISTS = {
   order: {
     source: TO_ORDER_SOURCE,
@@ -83,6 +83,15 @@ const LISTS = {
     asks: [],
     once: [],
     over: OUTLOOK,
+  },
+  // DEMAND-1: a plan that is only tried, and comes true.
+  dreams: {
+    source: expectedSourceIds(entity(OUTLOOK)).plans,
+    surface: 'custom_plans_to_try',
+    button: 'Take it over',
+    asks: [],
+    once: [],
+    over: DREAMS,
   },
   // DEMAND-1: how far off the numbers were, taken as the spare amount.
   misses: {

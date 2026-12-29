@@ -26,6 +26,8 @@ import {
   TO_MAKE,
   TO_MAKE_ACTS,
   TO_ORDER,
+  WHAT_IF,
+  WHAT_IF_SOURCE,
 } from '../../canonical-model/src/buying-needs-source.js';
 import {
   besideSizes,
@@ -37,6 +39,7 @@ import {
   type MadePlanRead,
   type WorkToMake,
 } from '../../canonical-model/src/made-plan.js';
+import type { ExpectedOfItem } from '../../canonical-model/src/expected-need.js';
 import { moneyText } from '../../canonical-model/src/money-text.js';
 import type { SurfaceList } from '../../canonical-model/src/index.js';
 import { figuresArgument } from '../../runtime/src/list-figures-argument.js';
@@ -121,6 +124,11 @@ interface Needs {
     readonly item: string;
     readonly why: string;
   }[];
+  /** DEMAND-1: the same rows if other numbers were expected: the same stock,
+   * orders and parts lists, worked out once more and read once. */
+  readonly expecting: (
+    expected: ReadonlyMap<string, ExpectedOfItem>,
+  ) => ReadonlyMap<string, BuyingRow> | { readonly refused: string };
 }
 type NeedsRead = Needs | { readonly refused: string } | 'withheld' | null;
 
@@ -136,6 +144,8 @@ const QUANTITY = /^\d{1,20}(?:\.\d{1,9})?$/u;
 const PRICE = /^\d{1,15}(?:\.\d{1,18})?$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+/** Plans that are looked at side by side at once. */
+const MOST_TRIED = 20;
 /** Drafts of one kind that one press can make: one for each ticked row. */
 const MOST_DRAFTS = 50;
 const WITHHELD =
@@ -261,6 +271,8 @@ export function buyingNeeds(
     view: RequestRuntimeView,
     company: string,
     planning: boolean,
+    /** Items looked at as well, though nothing calls for them yet. */
+    also: readonly string[] = [],
   ): Promise<NeedsRead> => {
     const into = await orders.into(view);
     if (!into) return null;
@@ -301,7 +313,9 @@ export function buyingNeeds(
             SHORT_ITEM_LIST,
             '_all',
             company,
-            enough.itemIds.filter((id) => !items.has(id)),
+            [...new Set([...enough.itemIds, ...also])].filter(
+              (id) => !items.has(id),
+            ),
           )
         ).filter(({ stocked }) => stocked),
       );
@@ -322,7 +336,24 @@ export function buyingNeeds(
           item,
           why: `Not looked at here, though it may have to be ordered: ${uncountedWords(lines)} cannot be counted in its own unit.`,
         }));
-    const about = (rows: ReadonlyMap<string, BuyingRow>) =>
+    const expectingIn = (
+      expected: ReadonlyMap<string, ExpectedOfItem>,
+    ): typeof facts.facts =>
+      new Map(
+        [...facts.facts].map(([itemId, one]) => [
+          itemId,
+          one.enough
+            ? {
+                ...one,
+                enough: { ...one.enough, expected: expected.get(itemId) },
+              }
+            : one,
+        ]),
+      );
+    const about = (
+      rows: ReadonlyMap<string, BuyingRow>,
+      expecting: Needs['expecting'],
+    ) =>
       namesOf(
         view,
         into.supplierEntityId,
@@ -336,33 +367,30 @@ export function buyingNeeds(
         suppliers,
         rows,
         leftOut,
+        expecting,
       }));
     let made: MadePage | null = null;
     let making: Needs['making'] = [];
     if (plans) {
       const plan = await orders.plan(view, company, units);
       if (plan === 'withheld') return 'withheld';
-      const page = madePage(
-        items,
-        facts.facts,
-        plan,
-        plans,
-        counts,
-        await orders.real(view, company, units),
-      );
+      const real = await orders.real(view, company, units);
+      const pageOf = (known: typeof facts.facts) =>
+        madePage(items, known, plan, plans, counts, real);
+      const page = pageOf(facts.facts);
       if ('refused' in page) return page;
       made = page;
       if ('makes' in plan) making = plan.makes;
+      const plannedRows = (one: MadePage) =>
+        new Map(
+          [...one.rows].map(([itemId, row]) => [itemId, plannedRow(row, one)]),
+        );
       if (planning)
         return {
-          ...(await about(
-            new Map(
-              [...page.rows].map(([itemId, row]) => [
-                itemId,
-                plannedRow(row, page),
-              ]),
-            ),
-          )),
+          ...(await about(plannedRows(page), (expected) => {
+            const other = pageOf(expectingIn(expected));
+            return 'refused' in other ? other : plannedRows(other);
+          })),
           made,
           making,
         };
@@ -371,33 +399,31 @@ export function buyingNeeds(
       counts && !made ? await orders.promised(view, company, units) : null;
     if (needs === 'withheld') return 'withheld';
     if (needs && 'refused' in needs) return needs;
-    const missing =
-      needs &&
-      enoughRows(
-        items,
-        facts.facts,
-        needs,
-        await orders.real(view, company, units),
+    const real = needs && (await orders.real(view, company, units));
+    const missingIn = (known: typeof facts.facts) =>
+      needs && enoughRows(items, known, needs, real);
+    const rowsOf = (known: typeof facts.facts) => {
+      const missing = missingIn(known);
+      return new Map(
+        [...items.values()].flatMap((item) => {
+          const { itemId } = item;
+          const row = buyingRow(
+            item,
+            known.get(itemId)!,
+            made ? made.rows.get(itemId)?.plan : missing?.get(itemId),
+            !counts && listed.has(itemId),
+          );
+          // Enough of it is there: it is on no list, and not on this one.
+          return listed.has(itemId) ||
+            (item.stocked && (row.needed !== '0' || notProposed(row) !== null))
+            ? [[itemId, row] as const]
+            : [];
+        }),
       );
+    };
     return {
-      ...(await about(
-        new Map(
-          [...items.values()].flatMap((item) => {
-            const { itemId } = item;
-            const row = buyingRow(
-              item,
-              facts.facts.get(itemId)!,
-              made ? made.rows.get(itemId)?.plan : missing?.get(itemId),
-              !counts && listed.has(itemId),
-            );
-            // Enough of it is there: it is on no list, and not on this one.
-            return listed.has(itemId) ||
-              (item.stocked &&
-                (row.needed !== '0' || notProposed(row) !== null))
-              ? [[itemId, row] as const]
-              : [];
-          }),
-        ),
+      ...(await about(rowsOf(facts.facts), (expected) =>
+        rowsOf(expectingIn(expected)),
       )),
       made: null,
       making: [],
@@ -1340,7 +1366,127 @@ export function buyingNeeds(
     };
   };
 
+  /** DEMAND-1: the real plan and each one that is only tried, side by side, by
+   * the same arithmetic over the same reads. Nothing is ordered from it. */
+  const whatIf = async (
+    view: RequestRuntimeView,
+    company: string,
+    only: ReadonlySet<string> | null,
+  ): Promise<EngineRelation> => {
+    const all = await orders.tried(view, company);
+    if (!all) return { kind: 'rows', rows: [] };
+    const plans = all.filter(({ planId }) => !only || only.has(planId));
+    if (plans.length > MOST_TRIED) return { kind: 'tooMany' };
+    const planning = (await orders.plans(view)) !== null;
+    const needs = await read(
+      view,
+      company,
+      planning,
+      plans.flatMap(({ expected }) => [...expected.keys()]),
+    );
+    if (needs === null) return { kind: 'rows', rows: [] };
+    if (needs === 'withheld') return { kind: 'rows', rows: [], partly: true };
+    if ('refused' in needs) return { kind: 'refused', why: needs.refused };
+    const asks = (row: BuyingRow | undefined) =>
+      row && row.proposed !== '0' && !notProposed(row) ? row : null;
+    /** What rows would cost where they are bought: the price each starts with. */
+    const costOf = async (rows: readonly BuyingRow[]) => {
+      const bought = rows.flatMap((row) =>
+        row.supplierId && row.enough?.act !== 'make'
+          ? [{ row, supplierId: row.supplierId }]
+          : [],
+      );
+      const prices = await startPrices(
+        view,
+        company,
+        { ...needs, rows: new Map(rows.map((row) => [row.itemId, row])) },
+        bought,
+      );
+      return new Map(
+        bought.flatMap(({ row }) => {
+          const price = prices.get(row.itemId);
+          return price?.price && price.currency
+            ? [
+                [
+                  row.itemId,
+                  {
+                    currency: price.currency,
+                    amount: orderLineAmount(
+                      row.proposed,
+                      price.price,
+                      needs.into.amountByLine,
+                    ),
+                  },
+                ] as const,
+              ]
+            : [];
+        }),
+      );
+    };
+    const realRows = [...needs.rows.values()].flatMap((row) => asks(row) ?? []);
+    const realCosts = await costOf(realRows);
+    const real = new Map(realRows.map((row) => [row.itemId, row]));
+    const found: { rowId: string; values: Record<string, string | null> }[] =
+      [];
+    for (const plan of plans) {
+      const other = needs.expecting(plan.expected);
+      if ('refused' in other)
+        return { kind: 'refused', why: String(other.refused) };
+      const triedRows = [...other.values()].flatMap((row) => asks(row) ?? []);
+      const costs = await costOf(triedRows);
+      const tried = new Map(triedRows.map((row) => [row.itemId, row]));
+      for (const itemId of new Set([...real.keys(), ...tried.keys()])) {
+        const [now, then] = [real.get(itemId), tried.get(itemId)];
+        const row = (then ?? now)!;
+        const [cost, triedCost] = [realCosts.get(itemId), costs.get(itemId)];
+        const cents = (amount: string | undefined) =>
+          BigInt((amount ?? '0.00').replace('.', ''));
+        // An amount is told only where it is known for all that is ordered, and
+        // never over two currencies.
+        const known =
+          (!now || cost) &&
+          (!then || triedCost) &&
+          (!cost || !triedCost || cost.currency === triedCost.currency);
+        const more = cents(triedCost?.amount) - cents(cost?.amount);
+        const size = more < 0n ? -more : more;
+        found.push({
+          rowId: `${plan.planId}.${itemId}`,
+          values: {
+            [WHAT_IF.plan]: `${plan.entityId} ${plan.planId}`,
+            [WHAT_IF.name]: plan.name,
+            [WHAT_IF.title]: row.sku ? `${row.sku} · ${row.name}` : row.name,
+            [WHAT_IF.unit]: row.unit || null,
+            [WHAT_IF.act]:
+              TO_MAKE_ACTS[
+                row.enough?.act === 'make' && planning ? 'make' : 'buy'
+              ],
+            [WHAT_IF.now]: now?.proposed ?? '0',
+            [WHAT_IF.nowBy]: now?.enough?.latest ?? null,
+            [WHAT_IF.nowAmount]: cost?.amount ?? null,
+            [WHAT_IF.then]: then?.proposed ?? '0',
+            [WHAT_IF.thenBy]: then?.enough?.latest ?? null,
+            [WHAT_IF.thenAmount]: triedCost?.amount ?? null,
+            [WHAT_IF.more]: exactDecimal(
+              exactUnits(then?.proposed ?? '0') -
+                exactUnits(now?.proposed ?? '0'),
+            ),
+            [WHAT_IF.moreAmount]:
+              known && (cost ?? triedCost)
+                ? `${more < 0n ? '-' : ''}${String(size / 100n)}.${String(size % 100n).padStart(2, '0')}`
+                : null,
+            [WHAT_IF.currency]: (triedCost ?? cost)?.currency ?? null,
+            [WHAT_IF.how]:
+              (then && howLines(then, then.enough?.act === 'make').join(' ')) ||
+              null,
+          },
+        });
+      }
+    }
+    return { kind: 'rows', rows: found, ownTime: true };
+  };
+
   return {
+    whatIf,
     /** BUY-ENOUGH-1: open lines below what the item is sold or made in. */
     async beside(
       view: RequestRuntimeView,
@@ -1422,6 +1568,14 @@ registerEngineSourceReader({
       queryGateway,
       undefined as never,
     );
+    if (sourceId === WHAT_IF_SOURCE)
+      return needs.whatIf(
+        view,
+        company,
+        only?.by?.columnId === WHAT_IF.plan
+          ? new Set(only.by.values.map((one) => one.split(' ').at(-1)!))
+          : null,
+      );
     return sourceId === BESIDE_SOURCE
       ? needs.beside(
           view,

@@ -129,7 +129,10 @@ import {
   ORDERED_PARTS_SURFACE_READER,
 } from './ordered-cost.js';
 import { ENOUGH_SURFACE_READER } from './enough.js';
-import { EXPECTED_SURFACE_READER } from './expected-design.js';
+import {
+  EXPECTED_PLAN_SURFACE_READER,
+  EXPECTED_SURFACE_READER,
+} from './expected-design.js';
 import { MADE_PLAN_SURFACE_READER } from './made-plan.js';
 import { MADE_TOTAL_QUERY_READER } from './made-totals.js';
 import { BOOKED_TIME_QUERY_READER } from './booked-time.js';
@@ -543,6 +546,7 @@ export const SURFACE_READER_RUNGS = rungTable({
   MADE_PLAN_SURFACE_READER,
   ENOUGH_SURFACE_READER,
   EXPECTED_SURFACE_READER,
+  EXPECTED_PLAN_SURFACE_READER,
   FIRST_PAGE_SURFACE_READER,
   STEP_DEADLINE_SURFACE_READER,
   BOOKING_CHANGES_SURFACE_READER,

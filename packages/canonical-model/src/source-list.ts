@@ -183,6 +183,7 @@ export function sourceListProblem(
     list.ordersInto ||
     list.madePlan ||
     list.expected ||
+    list.expectedPlan ||
     list.searchChildren
   )
     return {

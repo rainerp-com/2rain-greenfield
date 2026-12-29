@@ -102,6 +102,7 @@ export type StepEngineKind =
   | 'draftNeeds'
   | 'keepExpected'
   | 'takeSpare'
+  | 'takeOver'
   | 'settle'
   | 'approveRequest'
   | 'sendBackRequest'
@@ -1433,6 +1434,30 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
         : [];
     },
     'northstar.app:act.take_spare',
+  ),
+  // DEMAND-1: a plan that comes true.
+  takeOver: drafting(
+    'takeOver',
+    'Take over the numbers of the ticked plan',
+    [],
+    'Each expected number that is only tried in the plan becomes a real one of the person who presses, and the plan is archived. No number that stands there is changed: the newest counts. Nothing is ordered, sent or posted.',
+    (def) =>
+      expectedNumbersOf(def).flatMap((one) => {
+        const create = expectedCreateOf(def, one.entityId);
+        const { planEntityId } = one;
+        return create && planEntityId !== null
+          ? [
+              {
+                entityId: planEntityId,
+                operationIds: [
+                  create,
+                  `${planEntityId.replace(':entity.', ':operation.')}_archive`,
+                ],
+              },
+            ]
+          : [];
+      }),
+    'northstar.app:act.take_over',
   ),
   moveLine: engine('moveLine', ['record', 'value', 'figures'], {
     notAStep: 'a person chooses for each line where it goes',

@@ -55,9 +55,11 @@ import {
   type EngineRow,
 } from './engine-source-reads.js';
 import { judgedRows } from './expected-misses.js';
+import { planRows } from './expected-plans.js';
 import {
   expectedNumbersIn,
   keptRequestOf,
+  lockExpected,
   mayReadWhole,
   readKept,
   readPast,
@@ -111,6 +113,7 @@ const fieldsOf = (numbers: ExpectedNumbers) => [
   numbers.until,
   numbers.reason,
   numbers.madeBy,
+  numbers.plan,
   numbers.past.thing,
   numbers.past.amount,
   numbers.past.day,
@@ -366,6 +369,8 @@ registerEngineSourceReader({
     );
     if (!numbers) return { kind: 'rows', rows: [] };
     const ids = expectedSourceIds(numbers.entityId);
+    if (sourceId === ids.plans)
+      return planRows(pool, view, target, numbers, company);
     let all: ExpectedRead;
     try {
       if (sourceId === ids.judged || sourceId === ids.misses)
@@ -580,21 +585,15 @@ export function expectedEngine(
       const { company, target, numbers, kept } = all;
       const context = trustedContextForRequestRuntimeView(view);
       await writeTogether(pool, context, async () => {
-        await withRecordWrite(pool, context, async (client) => {
-          for (const id of kept.map(({ thing }) => thing.id).sort())
-            await client.query(
-              "SELECT pg_advisory_xact_lock(hashtextextended('northstar.expected:' || $1, 0))",
-              [
-                JSON.stringify([
-                  view.tenantId,
-                  view.environmentId,
-                  company,
-                  numbers.entityId,
-                  id,
-                ]),
-              ],
-            );
-        });
+        await withRecordWrite(pool, context, (client) =>
+          lockExpected(
+            client,
+            view,
+            numbers,
+            company,
+            kept.map(({ thing }) => thing.id),
+          ),
+        );
         // Under the lock, and in a snapshot of its own: what the one before
         // kept is seen, and then nothing of this press is done.
         const now = await readAll(

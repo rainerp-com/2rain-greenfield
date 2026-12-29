@@ -2398,6 +2398,7 @@ const listExpected = z.strictObject({
     )
     .max(4),
   everything: z.literal(true).optional(),
+  plan: CanonicalIdSchema.optional(),
 });
 const conditionScalars = {
   canonicalId: CanonicalIdSchema,
@@ -2530,6 +2531,9 @@ export const SurfaceListSchema = z.strictObject({
   ordersInto: listOrdersInto.optional(),
   madePlan: listMadePlan.optional(),
   expected: listExpected.optional(),
+  /** DEMAND-1: the link that kept numbers of plans apart, after the numbers
+   * were taken off: set up again, they are kept apart again. */
+  expectedPlan: CanonicalIdSchema.optional(),
   /**
    * At compact width the List stays a table that scrolls sideways in its
    * panel, its first columns first, rather than one card per row -- for a

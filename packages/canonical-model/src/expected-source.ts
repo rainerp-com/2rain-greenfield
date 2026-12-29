@@ -76,6 +76,15 @@ export const JUDGED_THING = {
   remark: column('misses_remark'),
   can: column('misses_can'),
 } as const;
+/** What if: a row for each plan numbers are only tried in. */
+export const EXPECTED_PLAN = {
+  plan: column('tried_plan'),
+  name: column('tried_name'),
+  things: column('tried_things'),
+  numbers: column('tried_numbers'),
+  remark: column('tried_remark'),
+  can: column('tried_can'),
+} as const;
 export const MAKERS = {
   method: `${P}:maker.method`,
   person: `${P}:maker.person`,
@@ -87,6 +96,7 @@ export const expectedSourceIds = (entityId: string) => ({
   times: `${P}:source.times_${local(entityId)}`,
   judged: `${P}:source.judged_${local(entityId)}`,
   misses: `${P}:source.misses_${local(entityId)}`,
+  plans: `${P}:source.plans_${local(entityId)}`,
 });
 /** Every row there is: they are worked out at once, and the list pages them. */
 const ROWS_LIMIT = 1_000_000;
@@ -137,6 +147,10 @@ function sourcesOf(
       past.amount,
       past.day,
     ],
+    // Who may not see which numbers are only tried would take them for real.
+    ...(numbers.plan && {
+      links: [{ queryId: list(numbers.entityId), relationId: numbers.plan }],
+    }),
   };
   const text = (columnId: string, label: string): EngineColumnDeclaration => ({
     columnId,
@@ -296,8 +310,109 @@ function sourcesOf(
         },
       ],
     },
+    ...(numbers.planEntityId === null
+      ? []
+      : [
+          plansSource(revision, numbers, numbers.planEntityId, {
+            rests,
+            list,
+            text,
+          }),
+        ]),
     ...judgedSources(revision, numbers, { rests, list, text, quantity, thing }),
   ];
+}
+
+/** The plans themselves, each with the button that makes its numbers real. */
+function plansSource(
+  revision: unknown,
+  numbers: ExpectedNumbers,
+  planEntityId: string,
+  {
+    rests,
+    list,
+    text,
+  }: {
+    readonly rests: EngineRests;
+    readonly list: (entityId: string) => string;
+    readonly text: (columnId: string, label: string) => EngineColumnDeclaration;
+  },
+): EngineSourceDeclaration {
+  const label = (id: string) =>
+    String(
+      rows(revision, 'entities').find((one) => one.entityId === id)?.label,
+    );
+  const whole = [list(planEntityId), list(numbers.entityId)];
+  return {
+    sourceId: expectedSourceIds(numbers.entityId).plans,
+    label: `Plans that are only tried: ${label(numbers.entityId)}`,
+    row: `One “${label(planEntityId)}” that is not archived.`,
+    explains: `An expected number that names one of these counts in that plan alone. “What if” shows what each would order beside the real plan. Taken over, its numbers become real; archived without that, they count nowhere.`,
+    speaksOf: 'now',
+    companies: 'one',
+    ownStep: true,
+    limits: { rows: ROWS_LIMIT },
+    columns: [
+      {
+        columnId: EXPECTED_PLAN.plan,
+        label: 'Opens',
+        value: {
+          kind: 'record',
+          typeIds: [planEntityId],
+          title: { columnId: EXPECTED_PLAN.name },
+        },
+      },
+      text(EXPECTED_PLAN.name, label(planEntityId)),
+      {
+        columnId: EXPECTED_PLAN.things,
+        label: 'Things',
+        value: { kind: 'count', unit: 'thing' },
+      },
+      {
+        columnId: EXPECTED_PLAN.numbers,
+        label: 'Numbers',
+        value: { kind: 'count', unit: 'number' },
+      },
+      text(EXPECTED_PLAN.remark, 'Remarks'),
+      {
+        columnId: EXPECTED_PLAN.can,
+        label: 'Something to take over',
+        value: { kind: 'yesNo' },
+      },
+    ],
+    standsFor: { columnId: EXPECTED_PLAN.plan },
+    actsWhen: { columnId: EXPECTED_PLAN.can },
+    parts: [
+      {
+        partId: `${P}:part.plans_${local(numbers.entityId)}`,
+        label: 'Plans that are only tried',
+        rests: {
+          queryIds: whole,
+          wholeQueryIds: whole,
+          fieldIds: [numbers.day, numbers.likely],
+          ...(rests.links && { links: rests.links }),
+        },
+      },
+    ],
+    order: [{ columnId: EXPECTED_PLAN.name, direction: 'ascending' }],
+    ready: [
+      {
+        label: 'Plans to try',
+        views: [
+          {
+            label: 'All',
+            columns: [
+              EXPECTED_PLAN.name,
+              EXPECTED_PLAN.things,
+              EXPECTED_PLAN.numbers,
+              EXPECTED_PLAN.remark,
+            ],
+          },
+        ],
+        buttons: [{ label: 'Take it over', does: 'takeOver', together: 'all' }],
+      },
+    ],
+  };
 }
 
 /** Was it right: rests on the numbers and on what they stand for: the orders
@@ -359,6 +474,7 @@ function judgedSources(
     queryIds: whole,
     wholeQueryIds: whole,
     readQueryIds: own.readQueryIds ?? [],
+    ...(own.links && { links: own.links }),
     fieldIds: orders.length
       ? own.fieldIds.filter(
           (id) => id !== numbers.past.amount && id !== numbers.past.day,

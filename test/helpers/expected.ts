@@ -1,6 +1,7 @@
 import {
   MADE_PLAN_SOURCE,
   TO_ORDER_SOURCE,
+  WHAT_IF_SOURCE,
 } from '../../packages/canonical-model/src/buying-needs-source.js';
 import { expectedSourceIds } from '../../packages/canonical-model/src/expected-source.js';
 import { withEnough } from './enough.js';
@@ -105,5 +106,35 @@ export function expectedAlone(change: unknown = EXPECTED): Json {
   return [TO_ORDER_SOURCE, MADE_PLAN_SOURCE, ids.things, ids.times].reduce(
     (now, source) => changed(now, readyList(source)(now)),
     changed(beforeExpected(withPlan()), change),
+  );
+}
+
+/** What if: plans on a record type of the company's own, "Kiln dreams". */
+export const DREAMS = 'custom_kiln_dreams';
+export const DREAM = relation(`${OUTLOOK}_dream`);
+export const DREAM_LISTS = {
+  kind: 'changeSet',
+  patches: [
+    {
+      kind: 'addRecordType',
+      label: 'Kiln dreams',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(OUTLOOK),
+      label: 'Dream',
+      target: entity(DREAMS),
+    },
+  ],
+};
+export const TRYING = Object.freeze({ ...EXPECTED, plan: DREAM });
+/** The plan for made parts, the numbers and the plans they are tried in. */
+export function withDreams(): Json {
+  const ids = expectedSourceIds(entity(OUTLOOK));
+  return [MADE_PLAN_SOURCE, TO_ORDER_SOURCE, WHAT_IF_SOURCE, ids.plans].reduce(
+    (now, source) => changed(now, readyList(source)(now)),
+    changed(changed(beforeExpected(withPlan()), DREAM_LISTS), TRYING),
   );
 }

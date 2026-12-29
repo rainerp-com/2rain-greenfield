@@ -38,6 +38,7 @@ export const ExpectedNeedPatch = z.strictObject({
   eats: z.array(draftId).min(1).max(4).optional(),
   eatsNot: z.array(draftId).min(1).max(50).optional(),
   standsFor: z.enum(['orders', 'everything']).optional(),
+  plan: draftId.optional(),
 });
 
 export const expectedNeedOffers = (
@@ -78,7 +79,7 @@ export const expectedNeedKind = defineChangeKind({
   drafter: {
     input: ExpectedNeedPatch,
     guidance:
-      'Use declareExpectedNeed when an owner wants to see what is likely to come of each thing, by week or month, from any list of the past, and wants the buying plan to count it. expecting fromPast adds it for a listed record type of expected numbers; expecting no takes it off. thing is its link to the thing, day the date a number begins, likely the number; low, high, reason and until (the last day a person’s number holds) where listed; madeBy a text the button fills with the method. past is the link of the record type the past is read from, with pastAmount, pastDay and in pastNot the stages that do not count: name drafts and cancelled ones. eats names the listed orders the numbers stand for, eatsNot their drafts and cancelled stages; standsFor is orders for what customers order, everything when what goes into made parts is in them too. A missing record type is added first (addRecordType with a link, addField). It orders nothing: a person keeps numbers by a button, and adds no permission.',
+      'Use declareExpectedNeed when an owner wants to see what is likely to come of each thing, by week or month, from any list of the past, and wants the buying plan to count it. expecting fromPast adds it for a listed record type of expected numbers; expecting no takes it off. thing is its link to the thing, day the date a number begins, likely the number; low, high, reason and until (the last day a person’s number holds) where listed; madeBy a text the button fills with the method. past is the link of the record type the past is read from, with pastAmount, pastDay and in pastNot the stages that do not count: name drafts and cancelled ones. eats names the listed orders the numbers stand for, eatsNot their drafts and cancelled stages; standsFor is orders for what customers order, everything when what goes into made parts is in them too. plan is its link to a record type of plans, for “what if we win the job”: a number with one is only tried. A missing record type is added first (addRecordType with a link, addField). It orders nothing: a person keeps numbers by a button, and adds no permission.',
     examples: [
       {
         kind: 'declareExpectedNeed',
@@ -175,6 +176,11 @@ export const expectedNeedKind = defineChangeKind({
             label: 'Everything that goes out, also into made parts',
           },
         ],
+      },
+      {
+        ...select('plan', 'The plan a number is only tried in', 'plans'),
+        shown: (offer: unknown) =>
+          (offer as ExpectedNeedOffer).plans.length > 0,
       },
     ],
     offerInput: (offer) => ({ entity: (offer as ExpectedNeedOffer).entityId }),

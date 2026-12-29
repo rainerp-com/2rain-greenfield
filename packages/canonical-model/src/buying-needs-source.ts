@@ -67,6 +67,25 @@ export const TO_MAKE = {
   why: column('plan_why'),
   can: column('plan_can'),
 } as const;
+/** DEMAND-1: the real plan beside one that is only tried. */
+export const WHAT_IF_SOURCE = `${P}:source.what_if`;
+export const WHAT_IF = {
+  plan: column('what_if_plan'),
+  name: column('what_if_plan_name'),
+  title: column('what_if_name'),
+  unit: column('what_if_unit'),
+  act: column('what_if_act'),
+  now: column('what_if_now'),
+  nowBy: column('what_if_now_by'),
+  nowAmount: column('what_if_now_amount'),
+  then: column('what_if_then'),
+  thenBy: column('what_if_then_by'),
+  thenAmount: column('what_if_then_amount'),
+  more: column('what_if_more'),
+  moreAmount: column('what_if_more_amount'),
+  currency: column('what_if_currency'),
+  how: column('what_if_how'),
+} as const;
 export const BESIDE = {
   record: column('beside_record'),
   title: column('beside_name'),
@@ -117,6 +136,7 @@ registerEngineSourceProvider({
     const whole = (
       queryIds: readonly string[],
       fieldIds: readonly string[] = [],
+      links: NonNullable<EngineRests['links']> = [],
     ): EngineRests => {
       const all = [...new Set(queryIds)].filter((id) => live.has(id));
       const own = all.filter((id) => live.get(id)!.legalEntityScope);
@@ -126,6 +146,7 @@ registerEngineSourceProvider({
         wholeQueryIds: own,
         ...(shared.length && { readQueryIds: shared }),
         fieldIds,
+        ...(links.length && { links }),
       };
     };
     /** The lists the figures of an item are added up from. */
@@ -238,6 +259,9 @@ registerEngineSourceProvider({
           ...expectedLists,
         ],
         [...enoughFields, ...expectedFields],
+        expected?.plan
+          ? [{ queryId: list(expected.entityId), relationId: expected.plan }]
+          : [],
       ),
     });
     /** Words and columns only where a company said what is enough. */
@@ -452,6 +476,110 @@ registerEngineSourceProvider({
           },
         ],
       });
+    if (expected?.planEntityId) {
+      const date = (columnId: string, label: string) => ({
+        columnId,
+        label,
+        value: { kind: 'date' as const },
+        empty: true as const,
+      });
+      const money = (columnId: string, label: string) => ({
+        columnId,
+        label,
+        value: {
+          kind: 'money' as const,
+          currency: { columnId: WHAT_IF.currency },
+        },
+        empty: true as const,
+        adds: true as const,
+      });
+      const shown = [
+        WHAT_IF.name,
+        WHAT_IF.title,
+        WHAT_IF.act,
+        WHAT_IF.now,
+        WHAT_IF.nowBy,
+        WHAT_IF.nowAmount,
+        WHAT_IF.then,
+        WHAT_IF.thenBy,
+        WHAT_IF.thenAmount,
+        WHAT_IF.more,
+        WHAT_IF.moreAmount,
+      ];
+      sources.push({
+        ...both,
+        sourceId: WHAT_IF_SOURCE,
+        label: 'What if: a plan beside the real one',
+        row: 'One item that has to be ordered or made now, in earnest or if one plan comes true.',
+        explains: `Each “${String(rows(revision, 'entities').find((one) => one.entityId === expected.planEntityId)?.label)}” is worked out like the real plan, with its own expected numbers in place of the real ones for the same time. Nothing is ordered from this list, and it changes nothing. Amounts are those of what is bought, at the price an order would start with; none is told where no price is known.`,
+        columns: [
+          {
+            columnId: WHAT_IF.plan,
+            label: 'Opens',
+            value: {
+              kind: 'record',
+              typeIds: [expected.planEntityId],
+              title: { columnId: WHAT_IF.name },
+            },
+          },
+          text(WHAT_IF.name, 'Plan'),
+          text(WHAT_IF.title, 'Item'),
+          text(WHAT_IF.unit, 'Unit'),
+          {
+            columnId: WHAT_IF.act,
+            label: 'How',
+            value: {
+              kind: 'choice',
+              options: [
+                { optionId: TO_MAKE_ACTS.make, label: 'Make' },
+                { optionId: TO_MAKE_ACTS.buy, label: 'Buy' },
+              ],
+            },
+          },
+          quantity(WHAT_IF.now, 'Now', WHAT_IF.unit),
+          date(WHAT_IF.nowBy, 'Now by'),
+          money(WHAT_IF.nowAmount, 'Now costs'),
+          quantity(WHAT_IF.then, 'With the plan', WHAT_IF.unit),
+          date(WHAT_IF.thenBy, 'With the plan by'),
+          money(WHAT_IF.thenAmount, 'With the plan costs'),
+          quantity(WHAT_IF.more, 'More', WHAT_IF.unit),
+          money(WHAT_IF.moreAmount, 'Costs more'),
+          text(WHAT_IF.currency, 'Currency'),
+          text(WHAT_IF.how, 'How it came about'),
+        ],
+        // The plan, never the item: an order is made from the real list alone.
+        standsFor: { columnId: WHAT_IF.plan },
+        narrowedBy: [WHAT_IF.plan],
+        parts: [
+          part(`${P}:part.what_if`, [
+            ...own,
+            ...(joined ? [...works, ...promised, ...partsLists] : []),
+            list(expected.planEntityId),
+            ...figured(BUYING_ORDER_LIST, SHORT_ITEM_LIST),
+          ]),
+        ],
+        order: [
+          { columnId: WHAT_IF.name, direction: 'ascending' },
+          { columnId: WHAT_IF.title, direction: 'ascending' },
+        ],
+        ready: [
+          {
+            label: 'What if',
+            views: [
+              {
+                label: 'All',
+                columns: shown,
+                totals: [
+                  WHAT_IF.nowAmount,
+                  WHAT_IF.thenAmount,
+                  WHAT_IF.moreAmount,
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }
     if (enough?.sizes)
       sources.push({
         ...both,

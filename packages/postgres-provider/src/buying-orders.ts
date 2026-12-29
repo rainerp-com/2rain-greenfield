@@ -88,7 +88,9 @@ import {
   readExpected,
   readReal,
   runningTime,
+  thingsOf,
 } from './expected-read.js';
+import type { ExpectedOfItem } from '../../canonical-model/src/expected-need.js';
 import {
   makingMarks,
   makingOf,
@@ -180,6 +182,13 @@ const expectedOf = (
     ({ thingEntityId }) =>
       thingEntityId === storedTarget(target, shape.flow.itemRelationId),
   ) ?? null;
+/** A plan by name, with what is expected if it comes true. */
+export interface TriedPlan {
+  readonly planId: string;
+  readonly entityId: string;
+  readonly name: string;
+  readonly expected: ReadonlyMap<string, ExpectedOfItem>;
+}
 const storedTarget = (target: StorageTargetPayloadV1, relationId: string) =>
   target.relations.find((r) => r.relationId === relationId)!.targetEntityId;
 
@@ -621,6 +630,7 @@ export function buyingOrders(
             numbers.until,
             numbers.reason,
             numbers.madeBy,
+            numbers.plan,
           ],
         ))
       )
@@ -652,6 +662,41 @@ export function buyingOrders(
           expected: expected.get(itemId),
         }),
       };
+    },
+
+    /** DEMAND-1: every plan that numbers are tried in, each with what would count
+     * there; null where the design tries none. Rights were asked by `enough`. */
+    async tried(
+      view: RequestRuntimeView,
+      company: string,
+    ): Promise<readonly TriedPlan[] | null> {
+      const target = await storageOf(pool, view);
+      const shape = shapeOf(view, target);
+      const numbers = shape && expectedOf(view, target, shape);
+      if (!numbers?.planEntityId) return null;
+      const running = await runningTime(pool, view, company, numbers, clock());
+      const plans = [
+        ...(
+          await thingsOf(pool, view, target, numbers.planEntityId, company)
+        ).entries(),
+      ];
+      const found: TriedPlan[] = [];
+      for (const [planId, { name }] of plans)
+        found.push({
+          planId,
+          entityId: numbers.planEntityId,
+          name,
+          expected: await readExpected(
+            pool,
+            view,
+            target,
+            numbers,
+            company,
+            running,
+            planId,
+          ),
+        });
+      return found;
     },
 
     /** DEMAND-1: what was really ordered of what is expected, whole lines; null

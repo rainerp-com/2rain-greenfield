@@ -1,17 +1,25 @@
 import {
+  changesLater,
   expectedNumbersOf,
+  keepsAfterArchive,
   orderTypesOf,
   parentOf,
+  planLinkOn,
   plannedNumbersOf,
   stagesOfRecord,
   type ExpectedDeclaration,
 } from '../../../canonical-model/src/expected-design.js';
 import { TIMES_A_YEAR } from '../../../canonical-model/src/expected-need.js';
+import {
+  archiveOperationOf,
+  endingLinks,
+} from '../../../canonical-model/src/kept-records.js';
 import { madePlanDeclared } from '../../../canonical-model/src/made-plan.js';
 import { neededOnOf } from '../../../canonical-model/src/enough.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { relationLabels } from '../relation-labels.js';
 import { type BuyingOrderChoice, writable } from './declare-buying-orders.js';
+import { setKeeps } from './declare-kept-while.js';
 import {
   type Json,
   type Outcome,
@@ -43,6 +51,8 @@ export interface ExpectedNeedHost {
   /** Orders the numbers can stand for, and their stages. */
   readonly orders: readonly BuyingOrderChoice[];
   readonly orderStages: readonly BuyingOrderChoice[];
+  /** Links to a record that can be a plan the numbers are tried in. */
+  readonly plans: readonly BuyingOrderChoice[];
 }
 
 type Row = Readonly<Json>;
@@ -145,6 +155,21 @@ export function expectedNeedHosts(def: Row): ExpectedNeedHost[] {
               value: String(relation.relationId),
               label: `${label(from)}${on[1] ? ` of ${label(on[1])}` : ''}, by “${names!(String(relation.relationId))}”`,
             })),
+            plans: own
+              .filter(
+                (r) =>
+                  r.required !== true &&
+                  isTenantId(target(r.targetEntity)) &&
+                  ofCompany(target(r.targetEntity)) &&
+                  !changesLater(def, String(r.relationId)) &&
+                  endingLinks(def as never, target(r.targetEntity)).some(
+                    (one) => one.relationId === r.relationId,
+                  ),
+              )
+              .map((r) => ({
+                value: String(r.relationId),
+                label: names!(String(r.relationId)),
+              })),
             pastAmounts: uniqueChoices(
               pasts.flatMap(({ amounts }) => amounts.map(named)),
             ),
@@ -201,12 +226,23 @@ export function applyExpectedNeed(
   const surfaces = list(authored, 'surfaces');
   if (!surfaces.some((one) => one.surfaceId === surfaceId && one.list))
     return fail(`${host.label} has no list to keep this on.`);
-  const write = (expected: ExpectedDeclaration | undefined) => {
+  const write = (
+    expected: ExpectedDeclaration | undefined,
+    apart: string | null = null,
+  ) => {
     authored.surfaces = surfaces.map((surface) => {
       if (surface.surfaceId !== surfaceId) return surface;
       const next = { ...(surface.list as Json) };
       delete next.expected;
-      return { ...surface, list: { ...next, ...(expected && { expected }) } };
+      delete next.expectedPlan;
+      return {
+        ...surface,
+        list: {
+          ...next,
+          ...(expected && { expected }),
+          ...(apart !== null && { expectedPlan: apart }),
+        },
+      };
     });
     return null;
   };
@@ -214,7 +250,8 @@ export function applyExpectedNeed(
   const standing = before.find((one) => one.entityId === host.entityId);
   if (patch.expecting === 'no')
     return standing
-      ? write(undefined)
+      ? // Numbers of plans stay there: set up again, they are kept apart again.
+        write(undefined, standing.plan ?? null)
       : fail(
           `${host.label} holds no expected numbers, so there is nothing to take off.`,
         );
@@ -262,6 +299,15 @@ export function applyExpectedNeed(
   if (new Set(kept).size !== kept.length)
     return fail(
       'Each of these stands in a field of its own, and none of them in the name.',
+    );
+  const apart = planLinkOn(authored, host.entityId);
+  if (apart !== null && patch.plan !== apart)
+    return fail(
+      `“${relationLabels(authored)(apart)}” keeps the numbers of ${host.label} that are only tried in a plan apart from the real ones. Name it again: without it they would be ordered in earnest.`,
+    );
+  if (!among(host.plans, patch.plan) || patch.plan === patch.thing)
+    return fail(
+      `Choose a link of ${host.label} to a record type you built for the plan a number is only tried in, or none. It is not the thing itself, may stay empty, and does not change on a saved record.`,
     );
   const { every } = patch;
   if (every === undefined)
@@ -382,6 +428,7 @@ export function applyExpectedNeed(
       return { entity, ...(not.length && { not }) };
     }),
     ...(patch.standsFor === 'everything' && { everything: true as const }),
+    ...(patch.plan && { plan: patch.plan }),
   };
   // What must be filled and the button would not fill: said now.
   const filled = new Set<unknown>([
@@ -415,6 +462,19 @@ export function applyExpectedNeed(
   ).expected;
   if (JSON.stringify(now) === JSON.stringify(expected))
     return fail(`${host.label} holds expected numbers in this way already.`);
+  // Thrown away, a plan is archived with its numbers still naming it.
+  if (patch.plan) {
+    const planId = target(relation(patch.plan)?.targetEntity);
+    const archive = archiveOperationOf(authored as never, planId);
+    if (archive && !keepsAfterArchive(authored, planId, patch.plan))
+      setKeeps(archive as Json, {
+        afterArchive: [
+          ...(((archive.effect as Json).keeps as { afterArchive?: string[] })
+            ?.afterArchive ?? []),
+          patch.plan,
+        ],
+      });
+  }
   return write(expected);
 }
 
@@ -480,6 +540,11 @@ export function expectedNeedSentences(from: Row, to: Row): string[] {
           : [
               'No plan counts them: orders from the buying list are not made of this kind of thing.',
             ]),
+        ...(one.plan
+          ? [
+              `A number that names a “${labelIn(to, one.planEntityId!)}” is only tried in that plan: it counts beside the real numbers in the list “What if”, orders nothing, and counts nowhere once that plan is archived, which can be done while its numbers still name it. The link is set when a number is made and never changes. “Take it over” makes real numbers of a plan’s, by one yes.`,
+            ]
+          : []),
         `It needs the right to create ${holder}, which some roles have already. No permission is added, and nothing happens by itself.`,
       ];
     }),

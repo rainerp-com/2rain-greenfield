@@ -221,8 +221,8 @@
       "name": "en-old-order-eats-each-week",
       "claim": "An open order without a day belongs to the week it was written in (silent harm: it eats up each new week).",
       "file": "packages/postgres-provider/src/expected-read.ts",
-      "original": "(l.${storage.id(line)} = ANY($4::uuid[]) OR h.${storage.id(host)} = ANY($4::uuid[]))",
-      "replacement": "($4::uuid[] IS NOT NULL)",
+      "original": "(l.${storage.id(line)} = ANY($3::uuid[]) OR h.${storage.id(host)} = ANY($3::uuid[]))",
+      "replacement": "($3::uuid[] IS NOT NULL)",
       "test": {
         "files": ["test/postgres/expected-need.test.ts"]
       },
@@ -275,6 +275,57 @@
           "file": "test/postgres/expected-need-real.test.ts",
           "name": "without the numbers there is no plan, and no smaller one",
           "expected": "'19 EA' !== '15 EA'"
+        }
+      ]
+    },
+    {
+      "name": "en-tried-is-ordered",
+      "claim": "A number that is only tried in a plan never counts in earnest (silent harm: 40 a week ordered).",
+      "file": "packages/postgres-provider/src/expected-read.ts",
+      "original": "THEN ${link} IS NULL",
+      "replacement": "THEN TRUE",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "both side by side, and nothing changes",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "en-judged-afterwards",
+      "claim": "A number kept after its week began judges nothing (silent harm: a method looks right).",
+      "file": "packages/canonical-model/src/expected-need.ts",
+      "original": "const writes = one.writes.filter(({ at: when }) => when <= began);",
+      "replacement": "const { writes } = one;",
+      "test": {
+        "files": ["test/unit/expected-need.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/expected-need.test.ts",
+          "name": "the number that counted when a week began is judged, none kept afterwards",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "en-link-forgotten",
+      "claim": "Set up again, the numbers of plans are kept apart again (silent harm: they are ordered in earnest).",
+      "file": "packages/customization/src/apply/declare-expected-need.ts",
+      "original": "if (apart !== null && patch.plan !== apart)",
+      "replacement": "if (apart !== null && false)",
+      "test": {
+        "files": ["test/unit/declare-expected-need-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/declare-expected-need-customize.test.ts",
+          "name": "numbers that are only tried stay apart, whatever is done to the design",
+          "expected": "."
         }
       ]
     }

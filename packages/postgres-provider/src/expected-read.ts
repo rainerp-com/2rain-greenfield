@@ -91,6 +91,7 @@ export function expectedNumbersIn(
             thingEntityId: thing.targetEntityId,
             pastEntityId: past.sourceEntityId,
             pastParentId: link(expected.past.parent)?.targetEntityId ?? null,
+            planEntityId: link(expected.plan)?.targetEntityId ?? null,
           },
         ]
       : [];
@@ -100,6 +101,29 @@ export function expectedNumbersIn(
  * so the stored record of the write says that this press made it. */
 export const keptRequestOf = (recordId: string) =>
   openedRecordKey(recordId, 'northstar.expected/kept request');
+
+/** One press at a time keeps, or takes over, numbers of a thing in a company. */
+export async function lockExpected(
+  client: PoolClient,
+  view: Pick<RequestRuntimeView, 'tenantId' | 'environmentId'>,
+  { entityId }: Pick<ExpectedNumbers, 'entityId'>,
+  company: string,
+  ids: readonly string[],
+): Promise<void> {
+  for (const id of [...new Set(ids)].sort())
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('northstar.expected:' || $1, 0))",
+      [
+        JSON.stringify([
+          view.tenantId,
+          view.environmentId,
+          company,
+          entityId,
+          id,
+        ]),
+      ],
+    );
+}
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const entityOf = (target: StorageTargetPayloadV1, entityId: string) => {
@@ -382,6 +406,23 @@ export async function thingsOf(
   );
 }
 
+/** A number that names a plan is tried in that one alone, while it is there;
+ * any other counts in earnest. */
+function inPlan(
+  target: StorageTargetPayloadV1,
+  numbers: ExpectedNumbers,
+  plan: string,
+): string {
+  if (numbers.plan === undefined || numbers.planEntityId === null)
+    return `${plan} IS NULL`;
+  const entity = entityOf(target, numbers.planEntityId);
+  const link = `r.${linkOf(target, numbers.plan)}`;
+  return `CASE WHEN ${plan} IS NULL THEN ${link} IS NULL
+               ELSE ${link} = ${plan} AND EXISTS (
+                 SELECT 1 FROM ${tableOf(entity)} w
+                  WHERE w.${quote(entity.recordIdentity.column)} = ${plan} AND ${live(entity, 'w', '$1::uuid')}) END`;
+}
+
 /** The numbers that count from the running week or month on, by thing. */
 export async function readKept(
   pool: Pool,
@@ -390,6 +431,9 @@ export async function readKept(
   numbers: ExpectedNumbers,
   company: string,
   from: string,
+  /** The numbers tried in this plan; null: the real ones, which name none. Those
+   * of an archived plan count nowhere, by the link that is stored. */
+  plan: string | null = null,
 ): Promise<ReadonlyMap<string, readonly KeptNumber[]>> {
   const entity = entityOf(target, numbers.entityId);
   const field = (id: string | undefined, as = 'text') => {
@@ -421,6 +465,7 @@ export async function readKept(
         WHERE ${live(entity, 'r', '$1::uuid')}
           AND r.${linkOf(target, numbers.thing)} IS NOT NULL
           AND ${field(numbers.likely, 'numeric')} IS NOT NULL
+          AND ${inPlan(target, numbers, '$4::uuid')}
           AND ${field(numbers.day, 'date')} < $3::date
           AND greatest(${field(numbers.day, 'date')}, ${field(numbers.until, 'date')}) >= $2::date
         LIMIT ${String(MOST + 1)}`,
@@ -428,6 +473,7 @@ export async function readKept(
         company,
         from,
         timeAfter(from, numbers.every, TIMES_A_YEAR[numbers.every]),
+        plan,
       ],
     ),
   );
@@ -589,6 +635,8 @@ export async function readExpected(
   numbers: ExpectedNumbers,
   company: string,
   running: RunningTime,
+  /** With the numbers of this plan above the real ones. */
+  plan: string | null = null,
 ): Promise<ReadonlyMap<string, ExpectedOfItem>> {
   const kept = await readKept(
     pool,
@@ -598,21 +646,44 @@ export async function readExpected(
     company,
     running.from,
   );
+  const tried =
+    plan === null
+      ? null
+      : await readKept(
+          pool,
+          view,
+          target,
+          numbers,
+          company,
+          running.from,
+          plan,
+        );
   const starts = startsFrom(running.from, numbers, TIMES_A_YEAR[numbers.every]);
+  /** What counts in each time: the plan's own number, else the real one. */
+  const countedOf = (thing: string) => {
+    const real = standingNumbers(kept.get(thing) ?? [], numbers.every, starts);
+    const inThis = standingNumbers(
+      tried?.get(thing) ?? [],
+      numbers.every,
+      starts,
+    );
+    return starts.flatMap((from) => {
+      const one = inThis.get(from) ?? real.get(from);
+      return one ? [[from, one] as const] : [];
+    });
+  };
   return new Map(
-    [...kept].map(([thing, own]) => [
+    [...new Set([...kept.keys(), ...(tried?.keys() ?? [])])].map((thing) => [
       thing,
       {
         every: numbers.every,
         everything: numbers.everything === true,
-        times: [...standingNumbers(own, numbers.every, starts)].map(
-          ([from, standing]) => ({
-            from,
-            to: timeAfter(from, numbers.every),
-            likely: standing.number.likely,
-            whose: whoseWords(standing),
-          }),
-        ),
+        times: countedOf(thing).map(([from, standing]) => ({
+          from,
+          to: timeAfter(from, numbers.every),
+          likely: standing.number.likely,
+          whose: whoseWords(standing),
+        })),
       },
     ]),
   );
@@ -844,6 +915,7 @@ export async function readHistories(
         WHERE r.tenant_id = north_star_internal.trusted_tenant_id()
           AND r.environment_id = north_star_internal.trusted_environment_id()
           AND r.${quote(entity.legalEntity!.column)} = $1::uuid
+          AND ${inPlan(target, numbers, 'NULL::uuid')}
         LIMIT ${String(MOST + 1)}`,
       [company],
     ),

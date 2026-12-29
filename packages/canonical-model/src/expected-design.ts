@@ -7,6 +7,7 @@
 import { buyingOrdersOf } from './buying-orders.js';
 import { enoughDeclared, neededOnOf } from './enough.js';
 import { itemFlowsOf } from './item-flow.js';
+import { laterLinks } from './link-later.js';
 import { madePlanDeclared } from './made-plan.js';
 import { TIMES_A_YEAR, type ExpectedEvery } from './expected-need.js';
 import {
@@ -18,6 +19,9 @@ import {
 } from './record-fact.js';
 
 export const EXPECTED_SURFACE_READER = 293;
+/** What tries numbers in a plan apart from the real ones: an older reader would
+ * count them in earnest. */
+export const EXPECTED_PLAN_SURFACE_READER = 294;
 
 /** Where the past is read: a list with a thing, a number and a day. */
 export interface ExpectedPast {
@@ -55,16 +59,41 @@ export interface ExpectedDeclaration {
   }[];
   /** They stand for everything that goes out, also into made parts. */
   readonly everything?: true | undefined;
+  /** Its link to a plan: a number with one counts in that plan alone, and only
+   * to be looked at beside the real one. */
+  readonly plan?: string | undefined;
 }
 export interface ExpectedNumbers extends ExpectedDeclaration {
   readonly entityId: string;
   readonly thingEntityId: string;
   readonly pastEntityId: string;
   readonly pastParentId: string | null;
+  readonly planEntityId: string | null;
 }
 
 const relationOf = (def: unknown, id: string | undefined) =>
   rows(def, 'relations').find((one) => active(one) && one.relationId === id);
+/** A record of the type can be archived while this link still names it. */
+export const keepsAfterArchive = (
+  def: unknown,
+  entityId: string,
+  relationId: string,
+): boolean =>
+  rows(def, 'operations').some((operation) => {
+    const effect = operation.effect as Json | undefined;
+    const { afterArchive = [] } = (effect?.keeps ?? {}) as {
+      afterArchive?: readonly string[];
+    };
+    return (
+      active(operation) &&
+      effect?.kind === 'archiveRecordEffect' &&
+      target(effect.entity) === entityId &&
+      afterArchive.includes(relationId)
+    );
+  });
+/** The company lets this link change on a saved record. */
+export const changesLater = (def: unknown, relationId: string): boolean =>
+  laterLinks(def).some((one) => one.relationId === relationId);
 /** Every kind of expected numbers of a design. */
 export function expectedNumbersOf(def: unknown): readonly ExpectedNumbers[] {
   return rows(def, 'surfaces').flatMap((surface) => {
@@ -83,6 +112,9 @@ export function expectedNumbersOf(def: unknown): readonly ExpectedNumbers[] {
             thingEntityId: target(thing.targetEntity),
             pastEntityId: target(past.sourceEntity),
             pastParentId: parent ? target(parent.targetEntity) : null,
+            planEntityId: expected.plan
+              ? target(relationOf(def, expected.plan)?.targetEntity)
+              : null,
           },
         ]
       : [];
@@ -301,6 +333,23 @@ export function expectedProblem(
     )
       return PAST_DAY_DIFFERS;
   }
+  if (declared.plan !== undefined) {
+    const plan = link(declared.plan);
+    if (
+      !plan ||
+      target(plan.sourceEntity) !== entityId ||
+      declared.plan === declared.thing ||
+      target(plan.targetEntity) === target(own.targetEntity) ||
+      !ofCompany(target(plan.targetEntity))
+    )
+      return 'a plan is a record of the same company that an expected number links to itself';
+    if (plan.required === true)
+      return 'the link to a plan stays optional: a number without one counts in earnest';
+    if (!keepsAfterArchive(def, target(plan.targetEntity), declared.plan))
+      return 'a plan can be archived while its numbers still name it: that is how it is thrown away';
+    if (changesLater(def, declared.plan))
+      return 'the link to a plan is set when a number is made and never changed afterwards';
+  }
   if (declared.ahead > TIMES_A_YEAR[declared.every])
     return 'expected numbers go at most a year ahead';
   return expectedNumbersOf(def).filter(
@@ -309,3 +358,22 @@ export function expectedProblem(
     ? 'one kind of thing has one kind of expected numbers'
     : null;
 }
+
+/** The link that keeps numbers of plans apart on the list of a record type, also
+ * after the numbers were taken off there. */
+export function planLinkOn(def: unknown, entityId: string): string | null {
+  const list = rows(def, 'surfaces').find(
+    (one) =>
+      one.surfaceId === `${entityId.replace(':entity.', ':surface.')}_list`,
+  )?.list as
+    { expected?: ExpectedDeclaration; expectedPlan?: string } | undefined;
+  return list?.expected?.plan ?? list?.expectedPlan ?? null;
+}
+export const keepsPlansApart = (def: unknown): boolean =>
+  rows(def, 'surfaces').some((one) => {
+    const list = (one.list ?? {}) as {
+      expected?: ExpectedDeclaration;
+      expectedPlan?: string;
+    };
+    return Boolean(list.expected?.plan ?? list.expectedPlan);
+  });

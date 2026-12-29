@@ -268,6 +268,7 @@ export function spareEngine(
           numbers.likely,
           numbers.until,
           numbers.madeBy,
+          numbers.plan,
           at.field.canonicalFieldId ?? undefined,
           ...(eaten.length ? [] : [numbers.past.amount, numbers.past.day]),
         ],

@@ -23,13 +23,18 @@ import { expectedNeedKind } from '../../packages/customization/src/change-kinds/
 import { expectedNeedOffers } from '../../packages/customization/src/change-kinds/declare-expected-need.js';
 import {
   beforeExpected,
+  DREAM,
+  DREAM_LISTS,
+  DREAMS,
   EXPECTED,
   FIRINGS,
   FIRING_THING,
   NEEDED_ON,
   OUTLOOK,
+  OUTLOOK_THING,
   outlook,
   SALE,
+  TRYING,
 } from '../helpers/expected.js';
 import {
   changed,
@@ -205,6 +210,47 @@ test('the lists, their rights and the button', () => {
       ?.entries.find(({ kind }) => kind === 'keepExpected');
   assert.equal(act(plain), undefined);
   assert.equal(act(expecting)!.operationId, `${ns}operation.${OUTLOOK}_create`);
+});
+
+test('numbers that are only tried stay apart, whatever is done to the design', () => {
+  const dreams = changed(plain, DREAM_LISTS);
+  const trying = changed(dreams, TRYING);
+  assert.equal(expectedNumbersOf(trying)[0]!.planEntityId, entity(DREAMS));
+  assert.match(
+    expectedNeedSentences(dreams, trying).join('\n'),
+    /only tried in that plan.*counts nowhere once that plan is archived/u,
+  );
+  // Set up without naming the link, they would be ordered in earnest.
+  assert.match(refused(trying, EXPECTED), /Name it again: without it/u);
+  // Nor after it was taken off in between.
+  const off = changed(trying, {
+    kind: EXPECTED.kind,
+    entity: EXPECTED.entity,
+    expecting: 'no',
+  });
+  assert.deepEqual(expectedNumbersOf(off), []);
+  assert.match(refused(off, EXPECTED), /Name it again: without it/u);
+  assert.deepEqual(changed(off, TRYING), trying);
+  // The link is set when a number is made, and nobody can let it change later.
+  const later = (design: Json) =>
+    customization.applyCustomizationPatches(
+      design,
+      [
+        customization.CustomizationPatchSchema.parse({
+          kind: 'declareLinkLater',
+          entity: entity(OUTLOOK),
+          links: [DREAM],
+          change: 'yes',
+        }),
+      ],
+      undefined,
+      true,
+    ) as unknown as { status: string };
+  assert.equal(later(trying).status, 'refused');
+  assert.match(
+    refused(plain, { ...EXPECTED, plan: OUTLOOK_THING }),
+    /for the plan a number is only tried in/u,
+  );
 });
 
 test('the form and the drafter ask for the same', () => {
