@@ -735,9 +735,11 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
         const company = program.companyId.toLowerCase();
         const own =
           memberships.length > 0 && memberships.every((id) => id === company);
+        const ofCompanies =
+          binding.resourceId === COMPANY_LIST_QUERY.sourceEntityId;
         const companyList =
+          ofCompanies &&
           binding.permissionId === COMPANY_LIST_QUERY.permissionId &&
-          binding.resourceId === COMPANY_LIST_QUERY.sourceEntityId &&
           binding.action === 'read' &&
           isRecord(input) &&
           input.kind === COMPANY_LIST_QUERY.policyInputKind &&
@@ -757,7 +759,7 @@ export class PostgresCurrentPolicyGateway implements CurrentPolicyGateway {
           isRecord(input) &&
           input.kind !== 'semanticOperationEligibilityPolicyInput' &&
           reusableReadDecision(input) &&
-          binding.resourceId !== COMPANY_LIST_QUERY.sourceEntityId &&
+          !ofCompanies &&
           result.rows.some(
             (row) =>
               row.record_mark === true &&
