@@ -26,6 +26,7 @@ import { stepDeadlineKind } from './declare-step-deadline.js';
 import { heldMoneyKind } from './declare-held-money.js';
 import { changeHistoryKind } from './declare-change-history.js';
 import { fileImportKind } from './declare-file-import.js';
+import { partnerCodesKind } from './declare-partner-codes.js';
 import { recordCodesKind } from './declare-record-codes.js';
 import { buyingOrdersKind } from './declare-buying-orders.js';
 import { costPlanKind } from './declare-cost-plan.js';
@@ -69,6 +70,7 @@ export { stepDeadlineKind } from './declare-step-deadline.js';
 export { heldMoneyKind, heldMoneySentences } from './declare-held-money.js';
 export { changeHistoryKind } from './declare-change-history.js';
 export { fileImportKind } from './declare-file-import.js';
+export { partnerCodesKind } from './declare-partner-codes.js';
 export { recordCodesKind } from './declare-record-codes.js';
 export { buyingOrdersKind } from './declare-buying-orders.js';
 export { costPlanKind } from './declare-cost-plan.js';
@@ -116,6 +118,7 @@ export const CHANGE_KINDS = Object.freeze([
   changeHistoryKind,
   fileImportKind,
   recordCodesKind,
+  partnerCodesKind,
   roleReadsKind,
   startingValueKind,
   preparedBillsKind,

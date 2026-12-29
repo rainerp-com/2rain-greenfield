@@ -28,6 +28,10 @@ import {
   declaresFileImport,
 } from '../../canonical-model/src/file-import.js';
 import {
+  bindPartnerCodes,
+  declaresPartnerCodes,
+} from '../../canonical-model/src/partner-codes.js';
+import {
   bindRecordCodes,
   declaresRecordCodes,
 } from '../../canonical-model/src/record-codes.js';
@@ -1506,6 +1510,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       recordCodes: bindRecordCodes(verificationPackageRevision),
+    };
+  }
+  // PARTNER-CODES-1: the types whose rows are the codes of a partner.
+  if (declaresPartnerCodes(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      partnerCodes: bindPartnerCodes(verificationPackageRevision),
     };
   }
   // BOOKS-MONTH-1: which parts a company added; the operation catalog's floor

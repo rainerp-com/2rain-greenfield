@@ -133,6 +133,8 @@ const KIND_EFFECTS: Readonly<
   declareFileImport: NONE,
   // SCAN-1: whoever may edit a record may put a code on it.
   declareRecordCodes: NONE,
+  // PARTNER-CODES-1: how records of a type are found, under its own rights.
+  declarePartnerCodes: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
   declareBudget: NONE,
   // NUMBER-OWN-1: who fills one text field, and what records are called by.
@@ -285,6 +287,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareFarDates: 'Says when a date is far away',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
+  declarePartnerCodes: 'Finds things by the codes of a partner',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',

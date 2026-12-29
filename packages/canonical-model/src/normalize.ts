@@ -814,6 +814,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // PARTNER-CODES-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.partnerCodes && {
+        partnerCodes: [...authored.partnerCodes].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // RECORD-FOLLOWS-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.recordFollowers && {

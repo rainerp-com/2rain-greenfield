@@ -46,6 +46,10 @@ import {
   declaresFileImport,
 } from './file-import.js';
 import {
+  PARTNER_CODE_OPERATION_READER,
+  declaresPartnerCodes,
+} from './partner-codes.js';
+import {
   RECORD_CODE_OPERATION_READER,
   declaresRecordCodes,
 } from './record-codes.js';
@@ -823,6 +827,9 @@ export function postingOperationReaderFloors(
   // SCAN-1: a runtime below this rung finds no record by a code.
   if (declaresRecordCodes(revision))
     declared.push(RECORD_CODE_OPERATION_READER);
+  // PARTNER-CODES-1: one below this would let a code stand for two records.
+  if (declaresPartnerCodes(revision))
+    declared.push(PARTNER_CODE_OPERATION_READER);
   if (declaresFileImportDesign(revision))
     declared.push(FILE_IMPORT_DESIGN_OPERATION_READER);
   // BUDGET-CHARTS-1: a runtime below this rung shows no budget.
