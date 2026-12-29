@@ -95,13 +95,17 @@ test('a credit with sales tax lowers the account of each line and gives each tax
         'a taxed supplier credit lowered another account than its line’s',
       );
       assert.deepEqual(await b.net(), {}, 'the books are not as before');
-      // A tax claimed by half stands in the cost: refused in words, as for goods.
+      // TAX-IN-COST-1: a tax claimed by half stands in the cost by half, and the
+      // credit takes both halves back from where they stand.
       const half = await w.supplied(['20', EXPENSE, 'ONLY-H']);
-      await w.supplierRefused(
-        await w.supplierCredit(half, [[half.lines[0]!, '20']]),
-        /was not claimed back in full, so it cannot be given back here/u,
-        'a credit gave back a tax that was not claimed',
+      const halved = await w.supplierCredit(half, [[half.lines[0]!, '20']]);
+      await b.issue(SUPPLIER_CREDIT, halved);
+      assert.deepEqual(
+        await accounts(halved),
+        ['1300 C 100', '2000 D 2200', '6000 C 2100'],
+        'a credit gave back another tax than was claimed',
       );
+      assert.deepEqual(await b.net(), {}, 'the books are not as before');
     },
     { drafts: true, initial: lineAccountInitial('taxed') },
   );

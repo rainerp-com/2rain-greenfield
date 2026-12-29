@@ -1,0 +1,201 @@
+{
+  "version": 1,
+  "packet": "TAX-IN-COST-1",
+  "entries": [
+    {
+      "name": "tic-split-hidden",
+      "claim": "Who may not read what the goods cost is not told how much of the tax is still in stock, how much is gone, nor on which record.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "  IF NOT north_star_internal.bill_cost_told(company,",
+      "replacement": "  IF false AND NOT north_star_internal.bill_cost_told(company,",
+      "test": {
+        "files": ["test/postgres/tax-in-cost-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost-rights.test.ts",
+          "name": "not to read arrivals’ costs: one total, and it is issued",
+          "expected": "the page tells 5\\.04"
+        },
+        {
+          "file": "test/postgres/tax-in-cost-rights.test.ts",
+          "name": "not to read what stock costs: one total, and it is issued",
+          "expected": "the page tells 5\\.04"
+        }
+      ]
+    },
+    {
+      "name": "tic-closed-record-unnamed",
+      "claim": "A record this person may not read is not named beside the amount that goes to it.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "  IF closed='[]' THEN RETURN plan; END IF;\n",
+      "replacement": "  RETURN plan;\n",
+      "test": {
+        "files": ["test/postgres/tax-in-cost-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost-rights.test.ts",
+          "name": "not the job: the amount, never which",
+          "expected": "falsy value"
+        }
+      ]
+    },
+    {
+      "name": "tic-price-asks-for-the-record",
+      "claim": "Another price on goods of a record this person may not read is refused, with tax as without.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "j->>'amount'<>'0' AND x->>'receivedPrice' IS NOT NULL LOOP",
+      "replacement": "false LOOP",
+      "test": {
+        "files": ["test/postgres/tax-in-cost-rights.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost-rights.test.ts",
+          "name": "another price still asks for both rights",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "tic-goes-back-with-its-tax",
+      "claim": "Goods sent back take along the tax that went into them.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "s.price_variance_minor+s.tax_variance_minor AS added_minor",
+      "replacement": "s.price_variance_minor AS added_minor",
+      "test": {
+        "files": ["test/postgres/tax-in-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "F2. a part billed, then the rest",
+          "expected": "purchase_price_variance"
+        },
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "F4. the paper says 8.41",
+          "expected": "stands on goods of this item"
+        },
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "G. sent back and credited: the tax leaves too",
+          "expected": "\\+ +accrued_liability: 4800"
+        },
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "the goods are locked for tax alone, at Issue and at the void",
+          "expected": "4800"
+        },
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "G. the void is the exact mirror, once",
+          "expected": "4800"
+        }
+      ]
+    },
+    {
+      "name": "tic-return-on-one-bill",
+      "claim": "A return line never stands on more of a bill with tax than that bill has left.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "  IF NEW.quantity>held AND",
+      "replacement": "  IF false AND",
+      "test": {
+        "files": ["test/postgres/tax-in-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "a return line of two bills with tax is refused",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "tic-credit-each-line-its-part",
+      "claim": "Each credited line gives back its own claimed part of a tax, not a share of the bill’s.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "sum((d->>'unrounded')::numeric * (100 - (d->>'recoverable')::numeric) * 0.01) AS unclaimed",
+      "replacement": "sum((d->>'unrounded')::numeric) * 0.25 AS unclaimed",
+      "test": {
+        "files": ["test/postgres/tax-in-cost-carried.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost-carried.test.ts",
+          "name": "two lines, one tax, claimed by half and whole",
+          "expected": "a line gave back the part of the other"
+        }
+      ]
+    },
+    {
+      "name": "tic-issue-locks-the-goods",
+      "claim": "Issue of a bill that only adds tax waits for whoever takes the same goods.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(north_star_internal.bill_tax_claims(facts->'billClaims',taxed->'allocations',facts->>'currency')) c WHERE c ? 'lineCostMinor'));\n",
+      "replacement": "    PERFORM north_star_internal.bill_price_lock(storage,company,ARRAY(SELECT (c->>'movementId')::uuid\n      FROM jsonb_array_elements(facts->'billClaims') c WHERE c ? 'lineCostMinor'));\n",
+      "test": {
+        "files": ["test/postgres/tax-in-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "the goods are locked for tax alone, at Issue and at the void",
+          "expected": "the Issue did not wait"
+        }
+      ]
+    },
+    {
+      "name": "tic-void-locks-the-goods",
+      "claim": "The void of a bill that only added tax waits for whoever takes the same goods.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "AND s.price_variance_minor::numeric+s.tax_variance_minor<>0));",
+      "replacement": "AND s.price_variance_minor<>0));",
+      "test": {
+        "files": ["test/postgres/tax-in-cost.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "the goods are locked for tax alone, at Issue and at the void",
+          "expected": "the void did not wait"
+        }
+      ]
+    },
+    {
+      "name": "tic-last-goods-only-rounding",
+      "claim": "The last goods of an item take along what stock holds beside their bill's share only when it is rounding: at most one cent for each movement since the arrival. More is never put on Price difference in silence.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": " AND abs(cents)<=moves",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tax-in-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost-back.test.ts",
+          "name": "10 at 12.50 with 8.75, 1 used: 9 go back",
+          "expected": "two cents were taken for the rounding of one movement"
+        }
+      ]
+    },
+    {
+      "name": "tic-books-nothing-left",
+      "claim": "The check of the books accepts a line gone whole that gave a cent more or less only when it leaves the item at 0 units and at exactly 0.00. A cent that stays on no goods is named.",
+      "file": "db/migrations/0404_tax_in_cost.sql",
+      "original": "    AND gave=takes\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tax-in-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost-back.test.ts",
+          "name": "3 at 10.01 go back at 30.02: the books are right",
+          "expected": "a cent stays on no goods and goes unnamed"
+        }
+      ]
+    }
+  ]
+}

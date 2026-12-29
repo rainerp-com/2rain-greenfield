@@ -1,5 +1,6 @@
 import type { StateWriter } from './record-state-move.js';
 import type { LegacyStockApproval } from './stock-accounting-approval.js';
+import { supplierCreditRefusal } from './supplier-credit-words.js';
 import { stockTransferSentence } from './stock-transfer-books.js';
 import {
   RETURN_VALUE_SENTENCE,
@@ -14015,13 +14016,16 @@ export function translateInventoryPostingError(error: unknown): unknown {
       ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
         named.startsWith('stockCost.beforeCost: ')
         ? stockCostSentence(named)
-        : /^billPrice\.before(?:Bill|Void): /u.test(named)
-          ? billPriceSentence(named)
-          : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
-            (stockFinishSentence(named) ??
-            stockTransferSentence(named) ??
-            stockDifferenceSentence(named) ??
-            STOCK_BOOKS_REFUSALS[named])
+        : // TAX-IN-COST-1: names how much one of two bills has left.
+          named.startsWith('supplierCredit.returnTwoBills: ')
+          ? supplierCreditRefusal(error)
+          : /^billPrice\.before(?:Bill|Void): /u.test(named)
+            ? billPriceSentence(named)
+            : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
+              (stockFinishSentence(named) ??
+              stockTransferSentence(named) ??
+              stockDifferenceSentence(named) ??
+              STOCK_BOOKS_REFUSALS[named])
       : undefined;
   if (booksRefusal)
     return postingError(

@@ -230,7 +230,7 @@ test(
         );
 
         await t.test(
-          'tax, no account to charge, and a charge that is not an expense are refused',
+          'no account to charge, and a charge that is not an expense, are refused; tax is not',
           async () => {
             const { item, line } = await stocked();
             const bill = await c.bill(1200);
@@ -243,10 +243,12 @@ test(
               );
               await run();
             };
+            // TAX-IN-COST-1: the charge is what the bill's own line cost, no more.
             await taxed(0.6, async () => {
+              await c.plan(bill, all(line));
               await assert.rejects(
-                c.plan(bill, all(line)),
-                /stockCost\.taxed/u,
+                c.plan(bill, { ...all(line), amount: '12.60' }),
+                /stockCost\.moreThanLeft: 1200/u,
               );
             });
             await assert.rejects(
