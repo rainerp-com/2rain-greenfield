@@ -34,6 +34,7 @@ import { tickRun } from '../../../packages/postgres-provider/src/tick-run.js';
 import { stockDifferenceRead } from '../../../packages/postgres-provider/src/stock-difference.js';
 import { returnCreditRead } from '../../../packages/postgres-provider/src/docgen-credit.js';
 import { chargesSoFar } from '../../../packages/postgres-provider/src/charge-so-far.js';
+import { priceOfTime } from '../../../packages/postgres-provider/src/price-of-time.js';
 import { unbilledLinesRead } from '../../../packages/postgres-provider/src/unbilled-lines-read.js';
 import { journalReversalsRead } from '../../../packages/postgres-provider/src/journal-reversals.js';
 import { NO_MAIL_SERVICE } from '../../../packages/runtime/src/mail-sender.js';
@@ -382,6 +383,8 @@ export async function createPilotApplication(options: {
         ratePrices: ratePrices(pool),
         // RUNNING-CHARGE-2: what each billed record has been charged so far.
         chargesSoFar: chargesSoFar(pool, queryGateway),
+        // OUTSIDE-1: what its agreed time comes to before it is out.
+        priceOfTime: priceOfTime(pool, queryGateway),
         // MARK-SENT-1: who sent an issued document, how, to whom and when.
         documentSends: documentSendReader(pool, queryGateway),
         // MONEY-ASKS-1: what a void said, and what it makes due again.

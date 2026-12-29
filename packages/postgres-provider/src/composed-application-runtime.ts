@@ -186,6 +186,7 @@ import {
   composedTaskInputReview,
 } from './bank-completion-review.js';
 import { chargesSoFar } from './charge-so-far.js';
+import { priceOfTime } from './price-of-time.js';
 import { preparedBills } from './prepared-bills.js';
 import { stockDifferenceRead } from './stock-difference.js';
 import { returnCreditRead } from './docgen-credit.js';
@@ -381,6 +382,8 @@ export interface ComposedApplicationRuntime {
   /** RENTAL-FORMS-1: the price form of a record a rate plan bills. */
   readonly ratePrices: ReturnType<typeof ratePrices>;
   readonly chargesSoFar: ReturnType<typeof chargesSoFar>;
+  /** OUTSIDE-1: what the agreed time of a record comes to, before it is out. */
+  readonly priceOfTime: ReturnType<typeof priceOfTime>;
   readonly preparedBills: ReturnType<typeof preparedBills>;
   /** RETURN-CREDIT-1: billed goods that came back, on the pages. */
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
@@ -793,6 +796,7 @@ export async function createComposedApplicationRuntime(
       ),
       ratePrices: ratePrices(runtimePool),
       chargesSoFar: chargesSoFar(runtimePool, queryGateway),
+      priceOfTime: priceOfTime(runtimePool, queryGateway),
       preparedBills: preparedBills(runtimePool, queryGateway),
       stockDifferences: stockDifferenceRead(runtimePool, queryGateway),
       returnCredit: returnCreditRead(

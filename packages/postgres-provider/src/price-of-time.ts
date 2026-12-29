@@ -1,0 +1,753 @@
+import type { StorageTargetPayloadV1 } from '@north-star/compiler';
+import type { Pool } from 'pg';
+
+import {
+  billingEvidenceQuery,
+  type AuthoredBillingPlan,
+} from '../../canonical-model/src/billing.js';
+import { billedWithin } from '../../canonical-model/src/billing-family.js';
+import { centsAmount } from '../../canonical-model/src/billing-running-charge.js';
+import { pricedItemMissing } from '../../canonical-model/src/billing-refusals.js';
+import { byLineName } from '../../canonical-model/src/billing-together.js';
+import {
+  engagementsWithUse,
+  SERVICE_USE_LATEST,
+} from '../../canonical-model/src/service-evidence.js';
+import {
+  TIME_PRICE,
+  TIME_PRICE_PROVIDER,
+} from '../../canonical-model/src/time-price-source.js';
+import { companyMomentWords } from '../../runtime/src/company-time.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { parsePinnedOperationCatalog } from '../../runtime/src/semantic-operation-gateway.js';
+import {
+  registeredSemanticQueryFromPinnedView,
+  SEMANTIC_QUERY_REQUEST_VERSION,
+  type RegisteredQueryDefinition,
+  type SemanticQueryGateway,
+  type SemanticRecordDto,
+} from '../../runtime/src/semantic-query-gateway.js';
+import { correctedUse, liveBookings } from './billing-corrected.js';
+import {
+  bindingRefusal,
+  refuseStoppedCharge,
+  stagesOf,
+  stoppedSentence,
+} from './billing-generate.js';
+import {
+  billedLines,
+  MOST_LINES,
+  tooManyLines,
+  type BilledLine,
+  type LineTable,
+} from './billing-members.js';
+import {
+  billingPlannedPrice,
+  billingPlansIn,
+  readServiceUse,
+  recordsOfQuotes,
+} from './billing-quote.js';
+import { readPageRows } from './charge-page.js';
+import { maySeeReads, ruleReads, storageOf } from './charge-so-far.js';
+import { registerEngineSourceReader } from './engine-source-reads.js';
+import {
+  joinOrOpenReadSnapshot,
+  ReadSnapshotIntegrityError,
+  ReadSnapshotPolicyChangedError,
+  ReadSnapshotScopeError,
+  withTrustedRequestRead,
+} from './request-context.js';
+
+/**
+ * OUTSIDE-1: what the agreed time of a saved record comes to, with all its
+ * lines, before it is handed over. Each price rule is asked for its whole time
+ * through the review and the calculation that bill it (`billingPlannedPrice`);
+ * this only finds the rules, the dates and the reasons, and adds cents.
+ *
+ * It is the whole or it is no total: a rule that cannot tell its price, or a
+ * line this person may not read, leaves none. A price is never guessed as 0.
+ */
+export interface PricedPart {
+  readonly recordId: string;
+  /** Null: the record itself. */
+  readonly name: string | null;
+  readonly amount?: string;
+  readonly currency?: string;
+  /** Why there is no amount, or what it takes for granted. */
+  readonly said: readonly string[];
+}
+export type PriceOfTime =
+  | { readonly status: 'withheld' }
+  | {
+      readonly status: 'price' | 'refused';
+      readonly total?: string;
+      readonly currency?: string;
+      readonly parts: readonly PricedPart[];
+      /** About the whole: when it was asked, what is not in it, why no total. */
+      readonly said: readonly string[];
+    };
+
+const CONCURRENCY = 4;
+/** How long a page of records is worked out before the rest say so. */
+const PAGE_MS = 2_000;
+/** How many lines without a price are called by name. */
+const NAMED = 6;
+const HIDDEN =
+  'Not everything on this record is shown to you, so there is no total.';
+const HANDED_OVER =
+  'It was handed over, so the time it is really out counts now. “Charge so far” tells that.';
+const FOR_ONE =
+  'Nothing is booked on it yet: this is for one, in the dates agreed here.';
+
+type Bindings = NonNullable<AuthoredBillingPlan['bindings']>;
+interface Rule {
+  readonly plan: ReturnType<typeof billingPlansIn>[number];
+  readonly bindings: Bindings;
+  readonly quote: RegisteredQueryDefinition;
+  readonly typeId: string;
+}
+type Entity = StorageTargetPayloadV1['entities'][number];
+interface Lines extends LineTable {
+  readonly rules: readonly Rule[];
+}
+interface Family {
+  readonly entity: Entity;
+  readonly rules: readonly Rule[];
+  readonly lines: readonly Lines[];
+}
+
+/** The rules of a record type and of each type of its lines. */
+function familyOf(
+  view: RequestRuntimeView,
+  storage: StorageTargetPayloadV1,
+  entityId: string,
+): Family | null {
+  const all = billingPlansIn(view.projections.surface.payload).flatMap(
+    (plan): Rule[] => {
+      const { bindings } = plan;
+      const quote =
+        bindings?.agreedInterval &&
+        registeredSemanticQueryFromPinnedView(view, bindings.quoteQueryId);
+      return quote &&
+        quote.queryType === 'get' &&
+        quote.legalEntityScope?.cardinality === 'exactlyOne'
+        ? [{ plan, bindings: bindings!, quote, typeId: quote.sourceEntityId }]
+        : [];
+    },
+  );
+  const of = (typeId: string) => all.filter((rule) => rule.typeId === typeId);
+  const table = (typeId: string) =>
+    storage.entities.find((one) => one.entityId === typeId);
+  const entity = table(entityId);
+  if (!entity?.legalEntity) return null;
+  const lines = storage.relations.flatMap((relation): Lines[] => {
+    const line =
+      relation.ownership === 'parentScopedChild' &&
+      relation.targetEntityId === entityId
+        ? table(relation.sourceEntityId)
+        : undefined;
+    return line?.legalEntity
+      ? [
+          {
+            entity: line,
+            parent: relation.relationColumn.physicalName,
+            rules: of(line.entityId),
+          },
+        ]
+      : [];
+  });
+  const rules = of(entityId);
+  return rules.length || lines.some((one) => one.rules.length)
+    ? { entity, rules, lines }
+    : null;
+}
+
+/** The readings a rule also goes by, as their fields are called. */
+function metersOf(
+  view: RequestRuntimeView,
+  { plan, bindings }: Rule,
+): readonly string[] | null {
+  const { arrearsSource, meterReadings } = bindings;
+  const fields = [
+    ...(arrearsSource?.kind === 'periodMeter'
+      ? [
+          arrearsSource.openingReadingFieldId,
+          arrearsSource.closingReadingFieldId,
+        ]
+      : []),
+    ...(meterReadings ?? []).flatMap(({ readings }) =>
+      readings.map(({ readingFieldId }) => readingFieldId),
+    ),
+  ];
+  if (!fields.length && !plan.components.some(({ kind }) => kind === 'meter'))
+    return null;
+  const { surfaces } = view.projections.surface.payload as {
+    readonly surfaces?: readonly {
+      readonly fields?: readonly {
+        readonly fieldId?: string;
+        readonly label?: string;
+      }[];
+    }[];
+  };
+  return fields.flatMap(
+    (id) =>
+      surfaces
+        ?.flatMap((surface) => surface.fields ?? [])
+        .find((field) => field.fieldId === id && field.label)?.label ?? [],
+  );
+}
+const meterWords = (names: readonly string[]) =>
+  `Its price also goes by a meter${names.length ? ` (${names.map((name) => `“${name}”`).join(', ')})` : ''}. What that will read is not known yet, so no price can be told.`;
+
+const isSnapshotLost = (error: unknown) =>
+  error instanceof ReadSnapshotPolicyChangedError ||
+  error instanceof ReadSnapshotIntegrityError ||
+  error instanceof ReadSnapshotScopeError;
+
+function whyNot(error: unknown): string {
+  const stopped = stoppedSentence(error);
+  if (stopped !== null) return stopped;
+  const why = bindingRefusal(error);
+  if (why === null) return 'Its price could not be worked out.';
+  if (why === pricedItemMissing().sentence)
+    return 'Its price goes by what is booked on it, and nothing is booked yet.';
+  return `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.$/u, '')}.`;
+}
+
+export function priceOfTime(
+  pool: Pool,
+  queryGateway: SemanticQueryGateway,
+  /** A clock that only goes forward. */
+  now: () => number = () => performance.now(),
+) {
+  const onClient =
+    (view: RequestRuntimeView) =>
+    <T>(run: Parameters<typeof withTrustedRequestRead<T>>[2]) =>
+      withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        run,
+      );
+
+  /** One record by one query, or null where it is not this person's to read. */
+  async function readBy(
+    view: RequestRuntimeView,
+    company: string,
+    query: Rule['quote'],
+    recordId: string,
+  ) {
+    const args = {
+      recordId,
+      ...(query.legalEntityScope && {
+        [query.legalEntityScope.operand.parameterId]: company,
+      }),
+    };
+    const result = await queryGateway.invoke(view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: query.queryId,
+      arguments: args,
+    });
+    const [record] = result.records;
+    return result.outcome === 'exact' && record?.recordId === recordId
+      ? { result, record, args }
+      : null;
+  }
+  type Read = NonNullable<Awaited<ReturnType<typeof readBy>>>;
+
+  /** The dates a rule by use will bill, or why they cannot be told: once it was
+   * out real use counts, and the price of a plan is the price of one. */
+  async function bookedFor(
+    view: RequestRuntimeView,
+    company: string,
+    rule: Rule,
+    record: SemanticRecordDto,
+  ): Promise<
+    | { readonly refused: string }
+    | {
+        readonly dates: { readonly start: string; readonly end: string } | null;
+      }
+  > {
+    const source = billingEvidenceQuery(rule.bindings.arrearsSource)!;
+    const { snapshot } = await readServiceUse(
+      { view, gateway: queryGateway },
+      { companyId: company, asOf: SERVICE_USE_LATEST },
+      record,
+      source,
+    );
+    if (engagementsWithUse(snapshot, source.subjectId).length)
+      return { refused: HANDED_OVER };
+    const bookings = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).flatMap((op) =>
+      op.lifecycle === 'active' && 'booking' in op && op.booking
+        ? [op.booking]
+        : [],
+    );
+    // What is asked for by kind is booked beside it until one is picked.
+    const roles = new Set([
+      source.subjectId,
+      ...bookings.flatMap((one) =>
+        'names' in one && one.names?.slotId === source.subjectId
+          ? [one.slotId]
+          : [],
+      ),
+    ]);
+    const live = (
+      await liveBookings(
+        { view, queryGateway, company, recordId: record.recordId },
+        source.queryId,
+      )
+    )?.bookings.filter(({ slotId }) => roles.has(slotId));
+    if (!live) throw new Error('Its bookings cannot be read');
+    const many = live.reduce((sum, one) => sum + Number(one.quantity ?? 1), 0);
+    if (live.length && many !== 1)
+      return {
+        refused: `${String(many)} are booked on it, and its price goes by how many are really handed over, so none can be told before that.`,
+      };
+    const [booked] = live;
+    if (!booked)
+      return bookings.some(
+        ({ slotId, kind }) => slotId === source.subjectId && kind === 'pool',
+      )
+        ? {
+            refused:
+              'Nothing is booked on it yet, and its price goes by how many are.',
+          }
+        : { dates: null };
+    const iso = (instant: string) => new Date(instant).toISOString();
+    return {
+      dates: { start: iso(booked.agreed.start), end: iso(booked.agreed.end) },
+    };
+  }
+
+  async function priceBy(
+    view: RequestRuntimeView,
+    company: string,
+    rule: Rule,
+    { result, record, args }: Read,
+  ): Promise<
+    | { readonly refused: string }
+    | {
+        readonly cents: bigint;
+        readonly currency: string;
+        readonly asOf: string;
+        readonly forOne: boolean;
+      }
+  > {
+    const meters = metersOf(view, rule);
+    if (meters) return { refused: meterWords(meters) };
+    const byUse = billingEvidenceQuery(rule.bindings.arrearsSource);
+    const booked = byUse && (await bookedFor(view, company, rule, record));
+    if (booked && 'refused' in booked) return booked;
+    const told = byUse
+      ? await correctedUse(
+          { view, queryGateway, company, recordId: record.recordId },
+          rule,
+        )
+      : null;
+    const price = await billingPlannedPrice(
+      pool,
+      {
+        view,
+        definition: rule.quote,
+        arguments: args,
+        result,
+        gateway: queryGateway,
+      },
+      {
+        record: {},
+        booked: booked ? (booked.dates ?? 'asAgreed') : null,
+        since: told?.since,
+        again: told?.again,
+      },
+    );
+    return {
+      cents: BigInt(price.cents),
+      currency: price.currency,
+      asOf: price.asOf,
+      forOne: booked?.dates === null,
+    };
+  }
+
+  /** What Generate charges would refuse of the record or of a line, in the same
+   * words: its stage, or a total agreed for it. */
+  async function stopOf(
+    view: RequestRuntimeView,
+    company: string,
+    storage: StorageTargetPayloadV1,
+    entity: Entity,
+    record: { readonly recordId: string; readonly revision: number },
+    preconditions: readonly unknown[],
+  ): Promise<string | null> {
+    for (const precondition of preconditions)
+      try {
+        await refuseStoppedCharge({
+          view,
+          storage,
+          entity,
+          company,
+          recordId: record.recordId,
+          expectedRevision: record.revision,
+          tenantScope: {
+            tenantId: view.tenantId,
+            environmentId: view.environmentId,
+          },
+          precondition,
+          onClient: onClient(view),
+        });
+      } catch (error) {
+        const said = stoppedSentence(error);
+        if (said === null) throw error;
+        return said;
+      }
+    return null;
+  }
+
+  async function wholeOf(
+    view: RequestRuntimeView,
+    company: string,
+    storage: StorageTargetPayloadV1,
+    family: Family,
+    of: { readonly recordId: string; readonly revision: number },
+    found: readonly { readonly of: Lines; readonly lines: BilledLine[] }[],
+  ): Promise<PriceOfTime> {
+    const refused = (...said: string[]): PriceOfTime => ({
+      status: 'refused',
+      parts: [],
+      said,
+    });
+    const priced = found.filter((one) => one.of.rules.length);
+    if (priced.reduce((n, { lines }) => n + lines.length, 0) > MOST_LINES)
+      return refused(tooManyLines());
+    // First of all, whether this person may read each part of it: the lines
+    // were found without asking that, and none is named before it is known.
+    const asked: {
+      readonly name: string | null;
+      readonly entity: Entity;
+      readonly record: { readonly recordId: string; readonly revision: number };
+      readonly rules: { readonly rule: Rule; readonly read: Read }[];
+    }[] = [];
+    for (const one of [
+      { name: null, entity: family.entity, rules: family.rules, record: of },
+      ...priced.flatMap(({ of: { entity, rules }, lines }) =>
+        lines.map((record) => ({ name: record.name, entity, rules, record })),
+      ),
+    ]) {
+      const rules = [];
+      for (const rule of one.rules) {
+        const read = await recordsOfQuotes(() =>
+          readBy(view, company, rule.quote, one.record.recordId),
+        );
+        if (!read) return refused(HIDDEN);
+        rules.push({ rule, read });
+      }
+      asked.push({ ...one, rules });
+    }
+    const generates = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    );
+    const pressed = ({ plan }: Rule) =>
+      generates.find(
+        (op) => op.operationId === plan.bindings?.drafts?.generateOperationId,
+      )?.precondition;
+    const parts: (PricedPart & { readonly cents?: bigint })[] = [];
+    const moments: string[] = [];
+    let zone: string | null = null;
+    for (const { name, entity, record, rules } of asked) {
+      const own = rules.map(({ rule }) => stagesOf(rule.plan, pressed(rule)));
+      const stop = await stopOf(view, company, storage, entity, record, [
+        ...new Set(
+          name === null
+            ? [
+                ...own,
+                // The one press that bills its lines with it.
+                ...priced.flatMap(({ of: { rules } }) =>
+                  rules.flatMap((rule) =>
+                    billedWithin(rule.plan) ? [pressed(rule)] : [],
+                  ),
+                ),
+              ]
+            : own,
+        ),
+      ]);
+      const base = { recordId: record.recordId, name };
+      if (stop !== null) {
+        parts.push({ ...base, said: [stop] });
+        continue;
+      }
+      if (!rules.length) continue;
+      const amounts: { readonly cents: bigint; readonly currency: string }[] =
+        [];
+      const why = new Set<string>();
+      let forOne = false;
+      for (const { rule, read } of rules)
+        try {
+          const price = await priceBy(view, company, rule, read);
+          if ('refused' in price) why.add(price.refused);
+          else {
+            amounts.push(price);
+            moments.push(price.asOf);
+            zone ??= rule.bindings.agreedInterval!.zone;
+            forOne ||= price.forOne;
+          }
+        } catch (error) {
+          if (isSnapshotLost(error)) throw error;
+          why.add(whyNot(error));
+        }
+      const currency = amounts[0]?.currency;
+      if (amounts.some((one) => one.currency !== currency))
+        why.add('Its price rules use two currencies.');
+      const cents = amounts.reduce((sum, one) => sum + one.cents, 0n);
+      parts.push({
+        ...base,
+        ...(!why.size &&
+          currency !== undefined && {
+            cents,
+            amount: centsAmount(cents),
+            currency,
+          }),
+        said: why.size ? [...why] : forOne ? [FOR_ONE] : [],
+      });
+    }
+    parts.sort(byLineName);
+    const shown = parts.map(({ recordId, name, amount, currency, said }) => ({
+      recordId,
+      name,
+      ...(amount !== undefined && { amount, currency }),
+      said,
+    })) as PricedPart[];
+    const without = await withoutPrice(view, company, found);
+    const none = (why: string): PriceOfTime => ({
+      status: 'refused',
+      parts: shown,
+      said: [why, ...without],
+    });
+    if (!parts.length) return none('Nothing on it has a price by time yet.');
+    if (parts.some(({ cents }) => cents === undefined))
+      return none(
+        parts.length > 1
+          ? 'There is no total, because the price of a part of it cannot be told.'
+          : 'There is no price.',
+      );
+    const [{ currency }] = parts as [PricedPart];
+    if (parts.some((part) => part.currency !== currency))
+      return none(
+        'There is no total, because it has prices in two currencies.',
+      );
+    return {
+      status: 'price',
+      total: centsAmount(parts.reduce((sum, { cents }) => sum + cents!, 0n)),
+      currency: currency!,
+      parts: shown,
+      said: [
+        `Before tax, at the prices known on ${companyMomentWords(moments.sort().at(-1)!, zone)}. A price published later may change it.`,
+        ...without,
+      ],
+    };
+  }
+
+  /** The lines no price rule is for, by name where this person may read them. */
+  async function withoutPrice(
+    view: RequestRuntimeView,
+    company: string,
+    found: readonly { readonly of: Lines; readonly lines: BilledLine[] }[],
+  ): Promise<string[]> {
+    const names: string[] = [];
+    let more = false;
+    let kinds = false;
+    for (const { of, lines } of found) {
+      if (of.rules.length) continue;
+      const read = pinnedRecordReadQuery(view, of.entity.entityId);
+      if (
+        !read ||
+        (await queryGateway.previewEligibility(view, read.queryId, company)) !==
+          'eligible'
+      ) {
+        kinds = true;
+        continue;
+      }
+      for (const line of lines) {
+        if (names.length === NAMED) {
+          more = true;
+          break;
+        }
+        if (await readBy(view, company, read as Rule['quote'], line.recordId))
+          names.push(line.name);
+        else more = true;
+      }
+    }
+    return [
+      ...(names.length || more
+        ? [
+            `Not in it, because they have no price by time: ${[...names, ...(more ? ['others'] : [])].join(', ')}.`,
+          ]
+        : []),
+      // Said of the kind, whether there is one or not.
+      ...(kinds
+        ? ['Lines of a kind that is not shown to you are not in it.']
+        : []),
+    ];
+  }
+
+  /** Whether this person may read every price a record of this type goes by. */
+  const mayRead = (
+    view: RequestRuntimeView,
+    company: string,
+    family: Family,
+  ): Promise<boolean> =>
+    maySeeReads(
+      queryGateway,
+      view,
+      [
+        ...new Set(
+          [
+            ...family.rules,
+            ...family.lines.flatMap(({ rules }) => rules),
+          ].flatMap(({ bindings }) => ruleReads(view, bindings)),
+        ),
+      ],
+      [family.entity.entityId],
+      company,
+    );
+
+  return {
+    async mayRead(
+      view: RequestRuntimeView,
+      entityId: string,
+      company: string,
+    ): Promise<boolean> {
+      const family = familyOf(view, await storageOf(pool, view), entityId);
+      return family !== null && mayRead(view, company, family);
+    },
+    /** By record; null: this type has no price by time. */
+    read: (
+      view: RequestRuntimeView,
+      asked: {
+        readonly entityId: string;
+        readonly company: string;
+        readonly records: readonly {
+          readonly recordId: string;
+          readonly revision: number;
+        }[];
+      },
+    ): Promise<ReadonlyMap<string, PriceOfTime> | null> =>
+      joinOrOpenReadSnapshot(pool, async () => {
+        const { company, records } = asked;
+        const storage = await storageOf(pool, view);
+        const family = familyOf(view, storage, asked.entityId);
+        if (!family) return null;
+        if (!(await mayRead(view, company, family)))
+          return new Map(
+            records.map(({ recordId }) => [recordId, { status: 'withheld' }]),
+          );
+        const found = await onClient(view)(async (client) => {
+          const all = [];
+          for (const of of family.lines)
+            all.push({
+              of,
+              lines: (
+                await billedLines(
+                  client,
+                  view,
+                  of,
+                  {
+                    tenantId: view.tenantId,
+                    environmentId: view.environmentId,
+                    company,
+                  },
+                  records.map(({ recordId }) => recordId),
+                )
+              ).filter((line) => !line.archived),
+            });
+          return all;
+        });
+        const until = now() + PAGE_MS;
+        const byId = new Map(records.map((one) => [one.recordId, one]));
+        return readPageRows([...byId.keys()], CONCURRENCY, async (recordId) => {
+          if (recordId !== records[0]!.recordId && now() > until)
+            return {
+              status: 'refused' as const,
+              parts: [],
+              said: [
+                'The records on this page take too long to work out together. Open this record to see its price.',
+              ],
+            };
+          return wholeOf(
+            view,
+            company,
+            storage,
+            family,
+            byId.get(recordId)!,
+            found.map(({ of, lines }) => ({
+              of,
+              lines: lines.filter((line) => line.record === recordId),
+            })),
+          );
+        });
+      }),
+  };
+}
+
+/** What stands beside the figure of a list: each reason once, with its line. */
+const noteOf = (price: Exclude<PriceOfTime, { status: 'withheld' }>): string =>
+  [
+    ...price.said,
+    ...price.parts.flatMap(({ name, said }) =>
+      said.map((words) => (name === null ? words : `${name}: ${words}`)),
+    ),
+  ].join(' ');
+
+const typeOf = (view: RequestRuntimeView, figureId: string): string => {
+  const figure = (view.engines?.figures ?? []).find(
+    (one) => one.figureId === figureId,
+  );
+  if (!figure) throw new Error(`No price of time behind ${figureId}`);
+  return figure.ofTypeId;
+};
+
+registerEngineSourceReader({
+  provider: TIME_PRICE_PROVIDER,
+  mayFigure: ({ view, company, pool, queryGateway }, figureId) =>
+    priceOfTime(pool, queryGateway).mayRead(
+      view,
+      typeOf(view, figureId),
+      company,
+    ),
+  shownFigure: async (
+    { view, company, pool, queryGateway },
+    figureId,
+    records,
+  ) => {
+    const read = await priceOfTime(pool, queryGateway)
+      .read(view, {
+        entityId: typeOf(view, figureId),
+        company,
+        records: records.map(({ recordId, revision }) => ({
+          recordId,
+          revision,
+        })),
+      })
+      .catch(() => null);
+    return new Map(
+      records.map(({ recordId }) => {
+        const price = read?.get(recordId);
+        return [
+          recordId,
+          !price || price.status === 'withheld'
+            ? { [TIME_PRICE.note]: 'The price cannot be shown now.' }
+            : {
+                ...(price.status === 'price' && {
+                  [figureId]: price.total!,
+                  [TIME_PRICE.currency]: price.currency!,
+                }),
+                [TIME_PRICE.note]: noteOf(price),
+              },
+        ];
+      }),
+    );
+  },
+});

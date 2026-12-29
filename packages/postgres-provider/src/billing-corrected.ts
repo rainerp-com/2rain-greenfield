@@ -65,12 +65,8 @@ export interface CorrectedUse {
   readonly exchanged: boolean;
 }
 
-/**
- * How the use a rule bills by was put right since it was recorded, under the
- * same read that rule makes of it; null where the owner does not let it be
- * corrected, and nothing is asked there.
- */
-export async function correctedUse(
+/** What stands booked on a record now, by the read a rule bills its use by. */
+export async function liveBookings(
   {
     view,
     queryGateway,
@@ -82,23 +78,9 @@ export async function correctedUse(
     readonly company: string;
     readonly recordId: string;
   },
-  plan: { readonly bindings?: BillingPlan['bindings'] | undefined },
-): Promise<CorrectedUse | null> {
-  const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
-  if (
-    !source ||
-    !parsePinnedOperationCatalog(view.projections.operation.payload).some(
-      (op) =>
-        op.lifecycle === 'active' &&
-        'booking' in op &&
-        op.booking?.slotId === source.subjectId &&
-        op.booking.operation === 'correctActuals' &&
-        op.booking.records !== 'pauses' &&
-        op.booking.records !== 'moments',
-    )
-  )
-    return null;
-  const query = registeredSemanticQueryFromPinnedView(view, source.queryId);
+  queryId: string,
+) {
+  const query = registeredSemanticQueryFromPinnedView(view, queryId);
   const field =
     query && 'readModel' in query
       ? query.readModel?.resultFields.usage
@@ -118,7 +100,34 @@ export async function correctedUse(
       }),
     },
   });
-  const answer = BookingOwnerLiveSchema.parse(records[0]?.values[field]);
+  return BookingOwnerLiveSchema.parse(records[0]?.values[field]);
+}
+
+/**
+ * How the use a rule bills by was put right since it was recorded, under the
+ * same read that rule makes of it; null where the owner does not let it be
+ * corrected, and nothing is asked there.
+ */
+export async function correctedUse(
+  reads: Parameters<typeof liveBookings>[0],
+  plan: { readonly bindings?: BillingPlan['bindings'] | undefined },
+): Promise<CorrectedUse | null> {
+  const source = billingEvidenceQuery(plan.bindings?.arrearsSource);
+  if (
+    !source ||
+    !parsePinnedOperationCatalog(reads.view.projections.operation.payload).some(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === source.subjectId &&
+        op.booking.operation === 'correctActuals' &&
+        op.booking.records !== 'pauses' &&
+        op.booking.records !== 'moments',
+    )
+  )
+    return null;
+  const answer = await liveBookings(reads, source.queryId);
+  if (!answer) return null;
   const ofRole = <T extends { readonly slotId: string }>(
     rows: readonly T[] | undefined,
   ) => rows?.find((row) => row.slotId === source.subjectId);

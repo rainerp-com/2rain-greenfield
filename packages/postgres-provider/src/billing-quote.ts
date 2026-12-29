@@ -295,12 +295,19 @@ export type BillingServiceReview =
     }
   | { readonly kind: 'quote'; readonly result: ReadModelResult };
 
+const recordsOnly = new AsyncLocalStorage<true>();
+/** OUTSIDE-1: a quote asked in `read` gives its record, under the same rights,
+ * and no review of the time until now: a plan has none yet. */
+export const recordsOfQuotes = <T>(read: () => Promise<T>): Promise<T> =>
+  recordsOnly.run(true, read);
+
 export function billingQuoteReadModel(
   pool: Pool,
 ): SemanticQueryReadModelExecutor {
   return async (request) => {
     const { result } = request;
     if (result.outcome !== 'exact' || !result.records.length) return result;
+    if (recordsOnly.getStore()) return result;
     const reviewed = await billingServiceReview(pool, request);
     return reviewed.result;
   };
@@ -367,8 +374,10 @@ export function billingServiceReview(
 export interface PlannedDates {
   /** Instants that stand in for the record's own dates, by field. */
   readonly record: Readonly<Record<string, string>>;
-  /** The booked time, for a rule that bills from hand-over to return. */
-  readonly booked: { readonly start: string; readonly end: string } | null;
+  /** The booked time, for a rule that bills from hand-over to return;
+   * `asAgreed`: nothing is booked, and the record's own dates stand in. */
+  readonly booked:
+    { readonly start: string; readonly end: string } | 'asAgreed' | null;
   /** The last use as a correction would leave it; null when none is left. */
   readonly use?: PlannedUse | null;
   /** RENT-STOPS-1: one stop or collection of it as it would be put right. */
@@ -389,6 +398,8 @@ export async function billingPlannedPrice(
 ): Promise<{
   readonly currency: string;
   readonly cents: string;
+  /** The moment its prices were read at. */
+  readonly asOf: string;
   /** The same by part of the rule. */
   readonly parts: Readonly<Record<string, string>>;
   /** Its lines that stand on issued invoices. */
@@ -402,10 +413,15 @@ export async function billingPlannedPrice(
     ...planned,
     answer,
   });
-  if (answer.cents === undefined || answer.currency === undefined)
+  if (
+    answer.cents === undefined ||
+    answer.currency === undefined ||
+    answer.asOf === undefined
+  )
     throw new Error('Unbound billing quote');
   return {
     cents: answer.cents,
+    asOf: answer.asOf,
     currency: answer.currency,
     parts: answer.parts ?? {},
     issued: answer.issued,
@@ -417,6 +433,7 @@ type PlannedLine = BillingCoverage['lines'][number] & {
 };
 interface PlannedAnswer {
   cents?: string;
+  asOf?: string;
   parts?: Readonly<Record<string, string>>;
   currency?: string;
   issued: readonly PlannedLine[];
@@ -828,7 +845,7 @@ async function reviewService(
         }),
         row,
         billingEvidenceQuery(b.arrearsSource) ?? null,
-        planned.byNow && planned.booked
+        planned.byNow && planned.booked && planned.booked !== 'asAgreed'
           ? {
               ...planned,
               booked: {
@@ -845,6 +862,7 @@ async function reviewService(
       planned.answer.waived = ask?.counted;
       planned.answer.currency = p.currency;
       planned.answer.cents = cents;
+      planned.answer.asOf = snapshot.as_of.toISOString();
       planned.answer.parts = parts;
       return { kind: 'quote' as const, result };
     }
@@ -1376,7 +1394,7 @@ async function endedByLoss(
 }
 
 /** The use one rule bills by, under the caller's own read of it. */
-async function readServiceUse(
+export async function readServiceUse(
   {
     view,
     gateway,
@@ -1492,7 +1510,7 @@ async function plannedPrice(
   row: SemanticRecordDto,
   source: BillingEvidenceQuery | null,
   {
-    booked,
+    booked: stated,
     use: planned,
     moment,
   }: Pick<PlannedDates, 'booked' | 'use' | 'moment'>,
@@ -1507,6 +1525,12 @@ async function plannedPrice(
   if (source && planned === null) return { cents: '0', parts: {} };
   const corrected = planned && { start: planned.start, end: planned.end };
   const first = evidenceAt(billed ?? undefined, SERVICE_USE_EARLIEST);
+  const booked =
+    stated !== 'asAgreed'
+      ? stated
+      : first.serviceEnd === null
+        ? null
+        : { start: first.anchor, end: first.serviceEnd };
   const until = !source
     ? first.serviceEnd
     : corrected?.end && booked && corrected.end > booked.end

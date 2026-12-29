@@ -24,6 +24,7 @@ import {
   answersOfRecord,
   type EngineRecordAt,
   type FiguresOfRecord,
+  type PriceOfTimeGateway,
   type SourceRowsOfRecord,
 } from './engine-answers/index.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
@@ -1652,6 +1653,8 @@ export interface SurfaceRuntimeGateways {
   readonly ratePrices?: RatePriceGateway;
   /** RUNNING-CHARGE-2: the charge so far of the records a page shows. */
   readonly chargesSoFar?: ChargeSoFarGateway;
+  /** OUTSIDE-1: what the agreed time of a record comes to. */
+  readonly priceOfTime?: PriceOfTimeGateway;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends?: DocumentSendGateway;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
