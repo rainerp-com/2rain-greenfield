@@ -72,6 +72,50 @@
           "expected": "is in use at this partner already"
         }
       ]
+    },
+    {
+      "name": "partner-code-saved-record",
+      "claim": "A scan on a saved record never takes a thing by the code of a partner the record does not name.",
+      "file": "apps/web/src/surface-runtime.ts",
+      "original": "      ({ entityId }) => !typed.some((one) => one.entityId === entityId),",
+      "replacement": "      ({ entityId }) => entityId === '' && !typed.some((one) => one.entityId === entityId),",
+      "test": {
+        "files": ["test/postgres/partner-codes-clicks.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes-clicks.test.ts",
+          "name": "a scan on a saved record goes by the partner it names",
+          "expected": "did not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "partner-code-issued-day",
+      "claim": "An issued bill that is made again never says a code that did not stand there at the Issue.",
+      "file": "packages/postgres-provider/src/document-linked-names.ts",
+      "original": "        const issue = await then();",
+      "replacement": "        const issue = null as AsIssued | null;",
+      "test": {
+        "files": ["test/postgres/partner-codes-issued.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/partner-codes-issued.test.ts",
+          "name": "archived, replaced and moved since, it says the same",
+          "expected": "4711"
+        },
+        {
+          "file": "test/postgres/partner-codes-issued.test.ts",
+          "name": "the grower the bill named that day",
+          "expected": "4711"
+        },
+        {
+          "file": "test/postgres/partner-codes-issued.test.ts",
+          "name": "where nothing says when a code came, it is said and none is printed",
+          "expected": "made without a word"
+        }
+      ]
     }
   ]
 }

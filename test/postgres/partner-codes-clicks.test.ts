@@ -301,9 +301,10 @@ test(
               };
               await edit(saved);
               await scan('4712');
-              await page.locator('[data-scan-said], [data-scan-did]').waitFor();
+              const answer = page.locator('[data-scan-said], [data-scan-did]');
+              await answer.waitFor();
               assert.match(
-                await told.innerText(),
+                await answer.innerText(),
                 /“4712” is only a part of a name or number\. Nothing was changed/u,
               );
               assert.equal(await lines.count(), 1);
@@ -530,7 +531,8 @@ test(
               const names = columns.map(({ name }) => name);
               const own: Record<string, string> = {
                 record_id: 'gen_random_uuid()',
-                [physicalNameFor('column', field('tag_mark'))]: "'ZQ-' || lpad(n::text, 6, '0')",
+                [physicalNameFor('column', field('tag_mark'))]:
+                  "'ZQ-' || lpad(n::text, 6, '0')",
                 [at(link('tag_grower'))]: `'${ada}'::uuid`,
                 [at(link('tag_bulb'))]: '($1::uuid[])[1 + n % 50]',
               };
