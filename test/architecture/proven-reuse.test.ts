@@ -32,6 +32,7 @@ type Job = { name: string; conclusion: string | null; steps?: object[] };
 type World = {
   parents?: string[];
   critical?: boolean;
+  now?: number;
   workflows?: [string, string];
   env?: Record<string, string>;
   run?: object;
@@ -111,6 +112,7 @@ async function decide(w: World = {}) {
   const list = (runs: object[]) =>
     Promise.resolve({ total_count: runs.length, workflow_runs: runs });
   return decideProven({
+    ...(w.now === undefined ? {} : { now: w.now }),
     env: {
       GITHUB_EVENT_NAME: 'merge_group',
       GITHUB_REF: `refs/heads/${BRANCH}`,
@@ -514,6 +516,105 @@ test('main runs full once a night, and not again on a commit that was green', as
     assert.equal((await at([{ ...night, ...changes }])).proven, false);
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.match(ci, /^ {2}schedule:\n {4}- cron: '17 10 \* \* \*'$/mu);
+});
+
+test('a night run hours late leaves the day alone when the queue ran everything', async () => {
+  const { minutesLate } = await load<{
+    minutesLate: (cron: string | undefined, now: number) => number;
+  }>('proven-reuse.mjs');
+  const cron = '17 10 * * *';
+  const at = (time: string) => Date.parse(`2026-12-29T${time}Z`);
+  assert.equal(minutesLate(cron, at('10:17:00')), 0);
+  assert.equal(minutesLate(cron, at('17:57:35')), 460);
+  assert.equal(minutesLate(cron, at('01:17:00')), 900, 'after midnight');
+  assert.equal(minutesLate(undefined, at('17:57:35')), 0);
+
+  const queued = {
+    id: 9,
+    run_attempt: 1,
+    head_sha: QUEUE,
+    head_branch: BRANCH,
+    display_title: `CI full · ${QUEUE}`,
+    status: 'completed',
+    conclusion: 'success',
+  };
+  const rollUp = (conclusion: string): Job => ({
+    name: `Executed-file reachability (full ${QUEUE})`,
+    conclusion,
+  });
+  const night = (
+    time: string,
+    changes: object = {},
+    jobs: Job[] = [gate, rollUp('success')],
+    env: Record<string, string> = {},
+  ) =>
+    decide({
+      now: at(time),
+      env: {
+        GITHUB_EVENT_NAME: 'schedule',
+        GITHUB_REF: 'refs/heads/main',
+        NIGHT_CRON: cron,
+        ...env,
+      },
+      queue: [{ ...queued, ...changes }],
+      jobs: { 9: jobs },
+    });
+  const late = { proven: true, runId: 9, url: null, late: true };
+  assert.deepEqual(await night('17:57:35'), late);
+  assert.deepEqual(await night('13:18:00'), late);
+  for (const time of ['10:17:30', '11:40:00', '13:17:59'])
+    assert.equal((await night(time)).proven, false, time);
+  for (const changes of [
+    { conclusion: 'failure' },
+    { status: 'in_progress', conclusion: null },
+    { run_attempt: 2 },
+    { head_sha: OTHER },
+    { head_branch: 'packet/LANE' },
+  ])
+    assert.equal(
+      (await night('17:57:35', changes)).proven,
+      false,
+      JSON.stringify(changes),
+    );
+  // The queue said yes on a proof and ran nothing itself.
+  assert.equal((await night('17:57:35', {}, [gate])).proven, false);
+  assert.equal(
+    (await night('17:57:35', {}, [gate, rollUp('skipped')])).proven,
+    false,
+  );
+  // By hand: a red night run that is repeated in the day runs full.
+  assert.equal(
+    (await night('17:57:35', {}, undefined, { GITHUB_RUN_ATTEMPT: '2' }))
+      .proven,
+    false,
+  );
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.match(ci, /^ {10}NIGHT_CRON: \$\{\{ github\.event\.schedule \}\}$/mu);
+
+  // Quick jobs and scans run, and the gate asks for them.
+  const { reuseOutputs } = await load<{ reuseOutputs: (id: number) => string }>(
+    'main-push-reuse.mjs',
+  );
+  assert.match(reuseOutputs(9), /^tier=quick\n[\s\S]*\npromote=false\n/u);
+  const { passesGate } = await load<{
+    passesGate: (event: string, ref: string, jobs: object) => boolean;
+  }>('ci-gate.mjs');
+  for (const [result, passed] of [
+    ['success', true],
+    ['failure', false],
+    ['skipped', false],
+  ] as const)
+    assert.equal(
+      passesGate('schedule', 'refs/heads/main', {
+        select: {
+          result: 'success',
+          outputs: { tier: 'quick', promote: 'false', proven: '' },
+        },
+        promote: { result: 'skipped' },
+        reachability: { result },
+      }),
+      passed,
+    );
 });
 
 test('main takes the green queue run of its own commit, and no other', async () => {

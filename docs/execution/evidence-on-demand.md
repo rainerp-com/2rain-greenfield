@@ -133,7 +133,8 @@ merge queue counts as a full run: cure its reds the same way.
 CI-ONCE-2 adds two things:
 
 - A small push while a full run of 30 minutes or more is going waits for it and then
-  repeats only what was not green. A younger run is replaced, as before.
+  repeats only what was not green. A younger run is replaced, and stopped at once by
+  the run that started it (CI-GATE-1).
 - A pull request from `packet/<ID>` gets its full run only when the Status line of
   `docs/execution/packets/<ID>.md` says BUILT or CODE FINAL. Until then it is treated as a draft.
 
@@ -147,7 +148,8 @@ chance a second time, in any batch, is a defect: cure it, do not repeat it.
 When main has not moved since the pull request's own green CI, the queue's commit
 holds the same files on the same main. Its gate then says yes at once and names the
 run; after the landing main runs the security scans only (CI-ONCE-2). Every night at
-10:17 UTC main runs full once, unless that commit had its green night run. The
+10:17 UTC main runs full once, unless that commit had its green night run. One that
+begins more than three hours late, on a commit the queue itself ran whole and green, runs the quick jobs and scans only (CI-GATE-1). The
 orchestrator's watcher reports a red night run; it is read the same morning and cured before the next landing. The queue runs full when main moved,
 when these files were red in the queue and no later run repeated them green, when a Critical change had only a quick
 run, or on any doubt. So let one pull request land before the next starts its full run.

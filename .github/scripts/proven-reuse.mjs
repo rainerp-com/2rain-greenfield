@@ -3,7 +3,11 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import console from 'node:console';
 import { criticalDiff } from './ci-selection.mjs';
-import { landedOutputs, repositoryGet } from './main-push-reuse.mjs';
+import {
+  landedOutputs,
+  repositoryGet,
+  reuseOutputs,
+} from './main-push-reuse.mjs';
 import { patiently, readJobs, smallSteps } from './pr-narrow-reuse.mjs';
 import {
   executedFull,
@@ -269,6 +273,39 @@ async function lookupNight({ git, get, sha, runId }) {
   return no('no green night run of this commit');
 }
 
+// CI-GATE-1: GitHub may start the night run hours late. Then it would hold every
+// machine in the middle of the day. When the merge queue itself ran everything
+// green on this commit, a late one runs the quick jobs and the scans; the next
+// one on time runs full, because this one has no full roll-up.
+export const LATE_MINUTES = 180;
+export function minutesLate(cron, now) {
+  const [, minute, hour] =
+    /^(\d{1,2}) (\d{1,2}) \* \* \*$/u.exec(cron ?? '') ?? [];
+  if (hour === undefined) return 0;
+  const minutes =
+    Math.floor(now / 60_000) - (Number(hour) * 60 + Number(minute));
+  return minutes % 1440;
+}
+
+async function lookupLateNight({ git, get, sha }) {
+  const { listed } = runReader({ git, get, baseSha: sha });
+  for (const run of await listed(`head_sha=${sha}&event=merge_group`))
+    if (
+      run?.head_sha === sha &&
+      run.head_branch?.startsWith('gh-readonly-queue/main/pr-') &&
+      fullTitle(run)?.[1] === sha &&
+      run.status === 'completed' &&
+      greenAtOnce(run) &&
+      (await readJobs(run, get)).some(
+        ({ name, conclusion }) =>
+          name === `Executed-file reachability (full ${sha})` &&
+          conclusion === 'success',
+      )
+    )
+      return { ...yes(run), late: true };
+  return no('late, but the queue did not run everything on this commit');
+}
+
 // Whatever goes wrong, the answer is the normal run.
 export async function decideProven({
   env,
@@ -295,13 +332,20 @@ export async function decideProven({
     const sha = env.GITHUB_SHA;
     if (!SHA.test(sha ?? '') || git('rev-parse', 'HEAD').trim() !== sha)
       return no('the checkout is not the commit of this run');
-    if (night)
-      return await lookupNight({
+    if (night) {
+      const before = await lookupNight({
         git,
         get,
         sha,
         runId: Number(env.GITHUB_RUN_ID),
       });
+      // Run again by hand, a night run is late on purpose.
+      return before.proven ||
+        env.GITHUB_RUN_ATTEMPT !== '1' ||
+        minutesLate(env.NIGHT_CRON, now) <= LATE_MINUTES
+        ? before
+        : await lookupLateNight({ git, get, sha });
+    }
     return queue
       ? await lookupQueue({
           git,
@@ -336,6 +380,13 @@ async function main() {
   });
   console.log(JSON.stringify(decision));
   if (!decision.proven) return;
+  if (decision.late) {
+    const text = `This night run began more than ${LATE_MINUTES / 60} hours late, and run ${decision.runId} in the merge queue ran everything green on this commit: quick jobs and security scans only. The next night run on time runs full.`;
+    console.log(`::notice title=Late night run::${text}`);
+    appendFileSync(process.env.GITHUB_OUTPUT, reuseOutputs(decision.runId));
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+    return;
+  }
   appendFileSync(
     process.env.GITHUB_OUTPUT,
     provenOutputs(decision.runId, process.env.GITHUB_EVENT_NAME),

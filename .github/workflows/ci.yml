@@ -141,6 +141,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_TIER: ${{ steps.select.outputs.tier }}
+          # CI-GATE-1: a night run that begins hours late does not take the day.
+          NIGHT_CRON: ${{ github.event.schedule }}
         run: node .github/scripts/proven-reuse.mjs
       # CI-SPEED-3: a same-repository PR whose newest commits change only
       # regular packet records reuses the successful full dispatch of an
@@ -222,6 +224,42 @@ jobs:
               sleep 10
             fi
           done
+      # CI-GATE-1: a newer push stops this run, but its "CI gate" still needs a
+      # machine, and all of them work for the full run started above, which only
+      # the newer run would stop. So this job, which has a machine, stops it: that
+      # one run, only while it is younger than WAIT_FROM_MINUTES
+      # (pr-narrow-reuse.mjs), and only when the branch's newest run holds another
+      # commit. This token may not read the branch itself.
+      - name: Give back the machines of a replaced full run
+        if: cancelled() && github.event_name == 'pull_request' && steps.dispatch.outputs.run_id != ''
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ steps.dispatch.outputs.run_id }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The listing may show the newer run a moment late.
+          for try in 1 2 3 4 5 6; do
+            newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f "branch=$HEAD_REF" -f per_page=30 \
+              --jq '[.workflow_runs[] | select(.head_repository.full_name == env.GH_REPO)] | max_by(.run_number) | "\(.run_number) \(.head_sha)"') || newest=''
+            if [[ "$newest" =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]] && ((BASH_REMATCH[1] > GITHUB_RUN_NUMBER)); then
+              if [[ "${BASH_REMATCH[2]}" == "$HEAD_SHA" ]]; then break; fi
+              created=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .created_at)
+              [[ "$created" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
+              if (($(date +%s) - $(date -d "$created" +%s) >= 30 * 60)); then
+                echo "Full CI $RUN_ID is 30 minutes old or more and goes on."
+                exit 0
+              fi
+              gh api -X POST "repos/$GH_REPO/actions/runs/$RUN_ID/cancel"
+              echo "Full CI $RUN_ID is stopped: the branch is at ${BASH_REMATCH[2]} now."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "No newer commit on the branch: full CI $RUN_ID goes on."
 
   postgres-composed:
     needs: select
@@ -3135,6 +3173,8 @@ jobs:
   ci-gate:
     name: CI gate
     needs: [select, promote, reachability, security]
+    # CI-GATE-1: also when the run is stopped. A skipped required check counts as
+    # passed on GitHub, so this must never become `!cancelled()`.
     if: always()
     runs-on: ubuntu-24.04
     steps:

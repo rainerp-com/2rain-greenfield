@@ -728,6 +728,122 @@ printf 'completed\\t%s\\n' "$CHILD"
   }
 });
 
+test('a replaced quick run stops the young full run it started, and nothing else', async () => {
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const promote = workflow.match(/^ {2}promote:\n((?: {4}[^\n]*\n)+)/mu)?.[1];
+  assert.ok(promote);
+  // No right beyond the one it has: it cannot read the branch.
+  assert.match(promote, /^ {4}permissions:\n {6}actions: write\n {4}steps:$/mu);
+  const step = promote.split('- name: Give back the machines')[1];
+  assert.ok(step);
+  assert.match(
+    step,
+    /^ {8}if: cancelled\(\) && github\.event_name == 'pull_request' && steps\.dispatch\.outputs\.run_id != ''$/mu,
+  );
+  const shell = step.split(/^ {8}run: \|\n/mu)[1];
+  assert.ok(shell);
+  const { WAIT_FROM_MINUTES } = (await import(
+    pathToFileURL(resolve('.github/scripts/pr-narrow-reuse.mjs')).href
+  )) as { WAIT_FROM_MINUTES: number };
+  assert.ok(shell.includes(`>= ${WAIT_FROM_MINUTES} * 60`));
+
+  const [mine, newer] = ['a'.repeat(40), 'b'.repeat(40)];
+  const run = (
+    run_number: number,
+    head_sha: string,
+    from = 'fixture/repo',
+  ) => ({
+    run_number,
+    head_sha,
+    head_repository: { full_name: from },
+  });
+  const dir = mkdtempSync(join(tmpdir(), 'ci-gate-1-'));
+  try {
+    // Answers through the step's own --jq text, as gh does.
+    writeFileSync(
+      join(dir, 'gh'),
+      `#!/bin/bash
+echo "$*" | tr '\\n' ' ' >> "$DIR/calls"; echo >> "$DIR/calls"
+case "$*" in
+  *'/workflows/ci.yml/runs '*)
+    [[ "$*" == *'event=pull_request'*'branch=packet/X'* ]] || exit 2
+    jq -r "\${@: -1}" "$DIR/runs" ;;
+  'api repos/fixture/repo/actions/runs/42 '*) jq -r "\${@: -1}" "$DIR/run" ;;
+  'api -X POST repos/fixture/repo/actions/runs/42/cancel') ;;
+  *) exit 2 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const stops = (runs: object[], minutes: number) => {
+      writeFileSync(join(dir, 'calls'), '');
+      writeFileSync(join(dir, 'runs'), JSON.stringify({ workflow_runs: runs }));
+      const created = new Date(Date.now() - minutes * 60_000)
+        .toISOString()
+        .replace(/\.\d+Z$/u, 'Z');
+      writeFileSync(join(dir, 'run'), JSON.stringify({ created_at: created }));
+      const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', shell], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          DIR: dir,
+          GH_REPO: 'fixture/repo',
+          GITHUB_RUN_NUMBER: '10',
+          RUN_ID: '42',
+          HEAD_REF: 'packet/X',
+          HEAD_SHA: mine,
+        },
+        timeout: 5000,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return readFileSync(join(dir, 'calls'), 'utf8').includes('POST');
+    };
+    assert.equal(stops([run(11, newer), run(10, mine)], 7), true);
+    assert.equal(stops([run(10, mine), run(11, newer)], 29), true);
+    assert.equal(stops([run(11, newer), run(10, mine)], 31), false, 'older');
+    assert.equal(stops([run(10, mine), run(9, newer)], 7), false, 'by hand');
+    assert.equal(stops([run(11, mine), run(10, mine)], 7), false, 'same head');
+    assert.equal(stops([], 7), false, 'an empty answer');
+    assert.equal(
+      stops([run(11, newer, 'fork/repo'), run(10, mine)], 7),
+      false,
+      'a branch of the same name in a fork',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a stopped run leaves a red gate, never a skipped one', async () => {
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const gate = workflow.slice(workflow.indexOf('\n  ci-gate:\n'));
+  // GitHub counts a skipped required check as passed.
+  assert.deepEqual(gate.match(/^ {4}if: .*$/gmu), ['    if: always()']);
+  assert.doesNotMatch(gate, /continue-on-error|^ {6,8}(?:- )?if:/mu);
+  const { passesGate } = (await import(
+    pathToFileURL(resolve('.github/scripts/ci-gate.mjs')).href
+  )) as {
+    passesGate: (event: string, ref: string, jobs: object) => boolean;
+  };
+  for (const [promotion, rollUp] of [
+    ['cancelled', 'skipped'],
+    ['cancelled', 'cancelled'],
+    ['skipped', 'cancelled'],
+    ['skipped', 'skipped'],
+  ])
+    for (const promote of ['true', 'false'])
+      assert.equal(
+        passesGate('pull_request', 'refs/pull/7/merge', {
+          select: { result: 'success', outputs: { tier: 'full', promote } },
+          promote: { result: promotion },
+          reachability: { result: rollUp },
+        }),
+        false,
+      );
+});
+
 test('main pushes run in parallel per commit while packet refs cancel superseded runs', () => {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   const block = workflow.match(/^concurrency:\n((?: {2}[^\n]*\n)+)/mu)?.[1];
