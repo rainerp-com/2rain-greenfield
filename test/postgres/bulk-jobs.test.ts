@@ -1142,6 +1142,19 @@ test('one change to many records', async (t) => {
         ),
       );
       assert.equal(ticked.job.total, 2);
+      // A list that its address keeps to certain records, with and without
+      // ticked rows.
+      const kept = describe(BILL, '', { [NOTE]: { set: 'kept' } });
+      const narrowed = {
+        ...kept,
+        list: {
+          ...kept.list,
+          list: { search: '', recordIds: [mine[1]!, mine[2]!, mine[3]!] },
+        },
+      };
+      assert.equal((await prepare(ana, narrowed)).job.total, 3);
+      const both = { ...narrowed, recordIds: [mine[0]!, mine[1]!] };
+      assert.equal((await prepare(ana, both)).job.total, 1);
     });
 
     await t.test('the filters of a list, and what is no job', async () => {

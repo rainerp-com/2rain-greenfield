@@ -572,8 +572,15 @@ export class BulkJobs {
         throw new BulkRefusal('This list cannot be read record by record.');
       return result;
     };
-    if (recordIds) {
-      const all = [...new Set(recordIds)];
+    // A list may itself stand for certain records only: ticked rows are then
+    // those of them.
+    const only = Array.isArray(request.recordIds)
+      ? new Set(request.recordIds.map(String))
+      : null;
+    if (recordIds || only) {
+      const all = [...new Set(recordIds ?? only)].filter(
+        (id) => !only || only.has(id),
+      );
       for (let from = 0; from < all.length; from += PAGE)
         yield (await read({ recordIds: all.slice(from, from + PAGE) })).records;
       return;
