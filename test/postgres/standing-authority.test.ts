@@ -1139,6 +1139,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       ],
       'platform.workflow_may_stop': ['platform.workflow_may_stop()', []],
       'platform.workflow_stop_run': ['platform.workflow_stop_run($1)', [some]],
+      // DOOR-1: who makes and ends the key of a program, and sees what it was refused.
+      'north_star_internal.connection_owner': [
+        'north_star_internal.connection_owner($1)',
+        [w.west],
+      ],
       'north_star_internal.workflow_somebody_may': [
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],

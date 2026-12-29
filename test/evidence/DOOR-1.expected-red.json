@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "packet": "DOOR-1",
+  "entries": [
+    {
+      "name": "door-1-key-of-this-connection",
+      "claim": "The key of one company's program opens nothing at another's address.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "WHERE (x.connection_id, x.key_hash) = (c.connection_id, hash)",
+      "replacement": "WHERE x.key_hash = hash",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a program of another company is told only of its own, and cannot name one",
+          "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-1-pass-once",
+      "claim": "A pass is taken once, whoever comes second.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "      AND y.taken_at IS NULL AND y.closed_at IS NULL AND y.take_by > clock_timestamp()\n",
+      "replacement": "      AND y.closed_at IS NULL AND y.take_by > clock_timestamp()\n",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a pass is taken once",
+          "expected": "two took one pass"
+        }
+      ]
+    },
+    {
+      "name": "door-1-same-request",
+      "claim": "A call answers the request its pass was made for and no other.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "    AND (y.tenant_id, y.environment_id, y.request_hash) = (t, e, decode(request, 'hex'));",
+      "replacement": "    AND (y.tenant_id, y.environment_id) = (t, e);",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the handle is good for its own request, in time, until it is closed",
+          "expected": "another request"
+        }
+      ]
+    },
+    {
+      "name": "door-1-off-is-asked",
+      "claim": "A program that is switched off, or whose key ended, gets no answer, a page under way included.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "    OR NOT north_star_internal.connection_key_live(x.connection_id, x.key_id) THEN RETURN NULL; END IF;\n  SELECT * INTO c",
+      "replacement": "    THEN RETURN NULL; END IF;\n  SELECT * INTO c",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "switched off in the middle of a page: the page is not sent",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-1-write-holds-the-connection",
+      "claim": "Switching a program off waits for its write that is under way, and never overtakes it.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  IF hold THEN PERFORM 1 FROM platform.connections y WHERE y.connection_id = x.connection_id FOR SHARE; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "switching off waits for a write that is under way",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "door-1-nobody-on-that-login",
+      "claim": "On the login that answers programs nobody is a person in their own name.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "    OR (session_user = 'north_star_program' AND p = nullif(current_setting('north_star.principal_id', true), '')::uuid)\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "a key"
+        }
+      ]
+    },
+    {
+      "name": "door-1-no-trail-as-a-person",
+      "claim": "That login writes no trail row as a person.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "IF session_user = 'north_star_program' OR platform.is_program(t, executor) THEN",
+      "replacement": "IF platform.is_program(t, executor) THEN",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "as the owner"
+        }
+      ]
+    },
+    {
+      "name": "door-1-trail-needs-its-call",
+      "claim": "A row of a program needs its live call.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  IF via IS DISTINCT FROM 'API' OR calling.connection_id IS DISTINCT FROM own.connection_id THEN",
+      "replacement": "  IF via IS DISTINCT FROM 'API' THEN",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "without a call"
+        }
+      ]
+    },
+    {
+      "name": "door-1-never-the-person-behind",
+      "claim": "No row names a program as the person who asked or approved.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  IF EXISTS (SELECT FROM platform.connections c WHERE c.tenant_id = t AND c.service_principal = ANY (others)) THEN\n    RAISE EXCEPTION 'program.attribution' USING ERRCODE = '42501'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "a program as the person who asked"
+        }
+      ]
+    },
+    {
+      "name": "door-1-trail-of-its-company",
+      "claim": "A program's row names its own company.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "AND written IS DISTINCT FROM own.company_id::text THEN",
+      "replacement": "AND false THEN",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "the answering login leaves no trail row, yes or approval in the name of a person",
+          "expected": "for another company"
+        }
+      ]
+    },
+    {
+      "name": "door-1-stands-in-its-company",
+      "claim": "A program holds a role in its connection's company, never in another or in all.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "        = (NEW.tenant_id, NEW.environment_id, NEW.principal_id, NEW.legal_entity_id))",
+      "replacement": "        = (NEW.tenant_id, NEW.environment_id, NEW.principal_id, c.company_id))",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a program is no person anywhere, and stands in its company alone",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    },
+    {
+      "name": "door-1-never-stands-for-a-person",
+      "claim": "A program is refused in every column that names a person.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "    IF TG_TABLE_NAME <> 'current_policy_memberships' AND",
+      "replacement": "    IF false AND",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a program is no person anywhere, and stands in its company alone",
+          "expected": "."
+        }
+      ]
+    },
+    {
+      "name": "door-1-shared-needs-its-tick",
+      "claim": "A type that all companies share is told only by its own tick.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "              row.record_mark === true &&\n              row.grant_role_id !== null &&\n              row.legal_entity_id?.toLowerCase() === company &&",
+      "replacement": "              row.grant_role_id !== null &&\n              row.legal_entity_id?.toLowerCase() === company &&",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a type that all companies share is told by its own tick alone",
+          "expected": "the read alone"
+        }
+      ]
+    },
+    {
+      "name": "door-1-shared-in-one-role",
+      "claim": "The tick and the read count together only in one role.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "              granted.some((read) => read.grant_role_id === row.grant_role_id),",
+      "replacement": "              granted.length > 0,",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a type that all companies share is told by its own tick alone",
+          "expected": "the tick apart"
+        }
+      ]
+    },
+    {
+      "name": "door-1-shared-for-programs-only",
+      "claim": "The tick opens nothing for a person.",
+      "file": "packages/postgres-provider/src/current-policy.ts",
+      "original": "  !program\n    ? recordMarkOf(binding)\n    :",
+      "replacement": "  false as boolean\n    ? recordMarkOf(binding)\n    :",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a type that all companies share is told by its own tick alone",
+          "expected": "."
+        }
+      ]
+    }
+  ]
+}
