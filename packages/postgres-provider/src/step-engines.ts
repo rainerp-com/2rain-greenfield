@@ -1684,6 +1684,7 @@ export function createStepButtonGateway(options: {
       ...form,
       link: {
         filled: kept.map(({ id }) => id),
+        leftAt: given.filter((one) => !kept.includes(one)).map(({ id }) => id),
         left: [
           ...(link.tooLong ? [LINK_TOO_LONG] : []),
           ...given

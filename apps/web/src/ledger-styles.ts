@@ -1582,6 +1582,7 @@ td .button-menu[open]>.action-overflow__menu{position:static;min-width:0;margin-
 .ask-lines thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ask-lines tr{padding:10px 0;border-top:1px solid var(--rule)}
 .ask-lines td{padding:0 0 10px}
+.ask-lines tr[data-spare-line]{display:none}
 .ask-lines td::before{content:attr(data-column-label);display:block;margin-bottom:5px;color:var(--ink-2);font-size:var(--t-small);font-weight:500}
 table.review-pairs[data-asks] td[data-ask-width]{grid-template-columns:minmax(0,1fr);gap:5px}
 }

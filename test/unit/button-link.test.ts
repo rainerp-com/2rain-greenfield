@@ -273,7 +273,11 @@ test('an ask the form does not have is left out and not repeated; an address tha
     assert.deepEqual(long.answers, {});
     const empty = await world.gateway.fill(world.view, world.press, long);
     assert.ok(empty?.kind === 'ask');
-    assert.deepEqual(empty.link, { filled: [], left: [LINK_TOO_LONG] });
+    assert.deepEqual(empty.link, {
+      filled: [],
+      leftAt: [],
+      left: [LINK_TOO_LONG],
+    });
   }));
 
 test('who may not press the button gets the answer of a press, whatever a link says', () =>
@@ -301,9 +305,42 @@ test('somebody of another company is offered nothing of the first one', () =>
     const form = await opened(world, { toCompany: SOUTH, place: 'yard' });
     assert.deepEqual(form.link, {
       filled: [],
+      leftAt: ['toCompany', 'place'],
       left: [leftEmpty('Company'), leftEmpty('Place')],
     });
     assert.ok(!drawnPage(form).includes('South'));
+  }));
+
+test('a phone is spared the empty lines but one, never a line that something is about', () =>
+  withMadeUp({}, async (world) => {
+    /** The lines of the form, by their number, that only a desk shows. */
+    const spare = (html: string) =>
+      [
+        ...html.matchAll(
+          /<tr( data-spare-line)?><td[^>]*><span class="ask-search"/gu,
+        ),
+      ].flatMap(([, hidden], at) => (hidden ? [at] : []));
+    const { gateway, view, press } = world;
+    const read = async (answers: Record<string, string>, editing = true) =>
+      drawnPage(
+        (await gateway.read(view, press, { answers, search: {} }, editing))!,
+      );
+    assert.deepEqual(
+      spare(drawnPage((await gateway.read(view, press, null))!)),
+      [1, 2, 3, 4],
+    );
+    assert.deepEqual(spare(await read({ 'lines.0.count': '2' })), [2, 3, 4, 5]);
+    assert.deepEqual(
+      spare(await read({ 'lines.2.count': '2' })),
+      [1, 3, 4, 5, 6, 7],
+    );
+    // Refused, and left empty from a link.
+    assert.deepEqual(
+      spare(await read({ ...GOOD, 'lines.1.count': '' }, false)),
+      [3, 4, 5, 6],
+    );
+    const linked = await opened(world, { 'lines.3.item': HIDDEN_JAR });
+    assert.deepEqual(spare(drawnPage(linked)), [1, 2, 4]);
   }));
 
 test('a button that asks nothing is not started by a link', () =>

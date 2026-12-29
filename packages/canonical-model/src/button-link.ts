@@ -238,6 +238,8 @@ export interface FilledByLink {
   readonly filled: readonly string[];
   /** What was left empty, a sentence each. */
   readonly left: readonly string[];
+  /** The asks that were left empty. */
+  readonly leftAt?: readonly string[];
 }
 /** One sentence for every reason: a record that is not there and one that this
  * person may not see are told alike. */

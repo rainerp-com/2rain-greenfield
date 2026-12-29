@@ -374,11 +374,24 @@ export function stepPage(
         });
       const drawnLines = (
         ask: Extract<(typeof answer.asks)[number], { type: 'lines' }>,
-      ) =>
-        `<fieldset class="form-field ask-lines" data-step-lines id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines
+      ) => {
+        // A phone shows the lines that hold something, or that a link or a
+        // refusal is about, and one empty one; that one filled, “More lines”
+        // brings the next. A desk shows them all.
+        const about = ask.lines.map((line) =>
+          line.some(
+            ({ id, value }) =>
+              value !== '' ||
+              from.search[id] ||
+              id === problemAt ||
+              link?.leftAt?.includes(id),
+          ),
+        );
+        const empty = about.indexOf(false);
+        return `<fieldset class="form-field ask-lines" data-step-lines id="${h(domId(ask.id))}"><legend>${h(ask.label)}</legend><table><thead><tr>${(ask.lines[0] ?? []).map(({ label }) => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${ask.lines
           .map(
             (line, at) =>
-              `<tr>${line
+              `<tr${about[at] || at === empty ? '' : ' data-spare-line'}>${line
                 .map((one) => {
                   const { box, under } = field(
                     one,
@@ -391,6 +404,7 @@ export function stepPage(
           .join(
             '',
           )}</tbody></table>${beside && problemAt === ask.id ? askError(problem, `${domId(ask.id)}-error`) : ''}<button class="secondary-action" name="stepStage" value="edit" formnovalidate>More lines</button>${askHint([`${String(ask.most)} lines at most.`, ...hintsAt(ask.id)].join(' '))}</fieldset>`;
+      };
       return whole(
         `${problem ? `<div class="error-summary" role="alert" data-step-problem><p>${beside ? `<a href="#${h(encodeURIComponent(domId(problemAt)))}">${h(problem)}</a>` : h(problem)}</p></div>` : ''}${link ? fromLinkSaid(link) : ''}${parts(answer.parts)}${answer.closed?.length ? `<dl class="record-fields" data-step-closed>${answer.closed.map((one) => `<div><dt>${h(one.label)}</dt><dd>${h(one.says)}</dd></div>`).join('')}</dl>` : ''}${form(
           '',

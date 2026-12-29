@@ -176,6 +176,18 @@ async function everyKind(browser: Browser, width: number) {
       await page.locator('[data-step-done]').waitFor();
       assert.deepEqual(made.did, ['run']);
 
+      // A phone shows one empty line, and the next when that one is filled.
+      await page.goto(`${baseUrl}/?page`);
+      const lines = page.locator('.ask-lines tbody tr:visible');
+      assert.equal(await lines.count(), width < 800 ? 1 : 5);
+      for (const n of [1, 2]) {
+        await page.getByLabel(`How many, line ${String(n)}`).fill('2');
+        await page.getByRole('button', { name: 'More lines' }).click();
+        await page.waitForLoadState('load');
+        await page.getByLabel(`How many, line ${String(n + 1)}`).waitFor();
+        assert.equal(await lines.count(), width < 800 ? n + 1 : n + 5);
+      }
+
       // Over ticked rows, the same marks.
       await page.goto(`${baseUrl}/?ticked`);
       await wellDrawn(page, width);
