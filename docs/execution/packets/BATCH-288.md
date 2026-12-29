@@ -1,6 +1,6 @@
 # BATCH-288 — the accounting batch: what goods cost, the paper that comes first, faster lists, one count once
 
-Status: READY (gates green in the lane; the join read ACCEPTED 069322b818, `claude/review-BATCH-288-join`; CI-GATE-1 is in, ACCEPTED at 4ceeb09915; the full run is GitHub's)
+Status: BUILT (gates green in the lane; the join read ACCEPTED 069322b818, `claude/review-BATCH-288-join`; CI-GATE-1 is in, ACCEPTED at 4ceeb09915; the full run is GitHub's)
 CI tier: pull request
 Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged and what came after it (`a41513f10`, all cures of its full run), with batch 287 and main with 286. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
@@ -61,3 +61,7 @@ A supplier's bill of 10 at 12.00 comes first, 4.20 of its tax cannot be claimed:
 - A second pass, on the tree with all cures: the 43 database files the pieces add or change once more (the supplier link was the last change of the program), the two `readings` tests, and all 763 unit, compiler, integration and architecture files. Green but for ten cases of five files, none of them the program: `determinism` and `zone-data-entries` want Node 22.22.2 and are green on it; `repository-hygiene` (1) and `dependency-boundaries` (3) want a real Docker; `test-lock-observability` (2) wants a user who is not root. The last three are left to the required checks. Schema picture (407), release, demo release, lineage, boundaries, regen and controls green again.
 - No test comes above 85 percent of its own time limit.
 
+## The full run (52618715403)
+- `owner-clicks-purchase`, `owner-clicks-part-purchase`: BILL-FIRST-1 gave a field of Customize new words; the shared helper asks by them now.
+- `standing-authority`: `cost_waits.principal_id` (MADE-COST-1) stood in neither list. It says who carried the press out; the press uses up a person's signed yes before it writes. Named in the list with that reason; no program text changed.
+- `batch-272-direct`: it expected the refusal of tax that is not claimed back on goods delivered straight to the customer. TAX-IN-COST-1 took that refusal away (the owner's yes): such tax is a cost of the goods. The test now holds the figures, worked out by hand: 80.00 and 3.20 of tax make the job cost 83.20, 91.20 is owed, stock and books agree, and the bill taken back leaves 80.00. No program text changed.
