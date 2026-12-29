@@ -11,6 +11,7 @@ import {
   priceDifferenceSentence,
   taxInCostSentence,
 } from '../../packages/postgres-provider/src/bill-price-words.js';
+import { lastOfItem } from '../../packages/postgres-provider/src/document-stock-back-cost.js';
 import { supplierCreditRefusal } from '../../packages/postgres-provider/src/supplier-credit-words.js';
 import { linesGone } from '../helpers/live-bodies.js';
 
@@ -54,6 +55,7 @@ const GONE = {
     '), live AS (SELECT h.reason_code,s.claim_id,s.quantity,s.clearing_minor,s.price_variance_minor FROM platform.bill_clearing_settlements s',
     "), standing AS (SELECT min(claim_id::text)::uuid AS claim,sum(quantity) AS units,sum(clearing_minor+price_variance_minor) AS minor,sum(clearing_minor) AS cleared FROM live WHERE reason_code='openItem.issue'",
   ],
+  stock_books_send_back: [],
   stock_finish_plan: [
     '-- Tax on a bill that names the record: whether it belongs in the cost is not decided here (owner, accountant).',
     'IF EXISTS (SELECT FROM north_star_internal.stock_finish_lines(c,ord.entity,record,kinds) l JOIN platform.document_tax_assessments x',
@@ -172,4 +174,38 @@ test('no sentence leaves tax to an accountant any more', () => {
     supplierCreditRefusal(new Error('supplierCredit.returnTwoBills: 6'))!,
     /Send back at most 6 on this line, and the rest on another return after it\./u,
   );
+});
+
+test('the last goods take along only the cents of rounding', () => {
+  const day = (n: number) => `2026-01-0${String(n)}T10:00:00.000Z`;
+  const at = (n: number, role = 'issue', sourceType = 'documentStock') => ({
+    effectiveAt: day(n),
+    recordedAt: day(n),
+    role,
+    sourceType,
+  });
+  const line = (id: string, n: number) => ({
+    line: id,
+    effectiveAt: day(n),
+    recordedAt: day(n),
+  });
+  const own = [line('a', 2)];
+  // The arrival itself, and one take after it: one cent, either way.
+  const one = [at(2, 'receive'), at(3)];
+  assert.equal(lastOfItem(own, -1n, one), 'a');
+  assert.equal(lastOfItem(own, 1n, one), 'a');
+  assert.equal(lastOfItem(own, 0n, one), undefined);
+  assert.equal(lastOfItem(own, -2n, one), undefined);
+  assert.equal(lastOfItem(own, -2n, [...one, at(4)]), 'a');
+  // A take before the arrival, a transfer and an added cost round nothing.
+  for (const beside of [
+    at(1),
+    at(4, 'transfer'),
+    at(4, 'billPrice', 'stockCost'),
+  ])
+    assert.equal(lastOfItem(own, 2n, [...one, beside]), undefined);
+  // Of several billed lines the one that arrived first, then by its name.
+  assert.equal(lastOfItem([line('c', 3), line('b', 2)], 1n, one), 'b');
+  assert.equal(lastOfItem([line('c', 2), line('b', 2)], 1n, one), 'b');
+  assert.equal(lastOfItem([], 1n, one), undefined);
 });

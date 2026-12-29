@@ -24,8 +24,8 @@
       "name": "void-claim-digest",
       "file": "db/migrations/0402_tax_in_cost.sql",
       "claim": "The void claim names the digest of the exact mirror the writer posts.",
-      "original": "'sourceHeaderRevision',revision,",
-      "replacement": "'sourceHeaderRevision',revision+1,",
+      "original": "'recordId',item_id,'sourceHeaderRevision',revision,",
+      "replacement": "'recordId',item_id,'sourceHeaderRevision',revision+1,",
       "test": {
         "files": ["test/postgres/staff-receipt-payable.test.ts"],
         "namePattern": "a signed-in owner publishes a payable against an existing priced receipt"

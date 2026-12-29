@@ -162,6 +162,23 @@
           "expected": "the void did not wait"
         }
       ]
+    },
+    {
+      "name": "tic-last-goods-only-rounding",
+      "claim": "The last goods of an item take along what stock holds beside their bill's share only when it is rounding: at most one cent for each movement since the arrival. More is never put on Price difference in silence.",
+      "file": "db/migrations/0402_tax_in_cost.sql",
+      "original": " AND abs(cents)<=moves",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/tax-in-cost-back.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/tax-in-cost-back.test.ts",
+          "name": "10 at 12.50 with 8.75, 1 used: 9 go back",
+          "expected": "two cents were taken for the rounding of one movement"
+        }
+      ]
     }
   ]
 }

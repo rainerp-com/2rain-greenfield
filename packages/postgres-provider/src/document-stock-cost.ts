@@ -26,12 +26,14 @@ import {
   zero,
   type CostMovement,
   type FrozenCostBook,
+  type ItemValuation,
   type Fraction,
   type ReceiptCost,
   type ValuationEffect,
 } from './inventory-valuation.js';
 import {
   backCost,
+  lastOfItem,
   RETURN_VALUE_SENTENCE,
   type BackPosition,
 } from './document-stock-back-cost.js';
@@ -406,6 +408,50 @@ export function frozenCostBook(
   } satisfies FrozenCostBook;
 }
 
+/** TAX-IN-COST-1: the last of an item goes back and takes the cents of rounding
+ * that would stay on no goods (`lastOfItem`). */
+function takeWhatIsLeft(
+  inputs: BookInputs,
+  held: ItemValuation,
+  prior: readonly CostMovement[],
+  going: readonly CostMovement[],
+  costs: Record<string, FrozenCost>,
+  positions: ReadonlyMap<string, BackPosition>,
+) {
+  const billed = going.flatMap((m) => {
+    const from = prior.find((one) => one.id === m.reversal);
+    return from &&
+      exact(m.quantity).n < 0n &&
+      positions.get(m.sourceLine)?.billed &&
+      costs[m.sourceLine]!.components.length === 1
+      ? [{ line: m.sourceLine, ...from }]
+      : [];
+  });
+  const currency = costs[billed[0]?.line ?? '']?.components[0]!.currency;
+  if (currency === undefined) return;
+  const cents = multiply(
+    held.pools.get(currency)?.value ?? zero,
+    fraction(power(exponent(inputs, currency))),
+  );
+  if (cents.d !== 1n) return;
+  const left = going.reduce(
+    (sum, m) =>
+      costs[m.sourceLine]!.components.filter(
+        (c) => c.currency === currency,
+      ).reduce((n, c) => n + BigInt(c.minorDelta), sum),
+    cents.n,
+  );
+  const line = lastOfItem(billed, left, prior);
+  if (line === undefined) return;
+  const cost = costs[line]!;
+  const minor = BigInt(cost.components[0]!.minorDelta) - left;
+  if (minor > 0n) return;
+  costs[line] = {
+    ...cost,
+    components: [{ ...cost.components[0]!, minorDelta: String(minor) }],
+  };
+}
+
 export function freezeStockCosts(
   inputs: BookInputs,
   proposed: CostMovement[],
@@ -525,6 +571,19 @@ export function freezeStockCosts(
   }
   for (const [currency, rows] of relief)
     allocate(rows, capacities.get(currency)!, quantities);
+  if (positions)
+    for (const item of affected) {
+      const held = base.get(item);
+      if (held?.complete && quantities.get(item)!.n === 0n)
+        takeWhatIsLeft(
+          inputs,
+          held,
+          prior.filter((m) => m.item === item),
+          ordered.filter((m) => m.item === item),
+          costs,
+          positions,
+        );
+    }
   for (const m of ordered) {
     const cost = costs[m.sourceLine]!;
     stored.set(m.id, storedEffect(cost));
