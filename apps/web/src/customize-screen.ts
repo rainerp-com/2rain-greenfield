@@ -8496,16 +8496,18 @@ function totalConditionRows(targets: CustomizationTargets): string {
   const h = escapeHtml;
   const all = targets.validationTargets ?? [];
   const groups = new Map<string, string>();
-  for (const { relationId, collection, from } of all.flatMap(
+  for (const { relationId, collection } of all.flatMap(
     ({ collections = [] }) => collections,
   )) {
     if (groups.has(relationId)) continue;
-    const fields = (
-      all.find(({ entityId }) => entityId === from)?.fields ?? []
-    ).filter(({ valueType }) =>
-      ['text', 'integer', 'decimal', 'date', 'boolean'].includes(
-        valueType.kind,
-      ),
+    // A collection is called what its type is; of two types called the same
+    // none is guessed, and the total can be made without a condition.
+    const called = all.filter(({ label }) => label === collection);
+    const fields = (called.length === 1 ? called[0]!.fields : []).filter(
+      ({ valueType }) =>
+        ['text', 'integer', 'decimal', 'date', 'boolean'].includes(
+          valueType.kind,
+        ),
     );
     groups.set(
       relationId,

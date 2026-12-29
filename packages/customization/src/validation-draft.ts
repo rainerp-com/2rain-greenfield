@@ -82,8 +82,6 @@ export interface LiteralValidationTarget {
   readonly collections?: readonly {
     readonly relationId: string;
     readonly collection: string;
-    /** TOTALS-LINE-1: the type of its records, whose fields a condition asks. */
-    readonly from: string;
     readonly fieldId: string;
     readonly label: string;
     /** TOTALS-SHOWN-1: may be empty, so no total adds it up. */
