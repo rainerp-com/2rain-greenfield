@@ -75,7 +75,7 @@ export const LINES_FOLLOW_OPERATION_READER = 266;
  * SETS-1: a runtime below this rung would save a line that stands for a set
  * without its parts, and take none of them. Provisional; renumbered at merge.
  */
-export const LINE_STOCK_SETS_OPERATION_READER = 284;
+export const LINE_STOCK_SETS_OPERATION_READER = 291;
 
 /** The capability the Take and Put back draft operations run on (§5.1). */
 export const LINE_STOCK_DRAFT_CAPABILITY: string = route.capabilityId;
