@@ -52,12 +52,12 @@ Former costs, without it: carried on, buttons, fill, step, exchange, bill, mark-
 kept over a rollback, the preview's word, the refusal. Another customer: by a record's link, a line's, itself, none, several.
 
 ## Gates (laptop)
-- After the join with batch 283: typecheck in its two parts, eslint, prettier, `regen-shared --check`: clean. The whole
-  architecture suite, language coverage (needs 4 GB for Node), and 46 unit files of the joined code pass.
-- PostgreSQL after the join: `outside-preview` 30 (over HTTP), `outside-former-costs`, `paper-names` 18, `role-reads` 12,
-  `record-parts-rows` 4, `charge-so-far` 9. Only before it: `starting-values-withheld`, `paper-names-issued`,
-  `linked-paper-signed`, 1,834 pairs of blocks, Chromium.
-- **Not run:** the full CI, the pairs and Chromium after the join, the signed-in browser suite, the demo.
+- After the join with main 002999c562, passed: 30 unit files of the joined code (customer B, the first-call limit, reader
+  numbers, both outside files, the colour rule), the first half of the typecheck, `regen-shared --check`; the page measured
+  at 390 and 768 wide, no finding. After its colours became the shared ones only the colour rule and that measure ran.
+- **Still to run on this join:** the second half of the typecheck, eslint, prettier on all, the architecture suite,
+  language coverage (4 GB for Node), the full CI, and on PostgreSQL `outside-preview`, `outside-former-costs`, `role-reads`.
+- Only before it: `paper-names`, `record-parts-rows`, `charge-so-far`, 1,834 pairs of blocks, Chromium. Never: the demo.
 
 ## Review
 Each part was read once (revise) and fixed, but for design section 10 and the Limits. Former costs, other customers: unread.
