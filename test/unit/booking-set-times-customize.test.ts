@@ -226,7 +226,7 @@ test('a role joins later and what was said stays; retired, only Cancel is left',
     followLink(QUAX, link('Quax')),
   ]);
   const retired = placed(said, [
-    (design) =>
+    (design: Json) =>
       customization.draftBookingSet(design, {
         kind: 'declareBookingSet',
         bookingSet: { action: 'retire', setId: SET.setId },

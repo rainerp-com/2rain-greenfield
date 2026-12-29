@@ -1,16 +1,17 @@
 # ROUTES-3: trips and stops, planned with general blocks
 
-Status: DESIGN (slice 1 is built: [ROUTES-3A](ROUTES-3A.md); the page of slice 2 stands at the end and waits for its read)
+Status: DESIGN (built: [ROUTES-3A](ROUTES-3A.md), [ROUTES-3B-1](ROUTES-3B-1.md); the page of slice 2 stands at the end, as cured after its read)
 CI tier: pull request
 
-Slices: 3A built, 3B designed below, 3C after 3B.
+Slices: 3A and 3B-1 built, 3B-2 designed below, 3C after it.
 
 **Which blocks make this, and can a company build the same without us?** Its own record types with links, numbers, addresses and dates with a time; a work plan "at a place"; "What fits"; a list over an engine's rows; a rule on an action. Yes: all of it is said in Customize, by hand or through the assistant, and taken off there.
 Design: [ROUTES-2-design](ROUTES-2-design.md). Engine: ROUTES-2A to 2D, merged unchanged. Base: main 0e3b8857d (batch 286).
 "Trip" and "stop" below are our words for two record types a company names itself. No code, label or test helper names a trade.
 
 ## Grants and new rights
-None. No new login, function that a login may call, role, permission or table in slice 1. Migration 0404 (provisional) only writes one more line into the list of closed parts (`staff_member_closed_part`).
+**One new right, NOT approved yet:** a set whose times can be changed mints “Change times of <the set>”, as Hold, Confirm and Cancel each have one. It is given by name only: no role has it until the company gives it to one, and nothing uses it while the part is closed. (Slice 3B-1.)
+Otherwise none. No new login, function that a login may call, role, permission or table in slice 1. Migration 0404 (provisional) only writes one more line into the list of closed parts (`staff_member_closed_part`).
 Slices 2 and 3 use the booking writer with the rights a person has today. If one needs more, it is listed here first and the slice stops until the owner answers.
 
 ## What main has now that the design did not know
@@ -77,43 +78,37 @@ Nothing is stored but the design. One read gives at most 5,000 stops of 1,000 tr
 ## Left out
 Map service, tracking, texts and calls, the customer's page, plans the AI uses by itself (owner's yes). Lines as single pieces with a size each. Collected at one stop and brought at another: the engine has it, the block follows in slice 2, where work is placed whole.
 
-# The page of slice 2: fit in one, and use it (DESIGN READY ROUTES-3B)
+# The page of slice 2: fit in one, and use it (read: REVISE at 54eb0a1ce2, cured here, built without a second read)
 
-Nothing of it is built; it waits for a read. **What a person does.** On a piece of work that is in no trip: "Fit in". They read up to five places: which trip or a new one, between which stops, leaving, back, what it adds in minutes, and why the others do not fit. One press shows the old and the new plan of that trip and what is booked; one yes writes all of it or nothing.
+**What a person does.** On a piece of work that is in no trip they press a button the company added ("Fit in"). They read up to five places in trips that are there: which trip, between which stops, leaving, back, what it adds in minutes, and why others do not fit. One choice shows the old and the new plan of that trip and what is booked; one yes writes all of it or nothing.
 
-**What is booked, by roles the company has already.** The trip books its vehicle, trailer and person as any record books: roles with `addBookingSlotTasks`, and a set over them with `declareBookingSet`. The place plan only names which link of the trip goes with which role. No new kind of booking.
+## Must 1: general blocks for every press
+Entries of `STEP_CATALOG` with an engine half (`step-engines.ts`), behind buttons a company adds, words, moves and takes off (`addPopupActionRevision`, `engineAction`): **`fitIn`** on the work, **`bookNewTimes`** on the trip. The places are the choices of one ask; old and new plan are the part `changes`; the comparison is `stillAgreed`; a second press is `did`. No page of ours. New in Customize: `declarePlacePlan` says which link of the trip goes with which booking role.
 
-## The booking writer is widened, for every company's sets
-Facts: a set knows hold, confirm and cancel; one member's times cannot be changed (`booking.groupOperationRequired`); a set takes all its roles or none (`booking.incompleteSlotSet`), at least two.
-1. **A set changes its times.** A fourth act of a set, `changeInterval`, for all its members at once: same group, same lock of all diaries in one order, each member's own right and stage limit, the free time checked for each with its own old booking left out, one receipt. This is what a single booking has. Offered in Customize as "its dates can be changed" of any set, also where no trip is near. Not chosen: cancel, hold and confirm in one go. It would lose the booking's identity, its history and what is billed by it, and let go of the vehicle for a moment.
-2. **A role may be left out.** A set says which roles are "only if chosen". On hold, such a role is left out exactly when its link on the record is empty, checked by the writer against the record, never taken from the request. What was held is pinned as today, so later acts want the same members. Fewer than two left: the one role is booked by its own hold and confirm, which is there today.
-3. **A trailer that joins or leaves a booked trip** is no change of times: the old set is cancelled and a new one held and confirmed, in one transaction, and the person reads that.
+## 3B-1, built: the booking writer, for every company's sets
+1. **A fourth act, `changeInterval`:** all members at once, each to its own time. Same group, same locks in one order, each member's own right and stage limit, the free time asked without its own old time, one receipt. The record's own two dates are written once; roles that stand by one date get one time.
+2. **A role books what a link names.** Where the company says so it is left out exactly while that link is empty. Read by the writer from the locked record, at hold, confirm and change; Cancel is always there. Fewer than two left: the one role is booked by its own hold and confirm.
+3. **A trailer that joins** a booked trip: later.
 
-Both are new texts of functions that exist (`booking_apply_kit`, called by `platform.booking_apply`). **New function a login may call: none. New right: none, new table: none.** Each act needs the rights it needs today: to change the booking, the trip and the stops, and to read the vehicle. A person who lacks one gets no press and reads why.
+## Must 2 and 3: one yes, in this order, in one outer transaction (`commitConfirmedSteps`)
+1. The booking, if one has to change, through its own door: its lock order is the one everybody follows. Else the lock of the trip.
+2. The trip, every stop that is written and the work `FOR UPDATE NOWAIT`, all else the plan reads `FOR SHARE NOWAIT`. The work must still be in no trip.
+3. The plan is read anew and compared with what the person read. Not the same, or not "holds: yes": all goes back.
+4. Each edit through its own ordinary door, with history and what follows.
+**What is booked is compared with the trip**, by the list, "holds" and the Leave rule alike: another one than the link names, a link filled and nothing booked, booked and the link empty, begins earlier or ends later than booked. Each is "does not hold", in words. An ordinary edit stands; "Book the new times" puts the booking right, or says who is in the way as far as the person may read it. Longer than needed is said and only warns.
 
-## One yes, in this order, in one transaction
-1. The writer locks the diaries of vehicle, trailer and person, all in the one order it has; then the trip and those records (its own order today).
-2. It changes or makes the booking. Somebody else has the time: refused, nothing is written.
-3. Inside the same transaction, where a booking's dates are written onto its record today (`settle`), the plan is read anew: the trip, its stops, amounts, limits, all held still (`FOR SHARE NOWAIT`), and checked by `checkRoute`.
-4. What comes out is compared with what the person read (a digest over stops, order, times, limits, amounts, bookings, their revisions). Not the same, or it does not hold: all goes back, and the page shows what stands now.
-5. The stops and the trip are written by the ordinary edit (`invokeAll`), with history and what follows.
-So two people who each add 5,000 to 4,000 under 10,000 meet at step 1; the second reads 9,000 at step 3 and is refused. The same key twice answers the same.
+## Must 4: what is hidden stays hidden
+A time or a name of another booking only for who may read it; else "not free then". Offers and reasons rest on `planRests` with the lines' lists, on the bookings of the trip, and on what "must match" reads. Trips left out: "some are not shown", with no count and no name. The order of the places uses minutes only.
 
-**A trip that is no record yet** is made first, in the same transaction, by the company's own create action.
+## Must 5: cost
+Nobody else moves, so it asks trip by trip: only trips whose time can meet the window of the work, the shortest detour first, one budget for all, in a thread of its own. It says "looked at 60 of 200" when it stops early. Measured: 200 trips of 10 stops, one of 60.
 
-## After the yes
-- **An ordinary edit makes the trip longer than its booking.** The edit stands. The list and the trip then say: "It is booked until 14:00 and is back at 15:10." It counts as "does not hold", so the Leave rule stops it. One press, "Book the new times", with a yes, changes the set, or names who is in the way as far as the person may read it. A trip that became shorter says so too, and warns only.
-- **Undo:** one press puts back the plan of before, as a new yes with the same checks: the set gets its old times, the stops their old order. Not when anything of it changed since: then it is a new plan. Never after leaving.
-- **After leaving** (a member is in use) no yes of this kind; slice 4 of the design.
+## Must 6: unknown is not offered
+Work without a pin, minutes or an amount that a limit asks for gets no places, only what is missing. A trip that is not "holds: yes" gets no offer and is named with why. "Not checked" is said beside the offer. At the yes "not known" refuses like "no".
 
-## What is offered
-`fitInRoutes` beside the plan that stands: nobody else moves. "Must match" (`declareResourceEligibility`) goes into the search as "not suited", from the very rule the booking obeys, so nothing is offered that the booking refuses for that. Working hours, days off and other bookings bound each vehicle's day; one the person may not see: that vehicle is "not shown here", without a time. Collected and brought: both or neither.
-**Loading places:** a loading place is a bookable type of the company with "how many at once" (it is there). The trip's role for it is booked from the start of loading to leaving, in the same set. The search reads what is taken as `taken`.
+## After leaving, closed places, controls
+After leaving: the stages in which a role may be moved, chosen by the company (`limitBookingStates`), decide. Closed until their own review, in both lists: the two parts of a set, the two entries (every `engineAction` is), the roles in a place plan.
+Controls: two yes at once; a digest of before; a role left out though its link is filled; times changed without each member's right; a refused edit after the booking was changed; the work already in a trip; another vehicle than the booked one.
 
-## Refusals, closed places, controls
-In words: "Lorry 2 is taken from 09:00 by a booking you cannot see." "The plan changed while you read it. This is how it stands now." "“Trailer” is chosen on the trip and not in the set." Closed: the two parts of a set and "Use this plan" wait for their own review, in both lists.
-Controls: two yes at once; a digest of before; a member left out though its link is filled; times changed without each member's right; a second company's vehicle; a refused edit after the booking was changed.
-
-## Questions to the reader
-1. May the fresh reading and the edits stand in the `settle` step of the booking press, or is the other way round wanted (edits first)? My advice: the booking first, because its lock order is the one everybody else follows.
-2. The set acts are money-near for rentals (billing reads booked time). Should they land as a packet of their own before slice 2? My advice: yes, as ROUTES-3B-1.
+## Later, not now
+A new trip, a trailer that joins, loading places, undo as a press (taking the stop out and "Book the new times" does it with the same checks).
