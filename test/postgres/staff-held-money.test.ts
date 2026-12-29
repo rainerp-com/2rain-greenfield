@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
+import { mergeRead } from '../helpers/staff-document-stock.js';
 import { publishCustomerCredit } from '../helpers/staff-customer-credit.js';
 import {
   heldMoneyBench,
@@ -117,12 +118,14 @@ test('money held for a record is owed back, used in parts, and never lost or dou
         { location: f.locationId, customer },
       );
       const heldInTheWay = async (type: string, one: string, keep: string) => {
-        const { html, status } = await session.visit(
-          '/?' + new URLSearchParams({ merge: one, type, keep }).toString(),
-        );
-        assert.equal(status, 200, html);
-        assert.match(html, /Goes away/u);
-        return html.includes(held.id);
+        const seen = await mergeRead(f, session.handle, {
+          entityId: type,
+          duplicateId: one,
+          keepId: keep,
+        });
+        // Both are read, whether something stands in the way or not.
+        assert.ok(seen.kind !== 'refused', JSON.stringify(seen));
+        return JSON.stringify(seen).includes(held.id);
       };
       const [party, orders] = [ns + 'entity.party', ns + 'entity.' + ORDER];
       assert.ok(
