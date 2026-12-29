@@ -16,3 +16,10 @@ BUILD one entry that takes a record type, header values, any number of kinds of 
 A preview (what would be made, with doubts and differences) and the press are two steps with the same checks.
 First user in this lane: the assistant's plan, so that "make this order with 30 lines" is one act. Reading files, outside systems and baskets come later and only call it.
 DONE WHEN: 30 lines of two kinds on a made-up type are made once under two presses at once; line 17 wrong: nothing is made and line 17 is named; a second company finds nothing of it.
+
+THE ORCHESTRATOR'S READ OF THE DESIGN at b890d7314: go on building. Four points to take into it:
+- The same key or source with OTHER content: never silently given back as if it were done. Say "This was made already from other values: ..." and what differs, where the person may open it.
+- The key belongs to the person and the company who asked; a key of somebody else tells nothing about their record. A source belongs to the company, whoever asks.
+- The ID worked out from a source must not be one that a person can press an ordinary create for beforehand (a record placed there by hand would block or fake the import). Say how, and test it.
+- The mark of the look covers the company rules and every value they read, so that a rule that changes between look and press is said, not found after the yes. 500 lines with a company rule on each: measure it.
+Then CODE FINAL LINES-AT-ONCE-1; one independent read of the code follows.
