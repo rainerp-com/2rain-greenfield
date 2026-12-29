@@ -101,12 +101,10 @@ export const TECHNICIAN = {
     'item read',
     'location read',
     'inventory_movement read',
-    'goods_receipt read',
-    'goods_receipt_line read',
-    'purchase_order read',
-    'purchase_order_line read',
-    'vendor_bill read',
-    'vendor_bill_line read',
+    'Source requests read',
+    'Entries read (Source requests)',
+    'Arrivals read',
+    'Entries read (Arrivals)',
   ],
 } as const;
 
@@ -151,6 +149,12 @@ export async function giveRole(
   f: BrowserStaffFixture,
   given: { staffId: string; person: string; company: string; role: string },
 ) {
+  // The sign-in takes 30 requests in 15 minutes from one address, and an owner
+  // who has just approved several designs has used most of them; those minutes
+  // pass on the test's clock.
+  await f.pool.query(
+    "UPDATE platform.staff_attempts SET window_start=window_start-interval '16 minutes'",
+  );
   await page.goto(f.realm.identityOrigin + '/decisions');
   await page
     .locator('select[name=kind]')

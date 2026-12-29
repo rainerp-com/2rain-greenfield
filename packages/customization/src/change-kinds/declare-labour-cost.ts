@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import {
+  MOST_RATE_ASKS,
+  rateAsksOf,
+} from '../../../canonical-model/src/rate-asks.js';
+import {
   applyLabourCost,
   hasLabourCost,
   labourCostHosts,
   labourCostPeople,
+  labourCostWork,
 } from '../apply/declare-labour-cost.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
@@ -18,6 +23,11 @@ export interface LabourCostOffer {
     readonly entityId: string;
     readonly label: string;
   }[];
+  /** MADE-COST-1: what a rate may be for, beside a person: the choices of the
+   * type and its links. */
+  readonly work: readonly { readonly id: string; readonly label: string }[];
+  /** Which of them are chosen now; absent while only a person has a rate. */
+  readonly by?: readonly string[];
 }
 
 /**
@@ -29,6 +39,10 @@ export const LabourCostPatch = z.strictObject({
   kind: z.literal('declareLabourCost'),
   entity: draftId,
   worker: draftId,
+  /** MADE-COST-1: a rate may also be for work, with or without a person. */
+  forWork: z.literal('yes').optional(),
+  /** What it may then say of the hour, from the listed `work`. */
+  by: z.array(draftId).max(MOST_RATE_ASKS).optional(),
 });
 
 export function labourCostOffers(
@@ -38,12 +52,19 @@ export function labourCostOffers(
     .map((e) => ({ entityId: String(e.entityId), label: String(e.label) }))
     .sort((left, right) => left.label.localeCompare(right.label));
   return labourCostHosts(definition)
-    .map((entity) => ({
-      entityId: String(entity.entityId),
-      label: String(entity.label),
-      declared: hasLabourCost(definition, String(entity.entityId)),
-      people,
-    }))
+    .map((entity) => {
+      const by = rateAsksOf(definition, String(entity.entityId));
+      return {
+        entityId: String(entity.entityId),
+        label: String(entity.label),
+        declared: hasLabourCost(definition, String(entity.entityId)),
+        people,
+        work: labourCostWork(definition, String(entity.entityId)).map(
+          ({ fieldId, label }) => ({ id: fieldId, label }),
+        ),
+        ...(by && { by: by.map(({ fieldId }) => fieldId) }),
+      };
+    })
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
@@ -55,17 +76,16 @@ export const labourCostKind = defineChangeKind({
     code: 'CUSTOMIZE_LABOUR_COST_INVALID',
     repairable: false,
     rules: [
-      'Choose a record type you built that records time (Time entries) and is a cost object, and the record type its people are (the worker each sign-in is linked to). It is refused when the record type is not listed, already has pay rates, its page already shows the most actions, or the person record type is not listed.',
+      'Choose a record type you built that records time (Time entries) and is a cost object, and the record type its people are (the worker each sign-in is linked to). It is refused when the record type is not listed, has pay rates already and nothing about them changes, its page already shows the most actions, or the person record type is not listed. `by` takes at most 3 of its listed `work`, and stands only beside forWork "yes".',
     ],
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'labourCostOffers', offers: labourCostOffers },
-  apply: (authored, patch, context) =>
-    applyLabourCost(authored, patch, context.previous),
+  apply: (authored, patch) => applyLabourCost(authored, patch),
   drafter: {
     input: LabourCostPatch,
     guidance:
-      'Use declareLabourCost when an owner wants clocked time on a record type valued at pay rates (labour cost on a job, an order or a project). It adds "Add a pay rate" to the record page (person, from date, rate per hour, currency) and two permissions given by name only: "See <Type> pay rates" and "Add <Type> pay rates". No role with all permissions receives them; the owner holds them and a role holds them only when it names them. Rates are dated lines: a new rate never changes time before its date. The record\'s Profit and loss then shows Labour (not posted) and Margin after labour only to people who may see the rate of every time entry on it; the posted margin is unchanged. A holder of the see permission also gets a Pay rates list on the record page (person, from date, rate, who added it, which is in force). `worker` is always the record type sign-ins are linked to, as listed. It posts nothing to the ledger and runs no payroll.',
+      'Use declareLabourCost when an owner wants clocked time on a record type valued at pay rates (labour cost on a job, an order or a project). It adds "Add a pay rate" to the record page (person, from date, rate per hour, currency) and two permissions given by name only: "See <Type> pay rates" and "Add <Type> pay rates". No role with all permissions receives them; the owner holds them and a role holds them only when it names them. Rates are dated lines: a new rate never changes time before its date. The record\'s Profit and loss then shows Labour (not posted) and Margin after labour only to people who may see the rate of every time entry on it; the posted margin is unchanged. A holder of the see permission also gets a Pay rates list on the record page (person, from date, rate, who added it, which is in force). `worker` is always the record type sign-ins are linked to, as listed. It posts nothing to the ledger and runs no payroll. forWork "yes" when a rate is for work and not only for a person ("welding costs 40, helping 25", "an hour here costs 55 whoever does it"): the person may then be left out, and `by` lists up to 3 of the listed `work` a rate can name, a choice of the type or a record it links to. For each hour the rate that names most of it counts, then the one that names the person, then the latest. A type that has pay rates already is listed too: the change then states what its rates may name from now on; rates written before stay.',
     examples: [
       {
         kind: 'declareLabourCost',
@@ -88,8 +108,31 @@ export const labourCostKind = defineChangeKind({
             label: p.label,
           })),
       },
+      {
+        name: 'forWork',
+        label:
+          'A rate may also be for work, whoever does it. Without this every rate names a person.',
+        control: 'select',
+        options: () => [{ value: 'yes', label: 'Yes' }],
+        now: (offer) => ((offer as LabourCostOffer).by ? 'yes' : ''),
+      },
+      {
+        name: 'by',
+        label: `What such a rate may name, at most ${String(MOST_RATE_ASKS)}. For each hour the rate that names most of it counts.`,
+        control: 'checkboxes',
+        options: (offer) =>
+          (offer as LabourCostOffer).work.map(({ id, label }) => ({
+            value: id,
+            label,
+          })),
+        chosen: (offer) => (offer as LabourCostOffer).by ?? [],
+        shown: (offer) => (offer as LabourCostOffer).work.length > 0,
+      },
     ],
     offerInput: (offer) => ({ entity: (offer as LabourCostOffer).entityId }),
-    offerLabel: (offer) => (offer as LabourCostOffer).label,
+    offerLabel: (offer) => {
+      const { label, declared } = offer as LabourCostOffer;
+      return declared ? `${label} (what its rates may name)` : label;
+    },
   },
 });

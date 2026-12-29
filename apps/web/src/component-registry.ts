@@ -235,12 +235,17 @@ import {
   STAFF_CREDIT_ROLES,
   CREDIT_INVOICE_LINES,
   CREDIT_WRITTEN_OFF,
+  CREDIT_WRITTEN_OFF_ANY_COST,
   staffCreditRoleLabel,
   type ChargeSourceValues,
   type StaffLineReference,
   type StaffInvoiceReceipt,
   takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
+import {
+  comparisonKey,
+  type ReceiptComparison,
+} from '../../../packages/canonical-model/src/receipt-comparison.js';
 import {
   RETURN_CREDIT_LABEL,
   RETURN_CREDIT_SENTENCE,
@@ -372,10 +377,6 @@ import {
   type AppliedTone,
 } from '../../../packages/canonical-model/src/surface-presentation.js';
 import type { CompiledPresentation } from '../../../packages/canonical-model/src/schemas.js';
-import {
-  renderReceivingNavigation,
-  type ReceivingNavigation,
-} from './receiving-section.js';
 import { sharedListView } from './list-runtime.js';
 import {
   renderLauncherAction,
@@ -651,10 +652,7 @@ export interface DeclaredListRenderData {
 }
 
 export interface StaffChargeChoice {
-  readonly comparison?: {
-    readonly orderAccountRelationId: string;
-    readonly orderUnitPriceFieldId: string;
-  };
+  readonly comparison?: ReceiptComparison;
   readonly prefix?: string;
   readonly product?: string;
   readonly target: string;
@@ -968,7 +966,6 @@ export type SurfaceDataRenderState =
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
       readonly contactNotices?: readonly string[];
       readonly inquirySection?: RecordInquirySection;
-      readonly receivingNavigation?: ReceivingNavigation;
       readonly composition?: CompositionData;
       readonly popupButtons?: readonly PopupButton[];
       /** SCREENS-UPGRADE-1: the record page's buttons, on its edit form too. */
@@ -3772,7 +3769,7 @@ function recordAdditionTerms(
     const undone = escapeHtml(finishedGoods.undoLabel);
     return (
       `<p>${type} gets the button <strong>Finish</strong>. It makes a draft <strong>${made}</strong> with what the record makes, how many and where; change the quantity, the place and the serial number there. <strong>Put into stock</strong> then shows what these goods cost before anybody confirms.</p>` +
-      `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts. Hours of your own staff are not in the books, so they are not in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
+      `<p>They cost what the record cost: the parts taken from stock for it, less what was put back, and the supplier bills whose lines name it. Nothing else counts yet, so hours of your own staff are not in it. If your own people make it, turn on <strong>What goes into the cost</strong> next: then hours and overhead can be in it. When only some are finished, they take their share and the rest stays for the others; on the draft a person can say for how many the cost so far was.</p>` +
       '<p>Confirming debits inventory and credits the cost of sales and expense accounts the cost stands on. No new account is used, and no bill is made.</p>' +
       `<p><strong>${made}</strong> gets the button <strong>Take out of stock again</strong>. It makes a draft <strong>${undone}</strong> that is the exact mirror. It is refused once stock of that item left.</p>` +
       `<p>Whoever confirms either needs two rights: to put goods into stock on <strong>${made}</strong>, and to add a cost of a supplier bill to stock. With stock accounting, an administrator must enable both actions once on the company page. Without it they are refused.</p>` +
@@ -4725,8 +4722,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong>, lines with an amount and a ${payingSupplier ? 'supplier' : 'customer'} link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. ` +
             (payingSupplier
               ? `Issuing a credit debits payables and credits <strong>${escapeHtml(creditAccount)}</strong>.</p>`
-              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : creditAccount)}</strong> and credits receivables.</p>`) +
-            (receipt?.creditRole === CREDIT_WRITTEN_OFF
+              : `Issuing a credit debits <strong>${escapeHtml(receipt?.creditRole === CREDIT_WRITTEN_OFF ? 'Other expense' : receipt?.creditRole === CREDIT_WRITTEN_OFF_ANY_COST ? 'the Expense or Other expense account it names' : creditAccount)}</strong> and credits receivables.</p>`) +
+            (receipt?.creditRole === CREDIT_WRITTEN_OFF ||
+            receipt?.creditRole === CREDIT_WRITTEN_OFF_ANY_COST
               ? `<p>${escapeHtml(WRITE_OFF_WORDS)}</p>`
               : '') +
             `<p>Apply the credit to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, ${payingSupplier ? 'supplier' : 'customer'} and currency must match.</p>` +
@@ -4838,17 +4836,14 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
     selection &&
     comparisons.find(
       (o) =>
-        o.target ===
-          selection.orderAccountRelationId +
-            '|' +
-            selection.orderUnitPriceFieldId &&
+        o.target === comparisonKey(selection) &&
         o.account === charge?.account &&
         delivery?.comparisons?.some(
           (c) => c.target === o.target && c.account === o.account,
         ),
     );
   const comparisonForm = comparisons.length
-    ? '<label>Original request · supplier link · unit price (optional)<select name="chargeComparison"><option value="">Leave comparison unset</option>' +
+    ? '<label>What a bill is compared with: the order, its supplier link and unit price, or the arrival alone (optional)<select name="chargeComparison"><option value="">Leave comparison unset</option>' +
       comparisons
         .map(
           (o) =>
@@ -4877,9 +4872,9 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       ? (charge.prefix
           ? `<p>Each <strong>${name}</strong> uses bill prefix <strong>${escapeHtml(charge.prefix)}</strong>. Enter Name, Currency and Document date. Link Supplier to <strong>${escapeHtml(account.label)}</strong>.</p>`
           : `<p>Each <strong>${name}</strong> needs a Name, a Currency and an Account linked to <strong>${escapeHtml(account.label)}</strong>.</p>`) +
-        `<p>On each line, link Request to a <strong>${escapeHtml(delivery.orderLabel)}</strong> line and Delivery to a <strong>${escapeHtml(delivery.label)}</strong> line. Enter Amount, Billed quantity, Unit and Price. ${charge.product && product ? `Link Product to the same <strong>${escapeHtml(product.label)}</strong> as the receipt. Description is optional.` : 'Item is optional.'}</p>` +
+        `<p>On each line, link ${delivery.orderLabel === 'No order' ? '' : `Request to a <strong>${escapeHtml(delivery.orderLabel)}</strong> line and `}Delivery to a <strong>${escapeHtml(delivery.label)}</strong> line. Enter Amount, Billed quantity, Unit and Price. ${charge.product && product ? `Link Product to the same <strong>${escapeHtml(product.label)}</strong> as the receipt. Description is optional.` : 'Item is optional.'}</p>` +
         (chosen
-          ? '<p>Compare the original request using the selected supplier link and unit price. <strong>' +
+          ? `<p>${selection && 'arrivalAccountRelationId' in selection ? 'There is no order: a bill is compared with its arrival alone. Supplier, product, unit and currency have to be the arrival’s, and its own price stands in for an ordered one.' : 'Compare the original request using the selected supplier link and unit price.'} <strong>` +
             escapeHtml(chosen.label) +
             '</strong></p>'
           : '') +
@@ -4924,28 +4919,33 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const referenceName = escapeHtml(reference?.label ?? '');
   const referenceType = linkType(reference);
   const stock = document?.stock;
-  const pricedReceipt = stock === 'receiveAgainstSupplyWithCost';
-  const againstSupply = stock === 'receiveAgainstSupply' || pricedReceipt;
+  const receiptAlone = stock === 'receiveWithCost';
+  const pricedReceipt =
+    receiptAlone || stock === 'receiveAgainstSupplyWithCost';
+  const againstSupply =
+    stock === 'receiveAgainstSupply' || (pricedReceipt && !receiptAlone);
   const againstLines = stock === 'receiveAgainstLines' || againstSupply;
-  const receiving = stock === 'receive' || againstLines;
+  const receiving = stock === 'receive' || receiptAlone || againstLines;
   const valuedPlan = stock === 'demandAndTakeWithCost';
   const combined = stock === 'demandAndTake' || valuedPlan;
   const planning = stock === 'supply' || stock === 'demand' || combined;
-  const stockTitle = pricedReceipt
-    ? 'Receive stock at actual cost and reduce On order'
-    : againstSupply
-      ? 'Receive stock and reduce On order'
-      : againstLines
-        ? 'Receive stock against source lines'
-        : receiving
-          ? 'Receive stock'
-          : stock === 'supply'
-            ? 'Plan incoming stock'
-            : stock === 'demand'
-              ? 'Plan outgoing stock'
-              : combined
-                ? 'Plan outgoing stock and take from stock'
-                : 'Take from stock';
+  const stockTitle = receiptAlone
+    ? 'Receive stock at actual cost, without an order'
+    : pricedReceipt
+      ? 'Receive stock at actual cost and reduce On order'
+      : againstSupply
+        ? 'Receive stock and reduce On order'
+        : againstLines
+          ? 'Receive stock against source lines'
+          : receiving
+            ? 'Receive stock'
+            : stock === 'supply'
+              ? 'Plan incoming stock'
+              : stock === 'demand'
+                ? 'Plan outgoing stock'
+                : combined
+                  ? 'Plan outgoing stock and take from stock'
+                  : 'Take from stock';
   const costReview =
     'Review moving average cost and any uncovered quantity before confirming. Confirmation freezes known inventory costs. Uncovered quantities remain unpriced. ' +
     'By default, no cost journal is posted. With stock accounting, your company must enable each issue and return action separately. Missing costs block posting. The confirmation screen shows the effect on inventory and cost of sales. ' +
@@ -5589,6 +5589,12 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
                   : '') +
                 (plans.includes('receive') && requiredValue && headerReference
                   ? `<option value="receive"${stock === 'receive' ? ' selected' : ''}>Receive stock · Quantity only</option>`
+                  : '') +
+                (stockCostAvailable &&
+                plans.includes('receiveWithCost') &&
+                requiredValue &&
+                headerReference
+                  ? `<option value="receiveWithCost"${receiptAlone ? ' selected' : ''}>Receive stock without an order · Actual cost</option>`
                   : '') +
                 (plans.includes('receiveAgainstLines') &&
                 requiredValue &&
@@ -7688,7 +7694,7 @@ function renderSections(context: SurfaceComponentContext): string {
         ];
     return slotPanel(
       context,
-      `${data.status === 'READY' && data.receivingNavigation ? renderReceivingNavigation(data.receivingNavigation) : ''}${layout?.parts ? members.join('') : inOrder(members)}`,
+      layout?.parts ? members.join('') : inOrder(members),
       'sections-slot',
     );
   }

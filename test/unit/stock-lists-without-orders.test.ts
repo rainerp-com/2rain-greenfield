@@ -14,18 +14,15 @@ import {
   preparePatchForRecording,
 } from '../../packages/customization/src/index.js';
 import {
-  composedListSpecs,
   ITEM_BUYING_LIST,
   ITEM_STOCK_LIST,
 } from '../../packages/domain/src/app/list-declarations.js';
-import { withoutBuiltInOrders } from '../helpers/without-built-in-orders.js';
 
 type Row = Record<string, unknown>;
 const NS = 'northstar.app';
-const shipped = JSON.parse(
+const authored = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
 ) as Row;
-const { authored } = withoutBuiltInOrders(shipped);
 
 const listOf = (app: Row, local: string) =>
   (app.surfaces as Row[]).find((s) => s.surfaceId === `${NS}:surface.${local}`)!
@@ -72,15 +69,6 @@ const withDocument = (
   assert.ok(applied.status === 'applied', JSON.stringify(applied));
   return applied.authored as Row;
 };
-
-test('HOLDS-HOME-1: with the built-in orders both lists are declared as before', () => {
-  const all = new Set((shipped.queries as Row[]).map((q) => String(q.queryId)));
-  for (const local of [ITEM_STOCK_LIST, ITEM_BUYING_LIST])
-    assert.deepEqual(
-      composedListSpecs(NS, all)[local],
-      composedListSpecs(NS)[local],
-    );
-});
 
 test('HOLDS-HOME-1: a figure whose orders are not there is left out with its column', () => {
   assert.deepEqual(labels(authored, ITEM_STOCK_LIST), [

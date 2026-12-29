@@ -1,3 +1,4 @@
+import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
 import { readFileSync } from 'node:fs';
 import {
   DocumentPostingBinding,
@@ -47,7 +48,6 @@ import {
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import { inventoryModuleDefinition } from '../../packages/domain/src/inventory/index.js';
-import { composedApplicationDefinition } from '../../packages/domain/src/app/builder.js';
 import { assertComposedInventoryCollection } from '../helpers/assert-composed-inventory.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 

@@ -4,7 +4,8 @@
  * customer's one credit lock first, the same the built-in Confirm takes, and
  * reads only then: of two at once the second counts the first, or is told to
  * try again. It never waits, as no fact does (`hangingOn`). A warning only
- * looks.
+ * looks. A customer on credit hold stops every record that asks for the limit,
+ * whether or not a limit is filled in, and no yes lets one through.
  */
 import { createHash } from 'node:crypto';
 
@@ -53,6 +54,8 @@ export interface CreditAnswer {
   readonly fact: FactAnswer;
   /** It is over, and this person may not read by what. */
   readonly unseen?: true;
+  /** Its customer is on credit hold. */
+  readonly onHold?: true;
 }
 /** The answer; `within` asks for the figures of a record that passes too,
  * `after` for the record as a write that is prepared will leave it. */
@@ -89,13 +92,14 @@ export async function creditLimitAnswer(
         SAYS.busy(subject),
       );
   }
-  const { limit, currency, name } = await readCustomerLimit(
+  const { limit, currency, name, onHold } = await readCustomerLimit(
     client,
     target,
     rule,
     customer,
     given.company,
   );
+  if (onHold) return { ...stop(SAYS.onHold(subject)), onHold: true };
   // Empty is no limit: nothing is added up and nothing is said.
   if (limit === null) return null;
   const builtIn = rule.builtIn
@@ -256,6 +260,7 @@ export async function throughRefusal(
   const { subject } = asked.given;
   const says = asked.condition.kind === 'billsPaid' ? UNPAID : SAYS;
   const answer = await figuresOf(asked, true);
+  if (answer?.onHold) return answer.fact.sentence;
   if (answer?.unseen) return says.unseen(subject);
   if (typeof seen !== 'string') return says.unreviewed(subject);
   return seen === figuresSeen(answer)

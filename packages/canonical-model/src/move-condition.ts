@@ -81,6 +81,10 @@ export const BILLS_PAID_OPERATION_READER = 278;
 /** JOB-GAPS-276: a named list has a line. Provisional: renumbered at merge. */
 export const HAS_LINE_OPERATION_READER = 246;
 
+/** BILL-FIRST-1: no other record says the same. Provisional: renumbered at
+ * merge. */
+export const NO_OTHER_OPERATION_READER = 289;
+
 // The language schemas import this file, so it declares its own ID shape.
 const id = z
   .string()
@@ -128,6 +132,16 @@ export const MoveConditionDefinition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({ kind: z.literal('partsTaken'), otherwise }),
+  /** BILL-FIRST-1: no other record of the type and company says the same in
+   * these texts, dates and links while it is in one of these stages. */
+  z.strictObject({
+    kind: z.literal('noOther'),
+    fieldIds: z.array(id).max(4),
+    relationIds: z.array(id).max(4),
+    /** The stages of the type in which another one counts. */
+    stateIds: z.array(id).min(1).max(12),
+    otherwise: z.literal('refuse'),
+  }),
   z.strictObject({ kind: z.literal('clocksStopped'), otherwise }),
   z.strictObject({ kind: z.literal('partsBack'), otherwise }),
   z.strictObject({ kind: z.literal('partsBilled'), otherwise }),
@@ -370,6 +384,24 @@ export const CompiledMoveCondition = z.discriminatedUnion('kind', [
     otherwise,
   }),
   z.strictObject({
+    kind: z.literal('noOther'),
+    entityId: id,
+    parts: z
+      .array(
+        z.strictObject({
+          id,
+          label: z.string().min(1).max(120),
+          on: z.enum(['text', 'date', 'link']),
+        }),
+      )
+      .min(1)
+      .max(8),
+    stateFieldId: id,
+    stateIds: z.array(id).min(1).max(12),
+    readQueryId: id,
+    otherwise: z.literal('refuse'),
+  }),
+  z.strictObject({
     kind: z.literal('hasLine'),
     relationId: id,
     lineEntityId: id,
@@ -537,6 +569,16 @@ export const declaresGivenText = (revision: unknown): boolean =>
       active(machine) &&
       rows(machine, 'transitions').some((t) =>
         conditionsOf(t).some((c) => c.kind === 'textGiven'),
+      ),
+  );
+
+/** BILL-FIRST-1: does any move look for another record that says the same? */
+export const declaresNoOther = (revision: unknown): boolean =>
+  rows(revision, 'stateMachines').some(
+    (machine) =>
+      active(machine) &&
+      rows(machine, 'transitions').some((t) =>
+        conditionsOf(t).some((c) => c.kind === 'noOther'),
       ),
   );
 
@@ -929,13 +971,14 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
     seen:
       | readonly { readonly title: string | null; readonly state: string }[]
       | null,
-    more: number,
+    /** How many more; null when there are some this person may not see. */
+    more: number | null,
   ) =>
     seen === null
       ? `${subject} waits for something you cannot see.`
       : seen.length === 0
         ? `No ${linkedType} record links to ${subject} yet, and one that is ${either(wanted)} has to.`
-        : `${seen.map((one) => `${linkedType} ${one.title ?? 'without a name'} is ${one.state}`).join(', ')}${more ? `, and ${String(more)} more` : ''}. Every ${linkedType} record that links to ${subject} must be ${either(wanted)}.`,
+        : `${seen.map((one) => `${linkedType} ${one.title ?? 'without a name'} is ${one.state}`).join(', ')}${more === null ? ', and there is more that you cannot see' : more ? `, and ${String(more)} more` : ''}. Every ${linkedType} record that links to ${subject} must be ${either(wanted)}.`,
   /** More than one action can hold still; only live ones are counted. */
   linkedHereMany: (
     subject: string,
@@ -999,6 +1042,20 @@ export const MOVE_CONDITION_SENTENCES = Object.freeze({
   /** The same at a save: nothing was written. */
   notSaved: (fact: string) =>
     `${fact} Nothing was saved. Choose the two that belong together.`,
+  /** BILL-FIRST-1: another one says the same. `title` is undefined for a person
+   * who may not read these records: then no more than that is told. */
+  another: (
+    type: string,
+    parts: readonly string[],
+    state: string,
+    title: string | null | undefined,
+  ) =>
+    title === undefined
+      ? `Another one is ${state} already.`
+      : `Another ${type} record with this ${parts.length <= 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`} is ${state} already${title === null ? '' : ` (${title})`}.`,
+  /** Without it nobody can tell whether it is the same one. */
+  sameUnknown: (subject: string, part: string) =>
+    `“${part}” on ${subject} is empty, so nobody can tell whether it was entered before. Fill it in first.`,
   /** JOB-GAPS-276: a named list that must not be empty. `may`: the person may
    * read its lines. */
   noLine: (subject: string, lines: string, may: boolean) =>

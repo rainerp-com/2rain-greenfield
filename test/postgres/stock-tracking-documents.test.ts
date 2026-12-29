@@ -4,6 +4,7 @@
  * in Customize, over the application's own pages: received, taken for a
  * record (several numbers of one line) and put back whole.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

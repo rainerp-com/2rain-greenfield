@@ -8,6 +8,7 @@
  * verifies the refusal, supplies books_configure in one company only and
  * retries through signed-in commands, and later revokes it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

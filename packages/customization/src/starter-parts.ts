@@ -15,6 +15,10 @@ import {
   type StartingValueDeclaration,
 } from '../../canonical-model/src/starting-value-schema.js';
 import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import {
+  mergedSteps,
+  stepsOfMove,
+} from '../../canonical-model/src/merged-steps.js';
 import { CREDIT_INVOICE_LINES } from '../../canonical-model/src/record-members.js';
 import { applyCustomizationPatches } from './apply.js';
 import { buyingOrderHosts } from './apply/declare-buying-orders.js';
@@ -33,6 +37,8 @@ import {
   lineStockEditTargets,
 } from './line-stock-edit-draft.js';
 import {
+  draftLinkedDocument,
+  draftReceiptPayable,
   draftSettlement,
   staffLineReferenceTargets,
 } from './linked-document-draft.js';
@@ -55,6 +61,9 @@ export interface StarterTypeRef {
   readonly type?: string;
   /** The second record type its step made (an invoice). */
   readonly second?: true;
+  /** BILL-FIRST-1: the record type this very step makes, by the name it was
+   * given: the step's own name, or its second one. */
+  readonly own?: 'name' | 'second';
   /** Its lines, not the record itself. */
   readonly lines?: true;
 }
@@ -66,7 +75,17 @@ export type StarterRef = StarterTypeRef &
         readonly ref: 'field' | 'link' | 'stage' | 'view';
         readonly name: string;
       }
+    /** BILL-FIRST-1: what a step of an action does: an action of the record,
+     * a change of its fields, or its button that makes a record of `to`. */
+    | { readonly ref: 'action'; readonly name: string }
+    | { readonly ref: 'edit' }
+    | { readonly ref: 'makes'; readonly to: StarterTypeRef }
   );
+/** The name a person gave the step, as a form takes it. */
+export interface StarterGiven {
+  readonly ref: 'given';
+  readonly name: 'name' | 'second';
+}
 /** Two names in one text, as some forms list them. */
 export interface StarterPair {
   readonly ref: 'pair';
@@ -129,6 +148,14 @@ type StarterForm =
       readonly target: StarterTypeRef;
       readonly creditRole: string;
     }
+  /** BILL-FIRST-1: a record type with lines, under the step's own name. */
+  | {
+      readonly form: 'document';
+      readonly on: StarterTypeRef;
+      readonly document: Data;
+    }
+  /** The supplier's bills for goods that came, under the step's second name. */
+  | { readonly form: 'receiptBill'; readonly charge: Data }
   /** Money paid back from a credit; makes two types. */
   | { readonly form: 'refund'; readonly credit: StarterTypeRef }
   /** "Total of what its button made", with what is left. */
@@ -184,11 +211,16 @@ export interface StarterPlace {
   readonly names: StarterNames;
 }
 
+const givenName = ({ names }: StarterPlace, which: 'name' | 'second') =>
+  (names[which] ?? '').trim();
+
 function typeOf(place: StarterPlace, ref: StarterTypeRef): string {
   const found =
     ref.type !== undefined
       ? `${place.namespace}:entity.${ref.type}`
-      : place.live.get(ref.step ?? '')?.[ref.second ? 1 : 0];
+      : ref.own !== undefined
+        ? recordTypeEntityId(place.namespace, givenName(place, ref.own))
+        : place.live.get(ref.step ?? '')?.[ref.second ? 1 : 0];
   if (!found) throw new NotThere('A step it links to is not live.');
   return ref.lines ? lineTableEntityId(found) : found;
 }
@@ -216,6 +248,14 @@ function nameOf(place: StarterPlace, ref: StarterRef): string {
       return member(entity, 'relation', slug(ref.name));
     case 'stage':
       return member(entity, 'state', slug(ref.name));
+    case 'action':
+      return `${member(entity, 'operation', 'action')}_${slug(ref.name)}`;
+    case 'edit':
+      return member(entity, 'operation', 'update');
+    case 'makes': {
+      const made = typeOf(place, ref.to).split(':entity.')[1]!;
+      return `${member(entity, 'operation', made.replace(/^custom_/u, ''))}_generate`;
+    }
   }
 }
 
@@ -223,7 +263,8 @@ function nameOf(place: StarterPlace, ref: StarterRef): string {
 function filled(place: StarterPlace, value: unknown): unknown {
   if (Array.isArray(value)) return value.map((one) => filled(place, one));
   if (typeof value !== 'object' || value === null) return value;
-  const ref = value as Partial<StarterRef> | StarterPair;
+  const ref = value as Partial<StarterRef> | StarterPair | StarterGiven;
+  if (ref.ref === 'given') return givenName(place, (ref as StarterGiven).name);
   if (ref.ref === 'pair')
     return (ref as StarterPair).of.map((one) => nameOf(place, one)).join(' ');
   if (ref.ref !== undefined) return nameOf(place, ref as StarterRef);
@@ -241,6 +282,9 @@ const actionOf = (design: Design, entity: string, action: string) =>
     same(t.label, action),
   );
 
+const typeThere = (design: Design, id: string) =>
+  rows(design, 'entities').some((one) => active(one) && one.entityId === id);
+
 /** The parts of a step that count, given the steps that are live. */
 export const partsNow = (
   live: StarterLive,
@@ -253,7 +297,7 @@ export const partsNow = (
   );
 
 /** Whether a single change is in the design already, by what it adds. */
-function changeThere(design: Design, change: Row): boolean {
+function changeThere(design: Design, namespace: string, change: Row): boolean {
   const entity = String(change.entity);
   switch (change.kind) {
     case 'addField': {
@@ -288,6 +332,49 @@ function changeThere(design: Design, change: Row): boolean {
         actionOf(design, entity, String(change.action)),
         'conditions',
       ).some((one) => one.kind === kind);
+    }
+    // BILL-FIRST-1: a record type with its lines, links, stages and buttons.
+    case 'changeSet':
+      return rows(change, 'patches').every((one) =>
+        changeThere(design, namespace, one),
+      );
+    case 'addRecordType':
+      return typeThere(
+        design,
+        recordTypeEntityId(namespace, String(change.label)),
+      );
+    case 'addLineTable':
+      return typeThere(design, lineTableEntityId(entity));
+    case 'addLink':
+      return rows(design, 'relations').some(
+        (one) =>
+          active(one) &&
+          one.relationId ===
+            member(entity, 'relation', slug(String(change.label))),
+      );
+    case 'declareLifecycle':
+      return !!machineOf(design, entity);
+    case 'extendLifecycle':
+      return rows(change, 'transitions').every(
+        ({ label }) => !!actionOf(design, entity, String(label)),
+      );
+    case 'declareDocumentGeneration':
+      return rows(design, 'documentGenerations').some(
+        (one) =>
+          active(one) &&
+          one.sourceEntityId === change.source &&
+          same(one.label, change.label),
+      );
+    case 'addLinkedStep': {
+      const fieldOf = (one: Row) => (one.setField as Row | undefined)?.fieldId;
+      const move = actionOf(design, entity, String(change.action));
+      return (
+        move ? (stepsOfMove(mergedSteps(design), move) as readonly Row[]) : []
+      ).some(
+        (one) =>
+          one.operationId === change.operation &&
+          fieldOf(one) === fieldOf(change),
+      );
     }
     default:
       throw new Error(
@@ -466,12 +553,20 @@ export function starterPartMakes(
   place: Pick<StarterPlace, 'namespace' | 'names'>,
   part: StarterPart,
 ): readonly string[] {
-  return part.form === 'settlement' || part.form === 'refund'
-    ? [place.names.name, place.names.second ?? ''].map((label) =>
-        recordTypeEntityId(place.namespace, label.trim()),
-      )
-    : [];
+  const { name, second = '' } = place.names;
+  const made =
+    part.form === 'settlement' || part.form === 'refund'
+      ? [name, second]
+      : part.form === 'document' || makesItsType(part)
+        ? [name]
+        : part.form === 'receiptBill'
+          ? [second]
+          : [];
+  return made.map((label) => recordTypeEntityId(place.namespace, label.trim()));
 }
+const makesItsType = (part: StarterPart) =>
+  part.form === 'change' &&
+  membersOfChange(part.change)[0]?.kind === 'addRecordType';
 
 /** Whether what this part adds stands in the design already. */
 export function starterPartThere(
@@ -482,7 +577,11 @@ export function starterPartThere(
   try {
     switch (part.form) {
       case 'change':
-        return changeThere(design, filled(place, part.change) as Row);
+        return changeThere(
+          design,
+          place.namespace,
+          filled(place, part.change) as Row,
+        );
       case 'additions': {
         const entity = typeOf(place, part.on);
         const offer = oncePerRelease(design, `starter.boxes.${entity}`, () =>
@@ -510,10 +609,10 @@ export function starterPartThere(
       }
       case 'settlement':
       case 'refund':
+      case 'document':
+      case 'receiptBill':
         return starterPartMakes(place, part).every((id) =>
-          rows(design, 'entities').some(
-            (one) => active(one) && one.entityId === id,
-          ),
+          typeThere(design, id),
         );
       case 'made': {
         const entity = typeOf(place, part.on);
@@ -669,6 +768,23 @@ function drafted(
         applicationLabel: place.names.second ?? '',
         prefix: place.names.prefix ?? '',
         creditRole: part.creditRole,
+      });
+    case 'document':
+      return draftLinkedDocument(
+        design,
+        typeOf(place, part.on),
+        givenName(place, 'name'),
+        'exactDecimal',
+        filled(place, part.document) as Parameters<
+          typeof draftLinkedDocument
+        >[4],
+      );
+    case 'receiptBill':
+      return draftReceiptPayable(design, givenName(place, 'second'), {
+        ...(filled(place, part.charge) as Parameters<
+          typeof draftReceiptPayable
+        >[2]),
+        prefix: place.names.prefix ?? '',
       });
     case 'refund': {
       const credit = typeOf(place, part.credit);

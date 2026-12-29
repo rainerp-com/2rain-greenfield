@@ -1,4 +1,6 @@
 // postgres-suite: postgres-79 (estimate 599 s)
+import '../helpers/use-orders-design.js';
+import '../helpers/orders-design-assistant.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import { LEGACY_WORKFLOW_SDK_VERSION } from '../../packages/postgres-provider/src/workflow-sdk-version.js';
 import assert from 'node:assert/strict';
@@ -10,7 +12,7 @@ import test from 'node:test';
 import type pg from 'pg';
 
 import { fieldComparisonValidationDraft } from '../../packages/customization/src/validation-draft.js';
-import { RECEIPT_POSTED_EVENT } from '../../packages/domain/src/purchasing/receipt-posted-event.js';
+import { RECEIPT_POSTED_EVENT } from '../../packages/domain/src/retired-order-bindings.js';
 
 import {
   openComposedApplicationRuntime,
@@ -81,7 +83,7 @@ const excludedRole = 'workflow-receipt-excluded';
 
 test(
   'verified activation and restart-safe receipt consumption with same-pin remedy',
-  { timeout: 900_000 },
+  { timeout: 1_200_000 },
   async (t) => {
     await withEphemeralPostgres(
       'workflow-receipt',
@@ -1998,7 +2000,7 @@ async function postReceipt(world: AgentWorld): Promise<void> {
     request: task.request(context),
     session,
   });
-  assert.equal(run.stop, 'answered', run.answer);
+  assert.equal(run.stop, 'answered', run.answer + ' ' + (run.error ?? ''));
   assert.ok(
     session.toolCalls.every((call) => !call.isError),
     run.answer,

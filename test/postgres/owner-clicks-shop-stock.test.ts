@@ -1,10 +1,11 @@
-// postgres-suite: postgres-513 (estimate 220 s)
+// postgres-suite: postgres-513 (estimate 571 s)
 /**
  * SHOP-STOCK-1, clicked in a real browser: the owner adds the pick list and
  * the expiry dates, types a date, reads the list for a day, opens the page to
  * print, takes with the record's own button from the lots it starts with, and
  * says yes to an expired lot before it leaves.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';

@@ -273,7 +273,8 @@ export function receiptPayableTerms(
   const hasPrice = 'orderUnitPriceFieldId' in choice;
   if (hasAccount !== hasPrice) return null;
   const roles = hasAccount && hasPrice ? choice : selected;
-  if (!roles) return null;
+  // BILL-FIRST-1: compared with the arrival alone; there is no order to read.
+  if (!roles || 'arrivalAccountRelationId' in roles) return null;
   const inputs = chargeInputs(
     model,
     {

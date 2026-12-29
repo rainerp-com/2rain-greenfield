@@ -265,14 +265,36 @@ test('every field of the posting of a ready form has an answer: only months wait
     );
   assert.deepEqual(
     [...names].filter(waits).sort(),
-    // BILL-ACCOUNT-1: and lines that say their account.
-    ['lineAccounts', 'recognizeOverTime', 'spreadCosts'],
+    // BILL-ACCOUNT-1: and lines that say their account. BILL-FIRST-1: a bill
+    // compared with its arrival alone has a name of its own, below.
+    [
+      'arrivalAccountRelationId',
+      'lineAccounts',
+      'recognizeOverTime',
+      'spreadCosts',
+    ],
     'income or costs over months are taken inside a set',
   );
   assert.deepEqual(
     [...names].filter((name) => !waits(name)).sort(),
     OPEN.split(' '),
     'the posting has a field nobody ruled on',
+  );
+  const alone = {
+    kind: 'changeSet',
+    patches: [
+      {
+        kind: 'declareOpenItemPosting',
+        receiptComparison: { arrivalAccountRelationId: 'x' },
+      },
+    ],
+  };
+  assert.equal(
+    partWaits(
+      alone,
+      openedKinds(['declareOpenItemPosting', 'billArrivalAlone']),
+    ),
+    false,
   );
   // BILL-CONTROL-1: a supplier's money opens by its own name, not with the kind.
   assert.ok(

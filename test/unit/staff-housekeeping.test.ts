@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { staffHousekeeping } from '../../apps/api/src/staff-housekeeping.js';
 import { draftLinkedDocument } from '../../packages/customization/src/index.js';
+import {
+  deliveriesChange,
+  purchasesChange,
+} from '../helpers/cost-home-designs.js';
 import { composeSteps } from '../helpers/three-in-one-setup.js';
 import { reversalRefusalWords } from '../../packages/canonical-model/src/reversal-words.js';
 import {
@@ -114,6 +118,8 @@ test('a refused reversal is told in plain words, never by the name of the refusa
 // the journal its review card, but no page offers the Reverse on date yet.
 test('a ready form gives the journal its review card; no page offers Reverse on', () => {
   const { authored } = composeSteps([
+    { name: 'Purchases', draft: (base) => purchasesChange(base) },
+    { name: 'Deliveries', draft: (base) => deliveriesChange(base) },
     {
       name: 'Jobs',
       draft: (base) =>

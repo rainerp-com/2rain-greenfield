@@ -32,6 +32,7 @@ import {
   type StaffLineReference,
   type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { comparisonOfKey } from '../../../packages/canonical-model/src/receipt-comparison.js';
 import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import {
   STOCK_NUMBER_ITEM_PARAMETER,
@@ -180,8 +181,6 @@ import {
   type SurfaceRuntimeGateways,
   type SurfaceRuntimeResponse,
 } from './surface-runtime.js';
-
-export type { SurfaceRuntimeApplicationExtension } from './surface-runtime.js';
 
 /**
  * Dev and test only (SPEED-1): each request handled inside a fresh work meter,
@@ -1823,7 +1822,6 @@ async function handleRequest(
                       return said;
                     })
               : 'Choose a decision and enter a reason of up to 1,000 characters.';
-          await loadShellMenu(view, gateways);
           const operations = parsePinnedOperationCatalog(
             view.projections.operation.payload,
           );
@@ -2616,15 +2614,14 @@ function previewCharge(form: Readonly<Record<string, string>>) {
       prefix === undefined)
   )
     return null;
-  const [link, price, extra] = selection?.split('|') ?? [];
+  const comparison = selection ? comparisonOfKey(selection) : null;
   if (
     selection &&
     (!prefix ||
-      extra !== undefined ||
-      !link?.includes(':relation.') ||
-      !price?.includes(':field.') ||
-      !CanonicalIdSchema.safeParse(link).success ||
-      !CanonicalIdSchema.safeParse(price).success)
+      !comparison ||
+      !Object.values(comparison).every(
+        (id) => CanonicalIdSchema.safeParse(id).success,
+      ))
   )
     return null;
   if (
@@ -2661,14 +2658,7 @@ function previewCharge(form: Readonly<Record<string, string>>) {
     account,
     ...(product && { product }),
     ...(prefix && { prefix }),
-    ...(selection &&
-      link &&
-      price && {
-        comparison: {
-          orderAccountRelationId: link,
-          orderUnitPriceFieldId: price,
-        },
-      }),
+    ...(comparison && { comparison }),
   };
 }
 

@@ -42,8 +42,8 @@
       "name": "list-filters-count-equals-list",
       "claim": "A 'mine' tab count never exceeds what the viewer can list.",
       "file": "packages/postgres-provider/src/module-runtime-interpreter.ts",
-      "original": "...(viewerFilters ?? []).map((filter) =>\n          viewerFilter(filter, countValues),\n        ),",
-      "replacement": "...(viewerFilters ?? []).map((filter) =>\n          filter.fieldId.includes(':relation.') ? 'true' : viewerFilter(filter, countValues),\n        ),",
+      "original": "...(viewerFilters ?? []).map((filter) =>\n            viewerFilter(filter, operands),\n          ),",
+      "replacement": "...(viewerFilters ?? []).map((filter) =>\n            filter.fieldId.includes(':relation.') ? 'true' : viewerFilter(filter, operands),\n          ),",
       "test": {
         "files": ["test/postgres/viewer-filters.test.ts"],
         "namePattern": "^a\\ view\\ bound\\ to\\ the\\ viewer\\ lists\\ each\\ signed\\-in\\ person\\ their\\ own\\ rows,\\ refuses\\ a\\ client\\ value\\ and\\ tells\\ an\\ unlinked\\ person\\ why\\ it\\ is\\ empty$"

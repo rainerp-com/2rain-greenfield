@@ -407,7 +407,7 @@ function serveFixture(): ServedFixture {
     [
       '--import',
       'tsx',
-      'test/helpers/order-entry-fixture.ts',
+      'test/helpers/order-entry-server.ts',
       '--serve',
       '--verify',
     ],

@@ -3,6 +3,7 @@
  * how it reads on the page, and what the approval of a record says once its
  * amount is another one.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

@@ -1,4 +1,8 @@
-import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import {
+  makesSourceChoice,
+  SOURCE_CHOICE_SURFACE_READER,
+  SOURCE_REPORT_SURFACE_READER,
+} from '../../canonical-model/src/source-report-body.js';
 import {
   LIST_FILE_SURFACE_READER,
   surfacesWriteFiles,
@@ -16,7 +20,9 @@ import {
 } from '../../canonical-model/src/own-company-bills.js';
 import {
   declaresFarDates,
+  declaresStockBack,
   farDatesIn,
+  stockBackIn,
 } from '../../canonical-model/src/far-dates.js';
 import {
   bindChangeHistories,
@@ -145,6 +151,10 @@ import {
   compiledClockAsks,
   withClockAsks,
 } from '../../canonical-model/src/clock-asks.js';
+import {
+  compiledRateAsks,
+  withRateAsks,
+} from '../../canonical-model/src/rate-asks.js';
 import {
   CLOCK_BREAK_SURFACE_READER,
   readsClockBreak,
@@ -992,6 +1002,9 @@ export function lowerBaseProjectionPayloads(
       surfaces.some((s) => s.report?.body.version === SOURCE_REPORT_VERSION)
         ? SOURCE_REPORT_SURFACE_READER
         : 0,
+      surfaces.some((s) => makesSourceChoice(s.report?.body))
+        ? SOURCE_CHOICE_SURFACE_READER
+        : 0,
       surfaces.some((s) => 'measure' in s && s.measure)
         ? REPORT_MEASURE_READER
         : 0,
@@ -1472,6 +1485,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       farDates: farDatesIn(verificationPackageRevision),
+    };
+  }
+  // BILL-FIRST-1: how many days back the stock engine takes a date.
+  if (declaresStockBack(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      stockBack: stockBackIn(verificationPackageRevision),
     };
   }
   // LINK-SET-LATER S3: the types whose link may change, with every name what
@@ -2291,7 +2314,12 @@ function operationCatalogPayload(
           : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
-          ? { timeClock: compiledClockAsks(original, operation.timeClock) }
+          ? {
+              timeClock: compiledRateAsks(
+                original,
+                compiledClockAsks(original, operation.timeClock),
+              ),
+            }
           : {}),
         // WORK-LOG: the block's Add log entry binding.
         ...('workLog' in operation && operation.workLog
@@ -2300,6 +2328,10 @@ function operationCatalogPayload(
         // FREIGHT-COST-1: a bill's Add costs to stock or its undo.
         ...('stockCost' in operation && operation.stockCost
           ? { stockCost: operation.stockCost }
+          : {}),
+        // MADE-COST-1: the cost of what a record type makes.
+        ...('gatheredCost' in operation && operation.gatheredCost
+          ? { gatheredCost: operation.gatheredCost }
           : {}),
         // GREEN-TAG-1: the record this confirmed step also opens.
         ...('opens' in operation && operation.opens
@@ -2403,6 +2435,8 @@ function operationCatalogPayload(
                     'workLog' in operation ||
                     // FREIGHT-COST-1: both acts take text arguments.
                     'stockCost' in operation ||
+                    // MADE-COST-1: both acts take text arguments.
+                    'gatheredCost' in operation ||
                     openItems.operations.has(operation.operationId) ||
                     (operation.effect.kind === 'registeredCapabilityEffect' &&
                       operation.effect.capability.targetId ===
@@ -2564,7 +2598,7 @@ function surfaceManifestPayload(
     original.surfaces.map((surface) => [
       surface.surfaceId,
       'composition' in surface
-        ? withClockAsks(original, surface.composition)
+        ? withRateAsks(original, withClockAsks(original, surface.composition))
         : undefined,
     ]),
   );

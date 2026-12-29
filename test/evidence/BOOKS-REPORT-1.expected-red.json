@@ -169,7 +169,7 @@
       "name": "br1-paper-type-as-zero",
       "claim": "Who may not read a kind of paper is told so when a line asks for it. The mutant counts it as 0.00 and its money elsewhere.",
       "file": "packages/canonical-model/src/books-sources.ts",
-      "original": "          ...(paperLists.length && { rests: wholeLists(paperLists) }),\n",
+      "original": "    ...(paperLists.length && { rests: wholeLists(paperLists) }),\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/source-report-books.test.ts"]

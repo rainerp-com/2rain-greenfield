@@ -69,15 +69,16 @@ const posting = (allowed: readonly string[], more: Json = {}): Json => ({
   ...more,
 });
 
-test('it goes to Other expense alone: beside an income account it is refused', () => {
+test('it goes to a cost alone: beside an income account it is refused', () => {
   assert.ok(writesOffIn(own, type(LOST)));
   const alone = apply(unposted(own), posting(['other_expense']));
   assert.equal(alone.status, 'applied', JSON.stringify(alone).slice(0, 400));
   for (const mixed of [
     posting(['revenue', 'other_expense'], { lineChoosesAccount: true }),
     posting(['other_expense', 'revenue'], { lineChoosesAccount: true }),
-    posting(['other_expense', 'expense'], { lineChoosesAccount: true }),
-    posting(['expense']),
+    posting(['expense', 'revenue'], { lineChoosesAccount: true }),
+    posting(['prepaid_expense']),
+    posting(['fixed_asset']),
   ]) {
     const outcome = apply(unposted(own), mixed);
     assert.equal(outcome.status, 'refused', JSON.stringify(mixed));
@@ -95,6 +96,42 @@ test('it goes to Other expense alone: beside an income account it is refused', (
       },
     } as never),
   );
+});
+
+test('MADE-COST-1: it may go to any cost account the company names, and stays a write-off', () => {
+  const either = neverPaid(
+    plain,
+    'northstar.openitem:credit.written_off_any_cost',
+  );
+  const both = booksAuthored([...plain, either]);
+  assert.ok(writesOffIn(both, type(LOST)));
+  const rule = (both.openItemPostings as Json[]).find(
+    (one) => one.openItemEntityId === type(LOST),
+  )!.counterRole as { allowedRoleIds: string[]; lineAccountFieldId?: string };
+  assert.deepEqual(rule.allowedRoleIds, [
+    role('expense'),
+    role('other_expense'),
+  ]);
+  assert.ok(rule.lineAccountFieldId, 'each credit names its account');
+  for (const wide of [
+    posting(['other_expense', 'expense'], { lineChoosesAccount: true }),
+    posting(['expense']),
+  ]) {
+    const outcome = apply(unposted(own), wide);
+    assert.ok(
+      outcome.status === 'applied',
+      JSON.stringify(outcome).slice(0, 400),
+    );
+    assert.ok(
+      writesOffIn(outcome.authored, type(LOST)),
+      'a credit on Expense is no write-off',
+    );
+    // So no door puts sales tax on it either.
+    assert.equal(
+      apply(outcome.authored as Json, tax(LOST, { taxPoint: true })).status,
+      'refused',
+    );
+  }
 });
 
 test('sales tax and writing off are never set on one type, whichever comes first', () => {

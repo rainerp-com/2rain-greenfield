@@ -70,6 +70,8 @@ const ASKED: Answers = {
   'a cost added to its goods later, whose cents go along with the stock: `readMergeCosts`':
     words(`
     stock_cost_shares`),
+  'a cost of the record that waits on an account: `require_record_archivable`':
+    words('cost_waits'),
   'the documents that say where a merged record leads: `readMergeDocuments`':
     words(`
     trust_business_change_documents`),
@@ -93,6 +95,8 @@ const HISTORY: Answers = {
     stock_clearing_entitlements
     stock_cost_additions stock_finish_sources stock_finishes
     supplier_credit_claims`),
+  'which hours a cost took, and what became own equipment and came back: the cost that waits and the asset are asked':
+    words('cost_hours own_equipment_moves'),
   'the bill an invoice became; both are documents that are asked':
     words('intercompany_bills'),
   'what its parts were planned to cost, kept once when it was opened; it keeps the name it had':
@@ -209,7 +213,7 @@ const NO_RECORD = [
     communication_participant_channels connection_inbox
     connection_inbox_conflicts connection_mapping_confirmations
     connection_mappings connection_runs connection_secret_slots
-    connections connections_history consent_text_revisions
+    connections connections_history cost_ways consent_text_revisions
     contact_ceremonies contact_credentials contact_decision_challenges
     contact_realms contact_sessions contact_submissions
     contact_upload_stages current_policy_epochs current_policy_memberships
@@ -384,6 +388,7 @@ const DESIGN: Readonly<Record<string, string>> = {
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
   farDates: 'names a record type; no record of it',
+  stockBack: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',
   recordCodes:
@@ -403,6 +408,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'companyLook',
       'changeHistories',
       'farDates',
+      'stockBack',
       'fileImports',
       'recordCodes',
       'createOnlyFields',

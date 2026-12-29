@@ -1,10 +1,11 @@
-// postgres-suite: postgres-699 (estimate 120 s)
+// postgres-suite: postgres-710 (estimate 120 s)
 /**
  * PICK-LIST-1 on PostgreSQL: booked units on the list of the day. None is ever
  * left out without a word: one whose place is not filled in, one of a kind
  * with two links to a place and one the reader may not see stand on every
  * shop's list, under "No place known". A hire firm's trailers and cranes.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';

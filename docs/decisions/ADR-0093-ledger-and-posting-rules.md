@@ -461,8 +461,8 @@ difference to a variance account"); design `docs/design-notes/BILL-CLAIM.md` §3
   line goes wholly to variance. A void restores the stored settlement, never a recomputed one.
 - **Difference.** v = line base + frozen non-recoverable tax − relief; it may be a credit. The line's non-recoverable
   tax is kept separately from the price difference. Whether it is expensed as variance or carried in receipt cost is
-  a declared setting with a Recommended preset (BILL-CLAIM design read amendment 28); **open: accountant pending**,
-  not ruled by this amendment. No pool, revaluation or relief reads a bill price.
+  a declared setting with a Recommended preset (BILL-CLAIM design read amendment 28); **settled on
+  2026-12-28 below**, not by this amendment. No pool, revaluation or relief reads a bill price.
 - The arithmetic is `packages/canonical-model/src/clearing-relief.ts` (BC-0). The role ID itself stays behind
   door 2: it is added by LEDGER-STARTER-3 and posts nothing until the owner ratifies it.
 
@@ -519,5 +519,17 @@ taken for.
 - The void is the exact mirror in one entry, refused once goods that took a part have left. Goods sent back afterwards,
   and the supplier's credit for them, start from the corrected cost. Of an arrival billed in part, what is not billed
   goes back first, at the receipt's cost.
-- Unchanged and still refused: another currency than the receipt, tax that is not claimed back, a closed month. Built-in
-  supplier bills are not touched.
+- Unchanged and still refused: another currency than the receipt, a closed month. Tax that is not claimed back: see
+  2026-12-28. Built-in supplier bills are not touched.
+
+### 2026-12-28 amendment to §3 · Tax that is not claimed back is part of what the goods cost
+
+The owner said yes on 28 December 2026, after the published standards were read (IAS 2.11 and 16.16(a); ASPE 3031 the
+same in substance). It settles what the amendments of 2026-12-11 and 2026-12-26 left open.
+
+- The frozen tax of a bill line that is not claimed back is part of that line's cost and goes where the line's cost goes:
+  the goods that arrived, own equipment, a job, an expense, freight added to stock, goods a job makes. It is no choice.
+- For goods it takes the road of a bill's other price (2026-12-26), in one fact with it, but asks for neither that choice
+  nor its rights. Where it went is told only to who may read what the goods cost. A credit or void takes both parts back.
+- Tax that is claimed back is never in a cost and refuses nothing. No rate, share or claim is ruled here.
+- Not settled: tax a company works out itself, tax in a bad debt, tax in money received ahead, tax between own companies.

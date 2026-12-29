@@ -31,6 +31,8 @@ import { changed, type Json } from '../helpers/part-for-record-designs.js';
 
 const N = 'northstar.app:';
 const LOANS = 'custom_clay_loans';
+/** The company's own record that brings the clay in at a cost. */
+const ARRIVALS_READ = `${N}permission.custom_goods_receipts_lines_read`;
 
 /** The pottery's design, and what its two buttons are called in it. */
 function pottery() {
@@ -475,6 +477,32 @@ test(
                 plain((await http.review(loans, send, one)).html),
                 /Some of the same goods went the same way a few minutes ago/u,
               );
+            },
+          );
+
+          await t.test(
+            'who may not read the arrivals the goods came by is told no cost, and may still send them',
+            async () => {
+              const one = { ...typed, 'goods.0.quantity': '1' };
+              assert.match(
+                plain((await http.review(loans, send, one)).html),
+                /CAD 4\.90/u,
+              );
+              const { rowCount } = await w.pool.query(
+                'UPDATE platform.current_policy_permission_grants SET revoked_at=clock_timestamp() WHERE permission_id=$1 AND revoked_at IS NULL',
+                [ARRIVALS_READ],
+              );
+              assert.ok(rowCount);
+              const { status, html } = await http.review(loans, send, one);
+              assert.equal(status, 200, plain(html).slice(0, 900));
+              assert.match(
+                plain(html),
+                /What these goods cost is not shown to you\./u,
+              );
+              assert.doesNotMatch(plain(html), /4\.90/u);
+              const done = await http.post(loans, engineForm(html, 'review'));
+              assert.match(plain(done.html), /The goods left DEFAULT/u);
+              assert.doesNotMatch(plain(done.html), /4\.90/u);
             },
           );
         } finally {

@@ -5,6 +5,7 @@
  * worked out by hand from one rule: the oldest line gets what it still needs,
  * then the next, until nothing of what came free is left.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

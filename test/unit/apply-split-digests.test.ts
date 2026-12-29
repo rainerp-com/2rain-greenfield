@@ -11,6 +11,7 @@
  * applies and compiles, and names the stale pins in a diagnostic. Re-measure
  * with UPDATE_APPLY_DIGESTS=1 to print fresh pins.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

@@ -148,6 +148,7 @@ import { loadMigrations, runMigrations } from './migrations.js';
 import { type ModuleProviderErrorMapping } from './module-runtime-interpreter.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 import { PostgresModuleStorageMaterializer } from './module-storage-materializer.js';
+import { releaseFromBeforeSentence } from './release-from-before.js';
 import { PostgresReleaseActivationService } from './release-activation-service.js';
 import { PostgresReleaseApprovalService } from './release-approval-service.js';
 import { PostgresImmutableReleaseRepository } from './release-repository.js';
@@ -970,6 +971,7 @@ async function selectBootRelease(
       options.inventoryScopeProvisioning,
     );
   let baseReleaseRoot: string | null = null;
+  let nextDesign: Uint8Array | null = null;
   try {
     if (
       initialPointer.releaseId &&
@@ -983,6 +985,7 @@ async function selectBootRelease(
       : options.compiledApplication;
     const releases = parseCompiledApplication(compiledApplication);
     baseReleaseRoot = releases.application.compiled.releaseRoot;
+    nextDesign = releases.application.normalizedDefinitionBytes;
     const releaseLineage = releasesForLineage(releases);
     for (let index = 1; index < releaseLineage.length; index += 1) {
       assertExactCompiledTransition(
@@ -1438,7 +1441,14 @@ async function selectBootRelease(
       code: unitsOut?.code ?? 'CUSTOMIZE_UPGRADE_FAILED',
       message: unitsOut
         ? `${unitsOut.message} The verified release is still live.`
-        : 'The proposed platform release could not be activated. The verified release is still live.',
+        : ((nextDesign &&
+            releaseFromBeforeSentence(
+              parseNormalizedApplicationPackageJson(
+                serving.normalizedDefinitionBytes,
+              ),
+              parseNormalizedApplicationPackageJson(nextDesign),
+            )) ??
+          'The proposed platform release could not be activated. The verified release is still live.'),
     };
     const diagnostic =
       baseReleaseRoot && /^[a-f0-9]{64}$/u.test(baseReleaseRoot)

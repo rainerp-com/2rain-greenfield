@@ -3,6 +3,7 @@
  * Claims and controls: docs/execution/packets/LEARN-1-S1.md;
  * expected reds: test/evidence/LEARN-1-S1.expected-red.json.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

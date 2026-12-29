@@ -5,6 +5,7 @@
  * customer in place and is named; taken back, it no longer does. A link that
  * nothing goes by changes beside all of it.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

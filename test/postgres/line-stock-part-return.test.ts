@@ -6,6 +6,7 @@
  * saying that parts are still out. The design is the one Customize makes, with
  * its return given lines by a test helper; Customize does not write that yet.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

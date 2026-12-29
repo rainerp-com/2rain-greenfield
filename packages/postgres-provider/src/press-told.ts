@@ -9,7 +9,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import { companyRoleKey } from '../../canonical-model/src/role-reads.js';
-import { isStockCostSource } from '../../canonical-model/src/role-choices.js';
+import { readsStockCost } from '../../canonical-model/src/role-choices.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -309,9 +309,9 @@ export function createPressTold({
       for (const { operationId, reads } of target?.documentStock?.operations ??
         [])
         if (asked.has(operationId))
-          for (const { permissionId, resourceId } of reads)
-            if (permissionId && resourceId && isStockCostSource(resourceId))
-              costs.add(permissionId);
+          for (const read of reads)
+            if (read.permissionId && readsStockCost(read))
+              costs.add(read.permissionId);
       if (!rights.size) return [];
       const context = trustedContextForRequestRuntimeView(view);
       const { rows } = await withTrustedRequestRead(pool, context, (client) =>

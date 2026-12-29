@@ -30,16 +30,59 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
+import { composedApplicationDefinition } from './design-in-use.js';
 import { LINEAGE_INSTALL_VOLUME, withEphemeralPostgres } from './postgres.js';
 import { withStaffOwner } from './staff-role-assignment.js';
 
 const CLAIM = `${NS}:entity.custom_claim`;
 const NOTE = `${NS}:entity.custom_note`;
-const ORDER = `${NS}:entity.purchase_order`;
+/** The shipped order where the test runs on the frozen design, else its own. */
+const SHIPPED = (
+  composedApplicationDefinition().entities as { entityId: string }[]
+).some(({ entityId }) => entityId === `${NS}:entity.purchase_order`);
+const ORDERED = SHIPPED ? 'purchase_order' : 'custom_order';
+const ORDER = `${NS}:entity.${ORDERED}`;
 const permission = (local: string) => `${NS}:permission.${local}`;
 const field = (local: string) => `${NS}:field.${local}`;
 export const REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
 const cad = { type: 'money', currency: { kind: 'fixed', code: 'CAD' } };
+/** An order of the company's own making, released as the shipped one was. */
+const ownOrder = [
+  {
+    kind: 'addRecordType',
+    label: 'Order',
+    companyOwnership: 'entityOwned',
+    fields: [{ label: 'Name', type: 'text' }],
+  },
+  {
+    kind: 'declareLifecycle',
+    entity: ORDER,
+    initial: 'Draft',
+    states: [{ label: 'Draft' }, { label: 'Released' }],
+    transitions: [{ label: 'Release order', from: 'Draft', to: 'Released' }],
+  },
+  {
+    kind: 'addLineTable',
+    entity: ORDER,
+    label: 'Lines',
+    fields: [
+      { label: 'What', type: 'text' },
+      { label: 'Amount', ...cad, required: true },
+    ],
+  },
+  {
+    kind: 'addDerivedValue',
+    schemaVersion: 'v6',
+    entity: ORDER,
+    value: {
+      kind: 'total',
+      label: 'Total',
+      relationId: `${NS}:relation.custom_order_lines_parent`,
+      operator: 'sum',
+      aggregandFieldId: field('custom_order_lines_amount'),
+    },
+  },
+];
 
 export type Asked = { readonly recordId: string; readonly operation: string };
 export type Run = <T>(
@@ -52,7 +95,7 @@ export const typeOf = ({ operation }: Asked) =>
     ? 'custom_claim'
     : operation === 'custom_note_action_sign'
       ? 'custom_note'
-      : 'purchase_order';
+      : ORDERED;
 
 type CustomizeService = Awaited<
   ReturnType<typeof openCustomizeService>
@@ -230,6 +273,7 @@ export async function withAmounts(
             states: [{ label: 'Draft' }, { label: 'Signed' }],
             transitions: [{ label: 'Sign', from: 'Draft', to: 'Signed' }],
           },
+          ...(SHIPPED ? [] : ownOrder),
           { kind: 'requireApproval', entity: CLAIM, action: 'Agree' },
           { kind: 'requireApproval', entity: NOTE, action: 'Sign' },
           { kind: 'requireApproval', entity: ORDER, action: 'Release order' },
@@ -266,7 +310,9 @@ export async function withAmounts(
             kind: 'requireApproval',
             entity: ORDER,
             action: 'Release order',
-            amount: { currencyCode: 'CAD' },
+            amount: SHIPPED
+              ? { currencyCode: 'CAD' }
+              : { fieldId: field('custom_order_total') },
             // The author holds no right to approve orders, so cannot give it.
             steps: [
               {
@@ -335,6 +381,20 @@ export async function withAmounts(
           price: string | null,
           currency = 'CAD',
         ): Promise<Asked> => {
+          if (!SHIPPED) {
+            const { recordId } = await world.create('custom_order', {
+              name: 'O',
+            });
+            await world.create(
+              'custom_order_lines',
+              {
+                line_number: '1',
+                amount: String(Number(quantity) * Number(price)),
+              },
+              { parent: recordId },
+            );
+            return { recordId, operation: 'custom_order_action_release_order' };
+          }
           const made = await world.create('purchase_order', {
             supplier_party_id: '71000000-0000-4000-8000-000000000001',
             order_date: '2026-01-01T00:00:00.000Z',
@@ -518,7 +578,7 @@ export async function withAmounts(
             await give(ada, 'Admin');
             /** Who approves the first step of this record type. */
             const first = (asked: Asked) =>
-              person(typeOf(asked) === 'purchase_order' ? ada : lea);
+              person(typeOf(asked) === ORDERED ? ada : lea);
             await give(lea, 'Lead');
             await give(dee, 'Admin');
             await give(dan, 'Admin');

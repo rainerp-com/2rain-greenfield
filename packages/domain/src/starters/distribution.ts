@@ -1,3 +1,4 @@
+import { billFirstSteps } from './bill-first-steps.js';
 import { tradeSteps } from './trade-steps.js';
 
 /**
@@ -116,6 +117,31 @@ export const DISTRIBUTION_STARTER = {
         amount: 'Amount',
         invoices: 'Customer invoices',
         slip: 'Packing slip',
+      },
+    }),
+    ...billFirstSteps({
+      buy: {
+        step: 'purchase-orders',
+        name: 'Purchase orders',
+        supplier: 'Supplier',
+        item: 'Product',
+        quantity: 'Ordered',
+        price: 'Unit price',
+        amount: 'Amount',
+      },
+      receive: {
+        step: 'goods-receipts',
+        name: 'Goods receipts',
+        order: 'Purchase order',
+        item: 'Product',
+        quantity: 'Received',
+      },
+      bill: { step: 'supplier-bills', name: 'Supplier bills' },
+      paper: { name: 'Supplier papers' },
+      loose: {
+        arrivals: 'Arrivals without an order',
+        bills: 'Bills without an order',
+        prefix: 'NOB',
       },
     }),
   ],

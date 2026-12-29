@@ -64,10 +64,10 @@ test('150 record types of its own, in the everyday mix, fit in one application',
   console.log(
     `app-size-limits: design=${String(design.byteLength)} output=${String(output)} actions=${String(definition.operations.length)} pages=${String(definition.surfaces.length)}`,
   );
-  // As large as the company it stands for: 7.6 MB, 1,157 actions, 576 pages.
-  assert.ok(design.byteLength > 7_500_000, String(design.byteLength));
-  assert.ok(definition.operations.length >= 1_100);
-  assert.ok(definition.surfaces.length >= 570);
+  // Beside the smaller app that ships: 6.6 MB, 1,044 actions, 519 pages.
+  assert.ok(design.byteLength > 6_500_000, String(design.byteLength));
+  assert.ok(definition.operations.length >= 1_000);
+  assert.ok(definition.surfaces.length >= 510);
   assert.ok(output < DEFAULT_COMPILER_LIMITS.maximumOutputBytes);
 });
 
@@ -75,7 +75,7 @@ test('the largest design an owner’s densest record types make compiles within 
   const maximum = STRUCTURAL_LIMITS_V0.maximumNormalizedBytes;
   assert.equal(maximum, 7_667_712);
   assert.equal(DEFAULT_COMPILER_LIMITS.maximumOutputBytes, 16_777_216);
-  const { changes } = largeCompany(89, DENSE);
+  const { changes } = largeCompany(104, DENSE);
   const { design, output } = live(changes.map(({ patch }) => patch));
   console.log(
     `app-size-limits: design=${String(design.byteLength)} output=${String(output)}`,

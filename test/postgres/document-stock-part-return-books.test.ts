@@ -4,6 +4,7 @@
  * the books: what is refused, retried, raced, held and released, and what the
  * job, the receipt under the parts and the stock check see afterwards.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

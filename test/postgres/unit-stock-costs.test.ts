@@ -5,6 +5,7 @@
  * was. Also here, because they need this release: the item's place in the
  * booking engine's lock order, and a stock link removed while a unit is out.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';

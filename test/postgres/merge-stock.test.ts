@@ -5,6 +5,7 @@
  * posting with the archive, once, whoever presses and however often; and the
  * refusals that keep a wrong quantity or value from moving.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
