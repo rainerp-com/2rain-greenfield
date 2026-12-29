@@ -131,10 +131,10 @@ export function enoughInUnits(): Json {
   return changed(design, readyList(TO_ORDER_SOURCE)(design));
 }
 /** With it, the plan for made parts, and the three ready lists. */
-export function withEnough(): Json {
+export function withEnough(application?: unknown): Json {
   const design = [ENOUGH, PLANNING_DAYS, WHOLE_PACK].reduce<Json>(
     changed,
-    beforeEnough(),
+    beforeEnough(application),
   );
   return [TO_ORDER_SOURCE, MADE_PLAN_SOURCE, BESIDE_SOURCE].reduce<Json>(
     (now, source) => changed(now, readyList(source)(now)),

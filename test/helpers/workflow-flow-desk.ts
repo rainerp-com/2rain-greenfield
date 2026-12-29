@@ -49,11 +49,13 @@ export async function flowDesk(
   types: readonly string[],
   /** What this company has besides: its own roles, and what is kept from them. */
   more: readonly unknown[] = [],
+  /** The design of a company that has another trade as well. */
+  release: typeof flowRelease = flowRelease,
 ) {
   const { user, host, port, database } = connection;
   const databaseUrl = `postgresql://${String(user)}@${String(host)}:${String(port)}/${String(database)}`;
   const installed = {
-    compiledApplication: flowRelease(more).compiled as never,
+    compiledApplication: release(more).compiled as never,
     databaseUrl,
     tenantSlug,
   };
@@ -118,9 +120,7 @@ export async function flowDesk(
       undefined,
       made.trigger as never,
       // As Customize hands it in: the live design reads none of them yet.
-      catalogueReads(
-        engineCatalogue(flowRelease([...more, ...before]).authored),
-      ),
+      catalogueReads(engineCatalogue(release([...more, ...before]).authored)),
     );
     const bodyDigest = await withTrustedRequestTransaction(
       runtimePool,
@@ -212,6 +212,7 @@ export async function flowDesk(
     /** What waits for its turn, or for the worker, begins. */
     claim: () => consumer.claim(scope),
     as,
+    runtime,
     engines: runtime.engines,
     answers: runtime.workflowAnswers,
     queryGateway: runtime.queryGateway,
