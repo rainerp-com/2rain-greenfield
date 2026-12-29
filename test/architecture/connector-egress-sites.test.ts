@@ -29,6 +29,10 @@ const SITES: Readonly<Record<string, readonly [number, string]>> = {
     1,
     'THE connector egress site (INT-1b): allow-listed hosts, demo-only live calls',
   ],
+  'packages/postgres-provider/src/guarded-connection.ts': [
+    2,
+    'a host that a person typed (MAIL-1): one lookup, public addresses only, TLS, demo-only',
+  ],
   'packages/postgres-provider/src/address-provider.ts': [
     1,
     'Google Places/Geocoding, demo-only, predates the connector block (design note §2)',
@@ -96,6 +100,17 @@ test('INT-1b: every outbound-connection site in product code is listed, and conn
   );
   assert.deepEqual(connectorSites, [
     'packages/postgres-provider/src/connector-transport.ts',
+  ]);
+});
+
+test('MAIL-1: no product code puts a stand-in in place of the guarded way out', () => {
+  // The two files that take it from their caller, and nobody else.
+  const naming = productFiles().filter((path) =>
+    /\bstandIn\b/u.test(readFileSync(join(ROOT, path), 'utf8')),
+  );
+  assert.deepEqual(naming.sort(), [
+    'packages/postgres-provider/src/guarded-connection.ts',
+    'packages/postgres-provider/src/mail-server-transport.ts',
   ]);
 });
 
