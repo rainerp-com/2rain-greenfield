@@ -41,9 +41,11 @@ parts. Only who is looking differs.**
 1. **Nothing is outside until a person opens it.** Approving a design shows nobody anything. A named
    person, who may share those fields, opens the site with their passkey. It closes when they or the owner
    close it, or when they lose the right. That is asked at every read, not only when a copy is written.
-2. **A stranger never reads the company's records.** They read a **window**: a copy holding only the chosen
-   fields of the chosen records. The login of the public site can read that copy and nothing else. A
-   mistake in a page then cannot show a cost, a note or another customer.
+2. **A stranger reads only what the opened list names, as it is now** (the owner's yes, 28 December 2026).
+   They read through a **window**: one database function that gives the chosen fields of the chosen records.
+   It is no copy, so what staff take off is gone at once, and what they type into a shown field is public at
+   once. The login of the public site may run that function and reaches no table. A mistake in a page then
+   cannot show a cost, a note or another customer. Only small pictures are copies.
 3. **A customer reads their own records live**, through one database function for each question. It asks
    every time: is this person still this customer's contact, is the site open, may the opener still share it?
 4. **What an outsider sends is a request, not an act.** It waits in a list until a person of the company
@@ -146,13 +148,12 @@ are tagged and drawn by one component (`apps/web/src/outside-page.ts`), which th
 store has an address of its own, apart from the one where passkeys live, so a fault in a shop page cannot
 touch a sign-in. A basket goes over to the sign-in by a code that works once.
 
-**The window.** Tables that hold copies only. When a shown record changes, a worker writes the copy anew
-with the opener's rights of that moment. Each read asks again whether the opener still may share it, and
-whether the copy was made under today's design and rights; if not, nothing is shown. A price with a date and
-a value taken from a linked record make the copy old too. When the opener leaves, the site needs a new
-person; the owner is told before it goes dark. Each copy has
-an identity of its own; the record's never goes out. If the worker stops, the window keeps its age, and
-past a limit the page says "ask us" in place of a price.
+**The window** (`OUTSIDE-1-WINDOW.md`). A read of the records as they are now, through a function that asks
+each time whether the site is open, whether the opener may still share it, and what of the signed list
+today's design still shows. When the opener leaves, the site needs a new person; the page that ends their
+account says so first. A page names a record by its own identity, which opens nothing, for every read asks
+again whether the record is shown; the site writes it enciphered. If the worker stops, records go on, and a
+new design keeps the site dark until it is checked.
 
 **Three questions with a live answer**, asked by the site of a small process on the company's side, which
 answers these three and nothing else:

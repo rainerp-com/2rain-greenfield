@@ -1,6 +1,6 @@
 # OUTSIDE-1, slice 5 · The window, the two logins, opening and closing
 
-Status: DESIGN, 28 December 2026. An independent security read said "change first"; this is the corrected text. Nothing of it was run. Tier: **Critical** (outside access, company separation). Read on `packet/OUTSIDE-1` 2033ef3df0; batch 283 on
+Status: DESIGN, 28 December 2026. An independent security read said "change first"; this is the corrected text. Pieces 1 and 2 are built, and what building piece 2 taught is written in here. Tier: **Critical** (outside access, company separation). Read on `packet/OUTSIDE-1` 2033ef3df0; batch 283 on
 ca55169412, not merged. `pp` = `packages/postgres-provider/src`, `cm` = `packages/canonical-model/src`, `rt` = `packages/runtime/src`; four digits and a line = `db/migrations`.
 
 ## 1. In short
@@ -32,11 +32,12 @@ Every table carries tenant, environment and company, has forced row security, an
 | Table | Holds | Emptied |
 |---|---|---|
 | `outside_doors` | Company, audience, holder, state (prepared, live, suspended, ended), **what was signed**: pages, views, stages, condition, each part with its digest (section 4); **what was struck since**; the rights the holder needs; proof; restore number; who stopped it and why. One live row for each company and audience | Never: it is the record of who opened what. It holds no data of a record |
-| `outside_notes` | For one release: the fields that ever held a cost, and the rights each view rests on. Written by the staff worker once the release is verified | With its release |
+| `outside_notes` | For one release: each item it shows with its digest, the fields that ever held a cost, and the rights each view rests on. Written by the staff worker once the release is verified, on its own login (the verifier's), one release after the other | Never: a later plan may need it |
 | `outside_plans` | For one door and one release: what may go out **now**, with the names of tables and columns; and what was left out, with the reason | Replaced by the next; gone when the door ends |
 | `outside_pictures` (piece 5) | Small copies, by the digest of the picture they were made of | By the worker, when no shown record has that picture; all of a company when its doors end |
 
-Nobody can write a plan. A function makes it itself, from the verified release, the signed list and the note; it takes no name of a table or column from a caller. A fault in the staff application cannot widen what was signed.
+Nobody can write a plan. A function makes it itself, from the verified release, the signed list and the note; it takes no name of a table or column from a caller. **The digests are made in the worker, not in the database:** only the application knows how a
+design's parts hang together. So the note is trusted, and the login of the staff application may not write one: a fault there cannot widen what was signed.
 
 | Login | May run, and nothing else |
 |---|---|
@@ -67,13 +68,14 @@ Nobody can write a plan. A function makes it itself, from the verified release, 
 
 - **Who opens.** A person on the owner's seat (`standing_is_owner`, `0245:148`; never a robot or the assistant). No role can get it now; a tick could come later as a yes of its own. Today's rights to share are for links and papers (`0379:229-238`).
 - **What the passkey stands over** (new kind `openOutside`, one door at a time): company, audience, release, each page with its words, each view with its type, stages and condition, every amount named once more, and since when the site was closed.
-  For **each part a digest of what it is**: kind, label, type, choices with their words, the calculation and all it is made of, the target of a link, the stages. Beside it, not signed because it changes by the hour: how many records that is now, and
-  a link to "See it as it stands now". The terms are read again when the yes is applied; if they changed, nothing opens.
+  For **each part a digest of what it is**: kind, label, type, choices with their words, the calculation and all it is made of, the target of a link, the stages. How many records that is now, which would stand beside it unsigned, needs a reader of records and
+  comes with piece 3; until then the owner looks at the preview, from where they come. Pictures, lines and linked records are **not** in the signed list before their piece, so each needs a new yes then. The terms are read again when the yes is applied; if they changed, nothing opens.
 - **Any difference in a digest makes that part wait** for a new passkey. This is needed: a choice can be added to a field that is shown (`addChoice`, `packages/customization/src/patch.ts:174`).
 - **What a design drops is struck from the signed list for good**: a field, stage, view, page or choice. A field that is made again can get its old identity (`packages/customization/src/label-key.ts:12-13`), and would otherwise be public again
-  without a yes. The worker therefore looks at **every** release since its last plan, in order, not only at the newest. Striking a choice leaves the rest of its field open.
+  without a yes. The worker therefore looks at **every** release since its last plan, in order, not only at the newest. Striking a choice leaves the rest of its field open; when it comes back, its
+  field waits, as for any choice that was not signed.
 - **The closed door before the owner's yes.** Three locks, each enough by itself: the kind answers only after the installer has stored the word `outsideDoor` for this company's installation, with the owner's ruling (as `stockDifferences`,
-  `0299:22-25`); the logins have no password; and until slice 6 no process serves a page.
+  `0299:22-25`); it is asked again at each read; the logins have no password; and until slice 6 no process serves a page.
 
 | What happens | What the site does |
 |---|---|
@@ -83,7 +85,7 @@ Nobody can write a plan. A function makes it itself, from the verified release, 
 | The new design needs a right the opener does not have | The function that makes the plan suspends the door. It does not open again by itself; an owner who has the right opens it |
 | The design shows less: a field, stage, choice, part of a page or view is gone | Gone at once, and struck: if it comes back, it waits for a passkey |
 | The design shows more, or a part is not the same as signed | That part waits. A view with another audience, link, stage or condition shows nothing until then. Staff see "2 changes wait for your yes" |
-| A backup is put back | The doors are closed **only if the restore number is changed**, as it must be for contacts (`docs/operations/staff-signin.md:198`). With the old number, a door closed since the backup would be open again |
+| A backup is put back | The doors are closed **only if the restore number is changed**, as it must be for contacts (`docs/operations/staff-signin.md:198`). With the old number, a door closed since the backup would be open again. An installation without a number (`staff contact-provision`) cannot open a door at all |
 
 Where staff see it: on the pages of Customize that already preview a view and a page: open since when, by whom, what was left out and why, and Close. Two entries for the shared catalogues follow in piece 7: doors as something that can be listed
 (`engine-sources`), and "a site was closed" as something that happened (`engine-facts`), so a company can be warned by its own rule. The page that ends an account says first: "The site of this company closes with it."
@@ -135,7 +137,7 @@ the record, the release, the version of rights and its age. **Two sentences of `
 ## 8. Costs
 
 1. **Today's design:** what tells a cost is never offered (`cm/outside-view.ts:305`), and the compiler refuses such a view.
-2. **What was once a cost.** Every release that was live is walked in order. Known costs go along; to them come the costs of that release and all it makes of them (starting values, formulas, copies by button, fill, step, exchange, own-company bill).
+2. **What was once a cost.** (At each note of the worker, so also after a go-live and a roll-back.) Every release that was live is walked in order. Known costs go along; to them come the costs of that release and all it makes of them (starting values, formulas, copies by button, fill, step, exchange, own-company bill).
    What was in the list stays in it. So a field filled under a rule of last year is known, also when a later rule passed it on. Refused, naming rule and release: in Customize (piece 1) and at each plan (piece 2).
 3. **A price with a mark-up** stays offered, unless the same field once held the bare cost. Emptying a field does not clear it; a company makes a new one.
 4. **Not known, ever:** a cost somebody typed, a company's own code wrote, or that stands in a text. There the signature stands over each amount by name.
@@ -204,9 +206,9 @@ number is changed. Opening a real company's site stays a yes of its own.
 
 ## 13. Not verified
 
+Answered by piece 2: the plan reads the outside part of a design from the worker's note, not from the release. The owner's own seat cannot be kept from a field: "What a role does not see" is for the company's roles only.
+
 - That today's functions pass row security as the installer (inferred: no migration gives a function another owner); whether the policy holds the reader with its own owner, and whether the installer may give it one.
 - Every place where a record's ID is made: company code, outside connections and all engines were not read.
 - Whether the limits of section 3 are right for real visitors; every size in section 11; the speed of any read; how long the walk through old releases takes for a company with hundreds (it is kept for each process, as today).
-- How the plan function reads the outside part of a release: today's reader knows three parts, not the surfaces (`0325:165`).
-- Whether a company can hide a field from the owner's own seat; if so, the note must name it as a missing right.
 - Writing JPEG here; which logins need the lock functions (53 lines of the application name one); which login may run the job that ends sessions.
