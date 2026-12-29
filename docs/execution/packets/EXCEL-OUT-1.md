@@ -61,7 +61,7 @@ Not opened in Excel, LibreOffice or Numbers: only read back with our own reader.
 
 ```record-claim
 {
-  "schemaVersion": 1,
+  "schemaVersion": "northstar.record-claim/v1",
   "packet": "EXCEL-OUT-1",
   "base": "a36a68b1f6b02a817564793f701d07c33e6c2f4e",
   "head": "78c64d65e8c31ea3280e65f4a0343ff8d181c1fc",
