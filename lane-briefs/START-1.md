@@ -44,3 +44,16 @@ THE READ OF THE RIGHTS PART: 569d63557 (29 December, 02:45Z). The rule stands; e
 - 7. The table is completed and made true; the orchestrator looks at it with the words of 5 before the owner does: push "TABLE READY START-1".
 - 8. The `each` view is asked as the clock's person.
 Corrections 1 to 4 each get a test and, being rights, a control. Go on building part A.
+
+
+## THE CODE IS READ at be1b31d69, 29 December: REVISE, four small cures (claude/review-START-1-code)
+The core holds: no road round the rights, no double start, one order of locks, old workflows run on.
+RULINGS:
+- B1: a workflow by the clock MAY ask for a yes: the third branch, not a refusal. The company is the run's; the same people are asked as for a record's run; the clock's person is never the second person for what their own clock asks; whoever looks after the workflow sees that it waits. A yes that needs a record, in a run without one, is refused when drafted, in words. If the third branch turns out larger than half a day, refuse in words now and write what it takes in the record.
+- B2: either of the two counts: the person named for the workflow and the clock's person.
+- B3: `schedule_finish` always asks `workflow_clock_may`.
+- B4: a start that was dropped gives its `once_of` back.
+- Small, both of the first two: a role change that has nothing to do with this person and right is no lost right: ask again and go on, at the next pass at the latest; only an answer of no stops the run. One company's long or slow view never holds up another company: a bound for each company in one pass, and the pass goes round. The other small ones if they take minutes; the rest named in the record.
+- The owner's table made true: the logins of `workflow_record_trigger_scope` and `workflow_lock_runnable_effect`, the table `workflow_owners`, the columns `clock` and `drawn`.
+- Tests: a yes in a run by the clock; owner and clock's person apart; a person who leaves with "each"; a dropped start whose record starts later. Rights and once only each get a control.
+CODE FINAL AGAIN START-1 without your join with batch 286; the same reader reads the change alone. The join (0404, reader 292) comes after that.
