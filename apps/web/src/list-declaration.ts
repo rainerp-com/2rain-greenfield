@@ -1,7 +1,11 @@
+import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
+import { fileDay } from '../../../packages/canonical-model/src/list-file.js';
+import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
   isViewerBoundView,
   isViewerOperand,
   linkedListQueryId,
+  linkedReadsOf,
   SavedAddressSchema,
 } from '@north-star/canonical-model';
 import type {
@@ -14,6 +18,10 @@ import {
   presentRow,
   type EvaluableTone,
 } from '../../../packages/canonical-model/src/surface-presentation.js';
+import {
+  workedOutWords,
+  type WorkedOutMark,
+} from '../../../packages/canonical-model/src/company-code.js';
 import type { CompiledPresentation } from '../../../packages/canonical-model/src/schemas.js';
 import {
   encodeSharedListCursor,
@@ -27,7 +35,15 @@ import {
   SemanticQueryPolicyDeniedError,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import { linkedField, linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
+import { figuresArgument } from '../../../packages/runtime/src/list-figures-argument.js';
+import {
+  linkedField,
+  linkedRead,
+  NAME_NOT_SHOWN,
+  NOT_ALL_SHOWN,
+} from './withheld-names.js';
+
+export { figuresArgument };
 
 /**
  * A declared List (canonical `surface.list`) read from the request URL. The
@@ -38,11 +54,19 @@ import { linkedField, linkedRead, NAME_NOT_SHOWN } from './withheld-names.js';
  * the browser or over a fetched page.
  */
 export interface DeclaredListState {
+  /** SCREENS-UPGRADE-1: the column the rows are grouped by, sorted first. */
+  readonly group?: string | undefined;
+  /** The columns this person chose to see; absent, the List's own. */
+  readonly shown?: readonly string[] | undefined;
+  /** Values are typed into: `on`, or the one row that is open. */
+  readonly typing?: string | undefined;
   readonly filterValues: Readonly<Record<string, string>>;
   readonly referenceScope?: SharedListQueryRequest['referenceScope'];
   readonly includeArchived: boolean;
   readonly page: number;
   readonly search: string;
+  /** BILL-CONTROL-1: only these records, such as what one press made. */
+  readonly only?: readonly string[] | undefined;
   /** MARK-SENT-1: only issued documents nobody marked as sent. */
   readonly sending?: 'notSent' | undefined;
   readonly sort: readonly {
@@ -74,6 +98,30 @@ export function orderedColumns(
       left.orderKey - right.orderKey ||
       left.columnId.localeCompare(right.columnId),
   );
+}
+
+/** What a List may be grouped by: a sortable value that repeats. */
+export function groupableColumns(
+  columns: readonly DeclaredListColumn[],
+): readonly DeclaredListColumn[] {
+  return columns.filter(
+    (column) =>
+      column.sortable &&
+      column.role !== 'title' &&
+      column.format !== 'money' &&
+      column.format !== 'date' &&
+      !column.total,
+  );
+}
+
+/** The state's order as the server reads it: the groups, then the rows. */
+function groupedSort(state: DeclaredListState): DeclaredListState['sort'] {
+  if (!state.group) return state.sort;
+  const own = state.sort.find((sort) => sort.columnId === state.group);
+  return [
+    { columnId: state.group, direction: own?.direction ?? 'ascending' },
+    ...state.sort.filter((sort) => sort !== own),
+  ].slice(0, 3);
 }
 
 export function orderedViews(list: SurfaceList): SurfaceList['views'] {
@@ -117,6 +165,15 @@ export function readDeclaredListState(
       column.sortable && column.columnId === url.searchParams.get('sort'),
   );
   const page = Number(url.searchParams.get('page') ?? '1');
+  const columns = orderedColumns(list, viewId);
+  const group = groupableColumns(columns).find(
+    (column) => column.columnId === url.searchParams.get('group'),
+  )?.columnId;
+  const chosen = new Set(url.searchParams.getAll('column'));
+  const shown = columns
+    .filter((column) => column.role === 'title' || chosen.has(column.columnId))
+    .map((column) => column.columnId);
+  const typing = url.searchParams.get('typing');
   const relationId = url.searchParams.get('link');
   const recordId = url.searchParams.get('linkedRecord');
   const referenceScope =
@@ -128,8 +185,20 @@ export function readDeclaredListState(
     )
       ? { relationId, recordId }
       : undefined;
+  // Rows of an engine are no records of the list; there it narrows nothing.
+  const only = list.source ? [] : onlyRecords(url.searchParams);
   return Object.freeze({
+    ...(only.length ? { only } : {}),
     filterValues: Object.freeze(filterValues),
+    ...(group ? { group } : {}),
+    ...(columns.some((column) => chosen.has(column.columnId)) &&
+    shown.length < columns.length
+      ? { shown: Object.freeze(shown) }
+      : {}),
+    ...(typing &&
+    /^(?:on|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/iu.test(typing)
+      ? { typing }
+      : {}),
     ...(referenceScope ? { referenceScope } : {}),
     includeArchived: url.searchParams.get('archived') === 'yes',
     page:
@@ -157,6 +226,52 @@ export function readDeclaredListState(
 }
 
 /** The URL parameters that reproduce a state, for links and the filter form. */
+/** BILL-CONTROL-1: the records an address keeps the list to, or the ticked
+ * ones of its own form: a hundred at most, as the query takes them. */
+export const ONLY_RECORDS = 'only';
+export const ONLY_TICKED = 'onlyTicked';
+const RECORD_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** No record has it: a list kept to nothing shows nothing, never everything. */
+export const NO_RECORD = '00000000-0000-0000-0000-000000000000';
+
+/** A list that is kept to named records shows each of them, whatever its view
+ * keeps out: its columns and its order stay, and no payment of a press is left
+ * out of its file because the view shows another stage. Rights are not asked
+ * here and stay as they are. */
+export const viewOf = (
+  list: SurfaceList,
+  state: Pick<DeclaredListState, 'only'>,
+  viewId: string | null,
+): SurfaceList['views'][number] | undefined => {
+  const view = list.views.find((one) => one.viewId === viewId);
+  if (!view || !state.only?.length) return view;
+  const {
+    linked: _linked,
+    conditions: _conditions,
+    open: _open,
+    supply: _supply,
+    before: _before,
+    band: _band,
+    ...kept
+  } = view;
+  void [_linked, _conditions, _open, _supply, _before, _band];
+  return { ...kept, filters: [] };
+};
+
+function onlyRecords(parameters: URLSearchParams): readonly string[] {
+  if (!parameters.has(ONLY_TICKED) && !parameters.has(ONLY_RECORDS)) return [];
+  const named = parameters.has(ONLY_TICKED)
+    ? [
+        ...parameters.getAll('recordId'),
+        ...[...parameters.keys()].flatMap((name) =>
+          name.startsWith('tick_') ? [name.slice(5)] : [],
+        ),
+      ]
+    : (parameters.get(ONLY_RECORDS) ?? '').split(',');
+  const known = [...new Set(named.filter((id) => RECORD_ID.test(id)))];
+  return Object.freeze(known.length ? known.slice(0, 100) : [NO_RECORD]);
+}
+
 export function declaredListParameters(
   state: DeclaredListState,
   base: URLSearchParams,
@@ -171,6 +286,8 @@ export function declaredListParameters(
     parameters.set('link', next.referenceScope.relationId);
     parameters.set('linkedRecord', next.referenceScope.recordId);
   }
+  if (next.only?.length) parameters.set(ONLY_RECORDS, next.only.join(','));
+  else parameters.delete(ONLY_RECORDS);
   if (next.search.length > 0) parameters.set('q', next.search);
   if (next.includeArchived) parameters.set('archived', 'yes');
   if (next.sending) parameters.set('sending', next.sending);
@@ -183,6 +300,11 @@ export function declaredListParameters(
     );
   }
   if (next.page > 1) parameters.set('page', String(next.page));
+  if (next.group) parameters.set('group', next.group);
+  for (const column of next.shown ?? []) parameters.append('column', column);
+  // One row is open at a time, and only on the page it was opened on.
+  if (next.typing)
+    parameters.set('typing', change.typing === undefined ? 'on' : next.typing);
   return parameters;
 }
 
@@ -253,7 +375,7 @@ export function needsWithheldName(
 ): boolean {
   // SMALL-GAPS-271: rows left out by a linked record's stage would tell it.
   if (
-    declaredLinkedFilters(
+    viewLinks(
       list,
       list.views.find((candidate) => candidate.viewId === viewId),
     ).some(
@@ -273,7 +395,7 @@ export function needsWithheldName(
   return (
     state.search.trim() !== '' ||
     (sorted &&
-      state.sort.some((sort) =>
+      groupedSort(state).some((sort) =>
         withheld.some((column) => column.columnId === sort.columnId),
       )) ||
     (state.referenceScope !== undefined &&
@@ -415,195 +537,6 @@ function progressArgument(
 }
 
 /**
- * The figures argument a declared List sends -- the declaration in the list
- * argument's own shape, band labels left out -- with a view's band as `keep`.
- * Inferred rather than annotated, so it stays a plain JSON argument value.
- */
-export function figuresArgument(
-  list: SurfaceList,
-  band: SurfaceList['views'][number]['band'],
-) {
-  const figures = list.figures;
-  if (!figures) return undefined;
-  const within = (
-    value: NonNullable<
-      NonNullable<SurfaceList['figures']>['latest']
-    >[number]['within'],
-  ) =>
-    Object.freeze({
-      fieldId: value.field,
-      queryId: value.query.targetId,
-      ...('relation' in value
-        ? { relationId: value.relation }
-        : { referenceFieldId: value.reference }),
-      values: Object.freeze([...value.values]),
-    });
-  const operand = (value: { figure: string } | { field: string }) =>
-    Object.freeze(
-      'figure' in value ? { figureId: value.figure } : { fieldId: value.field },
-    );
-  const threshold = (
-    value: { field: string } | { figure: string } | { value: string },
-  ) =>
-    Object.freeze(
-      'field' in value
-        ? { fieldId: value.field }
-        : 'figure' in value
-          ? { figureId: value.figure }
-          : { value: value.value },
-    );
-  type Choice = NonNullable<NonNullable<SurfaceList['figures']>['choices']>;
-  const taken = (value: NonNullable<Choice[number]['otherwise']>) =>
-    Object.freeze(
-      'percent' in value
-        ? {
-            percent: Object.freeze({
-              company: Object.freeze({
-                fieldId: value.percent.company.field,
-                queryId: value.percent.company.query.targetId,
-              }),
-              of: operand(value.percent.of),
-            }),
-          }
-        : operand(value),
-    );
-  return Object.freeze({
-    ...(figures.bands
-      ? {
-          bands: Object.freeze(
-            figures.bands.map((entry) =>
-              Object.freeze({
-                cases: Object.freeze(
-                  entry.cases.map((value) =>
-                    Object.freeze({
-                      value: value.value,
-                      ...(value.below ? { below: threshold(value.below) } : {}),
-                      ...(value.atMost
-                        ? { atMost: threshold(value.atMost) }
-                        : {}),
-                      ...(value.when
-                        ? {
-                            when: Object.freeze({
-                              fieldId: value.when.field,
-                              values: Object.freeze([...value.when.values]),
-                            }),
-                          }
-                        : {}),
-                    }),
-                  ),
-                ),
-                figureId: entry.figureId,
-                of: entry.of,
-                otherwise: entry.otherwise.value,
-              }),
-            ),
-          ),
-        }
-      : {}),
-    ...(figures.choices
-      ? {
-          choices: Object.freeze(
-            figures.choices.map((entry) =>
-              Object.freeze({
-                byFieldId: entry.by,
-                cases: Object.freeze(
-                  entry.cases.map((value) =>
-                    Object.freeze({
-                      ...(value.value ? { value: taken(value.value) } : {}),
-                      values: Object.freeze([...value.values]),
-                    }),
-                  ),
-                ),
-                figureId: entry.figureId,
-                ...(entry.otherwise
-                  ? { otherwise: taken(entry.otherwise) }
-                  : {}),
-              }),
-            ),
-          ),
-        }
-      : {}),
-    ...(band
-      ? {
-          keep: Object.freeze({
-            figureId: band.figure,
-            values: Object.freeze([...band.values]),
-          }),
-        }
-      : {}),
-    ...(figures.latest
-      ? {
-          latest: Object.freeze(
-            figures.latest.map((entry) =>
-              Object.freeze({
-                byFieldId: entry.by,
-                figureId: entry.figureId,
-                label: Object.freeze({
-                  fieldId: entry.label.field,
-                  queryId: entry.label.query.targetId,
-                }),
-                rows: Object.freeze({
-                  matchFieldId: entry.rows.match,
-                  queryId: entry.rows.query.targetId,
-                }),
-                valueFieldId: entry.value,
-                within: within(entry.within),
-              }),
-            ),
-          ),
-        }
-      : {}),
-    sums: Object.freeze(
-      figures.sums.map((entry) =>
-        Object.freeze({
-          figureId: entry.figureId,
-          ...(entry.related
-            ? {
-                related: Object.freeze({
-                  fieldId: entry.related.quantity,
-                  queryId: entry.related.query.targetId,
-                  relationId: entry.related.relation,
-                }),
-              }
-            : {}),
-          rows: Object.freeze({
-            matchFieldId: entry.rows.match,
-            // BOM-5: the rows hold the listed record through a link.
-            ...(entry.rows.relation
-              ? { matchThrough: 'relation' as const }
-              : {}),
-            queryId: entry.rows.query.targetId,
-            ...(entry.rows.quantity
-              ? { quantityFieldId: entry.rows.quantity }
-              : {}),
-          }),
-          ...(entry.settled ? { settledFieldId: entry.settled } : {}),
-          ...(entry.settledStock
-            ? { settledStockOperationId: entry.settledStock }
-            : {}),
-          sum: entry.sum,
-          ...(entry.within ? { within: within(entry.within) } : {}),
-        }),
-      ),
-    ),
-    ...(figures.totals
-      ? {
-          totals: Object.freeze(
-            figures.totals.map((entry) =>
-              Object.freeze({
-                figureId: entry.figureId,
-                ...(entry.floor ? { floor: entry.floor } : {}),
-                minus: Object.freeze(entry.minus.map(operand)),
-                plus: Object.freeze(entry.plus.map(operand)),
-              }),
-            ),
-          ),
-        }
-      : {}),
-  });
-}
-
-/**
  * What a person reads for a band figure's value: the label the List declares
  * for it. `null` for anything that is not a band value of this List.
  */
@@ -632,7 +565,7 @@ export function declaredListArguments(
   options: ListArgumentOptions,
 ): RuntimeViewContract.ImmutableJsonValue {
   const viewId = options.viewId === undefined ? state.viewId : options.viewId;
-  const view = list.views.find((candidate) => candidate.viewId === viewId);
+  const view = viewOf(list, state, viewId);
   const fieldFilters = declaredViewFilters(list, state, view, true);
   const viewerFilters = declaredViewerFilters(view);
   const linkedFilters = declaredLinkedFilters(list, view);
@@ -678,10 +611,34 @@ export function declaredListArguments(
   const columns = new Map<string, DeclaredListColumn>(
     list.columns.map((column) => [column.columnId, column]),
   );
+  // SMART-LIST-1: the figures this request shows or goes by, and no other: each
+  // is worked out by its engine.
+  const engine = list.source
+    ? []
+    : [
+        ...new Set<string>([
+          ...(options.mode === 'count'
+            ? []
+            : [
+                ...orderedColumns(list, state.viewId).flatMap(
+                  ({ figure, field }) => (figure ? [field] : []),
+                ),
+                ...state.sort.flatMap(({ columnId }) => {
+                  const column = columns.get(columnId);
+                  return column?.figure ? [column.field] : [];
+                }),
+                ...(options.mode === 'page' ? (view?.totals ?? []) : []),
+              ]),
+          ...comparedFigures(view?.conditions),
+          ...(options.viewCounts ?? []).flatMap(({ conditions }) =>
+            comparedFigures(conditions),
+          ),
+        ]),
+      ];
   const sort = Object.freeze(
     options.mode === 'count'
       ? []
-      : state.sort.flatMap((entry) => {
+      : groupedSort(state).flatMap((entry) => {
           const column = columns.get(entry.columnId);
           return column
             ? [
@@ -751,6 +708,7 @@ export function declaredListArguments(
     pageOffset: options.pageOffset ?? 0,
     parentScope: null,
     ...(state.referenceScope ? { referenceScope: state.referenceScope } : {}),
+    ...(state.only?.length ? { recordIds: state.only } : {}),
     ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
@@ -758,6 +716,9 @@ export function declaredListArguments(
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
+    ...(view?.conditions ? { conditions: view.conditions } : {}),
+    ...(list.source ? { source: list.source.sourceId } : {}),
+    ...(engine.length ? { engine } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
     requestedPageSize: pageSize,
@@ -775,6 +736,7 @@ export function declaredListArguments(
         options.mode === 'page' && offset > 0
           ? encodeSharedListCursor(options.queryId, digestInput, offset)
           : null,
+      ...(state.only?.length ? { recordIds: state.only } : {}),
       ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
       ...(options.viewCounts ? { viewCounts: options.viewCounts } : {}),
       ...(options.sumField ? { sumField: options.sumField } : {}),
@@ -784,6 +746,12 @@ export function declaredListArguments(
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
+      ...(view?.conditions ? { conditions: view.conditions } : {}),
+      ...(list.source ? { source: list.source.sourceId } : {}),
+      ...(engine.length ? { engine } : {}),
+      ...(view?.totals && options.mode === 'page'
+        ? { totals: view.totals }
+        : {}),
       matchMode: 'substring',
       ...(options.mode === 'export' ? { outputMode: 'export' } : {}),
       pageSize,
@@ -800,6 +768,18 @@ export function declaredListArguments(
     ...options.scopeArguments,
   });
 }
+
+/** Every value of a linked record the view goes by, with its list. */
+export const viewLinks = (
+  list: SurfaceList,
+  view?: SurfaceList['views'][number],
+): readonly Pick<
+  SharedListLinkedFilter,
+  'relationId' | 'queryId' | 'fieldId'
+>[] => [
+  ...declaredLinkedFilters(list, view),
+  ...(view?.conditions ? linkedReadsOf(view.conditions) : []),
+];
 
 /** SMALL-GAPS-271: the view's conditions on the records its rows link to. */
 export function declaredLinkedFilters(
@@ -870,20 +850,12 @@ export type FieldPresenter = (
   value: RuntimeViewContract.ImmutableJsonValue,
 ) => string;
 
-/**
- * An exact decimal shown as money: grouped digits and at least two decimals.
- * Never rounded -- a stored price of 12.345 reads 12.345 -- and anything that
- * is not a plain decimal string is shown as it is.
- */
-export function moneyText(value: string): string {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
-  if (!match) return value;
-  const [, sign, whole, fraction = ''] = match;
-  const grouped = whole!.replace(/\B(?=(\d{3})+(?!\d))/gu, ',');
-  return `${sign}${grouped}.${fraction.replace(/0+$/u, '').padEnd(2, '0')}`;
-}
+export { moneyText };
 
 /** The display text of one declared cell, from server-projected values only. */
+/** Whether a column shows what an engine declares, not a field of the record. */
+const isEngineValue = (field: string) => /:(?:column|figure)\./u.test(field);
+
 export function declaredCellText(
   column: DeclaredListColumn,
   record: SemanticRecordDto,
@@ -898,7 +870,12 @@ export function declaredCellText(
     );
   // RUNNING-CHARGE: the page's read put the charge's text beside the row.
   // TOTALS-SHOWN-1: likewise a total, read through the record's own get.
-  if (column.charge || column.total) {
+  if (column.total) {
+    const display = record.displayValues?.[column.field];
+    return typeof display === 'string' ? display : null;
+  }
+  // SMART-LIST-1: a value an engine gives, written by its declared kind.
+  if (isEngineValue(column.field)) {
     const display = record.displayValues?.[column.field];
     return typeof display === 'string' ? display : null;
   }
@@ -1178,11 +1155,33 @@ export function declaredRowAction(
 
 // A leading = + - @ (or tab/CR) makes a spreadsheet evaluate the cell. The
 // export is data, so such a cell is prefixed with an apostrophe.
+const FORMULA = /^[=+\-@\t\r]/u;
+/** A text a spreadsheet would take for a formula; a number is none. */
+export const startsFormula = (text: string): boolean =>
+  FORMULA.test(text) && !/^-?\d+(?:\.\d+)?$/u.test(text);
+const plainCell = (text: string): string =>
+  /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 export function csvCell(value: string | null): string {
   const text = value ?? '';
-  const safe = /^[=+\-@\t\r]/u.test(text) ? `'${text}` : text;
-  return /[",\r\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  return plainCell(FORMULA.test(text) ? `'${text}` : text);
 }
+
+/**
+ * LEDGER-FILE-1: rows of a file that is not a list. A figure stays a number,
+ * a negative one too; any other text goes through `csvCell`, so it can never
+ * start a formula.
+ */
+export const csvSheet = (rows: readonly (readonly string[])[]): string =>
+  rows
+    .map(
+      (row) =>
+        row
+          .map((value) =>
+            /^-?\d+(\.\d+)?$/u.test(value) ? value : csvCell(value),
+          )
+          .join(',') + '\r\n',
+    )
+    .join('');
 
 /**
  * The CSV keeps machine values -- ISO instants and exact decimal strings --
@@ -1196,7 +1195,35 @@ export function declaredListCsv(
   viewId: string | null = null,
   addressIds: ReadonlySet<string> = new Set(),
   withoutLabels: ReadonlySet<string> = NO_LABELS,
+  {
+    onePage = NO_LABELS,
+    partly = false,
+    notAll = [],
+    workedOut,
+  }: {
+    /** The figures that are worked out for the rows of one page only. */
+    readonly onePage?: ReadonlySet<string>;
+    /** Rows are left out that are not this person's to see. */
+    readonly partly?: boolean;
+    /** What else is missing, in the words of the page. */
+    readonly notAll?: readonly string[];
+    /** CODE-READ-1: a company's program gave the rows. */
+    readonly workedOut?: WorkedOutMark | undefined;
+  } = {},
 ): string {
+  // BILL-CONTROL-1: a view that is a file says how it writes a day.
+  const file = list.views.find((view) => view.viewId === viewId)?.file;
+  // CODE-READ-1: said in the heading, as a withheld name is. Another program
+  // knows no such column; the page says it beside the download.
+  const said = workedOut && !file ? [csvCell(workedOutWords(workedOut))] : [];
+  // Another program reads a number and a day as they are; only a text that
+  // begins like a formula keeps its quote, and the page names its row.
+  const cell = (value: string | null) =>
+    !file || value === null
+      ? csvCell(value)
+      : startsFormula(value)
+        ? csvCell(value)
+        : plainCell(fileDay(value, file.dates));
   const parts = [
     'text',
     'lines',
@@ -1215,7 +1242,9 @@ export function declaredListCsv(
   ];
   // RUNNING-CHARGE: a charge is read for one page at most, never exported;
   // nor is a total (TOTALS-SHOWN-1).
-  const all = orderedColumns(list, viewId).filter((c) => !c.charge && !c.total);
+  const all = orderedColumns(list, viewId).filter(
+    (c) => !c.total && !(c.figure && onePage.has(c.field)),
+  );
   const columns = all.filter((c) => !columnNameWithheld(c, withoutLabels));
   const hidden = all.filter((c) => columnNameWithheld(c, withoutLabels));
   const rows = [
@@ -1232,13 +1261,14 @@ export function declaredListCsv(
             ),
           ]
         : []),
+      ...said,
     ].join(','),
     ...records.map((record) =>
       columns
         .flatMap((c) => {
           if (!addressIds.has(c.field))
             return [
-              csvCell(
+              cell(
                 declaredCellText(
                   { ...c, format: undefined },
                   record,
@@ -1258,10 +1288,14 @@ export function declaredListCsv(
         })
         // Every row keeps as many cells as the heading.
         .concat(hidden.length > 0 ? [''] : [])
+        .concat(said.map(() => ''))
         .join(','),
     ),
   ];
-  return `\uFEFF${rows.join('\r\n')}\r\n`;
+  // SMART-LIST-1: a part is never written out as the whole.
+  if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
+  rows.push(...notAll.map(csvCell));
+  return `${file ? '' : '\uFEFF'}${rows.join('\r\n')}\r\n`;
 }
 
 export function exportFileName(label: string, now: Date): string {

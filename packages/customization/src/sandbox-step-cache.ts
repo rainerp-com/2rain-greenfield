@@ -15,9 +15,9 @@ import {
 
 /**
  * Compiled sandbox steps, addressed by the digest of everything the step's
- * compile reads. A chain that grows by one patch re-reproduces its recorded
- * prefix on every Customize action; with this cache only the steps whose
- * inputs are new go to the isolated worker.
+ * compile reads. A change is made when it is drafted, again when it is reviewed
+ * and again when it is approved; with this cache the same server does it once.
+ * WRITTEN-AT-APPLY-1: the live changes before it are no longer made again.
  *
  * A step's key is a SHA-256 over: the protocol version and effective limits,
  * the base, the default acknowledgement, the role keys, the whole parent
@@ -41,8 +41,6 @@ export interface SandboxStepCache {
   readonly maximumBytes: number;
   readonly size: number;
   readonly bytes: number;
-  /** The largest pack kept so far: what one more step may take. */
-  readonly largest: number;
   /** One use of the store: what it touches is not dropped for it. */
   begin(): number;
   find(key: string, use: number): KeptStep | undefined;
@@ -100,7 +98,6 @@ export function createSandboxStepCache(
   const entries = new Map<string, Entry>();
   const open = new Map<string, SandboxStep>();
   let bytes = 0;
-  let largest = 0;
   let uses = 0;
   const hold = (key: string, step: SandboxStep) => {
     open.delete(key);
@@ -135,9 +132,6 @@ export function createSandboxStepCache(
     get bytes() {
       return bytes;
     },
-    get largest() {
-      return largest;
-    },
     begin() {
       uses += 1;
       return uses;
@@ -168,7 +162,6 @@ export function createSandboxStepCache(
         },
       };
       hold(key, step);
-      largest = Math.max(largest, pack.byteLength);
       const before = entries.get(key);
       if (before) drop([key, before]);
       while (
@@ -186,18 +179,6 @@ export function createSandboxStepCache(
     },
   };
 }
-
-/**
- * BATCH-257: whether compiling a chain of this many live changes ahead of a
- * save spares the save anything: not when the store cannot hold them all.
- * Asked of the bytes a step of this design takes, once one is known.
- */
-export const stepCacheHoldsChain = (
-  cache: SandboxStepCache,
-  liveChanges: number,
-): boolean =>
-  liveChanges <= cache.maximumEntries &&
-  liveChanges * cache.largest <= cache.maximumBytes;
 
 type Compile = (
   request: SandboxRequest,
@@ -229,49 +210,6 @@ export async function compileInSandboxWithStepCache(
   return Object.freeze({ status: 'compiled' as const, steps });
 }
 
-/** What a replay of recorded changes gives back: no more than is used. */
-export type SandboxReplay =
-  | {
-      readonly status: 'compiled';
-      /** The last two steps of the chain, or the one there is. */
-      readonly last: readonly SandboxStep[];
-    }
-  | Exclude<SandboxResponse, { readonly status: 'compiled' }>;
-
-/**
- * APP-SIZE-1, cure 2: recorded changes compiled again, however many there are.
- * `prove` is given the release root of EVERY step, kept or compiled just now,
- * in order, and throws where it is not the recorded one: those of one part are
- * all proved before the next part starts from its last release. Only the last
- * two steps are opened, and what was opened is proved again.
- */
-export async function replayInSandbox(
-  request: SandboxRequest,
-  cache: SandboxStepCache,
-  options: SandboxRunnerOptions,
-  prove: (index: number, releaseRoot: string | undefined) => void,
-  compile: Compile = compileInSandbox,
-): Promise<SandboxReplay> {
-  const start = request.startAt ?? 0;
-  const walked = await walkChain(request, cache, options, compile, prove);
-  if (walked.status === 'compiled') {
-    // An upgrade or historical replay: one compile, nothing of it is kept.
-    walked.steps.forEach((step, offset) => {
-      prove(start + offset, step.release.releaseRoot);
-    });
-    return { status: 'compiled', last: walked.steps.slice(-2) };
-  }
-  if (walked.status !== 'walked') return walked;
-  if (walked.kept.length !== request.chain.length - start) throw incomplete();
-  const from = Math.max(0, walked.kept.length - 2);
-  const last: SandboxStep[] = [];
-  for (const kept of walked.kept.slice(from)) last.push(await kept.open());
-  last.forEach((step, offset) => {
-    prove(start + from + offset, step.release.releaseRoot);
-  });
-  return Object.freeze({ status: 'compiled' as const, last });
-}
-
 const incomplete = () =>
   new SandboxFailure(
     'SANDBOX_PROTOCOL_INVALID',
@@ -283,8 +221,6 @@ async function walkChain(
   cache: SandboxStepCache,
   options: SandboxRunnerOptions,
   compile: Compile,
-  prove: (index: number, releaseRoot: string | undefined) => void = () =>
-    undefined,
 ): Promise<
   | { readonly status: 'walked'; readonly kept: readonly KeptStep[] }
   | SandboxResponse
@@ -364,7 +300,6 @@ async function walkChain(
   for (; index < request.chain.length; index += 1) {
     const hit = cache.find(keyOf(index, parentDigest), use);
     if (!hit) break;
-    prove(index, hit.releaseRoot);
     kept.push(hit);
     parentDigest = hit.releaseDigest;
   }
@@ -390,10 +325,6 @@ async function walkChain(
     if (response.status !== 'compiled') return response;
     // One part never stands for more, or less, than it was asked for.
     if (response.steps.length !== end - index) throw incomplete();
-    const first = index;
-    response.steps.forEach((step, offset) => {
-      prove(first + offset, step.release.releaseRoot);
-    });
     for (const step of response.steps) {
       const entry = await cache.keep(
         keyOf(index, parentDigest),
@@ -409,7 +340,7 @@ async function walkChain(
   return { status: 'walked', kept };
 }
 
-/** The changes from `from` up to `end`, after a release that is proved. */
+/** The changes from `from` up to `end`, after the release before them. */
 function partOf(
   request: SandboxRequest,
   from: number,

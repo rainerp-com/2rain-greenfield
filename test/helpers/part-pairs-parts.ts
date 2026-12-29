@@ -46,8 +46,11 @@ import {
   draftResourceRowsRevision,
   draftResourceStatusChange,
   draftSettlement,
+  draftSupplierSettlement,
   LINE_CREDIT_LEFT_OUT,
+  draftSlotDates,
   draftSlotExchange,
+  draftSlotLate,
   draftSlotPeriod,
   draftSlotStock,
   draftTimeBilling,
@@ -61,7 +64,9 @@ import {
   linkedStepTargets,
   mapTargets,
   openedRecordTargets,
+  slotDatesTargets,
   slotExchangeTargets,
+  slotLateTargets,
   slotPeriodTargets,
   slotStockTargets,
   takenBillingTargets,
@@ -552,6 +557,13 @@ part(
   { needs: ['stages', 'raise.billTaken'] },
 );
 part(
+  'rule.billsPaid',
+  'An order finishes, and lets go of what it books, when its bills are paid',
+  'guardMove',
+  waits(ORDER, 'Finish', { kind: 'billsPaid', atOut: true }),
+  { needs: ['stages', 'raise.billTaken', 'books.bill'] },
+);
+part(
   'rule.creditLimit',
   "An order is agreed only within its customer's credit limit",
   'guardMove',
@@ -841,6 +853,32 @@ part(
     });
   },
   { needs: ['booking'] },
+);
+part(
+  'booking.dates',
+  'The dates of the booking can be changed',
+  'addBookingSlotTasks',
+  (authored: Row) => {
+    const targets = slotDatesTargets(authored);
+    return draftSlotDates(targets, {
+      action: 'allowDates',
+      slotId: slotOf(targets).slotId,
+    });
+  },
+  { needs: ['booking'] },
+);
+part(
+  'booking.late',
+  'The booked unit goes out after its booked end, with a new end',
+  'addBookingSlotTasks',
+  (authored: Row) => {
+    const targets = slotLateTargets(authored);
+    return draftSlotLate(targets, {
+      action: 'allowLate',
+      slotId: slotOf(targets).slotId,
+    });
+  },
+  { needs: ['booking.dates'] },
 );
 part(
   'booking.period',
@@ -1634,6 +1672,31 @@ part(
     kind: 'declareOpenItemCarryIn',
     entity: entity(BILL),
     dueDateField: 'new',
+  },
+  { needs: ['posting'] },
+);
+part(
+  'owed.ownCompanies',
+  'A bill to one of our own companies is made there',
+  'declareOwnCompanyBills',
+  {
+    kind: 'changeSet',
+    patches: [
+      ...(draftSupplierSettlement(companyAuthored(), 'Office bill', {
+        target: PARTY,
+        prefix: 'OB',
+        paymentLabel: 'Office payment',
+        paymentPrefix: 'OP',
+        applicationLabel: 'Office payment use',
+      })?.patches ?? []),
+      {
+        kind: 'declareOwnCompanyBills',
+        invoice: entity(BILL),
+        bill: entity('custom_office_bill'),
+        cells: [],
+        show: true,
+      },
+    ],
   },
   { needs: ['posting'] },
 );
@@ -2510,6 +2573,12 @@ part(
   { kind: 'declareChangeHistory', entity: entity(ORDER), show: true },
 );
 part(
+  'form.farDates',
+  'A date on an order says so when it is far away',
+  'declareFarDates',
+  { kind: 'declareFarDates', entity: entity(ORDER), days: '90' },
+);
+part(
   'view.fileImport',
   'The list of places takes a file',
   'declareFileImport',
@@ -2821,6 +2890,7 @@ export const NO_PART: Readonly<Record<string, string>> = {
   addPopupActionRevision: 'a button of a page for an existing action',
   addPresentationRevision: 'colours and widths of a list',
   addRecordTemplateBindingRevision: 'suggested values of a form',
+  declareCompanyLook: 'colours, corners and rows; it names no other part',
   unNarrowPermission: 'takes role.narrow off',
   removeCompanyRule:
     'takes a company rule off, which no owner puts on: only our own setup does',

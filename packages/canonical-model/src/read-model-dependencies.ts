@@ -62,6 +62,8 @@ const drill = z.object({
 const table = z.object({
   /** On a narrow screen each row reads as names and values, not cut off. */
   pairs: z.literal(true).exactOptional(),
+  /** LEDGER-FILE-1: its rows go on where the report has a next page. */
+  paged: z.literal(true).exactOptional(),
   label: z.string(),
   columns: z.array(z.string()),
   rows: z.array(
@@ -81,6 +83,8 @@ export const RecordInquirySchema = z.object({
       label: z.string(),
       type: z.enum(['date', 'text', 'checkbox']),
       value: z.string(),
+      /** NEW-YEAR-1: why what was typed here is not taken. */
+      refused: z.string().exactOptional(),
     }),
   ),
   notes: z.array(z.string()),

@@ -212,6 +212,60 @@ test(
         );
 
         await t.test(
+          'the year that is over, asked in January by its last day alone (NEW-YEAR-1)',
+          async () => {
+            const at = { company: owner, kind: 'shop' };
+            const boxes = (html: string) =>
+              ['from', 'through'].map(
+                (name) =>
+                  new RegExp(`name="${name}" value="([^"]*)"`, 'u').exec(
+                    html,
+                  )?.[1],
+              );
+            const over = await o.page({
+              ...at,
+              from: '2027-01-01',
+              through: YEAR.through,
+            });
+            assert.equal(over.statusCode, 200, 'the page is gone');
+            assert.deepEqual(boxes(over.html), [YEAR.from, YEAR.through]);
+            assert.match(
+              words(over.html),
+              /“From” was 2027-01-01, which is after 2025-12-31\. It was moved to 2025-01-01, the first day of that book year\./u,
+            );
+            assert.match(words(over.html), /Result \| 1,800\.00 \|/u);
+            nothingElse(over.html);
+            const none = await o.page({
+              ...at,
+              from: '2025-02-30',
+              through: YEAR.through,
+            });
+            assert.equal(none.statusCode, 200);
+            assert.deepEqual(boxes(none.html), ['2025-02-30', YEAR.through]);
+            assert.match(words(none.html), /Give a day that exists/u);
+            const never = await o.page({ ...at, through: '0001-01-01' });
+            assert.match(
+              words(never.html),
+              /There is no report for this day\. Choose another one\./u,
+            );
+            for (const refused of [none, never]) {
+              nothingElse(refused.html);
+              assert.doesNotMatch(refused.html, /1,800\.00/u);
+            }
+            // Who has no such page has none for any day.
+            assert.equal(
+              (
+                await o.page(
+                  { ...at, from: '2027-01-01', through: YEAR.through },
+                  'manager',
+                )
+              ).statusCode,
+              404,
+            );
+          },
+        );
+
+        await t.test(
           'an amount opens its own entries; one shared with another shop says so and no more',
           async () => {
             const { html } = await o.page({
@@ -336,7 +390,7 @@ test(
               "platform.ledger_result_page($1,r,f,v,'shop','2025-12-31','2025-01-01',NULL)",
               "platform.ledger_statement_page($1,r,f,v,'balance','2025-12-31',NULL,NULL,NULL)",
               "platform.ledger_statement_page($1,r,f,v,'income','2025-12-31','2025-01-01',NULL,NULL)",
-              "platform.ledger_cash_flow_page($1,r,f,v,'2025-01-01','2025-12-31')",
+              '(SELECT d.today FROM north_star_internal.ledger_source_days($1,r,f,v) d)',
               // BUDGET-GROUPS-1, asked beside a statement of the whole.
               'platform.ledger_account_kinds($1,r,f,v)',
             ])

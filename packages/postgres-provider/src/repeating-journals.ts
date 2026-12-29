@@ -231,6 +231,131 @@ class DraftNotMade extends Error {
   readonly code = 'SEMANTIC_OPERATION_INPUT_INVALID' as const;
 }
 
+/** The journals that repeat, with every month whose day has come. Who may read
+ * them is asked before. */
+async function readRepeats(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+  shape: Shape,
+): Promise<RepeatingJournals> {
+  const { found } = (
+    await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        client.query<{
+          found: {
+            readonly today: string;
+            readonly closedThrough: string | null;
+            readonly booksStart: string | null;
+            readonly total: number;
+            readonly inactive: readonly string[];
+            readonly run: {
+              readonly now: string;
+              readonly schedules: readonly ScheduleRow[];
+              readonly left: readonly {
+                readonly recordId: string;
+                readonly reason: string;
+                readonly day: string;
+              }[];
+            } | null;
+            readonly repeats: readonly {
+              readonly repeatId: string;
+              readonly source: string;
+              readonly versions: readonly RepeatVersion[];
+              readonly made: Readonly<Record<string, string>>;
+              readonly byRun: RepeatingJournal['byRun'];
+              readonly prepared: RepeatingJournal['prepared'];
+            }[];
+          } | null;
+        }>('SELECT platform.ledger_repeats($1,$2) AS found', [
+          view.release.releaseId,
+          company,
+        ]),
+    )
+  ).rows[0]!;
+  // A company without books has no journal that repeats.
+  if (!found)
+    return {
+      today: '',
+      closedThrough: null,
+      booksStart: null,
+      total: 0,
+      repeats: [],
+      run: { runs: [], left: [] },
+    };
+  const { today, closedThrough, booksStart, total, inactive, run } = found;
+  const drafts = found.repeats.flatMap((r) => Object.values(r.made));
+  const removed = new Set<string>();
+  if (drafts.length) {
+    const storage = new LineStockStorage(await storageOf(pool, view));
+    const header = storage.entity(shape.entityId);
+    const { rows } = await moduleRead(pool, view, (client) =>
+      client.query<{ id: string }>(
+        `SELECT x.${storage.id(header)}::text AS id FROM ${storage.table(header)} x
+              WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
+                AND x.environment_id = north_star_internal.trusted_environment_id()
+                AND x.${storage.company(header)} = $1::uuid
+                AND x.${storage.id(header)} = ANY ($2::uuid[]) AND x.${storage.archived(header)} IS NOT NULL`,
+        [company, drafts],
+      ),
+    );
+    for (const { id } of rows) removed.add(id);
+  }
+  const repeats = found.repeats.map(({ made, ...one }) => ({
+    ...one,
+    removed: Object.values(made).filter((id) => removed.has(id)),
+    ...repeatMonths({
+      versions: one.versions,
+      made,
+      today,
+      closedThrough,
+      booksStart,
+      inactive,
+    }),
+  }));
+  // What it could not make and nobody made since.
+  const left = (run?.left ?? []).flatMap(({ recordId, reason, day }) =>
+    repeats.flatMap(({ repeatId, months }) =>
+      months
+        .filter(
+          (m) =>
+            m.state === 'due' && repeatDraftId(repeatId, m.month) === recordId,
+        )
+        .map(({ month }) => ({ repeatId, month, reason, day })),
+    ),
+  );
+  return {
+    today,
+    closedThrough,
+    booksStart,
+    total,
+    repeats,
+    run: {
+      runs: run ? scheduleRuns(run.schedules, run.now) : [],
+      left,
+    },
+  };
+}
+/** The same for a list over them; null where the part was not added. */
+export async function repeatsOf(
+  pool: Pool,
+  view: RequestRuntimeView,
+  company: string,
+): Promise<{
+  readonly entityId: string;
+  readonly all: RepeatingJournals;
+} | null> {
+  const shape = shapeOf(view, await storageOf(pool, view));
+  return (
+    shape && {
+      entityId: shape.entityId,
+      all: await readRepeats(pool, view, company, shape),
+    }
+  );
+}
+
 export function repeatingJournals(
   pool: Pool,
   policy: CurrentPolicyGateway,
@@ -309,105 +434,7 @@ export function repeatingJournals(
     ): Promise<RepeatingJournals | 'withheld'> {
       const shape = await shaped(view, company);
       if (!shape) return 'withheld';
-      const { found } = (
-        await withTrustedRequestRead(
-          pool,
-          trustedContextForRequestRuntimeView(view),
-          (client) =>
-            client.query<{
-              found: {
-                readonly today: string;
-                readonly closedThrough: string | null;
-                readonly booksStart: string | null;
-                readonly total: number;
-                readonly inactive: readonly string[];
-                readonly run: {
-                  readonly now: string;
-                  readonly schedules: readonly ScheduleRow[];
-                  readonly left: readonly {
-                    readonly recordId: string;
-                    readonly reason: string;
-                    readonly day: string;
-                  }[];
-                } | null;
-                readonly repeats: readonly {
-                  readonly repeatId: string;
-                  readonly source: string;
-                  readonly versions: readonly RepeatVersion[];
-                  readonly made: Readonly<Record<string, string>>;
-                  readonly byRun: RepeatingJournal['byRun'];
-                  readonly prepared: RepeatingJournal['prepared'];
-                }[];
-              } | null;
-            }>('SELECT platform.ledger_repeats($1,$2) AS found', [
-              view.release.releaseId,
-              company,
-            ]),
-        )
-      ).rows[0]!;
-      // A company without books has no journal that repeats.
-      if (!found)
-        return {
-          today: '',
-          closedThrough: null,
-          booksStart: null,
-          total: 0,
-          repeats: [],
-          run: { runs: [], left: [] },
-        };
-      const { today, closedThrough, booksStart, total, inactive, run } = found;
-      const drafts = found.repeats.flatMap((r) => Object.values(r.made));
-      const removed = new Set<string>();
-      if (drafts.length) {
-        const storage = new LineStockStorage(await storageOf(pool, view));
-        const header = storage.entity(shape.entityId);
-        const { rows } = await moduleRead(pool, view, (client) =>
-          client.query<{ id: string }>(
-            `SELECT x.${storage.id(header)}::text AS id FROM ${storage.table(header)} x
-              WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
-                AND x.environment_id = north_star_internal.trusted_environment_id()
-                AND x.${storage.company(header)} = $1::uuid
-                AND x.${storage.id(header)} = ANY ($2::uuid[]) AND x.${storage.archived(header)} IS NOT NULL`,
-            [company, drafts],
-          ),
-        );
-        for (const { id } of rows) removed.add(id);
-      }
-      const repeats = found.repeats.map(({ made, ...one }) => ({
-        ...one,
-        removed: Object.values(made).filter((id) => removed.has(id)),
-        ...repeatMonths({
-          versions: one.versions,
-          made,
-          today,
-          closedThrough,
-          booksStart,
-          inactive,
-        }),
-      }));
-      // What it could not make and nobody made since.
-      const left = (run?.left ?? []).flatMap(({ recordId, reason, day }) =>
-        repeats.flatMap(({ repeatId, months }) =>
-          months
-            .filter(
-              (m) =>
-                m.state === 'due' &&
-                repeatDraftId(repeatId, m.month) === recordId,
-            )
-            .map(({ month }) => ({ repeatId, month, reason, day })),
-        ),
-      );
-      return {
-        today,
-        closedThrough,
-        booksStart,
-        total,
-        repeats,
-        run: {
-          runs: run ? scheduleRuns(run.schedules, run.now) : [],
-          left,
-        },
-      };
+      return readRepeats(pool, view, company, shape);
     },
 
     /** The months the daily run may make now: asked for by a person, none before

@@ -173,7 +173,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
       id: 'buying-list',
       kind: 'parts',
       name: 'Order from the buying list',
-      about: `Items ticked on the Buying worklist become drafts of ${buy.name}, one for each supplier: the item’s preferred supplier, else the last one, at the last price paid. A person reads and may change every draft before it is made. Nothing is sent or received.`,
+      about: `Adds the list “What to order” with its button “Order”: the items ticked there become drafts of ${buy.name}, one for each supplier: the item’s preferred supplier, else the last one, at the last price paid. A person reads and may change every draft before it is made. Nothing is sent or received.`,
       needs: [buy.step],
       parts: [
         {
@@ -187,6 +187,7 @@ export function tradeSteps({ buy, receive, bill, sell }: TradeNames) {
             lineAmount: field(purchaseLines, buy.amount),
           },
         },
+        { form: 'readyList', source: 'northstar.buying:source.to_order' },
       ],
     },
     {

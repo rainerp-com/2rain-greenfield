@@ -129,9 +129,12 @@ export const datedOwner = (
       readonly operation?: string;
       readonly slotId?: string;
       readonly ownerEntity?: string;
+      readonly lateEnd?: boolean;
     };
   };
-  return booking?.operation === 'changeInterval' &&
+  // GOING-OUT-1: a hand-over after the booked end changes them as well.
+  return (booking?.operation === 'changeInterval' ||
+    (booking?.operation === 'start' && booking.lateEnd)) &&
     booking.slotId &&
     ownerDatesOf(view, booking.slotId)
     ? booking.ownerEntity

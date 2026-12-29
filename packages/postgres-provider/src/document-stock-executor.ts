@@ -7,6 +7,7 @@ import {
 import { companyMomentWords } from '../../runtime/src/company-time.js';
 import { companyAccountHorizon } from './open-item-detail.js';
 import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import {
   finishMoney,
   finishSentence,
@@ -69,7 +70,12 @@ import {
   withPressWrite,
   withRecordWrite,
 } from './record-writer-transaction.js';
-import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import {
+  ModuleRuntimeInterpreterError,
+  withModuleRuntimeRole,
+} from './module-runtime-interpreter.js';
+import { goingOut, readableHere, slipHost, slipHostType } from './going-out.js';
+import { ExchangeMoveRefused } from './record-holds.js';
 import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 
 const object = (v: unknown): v is Record<string, unknown> =>
@@ -144,6 +150,46 @@ export class DocumentStockExecutor {
     return column === undefined
       ? binding
       : { ...binding, deliveredWith: column };
+  }
+  /** GOING-OUT-1: what the company asks before stock leaves for a record. */
+  async #goesOut(
+    request: Pick<Preparation, 'definition' | 'view'>,
+    binding: DocumentStockBinding,
+    company: string,
+    slipId: string,
+  ): Promise<((client: PoolClient, hold: boolean) => Promise<void>) | null> {
+    const { definition, view } = request;
+    const type =
+      binding.block.effect === 'issue' &&
+      slipHostType(view, definition.operationId);
+    const ask =
+      type &&
+      (await goingOut(
+        readableHere(this.service.queryGateway, view, company),
+        view,
+        this.storage,
+        company,
+        type,
+      ));
+    if (!ask) return null;
+    return async (client, hold) => {
+      const host = await slipHost(
+        client,
+        view,
+        this.storage,
+        definition.operationId,
+        slipId,
+        company,
+      );
+      const why = host && (await ask(client, host, hold));
+      if (why)
+        throw new ExchangeMoveRefused(
+          new ModuleRuntimeInterpreterError(
+            'MODULE_TRANSITION_GUARD_REFUSED',
+            `${why} Nothing was taken from stock.`,
+          ),
+        );
+    };
   }
   async #discover(
     request: ReadRequest,
@@ -433,6 +479,19 @@ export class DocumentStockExecutor {
       found,
       await this.#leads(request.context, binding, request.company, found),
     );
+    // GOING-OUT-1: a slip that would be refused gets no yes.
+    const asks = await this.#goesOut(
+      request,
+      binding,
+      request.company,
+      request.recordId,
+    );
+    if (asks)
+      await withRecordWrite(this.service.pool, request.context, (client) =>
+        asks(client, false),
+      ).catch((error: unknown) => {
+        throw error instanceof ExchangeMoveRefused ? error.cause : error;
+      });
     // NUMBERS-MANY-1: what is wrong with a number is named before the yes.
     if (binding.block.effect === 'receive')
       await withRecordWrite(this.service.pool, request.context, (client) =>
@@ -1088,9 +1147,11 @@ export class DocumentStockExecutor {
     // on its connection; the list commits it, or undoes it with the rest.
     // MADE-UNIT-1: so does a finish beside the record of the piece it makes.
     const listed = insidePress(this.service.pool, context);
+    const within = await this.#goesOut(request, p.binding, p.company, p.record);
     const post = (image: DocumentStockImage) => {
       const command = {
         image,
+        ...(within && { within: (client: PoolClient) => within(client, true) }),
         operationId: definition.operationId,
         recordId: p.record,
         expectedRevision: p.revision,
@@ -1127,6 +1188,7 @@ export class DocumentStockExecutor {
         return post(image);
       });
     const posted = await once(p.image).catch(async (error: unknown) => {
+      if (error instanceof ExchangeMoveRefused) throw error.cause;
       if (!(error instanceof DocumentReferenceChanged) || listed) throw error;
       const { image: again } = await this.#discover(
         request,

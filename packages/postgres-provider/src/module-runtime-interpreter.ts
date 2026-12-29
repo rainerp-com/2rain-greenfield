@@ -1,5 +1,12 @@
+import type { WindowSegment } from '../../canonical-model/src/resource-window.js';
+import {
+  engineFigurePlan,
+  engineTotals,
+  type EngineFigurePlan,
+} from './engine-figures.js';
 import { dayWanted, namedWork } from './clock-starts.js';
 import { lineItemSetters } from '../../canonical-model/src/line-stock.js';
+import { takenUpWords } from './taken-up-words.js';
 import { askingStagesIn } from './first-stage.js';
 import { requireOneTotal } from './bill-rules-read.js';
 import {
@@ -203,6 +210,7 @@ import {
 import {
   buildSearchKeyPredicate,
   keyReads,
+  plainTextSql,
   searchKeyServesText,
   withinSearchKeyCut as columnWithinSearchKeyCut,
 } from './search-key-predicate.js';
@@ -237,6 +245,8 @@ import { compareCodeUnits } from '../../canonical-model/src/diagnostics.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import { parseNormalizedApplicationPackageJson } from '../../canonical-model/src/index.js';
 import { readsLinkedRecords } from '../../canonical-model/src/linked-view-filter.js';
+import { hasCondition } from '../../canonical-model/src/list-conditions.js';
+import { listConditions } from './list-condition-sql.js';
 import { DEFAULT_TIME_TOTAL_SCALE } from '../../canonical-model/src/time-totals.js';
 import type { BookedTimeCount } from '../../canonical-model/src/booked-time.js';
 import {
@@ -373,11 +383,20 @@ import {
   type ReportLimits,
   type ReportOpenRequest,
   type ReportRecordsResult,
+  type MovedDays,
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
+import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
+import { sourceReportCsv } from '../../runtime/src/source-report.js';
+import {
+  runSourceReport,
+  sourceReadable,
+  type SourceRun,
+} from './source-report-run.js';
 import {
   activeReportCompany,
   readGroupedSnapshot,
+  withMovedDays,
   reportHorizon,
   reportIndexReady,
 } from './grouped-report.js';
@@ -506,7 +525,12 @@ import {
   CHANGE_APPROVAL_STALE,
   MOVE_APPROVAL_REQUIRED,
 } from '../../canonical-model/src/move-approval.js';
-import type { ApprovalAmountNow } from '../../canonical-model/src/approval-amount.js';
+import type {
+  ApprovalAmountNow,
+  CompiledApprovalAmount,
+} from '../../canonical-model/src/approval-amount.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
+import { readLinesOver } from './approval-lines-read.js';
 import {
   formatCents,
   frozenRate,
@@ -575,8 +599,11 @@ import {
   outagesOfRecord,
   type FactSubject,
 } from './record-facts.js';
+import { readPaid } from './bills-paid-fact.js';
+import { goingOut } from './going-out.js';
 import {
   creditLimitAnswer,
+  figuresOf,
   figuresSeen,
   throughRefusal,
 } from './credit-limit-fact.js';
@@ -701,6 +728,7 @@ import type {
   SemanticOperationExecutionRequest,
   OwnedRecordsRequest,
   SemanticOperationExecutor,
+  UnpaidBill,
   SuggestedLink,
   SemanticOperationNonAcceptedRequest,
   SemanticOperationParentGuard,
@@ -754,6 +782,7 @@ import {
   type SharedListBeforeFilter,
   type SharedListLinkedFilter,
   type SharedListViewerFilter,
+  type SharedListMatchMode,
   type SharedListQueryRequest,
   type SharedListCoverage,
   type SharedListFigureChoiceValue,
@@ -1456,6 +1485,105 @@ export class PostgresModuleRuntimeInterpreter
     return result;
   }
 
+  #sourceRun(
+    view: GroupedExecution['view'],
+    company: string,
+    queries: GroupedExecution['queries'],
+    remaining: () => number,
+    { groups }: ReportLimits,
+  ): SourceRun {
+    const context = trustedContextForRequestRuntimeView(view);
+    return {
+      pool: this.pool,
+      view,
+      company,
+      storage: (client) =>
+        this.#loadPinnedStorageTarget(client, { view, context }),
+      ask: queries.askRests(view, company),
+      queries,
+      remaining,
+      groups,
+    };
+  }
+
+  /** BOOKS-REPORT-1: over what an engine lists, under the engine's own right. */
+  async #executeSourceReport(
+    request: GroupedExecution,
+    engine: SourceReport,
+    limits: ReportLimits,
+  ): Promise<ReportResult> {
+    const { view, input, report, remaining, queries } = request;
+    const verifyAuthority = (client: PoolClient) =>
+      verifyReportAuthority(client, view, remaining);
+    const answer = await runSourceReport(
+      this.#sourceRun(view, input.company, queries, remaining, limits),
+      engine,
+      input.parameters,
+    );
+    if (answer.kind !== 'source') return answer;
+    // The minute it was made is no part of what it says: a file asked for a
+    // little later holds the same.
+    const resultDigest = reportHash([
+      view.principalId,
+      view.tenantId,
+      view.environmentId,
+      input.company,
+      view.release.releaseId,
+      view.pointer.fence,
+      view.entryPolicyVersion,
+      report.revision.revisionId,
+      input.parameters,
+      {
+        ...answer,
+        made: null,
+        ...(answer.workedOut && {
+          workedOut: { ...answer.workedOut, asAt: null },
+        }),
+      },
+    ]);
+    const page = { ...answer, resultDigest };
+    if (Buffer.byteLength(JSON.stringify(page)) > limits.bytes)
+      return { kind: 'narrow' };
+    if (!input.export) {
+      await withTrustedRequestTransaction(
+        this.pool,
+        trustedContextForRequestRuntimeView(view),
+        verifyAuthority,
+        remaining,
+      );
+      return page;
+    }
+    // The file holds what the page showed; when that changed, look again.
+    if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
+    const bytes = sourceReportCsv(engine, page, input.company);
+    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    return this.#issueReportCsv(request, bytes, verifyAuthority, {
+      source: engine.source.sourceId,
+      times: page.times,
+      today: page.today,
+      rows: page.parts.reduce((all, part) => all + part.rows.length, 0),
+    });
+  }
+
+  /** Whether the engine shows this person anything here (menus, links). */
+  sourceReportReadable(
+    request: Pick<GroupedExecution, 'view' | 'queries'> & {
+      readonly reads: SourceReport;
+      readonly company: string;
+    },
+  ): Promise<boolean> {
+    return sourceReadable(
+      this.#sourceRun(
+        request.view,
+        request.company,
+        request.queries,
+        () => this.#reportLimits.deadlineMs,
+        this.#reportLimits,
+      ),
+      request.reads,
+    );
+  }
+
   /** REPORT-OPENS-1: the records behind a figure, read as the figure is. */
   async executeReportRecords(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
@@ -1492,6 +1620,15 @@ export class PostgresModuleRuntimeInterpreter
       facts: Math.min(this.#reportLimits.facts, request.maximumFacts),
     };
     if (input.pageSize > limits.page) return { kind: 'narrow' };
+    const { reads: engine } = request;
+    if (engine === null) return { kind: 'gone' };
+    if (engine)
+      return open
+        ? { kind: 'unavailable' }
+        : this.#executeSourceReport(request, engine, limits);
+    // NEW-YEAR-1: what is read, where a first day was moved.
+    let used = input;
+    let moved: MovedDays = {};
     const snapshot = await withReportReadSnapshot(
       this.pool,
       context,
@@ -1528,6 +1665,8 @@ export class PostgresModuleRuntimeInterpreter
             ))
           )
             return { kind: 'unavailable' } as const;
+          ({ input: used, moved } = await withMovedDays(client, report, input));
+          const asked = { ...request, input: used };
           const scoped = (scope: typeof report.legalEntityScope) =>
             scope ? { [scope.operand.parameterId]: input.company } : {};
           if (open || report.revision.body.version !== 'grouped-report/v1') {
@@ -1542,7 +1681,7 @@ export class PostgresModuleRuntimeInterpreter
               client,
               entity,
               linkEntities,
-              request,
+              asked,
               horizon,
               {
                 grain: (alias, values, predicates) =>
@@ -1594,7 +1733,7 @@ export class PostgresModuleRuntimeInterpreter
           return readGroupedSnapshot(
             client,
             entity,
-            request,
+            asked,
             horizon,
             (values, predicates) =>
               appendQueryFilterPredicates(
@@ -1625,11 +1764,13 @@ export class PostgresModuleRuntimeInterpreter
         remaining,
       );
       return Buffer.byteLength(JSON.stringify(snapshot)) <= limits.bytes
-        ? snapshot
+        ? { ...snapshot, ...(Object.keys(moved).length && { moved }) }
         : { kind: 'narrow' };
     }
-    const page = reportPage(view, report, input, snapshot, limits);
-    if (page.kind !== 'page') return page;
+    // Bound to the days that were read: the page's links carry those.
+    const paged = reportPage(view, report, used, snapshot, limits);
+    if (paged.kind !== 'page') return paged;
+    const page = Object.keys(moved).length ? { ...paged, moved } : paged;
     const verifyAuthority = (client: PoolClient) =>
       verifyReportAuthority(client, view, remaining);
     if (!input.export) {
@@ -1650,6 +1791,24 @@ export class PostgresModuleRuntimeInterpreter
       voidPapersLeftOut(report, input),
     );
     if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    const issued = { ...request, input: used };
+    return this.#issueReportCsv(issued, bytes, verifyAuthority, {
+      measures: report.revision.body.measures.map((m) => m.measureId),
+      horizon: snapshot.horizon,
+      facts: snapshot.facts,
+      groups: snapshot.groups.length,
+      totals: snapshot.totals.length,
+    });
+  }
+
+  /** The file is handed over only once its receipt is stored. */
+  async #issueReportCsv(
+    { view, input, report, remaining }: GroupedExecution,
+    bytes: string,
+    verifyAuthority: (client: PoolClient) => Promise<void>,
+    counted: Readonly<Record<string, unknown>>,
+  ): Promise<ReportResult> {
+    const context = trustedContextForRequestRuntimeView(view);
     const actor = await this.actorIssuer.issue(context);
     const receiptId = randomUUID();
     const digest = createHash('sha256').update(bytes).digest('hex');
@@ -1659,17 +1818,13 @@ export class PostgresModuleRuntimeInterpreter
         fence: view.pointer.fence,
         reportId: report.revision.reportId,
         revisionId: report.revision.revisionId,
-        measures: report.revision.body.measures.map((m) => m.measureId),
         parameterDigest: reportHash(
           input.voidPapers
             ? [input.parameters, input.voidPapers]
             : input.parameters,
         ),
-        horizon: snapshot.horizon,
+        ...counted,
         format: 'csv',
-        facts: snapshot.facts,
-        groups: snapshot.groups.length,
-        totals: snapshot.totals.length,
         byteCount: Buffer.byteLength(bytes),
         outputDigest: digest,
       }).map(([k, value]) => [k, classified('INTERNAL', value)]),
@@ -3829,6 +3984,17 @@ export class PostgresModuleRuntimeInterpreter
             );
             if (said) warnings.push(said);
           }
+          // CANCELLED-CHARGES-1: from when one that is taken up is charged.
+          const again =
+            move &&
+            (await takenUpWords(
+              client,
+              view,
+              storage,
+              { entityId: effect.entity.targetId, recordId },
+              move.to,
+            ));
+          if (again) warnings.push(again);
           const coming = await stillToComeWarning(
             client,
             storage,
@@ -3844,7 +4010,7 @@ export class PostgresModuleRuntimeInterpreter
           if (coming) warnings.push(coming);
           const credit = creditLimitsOf(definition);
           const conditions = conditionsOf(definition, 'warn').filter(
-            (condition) => condition.kind !== 'creditLimit',
+            ({ kind }) => kind !== 'creditLimit' && kind !== 'billsPaid',
           );
           const beside = stockBesideMove(operations, definition.effect);
           const asks = asksNobodyHas(definition);
@@ -3975,7 +4141,7 @@ export class PostgresModuleRuntimeInterpreter
         context,
         () => this.#grantedReads(view, reads, company, null, new Set()),
       );
-      const [figures] = await withModuleRuntimeRole(client, () =>
+      const figures = await withModuleRuntimeRole(client, () =>
         creditFiguresOf(
           client,
           storage,
@@ -3983,11 +4149,15 @@ export class PostgresModuleRuntimeInterpreter
           definition,
           recordId,
           company,
-          creditLimitsOf(definition),
+          creditLimitsOf(definition).filter(({ stops }) => !stops),
           readable,
         ),
       );
-      return figures!;
+      return {
+        sentence:
+          figures.flatMap(({ sentence }) => sentence ?? []).join(' ') || null,
+        seen: figures.map(({ seen }) => seen).join('.'),
+      };
     });
   }
 
@@ -4065,6 +4235,138 @@ export class PostgresModuleRuntimeInterpreter
         throw error;
       }
     });
+  }
+
+  /** GOING-OUT-1: the bills of a record that are in draft or still owe. */
+  previewUnpaid({
+    view,
+    context,
+    entityId,
+    recordId,
+    company,
+  }: Parameters<
+    NonNullable<SemanticOperationExecutor['previewUnpaid']>
+  >[0]): Promise<readonly UnpaidBill[]> {
+    return withTrustedRequestTransaction(this.pool, context, async (client) => {
+      const storage = await this.#loadPinnedStorageTarget(client, {
+        view,
+        context,
+      });
+      const reads = new Map<string, string>();
+      for (const { effect } of parsePinnedOperationCatalog(
+        view.projections.operation.payload,
+      ))
+        if (
+          effect.kind === 'transitionStateEffect' &&
+          effect.entity.targetId === entityId
+        )
+          for (const one of (effect.conditions ??
+            []) as readonly CompiledMoveCondition[])
+            if (one.kind === 'billsPaid')
+              for (const queryId of [
+                ...one.billReadQueryIds,
+                ...one.heldReadQueryIds,
+              ])
+                reads.set(queryId, queryId);
+      if (!reads.size) return [];
+      const permissions = new Map(
+        [...reads.keys()].flatMap((queryId) => {
+          const get = registeredSemanticQueryFromPinnedView(view, queryId);
+          return get ? [[queryId, get.permissionId] as const] : [];
+        }),
+      );
+      const readable = await withRecordCompanyPolicyClient(
+        this.pool,
+        client,
+        context,
+        () => this.#grantedReads(view, permissions, company, null, new Set()),
+      );
+      if (![...reads.keys()].every((one) => readable.has(one))) return [];
+      return withModuleRuntimeRole(client, async () => {
+        const { bills } = await readPaid(
+          {
+            client,
+            storage,
+            given: {
+              view,
+              releaseId: view.release.releaseId,
+              principalId: view.principalId,
+              entityId,
+              recordId,
+              company,
+              subject: '',
+            },
+          },
+          false,
+        );
+        const names = recordNames(client, storage, reads, readable, company);
+        return Promise.all(
+          bills
+            .filter((one) => one.draft || one.owes > 0n)
+            .slice(0, 10)
+            .map(async (one) => ({
+              entityId: one.entityId,
+              recordId: one.id,
+              name:
+                one.number?.trim() ||
+                (await names.own(one.entityId, one.id)) ||
+                null,
+              draft: one.draft,
+            })),
+        );
+      });
+    });
+  }
+
+  /** GOING-OUT-1: a hand-over by a step is asked what one by its own button is
+   * asked, once it is written; the refusal undoes the action whole. */
+  async #asksOfHandedOver(
+    client: PoolClient,
+    storage: StorageTargetPayloadV1,
+    view: RequestRuntimeView,
+    step: CompiledLinkedStep,
+    runs: readonly LinkedStepRun[],
+    company: string | null,
+    onWriteClient: LinkedMoveHooks['onWriteClient'],
+  ): Promise<void> {
+    const handed = runs.filter(({ outcome }) => outcome === 'handedOver');
+    if (!handed.length) return;
+    const ask = await goingOut(
+      (queryIds) =>
+        onWriteClient(() =>
+          this.#grantedReads(
+            view,
+            new Map(
+              queryIds.flatMap((queryId) => {
+                const get = registeredSemanticQueryFromPinnedView(
+                  view,
+                  queryId,
+                );
+                return get ? [[queryId, get.permissionId] as const] : [];
+              }),
+            ),
+            company,
+            null,
+            new Set(),
+          ),
+        ),
+      view,
+      storage,
+      company,
+      step.targetEntityId,
+    );
+    for (const { targetRecordId, stepId } of ask ? handed : []) {
+      const why = await ask!(
+        client,
+        { entityId: step.targetEntityId, recordId: targetRecordId },
+        true,
+      );
+      if (why)
+        throw new LinkedStepRefusalError('rule', stepId, null, {
+          operationId: step.operationId,
+          message: `${why} Nothing was done.`,
+        });
+    }
   }
 
   /** APPROVE-BY-AMOUNT-1: how the gate reads what a record adds up to. */
@@ -5384,35 +5686,45 @@ export class PostgresModuleRuntimeInterpreter
                     underModule,
                   ),
                 );
-              else if (!isReviewedLinkedAction(prepared.reviewed))
-                runs.push(
-                  ...(await runLinkedSteps(
-                    client,
-                    currentStorage,
-                    request,
-                    linkedDefinition,
-                    { ...linkedPlan, steps: [prepared] },
-                    moved,
-                    actor,
-                    policyVersion,
-                    underModule,
-                    stockRelease === null
-                      ? null
-                      : {
-                          release: {
-                            pool: this.pool,
-                            approvalPool: this.#linkedSteps!.approvalPool,
-                            releaseId: request.view.release.releaseId,
-                            releaseContentHash:
-                              request.view.release.contentHash,
-                            ...stockRelease,
-                            currentInstant: () => new Date().toISOString(),
-                          },
-                          onWriteClient: hooks.onWriteClient,
-                          correlationId: parent.correlationId,
+              else if (!isReviewedLinkedAction(prepared.reviewed)) {
+                const done = await runLinkedSteps(
+                  client,
+                  currentStorage,
+                  request,
+                  linkedDefinition,
+                  { ...linkedPlan, steps: [prepared] },
+                  moved,
+                  actor,
+                  policyVersion,
+                  underModule,
+                  stockRelease === null
+                    ? null
+                    : {
+                        release: {
+                          pool: this.pool,
+                          approvalPool: this.#linkedSteps!.approvalPool,
+                          releaseId: request.view.release.releaseId,
+                          releaseContentHash: request.view.release.contentHash,
+                          ...stockRelease,
+                          currentInstant: () => new Date().toISOString(),
                         },
-                  )),
+                        onWriteClient: hooks.onWriteClient,
+                        correlationId: parent.correlationId,
+                      },
                 );
+                // GOING-OUT-1: what the company asks before it goes out, of the
+                // record whose booking this step handed over.
+                await this.#asksOfHandedOver(
+                  client,
+                  currentStorage,
+                  request.view,
+                  prepared.compiled,
+                  done,
+                  moved,
+                  hooks.onWriteClient,
+                );
+                runs.push(...done);
+              }
             linkedCommands = moves.flatMap((move) =>
               move.command ? [move.command] : [],
             );
@@ -10937,15 +11249,30 @@ export async function readApprovalAmount(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   view: RequestRuntimeView,
-  definition: RegisteredTransitionOperationDefinition,
+  definition: RegisteredOperationDefinition,
   recordId: string,
   company: string | null,
+  /** BILL-CONTROL-1: the move is made now, so lines that count together with
+   * those of other records wait for their turn. */
+  hold = false,
 ): Promise<ApprovalAmountNow> {
-  const { effect } = definition;
-  const declared = effect.approval?.amount;
-  const nothing: ApprovalAmountNow = { amount: null, currency: null };
+  const move = approvedMoveOf(definition);
+  const declared = move?.approval.amount;
+  const over = move?.approval.lines
+    ? {
+        over: await readLinesOver(
+          client,
+          storage,
+          move.approval.lines,
+          recordId,
+          company,
+          hold,
+        ),
+      }
+    : {};
+  const nothing: ApprovalAmountNow = { amount: null, currency: null, ...over };
   if (!declared) return nothing;
-  const entity = requiredEntity(storage, effect.entity.targetId);
+  const entity = requiredEntity(storage, move!.entityId);
   const record = await loadRawRecord(
     client,
     entity,
@@ -10962,7 +11289,13 @@ export async function readApprovalAmount(
     ? text(record.values[declared.currencyFieldId])
     : (declared.currencyCode ?? null);
   if (declared.kind === 'field')
-    return { amount: text(record.values[declared.fieldId]), currency };
+    return { amount: text(record.values[declared.fieldId]), currency, ...over };
+  if (declared.kind === 'lines' && declared.of)
+    return {
+      amount: await sumOfLines(client, storage, declared.of, recordId, company),
+      currency,
+      ...over,
+    };
   if (declared.kind === 'orderTotal') {
     const cents = await pricedOrderTotal(
       client,
@@ -10972,7 +11305,11 @@ export async function readApprovalAmount(
       recordId,
       company,
     );
-    return { amount: cents === null ? null : formatCents(cents), currency };
+    return {
+      amount: cents === null ? null : formatCents(cents),
+      currency,
+      ...over,
+    };
   }
   const query = registeredSemanticQueryFromPinnedView(view, declared.queryId);
   if (query?.queryType !== 'get') return nothing;
@@ -10998,7 +11335,38 @@ export async function readApprovalAmount(
     { authorized: totals.map(({ fieldId }) => fieldId), withheld: [] },
     derived,
   );
-  return { amount: text(values[declared.fieldId]), currency };
+  return { amount: text(values[declared.fieldId]), currency, ...over };
+}
+
+/** What the live lines of a record add up to; null while one has no amount, or
+ * there is none: nothing is a small amount because it is not filled in. */
+async function sumOfLines(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  of: NonNullable<CompiledApprovalAmount['of']>,
+  recordId: string,
+  company: string | null,
+): Promise<string | null> {
+  const lines = requiredEntity(storage, of.entityId);
+  const parent = storage.relations.find(
+    (one) => one.relationId === of.relationId,
+  );
+  const amount = lines.columns.find(
+    (one) => one.canonicalFieldId === of.fieldId,
+  );
+  if (!parent || !amount) return null;
+  const values: unknown[] = [recordId];
+  const column = `l.${quoted(amount.physicalName)}`;
+  const { rows } = await client.query<{ sum: string | null }>(
+    `SELECT CASE WHEN count(*) = count(${column}) THEN trim_scale(sum(${column}))::text END AS sum
+       FROM north_star_module.${quoted(lines.physicalTableName)} AS l
+      WHERE l.tenant_id = north_star_internal.trusted_tenant_id()
+        AND l.environment_id = north_star_internal.trusted_environment_id()
+        AND l.${quoted(parent.relationColumn.physicalName)} = $1
+        AND l.${quoted(lines.archive.archivedAtColumn)} IS NULL${approvalCompanyPredicate(lines, company, values, 'l.')}`,
+    values,
+  );
+  return rows[0]?.sum ?? null;
 }
 
 /** An order's total from its live lines, taxes and charges, in cents. */
@@ -14061,6 +14429,7 @@ async function prepareMutationBody(
             request.definition as RegisteredTransitionOperationDefinition,
             input.recordId,
             input.editCompany ?? null,
+            true,
           ),
         asksEverybody: verifying,
       },
@@ -14135,6 +14504,17 @@ async function prepareMutationBody(
       throw failure(
         'MODULE_OPERATION_PRECONDITION_REFUSED',
         'This record was raised again from the same source line; archive the one raised since before restoring it.',
+        input.recordId,
+      );
+    // INTERCO-BILL-1: nor beside the bill that replaced it.
+    const back = await client.query<{ back: boolean }>(
+      'SELECT north_star_internal.intercompany_bill_back($1,$2) AS back',
+      [entity.entityId, input.recordId],
+    );
+    if (back.rows[0]?.back !== true)
+      throw failure(
+        'MODULE_OPERATION_PRECONDITION_REFUSED',
+        'Another bill was made in its place since, so it cannot come back.',
         input.recordId,
       );
   }
@@ -17242,6 +17622,13 @@ async function requireParentStates(
       'MODULE_OPERATION_PRECONDITION_REFUSED',
       'the header is not in a state in which its lines move',
       guard.relationId,
+      // SMALL-CURES-1: whose stage it is, so that the page names that one.
+      {
+        headerEntityId: header.entityId,
+        ...(parent.archivedAt === null
+          ? { headerStateFieldId: guard.stateFieldId }
+          : { headerArchived: 'yes' }),
+      },
     );
 }
 
@@ -17304,7 +17691,20 @@ async function requireRelationTarget(
     for (const guard of parentGuards.filter(
       (candidate) => candidate.parentEntityId === target.entityId,
     )) {
-      requirePrecondition(guard.precondition, parent.values, 'parent');
+      try {
+        requirePrecondition(guard.precondition, parent.values, 'parent');
+      } catch (error) {
+        // SMALL-CURES-1: whose rule it is, so that the page names that stage.
+        if (
+          !(error instanceof ModuleRuntimeInterpreterError) ||
+          error.code !== 'MODULE_OPERATION_PRECONDITION_REFUSED'
+        )
+          throw error;
+        throw failure(error.code, error.message, relation.relationId, {
+          headerEntityId: target.entityId,
+          headerOperationId: guard.operationId,
+        });
+      }
     }
   }
   return parent;
@@ -18465,13 +18865,14 @@ const creditReadsOfWrite = (
       : [],
   );
 };
-/** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything. */
+/** CREDIT-LIMIT-2: a move's credit limits, looked at without holding anything;
+ * GOING-OUT-1: and whether its bills are paid. */
 const creditLimitsOf = (definition: MoveDefinition) =>
   [
     ...conditionsOf(definition, 'refuse'),
     ...conditionsOf(definition, 'warn'),
   ].flatMap((condition) =>
-    condition.kind === 'creditLimit'
+    condition.kind === 'creditLimit' || condition.kind === 'billsPaid'
       ? [
           {
             stops: condition.otherwise === 'refuse',
@@ -18503,9 +18904,9 @@ async function creditFiguresOf(
       company,
       readable,
     );
-    const answer = await creditLimitAnswer(
+    const answer = await figuresOf(
       { client, storage, given, condition: rule, names },
-      true,
+      false,
     );
     said.push({
       // One that will be stopped is no warning a person may confirm: the
@@ -18597,8 +18998,11 @@ async function requireConditionsMet(
   const conditions = conditionsOf(request.definition, 'refuse');
   // CREDIT-LIMIT-2: the yes that lets a record through holds for the figures
   // it was given to (design read, D3).
+  // Where an action lets it through two of them, each has its own name.
+  const given_ = isRecord(request.input) ? request.input[FIGURES_SEEN] : null;
+  const seen = typeof given_ === 'string' ? given_.split('.') : [];
   for (const condition of conditionsOf(request.definition, 'warn'))
-    if (condition.kind === 'creditLimit') {
+    if (condition.kind === 'creditLimit' || condition.kind === 'billsPaid') {
       const { given, names } = await conditionSubject(
         client,
         storage,
@@ -18610,7 +19014,7 @@ async function requireConditionsMet(
       );
       const wrong = await throughRefusal(
         { client, storage, given, condition, names },
-        isRecord(request.input) ? request.input[FIGURES_SEEN] : undefined,
+        seen.shift(),
       );
       if (wrong)
         throw failure(
@@ -19577,6 +19981,7 @@ async function executeQueryOnClient(
           list.query.search.trim() === ''
             ? undefined
             : await mergedRecords(client, entity),
+          await engineFigurePlan(client, request.view, storage, list),
         );
         // Workspace entry reads the company list before the editor asks for
         // its scoped records and calendar. Each returned master row already
@@ -21348,20 +21753,103 @@ async function readRelatedTimeline(
   const size = Math.min(20, resourceQuery.maximumResultCount);
   const jobsLimit = Math.min(100, req.definition.maximumResultCount);
   const relation = relationTargetPlans(storage, owner, [source.relationId])[0]!;
+  // SCREENS-UPGRADE-1: the records the shown bars wait for, read under the
+  // same company scope and the same read of the type; one that is archived is
+  // said to be, and one that is not readable stays unnamed.
+  const waits =
+    source.afterRelationId && !req.awaitedWithheld
+      ? relationTargetPlans(storage, owner, [source.afterRelationId])[0]!
+      : null;
+  const readAwaited = async (rows: readonly Record<string, unknown>[]) => {
+    const ids = [
+      ...new Set(
+        rows.flatMap((r) =>
+          typeof r[waits!.column] === 'string'
+            ? [r[waits!.column] as string]
+            : [],
+        ),
+      ),
+    ];
+    const found = new Map<
+      string,
+      Exclude<
+        Extract<WindowSegment, { kind: 'interval' }>['after'],
+        'hidden' | undefined
+      >
+    >();
+    if (!ids.length) return found;
+    const params: unknown[] = [],
+      terms = archivePredicate(owner, true);
+    appendLegalEntityReadScopePredicate(owner, scope, params, terms);
+    appendQueryFilterPredicates(
+      owner,
+      req.filterPlans,
+      params,
+      terms,
+      undefined,
+      req.parameterValues,
+    );
+    terms.push(
+      quoted(owner.recordIdentity.column) +
+        '=ANY(' +
+        parameter(params, ids) +
+        '::uuid[])',
+    );
+    for (const raw of (await client.query(selectSql(owner, terms, ''), params))
+      .rows) {
+      const dto = toDto(
+        owner,
+        rawRecord(owner, raw),
+        req.definition.selections,
+      );
+      const end = dto.values[source.interval.end.fieldId];
+      found.set(dto.recordId, {
+        ...(raw[owner.archive.archivedAtColumn] !== null && {
+          archived: true as const,
+        }),
+        recordId: dto.recordId,
+        label: String(dto.values[timeline.body.title.fieldId] ?? dto.recordId),
+        end: typeof end === 'string' ? end : null,
+      });
+    }
+    return found;
+  };
   const load = async (after: string | null) => {
     const values: unknown[] = [],
       predicates = archivePredicate(resource, false);
     appendLegalEntityReadScopePredicate(resource, scope, values, predicates);
     const pk = quoted(resource.recordIdentity.column);
+    const table = `north_star_module.${quoted(resource.physicalTableName)}`;
+    // The rows stand as in their own list; the record ID ends every tie.
+    const order = [
+      ...(req.resourceOrder ?? []).flatMap(({ fieldId, descending }) => {
+        const column = resource.columns.find(
+          (c) => c.canonicalFieldId === fieldId,
+        );
+        return column
+          ? [
+              `${listSortExpression(column, 'listed')} ${descending ? 'DESC' : 'ASC'} NULLS LAST`,
+            ]
+          : [];
+      }),
+      `listed.${pk} ASC`,
+    ].join(', ');
+    const placed = `(SELECT listed.${pk} AS nsm_row, row_number() OVER (ORDER BY ${order}) AS nsm_place FROM ${table} listed WHERE ${predicates.join(' AND ') || 'true'})`;
     if (ask.resource)
       predicates.push(pk + '=' + parameter(values, ask.resource.recordId));
-    if (after) predicates.push(pk + '>' + parameter(values, after));
+    if (after)
+      predicates.push(
+        `nsm_place > (SELECT before.nsm_place FROM ${placed} before WHERE before.nsm_row = ${parameter(values, after)})`,
+      );
     const resources = (
       await client.query(
         selectSql(
           resource,
           predicates,
-          'ORDER BY ' + pk + ' LIMIT ' + parameter(values, size + 1),
+          `ORDER BY nsm_place LIMIT ${parameter(values, size + 1)}`,
+          [],
+          [],
+          `${table} JOIN ${placed} placed ON placed.nsm_row = ${pk}`,
         ),
         values,
       )
@@ -21423,11 +21911,13 @@ async function readRelatedTimeline(
           owner,
           terms,
           'ORDER BY ' + quoted(owner.recordIdentity.column) + ' LIMIT 513',
-          [relation.column],
+          [relation.column, ...(waits ? [waits.column] : [])],
         ),
         params,
       )
     ).rows;
+    const awaited = waits ? await readAwaited(candidates) : null;
+    const rowAt = new Map(rows.map((r, at) => [r.recordId, at]));
     const entries = candidates
       .slice(0, 512)
       .flatMap((raw) => {
@@ -21439,10 +21929,11 @@ async function readRelatedTimeline(
           entry = calendarEntry(dto, source.interval, window);
         if (!entry.selected || !entry.start || !entry.end) return [];
         const facts = Object.fromEntries(
-          [timeline.body.title, ...timeline.body.facts].map((f) => [
-            f.fieldId,
-            String(dto.values[f.fieldId] ?? ''),
-          ]),
+          [
+            timeline.body.title,
+            ...timeline.body.facts,
+            ...(source.progress ? [source.progress] : []),
+          ].map((f) => [f.fieldId, String(dto.values[f.fieldId] ?? '')]),
         );
         return [
           {
@@ -21456,13 +21947,20 @@ async function readRelatedTimeline(
               start: entry.start,
               end: entry.end,
               facts,
+              ...(waits && typeof raw[waits.column] === 'string'
+                ? {
+                    after:
+                      awaited!.get(raw[waits.column] as string) ??
+                      ('hidden' as const),
+                  }
+                : {}),
             },
           },
         ];
       })
       .sort(
         (a, b) =>
-          a.segment.recordId.localeCompare(b.segment.recordId) ||
+          rowAt.get(a.segment.recordId)! - rowAt.get(b.segment.recordId)! ||
           a.at - b.at ||
           a.segment.ownerId.localeCompare(b.segment.ownerId),
       );
@@ -21482,7 +21980,10 @@ async function readRelatedTimeline(
   const from = previous?.offset ?? 0,
     entries = data.entries.slice(from, from + jobsLimit);
   const cut = data.entries[from + jobsLimit];
-  page.rows = data.rows.map((r) => ({
+  const cutAt = data.rows.findIndex(
+    (r) => r.recordId === cut?.segment.recordId,
+  );
+  page.rows = data.rows.map((r, at) => ({
     recordId: r.recordId,
     entityId: r.entityId,
     revision: r.revision,
@@ -21493,8 +21994,8 @@ async function readRelatedTimeline(
       .map((e) => e.segment),
     incompleteFrom: data.partial
       ? page.start
-      : cut && r.recordId >= cut.segment.recordId
-        ? r.recordId === cut.segment.recordId
+      : cut && at >= cutAt
+        ? at === cutAt
           ? new Date(cut.at).toISOString()
           : page.start
         : null,
@@ -21894,6 +22395,7 @@ async function readMapCandidates(
             viewId: string;
             filters?: readonly { field: string; value: string }[];
             linked?: readonly unknown[];
+            conditions?: unknown;
           }[];
         }
       | undefined;
@@ -21904,7 +22406,7 @@ async function readMapCandidates(
         'Saved Map filter is unavailable.',
       );
     // SMALL-GAPS-271: nor does it read the records its rows link to.
-    if (readsLinkedRecords(saved))
+    if (readsLinkedRecords(saved) || hasCondition(saved))
       throw failure(
         'MODULE_LIST_FIELD_INVALID',
         'Open this saved view on the List.',
@@ -22071,6 +22573,22 @@ async function readBoardPage(
       columnFor(f.fieldId) + '::text = ' + parameter(values, f.value),
     );
   }
+  // A civil date, and a date and time, read as every other read of the type
+  // reads them: the driver would make a date midnight in the server's zone.
+  // The last of two columns of one name is the one the row keeps.
+  const dated = entity.columns.flatMap((column) => {
+    const reference = 'ranked.' + quoted(column.physicalName);
+    const text = dateTimeColumnExpression(
+      entity,
+      column.physicalName,
+      reference,
+    );
+    return text
+      ? [`, ${text} AS ${quoted(column.physicalName)}`]
+      : column.fieldContract.fieldKind === 'dateFieldType'
+        ? [', ' + rawFieldSelection(column, reference)]
+        : [];
+  });
   // The row ceiling bounds ranking. The statement deadline also bounds finding
   // sparse authorized rows on an existing table without a covering index.
   await client.query('SAVEPOINT board_page_read');
@@ -22087,7 +22605,7 @@ async function readBoardPage(
       SELECT inspected.*,row_number() OVER (PARTITION BY ${stageColumn} ORDER BY ${id}) AS board_rank
         FROM inspected WHERE ${predicates.join(' AND ')}
     ), coverage AS (SELECT EXISTS(SELECT 1 FROM candidates OFFSET 512) AS board_partial)
-    SELECT ranked.*, coverage.board_partial FROM coverage LEFT JOIN ranked ON ranked.board_rank <= ${parameter(values, perStage + 1)}
+    SELECT ranked.*${dated.join('')}, coverage.board_partial FROM coverage LEFT JOIN ranked ON ranked.board_rank <= ${parameter(values, perStage + 1)}
     ORDER BY ranked.${id}`,
       values,
     );
@@ -24028,16 +24546,31 @@ function searchPredicate(
   searchChildren: readonly SearchChildPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   text: string,
-  matchMode: 'exact' | 'prefix' | 'substring',
+  matchMode: 'exact' | SharedListMatchMode,
   values: unknown[],
 ): string {
-  const keyed = matchMode === 'substring' && searchKeyServesText(text);
+  const how =
+    matchMode === 'nearly' || matchMode === 'begins' || matchMode === 'exactly'
+      ? matchMode
+      : 'holds';
+  const keyed =
+    how === 'exactly' ||
+    how === 'begins' ||
+    ((how === 'nearly' || matchMode === 'substring') &&
+      searchKeyServesText(text));
   const key = keyed ? entity.searchKey : undefined;
   const terms: string[] = [];
   const legacy: string[] = [];
   const readable = new Set<string>();
   for (const column of selectedColumns) {
     if (dateTimeCheck(entity, column.canonicalFieldId)) continue;
+    // An amount, a day or a choice is what it is: nothing is nearly it.
+    if (
+      how !== 'holds' &&
+      column.fieldContract.fieldKind !== 'textFieldType' &&
+      !hasAddress(entity, column.canonicalFieldId)
+    )
+      continue;
     const physical = hasAddress(entity, column.canonicalFieldId)
       ? Object.values(addressColumns(entity, column.canonicalFieldId)).filter(
           (name): name is string => typeof name === 'string',
@@ -24062,10 +24595,17 @@ function searchPredicate(
       readable,
       text,
       values,
+      how,
     );
     if (own) terms.push(own.sql);
   }
   const legacyMatch = (expressions: readonly string[]): string => {
+    if (
+      matchMode === 'nearly' ||
+      matchMode === 'begins' ||
+      matchMode === 'exactly'
+    )
+      return plainTextSql(expressions, text, matchMode, values);
     const match = buildFoldedExpressionMatchPredicate(
       expressions,
       text,
@@ -24086,6 +24626,7 @@ function searchPredicate(
         new Set([label]),
         text,
         values,
+        how,
       );
       if (linked) terms.push(linked.sql);
     }
@@ -24127,6 +24668,7 @@ function searchPredicate(
           new Set([column]),
           text,
           values,
+          how,
         )?.sql ?? 'false',
       );
     }
@@ -24162,7 +24704,7 @@ function mergedSearchPredicate(
   searchChildren: readonly SearchChildPlan[],
   readScope: VerifiedLegalEntityReadScope | null,
   text: string,
-  matchMode: 'exact' | 'prefix' | 'substring',
+  matchMode: 'exact' | SharedListMatchMode,
   merged: ReadonlyMap<string, string>,
   values: unknown[],
 ): string {
@@ -24269,6 +24811,8 @@ async function listSharedRecords(
   storage: StorageTargetPayloadV1 | null = null,
   notSent: NotSentPlan | null = null,
   merged: ReadonlyMap<string, string> = new Map(),
+  /** SMART-LIST-1: figures of the catalogue beside each record. */
+  engine: EngineFigurePlan | null = null,
 ): Promise<SemanticQueryResultEnvelope> {
   const sourceAlias = 'table_source';
   const selectedColumns = definition.selections.map((selection) => {
@@ -24304,6 +24848,14 @@ async function listSharedRecords(
       : []),
     ...(figures
       ? [listFiguresFromSql(entity, sourceAlias, figures, readScope, values)]
+      : []),
+    ...(engine
+      ? [
+          engine.from(
+            qualified(sourceAlias, entity.recordIdentity.column),
+            (value) => parameter(values, value),
+          ),
+        ]
       : []),
   ].join('\n');
   const figureColumns = figures ? listFigureColumns(figures) : [];
@@ -24462,6 +25014,36 @@ async function listSharedRecords(
     );
   for (const filter of list.query.linkedFilters ?? [])
     predicates.push(linkedFilter(filter, values));
+  // SMART-LIST-1: each company's day is read once, for the page and its counts.
+  const compared = await listConditions(client, list, {
+    entity,
+    storage,
+    selected: selectedColumns,
+    column: (physicalName) => qualified(sourceAlias, physicalName),
+    companies: readScope?.legalEntityIds ?? [],
+    ...(engine && { engine: engine.value }),
+    linked: (relationId, target, fieldId, operands) => {
+      const linked = linkedRecordSql(
+        storage,
+        entity,
+        sourceAlias,
+        { relationId, fieldId },
+        target,
+        readScope,
+        operands,
+      );
+      return {
+        entity: linked.target,
+        column: linked.column,
+        value: (physicalName) =>
+          `(SELECT ${qualified(linked.alias, physicalName)} ${linked.from})`,
+      };
+    },
+  });
+  const kept = list.query.conditions
+    ? compared.predicate(list.query.conditions, values)
+    : null;
+  if (kept !== null) predicates.push(kept);
   // Ahead of the count and the page window, like every filter above: a tab of
   // orders with something still to arrive, or arriving late, counts and pages
   // exactly that set.
@@ -24509,7 +25091,7 @@ async function listSharedRecords(
   const limitSql = parameter(pageValues, list.query.effectivePageSize + 1);
   const offsetSql = parameter(pageValues, list.query.pageOffset);
   const rows = await client.query<QueryResultRow>(
-    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}
+    `SELECT ${listSelectList(entity, sourceAlias, selectedColumns, relationPlans, progress !== null, figureColumns, Boolean(progress?.supply))}${(engine?.selected ?? []).map(({ sql, as }) => `, ${sql} AS ${quoted(as)}`).join('')}
        ${fromSql}
       WHERE ${whereSql}
       ORDER BY ${listOrderBy(
@@ -24518,6 +25100,7 @@ async function listSharedRecords(
         selectedColumns,
         relationPlans,
         list,
+        engine,
       )}
       LIMIT ${limitSql} OFFSET ${offsetSql}`,
     pageValues,
@@ -24546,7 +25129,7 @@ async function listSharedRecords(
     );
   const countValues = [...values];
   const countColumns = (viewCounts ?? []).map(
-    ({ filters, viewerFilters, linkedFilters }, index) => {
+    ({ filters, viewerFilters, linkedFilters, conditions }, index) => {
       const where = [
         ...filters.map((filter) => exactFilter(filter, countValues)),
         ...(viewerFilters ?? []).map((filter) =>
@@ -24555,6 +25138,7 @@ async function listSharedRecords(
         ...(linkedFilters ?? []).map((filter) =>
           linkedFilter(filter, countValues),
         ),
+        ...(conditions ? [compared.predicate(conditions, countValues)] : []),
       ].join(' AND ');
       return `count(*) FILTER (WHERE ${where || 'true'})::text AS view_count_${index}`;
     },
@@ -24586,24 +25170,64 @@ async function listSharedRecords(
     );
   }
   const pageRows = rows.rows.slice(0, list.query.effectivePageSize);
-  const records = pageRows.map((row) =>
-    toListDto(
+  const records = pageRows.map((row) => {
+    const dto = toListDto(
       entity,
       row,
       selectedColumns,
       relationPlans,
       progress,
       figureColumns,
-    ),
-  );
+    );
+    return engine
+      ? Object.freeze({
+          ...dto,
+          values: Object.freeze({
+            ...dto.values,
+            ...Object.fromEntries(
+              engine.selected.map(({ as, valueId }) => [
+                valueId,
+                (row[as] as string | null | undefined) ?? null,
+              ]),
+            ),
+          }),
+        })
+      : dto;
+  });
+  const totals = await engineTotals(client, engine, list.query.totals, {
+    from: fromSql,
+    where: whereSql,
+    values,
+  });
   const nextOffset = list.query.pageOffset + records.length;
+  const otherCurrency =
+    kept === null || !list.query.conditions
+      ? null
+      : await (async (operands: unknown[]) => {
+          const left = compared.notCompared(list.query.conditions!, operands);
+          if (left === null) return null;
+          // Every bound value stays in the text, so each keeps its place.
+          const others = predicates.map((one) =>
+            one === kept ? `(${one} OR true)` : one,
+          );
+          const { rows: counted } = await client.query<{ count: string }>(
+            `SELECT count(*)::text AS count ${fromSql} WHERE ${[...others, `NOT ${kept}`, left].join(' AND ')}`,
+            operands,
+          );
+          return Number(counted[0]?.count ?? '0');
+        })([...values]);
   const listCoverage: SharedListCoverage = Object.freeze({
     effectivePageSize: list.query.effectivePageSize,
     hasMore,
     includeArchived: list.query.includeArchived,
     matchMode: list.query.matchMode,
     nextCursor: hasMore
-      ? encodeSharedListCursor(definition.queryId, list.query, nextOffset)
+      ? encodeSharedListCursor(
+          definition.queryId,
+          list.query,
+          nextOffset,
+          compared.asOf,
+        )
       : null,
     pageOffset: list.query.pageOffset,
     parentScope: list.query.parentScope,
@@ -24640,6 +25264,10 @@ async function listSharedRecords(
     ...(list.query.linkedFilters
       ? { linkedFilters: list.query.linkedFilters }
       : {}),
+    ...(list.query.conditions ? { conditions: list.query.conditions } : {}),
+    ...(otherCurrency ? { notCompared: otherCurrency } : {}),
+    ...(list.query.engine ? { engine: list.query.engine } : {}),
+    ...(totals ? { totals } : {}),
     ...(viewCounts
       ? {
           viewCounts: Object.freeze(
@@ -24831,39 +25459,68 @@ function linkedFilterPredicate(
   source: StorageEntity,
   sourceAlias: string,
   filter: SharedListLinkedFilter,
-  authorized:
-    | NonNullable<AuthorizedSharedListRequest['linkedTargets']>[string]
-    | undefined,
+  authorized: AuthorizedLinkedTarget | undefined,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
 ): string {
+  const { alias, column, from } = linkedRecordSql(
+    storage,
+    source,
+    sourceAlias,
+    filter,
+    authorized,
+    readScope,
+    values,
+  );
+  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 ${from}
+          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
+}
+
+type AuthorizedLinkedTarget = NonNullable<
+  AuthorizedSharedListRequest['linkedTargets']
+>[string];
+
+/** The one record a link of the row names, as this person may read it. */
+function linkedRecordSql(
+  storage: StorageTargetPayloadV1 | null,
+  source: StorageEntity,
+  sourceAlias: string,
+  read: { readonly relationId: string; readonly fieldId: string },
+  authorized: AuthorizedLinkedTarget | undefined,
+  readScope: VerifiedLegalEntityReadScope | null,
+  values: unknown[],
+) {
   const relation = storage?.relations.find(
     (candidate) =>
-      candidate.relationId === filter.relationId &&
+      candidate.relationId === read.relationId &&
       candidate.sourceEntityId === source.entityId &&
       candidate.targetEntityId === authorized?.targetEntityId,
   );
   const target =
     storage && relation && requiredEntity(storage, relation.targetEntityId);
   const column = target?.columns.find(
-    (candidate) => candidate.canonicalFieldId === filter.fieldId,
+    (candidate) => candidate.canonicalFieldId === read.fieldId,
   );
   if (!storage || !relation || !target || !column)
     throw new SharedListContractError(
       'LIST_FIELD_NOT_AUTHORIZED',
       'a condition on a linked record does not match the compiled storage',
-      filter.fieldId,
+      read.fieldId,
     );
   const alias = 'table_linked_filter';
   const own = (authorized?.own ?? []).map(
     (plan) =>
       `\n          AND ${ownRecordsPredicate(target, resolveOwnRecords(storage, plan), values, alias)}`,
   );
-  return `${filter.except ? 'NOT ' : ''}EXISTS (SELECT 1 FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
+  return {
+    alias,
+    target,
+    column,
+    from: `FROM north_star_module.${quoted(target.physicalTableName)} AS ${quoted(alias)}
         WHERE ${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(sourceAlias, 'environment_id')}
-          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}
-          AND ${qualified(alias, column.physicalName)}::text = ANY(${parameter(values, [...filter.values])}::text[]))`;
+          AND ${qualified(alias, target.recordIdentity.column)} = ${qualified(sourceAlias, relation.relationColumn.physicalName)}${legalEntityReadScopeJoinConjunction(target, readScope, values, alias)}${own.join('')}`,
+  };
 }
 
 function listArchivePredicates(
@@ -24952,6 +25609,7 @@ function listOrderBy(
   selectedColumns: readonly StorageEntity['columns'][number][],
   relations: readonly ListRelationPlan[],
   list: AuthorizedSharedListRequest,
+  engine: EngineFigurePlan | null = null,
 ): string {
   const selectedById = new Map(
     selectedColumns.map((column) => [column.canonicalFieldId, column] as const),
@@ -24966,7 +25624,7 @@ function listOrderBy(
       ? listSortExpression(column, sourceAlias)
       : relation
         ? relationLabelSql(relation)
-        : null;
+        : (engine?.value(sort.fieldId)?.sql ?? null);
     if (!expression) {
       throw new SharedListContractError(
         'LIST_FIELD_NOT_AUTHORIZED',

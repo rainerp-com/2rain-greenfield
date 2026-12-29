@@ -63,7 +63,7 @@ export interface NumberingOfferNow {
   readonly last: string | null;
 }
 export type LeftOutReason = 'stage' | 'approval' | 'changed' | 'refused';
-export interface NumberingDone {
+interface NumberingDone {
   readonly given: number;
   readonly first: string | null;
   readonly last: string | null;
@@ -73,7 +73,13 @@ export interface NumberingDone {
   /** A fault ended the press; what was given before it stays. */
   readonly stopped?: true;
 }
-export interface RecordNumberingGateway {
+interface RecordNumbering {
+  /** Whether this person may give every record of the type its number. */
+  may(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string | null,
+  ): Promise<boolean>;
   /** Null where nothing is to be numbered, or the type is not. Whoever may
    * not edit these records, or sees only their own of them, is told so before
    * anything is counted: the numbers are given to every record there is. */
@@ -89,8 +95,6 @@ export interface RecordNumberingGateway {
       readonly company: string | null;
       readonly requestKey: string;
       readonly after?: NumberingPlace;
-      /** Fewer than `NUMBERS_PER_PRESS`; no page sends it. */
-      readonly most?: number;
     },
   ): Promise<NumberingDone | 'notAllowed' | 'unavailable'>;
 }
@@ -121,7 +125,8 @@ const reasonOf = (error: unknown): LeftOutReason | null => {
   return null;
 };
 
-export function createRecordNumberingGateway(options: {
+/** The engine itself: what is without a number, and the press. */
+export function recordNumbering(options: {
   readonly pool: Pool;
   readonly policy: CurrentPolicyGateway;
   readonly operationGateway: SemanticOperationGateway;
@@ -130,7 +135,7 @@ export function createRecordNumberingGateway(options: {
     readonly storage: StorageTargetPayloadV1;
     readonly definition: unknown;
   }>;
-}): RecordNumberingGateway {
+}): RecordNumbering {
   const { pool, policy, operationGateway, mediation } = options;
 
   /**
@@ -364,6 +369,17 @@ export function createRecordNumberingGateway(options: {
   };
 
   return Object.freeze({
+    async may(
+      view: RequestRuntimeView,
+      entityId: string,
+      asked: string | null,
+    ) {
+      const type = await typeOf(view, entityId, asked);
+      return (
+        type !== null &&
+        (await mayGive(view, entityId, type.update.operationId, type.company))
+      );
+    },
     async offer(
       view: RequestRuntimeView,
       entityId: string,
@@ -410,7 +426,7 @@ export function createRecordNumberingGateway(options: {
     },
     async give(
       view: RequestRuntimeView,
-      ask: Parameters<RecordNumberingGateway['give']>[1],
+      ask: Parameters<RecordNumbering['give']>[1],
     ) {
       const type = UUID.test(ask.requestKey)
         ? await typeOf(view, ask.entityId, ask.company)
@@ -428,10 +444,7 @@ export function createRecordNumberingGateway(options: {
       let given = 0;
       // As the answers tell them: who may not see the field is told how many.
       const told: string[] = [];
-      const reachable = rows.slice(
-        0,
-        Math.min(ask.most ?? NUMBERS_PER_PRESS, NUMBERS_PER_PRESS),
-      );
+      const reachable = rows.slice(0, NUMBERS_PER_PRESS);
       const context = trustedContextForRequestRuntimeView(view);
       let tried = 0;
       let stopped = false as boolean;

@@ -55,7 +55,7 @@
     },
     {
       "name": "was-live-never-inert",
-      "claim": "Claim 8 (L6): a target the activation history shows was swapped in is never read as a retired, inert plan, whatever its generation state. The mutant skips the history; a rolled-back release that was live has its column silently accepted.",
+      "claim": "Claim 8 (L6): a target the activation history shows was swapped in is never read as a retired, inert plan, whatever its generation state. The mutant skips the history; a field a rolled-back release had comes back with fewer choices over a rule, and records, that have more.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "        if (everActive.has(row.target_release_id)) continue;\n",
       "replacement": "",

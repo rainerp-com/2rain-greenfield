@@ -16,6 +16,7 @@
  *
  * Service orders and invoices are a test case only (rule 17).
  */
+import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -310,11 +311,11 @@ test(
                 (o) =>
                   o.surface === SURFACE &&
                   o.target.kind === 'operation' &&
-                  o.target.operationId === GENERATE,
+                  popupOperationId(o) === GENERATE,
               );
               assert.ok(
                 option,
-                `Customize offers Generate charges on the service order page: ${JSON.stringify(offered.map((o) => [o.surface, o.target.operationId]))}`,
+                `Customize offers Generate charges on the service order page: ${JSON.stringify(offered.map((o) => [o.surface, popupOperationId(o)]))}`,
               );
               assert.equal(option.label, 'Generate charges');
               const { popupCommand, popupOptionId } =
@@ -327,7 +328,7 @@ test(
               await ship(button);
               const live = (await opened.service.targets()).popupActions!.find(
                 (o) =>
-                  o.surface === SURFACE && o.target.operationId === GENERATE,
+                  o.surface === SURFACE && popupOperationId(o) === GENERATE,
               )!;
               assert.equal(live.existing.length, 1, 'the button is live');
             },
@@ -338,7 +339,7 @@ test(
             async () => {
               const live = (await opened.service.targets()).popupActions!.find(
                 (o) =>
-                  o.surface === SURFACE && o.target.operationId === GENERATE,
+                  o.surface === SURFACE && popupOperationId(o) === GENERATE,
               )!;
               const actionId = live.existing[0]!.actionId;
               const url = new URL('/', app.baseUrl);

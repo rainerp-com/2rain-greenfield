@@ -168,6 +168,25 @@ test(
               JSON.stringify(door2),
               /no other writer moves undeclared/u,
             );
+            // The same of the bill itself: only its Issue can wait for a yes
+            // (BILL-CONTROL-1), never edits of what is already issued.
+            const [ofLines] = billLineApproval();
+            const ofHeader = await service.draft(
+              {
+                ...ofLines,
+                entity: ns + 'entity.custom_priced_bill',
+              } as Parameters<typeof service.draft>[0],
+              'visualBuilder',
+            );
+            assert.equal(
+              ofHeader.status,
+              'rejected',
+              'POSTED-FREEZE-1 door 2: an approval of edits of an issued bill was admitted',
+            );
+            assert.match(
+              JSON.stringify(ofHeader),
+              /no other writer moves undeclared/u,
+            );
             // Ruling 3's posted total is refused where it would be built: a
             // billed amount that is a stored total of the document's lines.
             const total = await service.draft(

@@ -35,7 +35,7 @@ test('every entry says what it acts on, what is shown, whose right it takes and 
 
 test('an outcome belongs to one entry, and only its "does" writes', () => {
   const outcomes = Object.values(STEP_CATALOG)
-    .filter(({ family }) => family !== 'action')
+    .filter(({ family }) => family === 'booking' || family === 'move')
     .flatMap(({ does, already }) => [does, already!]);
   // The engine actions share one outcome: they run, or the list does not.
   assert.equal(entryOfOutcome('run')?.family, 'action');

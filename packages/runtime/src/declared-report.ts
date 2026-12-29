@@ -1,3 +1,8 @@
+export {
+  openedSourceReport,
+  type SourceReport,
+} from '../../canonical-model/src/source-report-body.js';
+export { sourceChoicesOf } from './source-report.js';
 import type { OpenItemCoverage } from '../../canonical-model/src/open-item-detail.js';
 import {
   createHash,
@@ -23,6 +28,9 @@ import {
   type RegisteredReport,
 } from '../../canonical-model/src/declared-report.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
+import { csvCell } from './report-csv-cell.js';
+import { isReportDay } from './report-period.js';
+import type { SourceReportPage } from './source-report.js';
 import { reportChart, type ReportChart } from './report-chart.js';
 import type { ReportPivot } from '../../canonical-model/src/report-pivot.js';
 import {
@@ -129,6 +137,8 @@ export interface ReportRecords {
   readonly figure: readonly GroupedCell[];
   /** The names of linked records the figure is grouped by. */
   readonly keyLabels: readonly (string | null)[];
+  /** NEW-YEAR-1: the first days that were moved for the figure. */
+  readonly moved?: MovedDays;
   readonly horizon: ReportHorizon;
 }
 export type ReportRecordsResult =
@@ -174,11 +184,24 @@ export interface ReportPage {
   pivot?: ReportPivotPage;
   /** BUDGET-CHARTS-1: drawn from the same groups and totals. */
   chart?: ReportChart;
+  /** NEW-YEAR-1: by filter, the first day that was moved, and what is said. */
+  moved?: MovedDays;
 }
+export type MovedDays = Readonly<
+  Record<string, { readonly from: string; readonly said: string }>
+>;
 export type ReportResult =
   | ReportPage
   | { kind: 'unavailable' | 'narrow' | 'refresh' }
-  | { kind: 'csv'; bytes: string; receiptId: string };
+  | { kind: 'csv'; bytes: string; receiptId: string }
+  /** BOOKS-REPORT-1: over what an engine lists. `days`: no such days;
+   * `hidden`: the engine shows this person nothing here. */
+  | SourceReportPage
+  | { kind: 'days' | 'hidden' }
+  /** What it reads is not there any more. */
+  | { kind: 'gone' }
+  /** BOOKS-REPORT-1: an engine says in its own words why it tells nothing. */
+  | { kind: 'refused'; why: string };
 export interface ReportSnapshot {
   groups: GroupedRow[];
   totals: GroupedRow[];
@@ -277,15 +300,6 @@ export function displayColumnKey(report: RegisteredReport, value: GroupKey) {
   const field = axis && reportColumnFor(report, axis);
   if (field?.type === 'boolean') return value === 'true' ? 'Yes' : 'No';
   return field?.options?.find((o) => o.id === value)?.label ?? value;
-}
-function csvCell(value: string, numeric = false) {
-  const text =
-    !numeric &&
-    (/^[=+@-]/u.test(value.trimStart()) ||
-      (value.length > 0 && value.charCodeAt(0) < 32))
-      ? "'" + value
-      : value;
-  return '"' + text.replaceAll('"', '""') + '"';
 }
 export function reportCsv(
   report: RegisteredReport,
@@ -551,10 +565,7 @@ export function validReportParameters(
   )
     return false;
   const date = (value: unknown): value is string =>
-    typeof value === 'string' &&
-    /^\d{4}-\d\d-\d\d$/u.test(value) &&
-    Number.isFinite(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value;
+    typeof value === 'string' && isReportDay(value);
   return Object.entries(req.parameters).every(([id, value]) => {
     const filter = declarations.find((f) => filterParameterId(f) === id);
     const field = filter && reportColumnFor(report, filter);
@@ -567,8 +578,8 @@ export function validReportParameters(
         'until' in value &&
         Object.keys(value).length === 2 &&
         date(value.from) &&
-        date(value.until) &&
-        value.from < value.until
+        // A last day before the first one: the run moves the first.
+        date(value.until)
       );
     if (filter.kind === 'membership')
       return (

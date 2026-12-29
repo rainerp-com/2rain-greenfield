@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "packet": "BATCH-285",
+  "entries": [
+    {
+      "name": "b285-supplier-money-is-no-payment",
+      "claim": "Money a supplier was paid ahead for an order is no payment of the customer, also where the company links the two by the words “Held for”: it is not offered to be ticked, it lowers nothing that is missing, and nobody reads that it is held. Offered, an order could be let go with nothing received.",
+      "file": "packages/canonical-model/src/bills-paid.ts",
+      "original": "      item.direction === 'receivable' &&\n      rows(revision, 'relations').some(",
+      "replacement": "      rows(revision, 'relations').some(",
+      "test": {
+        "files": ["test/postgres/one-order-every-bill.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/one-order-every-bill.test.ts",
+          "name": "what the outfitter is paid ahead pays nothing",
+          "expected": "money paid to a supplier is said to be held for the customer"
+        }
+      ]
+    },
+    {
+      "name": "b285-books-hold-only-issue",
+      "claim": "The books hold a document to a yes on its Issue alone. An approval of edits of a document that is already issued, or of its lines, is refused: allowed, it would open the door that keeps an issued line as it was issued (POSTED-FREEZE-1).",
+      "file": "packages/compiler/src/move-approvals.ts",
+      "original": "(onIssue && books.has(entityId))",
+      "replacement": "books.has(entityId)",
+      "test": {
+        "files": ["test/unit/approval-by-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/approval-by-lines.test.ts",
+          "name": "only Issue of a document of the books waits for a yes, never edits of one that is issued",
+          "expected": "was admitted"
+        }
+      ]
+    }
+  ]
+}

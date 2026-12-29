@@ -4,6 +4,14 @@
  * over them; what a line cannot do yet is refused in words, whichever block
  * came first.
  */
+import { LIST_FILE_SURFACE_READER } from '../../packages/canonical-model/src/list-file.js';
+import { APPROVED_ISSUE_OPERATION_READER } from '../../packages/canonical-model/src/move-approval.js';
+import { VIEW_CONDITION_SURFACE_READER } from '../../packages/canonical-model/src/list-conditions.js';
+import { NOTICE_SURFACE_READER } from '../../packages/canonical-model/src/notice-source.js';
+import { SOURCE_LIST_SURFACE_READER } from '../../packages/canonical-model/src/source-list.js';
+import { ENGINE_ACTION_SURFACE_READER } from '../../packages/canonical-model/src/popup-actions.js';
+import { SOURCE_REPORT_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
+import { TICK_ACTIONS_OPERATION_READER } from '../../packages/canonical-model/src/tick-actions.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -32,7 +40,16 @@ import {
   LINES_FOLLOW_OPERATION_READER,
   LINE_COST_OPERATION_READER,
 } from '../../packages/canonical-model/src/line-stock.js';
-import { WORK_PLAN_TOGETHER_READER } from '../../packages/canonical-model/src/resource-timeline.js';
+import {
+  TIMELINE_DETAIL_SURFACE_READER,
+  WORK_PLAN_TOGETHER_READER,
+} from '../../packages/canonical-model/src/resource-timeline.js';
+import { COMPANY_LOOK_SURFACE_READER } from '../../packages/canonical-model/src/company-look.js';
+import { LAYOUT_SHOW_WHEN_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
+import {
+  PRESENTATION_BAR_SURFACE_READER,
+  PRESENTATION_PAGE_SURFACE_READER,
+} from '../../packages/canonical-model/src/surface-presentation-schema.js';
 import { ORDERED_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/ordered-cost.js';
 import { LINKED_PAPER_SURFACE_READER } from '../../packages/canonical-model/src/linked-paper.js';
 import { LINKED_NAME_SURFACE_READER } from '../../packages/canonical-model/src/linked-names.js';
@@ -49,7 +66,12 @@ import {
   RECORDS_APART_OPERATION_READER,
 } from '../../packages/canonical-model/src/record-follower.js';
 import { BILLING_RHYTHM_SURFACE_READER } from '../../packages/canonical-model/src/billing.js';
+import { BILLS_PAID_OPERATION_READER } from '../../packages/canonical-model/src/move-condition.js';
+import { BOOKING_LATE_END_OPERATION_READER } from '../../packages/canonical-model/src/booking.js';
+import { FAR_DATES_OPERATION_READER } from '../../packages/canonical-model/src/far-dates.js';
 import { EXCHANGE_ASKS_OPERATION_READER } from '../../packages/canonical-model/src/exchange-asks-schema.js';
+import { WORKFLOW_PROPOSES_SURFACE_READER } from '../../packages/canonical-model/src/workflows.js';
+import { LAYOUT_PARTS_SURFACE_READER } from '../../packages/canonical-model/src/layout.js';
 import { DUE_TERMS_OPERATION_READER } from '../../packages/canonical-model/src/due-terms.js';
 import {
   GOODS_MARK_OPERATION_READER,
@@ -74,12 +96,19 @@ import {
   BOOKING_PAUSE_OPERATION_READER,
 } from '../../packages/canonical-model/src/booking.js';
 import { CHANGE_HISTORY_OPERATION_READER } from '../../packages/canonical-model/src/change-history.js';
-import { FILE_IMPORT_OPERATION_READER } from '../../packages/canonical-model/src/file-import.js';
+import {
+  FILE_IMPORT_DESIGN_OPERATION_READER,
+  FILE_IMPORT_OPERATION_READER,
+} from '../../packages/canonical-model/src/file-import.js';
 import { PRESS_TICKS_OPERATION_READER } from '../../packages/canonical-model/src/role-choices.js';
-import { REPORT_CHART_SURFACE_READER } from '../../packages/canonical-model/src/report-chart.js';
+import {
+  REPORT_CHART_GRID_SURFACE_READER,
+  REPORT_CHART_SURFACE_READER,
+} from '../../packages/canonical-model/src/report-chart.js';
 import { REPORT_PAPERS_SURFACE_READER } from '../../packages/canonical-model/src/report-papers.js';
 import { COMPANY_BUDGET_OPERATION_READER } from '../../packages/canonical-model/src/company-budget.js';
 import { MONTHLY_BOOKS_OPERATION_READER } from '../../packages/canonical-model/src/monthly-books.js';
+import { OWN_COMPANY_BILLS_OPERATION_READER } from '../../packages/canonical-model/src/own-company-bills.js';
 import {
   CREDIT_LIMIT_OPERATION_READER,
   GIVEN_TEXT_OPERATION_READER,
@@ -108,6 +137,7 @@ import {
 import { LINKED_RECORD_OPERATION_READER } from '../../packages/canonical-model/src/linked-record-facts.js';
 import {
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   documentGenerationProblem,
@@ -401,7 +431,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BOOKED_TIME_QUERY_READER,
     // PAPER-NAMES-1.
     LINKED_NAME_SURFACE_READER,
-    // PRICE-LIST-ANY-1, in the family of operations.
+    // PRICE-LIST-ANY-1, in the family of operations; SCREENS-UPGRADE-1, in the
+    // family of pages, shares four numbers with these and has two of its own.
     PRICED_START_OPERATION_READER,
     // LINES-MOVE-1, in the family of pages.
     LINE_MOVE_SURFACE_READER,
@@ -420,13 +451,21 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     BILLING_WITH_TIME_SURFACE_READER,
     // FACTS-OF-DATES-1, in the family of operations.
     CALENDAR_COUNT_OPERATION_READER,
+    // SMART-LIST-1, both in the family of pages.
+    VIEW_CONDITION_SURFACE_READER,
     LINK_CONDITION_OPERATION_READER,
+    SOURCE_LIST_SURFACE_READER,
+    // FIND-AND-NOTICE-1, in the family of pages.
+    NOTICE_SURFACE_READER,
     // CLOCKS-1.
     CLOCK_START_OPERATION_READER,
+    // RECORD-PARTS-1, in the family of pages.
+    LAYOUT_PARTS_SURFACE_READER,
     // LINES-FOLLOW-1.
     LINES_FOLLOW_OPERATION_READER,
     // STAGE-BILLS-1, in the family of operations.
     LINKED_STEP_BILL_OPERATION_READER,
+    FILE_IMPORT_DESIGN_OPERATION_READER,
     // ROLE-PDF-1, in the family of operations.
     ROLE_PAPERS_OPERATION_READER,
     // ONE-SHOP-ROLE-1.
@@ -437,9 +476,34 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // ROLE-SHARED-1, in the family of operations.
     PRESS_TICKS_OPERATION_READER,
-    // ROLE-SEND-1, the same family.
+    // BUTTON-ACTS-1, in the family of pages; TICK-ACT-1, of operations.
+    ENGINE_ACTION_SURFACE_READER,
+    // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
-  ];
+    // INTERCO-BILL-1, in the family of operations.
+    OWN_COMPANY_BILLS_OPERATION_READER,
+    TICK_ACTIONS_OPERATION_READER,
+    // BOOKS-REPORT-1, in the family of pages.
+    SOURCE_REPORT_SURFACE_READER,
+    // LAST-RULES-1, in the family of pages.
+    DOCGEN_BOUGHT_SURFACE_READER,
+    // BILL-CONTROL-1: one number in two families.
+    APPROVED_ISSUE_OPERATION_READER,
+    LIST_FILE_SURFACE_READER,
+    // GOING-OUT-1, all three in the family of operations.
+    BILLS_PAID_OPERATION_READER,
+    BOOKING_LATE_END_OPERATION_READER,
+    FAR_DATES_OPERATION_READER,
+    // CODE-FLOW-1, in the family of pages.
+    WORKFLOW_PROPOSES_SURFACE_READER,
+    // SCREENS-UPGRADE-1, six in the family of pages.
+    TIMELINE_DETAIL_SURFACE_READER,
+    PRESENTATION_BAR_SURFACE_READER,
+    REPORT_CHART_GRID_SURFACE_READER,
+    COMPANY_LOOK_SURFACE_READER,
+    LAYOUT_SHOW_WHEN_SURFACE_READER,
+    PRESENTATION_PAGE_SURFACE_READER,
+  ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,
     OPERATION_READER_RUNGS,

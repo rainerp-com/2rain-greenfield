@@ -129,6 +129,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSlot',
   'declareBudget',
   'declareChangeHistory',
+  'declareFarDates',
   'declareFileImport',
   'declareClockStages',
   'declareClockStart',
@@ -153,6 +154,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declarePreparedBills',
   'declareBuyingOrders',
   'declareMonthlyBooks',
+  'declareOwnCompanyBills',
   'declareOrderedCost',
   'declareMadePlan',
   'declareCostPlan',
@@ -165,6 +167,7 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareTimeCorrections',
   'declareStructure',
   'declareFirstPage',
+  'declareCompanyLook',
   'declareStepDeadline',
   'limitBookingStates',
 ]);
@@ -207,6 +210,19 @@ export const STAFF_PARTS_CLOSED: Readonly<
    * shares, a credit for time billed ahead (BATCH-266), invoices prepared by
    * themselves (BATCH-268). */
   untilOwnReview: {
+    // RECORD-PARTS-1: what an engine knows of a record, placed on its page.
+    addLayoutRevision: [
+      'kind=arrangeParts',
+      'kind=placePart',
+      'kind=removePart',
+    ],
+    // BUTTON-ACTS-1: a button that starts an engine's action.
+    // TICK-ACT-1: one action on several rows with one yes.
+    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],
+    // IMPORT-BOOKS-1: a step on every record of a list, which may post.
+    declareFileImport: ['step'],
+    declareBudget: ['step'],
+    declareOpenItemCarryIn: ['step'],
     // PAPERS-LINKED-1: linked records and worked-out figures on a paper.
     // PAPER-NAMES-1: and a field of a linked record.
     addDocumentTemplateRevision: ['kind=linkedTable', 'kind=worked', 'via'],
@@ -282,6 +298,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SELL-HOME-1: what may be sold or written off, and how its stock leaves.
     guardMove: [
       'kind=creditLimit',
+      // GOING-OUT-1: what goes out only when it is paid, and who lets it go.
+      'kind=billsPaid',
       'kind=linkedActive',
       'kind=linksAgree',
       'throughLines',
@@ -295,7 +313,7 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // JOB-GAPS-276: prices that come with a ready-made list.
     declareLineFill: ['amounts'],
     // BUDGET-CHARTS-1: a report may open while its chart is not reviewed.
-    addReportRevision: ['kind=chart', 'raised', 'booked'],
+    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],
     addMeasureRevision: ['kind=chart', 'raised', 'booked'],
     // HIRE-CORRECT-1: booked hours that move, and use, stock and money that are
     // put right after the fact.
@@ -306,6 +324,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'corrections',
       'dates',
       'losses',
+      // GOING-OUT-1: what goes out after its booked end.
+      'late',
       'asks',
       'placeChanges',
       'byKind',
@@ -314,7 +334,20 @@ export const STAFF_PARTS_CLOSED: Readonly<
     ],
     declareFollower: ['stopOf'],
     // SMALL-GAPS-271: a list cut by the records its rows link to.
-    saveListView: ['link'],
+    // SMART-LIST-1: or by the values it compares.
+    // And a list of its own over rows an engine gives, a view that is changed
+    // or taken off, and what is added up under it.
+    // `written`: whatever a change takes over of an engine.
+    saveListView: [
+      'link',
+      'conditions',
+      'listLabel',
+      'view',
+      'off',
+      'totals',
+      'written',
+    ],
+    arrangeLayout: ['written'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.
     // PRICE-LIST-ANY-1: a formula over amounts people typed on saved records.
     // FACTS-OF-DATES-1: and the months, weeks and days between two dates.
@@ -351,8 +384,15 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and MOVE-IN-BOOKS-1, asked by the posting too (migration 0346): a transfer by
  * hand in a company that keeps its stock in the books:
  *   stockTransfers
+ * and INTERCO-STOCK-1, asked by its own functions (migration 0384): goods from
+ * one of the customer's own companies to another at cost:
+ *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
+ * and BILL-CONTROL-1, rights by what a line says (migration 0396):
+ *   approvalLines  who lets a line through that is above what was agreed
+ * and money (migration 0396):
+ *   supplierMoney  money paid to a supplier before the bill, or paid back
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
  * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
@@ -382,7 +422,10 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockDifferences',
   'openingStock',
   'stockTransfers',
+  'companyMoves',
   'approvalAmount',
+  'approvalLines',
+  'supplierMoney',
   'roleChoices',
   'rolePapers',
   'ownResult',
@@ -451,6 +494,13 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     )
       ? ['approvalAmount' as const]
       : []),
+    ...((Array.isArray(members) ? members : [change]).some(
+      (one: { kind?: unknown; lines?: unknown }) =>
+        one.kind === 'requireApproval' && one.lines !== undefined,
+    )
+      ? ['approvalLines' as const]
+      : []),
+    ...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
@@ -699,6 +749,7 @@ export function mayLoosenApproval(
         : member.kind === 'requireApproval' &&
           // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
           (member.steps !== undefined ||
+            member.lines !== undefined ||
             (change.kind === 'changeSet' &&
               (member.required === false || member.approver !== undefined))) &&
           live.entities.some(({ entityId }) => entityId === member.entity),

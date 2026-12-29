@@ -15,7 +15,13 @@ import {
 import type { WorkflowVerificationRequest } from './workflow-draft-worker.js';
 import { sha256 } from './workflow-execution.js';
 import { MAXIMUM_WORKFLOW_SOURCE_BYTES } from './workflow-isolate.js';
+import type { WorkflowReads } from './workflow-engine-reads.js';
 import { generateWorkflowSdk, type WorkflowGrants } from './workflow-sdk.js';
+import {
+  flowEndProblem,
+  flowPast,
+  flowResultProblem,
+} from '../../canonical-model/src/workflow-flow.js';
 import type { WorkflowTrigger } from '../../canonical-model/src/schemas.js';
 import { fixtureEventMatchesTrigger } from '../../canonical-model/src/workflow-trigger-events.js';
 
@@ -83,14 +89,39 @@ export async function verifyWorkflowBundle(
   bundle: Pick<WorkflowBodyBundle, 'body' | 'fixtures'>,
   options: SandboxRunnerOptions = {},
   trigger: WorkflowTrigger = 'goodsReceiptPosted',
+  known?: WorkflowReads,
 ) {
-  const sdk = generateWorkflowSdk(view, grants, undefined, undefined, trigger);
+  const sdk = generateWorkflowSdk(
+    view,
+    grants,
+    undefined,
+    undefined,
+    trigger,
+    known,
+  );
   if (
     bundle.fixtures.some(
       ({ event }) => !fixtureEventMatchesTrigger(event, trigger),
     )
   )
     throw new Error('Workflow fixture event does not match its trigger');
+  if (grants.proposes)
+    for (const { effects } of bundle.fixtures) {
+      effects.forEach(({ call, result }, cursor) => {
+        const problem = flowResultProblem(
+          sdk.admitCall(call),
+          result,
+          cursor,
+          flowPast(effects.slice(0, cursor)),
+        );
+        if (problem)
+          throw new Error(
+            `Workflow example, call ${String(cursor + 1)}: ${problem}`,
+          );
+      });
+      const left = flowEndProblem(flowPast(effects));
+      if (left) throw new Error(`Workflow example: ${left}`);
+    }
   const request: WorkflowVerificationRequest = {
     body: bundle.body,
     declarations: sdk.declarations,

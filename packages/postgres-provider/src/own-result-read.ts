@@ -159,17 +159,27 @@ export function createOwnResultGateway(
     );
     return rows[0]?.answer ?? null;
   };
+  // One request asks twice, for its menu and for its page. What is kept says only which
+  // door to show: `read` and `entries` ask the database for the right again.
+  const asked = new WeakMap<
+    RequestRuntimeView,
+    Promise<readonly OwnResultOffer[]>
+  >();
   return {
     async offered(view) {
       if (!namesOwnResults(view)) return [];
-      return offers.parse(
-        await ask(
-          view,
-          'SELECT platform.ledger_own_results($1,$2,$3) AS answer',
-          [],
-          [],
-        ),
-      );
+      const before = asked.get(view);
+      if (before) return before;
+      const found = ask(
+        view,
+        'SELECT platform.ledger_own_results($1,$2,$3) AS answer',
+        [],
+        [],
+      ).then((answer) => offers.parse(answer));
+      asked.set(view, found);
+      // A fault is not an answer: the next one asks again.
+      found.catch(() => asked.delete(view));
+      return found;
     },
     async read(view, company, kind, period) {
       if (!namesOwnResults(view)) return null;

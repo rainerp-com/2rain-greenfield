@@ -10,6 +10,7 @@ import {
 import type { SingleCustomizationPatch } from '../patch.js';
 import { collectCosts } from './ledger-cost-object.js';
 import { relationLabels } from '../relation-labels.js';
+import { copyEngineButtons } from './engine-buttons.js';
 import {
   type Json,
   type Outcome,
@@ -212,6 +213,25 @@ export function lineMover(
   };
 }
 
+/** The lines whose parts count for what they name, and what moving one of them
+ * is called; null where no action does it. */
+export function costPlanMover(
+  design: Json,
+  entityId: string,
+): { readonly lineEntity: string; readonly label: string } | null {
+  const host = costPlanHosts(design).find((one) => one.entityId === entityId);
+  const lines = lineStockBindings(design).find(
+    ({ operationId }) => operationId === host?.operationId,
+  )?.binding.host as
+    { lineEntity: string; costFor?: { setBy?: string } } | undefined;
+  const mover = rows(design, 'operations').find(
+    ({ operationId }) => operationId === lines?.costFor?.setBy,
+  );
+  return lines && mover
+    ? { lineEntity: lines.lineEntity, label: String(mover.label) }
+    : null;
+}
+
 const fail = (sentence: string) =>
   refusal('CUSTOMIZE_COST_PLAN_INVALID', sentence);
 
@@ -302,6 +322,7 @@ export function applyCostPlan(
     };
   });
   authored.operations = mover ? [...next, mover] : next;
+  copyEngineButtons(authored, patch.buttons);
   return null;
 }
 

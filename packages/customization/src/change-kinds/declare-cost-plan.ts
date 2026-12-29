@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import {
   applyCostPlan,
   costPlanHosts,
+  costPlanMover,
   type CostPlanHost,
 } from '../apply/declare-cost-plan.js';
 import { defineChangeKind } from './descriptor.js';
@@ -10,7 +12,7 @@ import { draftId } from './draft-ids.js';
 /** A record type whose planned cost can be kept when it is opened. */
 export type CostPlanOffer = CostPlanHost;
 
-/** The persisted member, and the drafter input (the model emits it as is). */
+/** The persisted member; the drafter input is all of it but the buttons. */
 export const CostPlanPatch = z.strictObject({
   kind: z.literal('declareCostPlan'),
   entity: draftId,
@@ -18,7 +20,11 @@ export const CostPlanPatch = z.strictObject({
   stage: draftId.optional(),
   /** PARTS-BY-SECTION-1: a listed way a line says what its parts are for. */
   countsFor: z.string().min(1).max(600).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
+const CostPlanDraft = CostPlanPatch.omit({ buttons: true });
 
 export const costPlanOffers = (
   definition: Readonly<Record<string, unknown>>,
@@ -40,9 +46,18 @@ export const costPlanKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'costPlanOffers', offers: costPlanOffers },
+  brings: (patch, design) => {
+    const mover = costPlanMover(design, patch.entity);
+    return (
+      mover && {
+        entityId: mover.lineEntity,
+        acts: [{ action: 'moveLine', label: mover.label }],
+      }
+    );
+  },
   apply: applyCostPlan,
   drafter: {
-    input: CostPlanPatch,
+    input: CostPlanDraft,
     guidance:
       'Use declareCostPlan when an owner wants to compare what a job, a work order or another record that takes parts from stock was planned to cost with what it did cost. keeping whenOpened with stage, the listed stage in which the record counts as opened, keeps what its lines need and what each part costs at that moment; the record page then shows planned, actual and the difference, only to people who may see what items cost. keeping no takes it off. Use keeping byLine with countsFor, one of the listed ways, when one work order holds parts for several sections, machines or places and the cost of each is wanted: every line then names the one its parts are for, a line of another job is refused, and moving a line moves its cost once, on that day. When no way is listed, the lines need a link to that record type first (addLink), and it needs a link to the record or to the one both belong to. It does not count hours or overhead, posts nothing and adds no permission.',
     examples: [

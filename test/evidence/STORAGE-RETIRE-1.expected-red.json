@@ -22,7 +22,7 @@
     },
     {
       "name": "retired-never-was-live",
-      "claim": "Nothing that was ever live is reinterpreted as inert. Restated by STORAGE-ON-1: a go-live that never switched is explained by its own plan, so the guard is the activation history: a past go-live, whose generation stays READY_TO_SWAP for good, is skipped. The mutant drops that skip; a column only a formerly live release declares is silently accepted.",
+      "claim": "Nothing that was ever live is reinterpreted as inert. Restated by STORAGE-ON-1: a go-live that never switched is explained by its own plan, so the guard is the activation history: a past go-live, whose generation stays READY_TO_SWAP for good, is skipped. The mutant drops that skip; a field a formerly live release had comes back with fewer choices over a rule, and records, that have more.",
       "file": "packages/postgres-provider/src/module-storage-materializer.ts",
       "original": "      if (settledAway.has(row.target_release_id)) continue;\n",
       "replacement": "",

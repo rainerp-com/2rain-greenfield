@@ -14,7 +14,7 @@ test('Buyer submits, Manager rejects and approves, then Buyer places and stages 
     [
       '--import',
       'tsx',
-      'test/helpers/order-entry-fixture.ts',
+      'test/helpers/order-entry-server.ts',
       '--serve',
       '--verify',
       '--approvals',

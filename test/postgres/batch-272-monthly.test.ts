@@ -17,7 +17,7 @@ import {
   firstOf,
   NS,
   PAYMENT_TYPE,
-  paysBills,
+  ticksToPay,
   repeats,
   supplierTypes,
   today,
@@ -37,7 +37,7 @@ test(
         supplierTypes(),
         { kind: 'declareDocumentTax', schemaVersion: 'v6', entity: BILL_TYPE },
         { kind: 'declareJournalTax', entity: DRAFT },
-        paysBills(),
+        ticksToPay(),
         repeats(),
       ],
       async (w) => {
@@ -84,28 +84,29 @@ test(
             assert.deepEqual(await w.books(), owed);
             const before = await report();
             assert.deepEqual(before[0], ['Tax A', '15.00', '0.00']);
-            const page = w.listUrl('custom_office_payment', { books: 'pay' });
+            const page = w.listUrl('custom_office_bill');
             const open = await w.visit(page);
-            assert.match(open.text, /In all: CAD 167\.00/u);
             const read = await w.visit(page, {
               ...Object.fromEntries(
                 bills.map((id) => [
-                  `bill_${id}`,
-                  new RegExp(`name="bill_${id}" value="(\\d+)"`, 'u').exec(
-                    open.html,
-                  )![1]!,
+                  `tick_${id}`,
+                  new RegExp(
+                    `name="tick_${id}" type="checkbox" value="([^"]+)"`,
+                    'u',
+                  ).exec(open.html)![1]!,
                 ]),
               ),
-              payDate: today(),
-              payAccount: w.accounts.get(`${COMPANY} 1010`)!,
-              booksStep: 'review',
+              tickButton: 'Pay the ticked bills',
+              ask_date: today(),
+              ask_account: w.accounts.get(`${COMPANY} 1010`)!,
+              tickStep: 'review',
             });
-            assert.match(read.text, /1 payment, CAD 167\.00/u);
+            assert.match(read.text, /rows?, CAD 167\.00/u);
             const paid = await w.visit(page, {
               ...read.fields,
-              booksStep: 'pay',
+              tickStep: 'press',
             });
-            assert.match(paid.text, /Paid 1 payment, CAD 167\.00/u);
+            assert.match(paid.text, /Done: \d rows?, CAD 167\.00/u);
             assert.deepEqual(
               (await w.documents(PAYMENT_TYPE)).map((p) => [p.total, p.state]),
               [['167', 'settled']],

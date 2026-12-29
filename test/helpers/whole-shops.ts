@@ -18,7 +18,7 @@ import {
 } from './owner-clicks-rental-designs.js';
 import { SUPPLY_DESIGNS } from './owner-clicks-purchase-designs.js';
 import { JOB_DESIGN } from './owner-clicks-repair.js';
-import type { OwnerClicks } from './owner-clicks.js';
+import { lineOf, type OwnerClicks } from './owner-clicks.js';
 
 /**
  * WHOLE-SHOPS-1. Two whole businesses, each set up by its owner on Customize
@@ -192,7 +192,11 @@ export async function receiveGoods(
     await o.fill(`${at} unit`, 'EA');
     await o.choose(`${at} product`, line.item.split(' ')[0]!, line.item);
     await o.choose(`${at} stock location`, 'North', 'North depot');
-    await o.choose(`${at} origin`, line.words.split(' ')[0]!, line.words);
+    await o.choose(
+      `${at} origin`,
+      line.words.split(' ')[0]!,
+      lineOf(line.words),
+    );
   }
   await o.press('Save draft');
   await move(o, 'Mark ready');

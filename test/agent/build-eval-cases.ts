@@ -256,6 +256,10 @@ export type Expectation =
         readonly field: string;
         readonly widths: readonly string[];
       }[];
+      /** SCREENS-UPGRADE-1: button locals that must stand in a drop-down. */
+      readonly tucked?: readonly string[];
+      /** Button locals that must not stand in a drop-down. */
+      readonly inSight?: readonly string[];
     }
   | {
       readonly outcome: 'board';
@@ -2292,6 +2296,36 @@ export const BUILD_CASES: readonly BuildCase[] = [
     request: 'Highlight rentals that are overdue: return date before today.',
     expect: { outcome: 'unsupported', capabilities: ['today'] },
   },
+  // SCREENS-UPGRADE-1: buttons that do not fit go in a drop-down unless the
+  // request says where they stand.
+  {
+    id: 'P06',
+    split: 'dev',
+    category: 'follow-up',
+    request:
+      'There are too many buttons on the sales order page. Tidy up both counter sale buttons and record payment.',
+    expect: {
+      outcome: 'presentation',
+      list: 'sales_order_detail',
+      tucked: [
+        'counter_sale_paid',
+        'counter_sale_account',
+        'order_record_payment',
+      ],
+    },
+  },
+  {
+    id: 'P07',
+    split: 'test',
+    category: 'follow-up',
+    request:
+      'On the sales order page keep the record payment button at the top as the main button, not in a drop-down.',
+    expect: {
+      outcome: 'presentation',
+      list: 'sales_order_detail',
+      inSight: ['order_record_payment'],
+    },
+  },
   // CUSTOMIZE-6 slice 1 (rule 12): decimal, money (fixed and stored),
   // quantity and long text, across rentals, logistics, clinics and
   // distribution. Written by hand from the request text before any run.
@@ -4078,6 +4112,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    declareFarDates: {
+      since: '2026-12-28',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over a listed record type); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     declareFileImport: {
       since: '2026-12-26',
       owner: 'orchestrator: live-scored eval wave',
@@ -4090,6 +4130,12 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed pairs); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
+    declareOwnCompanyBills: {
+      since: '2026-12-27',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over listed pairs); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
     // FIRST-PAGE-1: scored offline by a scripted model through the same member
     // the Customize form saves (first-page-customize.test.ts).
     declareFirstPage: {
@@ -4097,6 +4143,13 @@ export const EVAL_CASE_EXCEPTIONS: Readonly<Record<string, EvalCaseException>> =
       owner: 'orchestrator: live-scored eval wave',
       reason:
         'Scored offline by a scripted model (the form and the drafter give the same member over listed parts); a BUILD_CASES case is a capped live model run, which lanes may not make.',
+    },
+    // SCREENS-UPGRADE-1: declare-company-look-customize.test.ts.
+    declareCompanyLook: {
+      since: '2026-12-25',
+      owner: 'orchestrator: live-scored eval wave',
+      reason:
+        'Scored offline by a scripted model (the form and the drafter give the same member over closed lists); a BUILD_CASES case is a capped live model run, which lanes may not make.',
     },
     // RECORD-FOLLOWS-1: scored offline by a scripted model through the same
     // member the Customize form saves (declare-follower-customize.test.ts).

@@ -9,6 +9,8 @@ export interface ReceiptLine {
   readonly quantity: string;
   readonly unitCost: string | null;
   readonly currency?: string;
+  /** LOT-SERIAL-1: the lot or serial number of the line. */
+  readonly number?: string;
 }
 
 /** Purchase orders and confirmed goods receipts in a stock-document world (INV-BOOKS-RECEIVE). */
@@ -77,6 +79,7 @@ export function stockReceipts(w: World, supplier: string) {
         unit_cost: line.unitCost,
         currency: line.unitCost === null ? null : (line.currency ?? 'CAD'),
         reversal_of_movement_id: reversal,
+        ...(line.number !== undefined && { tracking_number: line.number }),
       },
       { receipt, order_line: orderLine },
     );

@@ -12,7 +12,11 @@ import {
   stockAccounting,
   stockMovements,
 } from '../helpers/owner-clicks-journey.js';
-import { ownerClicks, type OwnerClicks } from '../helpers/owner-clicks.js';
+import {
+  lineOf,
+  ownerClicks,
+  type OwnerClicks,
+} from '../helpers/owner-clicks.js';
 import {
   approveOnDecisions,
   assertOwnApprovals,
@@ -173,6 +177,12 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
         await o.fill('Line 1 unit rate', '2.5');
         await o.fill('Line 1 amount', '7.5');
         await o.press('Save draft');
+        // GOING-OUT-1: a date years ahead is said once before it is saved.
+        assert.match(
+          await o.text(),
+          /“Expected on” is 2031-05-06, \d+ days from today\. That is further away than a year\. .* Nothing was saved yet\./u,
+        );
+        await o.press('Save draft');
         assert.equal(await o.heading(), 'Order 1');
         const order = o.address();
         assert.match(
@@ -240,7 +250,7 @@ test('an owner orders a part for a job by clicking and the job gets it', async (
           await o.choose(
             `Line ${line} origin`,
             'Seal kit for',
-            'Seal kit for ' + name,
+            lineOf('Seal kit for ' + name),
           );
         }
         await o.press('Save draft');

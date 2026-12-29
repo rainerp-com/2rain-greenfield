@@ -204,8 +204,8 @@
       "name": "supplier-return-draft-unstated-untold",
       "claim": "The same is said when a drafted return is posted from its own page.",
       "file": "apps/web/src/surface-runtime.ts",
-      "original": "          : await operationNotice(operation.operationId),",
-      "replacement": "          : void operationNotice,",
+      "original": "              : await operationNotice(operation.operationId)) ?? [],",
+      "replacement": "              : void operationNotice) ?? [],",
       "test": {
         "files": ["test/postgres/supplier-return.test.ts"]
       },

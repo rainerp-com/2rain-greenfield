@@ -31,7 +31,7 @@ import { threeInOneInitial } from '../helpers/three-in-one-setup.js';
 import type { OwnerClicks } from '../helpers/owner-clicks.js';
 
 const DENIED =
-  /Access denied Current policy does not allow this data to be shown\./u;
+  /Access denied Current policy does not allow this data to be shown\.|You may not open [^.]+\. Ask who gives out roles here\./u;
 const NO_STOCK =
   /You cannot see the item or the places this moves stock between, so it cannot be confirmed here\. Ask whoever manages roles\./u;
 
@@ -114,11 +114,27 @@ test('a clerk and a technician do the hire, as far as they may', async (t) => {
       shop.mark('clerk and technician');
 
       // "party read", "item read" and "location read" are in both roles.
-      for (const who of [clerk, technician])
-        for (const list of ['Customers and suppliers', 'Items', 'Locations']) {
-          await who.sidebar(list);
+      // The menu leaves out a list a person may not open (CLOSED-WORDS-1), so
+      // each is opened by the address the owner has it at.
+      for (const list of ['Customers and suppliers', 'Items', 'Locations']) {
+        await o.sidebar(list);
+        const address = o.address();
+        for (const who of [clerk, technician]) {
+          assert.equal(
+            await who.hasSidebarEntry(list),
+            false,
+            `the menu names ${list}`,
+          );
+          // Answered as a refusal (422) or as a page that shows nothing.
+          await who
+            .refused(() => who.visit(address))
+            .catch((error: Error) => {
+              if (!/the step was not refused/u.test(error.message)) throw error;
+            });
           assert.match(await who.text(), DENIED, `${list} can be read now`);
+          await who.home();
         }
+      }
       await clerk.sidebar('Hires');
       await clerk.press('New');
       assert.match(

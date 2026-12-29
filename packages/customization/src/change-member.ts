@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // GOING-OUT-1: a word before the yes, never a refusal.
+  declareFarDates: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
@@ -147,6 +149,7 @@ const KIND_EFFECTS: Readonly<
   // BOOKS-MONTH-1: pages where a person makes drafts, pays and reads, with
   // the rights they have.
   declareMonthlyBooks: NONE,
+  declareOwnCompanyBills: NONE,
   // SMALL-GAPS-271: a figure on a page; nothing is posted.
   declareOrderedCost: NONE,
   declareMadePlan: NONE,
@@ -165,6 +168,8 @@ const KIND_EFFECTS: Readonly<
   declareRoleReads: PERMISSION,
   // FIRST-PAGE-1: what a role meets first, and when a stage is late.
   declareFirstPage: NONE,
+  // SCREENS-UPGRADE-1: colours and spacing; no record, right or figure.
+  declareCompanyLook: NONE,
   declareStepDeadline: NONE,
   declareFollower: NONE,
   // LOOKUP-KEEP-1: what an amount is when nobody typed one.
@@ -186,6 +191,7 @@ const KIND_EFFECTS: Readonly<
  */
 const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   guardMove: 'Adds a rule on an action',
+  addPopupActionRevision: 'Adds a button',
   declareJournalCostObject: 'Posts a cost object to the journal',
   declareResourceBlock: 'Plans a resource',
   declareResourceEligibility: 'Sets who a resource may serve',
@@ -256,6 +262,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareJournalTax: 'Names the tax of a journal line',
   declareResultMark: 'Keeps income and costs apart by a list of your own',
   declareMonthlyBooks: 'Adds a part to the monthly books',
+  declareOwnCompanyBills: 'Makes bills between your own companies',
   declareOrderedCost: 'Counts what is ordered beside the cost',
   declareMadePlan: 'Plans what open orders still need to be made and bought',
   declareCostPlan: 'Keeps what a record was planned to cost',
@@ -271,10 +278,12 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareFarDates: 'Says when a date is far away',
   declareFileImport: 'Lets a list take a file of records',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
   declareFirstPage: 'Sets the first page of a role',
+  declareCompanyLook: 'Changes how the application looks',
   declareStepDeadline: 'Says by when a stage must be done',
   declareDueTerms: 'Says when an invoice or bill is due',
   declareFollower: 'Makes a record that follows',
@@ -308,7 +317,7 @@ const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
-  removeCompanyRule: 'Takes off a company rule',
+  removeCompanyRule: 'Takes off a company rule or query',
 };
 
 /**
@@ -388,6 +397,16 @@ function slotLossesPhrase(member: { readonly kind: string }): string | null {
     : 'Lets a booked record be reported lost';
 }
 
+/** GOING-OUT-1: a hand-over after the booked end, with a new one; or null. */
+function slotLatePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('late' in choices)) return null;
+  return choices.late === null
+    ? 'Stops the hand-over after the booked end'
+    : 'Lets a booked record be handed over after its booked end, with a new end';
+}
+
 /** HIRE-CORRECT-1: a booking role's change of dates; or null. */
 function slotDatesPhrase(member: { readonly kind: string }): string | null {
   if (member.kind !== 'addBookingSlotTasks') return null;
@@ -450,11 +469,11 @@ function wordsPhrase(member: { readonly kind: string }): string | null {
     readonly target?: { readonly kind?: unknown; readonly words?: unknown };
   };
   if (member.kind !== 'declareDocumentGeneration') return null;
-  // SMALL-GAPS-275: nor does the page of what is ready to bill.
+  // SMALL-GAPS-275: nor does the list of what is ready to bill.
   if (target?.kind === 'ready')
     return (target as { readonly states?: readonly unknown[] }).states?.length
       ? 'Says what is ready to bill with'
-      : 'Takes off the page “Ready to bill” of';
+      : 'Takes from the list “Ready to bill” what is billed by';
   if (target?.kind === 'condition')
     return (target as { readonly facts?: readonly unknown[] }).facts?.length
       ? 'Says when a button is there on'
@@ -489,6 +508,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
     slotDatesPhrase(member) ??
+    slotLatePhrase(member) ??
     slotCorrectionsPhrase(member) ??
     slotLossesPhrase(member) ??
     slotPausePhrase(member) ??

@@ -22,6 +22,7 @@ import { pricedValues } from '../../canonical-model/src/starting-value-schema.js
 import {
   type ApprovalBindingProblem,
   compiledApprovalBindings,
+  issueOperations,
 } from '../../canonical-model/src/move-approval.js';
 import { compiledLinkedSteps } from '../../canonical-model/src/linked-step.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
@@ -386,13 +387,29 @@ export function moveApprovalProblem(
   const declaredTransitions = new Set(
     capabilityMoves.map(({ transitionId }) => transitionId),
   );
+  // BILL-CONTROL-1: the books alone move a document of theirs (`bindOpenItems`
+  // refuses every other writer), and each of their moves goes through the one
+  // state writer, which holds an approved Issue to its decision. So they cover
+  // an approval on Issue itself, and nothing else: they consume no decision on
+  // another move, nor on edits of a document that is already issued.
+  const books = new Set(
+    (
+      (revision as { openItems?: readonly { readonly entityId: string }[] })
+        .openItems ?? []
+    ).map(({ entityId }) => entityId),
+  );
+  const issuedBy = new Map(
+    [...issueOperations(revision as { openItems?: unknown })].map(
+      ([transitionId, operationId]) => [operationId, transitionId],
+    ),
+  );
   const moved = blockMovedMachines(revision);
   const machines = ((revision as MachineSource).stateMachines ?? []).filter(
     (machine) => machine.lifecycle !== 'retired',
   ) as readonly Machine[];
   const uncovered =
     'An approval is declared only on a lifecycle that no other writer moves undeclared: every transition is a generic move or declared by the capability that performs it, and no declared block moves the record.';
-  const covers = (entityId: string): boolean =>
+  const covers = (entityId: string, onIssue = false): boolean =>
     machines
       .filter((machine) => machine.entity.targetId === entityId)
       .every(
@@ -402,7 +419,8 @@ export function moveApprovalProblem(
           machine.transitions.every(
             ({ transitionId }) =>
               generic.has(transitionId) ||
-              declaredTransitions.has(transitionId),
+              declaredTransitions.has(transitionId) ||
+              (onIssue && books.has(entityId)),
           ),
       );
   const approvedTransitions = new Set(
@@ -418,12 +436,16 @@ export function moveApprovalProblem(
   ])) {
     const approval = bound.moves.get(operationId);
     const args = bound.argumentsByOperation.get(operationId);
-    if (approval && !covers(approval.deciderResourceId))
+    if (
+      approval &&
+      !covers(approval.deciderResourceId, issuedBy.has(operationId))
+    )
       return { subject: operationId, rule: uncovered };
     const operation = active.find(
       (candidate) => candidate.operationId === operationId,
     )!;
-    const transitionId = operation.effect.transition!.targetId;
+    const transitionId =
+      operation.effect.transition?.targetId ?? issuedBy.get(operationId)!;
     const machine = machines.find((candidate) =>
       candidate.transitions.some(
         (transition) => transition.transitionId === transitionId,

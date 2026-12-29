@@ -9,12 +9,15 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
+import { clearRetiredStorageCache } from '../../packages/postgres-provider/src/module-storage-materializer.js';
 import { ordinaryModuleV1 } from '../fixtures/g2/module-conformance/definitions.js';
 import {
   decimalType,
   expire,
+  goLive,
   goLiveThroughAttempt,
   liveV1,
+  masterTarget,
   prepare,
   stage,
   withFields,
@@ -48,7 +51,7 @@ test('one hundred past go-lives add little to every storage check', async () => 
     let live: Staged = await liveV1(harness);
     const otherLive = await liveV1(other);
     let candidate = 0;
-    const measure = async (past: number) => {
+    const measure = async (past: number, state = '') => {
       const prepares: number[] = [];
       for (let run = 0; run < 5; run += 1) {
         candidate += 1;
@@ -84,14 +87,17 @@ test('one hundred past go-lives add little to every storage check', async () => 
         prepare: median(prepares),
       };
       console.log(
-        `STORAGE-ON-1 past go-lives: ${String(past)} past, prepare ${result.prepare.toFixed(0)} ms (storage lock held), live check ${result.check.toFixed(0)} ms`,
+        `STORAGE-ON-1 past go-lives: ${String(past)} past${state}, prepare ${result.prepare.toFixed(0)} ms (storage lock held), live check ${result.check.toFixed(0)} ms`,
       );
       return result;
     };
     const none = await measure(0);
     let ten = none;
+    let hundred = none;
+    let rolledBack = none;
     for (let past = 1; past <= PAST_GO_LIVES; past += 1) {
-      const next = await stage(harness, numbers(past), live.compiled);
+      const parent = live;
+      const next = await stage(harness, numbers(past), parent.compiled);
       const { generationId } = await goLiveThroughAttempt(harness, next);
       // The outcome the activation service records at the switch: a past go-live is
       // then no live root, as in a deployment.
@@ -121,18 +127,48 @@ test('one hundred past go-lives add little to every storage check', async () => 
       }
       live = next;
       if (past === 10) ten = await measure(10);
+      if (past === PAST_GO_LIVES) hundred = await measure(PAST_GO_LIVES);
+      // ROLLBACK-DRIFT-1: the same with the latest of them rolled back; its
+      // plan, and no other, is then read by every check.
+      if (past === 1 || past === 10 || past === PAST_GO_LIVES) {
+        await goLive(harness, parent);
+        rolledBack = await measure(past, ', the latest rolled back');
+        live = parent;
+      }
     }
     const generations = await harness.admin.query(
       `SELECT 1 FROM north_star_internal.module_storage_generations
         WHERE state = 'READY_TO_SWAP'`,
     );
     assert.equal(generations.rowCount, PAST_GO_LIVES);
-    const hundred = await measure(PAST_GO_LIVES);
+    assert.equal(hundred.past, PAST_GO_LIVES);
     // A typical-run guard, not a benchmark.
     assert.ok(
       hundred.prepare < none.prepare + 3_000 &&
         hundred.check < none.check + 3_000,
       JSON.stringify({ hundred, none, ten }),
     );
+    assert.ok(
+      rolledBack.prepare < none.prepare + 3_000 &&
+        rolledBack.check < none.check + 3_000,
+      JSON.stringify({ none, rolledBack }),
+    );
+    // Something nobody explains: only then is every past plan read.
+    const { physicalTableName } = masterTarget(live);
+    await harness.admin.query(
+      `ALTER TABLE north_star_module."${physicalTableName}" ADD COLUMN stray integer`,
+    );
+    clearRetiredStorageCache();
+    for (const state of ['cold', 'warm']) {
+      const spent = await timed(() =>
+        assert.rejects(
+          harness.materializer.verifyLiveCatalog(other.context),
+          /surplus managed column .*stray/u,
+        ),
+      );
+      console.log(
+        `ROLLBACK-DRIFT-1 refused check, ${String(PAST_GO_LIVES)} past, ${state}: ${spent.toFixed(0)} ms`,
+      );
+    }
   });
 });

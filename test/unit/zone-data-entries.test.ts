@@ -99,6 +99,8 @@ const EXEMPT: Readonly<Record<string, string>> = {
     'repository check: reads imports, converts no time',
   'packages/dev-tooling/src/lower-first-party-baseline.ts':
     'repository tooling: rewrites a baseline file, converts no time',
+  'packages/dev-tooling/src/new-document-names.ts':
+    'repository check: counts names in changed files, converts no time',
 };
 
 /** Found by the scan, but part of a checked entry. */

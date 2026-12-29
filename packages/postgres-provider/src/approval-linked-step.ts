@@ -146,17 +146,24 @@ export async function boundSteps(
   client: PoolClient,
   storage: StorageTargetPayloadV1,
   view: RequestRuntimeView,
-  definition: RegisteredTransitionOperationDefinition,
+  definition: RegisteredOperationDefinition,
   recordId: string,
 ): Promise<readonly BoundStep[]> {
   if (!approvedSteps(definition).length) return [];
-  return (await stepsNow(client, storage, view, definition, recordId)).map(
-    ({ step, source, does, exchanged }) =>
-      does === 'other'
-        ? exchanged
-          ? { ...step, about: source?.target ?? null }
-          : step
-        : { ...step, does, about: source?.target ?? null },
+  return (
+    await stepsNow(
+      client,
+      storage,
+      view,
+      definition as RegisteredTransitionOperationDefinition,
+      recordId,
+    )
+  ).map(({ step, source, does, exchanged }) =>
+    does === 'other'
+      ? exchanged
+        ? { ...step, about: source?.target ?? null }
+        : step
+      : { ...step, does, about: source?.target ?? null },
   );
 }
 

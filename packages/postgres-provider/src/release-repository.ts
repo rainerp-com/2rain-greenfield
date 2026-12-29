@@ -1,3 +1,5 @@
+import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
@@ -1053,6 +1055,22 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Reports with a chart and the surface reader floor disagree.',
+    );
+  const readsEngines = declaredSurfaces.some(
+    (s) =>
+      isRecord(s) &&
+      isRecord(s.report) &&
+      isRecord(s.report.body) &&
+      s.report.body.version === SOURCE_REPORT_VERSION,
+  );
+  if (
+    readsEngines
+      ? surfaceFloor < SOURCE_REPORT_SURFACE_READER
+      : surfaceFloor === SOURCE_REPORT_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports over what an engine lists and the surface reader floor disagree.',
     );
   if (
     readsPapers(declaredSurfaces)

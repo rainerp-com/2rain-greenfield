@@ -1,3 +1,21 @@
+import {
+  lineLimitOffers,
+  type LineLimitOffer,
+} from '../../canonical-model/src/approval-lines.js';
+import { knownForPages } from './known-for-page.js';
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import {
+  isCompanyRule,
+  isDrawing,
+  type LogicBlockDefinition,
+} from '../../canonical-model/src/logic-block.js';
+import {
+  companyQueries,
+  companyQueryOffers,
+  companyQuerySourceOffers,
+  type CompanyQueryOffer,
+  type CompanyQuerySourceOffer,
+} from '../../canonical-model/src/company-query.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -28,6 +46,9 @@ import {
 } from './document-match-targets.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
+import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
+import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
@@ -42,6 +63,7 @@ import type { ChangeHistoryOffer } from './change-kinds/declare-change-history.j
 import type { FileImportOffer } from './change-kinds/declare-file-import.js';
 import type { BuyingOrdersOffer } from './change-kinds/declare-buying-orders.js';
 import type { OpeningBillsOffer } from './apply/opening-bills.js';
+import { catalogDefinition } from './catalog-definition.js';
 import { madeTotalOffers, type MadeTotalOffer } from './made-totals-draft.js';
 import { bookedTimeOffers, type BookedTimeOffer } from './booked-time-draft.js';
 import type { CostPlanOffer } from './change-kinds/declare-cost-plan.js';
@@ -51,6 +73,7 @@ import type { TimeCorrectionsOffer } from './change-kinds/declare-time-correctio
 import type { DayClockOffer } from './change-kinds/declare-day-clock.js';
 import type { ClockStagesOffer } from './change-kinds/declare-clock-stages.js';
 import type { PreparedBillsOffer } from './change-kinds/declare-prepared-bills.js';
+import { tickedButtonOffers, type TickedButtonOffer } from './ticked-button.js';
 import type { MonthlyBooksOffer } from './change-kinds/declare-monthly-books.js';
 import type { KeptWhileOffer } from './change-kinds/declare-kept-while.js';
 import type { RoleReadsOffer } from './change-kinds/declare-role-reads.js';
@@ -65,6 +88,7 @@ import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
+import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import {
   paperFieldIds,
@@ -80,6 +104,16 @@ import {
   recordNumberFieldIds,
   type PaperVia,
 } from '../../canonical-model/src/linked-names.js';
+import type { ConditionValue } from '../../canonical-model/src/condition.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import { sourceListTargets, savedViewTargets } from './source-list-targets.js';
+import type { Condition } from '../../canonical-model/src/condition.js';
+import type { LinkedViewFilter } from '../../canonical-model/src/linked-view-filter.js';
+import { hasSource } from '../../canonical-model/src/source-list.js';
+import { figureAdds } from '../../canonical-model/src/figure-columns.js';
+import { chargeFigureId } from '../../canonical-model/src/charge-figure-source.js';
+import type { SurfaceList } from '../../canonical-model/src/schemas.js';
+import { listConditionValues } from '../../canonical-model/src/list-conditions.js';
 import { customerDecisionStaffOnly } from '../../canonical-model/src/line-stock.js';
 import { clockedLines, lineHours, type ClockedLines } from './line-hours.js';
 import {
@@ -88,7 +122,10 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
-import type { CustomerCreditChoice } from './customer-credit-refund.js';
+import type {
+  CustomerCreditChoice,
+  SupplierMoneyOffers,
+} from './customer-credit-refund.js';
 import {
   openedRecordRemovals,
   openedRecordTargets,
@@ -164,6 +201,7 @@ import {
   slotCorrectionsTargets,
   type SlotCorrectionsTarget,
 } from './booking-slot-corrections.js';
+import { slotLateTargets, type SlotLateTarget } from './booking-slot-late.js';
 import {
   slotDatesTargets,
   type SlotDatesTarget,
@@ -194,7 +232,7 @@ import {
   type CustomerUploadTarget,
 } from './customer-link.js';
 import { LEDGER_GENERAL_LEDGER_CAPABILITY } from '../../canonical-model/src/ledger-document-posting.js';
-import { namesNoRecord } from './apply/shared.js';
+import { namesNoRecord, tierBoundary } from './apply/shared.js';
 import {
   postingCostObjectLinks,
   creditInvoiceLinks,
@@ -226,13 +264,18 @@ import {
   presentationTargets,
   type PresentationTarget,
 } from './presentation-revision.js';
-import { reportTargets, type ReportTarget } from './report-revision.js';
+import {
+  reportTargets,
+  sourceReportTargets,
+  type ReportTarget,
+  type SourceReportTargets,
+} from './report-revision.js';
 import {
   recordTemplateOffers,
   type RecordTemplateOffer,
 } from '@north-star/canonical-model';
 import {
-  popupOptions,
+  allPopupOptions,
   type PopupOption,
 } from '../../canonical-model/src/popup-actions.js';
 import type {
@@ -269,11 +312,7 @@ import {
   linkTarget,
   listColumnId,
 } from './apply.js';
-import {
-  draftingQuotes,
-  linkedViewChoices,
-  type LinkedViewChoice,
-} from './apply/list-view.js';
+import { linkedViewChoices, type LinkedViewChoice } from './apply/list-view.js';
 import type { LiteralValidationTarget } from './validation-draft.js';
 import { asksMore, factOffers } from './when-then.js';
 
@@ -352,6 +391,27 @@ export interface TimeEntriesOffer {
   readonly change: CustomizationPatch | null;
 }
 
+/** SMART-LIST-1: a saved view as the form shows it again. */
+export interface SavedViewTarget {
+  readonly viewId: string;
+  readonly label: string;
+  readonly columns: readonly string[];
+  readonly sort: readonly {
+    readonly columnId: string;
+    readonly direction: string;
+  }[];
+  readonly filters: readonly {
+    readonly field: string;
+    readonly value: string;
+  }[];
+  readonly linked?: readonly LinkedViewFilter[];
+  readonly conditions?: Condition;
+  readonly totals?: readonly string[];
+  readonly tells?: string;
+  /** BILL-CONTROL-1: the view is a file for another program. */
+  readonly file?: { readonly dates: string };
+}
+
 export interface CustomizationTargets {
   /** CUSTOMIZE-FORMS-1: moves that may also do a step on the record they link to. */
   readonly linkedSteps?: readonly LinkedStepTarget[];
@@ -368,6 +428,15 @@ export interface CustomizationTargets {
   readonly editStages?: readonly EditStageTarget[];
   /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
   readonly lineStockEdits?: readonly LineStockEditTarget[];
+  /** CODE-READ-1: the company's own calculations and queries, to open, change,
+   * copy or take off; without what they compiled to. */
+  readonly programs?: readonly LogicBlockDefinition[];
+  /** CODE-READ-1: the queries of them that no longer fit the design. */
+  readonly idlePrograms?: readonly string[];
+  /** CODE-READ-1: the lists a company's own query can read. */
+  readonly queryLists?: readonly CompanyQueryOffer[];
+  /** And the rows engines give. */
+  readonly querySources?: readonly CompanyQuerySourceOffer[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -406,6 +475,8 @@ export interface CustomizationTargets {
   /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
    * hand-over or return can be put right. */
   readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  /** GOING-OUT-1: the roles that can go out after their booked end. */
+  readonly bookingSlotLate?: readonly SlotLateTarget[];
   /** LOST-UNIT-1B: the record types that can get one more action. */
   readonly lifecycleActions?: readonly LifecycleActionTarget[];
   /** LOST-UNIT-1B: the roles whose booked one can be reported lost. */
@@ -441,6 +512,8 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /** BILL-CONTROL-1: money paid to a supplier, and a supplier's credit. */
+  readonly supplierMoney?: SupplierMoneyOffers;
   /** DEPOSIT-HOLD-1: the record types money can be held for. */
   readonly heldMoneyTargets?: readonly {
     readonly target: string;
@@ -511,13 +584,20 @@ export interface CustomizationTargets {
   readonly maps?: readonly MapTarget[];
   readonly presentation?: readonly PresentationTarget[];
   readonly reports?: readonly ReportTarget[];
+  /** BOOKS-REPORT-1: reports over what engines list. */
+  readonly sourceReports?: SourceReportTargets;
   readonly popupActions?: readonly PopupOption[];
+  /** TICK-ACT-1: the lists whose ticked rows can have a button. */
+  readonly tickedButtons?: readonly TickedButtonOffer[];
   readonly documentTemplateTargets?: readonly DocumentTemplateTarget[];
   readonly templateBindings?: readonly RecordTemplateOffer[];
   readonly calendars?: readonly CalendarTarget[];
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly farDatesOffers?: readonly FarDatesOffer[];
+  readonly companyLookOffers?: readonly CompanyLookOffer[];
+  readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
@@ -629,6 +709,8 @@ export interface CustomizationTargets {
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
+  /** CODE-FLOW-1: the workflows of the design, each may be taken off. */
+  readonly workflowIds?: readonly string[];
   /** Record types whose creations the release's create operations record (ADR-0073 A1). */
   readonly workflowRecordTypeIds?: readonly string[];
   /**
@@ -706,8 +788,16 @@ export interface CustomizationTargets {
     readonly action: string;
     readonly roleKey?: string;
     readonly byAmount?: true;
+    readonly byLines?: true;
     readonly requesterMayDecide: boolean;
   }[];
+  /**
+   * BILL-CONTROL-1: the lines an approval can look at (requireApproval `lines`),
+   * their figures and what each can be compared with.
+   */
+  readonly comparedLines?: readonly (LineLimitOffer & {
+    readonly entityId: string;
+  })[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
   readonly permissionRoleLabels?: Readonly<Record<string, string>>;
@@ -748,12 +838,29 @@ export interface CustomizationTargets {
     }[];
     readonly label: string;
     readonly surfaceId: string;
+    /** SMART-LIST-1: its rows come from an engine: what one row is. `isNew`:
+     * the list is still to be made, and `surfaceId` is the source. */
+    readonly ofSource?: {
+      readonly row: string;
+      readonly isNew?: true;
+      /** Lists the engine suggests, as the changes that make them. */
+      readonly ready?: readonly {
+        readonly label: string;
+        readonly patches: readonly unknown[];
+      }[];
+    };
+    /** The saved views it has, which can be changed or taken off. */
+    readonly views?: readonly SavedViewTarget[];
     readonly savedView?: {
       readonly columns: readonly {
         readonly columnId: string;
         readonly label: string;
         readonly title: boolean;
         readonly sortable: boolean;
+        /** It can be added up under the rows. */
+        readonly adds?: true;
+        /** A figure the list does not show yet; a view can add it. */
+        readonly extra?: true;
       }[];
       readonly filters: readonly {
         readonly field: string;
@@ -774,11 +881,17 @@ export interface CustomizationTargets {
       }[];
       /** SMALL-GAPS-271: stages and choices of the records its links name. */
       readonly linked?: readonly LinkedViewChoice[];
-      /** RUNNING-CHARGE-2: a price rule bills this record type onto an
-       * invoice, so a view can show each row's charge so far. */
-      readonly chargeSoFar?: true;
+      /** SMART-LIST-1: dates, numbers, amounts and links it can compare. */
+      readonly compared?: readonly ConditionValue[];
+      /** Each record belongs to a company, which has a day of its own. */
+      readonly ofCompany?: true;
     };
   }[];
+  /** CODE-SCREEN-1: the drawings of saved views, to change or take off. */
+  readonly drawings?: readonly (LogicBlockDefinition & {
+    /** Why it draws nothing now; its view is a table meanwhile. */
+    readonly idle?: string;
+  })[];
   readonly recordTypes: readonly {
     readonly parent?: {
       readonly entityId: string;
@@ -1917,6 +2030,23 @@ export function customizationTargets(definition: {
       };
     })
     .filter((form) => form.fields.length > 0);
+  // Once for the whole design (`engine-sources.ts`), not once for each list.
+  const catalogue = engineCatalogue(definition);
+  const figuresOffered = (
+    query: Json | undefined,
+    entityId: string,
+    list: unknown,
+  ) =>
+    (query?.legalEntityScope as Json | undefined)?.cardinality === 'exactlyOne'
+      ? (catalogue.figuresOf.get(entityId) ?? []).filter(
+          // Once: the older spelling of a figure is that figure.
+          ({ figureId }) =>
+            figureId !== chargeFigureId(entityId) ||
+            !((list as SurfaceList | undefined)?.columns ?? []).some(
+              ({ charge }) => charge,
+            ),
+        )
+      : [];
   const availableColumns = (surface: Json) => {
     const query = definition.queries.find(
       (q) => q.queryId === (surface.dataSource as Json).targetId,
@@ -1939,6 +2069,14 @@ export function customizationTargets(definition: {
       .map((c) => ({ fieldId: String(c.field), label: String(c.label) }));
     return [
       ...columns,
+      // SMART-LIST-1: figures an engine declares of these records.
+      ...figuresOffered(query, String(entityId), surface.list)
+        .filter(({ figureId }) => !columns.some((c) => c.fieldId === figureId))
+        .map(({ figureId, label }) => ({
+          fieldId: figureId,
+          label,
+          hidden: true as const,
+        })),
       ...definition.fields
         .filter(
           (f) =>
@@ -1956,6 +2094,7 @@ export function customizationTargets(definition: {
     .filter(
       (surface) =>
         surface.surfaceRole === 'list' &&
+        !hasSource(surface.list) &&
         eligible(
           queryEntity.get(String((surface.dataSource as Json).targetId)) ?? '',
         ),
@@ -1991,6 +2130,17 @@ export function customizationTargets(definition: {
               title: index === 0,
               sortable: true,
             }));
+      const own = new Set(visible.map(({ columnId }) => columnId));
+      const figures = figuresOffered(
+        (definition.queries as Json[]).find(
+          (q) => q.queryId === (surface.dataSource as Json).targetId,
+        ),
+        entity,
+        declared,
+      );
+      const addable = new Set(
+        figures.filter(figureAdds).map(({ figureId }) => figureId),
+      );
       const filters = (declared?.filters ?? []) as NonNullable<
         CustomizationTargets['lists'][number]['savedView']
       >['filters'];
@@ -2061,29 +2211,57 @@ export function customizationTargets(definition: {
         String(entity),
         (declaredColumns ?? []) as Json[],
       );
-      const charged =
-        draftingQuotes(definition as unknown as Json, String(entity)).length >
-        0;
+      const ofCompany =
+        (definition.queries as Json[]).find(
+          (q) => q.queryId === (surface.dataSource as Json).targetId,
+        )?.legalEntityScope !== undefined;
+      const compared = listConditionValues(
+        definition as unknown as Parameters<typeof listConditionValues>[0],
+        String(entity),
+        (declaredColumns ?? []) as Json[] as never,
+        catalogue,
+        (linked) => tierBoundary(linked) === null,
+      );
       return {
         columns,
         label: String(surface.label),
         surfaceId,
+        ...savedViewTargets(surface),
         ...(((declared?.views as Json[] | undefined)?.filter(
           (view) => view.layout,
         ).length ?? 0) < 8 && visible.length > 0
           ? {
               savedView: {
-                columns: visible,
+                columns: [
+                  ...visible.map((column) => ({
+                    ...column,
+                    ...(addable.has(column.columnId) && {
+                      adds: true as const,
+                    }),
+                  })),
+                  ...figures
+                    .filter(({ figureId }) => !own.has(figureId))
+                    .map((figure) => ({
+                      columnId: figure.figureId,
+                      label: figure.label,
+                      title: false,
+                      sortable: figure.known === 'every',
+                      ...(figureAdds(figure) && { adds: true as const }),
+                      extra: true as const,
+                    })),
+                ],
                 filters,
                 choices,
                 mine,
                 ...(linked.length && { linked }),
-                ...(charged && { chargeSoFar: true as const }),
+                ...(compared.length && { compared }),
+                ...(ofCompany && { ofCompany: true as const }),
               },
             }
           : {}),
       };
     })
+    .concat(sourceListTargets(definition as never, catalogue) as never)
     .sort((left, right) => left.label.localeCompare(right.label));
   const builtInLinkSources = definition.entities
     .flatMap((entity) => {
@@ -2100,6 +2278,7 @@ export function customizationTargets(definition: {
         : [];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+  const knownOf = knownForPages(definition, catalogue);
   const linkTargets = definition.entities
     .flatMap((entity) => {
       const entityId = String(entity.entityId);
@@ -2184,10 +2363,21 @@ export function customizationTargets(definition: {
           action: String(transition.label),
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
           ...(approval.steps !== undefined && { byAmount: true as const }),
+          ...(approval.lines !== undefined && { byLines: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
     });
+  });
+  const comparedLines = (
+    (definition.stateMachines ?? []) as readonly Json[]
+  ).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entityId = String((machine.entity as Json).targetId);
+    return lineLimitOffers(definition, entityId).map((offer) => ({
+      entityId,
+      ...offer,
+    }));
   });
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
@@ -2351,20 +2541,31 @@ export function customizationTargets(definition: {
     maps: mapTargets(definition),
     presentation: presentationTargets(
       definition as unknown as Parameters<typeof presentationTargets>[0],
+      () => catalogue,
     ),
-    popupActions: definition.surfaces.flatMap((s) =>
-      popupOptions(definition, s),
-    ),
+    tickedButtons: tickedButtonOffers(definition),
+    popupActions: allPopupOptions(definition),
     // CHANGE-KIND-SCAFFOLD-1: the offers of every descriptor kind.
     ...changeKindTargets(
       CHANGE_KINDS,
       definition as unknown as Readonly<Record<string, unknown>>,
     ),
     reports: reportTargets(definition),
+    sourceReports: sourceReportTargets(definition),
     layouts: definition.surfaces.flatMap((s) =>
       (['create', 'edit', 'detail'] as const).flatMap((mode) => {
         const target = currentLayout(definition, s, mode);
-        return target ? [target] : [];
+        return target
+          ? [
+              mode === 'detail'
+                ? {
+                    ...target,
+                    known: knownOf(s as Json),
+                    composed: (s as Json).composition !== undefined,
+                  }
+                : target,
+            ]
+          : [];
       }),
     ),
     choiceFields,
@@ -2390,7 +2591,9 @@ export function customizationTargets(definition: {
         }
       : {}),
     ...(approvedMoves.length ? { approvedMoves } : {}),
+    ...(comparedLines.length ? { comparedLines } : {}),
     lists,
+    ...drawingsOf(definition),
     recordTypes,
     ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
@@ -2402,7 +2605,7 @@ export function customizationTargets(definition: {
     ...guardMoveOffers(definition),
     ...lineFillTargets(definition),
     ...structureOffers(definition),
-    ...formOffers(definition),
+    ...formOffers(definition, catalogue),
     ...uploadTargets(definition),
     ...(metricLists.length ? { metricLists } : {}),
   });
@@ -2544,13 +2747,20 @@ function structureOffers(definition: unknown): {
  * bindings, each omitted when it offers nothing so other targets keep their
  * bytes.
  */
-function formOffers(definition: unknown): {
+function formOffers(
+  definition: unknown,
+  catalogue: EngineCatalogue,
+): {
   linkedSteps?: readonly LinkedStepTarget[];
   linkedStepRemovals?: readonly LinkedStepRemoval[];
   openedRecords?: readonly OpenedRecordTarget[];
   openedRecordRemovals?: readonly OpenedRecordRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
+  queryLists?: readonly CompanyQueryOffer[];
+  querySources?: readonly CompanyQuerySourceOffer[];
+  programs?: readonly LogicBlockDefinition[];
+  idlePrograms?: readonly string[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
   shareBilling?: readonly LineBillingTarget[];
@@ -2576,6 +2786,7 @@ function formOffers(definition: unknown): {
   lifecycleActions?: readonly LifecycleActionTarget[];
   bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  bookingSlotLate?: readonly SlotLateTarget[];
   bookingSlotKinds?: readonly SlotKindTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
@@ -2596,6 +2807,10 @@ function formOffers(definition: unknown): {
       return fallback;
     }
   };
+  /** A design that is still being drafted lacks what the compiler adds, such as
+   * the stage field of a list that got its stages in the same set. */
+  let whole: ReturnType<typeof catalogDefinition> | undefined;
+  const asCompiled = () => (whole ??= catalogDefinition(definition));
   const linkedSteps = safe(
     'linked step',
     () => linkedStepTargets(definition),
@@ -2608,7 +2823,7 @@ function formOffers(definition: unknown): {
   );
   const openedRecords = safe(
     'opened record',
-    () => openedRecordTargets(definition),
+    () => openedRecordTargets(asCompiled()),
     [],
   );
   const openedRemovals = safe(
@@ -2636,6 +2851,38 @@ function formOffers(definition: unknown): {
       billedTypes: [],
       invoices: [],
     },
+  );
+  const queryLists = safe(
+    'query lists',
+    () => companyQueryOffers(definition, relationLabels(definition), catalogue),
+    [],
+  );
+  const querySources = safe(
+    'query sources',
+    () => companyQuerySourceOffers(catalogue),
+    [],
+  );
+  const programs = safe(
+    'programs',
+    () =>
+      (
+        (definition as { logicBlocks?: readonly LogicBlockDefinition[] })
+          .logicBlocks ?? []
+      )
+        .filter((block) => !isCompanyRule(block) && !isDrawing(block))
+        .map(({ compiled, ...block }) => {
+          void compiled;
+          return block;
+        }),
+    [],
+  );
+  const idlePrograms = safe(
+    'idle programs',
+    () => {
+      const queries = companyQueries(definition);
+      return queries.ids.filter((id) => typeof queries.of(id) === 'string');
+    },
+    [],
   );
   const lineBilling = safe(
     'line billing',
@@ -2682,7 +2929,7 @@ function formOffers(definition: unknown): {
   );
   const madeTotals = safe(
     'totals of what a button made',
-    () => madeTotalOffers(definition),
+    () => madeTotalOffers(asCompiled()),
     [],
   );
   const timeBilling = safe(
@@ -2718,6 +2965,11 @@ function formOffers(definition: unknown): {
   const bookingSlotExchange = safe(
     'booking role exchange',
     () => slotExchangeTargets(definition),
+    [],
+  );
+  const bookingSlotLate = safe(
+    'booking role late hand-over',
+    () => slotLateTargets(definition),
     [],
   );
   const bookingSlotCorrections = safe(
@@ -2783,6 +3035,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
     ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
+    ...(bookingSlotLate.length ? { bookingSlotLate } : {}),
     ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
@@ -2800,6 +3053,10 @@ function formOffers(definition: unknown): {
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),
+    ...(queryLists.length ? { queryLists } : {}),
+    ...(querySources.length ? { querySources } : {}),
+    ...(programs.length ? { programs } : {}),
+    ...(idlePrograms.length ? { idlePrograms } : {}),
   };
 }
 
@@ -3125,4 +3382,18 @@ function postingRuleTargetsOf(
       ];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+}
+
+/** CODE-SCREEN-1: nothing at all for a design without a drawing. */
+function drawingsOf(definition: object): {
+  readonly drawings?: NonNullable<CustomizationTargets['drawings']>;
+} {
+  const { logicBlocks = [] } = definition as {
+    logicBlocks?: readonly LogicBlockDefinition[];
+  };
+  const drawings = logicBlocks.filter(isDrawing).map((block) => {
+    const list = drawnListOf(definition, block);
+    return typeof list === 'string' ? { ...block, idle: list } : block;
+  });
+  return drawings.length ? { drawings } : {};
 }

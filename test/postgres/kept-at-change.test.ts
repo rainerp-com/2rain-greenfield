@@ -73,7 +73,15 @@ test(
           assert.match(said, /Its stock still stands at the old place/u);
           await y.transfer(y.main, y.second);
           const [done, , asked] = await choose(y.second);
-          assert.match(asked, /From Main to Second\. No stock moves/u);
+          // Each test made a “Main” and a “Second”: their codes tell them apart.
+          const place = (name: string, id: string) =>
+            `${name} · L-${id.slice(0, 8)}`;
+          assert.ok(
+            asked.includes(
+              `From ${place('Main', y.main)} to ${place('Second', y.second)}. No stock moves`,
+            ),
+            asked,
+          );
           assert.equal(done, 303);
           assert.equal(await keptAtOf(pump), y.second);
         },

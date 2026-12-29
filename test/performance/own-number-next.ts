@@ -29,7 +29,12 @@ import {
 import type { Pool } from 'pg';
 
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
-import type { NumberingPlace } from '../../packages/postgres-provider/src/give-numbers.js';
+import { numbersOf } from '../helpers/engine-press.js';
+
+interface Next {
+  readonly carry: string;
+  readonly digest: string;
+}
 import { typedNumberPattern } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
@@ -177,46 +182,31 @@ withEphemeralPostgres(
       await repeated('a create', 15, () =>
         world.create(JOBS, { title: 'After' }),
       );
+      const numbers = numbersOf(app.runtime, JOBS, COMPANY);
       await repeated('asked by the list', 5, () =>
         app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
-          (view) =>
-            app.runtime.recordNumbers.offer(
-              view,
-              `${N}entity.${JOBS}`,
-              COMPANY,
-            ),
+          (view) => numbers.offer(view),
         ),
       );
-      const press = (most?: number, after?: NumberingPlace) =>
+      const press = (after?: Next) =>
         app.runtime.entry.run(
           { headers: { cookie: 'northstar-demo-actor=manager' } },
-          (view) =>
-            app.runtime.recordNumbers.give(view, {
-              entityId: `${N}entity.${JOBS}`,
-              company: COMPANY,
-              requestKey: randomUUID(),
-              ...(most && { most }),
-              ...(after && { after }),
-            }),
+          (view) => (after ? numbers.goOn(view, after) : numbers.give(view)),
         );
-      await timed('the reading of the old records, and one of them', () =>
-        press(1),
-      );
-      await timed('one part: the reading, and 25 of them', () => press(25));
       if (WHOLE) {
         const took: number[] = [];
         const start = performance.now();
         let given = 0;
-        let after: NumberingPlace | undefined;
+        let after: Next | undefined;
         do {
           const began = performance.now();
-          const done = await press(undefined, after);
+          const done = await press(after);
           took.push(performance.now() - began);
-          if (typeof done !== 'object' || done.stopped)
+          if (!done || typeof done !== 'object' || done.stopped)
             throw new Error(JSON.stringify(done));
           given += done.given;
-          after = done.next;
+          after = done.next ?? undefined;
           if (took.length % 20 === 0)
             console.log(
               `after ${String(took.length)} presses: ${String(given)}`,
@@ -236,7 +226,10 @@ withEphemeralPostgres(
         return;
       }
       const pressed = await timed('one press of “Give numbers”', () => press());
-      console.log('it gave', typeof pressed === 'object' && pressed.given);
+      console.log(
+        'it gave',
+        pressed && typeof pressed === 'object' && pressed.given,
+      );
       await timed('20 people at once, all of them', () =>
         Promise.all(
           Array.from({ length: 20 }, () =>

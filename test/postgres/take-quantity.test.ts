@@ -294,7 +294,7 @@ test('TAKE-QUANTITY-1: a person takes a chosen quantity and reads what is still 
           return (await response.text()).replaceAll('&#39;', "'");
         };
         const panel = (html: string) =>
-          /<section class="panel" data-line-position=.*?<\/section>/su.exec(
+          /<section class="panel"[^>]* data-record-part="[^"]*northstar\.outstanding:source\.(?:taken_and_owed|slip_still_out)"[^>]*>.*?<\/section>/su.exec(
             html,
           )?.[0] ?? '';
         const words = (html: string) =>

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-730 (estimate 600 s)
+// postgres-suite: postgres-834 (estimate 600 s)
 /**
  * STARTER-2, by clicking: a company with every step of the starter buys, sells,
  * bills, takes back and credits. Every figure is worked out by hand.

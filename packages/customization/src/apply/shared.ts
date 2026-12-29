@@ -51,6 +51,9 @@ export type CustomizationRefusalCode =
   | 'CUSTOMIZE_TIME_CLOCK_INVALID'
   | 'CUSTOMIZE_WORK_LOG_INVALID'
   | 'CUSTOMIZE_GUARD_MOVE_INVALID'
+  | 'CUSTOMIZE_FAR_DATES_INVALID'
+  | 'CUSTOMIZE_COMPANY_LOOK_INVALID'
+  | 'CUSTOMIZE_OWN_COMPANY_BILLS_INVALID'
   | 'CUSTOMIZE_LINK_LATER_INVALID'
   | 'CUSTOMIZE_CLOCK_START_INVALID'
   | 'CUSTOMIZE_DUE_TERMS_INVALID'
@@ -107,6 +110,15 @@ export function isTenantId(id: string): boolean {
     : false;
 }
 
+/** A list that nobody arranged yet: its columns are not written down. */
+export const isListWithoutColumns = (
+  surface: Readonly<Json>,
+  surfaceId: string,
+): boolean =>
+  surface.surfaceId === surfaceId &&
+  surface.surfaceRole === 'list' &&
+  !surface.list;
+
 export type Outcome =
   | Omit<CustomizationRefusal, 'patchIndex' | 'memberIndex' | 'memberTitle'>
   | UnsupportedCustomization;
@@ -134,12 +146,14 @@ export function recordTypeEntityId(
   return `${namespace}:entity.${TENANT_LOCAL_PREFIX}${key ?? slug(label)}`;
 }
 
-/** The record type `addLineTable` creates for a header's lines. */
+/** The record type `addLineTable` creates for a header's lines: the first is
+ * `<header>_lines`, a further one has its label, and a stored key wins. */
 export function lineTableEntityId(
   headerEntityId: string,
   additionalLabel?: string,
+  key?: string,
 ): string {
-  return `${headerEntityId}_${additionalLabel === undefined ? 'lines' : slug(additionalLabel)}`;
+  return `${headerEntityId}_${key ?? (additionalLabel === undefined ? 'lines' : slug(additionalLabel))}`;
 }
 
 export function nextOrder(entries: Json[]): number {

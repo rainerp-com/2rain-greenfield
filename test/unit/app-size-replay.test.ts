@@ -1,7 +1,7 @@
 /**
- * APP-SIZE-1, cure 2: a design with any number of saved changes can be saved
- * again. The recorded changes are compiled in parts, each release is proved
- * against its record, and the steps are kept packed. A stand-in for the
+ * APP-SIZE-1, cure 2: any number of changes can be compiled one after another,
+ * in parts, and the steps are kept packed. WRITTEN-AT-APPLY-1: recorded, live
+ * changes are no longer among them. A stand-in for the
  * isolated worker: no compile runs here.
  */
 import assert from 'node:assert/strict';
@@ -10,10 +10,8 @@ import test from 'node:test';
 import {
   compileInSandboxWithStepCache,
   createSandboxStepCache,
-  replayInSandbox,
   SandboxFailure,
   SANDBOX_STEPS_PER_COMPILE,
-  stepCacheHoldsChain,
   type SandboxRequest,
   type SandboxResponse,
 } from '../../packages/customization/src/index.js';
@@ -74,37 +72,22 @@ function worker({
   };
   return { parts, compile };
 }
-const proving = () => {
-  const proved: number[] = [];
-  return {
-    proved,
-    prove: (index: number, found: string | undefined) => {
-      proved.push(index);
-      if (found !== root(index))
-        throw new Error(`not proved: ${String(index)}`);
-    },
-  };
-};
 const upTo = (length: number) => Array.from({ length }, (_, index) => index);
 
-test('ninety saved changes are compiled in parts, each from the last proved release, and then kept', async () => {
+test('ninety changes are compiled in parts, each from the release before it, and then kept', async () => {
   const cache = createSandboxStepCache();
   const { parts, compile } = worker();
-  const { proved, prove } = proving();
-  const replayed = await replayInSandbox(
+  const made = await compileInSandboxWithStepCache(
     request(chainOf(90)),
     cache,
     {},
-    prove,
     compile,
   );
-  assert.ok(replayed.status === 'compiled');
-  // Only the last two are handed back, and proved once more.
+  assert.ok(made.status === 'compiled');
   assert.deepEqual(
-    replayed.last.map(({ release }) => release.releaseRoot),
-    [root(88), root(89)],
+    made.steps.map(({ release }) => release.releaseRoot),
+    upTo(90).map(root),
   );
-  assert.deepEqual(proved, [...upTo(90), 88, 89]);
   assert.ok(
     parts.every(({ from, to }) => to - from <= SANDBOX_STEPS_PER_COMPILE),
   );
@@ -113,14 +96,19 @@ test('ninety saved changes are compiled in parts, each from the last proved rele
     parts.map(({ from }) => (from ? root(from - 1) : 'tip')),
   );
   assert.equal(cache.size, 90);
-  // The next save compiles its own change and nothing else.
-  const again = proving();
-  await replayInSandbox(request(chainOf(90)), cache, {}, again.prove, compile);
-  assert.deepEqual(again.proved, [...upTo(90), 88, 89]);
   const before = parts.length;
+  await compileInSandboxWithStepCache(request(chainOf(90)), cache, {}, compile);
+  assert.equal(parts.length, before, 'a kept change was compiled again');
+  // WRITTEN-AT-APPLY-1: a save compiles its own change and nothing else, also
+  // on a server that has kept nothing.
   await compileInSandboxWithStepCache(
-    { ...request(chainOf(91)), startAt: 90, tip: replayed.last[1]!.release },
-    cache,
+    {
+      ...request(chainOf(91)),
+      base: 'tip',
+      startAt: 90,
+      tip: made.steps.at(-1)!.release,
+    },
+    createSandboxStepCache(),
     {},
     compile,
   );
@@ -130,37 +118,13 @@ test('ninety saved changes are compiled in parts, each from the last proved rele
   );
 });
 
-test('a release that is not the recorded one is refused, compiled now or kept from before, and nothing is built on it', async () => {
-  const wrong = 20;
-  const { parts, compile } = worker({
-    rootOf: (index) => (index === wrong ? 'another release' : root(index)),
-  });
-  const cache = createSandboxStepCache();
-  const replay = () =>
-    replayInSandbox(request(chainOf(60)), cache, {}, proving().prove, compile);
-  await assert.rejects(
-    replay,
-    /not proved: 20/u,
-    'a wrong release was built on',
-  );
-  assert.ok(parts.every(({ from }) => from <= wrong));
-  // The same steps, kept by somebody who did not ask for a proof.
-  await compileInSandboxWithStepCache(request(chainOf(60)), cache, {}, compile);
-  await assert.rejects(
-    replay,
-    /not proved: 20/u,
-    'a kept release was not proved',
-  );
-});
-
 test('a part that is too much for one compile is tried again smaller, down to one change', async () => {
   for (const fails of ['SANDBOX_TIMED_OUT', 'SANDBOX_CRASHED'] as const) {
     const { parts, compile } = worker({ most: 3, fails });
-    const replayed = await replayInSandbox(
+    const replayed = await compileInSandboxWithStepCache(
       request(chainOf(20)),
       createSandboxStepCache(),
       {},
-      proving().prove,
       compile,
     );
     assert.equal(replayed.status, 'compiled');
@@ -170,11 +134,10 @@ test('a part that is too much for one compile is tried again smaller, down to on
     );
   }
   await assert.rejects(
-    replayInSandbox(
+    compileInSandboxWithStepCache(
       request(chainOf(20)),
       createSandboxStepCache(),
       {},
-      proving().prove,
       worker({ most: 0 }).compile,
     ),
     /too much at once/u,
@@ -184,11 +147,10 @@ test('a part that is too much for one compile is tried again smaller, down to on
 test('an answer for fewer changes than asked never stands for all of them', async () => {
   const { compile } = worker();
   await assert.rejects(
-    replayInSandbox(
+    compileInSandboxWithStepCache(
       request(chainOf(5)),
       createSandboxStepCache(),
       {},
-      proving().prove,
       async (input) => {
         const answer = await compile(input);
         return answer.status === 'compiled'
@@ -220,17 +182,15 @@ test('a store that is full drops what was used longest ago, and never the beginn
   // Room for about ten steps.
   const cache = createSandboxStepCache(undefined, 10 * (bytes + 200));
   const replay = (name: string, length: number) =>
-    replayInSandbox(
+    compileInSandboxWithStepCache(
       request(chainOf(length, name)),
       cache,
       {},
-      proving().prove,
       compile,
     );
   await replay('older', 6);
   await replay('design', 8);
   assert.ok(cache.bytes <= cache.maximumBytes);
-  assert.ok(stepCacheHoldsChain(cache, 8) && !stepCacheHoldsChain(cache, 11));
   let before = parts.length;
   await replay('design', 8);
   assert.equal(parts.length, before, 'the design in use was dropped');

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import { applyNumbering } from '../apply/declare-numbering.js';
 import { numberingOffers, type NumberingOffer } from '../own-numbering.js';
 import { defineChangeKind } from './descriptor.js';
@@ -37,8 +38,14 @@ export const NumberingPatch = z.strictObject({
   /** Written when the change is drafted, never by its author: how many values
    * stand in the field in another form, for whoever approves it. */
   notCounted: z.int().min(1).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
-const NumberingDraft = NumberingPatch.omit({ notCounted: true });
+const NumberingDraft = NumberingPatch.omit({
+  notCounted: true,
+  buttons: true,
+});
 
 /** CHANGE-KIND-SCAFFOLD-1 descriptor: one schema for the form and the drafter. */
 export const numberingKind = defineChangeKind({
@@ -53,6 +60,10 @@ export const numberingKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'numberingOffers', offers: numberingOffers },
+  brings: (patch) => ({
+    entityId: patch.entity,
+    acts: [{ action: 'giveNumbers' }],
+  }),
   apply: applyNumbering,
   drafter: {
     input: NumberingDraft,

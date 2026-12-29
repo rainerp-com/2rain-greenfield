@@ -103,10 +103,13 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_KEPT_LINKS_INVALID: true,
   CUSTOMIZE_LINK_LATER_INVALID: true,
   CUSTOMIZE_CHANGE_HISTORY_INVALID: true,
+  // GOING-OUT-1: another record type or number is all it takes.
+  CUSTOMIZE_FAR_DATES_INVALID: true,
   CUSTOMIZE_FILE_IMPORT_INVALID: true,
   CUSTOMIZE_BUDGET_INVALID: true,
   // FIRST-PAGE-1: every refusal names what to choose instead.
   CUSTOMIZE_FIRST_PAGE_INVALID: true,
+  CUSTOMIZE_COMPANY_LOOK_INVALID: true,
   CUSTOMIZE_STEP_DEADLINE_INVALID: true,
   CUSTOMIZE_FOLLOWER_INVALID: false,
   // NUMBER-OWN-1: every refusal names what to correct.
@@ -181,6 +184,8 @@ const EXPECTED_REPAIRABLE: Readonly<
   CUSTOMIZE_OPEN_BILLS_INVALID: false,
   // BOOKS-MONTH-1: another listed pair, or the other choice, can be right.
   CUSTOMIZE_MONTHLY_BOOKS_INVALID: true,
+  // INTERCO-BILL-1: another listed pair or other listed cells can be right.
+  CUSTOMIZE_OWN_COMPANY_BILLS_INVALID: true,
   // SMALL-GAPS-271: only a listed link, amount and stages.
   CUSTOMIZE_ORDERED_COST_INVALID: false,
   CUSTOMIZE_MADE_PLAN_INVALID: false,

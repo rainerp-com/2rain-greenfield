@@ -20,7 +20,14 @@ import { chromium } from '@playwright/test';
 import { contactHandler } from '../../apps/api/src/contact-http.js';
 import { draftCustomerLink } from '../../packages/customization/src/customer-link.js';
 import { company, withCustomerLink } from '../helpers/customer-link-fixture.js';
-import { at, id, readLinkWorld, TYPE } from '../helpers/read-link-world.js';
+import {
+  LINES,
+  TYPE,
+  at,
+  id,
+  readLinkWorld,
+} from '../helpers/read-link-world.js';
+import { LINKS_LIST, linksAgain } from '../helpers/links-again.js';
 
 test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'read-link-'));
@@ -301,25 +308,12 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
             });
             assert.equal(await w.open(link), null, 'read after the change');
             assert.equal(await w.open(done), null, 'read after the change');
-            const list = () =>
-              f.app.runtime.entry.run({}, (view) =>
-                f.app.runtime.documents!.contactLinksEnded!(view, {
-                  companyId: company,
-                  entityId: id('entity.' + TYPE),
-                }),
-              );
-            const count = () =>
-              f.app.runtime.entry.run({}, (view) =>
-                f.app.runtime.documents!.contactLinksEndedCount!(view, {
-                  companyId: company,
-                  entityId: id('entity.' + TYPE),
-                }),
-              );
+            const again = linksAgain(f, company);
+            await again.make();
+            const list = () => again.read();
             let listed = await list();
-            assert.equal(listed.next, null);
-            assert.equal(await count(), listed.links.length);
             const of = (record: string) =>
-              listed.links.filter((row) => row.recordId === record);
+              listed.filter((row) => row.recordId === record);
             assert.equal(of(unanswered.record).length, 1);
             assert.deepEqual(
               of(q.record).map((row) => row.versionId),
@@ -342,13 +336,46 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
             );
             assert.equal(of(q.record)[0]!.lapsed, null);
             await w.clock(Date.now());
+            // Who may not open the lines of a quote is not told what stands of
+            // its link: the page opens on what is left and says what is not.
+            const opened = async () => {
+              const answer = await fetch(
+                `${f.app.baseUrl}/?${new URLSearchParams({
+                  surface: LINKS_LIST,
+                  [id(`parameter.${TYPE}_list_legal_entity_scope`)]: company,
+                }).toString()}`,
+                { headers: { cookie: 'northstar-demo-actor=manager' } },
+              );
+              const html = await answer.text();
+              return {
+                status: answer.status,
+                said: html
+                  .replace(/<script[\s\S]*?<\/script>/gu, ' ')
+                  .replace(/<[^>]+>/gu, ' ')
+                  .replace(/\s+/gu, ' '),
+              };
+            };
+            const lines = (value: string) =>
+              f.pool.query(
+                `UPDATE platform.current_policy_permission_grants SET revoked_at=${value} WHERE (tenant_id,environment_id,permission_id)=($1,$2,$3)`,
+                [...w.scope, id(`permission.${LINES}_read`)],
+              );
+            assert.doesNotMatch((await opened()).said, /not shown to you/u);
+            assert.ok((await lines('now()')).rowCount);
+            try {
+              const { status, said } = await opened();
+              assert.equal(status, 200, said.slice(0, 600));
+              assert.match(said, /Still to read/u);
+              assert.match(said, /Now[^.]*: not shown to you\./u);
+            } finally {
+              await lines('NULL');
+            }
             const right = await f.pool.query(
               `DELETE FROM platform.current_policy_permission_grants WHERE (tenant_id,environment_id,permission_id)=($1,$2,'northstar.contacts:permission.issue') RETURNING *`,
               w.scope,
             );
-            assert.equal(
-              await count(),
-              0,
+            await assert.rejects(
+              list(),
               'a person who may not send these links read how many there are',
             );
             for (const grant of right.rows as Record<string, unknown>[])
@@ -356,8 +383,8 @@ test('READ-LINK-90-1 by clicking', { timeout: 1_200_000 }, async (t) => {
                 'INSERT INTO platform.current_policy_permission_grants SELECT * FROM jsonb_populate_record(NULL::platform.current_policy_permission_grants,$1)',
                 [JSON.stringify(grant)],
               );
-            const again = await w.send(q.record, q.version, look.definitionId);
-            assert.ok(await w.seen((await w.open(again))!));
+            const anew = await w.send(q.record, q.version, look.definitionId);
+            assert.ok(await w.seen((await w.open(anew))!));
           },
         );
       },

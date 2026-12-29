@@ -33,12 +33,9 @@
       "${escapeHtml(entityLabel(context.surface))}": 1,
       "${escapeHtml(label)}": 1,
       "${escapeHtml(title)}": 10,
-      "${title}": 4,
       "' +": 1,
-      "Due": 1,
-      "Late": 1,
-      "Reminders to send": 1,
-      "Send this email?": 1
+      "Send this email?": 1,
+      "${title}": 1
     },
     "apps/web/src/customize-screen.ts": {
       "${escapeHtml(`Calculate a field of ${target.label}`)}": 1,
@@ -49,9 +46,6 @@
     "apps/web/src/document-editor.ts": {
       "Document saved": 2
     },
-    "apps/web/src/file-import-page.ts": {
-      "Import ${h(target.entityLabel)} from a file": 1
-    },
     "apps/web/src/link-change.ts": {
       "${escapeHtml(title)}": 1
     },
@@ -60,12 +54,11 @@
     },
     "apps/web/src/surface-composition.ts": {
       "${cell(header.title)}": 1,
+      "${h(page.title)}": 1,
       "${h(taskLabel(session.action, renderData))}": 1,
-      "${h(title)}": 5,
-      "What the pick list is made of": 1
+      "${h(title)}": 1
     },
     "apps/web/src/surface-runtime.ts": {
-      "${LINKS_TO_SEND_TITLE}": 1,
       "${escapeHtml(STOCK_NUMBER_TITLE)}": 1,
       "${escapeHtml(label)}": 1,
       "${escapeHtml(operation.label)}": 4,
@@ -74,28 +67,15 @@
       "${escapeHtml(selected.label)}": 1,
       "${escapeHtml(title)}": 4,
       "${label}": 1,
-      "${planning ? 'Plan for made parts' : 'Order from this list'}": 1,
       "${title}": 1,
       "' +": 1,
-      "'Cash flow statement'": 2,
-      "'Choose the account'": 1,
-      "'Drafts made'": 1,
       "'Journals that repeat'": 1,
-      "'Made before'": 1,
-      "'Order from this list'": 1,
-      "'Paid before'": 1,
-      "'Paid'": 1,
-      "'Pay several bills'": 1,
-      "'Read the payments'": 1,
       "'Repeat this journal'": 1,
       "Account setup needed": 1,
-      "Approvals": 1,
       "Bill remains a draft": 1,
-      "Cash flow statement": 1,
       "Clock in": 1,
       "Confirm ${escapeHtml(label)}": 1,
       "Confirm ${escapeHtml(operation.label)}": 1,
-      "Correct time": 1,
       "Held money not used": 1,
       "Issue unavailable": 1,
       "Journals that repeat": 1,
@@ -106,92 +86,65 @@
       "Not recorded": 1,
       "Not sent": 1,
       "Not yours to open": 1,
-      "Open bills at the start day": 1,
-      "Pay several bills": 1,
       "Payment not applied": 1,
-      "Plan for made parts": 3,
       "Price not published": 1,
       "Ready to bill": 1,
-      "Ready to bill: ${escapeHtml(label)}": 2,
-      "Ready to check": 1,
-      "Ready to check: ${escapeHtml(selected.label)}": 1,
+      "Ready to bill: ${escapeHtml(label)}": 1,
       "Record approvals": 1,
       "Review lines to add": 1,
       "This line has not been earned": 1,
       "View not available": 2,
-      "repeatName": 2,
-      "works": 1
+      "repeatName": 2
     },
     "apps/web/src/work-plan.ts": {
       "' + h(surface.label) + '": 1,
       "Use these dates": 1
     }
   },
-  "general": {},
+  "general": {
+    "apps/web/src/step-button.ts | ${h(button.title)} | 1": "test/postgres/step-buttons-clicks.test.ts",
+    "apps/web/src/source-report.ts#*": "the report block: the days and choices a reader sets on a report over any source",
+    "apps/web/src/tick-actions.ts | ${h(title)} | 1": "test/postgres/ticked-rows-clicks.test.ts",
+    "'importPage'": "the file import block: which of the pages a company made for the rows of a type",
+    "apps/web/src/customize-screen.ts | Draw a view | 1": "test/postgres/drawing-clicks.test.ts",
+    "DRAWING": "the list block: how a view that is drawn stands: in its frame, as a table, or over the whole window",
+    "DRAWING_DRAFT": "the list block: a drawing not agreed to yet, seen on the view it is of with the reader's own records",
+    "DRAWING_PROGRAM": "the list block: which text of the drawing's program a frame was opened for",
+    "'drawView'": "Customize: the view of any list a drawing starts from",
+    "'changeDrawing'": "Customize: the drawing whose form is opened again",
+    "'queryRows'": "Customize: a query tried with the first rows of the person who writes it",
+    "'copy'": "Customize: a calculation or query opened again as a new one",
+    "'looks'": "Customize itself: which page or list the form for looks and rules is about",
+    "'group'": "the list block: the column a person groups any list by",
+    "'column'": "the list block: the columns a person keeps in sight on any list",
+    "'typing'": "the list block: the row of any list a person types into",
+    "'cell'": "the list block: the value of that row the page starts at",
+    "'saved'": "the list block: the row that was just saved from the list",
+    "MOVE_TIMELINE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_FROM": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_EDGE": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days",
+    "MOVE_DAYS": "the timeline block: which bar of any timeline the Edit form was opened from, and by how many days"
+  },
   "handMadePages": {
     "BOOKS": {
-      "page": "Journals that repeat, Pay several bills, Cash flow statement",
-      "replacedBy": "SMART-LIST-1, TICK-ACT-1, BOOKS-REPORT-1"
-    },
-    "READY_TO_CHECK": {
-      "page": "Ready to check",
-      "replacedBy": "TICK-ACT-1"
-    },
-    "ORDER_FROM_LIST": {
-      "page": "Order from this list, Plan for made parts",
-      "replacedBy": "TICK-ACT-1"
+      "page": "Journals that repeat",
+      "replacedBy": "after TICK-ACT-1"
     },
     "ORDER_FOR": {
       "page": "Order from this list, Plan for made parts",
-      "replacedBy": "TICK-ACT-1"
-    },
-    "'emailReminders'": {
-      "page": "Reminders to send",
       "replacedBy": "TICK-ACT-1"
     },
     "READY_TO_BILL": {
       "page": "Ready to bill",
       "replacedBy": "SMART-LIST-1"
     },
-    "DUE_PARAMETER": {
-      "page": "Due",
-      "replacedBy": "SMART-LIST-1"
-    },
-    "LATE_PARAMETER": {
-      "page": "Late",
-      "replacedBy": "SMART-LIST-1"
-    },
-    "LINKS_TO_SEND": {
-      "page": "Links to send again",
-      "replacedBy": "SMART-LIST-1"
-    },
     "PICK_LIST_PARAMETER": {
-      "page": "Pick list",
-      "replacedBy": "BOOKS-REPORT-1"
+      "page": "What the pick list is made of",
+      "replacedBy": "after BOOKS-REPORT-1"
     },
     "LOT_EXPIRY_PARAMETER": {
       "page": "Expiry dates of lots",
       "replacedBy": "BOOKS-REPORT-1"
-    },
-    "OPENING_BILLS": {
-      "page": "Open bills at the start day",
-      "replacedBy": "IMPORT-BOOKS-1"
-    },
-    "BUDGET_PASTE_PARAMETER": {
-      "page": "Paste rows of a budget",
-      "replacedBy": "IMPORT-BOOKS-1"
-    },
-    "GIVE_NUMBERS_PARAMETER": {
-      "page": "Give numbers",
-      "replacedBy": "BUTTON-ACTS-1"
-    },
-    "'correctTime'": {
-      "page": "Correct time",
-      "replacedBy": "BUTTON-ACTS-1"
-    },
-    "LINE_MOVE_PARAMETER": {
-      "page": "Move a line",
-      "replacedBy": "BUTTON-ACTS-1"
     },
     "OPEN_ACCOUNTS_PARAMETER": {
       "page": "Who owes us, What we owe",
@@ -221,10 +174,6 @@
       "page": "My time",
       "replacedBy": "after SMART-LIST-1"
     },
-    "'approvals'": {
-      "page": "Approvals",
-      "replacedBy": "after SMART-LIST-1"
-    },
     "'recordApprovals'": {
       "page": "Record approvals",
       "replacedBy": "after SMART-LIST-1"
@@ -236,10 +185,6 @@
     "LINK_CHANGE_PARAMETER": {
       "page": "Change what a record is linked to",
       "replacedBy": "after BUTTON-ACTS-1"
-    },
-    "PICK_CHOICE": {
-      "page": "What the pick list is made of",
-      "replacedBy": "BOOKS-REPORT-1"
     },
     "'account'": {
       "page": "Statement of one customer or supplier",
@@ -285,7 +230,6 @@
     "'/staff'",
     "'/staff.css'",
     "'/staff.js'",
-    "'after${String(part)}'",
     "'after'",
     "'archived'",
     "'area'",
@@ -298,7 +242,6 @@
     "'board'",
     "'bounds'",
     "'button'",
-    "'by'",
     "'calculatedDisplay'",
     "'calendar'",
     "'cards'",
@@ -361,7 +304,6 @@
     "'pageSize'",
     "'panX'",
     "'panY'",
-    "'place'",
     "'popup'",
     "'predecessor'",
     "'prices'",
@@ -388,7 +330,6 @@
     "'seen'",
     "'select:${definition.datasetId}'",
     "'sending'",
-    "'show'",
     "'size'",
     "'sort'",
     "'staff-names'",
@@ -403,7 +344,6 @@
     "'timeClock'",
     "'timeline'",
     "'type'",
-    "'undated'",
     "'validation'",
     "'version'",
     "'view'",
@@ -412,18 +352,13 @@
     "'voidPapers'",
     "'without'",
     "'workPlan'",
-    "CHANGES_PARAMETER",
     "FIRST_PAGE_PARAMETER",
     "GUIDE_TOUR_PARAMETER",
     "REST",
     "apps/web/src/app-server.ts#*",
     "apps/web/src/board.ts#*",
     "apps/web/src/calendar.ts#*",
-    "apps/web/src/daily-stock.ts#*",
-    "apps/web/src/due-again.ts#*",
-    "apps/web/src/give-numbers.ts#*",
     "apps/web/src/grouped-report.ts#*",
-    "apps/web/src/line-cost-move.ts#*",
     "apps/web/src/link-change.ts#*",
     "apps/web/src/list-declaration.ts#*",
     "apps/web/src/map-view.ts#*",
@@ -453,6 +388,7 @@
     "declare-document-email.ts": "stood on 27 December 2026",
     "declare-due-terms.ts": "stood on 27 December 2026",
     "declare-due.ts": "stood on 27 December 2026",
+    "declare-far-dates.ts": "the form block: how far ahead a date may lie before any form says so, for a record type (GOING-OUT-1)",
     "declare-file-import.ts": "stood on 27 December 2026",
     "declare-first-page.ts": "stood on 27 December 2026",
     "declare-follower.ts": "stood on 27 December 2026",
@@ -466,6 +402,7 @@
     "declare-monthly-books.ts": "stood on 27 December 2026",
     "declare-numbering.ts": "stood on 27 December 2026",
     "declare-ordered-cost.ts": "stood on 27 December 2026",
+    "declare-own-company-bills.ts": "turns on an engine and says what it copies; its buttons are the button block (INTERCO-BILL-1)",
     "declare-permission-by-name.ts": "stood on 27 December 2026",
     "declare-prepared-bills.ts": "stood on 27 December 2026",
     "declare-result-mark.ts": "stood on 27 December 2026",
@@ -479,7 +416,8 @@
     "index.ts": "stood on 27 December 2026",
     "opening-bills.ts": "stood on 27 December 2026",
     "resource-rows-view.ts": "stood on 27 December 2026",
-    "timeline-view.ts": "stood on 27 December 2026"
+    "timeline-view.ts": "stood on 27 December 2026",
+    "declare-company-look.ts": "the colours, corners and row height of the whole application, from closed lists; it is of the company, not of a page (SCREENS-UPGRADE-1)"
   },
   "monthlyBookParts": ["repeatingJournal", "paymentRun", "cashFlow"]
 }

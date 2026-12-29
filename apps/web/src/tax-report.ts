@@ -5,7 +5,7 @@ import type {
   TaxReportFigure,
   TaxReportGateway,
 } from '../../../packages/postgres-provider/src/tax-report.js';
-import { csvCell } from './list-declaration.js';
+import { csvSheet } from './list-declaration.js';
 import { groupedAmount, zeroAmount } from './open-accounts.js';
 
 export type { TaxReport, TaxReportAnswer, TaxReportGateway };
@@ -229,12 +229,6 @@ const UNPOSTED: Readonly<Record<string, string>> = {
 };
 export const unpostedWords = (reason: string) => UNPOSTED[reason] ?? reason;
 
-/** A figure stays a number; any other text can never start a formula. */
-const cell = (value: string) =>
-  /^-?\d+(\.\d+)?$/u.test(value) ? value : csvCell(value);
-const sheet = (rows: readonly (readonly string[])[]) =>
-  rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
-
 /** The whole report, or the rows behind one figure, as the page shows it. */
 export function taxReportCsv(
   report: TaxReport,
@@ -300,7 +294,7 @@ export function taxReportCsv(
     ? unposted.counts.reduce((sum, row) => sum + row.count, 0)
     : 0;
   if (behind && report.behind)
-    return sheet([
+    return csvSheet([
       ...head,
       ['Figure', TAX_FIGURE_WORDS[behind.figure]],
       [
@@ -329,7 +323,7 @@ export function taxReportCsv(
       ...broken,
       ...counting,
     ]);
-  return sheet([
+  return csvSheet([
     ...head,
     [],
     [

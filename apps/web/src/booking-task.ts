@@ -1536,6 +1536,9 @@ export function intervalValue(value: string) {
  * inputs, so every bookable record has them without a new release. */
 export const WHEN_AT = 'bookingWhen';
 export const WHEN_OFFSET = 'bookingWhenOffset';
+/** GOING-OUT-1: the new end of what goes out after its booked one. */
+export const NEW_END = 'bookingNewEnd';
+export const NEW_END_OFFSET = 'bookingNewEndOffset';
 
 /** The booking a Task's first step acts on, from the live release. */
 export interface StepBooking {
@@ -2053,4 +2056,44 @@ export async function notAvailable(
     return null;
   }
   return reasons;
+}
+
+/**
+ * GOING-OUT-1: the booking a hand-over acts on, where its booked end has passed
+ * and its role goes out all the same with a new one; else null.
+ */
+export function endPassed(
+  view: RequestRuntimeView,
+  action: Action,
+  bookings: LiveBookings | undefined,
+  now: number,
+): LiveBooking | null {
+  const booking = firstStepBooking(view, action) as
+    (StepBooking & { slotId?: string; lateEnd?: boolean }) | undefined;
+  const live =
+    booking?.operation === 'start' &&
+    booking.lateEnd &&
+    booking.slotId &&
+    bookings?.status === 'ready'
+      ? bookings.slots.get(booking.slotId)
+      : undefined;
+  // The clock of the bookings said so already, or it is said now.
+  const over =
+    live &&
+    ((bookings?.status === 'ready' &&
+      bookings.lapsed?.slots.has(live.slotId)) ||
+      Date.parse(live.agreed.end) <= now);
+  return live?.state === 'confirmed' && over ? live : null;
+}
+/** The record's own Change dates of that role, whose review the hand-over
+ * shows, with the interval it would send: the same start, the new end. */
+export function newEndAs(
+  actions: SurfaceComposition['actions'],
+  slotId: string,
+): { readonly action: Action; readonly inputId: string } | null {
+  for (const action of actions) {
+    const input = action.inputs.find((i) => i.periodOf?.slotId === slotId);
+    if (input) return { action, inputId: input.inputId };
+  }
+  return null;
 }

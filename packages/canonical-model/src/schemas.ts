@@ -1,4 +1,5 @@
 import { CustodyBinding } from './custody-schema.js';
+import { LIST_FILE_DATES } from './list-file.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
@@ -35,6 +36,7 @@ import {
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { StockCostBinding } from './stock-cost.js';
 import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
+import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
@@ -80,10 +82,16 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
+import {
+  SOURCE_REPORT_VERSION,
+  SourceReportChoicesSchema,
+} from './source-report.js';
 import { monthlyBookSchemas } from './monthly-books.js';
+import { ownCompanyBillSchemas } from './own-company-bills.js';
 import { catalogPricingSchemas } from './catalog-pricing.js';
 import { orderedCostSchemas } from './ordered-cost.js';
 import { dueAgainSchemas } from './due-again-schema.js';
@@ -92,7 +100,10 @@ import {
   MAXIMUM_LINKED_FILTERS,
   MAXIMUM_LINKED_VALUES,
 } from './linked-view-filter.js';
+import { boundConditionSchema, conditionSchema } from './condition.js';
+import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
+import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
@@ -815,6 +826,15 @@ export const ApprovalAmountSchema = z.strictObject({
   currencyCode: CurrencyCodeSchema.optional(),
   fieldId: CanonicalIdSchema.optional(),
 });
+/**
+ * BILL-CONTROL-1: asked, whatever the amount, while a line of the record is over
+ * a limit: who lets it through. A step of its own, before those by amount.
+ */
+export const ApprovalLinesSchema = z.strictObject({
+  approver: ApprovalStepSchema.shape.approver,
+  checks: z.array(LineLimitSchema).min(1).max(MAX_LINE_LIMITS),
+  relationId: CanonicalIdSchema,
+});
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
@@ -823,6 +843,7 @@ const moveApprovalDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
+  lines: ApprovalLinesSchema.optional(),
   requesterMayDecide: z.boolean().optional(),
   schemaVersion: nodeVersion,
   steps: z.array(ApprovalStepSchema).min(1).max(MAX_APPROVAL_STEPS).optional(),
@@ -1872,6 +1893,9 @@ const listColumn = z.strictObject({
   field: CanonicalIdSchema,
   /** The column names a declared relation instead of a stored field. */
   relation: z.literal(true).optional(),
+  /** SMART-LIST-1: `field` is a figure an engine declares of the listed record
+   * (`engine-sources.ts`); it is read by the engine, never by the query. */
+  figure: z.literal(true).optional(),
   role: z.enum(['title', 'value', 'status']),
   priority: boundedOrderKey,
   sortable: z.boolean(),
@@ -1905,9 +1929,10 @@ const listColumn = z.strictObject({
   overdue: z.strictObject({ view: CanonicalIdSchema }).optional(),
   /**
    * RUNNING-CHARGE: the cell is the running charge (before tax) that a bound
-   * rate plan's quote query reads for the row's record, under the viewer's
-   * own grants, after paging. Its `field` is that query's explanation result.
-   * Optional v6 key (ADR-0047 §7).
+   * rate plan's quote query reads for the row's record. Its `field` is that
+   * query's explanation result. Optional v6 key (ADR-0047 §7). SMART-LIST-1: the
+   * older spelling of the figure `northstar.charge` (`charge-figure-source.ts`),
+   * kept as companies stored it; a new column says `figure`.
    */
   charge: z
     .strictObject({ query: compositionReference('queryReference') })
@@ -2305,10 +2330,26 @@ const listMadePlan = z.strictObject({
   draft: CanonicalIdSchema.optional(),
   neededOn: CanonicalIdSchema.optional(),
 });
+const conditionScalars = {
+  canonicalId: CanonicalIdSchema,
+  currencyCode: CurrencyCodeSchema,
+  date: IsoDateValueSchema,
+  decimal: CanonicalSignedDecimalStringSchema,
+  integer: CanonicalIntegerStringSchema,
+};
+/** SMART-LIST-1: the one language of conditions, as a design writes it. */
+export const ConditionSchema = conditionSchema(conditionScalars);
+export const BoundConditionSchema = boundConditionSchema(conditionScalars);
 export const SurfaceListSchema = z.strictObject({
   kind: z.literal('surfaceList'),
   schemaVersion: v6NodeVersion,
   pageSize: z.int().min(1).max(100),
+  /**
+   * SMART-LIST-1: the rows are those of an engine's source (`engine-sources.ts`)
+   * and not the records of the surface's query, which only says in which
+   * company the page is. Each column's `field` is then a column of the source.
+   */
+  source: z.strictObject({ sourceId: CanonicalIdSchema }).optional(),
   columns: z.array(listColumn).min(1).max(16),
   defaultSort: listSort,
   views: z
@@ -2334,6 +2375,19 @@ export const SurfaceListSchema = z.strictObject({
           .min(1)
           .max(MAXIMUM_LINKED_FILTERS)
           .optional(),
+        /** SMART-LIST-1: by a condition (`condition.ts`). */
+        conditions: BoundConditionSchema.optional(),
+        /** SMART-LIST-1: columns added up under the rows of this view. */
+        totals: z
+          .array(CanonicalIdSchema)
+          .min(1)
+          .max(MAXIMUM_VIEW_TOTALS)
+          .optional(),
+        /** FIND-AND-NOTICE-1: the words told to the person a link of these
+         * records names (`notice-source.ts`). */
+        tells: z.string().min(1).max(160).optional(),
+        /** BILL-CONTROL-1: the view is a file for another program (`list-file.ts`). */
+        file: z.strictObject({ dates: z.enum(LIST_FILE_DATES) }).optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({
@@ -2786,11 +2840,27 @@ export const ReportBodyV4Schema = ReportBodyV3Schema.extend({
   columns: ReportColumnAxisSchema.optional(),
   subtotals: z.literal('firstDimension').optional(),
 });
+/** BOOKS-REPORT-1: a report over what an engine lists. It stands beside a list,
+ * which gives it its page, its company and the right to open it; its rows are
+ * the engine's, under the engine's own right. The keys of a report over
+ * records stay, empty: whoever reads those finds nothing of a record here. */
+export const ReportBodyV5Schema = z.strictObject({
+  version: z.literal(SOURCE_REPORT_VERSION),
+  source: ReportBodyV2Schema.shape.source,
+  engine: SourceReportChoicesSchema,
+  dimensions: z.tuple([]),
+  filters: z.tuple([]),
+  measures: z.tuple([]),
+  outputs: reportOutputs,
+  links: z.tuple([]),
+  operands: z.tuple([]),
+});
 export const ReportBodySchema = z.discriminatedUnion('version', [
   ReportBodyV1Schema,
   ReportBodyV2Schema,
   ReportBodyV3Schema,
   ReportBodyV4Schema,
+  ReportBodyV5Schema,
 ]);
 export const ReportRevisionSchema = z.strictObject({
   reportId: CanonicalIdSchema,
@@ -2819,6 +2889,7 @@ export type ReportBodyV1 = z.infer<typeof ReportBodyV1Schema>;
 export type ReportBodyV2 = z.infer<typeof ReportBodyV2Schema>;
 export type ReportBodyV3 = z.infer<typeof ReportBodyV3Schema>;
 export type ReportBodyV4 = z.infer<typeof ReportBodyV4Schema>;
+export type ReportBodyV5 = z.infer<typeof ReportBodyV5Schema>;
 export type ReportColumnAxis = z.infer<typeof ReportColumnAxisSchema>;
 export type LinkedReportBody = ReportBodyV2 | ReportBodyV3 | ReportBodyV4;
 export type ReportDimension = z.infer<typeof ReportDimensionSchema>;
@@ -3795,13 +3866,18 @@ const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
-const changeHistory = changeHistorySchemas(CanonicalIdSchema);
+const changeHistory = {
+  ...changeHistorySchemas(CanonicalIdSchema),
+  ...farDatesSchemas(CanonicalIdSchema),
+};
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
 const companyBudget = companyBudgetSchemas(CanonicalIdSchema);
 // BOOKS-MONTH-1: which parts of the monthly books a company added.
 const monthlyBooks = monthlyBookSchemas(CanonicalIdSchema);
+// INTERCO-BILL-1: which bill type an invoice becomes in our other companies.
+const ownCompanyBills = ownCompanyBillSchemas(CanonicalIdSchema);
 // PRICES-HOME-1: how the catalog prices a line, where no document says it.
 const catalogPricing = catalogPricingSchemas(CanonicalIdSchema);
 // SEND-MAIL-1: which documents can be sent by email.
@@ -4191,9 +4267,26 @@ export const WorkflowDefinitionSchema = z.strictObject({
   grants: z.strictObject({
     operations: workflowGrantIds,
     queries: workflowGrantIds,
+    /**
+     * CODE-FLOW-1: the acts the body may PROPOSE to a person; it never runs
+     * one. Present, also empty: the body may wait with branches as well.
+     * Absent: the workflow is what it was, to the byte.
+     */
+    proposes: workflowGrantIds.optional(),
+    /**
+     * CODE-FLOW-1: sources and figures of engines (`engine-sources.ts`) the
+     * body may read, as `queries` are. Absent: none.
+     */
+    reads: workflowGrantIds.min(1).optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
+/** CODE-FLOW-1: instead of a definition in a change: this one is taken off. */
+export const WorkflowTakenOffSchema = z.strictObject({
+  workflowId: WorkflowDefinitionSchema.shape.workflowId,
+  takenOff: z.literal(true),
+});
+export type WorkflowTakenOff = z.infer<typeof WorkflowTakenOffSchema>;
 
 const workflows = z
   .array(WorkflowDefinitionSchema)
@@ -4207,14 +4300,23 @@ const workflows = z
   )
   .optional();
 
-export const WorkflowProjectionSchema = z.strictObject({
-  kind: z.literal('workflowPayload'),
-  schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
-  workflows: z
-    .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
-    .min(1)
-    .max(32),
-});
+export const WorkflowProjectionSchema = z
+  .strictObject({
+    kind: z.literal('workflowPayload'),
+    schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
+    workflows: z
+      .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
+      .max(32),
+    /** CODE-FLOW-1: those of the design that rest in this release. */
+    resting: z
+      .array(WorkflowDefinitionSchema.shape.workflowId)
+      .min(1)
+      .max(32)
+      .optional(),
+  })
+  .refine(({ workflows, resting }) => workflows.length > 0 || resting, {
+    message: 'A workflow projection names at least one workflow',
+  });
 
 /** ROLE-CHOICES-1: sorted, each once, so one selection has one spelling. */
 export const RoleChoicesSchema = z
@@ -4339,11 +4441,14 @@ const v6NormalizedShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
+  companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
+  ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
   ...postingRules,
@@ -4539,11 +4644,14 @@ const v6AuthoredShape = {
   ...recordFollowers,
   ...orderedCosts,
   ...firstPages,
+  /** SCREENS-UPGRADE-1: how the application looks, from closed lists. */
+  companyLook: CompanyLookSchema.optional(),
   ...stepDeadlines,
   ...changeHistory,
   ...fileImport,
   ...companyBudget,
   ...monthlyBooks,
+  ...ownCompanyBills,
   ...catalogPricing,
   ...documentEmails,
   ...postingRules,

@@ -1,16 +1,35 @@
+import { isAddressTyped } from './address-field.js';
+import { showWhenAnswers } from '../../../packages/canonical-model/src/layout.js';
+import { moveParameters, type ProposedDates } from './timeline-chart.js';
 import type {
   LinePutBackAsk,
   LinePutBackChoice,
 } from '../../../packages/runtime/src/line-put-back.js';
+import { writesFile } from '../../../packages/canonical-model/src/list-file.js';
+import { stepButton, type StepButtonShown } from './step-button.js';
+import {
+  FILES_MEMBER,
+  NOTICES_MEMBER,
+  PART_STATE_WORDS,
+  type PartCell,
+  type PartWay,
+  type RecordPart,
+  type RecordPartAnswer,
+  type RecordPartEntry,
+} from '../../../packages/canonical-model/src/record-parts.js';
+import {
+  defaultPartId,
+  defaultPartsFor,
+  pageOrder,
+  type DefaultPart,
+  type PageKind,
+} from '../../../packages/canonical-model/src/record-part-defaults.js';
 import {
   PUT_BACK_PLACE,
   PUT_BACK_QUANTITY,
   type SetAsidePlace,
 } from './line-put-back-form.js';
-import {
-  taxReasonRows,
-  type TaxReasons,
-} from '../../../packages/canonical-model/src/tax-answer-words.js';
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import { NOT_SHOWN_FOR_ROLE } from '../../../packages/canonical-model/src/role-reads.js';
 import {
   LEAVE_EMPTY,
@@ -20,12 +39,8 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
-import {
-  COST_PLAN_HEADS,
-  costPlanWords,
-  type ClockedHours,
-} from '../../../packages/canonical-model/src/cost-plan.js';
-import { finishStandingWords } from '../../../packages/canonical-model/src/stock-finish.js';
+import { tickButtons, type tickBox } from './tick-actions.js';
+import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   journalReversalWords,
   reversalsWaitingWords,
@@ -34,12 +49,9 @@ import {
 } from './journal-reversal.js';
 import {
   ADDRESS_NOT_SHOWN,
-  draftValues,
   emailOutcome,
-  reminderValues,
-  type EmailDraft,
-  type ReminderRow,
-} from './document-email.js';
+} from '../../../packages/runtime/src/document-email-words.js';
+import { draftValues, type EmailDraft } from './document-email.js';
 import {
   DOCUMENT_EMAIL_LABEL,
   EMAIL_ADDRESS_MAXIMUM,
@@ -50,13 +62,6 @@ import {
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
 import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
-import {
-  hasWords,
-  waitingWords,
-  whoHasWords,
-  type HasNowLine,
-  type HasNowPanel,
-} from '../../../packages/canonical-model/src/has-now-words.js';
 import {
   kindShortRest,
   kindShortTitle,
@@ -70,7 +75,6 @@ import {
   PLANNED_STAGES,
   stageIdsOf,
 } from '../../../packages/customization/src/bill-stage-words.js';
-import type { CreditsWaiting } from '../../../packages/canonical-model/src/credits-waiting.js';
 import type {
   RecordAdditionOffers,
   RecordAdditions,
@@ -83,16 +87,18 @@ import type {
 } from '../../../packages/runtime/src/document-gateway.js';
 import type { OpenItemAccountsResult } from '../../../packages/canonical-model/src/open-item-detail.js';
 import type { BookedStock } from '../../../packages/canonical-model/src/booked-stock.js';
-import type {
-  DueAnswer,
-  DueRow,
-} from '../../../packages/canonical-model/src/due-again.js';
-import { dueAgainOf } from '../../../packages/canonical-model/src/due-again.js';
-import type {
-  LateAnswer,
-  LateRow,
-} from '../../../packages/canonical-model/src/step-deadline.js';
-import { LATE_PARAMETER, LATE_REFUSALS, lateWords } from './step-late.js';
+import type {} from '../../../packages/canonical-model/src/due-again.js';
+import {
+  engineNotesOf,
+  engineNumbers,
+  engineColumnsOf,
+  engineRowsWritten,
+  recordInCell,
+  sourceOfList,
+  staffPageInCell,
+  standsForRecord,
+  totalsWords,
+} from './engine-list.js';
 import {
   accountOf,
   answerWords,
@@ -112,26 +118,15 @@ import {
   versionWords,
   whenWords,
   whoWords,
-  type DraftProof,
   type TaxForm,
   type TaxPage,
   type TaxUse,
 } from './tax-settings.js';
 import {
-  dueHref,
-  DUE_PARAMETER,
-  DUE_REFUSALS,
-  DUE_SHOWS,
-  dueWords,
-  type DueAsk,
-} from './due-again.js';
-import {
-  boundCompanyBudget,
-  type BoundCompanyBudget,
-} from '../../../packages/canonical-model/src/company-budget.js';
-import type {
-  ChartPoint,
-  ReportChart,
+  chartGroup,
+  type ChartGrid,
+  type ChartPoint,
+  type ReportChart,
 } from '../../../packages/runtime/src/report-chart.js';
 import {
   barsAt,
@@ -139,72 +134,19 @@ import {
   lineAt,
   namedPoints,
 } from './report-chart-geometry.js';
-import {
-  budgetPasteHref,
-  MOST_PASTED_LETTERS,
-  type BudgetPasteAsk,
-  type PastedBudget,
-} from './budget-paste.js';
-import type { RecordChanges } from '../../../packages/canonical-model/src/change-history.js';
-import { CHANGES_PARAMETER, changeWords } from './record-changes.js';
 import { slotExchangeSentence } from '../../../packages/customization/src/booking-slot-exchange.js';
 import {
   bookedStockWords,
   unitNumberField,
   unitNumberNote,
 } from './booked-stock.js';
-import {
-  hasOneMargin,
-  invoicedWords,
-  linkedFiguresWords,
-  marginColumns,
-  marginWords,
-  partsForWords,
-  takenForWords,
-  type PartsForWords,
-  type MarginParts,
-  type RaisedFromRecords,
-} from './record-invoiced.js';
-import { orderedWords } from './record-ordered.js';
-import type { LinkedFigures } from '../../../packages/canonical-model/src/record-linked-figures.js';
-import {
-  PART_RETURNS_SENTENCE,
-  type LineStockFigures,
-  type SlipStockFigures,
-} from '../../../packages/canonical-model/src/line-stock.js';
-import {
-  heldInPartSentence,
-  withoutItemSentence,
-  type ArrivalGiven,
-  type HeldInPart,
-  type OrderPurposes,
-  type RecordSupply,
-} from '../../../packages/canonical-model/src/ordered-for.js';
-import {
-  count,
-  givenIntro,
-  givenSince,
-  givenWhat,
-  ORDER_FOR,
-  orderForValue,
-  purposeName,
-  purposeWords,
-  SUPPLY_COLUMNS,
-  supplyWords,
-} from './ordered-for.js';
+import { PART_RETURNS_SENTENCE } from '../../../packages/canonical-model/src/line-stock.js';
 import {
   STILL_TO_COME,
   STILL_TO_COME_SEEN,
   type StillToComeQuestion,
 } from './still-to-come.js';
-import {
-  linePositionWords,
-  returnCreditWords,
-  slipPositionWords,
-  type LinePositionWords,
-} from './line-position.js';
-import type { RecordOrdered } from '../../../packages/canonical-model/src/ordered-cost.js';
-import type { RecordInvoiced } from '../../../packages/canonical-model/src/record-invoiced.js';
+import { returnCreditWords } from './line-position.js';
 import { DEFAULT_AGE_BANDS } from '../../../packages/canonical-model/src/grouped-aggregate-v2.js';
 import {
   recordedBy,
@@ -235,29 +177,9 @@ import {
   type RecordMergeStanding,
 } from './record-merge.js';
 import {
-  LINE_MOVE_REFUSALS,
-  lineMoveEffects,
-  lineMoveHref,
-  type LineMoveAnswer,
-  type LineMoveAsk,
-} from './line-cost-move.js';
-import {
   calledByNumber,
   labelOrName,
 } from '../../../packages/canonical-model/src/called-by-number.js';
-import {
-  AFTER_NEWER_WORDS,
-  giveNumbersHref,
-  givenWords,
-  leftOutWords,
-  offerWords,
-  records as recordsWord,
-  sumFields,
-  type GiveNumbersAsk,
-  type NumberingDone,
-  type NumberingOfferNow,
-  type NumberingSum,
-} from './give-numbers.js';
 import {
   COSTS_NOT_SHOWN,
   entryKindWords,
@@ -270,6 +192,7 @@ import {
   ONLY_ITS_OWN,
   SHARED_ENTRY,
   type MyResultAsk,
+  type MyResultDays,
   type OwnResultEntries,
   type OwnResultOffer,
   type OwnResultPage,
@@ -313,8 +236,6 @@ import {
 } from './tax-report.js';
 import { calendarRecordDates } from '../../../packages/runtime/src/calendar-window.js';
 import type { ImportTaskState } from '../../../packages/runtime/src/record-import.js';
-import type { RecordFileOrigin } from '../../../packages/runtime/src/record-file-import.js';
-import { fileOriginPanel } from './file-import-page.js';
 import { MAX_BOOKING_BACKDATE_DAYS } from '../../../packages/canonical-model/src/booking-binding-schema.js';
 import type { ReleasedRecordImport } from '../../../packages/canonical-model/src/schemas.js';
 import { PRICE_DIFFERENCE_ROLE } from '../../../packages/canonical-model/src/open-item-returned-goods.js';
@@ -334,7 +255,6 @@ import {
   type StaffInvoiceReceipt,
   takesStaffStock,
 } from '../../../packages/canonical-model/src/record-members.js';
-import type { ReturnCreditOffer } from '../../../packages/canonical-model/src/return-credit.js';
 import {
   RETURN_CREDIT_LABEL,
   RETURN_CREDIT_SENTENCE,
@@ -374,6 +294,7 @@ import { addressEditor } from './address-context.js';
 import { dateTimeBindings } from './date-time-field.js';
 import {
   isViewerBoundView,
+  hasCondition,
   linkedFilterWords,
   isViewerOperand,
   SavedDateTimeSchema,
@@ -398,7 +319,6 @@ import {
   renderCompositionHeader,
   renderCompositionProgression,
   displayFieldValue,
-  resourceLabel,
   isQuietFigure,
   logicalSuffix,
   showAllFields,
@@ -415,15 +335,11 @@ import {
 } from './surface-composition.js';
 import { randomUUID } from 'node:crypto';
 
-import {
-  atEndNote,
-  type ChargeSoFar,
-  type ChargesSoFar,
-} from '../../../packages/canonical-model/src/billing-running-charge.js';
 import type * as RuntimeViewContract from '@north-star/runtime/request-runtime-view';
 import { evaluateRegisteredOperationPrecondition } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import {
   registeredSemanticQueryFromPinnedView,
+  SOURCE_LIST_EXPORT,
   type SemanticAggregateResultEnvelope,
   type SemanticQueryResultEnvelope,
   type SemanticRecordDto,
@@ -435,17 +351,29 @@ import {
 
 import { compactCardFacts } from './compact-card.js';
 import {
-  type CreditFreed,
   BILL_AGAIN_LABEL,
   isLetGo,
   VOID_AGAIN_LABEL,
   VOID_REASON_MAXIMUM,
-  type LetGo,
   type VoidAgain,
   type VoidSaid,
 } from '../../../packages/canonical-model/src/open-item-void.js';
 import type { VoidDue } from './void-asks.js';
 import { escapeHtml, shortIdentity } from './html.js';
+import { reportBox } from './source-report.js';
+import {
+  DAY_MISSING,
+  dayRefusal,
+} from '../../../packages/runtime/src/report-period.js';
+import {
+  pageLook,
+  foldedButtons,
+  rowButtonsHtml,
+  toneMark,
+  tonePill as partTonePill,
+  type PageLook,
+  type RowButton,
+} from './page-look.js';
 import { placeChangeOf } from './place-change.js';
 import {
   amountText as voidAmountText,
@@ -474,7 +402,12 @@ import {
 import {
   columnNameWithheld,
   declaredCellText,
+  groupableColumns,
   declaredListParameters,
+  NO_RECORD,
+  ONLY_TICKED,
+  startsFormula,
+  viewOf,
   declaredRowAction,
   figureBandLabel,
   orderedColumns,
@@ -482,14 +415,20 @@ import {
   orderedViews,
   overdueDays,
   listTones,
-  moneyText,
   startOfTodayUtc,
   type DeclaredListColumn,
   type DeclaredListRowAction,
   type DeclaredListState,
   type FieldPresenter,
+  viewLinks,
 } from './list-declaration.js';
-import { NAME_NOT_SHOWN } from './withheld-names.js';
+import {
+  BEST_FOUND,
+  NAME_NOT_SHOWN,
+  NOT_ALL_SHOWN,
+  unreadWords,
+} from './withheld-names.js';
+import { DRAWING } from './drawings.js';
 import { LINE_STOCK_SENTENCES } from '../../../packages/customization/src/apply/line-stock.js';
 import { PUT_BACK_ACCOUNTS_CAUTION } from '../../../packages/customization/src/existing-record-cautions.js';
 import type { SurfaceList } from '../../../packages/canonical-model/src/index.js';
@@ -507,6 +446,7 @@ import {
   readCompiledSurfaceManifest,
   surfaceSourceEntityId,
   type CompiledNavigationEntry,
+  type RecordEdit,
 } from './surface-contract.js';
 import type {
   CompiledFieldOption,
@@ -529,6 +469,7 @@ import {
 import type { StaffRoleScreen } from './staff-role-screen.js';
 import {
   LINE_CREDIT_LEFT_OUT,
+  LINE_LIMITS_DO_NOT_SEE,
   ONE_ACCOUNT_FOR_ALL,
   ONE_ACCOUNT_LOWERED,
   OWNER_BUILT_BESIDE_BOX,
@@ -543,6 +484,7 @@ import {
 import {
   STAFF_APPROVAL_CURRENCIES,
   STAFF_APPROVAL_LIMITS,
+  STAFF_APPROVAL_LINES,
   STAFF_APPROVAL_OWNER,
   STAFF_APPROVAL_STAGES,
   type StaffApprovalChoice,
@@ -590,7 +532,11 @@ import {
   GAPS_WORDS,
   PRICED_BY_ORDER,
 } from '../../../packages/customization/src/priced-by-words.js';
-import { postingRoleLabel } from '../../../packages/customization/src/open-item-posting.js';
+import {
+  PAID_AHEAD_ACCOUNT,
+  postingRoleLabel,
+} from '../../../packages/customization/src/open-item-posting.js';
+import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 
 export interface SurfaceRelationPickerOption {
   readonly label: string;
@@ -625,6 +571,11 @@ export type SurfaceFormReferenceChoices =
     }
   | { readonly status: 'unavailable' };
 
+/** One page of rows for a list, by the name its company gave it. */
+export interface FileImportLink {
+  readonly href: string;
+  readonly label: string;
+}
 export interface SurfaceComponentContext {
   readonly data?: SurfaceDataRenderState;
   readonly feedback?: SurfaceOperationFeedback | null;
@@ -668,6 +619,13 @@ export interface SurfaceComponentRenderResult {
  * instant the request's "before today" views were counted at.
  */
 export interface DeclaredListRenderData {
+  /** SCREENS-UPGRADE-1: the record page's buttons shown on every row. */
+  readonly rowButtons?: readonly RowButton[];
+  /** SCREENS-UPGRADE-1: the Edit form a row's values are typed for. */
+  readonly edit?: RecordEdit | null;
+  /** The value that was pressed, and the row just saved. */
+  readonly cell?: string | null;
+  readonly saved?: string | null;
   readonly counts: Readonly<Record<string, number>>;
   readonly now: Date;
   /**
@@ -690,12 +648,13 @@ export interface DeclaredListRenderData {
    * RUNNING-CHARGE: each running charge column's read for this page, by
    * column id. A column whose read is absent or withheld is not shown.
    */
-  readonly charges?: Readonly<Record<string, ChargesSoFar>>;
   /** TOTALS-SHOWN-1: the totals of the records this page shows. */
   readonly totals?: ListTotals;
   /** MARK-SENT-1: absent on a type whose documents nobody sends. */
   readonly sending?: ListSending;
   readonly state: DeclaredListState;
+  /** Where the staff sign-in is served. */
+  readonly staffOrigin?: string;
 }
 
 export interface StaffChargeChoice {
@@ -817,50 +776,26 @@ export type SurfaceDataRenderState =
   | {
       readonly records: readonly SemanticRecordDto[];
       readonly chargeSources?: ChargeSourceValues;
-      readonly linePosition?: readonly LineStockFigures[];
-      readonly slipPosition?: SlipStockFigures;
-      /** REPAIR-EDGES-1: invoiced from this record; raised from which. */
-      readonly invoiced?: RecordInvoiced;
-      readonly raisedFrom?: RaisedFromRecords;
       /** BILL-ACCOUNT-1: the lines of this draft that must say an account. */
       readonly accountsAsked?: string;
       /** LINE-HOST-1: the record this line belongs to. */
       readonly lineOf?: LineRecord;
-      /** PART-FOR-JOB-1: ordered for this record; what this order is for. */
-      readonly supply?: RecordSupply;
-      readonly heldInPart?: readonly HeldInPart[];
-      /** LINES-FOLLOW-1: its lines whose item is not chosen, by name. */
-      readonly withoutItem?: readonly string[];
-      readonly purposes?: OrderPurposes;
-      /** WAITING-STOCK-1: held from what this arrival brought. */
-      readonly given?: ArrivalGiven;
+      /** RECORD-PARTS-1: what the engines answered for the parts of this
+       * page; how each is shown is the layout's. */
+      readonly known?: readonly RecordPartAnswer[];
+      /** Whether each part the company placed shows for this record. */
+      readonly shows?: ReadonlyMap<string, 'yes' | 'no' | 'withheld'>;
+      /** BUTTON-ACTS-1: the company's buttons that stand in a part or beside
+       * its rows, and the page they post to. */
+      readonly partButtons?: {
+        readonly url: string;
+        readonly buttons: readonly StepButtonShown[];
+      };
       /** SIGNIN-CARE-1: the reversal of this journal, still to post. */
       readonly journalReversal?: JournalReversalPanel;
-      /** SIGNIN-CARE-1: on a company's page, its journals still to reverse. */
-      readonly reversalsWaiting?: ReversalsWaiting;
-      /** HAS-NOW-1: who has this record now, and what it still has. */
-      readonly hasNow?: HasNowPanel;
       /** KIND-COUNT-1: bookings by kind that can no longer be served. */
       readonly kindShort?: KindShortPanel;
-      /** SALES-TAX-T4A: why each line of this bill has its tax code. */
-      readonly taxReasons?: TaxReasons;
-      /** SALES-TAX-T5: taxes the customer of this draft is not charged. */
-      readonly draftProofs?: readonly DraftProof[];
-      /** SMALL-GAPS-271: ordered for this record and not billed yet. */
-      readonly ordered?: RecordOrdered;
-      /** COST-MANY-1: figures of the cost-collecting records linked here. */
-      readonly linkedFigures?: LinkedFigures;
-      /** SERVICE-DUE-1: what is due on, or about, this record. */
-      readonly due?: DueAnswer;
-      /** HISTORY-1: the changes of this record and its lines. */
-      readonly recordChanges?: RecordChanges | 'withheld';
-      readonly allChanges?: true;
       /** SERVICE-DUE-1: what falls due on a booked unit before it is back. */
-      readonly dueBooked?: readonly {
-        readonly until: string;
-        readonly unit: string | null;
-        readonly answer: DueAnswer;
-      }[];
       /** BOOKED-STOCK-1: what bookings hold of the stock shown here. */
       readonly bookedStock?: BookedStock;
       /** LOT-SERIAL-2: one sentence about this record, shown above its sections. */
@@ -869,12 +804,10 @@ export type SurfaceDataRenderState =
       readonly recordNoteHref?: string;
       /** SHOP-STOCK-1: the page of the expiry dates of this item's lots. */
       readonly recordNoteExpiry?: string;
-      readonly creditsWaiting?: CreditsWaiting | 'unread';
       readonly customizeHref?: string;
-      /** IMPORT-FILE-1: this List's record type can be filled from a file. */
-      readonly fileImportHref?: string;
-      /** IMPORT-FILE-1: the file this record came from. */
-      readonly fileOrigin?: RecordFileOrigin;
+      /** IMPORT-FILE-1: this List's record type can be filled from a file, by
+       * each of the pages its company made. */
+      readonly fileImports?: readonly FileImportLink[];
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
@@ -1011,50 +944,60 @@ export type SurfaceDataRenderState =
       readonly openBalances?: string;
       /** RENTAL-FORMS-1: the published prices and the price form. */
       readonly ratePrices?: string;
-      /** RUNNING-CHARGE-2: what this record has been charged so far. */
-      readonly chargeSoFar?: string;
       /** MARK-SENT-1: whether this issued document was sent. */
       readonly documentSent?: string;
       /** BILL-AT-CAP-1: the address of this list's "Ready to bill" page. */
       readonly readyToBill?: string;
-      /** REPEAT-BILL-1: "Ready to check" of an invoice type. */
-      readonly readyToCheck?: string;
-      /** LINK-DAYS-1: customer links a published change ended. */
-      readonly linksToSend?: { readonly count: number; readonly href: string };
-      /** BUY-FROM-LIST-1: "Order from this list" of the Buying worklist. */
-      readonly openingBills?: string;
-      readonly orderFromList?: string;
+      /** TICK-ACT-1: the buttons for ticked rows this person may press here,
+       * and the rows of this page they may press them on. */
+      readonly ticks?: {
+        readonly actions: readonly CompiledTickAction[];
+        readonly rows: ReadonlyMap<string, ReturnType<typeof tickBox>>;
+        /** Several companies are shown: a yes is for one of them. */
+        readonly chooseCompany?: true;
+      };
       /** BOOKS-MONTH-1: the pages of the parts beside this one. */
       readonly books?: readonly {
         readonly href: string;
         readonly label: string;
         readonly note?: string;
       }[];
-      /** MADE-PLAN-1: what open orders still need, beside it. */
-      readonly planForMade?: string;
       readonly bookingSetActions?: string;
       /** LINKED-STEP S1 (note §7): the linked hand-overs this record shows. */
-      readonly linkedStepRuns?: string;
       readonly documentsSection?: string;
       /** True when the document gateway can accept uploads for this page. */
       readonly documentsUploads?: boolean;
+      /** SCREENS-UPGRADE-1: dates a timeline bar was moved to, not saved. */
+      readonly proposedDates?: ProposedDates;
       readonly contactCommands?: string;
       readonly contactEvents?: readonly ContactRecordEvent[];
       /** HOLD-EDIT-1: why a customer's decision is refused now. */
       readonly contactNotices?: readonly string[];
       readonly inquirySection?: RecordInquirySection;
       readonly composition?: CompositionData;
-      readonly popupButtons?: string;
+      readonly popupButtons?: readonly PopupButton[];
+      /** SCREENS-UPGRADE-1: the record page's buttons, on its edit form too. */
+      readonly formButtons?: readonly RowButton[];
       readonly compositionTask?: string;
       readonly result?: SemanticQueryResultEnvelope;
       readonly declaredList?: DeclaredListRenderData;
       /** NUMBER-OWN-1: records without a number this person may number. */
-      readonly unnumbered?: NumberingOfferNow;
+      readonly stepButtons?: string;
+      /** CODE-SCREEN-1: the view's drawing in the place of its table, or the
+       * way back to it beside the table. */
+      readonly drawing?: { readonly html: string } | { readonly note: string };
       /** RENT-STOPS-1: where each record of the list, or what it booked, is. */
       readonly places?: ReadonlyMap<string, string>;
       readonly status: 'READY';
     }
-  | { readonly status: 'EMPTY'; readonly fileImportHref?: string }
+  | {
+      readonly status: 'EMPTY';
+      readonly fileImports?: readonly FileImportLink[];
+      /** BOOKS-REPORT-1: a report over an engine's source stands beside a list
+       * that has no records. */
+      readonly reportLinks?: readonly string[];
+      readonly reportCompany?: string;
+    }
   | {
       /** A launcher Task's tiles and scan box (WAREHOUSE-MODE). */
       readonly launcher: LauncherRenderData;
@@ -1093,6 +1036,8 @@ interface SurfaceValidationRefusal {
     readonly suggestedOptions?: Readonly<
       Record<string, SurfaceRelationPickerOption>
     >;
+    /** A refused edit: the revision it was typed on, and the list it is from. */
+    readonly posted?: { readonly revision: string; readonly list?: string };
   };
 }
 
@@ -1319,6 +1264,7 @@ const surfaceSlotRegistry: Readonly<Record<string, SurfaceSlotRegistration>> =
                 )
                   ? 'rail'
                   : 'all',
+                renderDefaultParts(context, 'afterTables'),
               )
           : '',
     },
@@ -1544,6 +1490,10 @@ function collectionSwitcher(context: SurfaceComponentContext) {
     context.surface.board?.body.listSurfaceId ??
     context.surface.report?.body.source.listSurfaceId ??
     context.surface.surfaceId;
+  const reports =
+    context.data?.status === 'READY' || context.data?.status === 'EMPTY'
+      ? context.data
+      : undefined;
   const boards = (context.surfaces ?? []).filter(
     (s) =>
       s.lifecycle === 'active' &&
@@ -1552,8 +1502,7 @@ function collectionSwitcher(context: SurfaceComponentContext) {
         s.board?.body.listSurfaceId === owner ||
         s.map?.body.listSurfaceId === owner ||
         (s.report?.body.source.listSurfaceId === owner &&
-          context.data?.status === 'READY' &&
-          context.data.reportLinks?.includes(s.surfaceId))),
+          reports?.reportLinks?.includes(s.surfaceId))),
   );
   const list = context.surfaces?.find((s) => s.surfaceId === owner);
   if (!boards.length || !list) return '';
@@ -1578,10 +1527,7 @@ function collectionSwitcher(context: SurfaceComponentContext) {
       ) {
         params.set('collection', owner);
         const company =
-          context.legalEntitySelection?.[0] ??
-          (context.data?.status === 'READY'
-            ? context.data.reportCompany
-            : undefined);
+          context.legalEntitySelection?.[0] ?? reports?.reportCompany;
         if (company) params.set('collectionCompany', company);
       }
       if (state) {
@@ -1593,7 +1539,9 @@ function collectionSwitcher(context: SurfaceComponentContext) {
           !view.supply &&
           !view.band &&
           // SMALL-GAPS-271: these pages do not read linked records.
-          (s === list || !view.linked?.length);
+          (s === list || !view.linked?.length) &&
+          // SMART-LIST-1: nor do they compare values.
+          (s === list || !hasCondition(view));
         if (compatible) params.set('view', view.viewId);
         if (
           s.board &&
@@ -1739,26 +1687,20 @@ function renderListTitle(context: SurfaceComponentContext): string {
     )
     .join('');
 
-  // BUDGET-CHARTS-1: only on the list of the type a company calls its budget.
-  const pasteLink =
-    create &&
-    context.legalEntitySelection?.length === 1 &&
-    boundCompanyBudget(context.view.projections.surface.payload)?.entityId ===
-      surfaceSourceEntityId(context.view, context.surface)
-      ? `<a data-budget-paste-link href="${escapeHtml(budgetPasteHref({ company: context.legalEntitySelection[0]! }))}">Paste rows</a>`
-      : '';
-
-  const fileHref =
-    create && context.data && 'fileImportHref' in context.data
-      ? context.data.fileImportHref
-      : undefined;
-  const fileLink = fileHref
-    ? `<a class="secondary-action" data-file-import-link href="${escapeHtml(fileHref)}">Import from a file</a>`
-    : '';
+  const fileLink = (
+    create && context.data && 'fileImports' in context.data
+      ? (context.data.fileImports ?? [])
+      : []
+  )
+    .map(
+      ({ href, label }) =>
+        `<a class="secondary-action" data-file-import-link href="${escapeHtml(href)}">${escapeHtml(label)}</a>`,
+    )
+    .join('');
 
   return slotPanel(
     context,
-    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${pasteLink}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
+    `<header class="surface-heading surface-heading--slot"><div><h1>${escapeHtml(entityLabel(context.surface))}</h1></div><div class="surface-heading__actions">${declaredStatusRoles(context.surface)}${archiveToggle}${importLinks}${fileLink}${create ? `<a class="primary-action" href="${escapeHtml(create.href)}">New</a>` : ''}</div></header>` +
       collectionSwitcher(context),
     'surface-title-slot',
   );
@@ -1772,10 +1714,21 @@ function declaredListBase(context: SurfaceComponentContext): URLSearchParams {
   return parameters;
 }
 
+/** CODE-SCREEN-1: the table beside a drawing stays the table when it is
+ * sorted, searched or turned to its next page. */
+function drawnListBase(context: SurfaceComponentContext): URLSearchParams {
+  const parameters = declaredListBase(context);
+  const drawing =
+    context.data?.status === 'READY' ? context.data.drawing : undefined;
+  if (drawing && 'note' in drawing) parameters.set(DRAWING, 'table');
+  return parameters;
+}
+
 function viewIsUnfiltered(view: SurfaceList['views'][number]): boolean {
   return (
     view.filters.length === 0 &&
     !view.linked?.length &&
+    !hasCondition(view) &&
     !view.open &&
     !view.before &&
     !view.band &&
@@ -1876,51 +1829,89 @@ function renderDataGrid(context: SurfaceComponentContext): string {
       context.view,
       context.surface,
     );
-    const detailHref = (record: SemanticRecordDto) =>
-      detail
+    // SMART-LIST-1: rows an engine gives open the record they stand for.
+    const source = sourceOfList(context.view, context.surface.list);
+    const engine = engineColumnsOf(context.view, context.surface.list);
+    const notes = engineNotesOf(context.view, context.surface.list);
+    const { on } = data.result.listCoverage;
+    const { staffOrigin } = data.declaredList;
+    const pageOf = (of: ReturnType<typeof standsForRecord>) => {
+      const page = of && recordPageOf(context, of.entityId);
+      return page ? surfaceHref(page, of.recordId, false, context) : null;
+    };
+    const detailHref = (record: SemanticRecordDto) => {
+      if (source) return pageOf(standsForRecord(source, record));
+      return detail
         ? surfaceHref(detail, record.recordId, record.archived, context)
         : null;
+    };
     const sent = withSentColumn(
       context.surface.list,
-      data.records,
+      engine.length
+        ? engineRowsWritten(engine, data.records, { ...on, staffOrigin })
+        : data.records,
       data.declaredList.sending,
     );
-    const charged = withRunningCharges(
+    const totalled = withListTotals(
       sent.list,
       sent.records,
-      data.declaredList.charges ?? {},
-    );
-    const totalled = withListTotals(
-      charged.list,
-      charged.records,
       data.declaredList.totals,
     );
     return slotPanel(
       context,
-      `${feedbackHtml(context.feedback)}${totalled.note}${unnumberedNote(context)}${dueListLink(context)}${renderDeclaredList(
+      `${feedbackHtml(context.feedback)}${totalled.note}${context.data?.status === 'READY' ? (context.data.stepButtons ?? '') : ''}${renderDeclaredList(
         {
-          base: declaredListBase(context),
+          base: drawnListBase(context),
           ...(context.data?.status === 'READY' && context.data.places
             ? { places: context.data.places }
             : {}),
-          chargeRefusal: (record, column) =>
-            charged.refusal(record, column) ?? totalled.missing(record, column),
-          chargeSplit: charged.split,
+          chargeRefusal: totalled.missing,
           ...(data.result.listCoverage.totalCount === 0 && {
             unfilteredHref: unfilteredListHref(context),
           }),
           coverage: data.result.listCoverage,
+          ...(data.drawing && { drawing: data.drawing }),
           detailHref,
-          exportLimit:
-            'exportMaximumResultCount' in binding.query
+          ...(engine.length && {
+            engine: {
+              numbers: engineNumbers(engine),
+              totals: totalsWords(
+                engine,
+                data.result.listCoverage.totals ?? [],
+              ),
+              ...(on && { day: on.day }),
+              ...(source?.explains && { explains: source.explains }),
+              ...(source?.answersText && { answersText: true as const }),
+              note: (record: SemanticRecordDto, columnId: string) => {
+                const of = notes.get(columnId);
+                const said = of && record.values[of];
+                return typeof said === 'string' ? said : null;
+              },
+              cellHref: (record: SemanticRecordDto, columnId: string) =>
+                pageOf(recordInCell({ columns: engine }, columnId, record)),
+              pageHref: (record: SemanticRecordDto, columnId: string) =>
+                staffPageInCell(engine, columnId, record, staffOrigin),
+            },
+          }),
+          exportLimit: source
+            ? SOURCE_LIST_EXPORT
+            : 'exportMaximumResultCount' in binding.query
               ? (binding.query.exportMaximumResultCount ?? null)
               : null,
-          createLink: listCreateLink(context),
+          createLink: source ? null : listCreateLink(context),
           list: totalled.list,
           ...(context.surface.presentation
             ? { presentation: context.surface.presentation }
             : {}),
           now: data.declaredList.now,
+          numbers: new Set(
+            readCompiledSurfaceManifest(context.view).surfaces.flatMap(
+              (surface) =>
+                (surface.fields ?? [])
+                  .filter((field) => NUMBER_KINDS.has(field.kind))
+                  .map((field) => field.fieldId),
+            ),
+          ),
           // A band figure reads as the label its List declares for the value.
           present: (record, fieldId, value) =>
             figureBandLabel(context.surface.list!, fieldId, value) ??
@@ -1945,6 +1936,8 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ),
               except === true,
             ),
+          conditionWords:
+            context.view.engines?.conditionWords[context.surface.surfaceId],
           ...(data.declaredList.labelsWithheld
             ? { labelsWithheld: data.declaredList.labelsWithheld }
             : {}),
@@ -1964,14 +1957,54 @@ function renderDataGrid(context: SurfaceComponentContext): string {
               ? `${href}#${action.section}`
               : null;
           },
-          selectionCell: hasNamedSlot(context.surface, 'bulkActions')
-            ? (record, title) =>
-                selectionCell(formId, record, recordLabel, title)
-            : null,
+          ...(detail && data.declaredList.rowButtons?.length
+            ? {
+                rowButtons: (record: SemanticRecordDto, title: string) => {
+                  const form = relatedSurface(context, 'form');
+                  return rowButtonsHtml(
+                    detail,
+                    record,
+                    data.declaredList!.rowButtons!,
+                    detailHref(record) ?? '',
+                    form && editableNow(context, detail, record)
+                      ? surfaceHref(form, record.recordId, false, context)
+                      : null,
+                    title,
+                  );
+                },
+              }
+            : {}),
+          selectionCell:
+            (!source || data.ticks) &&
+            hasNamedSlot(context.surface, 'bulkActions') &&
+            // TICK-ACT-1: no button for this person, so no box either.
+            (!data.ticks || data.ticks.actions.length > 0)
+              ? (record, title) =>
+                  selectionCell(
+                    formId,
+                    record,
+                    recordLabel,
+                    title,
+                    data.ticks?.rows,
+                  )
+              : null,
           ...(data.declaredList.sending
             ? { sending: data.declaredList.sending }
             : {}),
           state: data.declaredList.state,
+          ...(data.declaredList.edit && {
+            typing: {
+              edit: data.declaredList.edit,
+              action: surfaceHref(
+                data.declaredList.edit.form,
+                undefined,
+                false,
+                context,
+              ),
+              cell: data.declaredList.cell ?? null,
+              saved: data.declaredList.saved ?? null,
+            },
+          }),
         },
       )}${renderBookedStock(data.bookedStock)}`,
       'data-grid-slot',
@@ -2021,17 +2054,71 @@ function renderDataGrid(context: SurfaceComponentContext): string {
   );
 }
 
+/** BILL-CONTROL-1: the ticked rows of a view that is a file, as a list of
+ * their own: its download is then the file of exactly these. */
+function onlyTickedButton(
+  context: SurfaceComponentContext,
+  { state }: DeclaredListRenderData,
+): string {
+  const { list } = context.surface;
+  if (
+    list?.source ||
+    !list?.views.find((view) => view.viewId === state.viewId)?.file
+  )
+    return '';
+  return `${[
+    ...declaredListParameters(state, declaredListBase(context), {
+      only: undefined,
+      page: 1,
+    }).entries(),
+  ]
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join(
+      '',
+    )}<button class="secondary-action bulk-ready" type="submit" formmethod="get" formaction="/" name="${ONLY_TICKED}" value="yes">Only the ticked rows</button>`;
+}
+
 function renderBulkActions(context: SurfaceComponentContext): string {
-  if (context.surface.report || context.surface.openItemAccount)
+  if (
+    context.surface.report ||
+    context.surface.openItemAccount ||
+    // Rows an engine gives are ticked for a button of the company's own only.
+    (context.surface.list?.source &&
+      !(context.data?.status === 'READY' && context.data.ticks))
+  )
     return slotPanel(context, '', 'bulk-actions-slot');
   const data = context.data ?? { status: 'UNBOUND' as const };
   if (data.status === 'UNBOUND' || data.status === 'DIAGNOSTIC') {
     return slotPanel(context, '', 'bulk-actions-slot');
   }
   const formId = bulkSelectionFormId(context.surface);
+  // BILL-CONTROL-1: in a view that is a file, the ticked rows alone.
+  const onlyTicked =
+    data.status === 'READY' && data.declaredList
+      ? onlyTickedButton(context, data.declaredList)
+      : '';
+  // TICK-ACT-1: the buttons a company put under this list, for this person.
+  const ticks = data.status === 'READY' ? data.ticks : undefined;
+  if (ticks?.chooseCompany)
+    return slotPanel(
+      context,
+      '<p class="form-hint" data-choose-company>This list has buttons over its rows. Choose one company to use them.</p>',
+      'bulk-actions-slot',
+    );
+  if (ticks && !ticks.actions.length)
+    return slotPanel(context, '', 'bulk-actions-slot');
+  if (ticks)
+    return slotPanel(
+      context,
+      `<form method="post" class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div>${tickButtons(ticks.actions)}${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+      'bulk-actions-slot',
+    );
   return slotPanel(
     context,
-    `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong></div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
+    `<form class="bulk-bar" id="${escapeHtml(formId)}" data-bulk-selection-form><div><strong class="bulk-ready">Selection ready</strong>${onlyTicked}</div><button class="secondary-action bulk-ready" type="reset">Clear selection</button></form>`,
     'bulk-actions-slot',
   );
 }
@@ -2488,6 +2575,7 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
     context.surface.composition?.presentation
   ) {
     const composition = context.data.composition;
+    lookOf(context);
     return slotPanel(
       context,
       renderCompositionHeader(
@@ -2540,7 +2628,7 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
         : '';
     return slotPanel(
       context,
-      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
+      `<header class="surface-heading surface-heading--slot page-header" data-page-header="${header}" role="region" aria-labelledby="page-title">${breadcrumbHtml(context)}<div class="page-header__title"><div><p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p><h1 id="page-title" tabindex="-1">${escapeHtml(title)}</h1></div>${status}${unsaved}</div>${header === 'form' ? formSectionNavigation(context, record) : ''}</header>${calendarRecordDiagnostics(context, record)}${proposedDatesNote(context)}${feedbackHtml(context.feedback)}`,
       'title-status-slot',
     );
   }
@@ -2549,6 +2637,23 @@ function renderTitleStatus(context: SurfaceComponentContext): string {
     `<header class="surface-heading surface-heading--slot"><div>${record || form ? `<p class="eyebrow">${escapeHtml(entityLabel(context.surface))}</p>` : ''}<h1>${escapeHtml(title)}</h1></div>${status}</header>${calendarRecordDiagnostics(context, record)}${feedbackHtml(context.feedback)}`,
     'title-status-slot',
   );
+}
+
+/** SCREENS-UPGRADE-1: what the bar's drag filled in, and the way back. */
+function proposedDatesNote(context: SurfaceComponentContext): string {
+  const moved =
+    context.data?.status === 'READY' &&
+    (!context.feedback || 'record' in context.feedback)
+      ? context.data.proposedDates
+      : undefined;
+  const timeline = context.surfaces?.find(
+    (s) => s.surfaceId === moved?.timeline,
+  );
+  if (!moved || !timeline) return '';
+  const back =
+    surfaceHref(timeline, undefined, false, context) +
+    (moved.shown ? '&date=' + encodeURIComponent(moved.shown) : '');
+  return `<p role="status" class="proposed-dates" data-proposed-dates>${escapeHtml(moved.words)} <a href="${escapeHtml(back)}">Back to ${escapeHtml(timeline.label)}</a></p>`;
 }
 
 /**
@@ -2723,7 +2828,7 @@ function recordTitle(
   return listRecordTitle(context.surface, record, context);
 }
 
-function listRecordTitle(
+export function listRecordTitle(
   surface: CompiledSurfaceDefinition,
   record: SemanticRecordDto,
   linkContext?: Pick<SurfaceComponentContext, 'view'>,
@@ -2886,6 +2991,140 @@ function approvalLimits(screen: StaffApprovalScreen): string {
   );
 }
 
+type ByLines = NonNullable<StaffApprovalChoice['byLines']>;
+const figureValue = (
+  { of, relationId }: Pick<ByLines, 'of' | 'relationId'>,
+  fieldId: string,
+) => `${of}|${relationId}|${fieldId}`;
+const againstValue = (through: readonly string[], fieldId: string) =>
+  [...through, fieldId].join('|');
+
+/** BILL-CONTROL-1: how far a figure of the lines may be above another record's. */
+function approvalLines(screen: StaffApprovalScreen): string {
+  const offered = screen.types.filter((type) => type.lines?.length);
+  if (!offered.length) return '';
+  const chosen = (screen.request ?? screen.saved)?.byLines;
+  const option = (value: string, label: string, picked: boolean) =>
+    `<option value="${escapeHtml(value)}"${picked ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  const grouped = (
+    of: (
+      type: (typeof offered)[number],
+      lines: NonNullable<(typeof offered)[number]['lines']>[number],
+    ) => string,
+  ) =>
+    offered
+      .flatMap((type) =>
+        type.lines!.map(
+          (lines) =>
+            `<optgroup label="${escapeHtml(`${type.label}: ${lines.label}`)}">${of(type, lines)}</optgroup>`,
+        ),
+      )
+      .join('');
+  const by = chosen
+    ? chosen.approver.kind === 'owner'
+      ? STAFF_APPROVAL_OWNER
+      : chosen.approver.roleKey
+    : undefined;
+  return (
+    '<fieldset data-approval-lines><legend>By its lines (optional)</legend>' +
+    '<p>Compare a figure of each line with a figure of the record that line names, such as a price with the price that was agreed, or a quantity with what came. While no line is further above it than you say, nobody is asked for this. A line that is waits until the person below lets it through and says why. With a percentage and an amount, over either one is over. What is posted does not change.</p>' +
+    `<p>${escapeHtml(LINE_LIMITS_DO_NOT_SEE)}</p>` +
+    STAFF_APPROVAL_LINES.map((names, at) => {
+      const check = chosen?.checks[at];
+      const n = String(at + 1);
+      return (
+        `<label>Figure of the lines (${n})<select name="${names.figure}">` +
+        option('', 'None', !check) +
+        grouped((type, lines) =>
+          lines.figures
+            .map(({ fieldId, label }) => {
+              const value = figureValue(
+                { of: type.entity, relationId: lines.relationId },
+                fieldId,
+              );
+              return option(
+                value,
+                `${lines.label}: ${label}`,
+                !!check && figureValue(chosen!, check.fieldId) === value,
+              );
+            })
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>May not be above (${n})<select name="${names.against}">` +
+        option('', 'Choose', !check) +
+        grouped((type, lines) =>
+          lines.against
+            .map(({ through, fieldId, label }) => {
+              const value = againstValue(through, fieldId);
+              return option(
+                value,
+                label,
+                !!check &&
+                  chosen!.of === type.entity &&
+                  againstValue(check.through, check.againstFieldId) === value,
+              );
+            })
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>Unit of the figure of the lines (${n})<select name="${names.unit}">` +
+        option('', 'As the design says it', !check?.unitFieldId) +
+        grouped((_, lines) =>
+          lines.units
+            .map(({ fieldId, label }) =>
+              option(
+                fieldId,
+                `${lines.label}: ${label}`,
+                check?.unitFieldId === fieldId,
+              ),
+            )
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>Unit of what it is compared with (${n})<select name="${names.unitThere}">` +
+        option('', 'As the design says it', !check?.againstUnitFieldId) +
+        grouped((_, lines) =>
+          lines.againstUnits
+            .map(({ through, fieldId, label }) =>
+              option(
+                againstValue(through, fieldId),
+                label,
+                check?.againstUnitFieldId === fieldId &&
+                  check.through.join() === through.join(),
+              ),
+            )
+            .join(''),
+        ) +
+        '</select></label>' +
+        `<label>By more than, in percent (${n})<input name="${names.percent}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.percent ?? '')}"></label>` +
+        `<label>By more than, as an amount (${n})<input name="${names.amount}" inputmode="decimal" maxlength="30" value="${escapeHtml(check?.amount ?? '')}"></label>` +
+        `<label>Counted (${n})<select name="${names.together}">` +
+        option(
+          '',
+          'As usual: amounts line by line, quantities together',
+          !check,
+        ) +
+        option('each', 'Each line by itself', !!check && !check.together) +
+        option(
+          'together',
+          'All lines that name the same record together',
+          !!check?.together,
+        ) +
+        '</select></label>' +
+        `<label><input type="checkbox" name="${names.none}" value="yes"${check?.whenNone ? ' checked' : ''}> A line that names no such record needs the yes too (${n})</label>`
+      );
+    }).join('') +
+    '<label>Who lets a line through that is above<select name="previewApprovalThrough">' +
+    option('', 'Choose', by === undefined) +
+    screen.roles
+      .map(({ roleKey, label }) => option(roleKey, label, by === roleKey))
+      .join('') +
+    option(STAFF_APPROVAL_OWNER, 'The owner', by === STAFF_APPROVAL_OWNER) +
+    '</select></label></fieldset>'
+  );
+}
+
 function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
   const hidden = (name: string, value: string) =>
     `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
@@ -2903,6 +3142,49 @@ function hiddenChoice(base: string, choice: StaffApprovalChoice): string {
           .map((step, at) => {
             const [above, by] = STAFF_APPROVAL_LIMITS[at]!;
             return hidden(above, step.above) + hidden(by, byValue(step));
+          })
+          .join('')
+      : '') +
+    (choice.byLines
+      ? hidden(
+          'previewApprovalThrough',
+          choice.byLines.approver.kind === 'owner'
+            ? STAFF_APPROVAL_OWNER
+            : choice.byLines.approver.roleKey,
+        ) +
+        choice.byLines.checks
+          .map((check, at) => {
+            const names = STAFF_APPROVAL_LINES[at];
+            if (!names) return '';
+            return (
+              hidden(
+                names.figure,
+                figureValue(choice.byLines!, check.fieldId),
+              ) +
+              hidden(
+                names.against,
+                againstValue(check.through, check.againstFieldId),
+              ) +
+              hidden(names.percent, check.percent ?? '') +
+              hidden(names.amount, check.amount ?? '') +
+              // Left as usual stays so: the provider says how, on every step alike.
+              hidden(
+                names.together,
+                choice.byLines!.asUsual?.includes(at)
+                  ? ''
+                  : check.together
+                    ? 'together'
+                    : 'each',
+              ) +
+              (check.whenNone ? hidden(names.none, 'yes') : '') +
+              (check.unitFieldId ? hidden(names.unit, check.unitFieldId) : '') +
+              (check.againstUnitFieldId
+                ? hidden(
+                    names.unitThere,
+                    againstValue(check.through, check.againstUnitFieldId),
+                  )
+                : '')
+            );
           })
           .join('')
       : '') +
@@ -2969,11 +3251,12 @@ export function approvalForm(
           readonly roleKey?: string;
           readonly requesterMayDecide: boolean;
           readonly byAmount?: true;
+          readonly byLines?: true;
         }
       | undefined,
   ) =>
     approval
-      ? ` (approved by ${approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
+      ? ` (approved by ${approval.byLines ? (approval.byAmount ? 'its lines and by amount' : 'its lines') : approval.byAmount ? 'amount' : approval.roleKey === undefined ? 'anyone who may' : roleLabel(approval.roleKey)}${approval.requesterMayDecide ? ', the asker too' : ''})`
       : '';
   const refusal = (field: 'move' | 'approver') =>
     screen.refusal?.field === field
@@ -3025,6 +3308,7 @@ export function approvalForm(
       .join('') +
     `</select></label>${refusal('approver')}` +
     approvalLimits(screen) +
+    approvalLines(screen) +
     '<p>To name a staff role, do it in steps, each made live before the next: put the approval on, add its Approve permission and the permissions to read the record and its company (“legal_entity read”) to the role, then name the role here. Last, on the Decisions page, give the role again to everyone who already had it: until then they cannot approve, and the owner cannot approve alone in their place. Do the same after an approval was taken off and put back.</p>' +
     `<label><input type="checkbox" name="previewApprovalAsker" value="yes"${filled?.requesterMayDecide ? ' checked' : ''}> The person who asks may also decide</label>` +
     '<p>On a move that already needs an approval, choose another role to change only who approves. If the person who asks may decide there now, tick that box again. To change anything else, take the approval off first.</p>' +
@@ -3992,13 +4276,16 @@ function starterStepPanel(
 // customer; preview and save repeat every check on the server.
 function refundForm(base: string, refund: StaffRefundScreen): string {
   const request = refund.request ?? refund.saved;
+  // BILL-CONTROL-1: a payment to a supplier too, where the company has one.
+  const suppliers = refund.choices.some((choice) => choice.supplier);
+  const paid = refund.choices.some((choice) => choice.supplier === 'paid');
   return (
     (refund.saved && !refund.request
       ? '<p>Your saved refund draft is filled in. Preview it to check the current terms before you send it for review.</p>'
       : '') +
     `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<label>Refund record name<input name="previewLabel" maxlength="80" required value="${escapeHtml(request?.label ?? '')}"></label>` +
-    '<label>Customer credit<select name="previewRefundCredit" required><option value="">Choose a credit type</option>' +
+    `<label>${suppliers ? 'Credit of a customer, or money paid to a supplier' : 'Customer credit'}<select name="previewRefundCredit" required><option value="">Choose a credit type</option>` +
     refund.choices
       .map(
         (choice) =>
@@ -4007,15 +4294,24 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
       .join('') +
     '</select></label>' +
     // DEPOSIT-HOLD-1: the same credit, paid back now or held for a record.
-    (refund.heldTargets?.length
-      ? '<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">Pay it back in cash</option>' +
-        refund.heldTargets
+    (refund.heldTargets?.length || paid
+      ? `<label>What to do with the credit<select name="previewRefundHeldFor"><option value="">${suppliers ? 'It is paid back in cash' : 'Pay it back in cash'}</option>` +
+        (refund.heldTargets ?? [])
           .map(
             ({ target, label }) =>
               `<option value="${escapeHtml(target)}"${target === request?.heldFor ? ' selected' : ''}>Hold it for a ${escapeHtml(label)} (owed back, not income)</option>`,
           )
           .join('') +
-        '</select></label>'
+        (paid
+          ? PAID_AHEAD_ROLES.map(
+              (role) =>
+                `<option value="${role}"${role === request?.standsOn ? ' selected' : ''}>Money paid to a supplier: paid in advance, on ${escapeHtml(postingRoleLabel(role))}</option>`,
+            ).join('')
+          : '') +
+        '</select></label>' +
+        (paid
+          ? `<p>Money paid before the bill stands on the account you choose here. ${escapeHtml(PAID_AHEAD_ACCOUNT)}</p>`
+          : '')
       : '') +
     `<label>Refund number prefix<input name="previewRefundPrefix" maxlength="8" pattern="[A-Z][A-Z0-9]{0,7}" required value="${escapeHtml(request?.prefix ?? '')}"></label>` +
     '<p>Start with a capital letter. Use up to 8 capital letters or digits.</p>' +
@@ -4027,6 +4323,18 @@ function refundForm(base: string, refund: StaffRefundScreen): string {
 function refundTerms(refund: StaffRefundScreen): string {
   const terms = refund.terms;
   if (!terms) return '';
+  if (terms.supplier) {
+    const name = escapeHtml(terms.label);
+    const account = escapeHtml(postingRoleLabel(terms.debitRoleId));
+    return (
+      (terms.standsOn
+        ? `<p>Issuing a <strong>${name}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> says that a <strong>${escapeHtml(terms.creditLabel)}</strong> was paid before the bill. It debits <strong>${account}</strong> and credits ${OWED_TO_SUPPLIERS}, so the money is not counted as a cost and not taken off what is owed. ${escapeHtml(PAID_AHEAD_ACCOUNT)}</p>` +
+          '<p>To use it on a bill, in part or whole, open the payment and choose the bill under its held amounts. What is left is an unused payment again: put it back as paid in advance, use it on another bill, or let the supplier pay it back.</p>'
+        : `<p>Issuing a <strong>${name}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> says that the supplier paid money back. It debits <strong>${account}</strong> and credits ${OWED_TO_SUPPLIERS}.</p>`) +
+      `<p>Each takes its whole amount from one posted <strong>${escapeHtml(terms.creditLabel)}</strong> through <strong>${escapeHtml(terms.applicationLabel)}</strong>, never more than that has left. The company, <strong>${escapeHtml(terms.customerLabel)}</strong> and currency must match.</p>` +
+      '<p>This draft does not pay anyone or move any money.</p>'
+    );
+  }
   if (terms.heldFor !== undefined)
     return (
       `<p>Issuing a <strong>${escapeHtml(terms.label)}</strong> with number prefix <strong>${escapeHtml(terms.prefix)}</strong> holds money from a <strong>${escapeHtml(terms.creditLabel)}</strong> for one <strong>${escapeHtml(terms.heldForLabel ?? '')}</strong>. It debits receivables and credits other current liabilities, so the money is owed back and never counts as income.</p>` +
@@ -4051,10 +4359,16 @@ function renderRefundSlot(
 ): string | undefined {
   const request = refund.request;
   if (!request) return undefined;
+  const use = request.heldFor ?? request.standsOn;
   const heldFor =
-    request.heldFor === undefined
+    use === undefined
       ? ''
-      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(request.heldFor)}">`;
+      : `<input type="hidden" name="previewRefundHeldFor" value="${escapeHtml(use)}">`;
+  const title = refund.terms?.supplier
+    ? refund.terms.standsOn
+      ? 'Paid in advance to a supplier'
+      : 'Paid back by a supplier'
+    : 'Customer refund';
   const chosen =
     `<input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
     `<input type="hidden" name="previewLabel" value="${escapeHtml(request.label)}">` +
@@ -4065,15 +4379,15 @@ function renderRefundSlot(
   switch (slot) {
     case 'selection':
       return refund.terms
-        ? `<section class="panel"><h2>Customer refund</h2>${refundTerms(refund)}</section>`
+        ? `<section class="panel"><h2>${title}</h2>${refundTerms(refund)}</section>`
         : '';
     case 'properties':
       return (
         '<aside class="panel">' +
         (invalid
-          ? '<p role="alert">Choose a customer credit you can read and two distinct, unused record names.</p>'
+          ? `<p role="alert">${refund.choices.some((choice) => choice.supplier) ? 'Choose a credit or a payment you can read, two distinct, unused record names, and what fits it: a customer’s credit is paid back or held for a record, money paid to a supplier comes back or stands as paid in advance.' : 'Choose a customer credit you can read and two distinct, unused record names.'}</p>`
           : '') +
-        '<h2>New customer refund</h2>' +
+        `<h2>${refund.choices.some((choice) => choice.supplier) ? 'Money back, held or paid in advance' : 'New customer refund'}</h2>` +
         refundForm(base, refund) +
         (refund.offer && refund.terms
           ? `<form method="post"><input type="hidden" name="previewBase" value="${escapeHtml(base)}">` +
@@ -4381,7 +4695,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   const payableTerms =
     payable && supplier && !invalid
       ? `<p>Use <strong>${escapeHtml(supplier.label)}</strong> for the supplier on both records. Enter each expense bill manually in <strong>${name}</strong> with number prefix <strong>${billPrefix}</strong>. Issuing a bill debits expense and credits payables.</p>` +
-        `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits payables and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
+        `<p>Record a payment in <strong>${paymentName}</strong> with number prefix <strong>${paymentPrefix}</strong>. Issuing a payment debits ${OWED_TO_SUPPLIERS} and credits cash. Apply it to a bill separately using <strong>${applicationName}</strong>. The company, supplier and currency must match.</p>` +
         (payable.stockCosts
           ? '<p>These records do not receive goods, match orders or transfer money through a bank.</p>' +
             `<p>On an issued bill of <strong>${name}</strong> a person can add a cost, such as freight or duty, to the goods it was for. It moves the amount from expense to stock, and to cost of sales for goods already gone, after a review that shows every cent. Two new rights go with it, one to add and one to undo. They are given by name only: you hold them, and nobody else until you name them on a role. It needs a company that keeps stock in the books, and a bill with sales tax is refused.</p>`
@@ -4441,7 +4755,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
       ? receipt.creditRole !== undefined
         ? creditTerms
         : payingSupplier
-          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits payables and credits cash.</p>` +
+          ? `<p>Create <strong>${name}</strong> with number prefix <strong>${receiptPrefix}</strong> and a supplier link to <strong>${escapeHtml(invoiceTarget.customerLabel)}</strong>. Issuing a payment debits ${OWED_TO_SUPPLIERS} and credits cash.</p>` +
             `<p>Apply the payment to an issued <strong>${escapeHtml(invoiceTarget.label)}</strong> using <strong>${applicationName}</strong>. The company, supplier and currency must match. Publishing this design does not issue a bill or send money.</p>` +
             (invoiceTarget.stock
               ? '<p>Stock received into inventory cannot be expensed again. A draft bill cannot receive a payment.</p>'
@@ -4900,7 +5214,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
           : '') +
         '<a href="/?customize=activation">Go-live settings</a> · <a href="/?customize=stock-tracking">Lot and serial numbers</a>' +
         (data.fieldPreview.pickChoice
-          ? ` · <a data-customize-pick-list href="${escapeHtml(data.fieldPreview.pickChoice)}">What the pick list is made of</a>`
+          ? ` · <a data-customize-pick-list href="${escapeHtml(data.fieldPreview.pickChoice)}">What is to be taken from stock</a>`
           : '') +
         '</p>';
       const givenUp = stopped.length
@@ -5621,7 +5935,7 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
               : '') +
             (design ? designForms(base, design) : '') +
             (refund?.choices.length
-              ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
+              ? `<details class="draft-more"${refund.saved ? ' open' : ''}><summary>${refund.choices.some((choice) => choice.supplier) ? `${refund.saved ? 'Saved: money' : 'Money'} back, held or paid in advance` : refund.saved ? 'Saved customer refund' : 'New customer refund'}</summary>${refundForm(base, refund)}</details>`
               : '') +
             rolesToGive(role) +
             (role?.choices.length
@@ -5689,6 +6003,43 @@ function renderFieldPreview(context: SurfaceComponentContext): string {
   }
 }
 
+/** SCREENS-UPGRADE-1: one added button, before the page's look places it. */
+export interface PopupButton {
+  readonly actionId: string;
+  readonly html: string;
+}
+
+/**
+ * The look of the record this page shows. What the company put beside a field
+ * or in a section is known once the command bar was drawn, so it is drawn
+ * first; the bar's own slot draws it again.
+ */
+function lookOf(context: SurfaceComponentContext): PageLook | null {
+  const data = context.data;
+  const record =
+    (data?.status === 'READY' ? data.composition?.record : undefined) ??
+    recordFrom(data);
+  const look = pageLook(context.surface, record);
+  if (look && record && !look.drawn) {
+    look.startBar();
+    const slot = context.surface.slots.find(
+      (one) =>
+        surfaceSlotClassName(context.surface, one) === 'command-bar-slot',
+    );
+    if (slot) renderCommandBar({ ...context, slot });
+  }
+  return look;
+}
+
+/** The look of a form's record page: how wide its fields are, what is off. */
+function formLook(
+  context: SurfaceComponentContext,
+  record: SemanticRecordDto | null,
+): PageLook | null {
+  const page = relatedSurface(context, 'record');
+  return page ? pageLook(page, record) : null;
+}
+
 function renderCommandBar(context: SurfaceComponentContext): string {
   if (context.data?.status === 'READY' && context.data.compositionTask)
     return slotPanel(context, '', 'command-bar-slot');
@@ -5709,6 +6060,10 @@ function renderCommandBar(context: SurfaceComponentContext): string {
   const commands = record ? recordCommands(context, record) : [];
   const composition =
     context.data?.status === 'READY' ? context.data.composition : undefined;
+  const look = pageLook(context.surface, composition?.record ?? record);
+  look?.startBar();
+  const offer = (buttonId: string, html: string) =>
+    look?.offer(buttonId, html) ?? html;
   const next = composition && recordNextStep(context, composition, commands);
   const nextActionId =
     next && 'action' in next ? next.action.actionId : undefined;
@@ -5747,10 +6102,16 @@ function renderCommandBar(context: SurfaceComponentContext): string {
     update &&
     documentEditable &&
     operationAvailableForRecord(update, record)
-      ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`
+      ? offer(
+          'edit',
+          `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, record.recordId, false, context))}">Edit</a>`,
+        )
       : '';
   const create = form
-    ? `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`
+    ? offer(
+        'create',
+        `<a class="secondary-action" href="${escapeHtml(surfaceHref(form, undefined, false, context))}">New</a>`,
+      )
     : '';
   const customize =
     context.data?.status === 'READY' && context.data.customizeHref
@@ -5758,9 +6119,17 @@ function renderCommandBar(context: SurfaceComponentContext): string {
         escapeHtml(context.data.customizeHref) +
         '">Customize</a>'
       : '';
+  const added =
+    context.data?.status === 'READY'
+      ? (context.data.popupButtons ?? [])
+          .map(({ actionId, html }) => offer(actionId, html))
+          .join('')
+      : '';
   const popups =
     context.data?.status === 'READY'
-      ? (context.data.popupButtons ?? '') + (context.data.contactCommands ?? '')
+      ? (added
+          ? `<details class="action-overflow"><summary>Custom actions</summary><div class="action-overflow__menu">${added}</div></details>`
+          : '') + (context.data.contactCommands ?? '')
       : '';
   if (progressiveActions) {
     const secondary: string[] = [];
@@ -5776,17 +6145,24 @@ function renderCommandBar(context: SurfaceComponentContext): string {
         secondary.length < 2 && visibleTransition(context, command)
           ? secondary
           : overflow;
-      destination.push(renderCapabilityCommand(context, record!, command));
+      const button = offer(
+        command.operationId,
+        renderCapabilityCommand(context, record!, command),
+      );
+      if (button) destination.push(button);
     }
     overflow.push(
       record
-        ? renderLifecycleForm(context, record) + mergeLink(context, record)
+        ? offer('archive', renderLifecycleForm(context, record)) +
+            mergeLink(context, record)
         : '',
       menu,
+      look?.menu ?? '',
     );
     const otherActions = overflow.join('');
     const more = otherActions + technical;
     const controls =
+      (look?.front ?? '') +
       edit +
       secondary.join('') +
       (more
@@ -5803,14 +6179,19 @@ function renderCommandBar(context: SurfaceComponentContext): string {
   }
   const actions = commands
     .sort(commandPresentationOrder)
-    .map((command) => renderCapabilityCommand(context, record!, command))
+    .map((command) =>
+      offer(
+        command.operationId,
+        renderCapabilityCommand(context, record!, command),
+      ),
+    )
     .join('');
   const lifecycle = record
-    ? renderLifecycleOverflow(context, record, technical)
+    ? renderLifecycleOverflow(context, record, technical, look)
     : '';
   return slotPanel(
     context,
-    `${compositionActions}<div class="command-bar" aria-label="Record commands">${popups}${edit}${create}${customize}${actions}${lifecycle}${menu}</div>`,
+    `${compositionActions}<div class="command-bar" aria-label="Record commands">${look?.front ?? ''}${popups}${edit}${create}${customize}${actions}${lifecycle}${menu}</div>`,
     'command-bar-slot',
   );
 }
@@ -5935,11 +6316,13 @@ function renderKeyFacts(context: SurfaceComponentContext): string {
   if (!record && context.surface.surfaceRole === 'form') {
     return slotPanel(context, '', 'key-facts-slot');
   }
-  // A record page whose title already names the record and its state keeps
-  // its identity and revision in its menu (LOOK-1 round 3).
+  // A page whose title already names the record and its state keeps its
+  // identity and revision in the record page's menu (LOOK-1 round 3); the
+  // edit form's title says the same, so it repeats no card of its own.
   if (
     record &&
-    context.surface.surfaceRole === 'record' &&
+    (context.surface.surfaceRole === 'record' ||
+      context.surface.surfaceRole === 'form') &&
     hasSurfaceSlot(context, 'titleStatus')
   )
     return slotPanel(context, '', 'key-facts-slot');
@@ -5973,6 +6356,8 @@ export function renderLayoutSection(
   mode: 'form' | 'detail',
   mapHtml = '',
   domId = '',
+  /** SCREENS-UPGRADE-1: its colour, its rule's word and buttons put in it. */
+  look?: { readonly mark: string; readonly word: string; readonly end: string },
 ): string {
   const wrap = (html: string) =>
     mode === 'form'
@@ -6005,7 +6390,7 @@ export function renderLayoutSection(
     label = escape(section.label.text);
   return mode === 'form'
     ? `<fieldset class="form-field--wide"${domId ? ` id="${domId}"` : ''} data-layout-section="${id}"><legend>${label}</legend>${content}</fieldset>`
-    : `<section class="panel" data-composition-fields data-layout-section="${id}"><h2>${label}</h2>${content}${mapHtml}</section>`;
+    : `<section class="panel" data-composition-fields data-layout-section="${id}"${look?.mark ?? ''}><h2>${label}${look?.word ?? ''}</h2>${content}${mapHtml}${look?.end ?? ''}</section>`;
 }
 
 function renderLayoutDetailSection(
@@ -6015,9 +6400,13 @@ function renderLayoutDetailSection(
   cells?: Readonly<Record<string, string>>,
   map?: string,
 ): string {
+  const look = lookOf(context);
+  if (look?.hides('formSection', section.id)) return '';
+  const tone = look?.tone('formSection', section.id);
   return renderLayoutSection(
     section,
     (field) => {
+      if (look?.hides('field', field.id)) return undefined;
       // Composed reads have already formatted the bound column. Operation read-backs carry field IDs.
       const value = cells
         ? escapeHtml(cells[field.binding] ?? '—')
@@ -6026,11 +6415,20 @@ function renderLayoutDetailSection(
       const empty = cells
         ? isQuietFigure(cells[field.binding])
         : stored === null || stored === undefined || stored === '';
-      return `<div data-field-id="${escapeHtml(field.id)}"${empty ? ' data-field-quiet' : ''}><dt>${escapeHtml(field.label.text)}</dt><dd>${value}</dd></div>`;
+      const after = look?.fieldAfter(field.id) ?? '';
+      return `<div data-field-id="${escapeHtml(field.id)}"${empty && !after ? ' data-field-quiet' : ''}${look?.fieldMarks(field.id) ?? ''}><dt>${escapeHtml(field.label.text)}</dt><dd>${look?.fieldValue(field.id, value) ?? value}${after}</dd></div>`;
     },
     escapeHtml,
     'detail',
     map,
+    '',
+    look
+      ? {
+          mark: toneMark(tone),
+          word: tone ? partTonePill(tone) : '',
+          end: look.beside('section', section.id),
+        }
+      : undefined,
   );
 }
 
@@ -6045,109 +6443,6 @@ function recordPageOf(
       surface.surfaceRole === 'record' &&
       surfaceSourceEntityId(context.view, surface) === entityId,
   );
-}
-
-type DueLinks = Pick<
-  SurfaceComponentContext,
-  'surfaces' | 'view' | 'legalEntitySelection'
->;
-
-/** SERVICE-DUE-1: rows of what is due; `own` leaves out the record itself. */
-function dueTable(
-  rows: readonly DueRow[],
-  links: DueLinks,
-  caption: string,
-  own?: string,
-): string {
-  const link = (entityId: string, recordId: string, title: string) => {
-    const page = recordPageOf(links as SurfaceComponentContext, entityId);
-    const name = escapeHtml(title || 'Open');
-    return page
-      ? `<a href="${escapeHtml(surfaceHref(page, recordId, false, links as SurfaceComponentContext))}">${name}</a>`
-      : name;
-  };
-  const columns = ['Due', 'Status', 'Next', 'Last done', 'In progress'];
-  return `<div class="data-table-wrap"><table class="review-pairs" role="table"><caption>${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
-    .map((row) => {
-      const words = dueWords(row);
-      const names = [
-        ...(row.record.id === own
-          ? []
-          : [link(row.record.entityId, row.record.id, row.title)]),
-        ...(row.about && row.about.id !== own
-          ? [link(row.about.entityId, row.about.id, row.about.title)]
-          : []),
-      ].join(' · ');
-      const cell = (column: string, html: string) =>
-        `<td role="cell" data-column-label="${column}">${html}</td>`;
-      return `<tr role="row" data-due="${row.status}" data-record-id="${escapeHtml(row.record.id)}"><th scope="row" role="rowheader">${escapeHtml(row.label)}${names ? `<br>${names}` : ''}</th>${cell('Status', escapeHtml(words.status))}${cell(
-        'Next',
-        [words.next, ...words.notes]
-          .filter(Boolean)
-          .map((text) => escapeHtml(text))
-          .join('<br>'),
-      )}${cell('Last done', escapeHtml(words.last))}${cell(
-        'In progress',
-        row.open ? link(row.open.entityId, row.open.id, row.open.title) : '',
-      )}</tr>`;
-    })
-    .join('')}</tbody></table></div>`;
-}
-
-const dueMore = (answer: Extract<DueAnswer, { kind: 'due' }>) =>
-  (answer.more
-    ? `<p>${String(answer.more)} more are not on this page. Finish or narrow what is shown to see them.</p>`
-    : '') +
-  (answer.withheld
-    ? `<p>${String(answer.withheld)} other kinds of due work are not shown: you may not open every list they are worked out from.</p>`
-    : '');
-
-const dueNotShown = (kind: Exclude<DueAnswer['kind'], 'due'>) =>
-  kind === 'unavailable'
-    ? 'Not shown: you may not open every list this is worked out from.'
-    : escapeHtml(DUE_REFUSALS[kind]);
-
-/** SERVICE-DUE-1: what is due on this record, or about it. */
-function renderDuePanel(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.due) return '';
-  if (data.due.kind !== 'due')
-    return `<section class="panel" data-due-panel="${data.due.kind}"><h2>Due</h2><p>${dueNotShown(data.due.kind)}</p></section>`;
-  const { rows, today } = data.due;
-  const own = (data.composition?.record ?? data.records[0])?.recordId;
-  return `<section class="panel" data-due-panel="due"><h2>Due</h2>${rows.length ? dueTable(rows, context, `Worked out for ${today}`, own) : '<p>Nothing is due again on this record.</p>'}${dueMore(data.due)}</section>`;
-}
-
-/** HISTORY-1: who changed what on this record, newest first. */
-function renderRecordChanges(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.recordChanges) return '';
-  if (data.recordChanges === 'withheld')
-    return '<section class="panel" data-record-changes="withheld"><h2>Changes</h2><p>Not shown: you may not read all this rests on, or it could not be read just now.</p></section>';
-  const { rows, notes } = changeWords(
-    context.view,
-    data.recordChanges,
-    displayFieldValue,
-    (entityId) => resourceLabel(context.view, entityId),
-  );
-  const record = data.composition?.record ?? data.records[0];
-  const heads = ['When', 'Who', 'What', 'From', 'To'];
-  const table = rows.length
-    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${heads.map((head) => `<th scope="col" role="columnheader">${head}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
-        .map(
-          ({ cells }) =>
-            `<tr role="row" data-record-change>${cells.map((cell, at) => `<td role="cell" data-column-label="${heads[at]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-        )
-        .join('')}</tbody></table></div>`
-    : '';
-  const older = !data.recordChanges.older
-    ? ''
-    : data.allChanges
-      ? '<p>There are older changes than the ones listed here.</p>'
-      : record
-        ? `<p><a data-older-changes href="${escapeHtml(`${surfaceHref(context.surface, record.recordId, record.archived, context)}&${CHANGES_PARAMETER}=all`)}">Show older changes</a></p>`
-        : '';
-  return `<section class="panel" data-record-changes="shown"><h2>Changes</h2>${table}${notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${older}</section>`;
 }
 
 /** NUMBER-OWN-1: in the list of a type called by its number, a record without
@@ -6170,319 +6465,7 @@ function withStandInNames(
   });
 }
 
-/** NUMBER-OWN-1: from a type's list to its records without a number. */
-function unnumberedNote(context: SurfaceComponentContext): string {
-  const offer =
-    context.data?.status === 'READY' ? context.data.unnumbered : undefined;
-  const entityId = surfaceSourceEntityId(context.view, context.surface);
-  if (!offer || !entityId) return '';
-  const company =
-    context.legalEntitySelection?.length === 1
-      ? context.legalEntitySelection[0]!
-      : null;
-  return `<p><a data-give-numbers-link href="${escapeHtml(giveNumbersHref({ entityId, company }))}">Give ${offer.count === 1 ? 'a number to the 1 record' : `numbers to the ${String(offer.count)} records`} without one</a></p>`;
-}
-
-/** BUDGET-CHARTS-1: what stands on "Paste rows", from the text to the yes. */
-export type BudgetPasteState =
-  | { readonly kind: 'notAllowed' }
-  | { readonly kind: 'start' }
-  | {
-      readonly kind: 'read';
-      readonly text: string;
-      readonly pasted: PastedBudget;
-      readonly problems: readonly string[];
-      readonly changed?: true;
-    }
-  | {
-      readonly kind: 'added';
-      readonly text: string;
-      readonly pasted: PastedBudget;
-      readonly added: number;
-      readonly stopped?: string;
-    };
-export function budgetPasteBody(
-  ask: BudgetPasteAsk,
-  budget: Pick<BoundCompanyBudget, 'label' | 'currencyCode'>,
-  companyName: string,
-  state: BudgetPasteState,
-  carried: {
-    readonly key: string;
-    readonly releaseId: string;
-    readonly style: string;
-  },
-  listHref: string | null,
-): { readonly title: string; readonly html: string } {
-  const h = escapeHtml;
-  const title = 'Paste rows';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header><p>Budget “${h(budget.label)}” of ${h(companyName)}, in ${h(budget.currencyCode)}.</p>${html}${listHref ? `<p><a href="${h(listHref)}">Back to the list</a></p>` : ''}`,
-  });
-  if (state.kind === 'notAllowed')
-    return page(
-      '<p role="alert" data-budget-refused>You need the right to read all rows of this budget and to add one. Ask an owner of the business.</p>',
-    );
-  const hidden = (name: string, value: string) =>
-    `<input type="hidden" name="${name}" value="${h(value)}">`;
-  const kept =
-    hidden('budgetKey', carried.key) +
-    hidden('budgetRelease', carried.releaseId);
-  const text = state.kind === 'start' ? '' : state.text;
-  const askStyle = state.kind === 'read' && state.pasted.askStyle;
-  const styles = [
-    ['dot', '1,234.50 (a point before the cents)'],
-    ['comma', '1.234,50 (a comma before the cents)'],
-  ] as const;
-  const style =
-    askStyle || carried.style
-      ? `<label>How the numbers are written <select name="budgetStyle"><option value="">Choose…</option>${styles.map(([value, label]) => `<option value="${value}"${carried.style === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`
-      : '';
-  const form = `<form method="post" action="${h(budgetPasteHref(ask))}" data-budget-paste>${kept}<label>Rows copied from a spreadsheet <textarea name="budgetText" rows="12" required maxlength="${String(MOST_PASTED_LETTERS)}">${h(text)}</textarea></label><p>Either three columns: account code, month and amount. Or the account code in the first column and one column for each month, with the months as headings. Write a month as 2027-04 or April 2027.</p>${style}<button type="submit" name="budgetStep" value="check"${state.kind === 'read' && !state.problems.length && !askStyle ? ' class="secondary-action"' : ' class="primary-action"'}>Check the rows</button></form>`;
-  if (state.kind === 'start') return page(form);
-  const rows = state.pasted.rows;
-  const amounts = (count: number) =>
-    `${String(count)} ${count === 1 ? 'amount' : 'amounts'}`;
-  const table = rows.length
-    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><caption>What was read</caption><thead role="rowgroup"><tr role="row">${['Line', 'Account code', 'Month', `Amount (${h(budget.currencyCode)})`].map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
-        .map(
-          (row) =>
-            `<tr role="row" data-budget-row><td role="cell" data-column-label="Line">${String(row.line)}</td><td role="cell" data-column-label="Account code">${h(row.account)}</td><td role="cell" data-column-label="Month">${h(row.month)}</td><td role="cell" data-column-label="Amount">${h(row.amount)}</td></tr>`,
-        )
-        .join('')}</tbody></table></div>`
-    : '';
-  const addForm = (button: string) =>
-    `<form method="post" action="${h(budgetPasteHref(ask))}" data-budget-add>${kept}${hidden('budgetText', text)}${hidden('budgetStyle', carried.style)}<button type="submit" class="primary-action" name="budgetStep" value="add">${button}</button></form>`;
-  if (state.kind === 'added') {
-    const left = rows.length - state.added;
-    return page(
-      `<p role="status" data-budget-added="${String(state.added)}">${amounts(state.added)} ${state.added === 1 ? 'is' : 'are'} in the budget now.</p>` +
-        (left
-          ? `<p role="alert" data-budget-left="${String(left)}">${state.stopped ? h(state.stopped) : 'That is as many as one press takes.'} ${amounts(left)} ${left === 1 ? 'is' : 'are'} not added yet. What was added stays, and is not added twice.</p>${addForm('Go on')}`
-          : ''),
-    );
-  }
-  const notes = state.pasted.notes
-    .map((note) => `<p data-budget-note>${h(note)}</p>`)
-    .join('');
-  const changed = state.changed
-    ? '<p role="alert" data-budget-changed>The application was changed since you opened this page, so nothing was added. Read the rows again.</p>'
-    : '';
-  if (askStyle)
-    return page(
-      `<p role="alert" data-budget-style>These numbers can be read two ways: “1,200” may be 1200.00 or 1.20. Say how they are written.</p>${form}`,
-    );
-  if (state.problems.length)
-    return page(
-      `${changed}<section role="alert" data-budget-problems><p>Nothing was added. Correct this first:</p><ul>${state.problems
-        .slice(0, 20)
-        .map((problem) => `<li>${h(problem)}</li>`)
-        .join(
-          '',
-        )}</ul>${state.problems.length > 20 ? `<p>And ${String(state.problems.length - 20)} more.</p>` : ''}</section>${notes}${form}`,
-    );
-  return page(
-    `${changed}${notes}<p>Nothing is added yet. Compare the rows with your spreadsheet. An account code the company does not have is named on the income statement and left out of its budget.</p>${table}${addForm(`Add ${amounts(rows.length)}`)}<h2>Something wrong?</h2>${form}`,
-  );
-}
-
-/** NUMBER-OWN-1: how many and which numbers, the press, and what it did. */
-export function giveNumbersBody(
-  ask: GiveNumbersAsk,
-  offer: NumberingOfferNow | 'notAllowed' | null,
-  /** The part just done, and the sum of all parts of this yes. */
-  after: {
-    readonly done: NumberingDone | 'notAllowed' | 'changed';
-    readonly sum: NumberingSum;
-  } | null,
-  listHref: string | null,
-  requestKey: string,
-  releaseId: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Give numbers';
-  const back = listHref
-    ? `<p><a href="${escapeHtml(listHref)}">Back to the list</a></p>`
-    : '';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}${back}`,
-  });
-  const done = after?.done;
-  if (done === 'notAllowed' || offer === 'notAllowed')
-    return page(
-      '<p role="alert" data-numbers-refused="notAllowed">You may not see and edit all of these records, so you cannot give them numbers. Ask somebody who may.</p>',
-    );
-  const did =
-    after && (done !== 'changed' || after.sum.given > 0)
-      ? `<p role="status" data-numbers-given="${String(after.sum.given)}">${escapeHtml(givenWords(after.sum))}</p>${leftOutWords(
-          after.sum.leftOut,
-        )
-          .map(
-            (sentence) =>
-              `<p data-numbers-left-out>${escapeHtml(sentence)}</p>`,
-          )
-          .join('')}`
-      : '';
-  const halted =
-    done === 'changed'
-      ? '<p role="alert" data-numbers-changed>The application was changed since you pressed, so nothing more was given. Read below what comes now, and press again if you want it.</p>'
-      : done?.stopped
-        ? '<p role="alert" data-numbers-stopped>It stopped there because of a fault. What was given stays; press again to go on.</p>'
-        : '';
-  if (!offer)
-    return page(
-      `${did}${halted}<p data-numbers-none>Every record has its number.</p>`,
-    );
-  const next = done && done !== 'changed' ? done.next : undefined;
-  const goesOn = next !== undefined && !halted;
-  const hidden = (name: string, value: string) =>
-    `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  const form = (button: string, carried = '') =>
-    `<form method="post"${goesOn ? ' data-numbers-go-on' : ''} action="${escapeHtml(giveNumbersHref(ask))}">${carried}${hidden('numbersKey', requestKey)}${hidden('numbersRelease', releaseId)}<button type="submit" class="primary-action">${button}</button></form>`;
-  // The end is reached: what is left are records it had to leave out.
-  if (after && !next && !halted)
-    return page(
-      `${did}<p data-numbers-still="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” still ${offer.count === 1 ? 'has' : 'have'} no number.</p>${form('Try these again')}`,
-    );
-  return page(
-    `${did}${halted}<p data-numbers-offer="${String(offer.count)}">${recordsWord(offer.count)} of “${escapeHtml(offer.typeLabel)}” ${offer.count === 1 ? 'has' : 'have'} no number. ${escapeHtml(offerWords(offer))} Nothing else on them changes, and the history of each says who gave it.</p><p>${escapeHtml(AFTER_NEWER_WORDS)}</p>${
-      goesOn
-        ? '<p>The page goes on by itself. Leave it to stop; what was given stays.</p>'
-        : offer.count > 100 || next
-          ? '<p>This takes a while. After your press the page goes on by itself, a part at a time; leave it to stop.</p>'
-          : ''
-    }${form(
-      after ? 'Go on' : offer.count === 1 ? 'Give the number' : 'Give numbers',
-      after
-        ? [
-            ...sumFields(after.sum),
-            ...(next
-              ? [
-                  ['numbersMade', next.made] as const,
-                  ['numbersAfter', next.recordId] as const,
-                ]
-              : []),
-          ]
-            .map(([name, value]) => hidden(name, value))
-            .join('')
-        : '',
-    )}`,
-  );
-}
-
-/** SERVICE-DUE-1: from a type's list to what is due on it. */
-function dueListLink(context: SurfaceComponentContext): string {
-  const type = surfaceSourceEntityId(context.view, context.surface);
-  if (
-    !dueAgainOf(context.view.projections.surface.payload).rules.some(
-      (rule) => rule.entityId === type,
-    )
-  )
-    return '';
-  const company =
-    context.legalEntitySelection?.length === 1
-      ? context.legalEntitySelection[0]!
-      : null;
-  return `<p><a data-due-list-link href="${escapeHtml(dueHref({ company, type }))}">What is due</a></p>`;
-}
-
 /** SERVICE-DUE-1: beside a booking: due before the booked unit is back. */
-function renderDueBooked(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  return (data?.dueBooked ?? [])
-    .map(({ until, unit, answer }) =>
-      answer.kind !== 'due' || answer.rows.length === 0
-        ? `<section class="panel" role="note" data-due-booked="${answer.kind === 'due' ? 'withheld' : answer.kind}"><h2>Due before this booking ends</h2>${answer.kind === 'due' ? dueMore(answer) : `<p>${dueNotShown(answer.kind)}</p>`}</section>`
-        : `<section class="panel" role="note" data-due-booked><h2>Due before this booking ends</h2><p>${unit ? `${escapeHtml(unit)} is` : 'The booked record is'} booked until ${until}. The booking stands; plan this before, or choose another.</p>${dueTable(answer.rows, context, `Due by ${until}`)}${dueMore(answer)}</section>`,
-    )
-    .join('');
-}
-
-/** SERVICE-DUE-1: the body of the Due page. */
-export function duePageBody(
-  ask: DueAsk,
-  answer: DueAnswer | null,
-  companies: readonly { readonly recordId: string; readonly label: string }[],
-  types: readonly { readonly entityId: string; readonly label: string }[],
-  links: DueLinks,
-): string {
-  const known = companies.some((c) => c.recordId === ask.company);
-  const form = `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${DUE_PARAMETER}" value="">${
-    companies.length
-      ? `<label>Company <select name="company" required>${known ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === ask.company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label>`
-      : `<input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}">`
-  }${
-    types.length > 1
-      ? `<label>Record type <select name="type"><option value="">Every type</option>${types.map((t) => `<option value="${escapeHtml(t.entityId)}"${t.entityId === ask.type ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>`
-      : ''
-  }<label>Show <select name="show">${Object.entries(DUE_SHOWS)
-    .map(
-      ([value, { label }]) =>
-        `<option value="${value}"${value === ask.show ? ' selected' : ''}>${escapeHtml(label)}</option>`,
-    )
-    .join('')}</select></label><button type="submit">Show</button></form>`;
-  const body =
-    answer === null
-      ? '<p>Choose a company.</p>'
-      : answer.kind !== 'due'
-        ? `<p role="alert" data-due-refusal="${answer.kind}">${escapeHtml(DUE_REFUSALS[answer.kind])}</p>`
-        : `<p data-due-counts>Overdue: ${String(answer.counts.overdue)} · Due soon: ${String(answer.counts.soon)} · Not known: ${String(answer.counts.unknown)} · Not due yet: ${String(answer.counts.later)}</p>${answer.rows.length ? dueTable(answer.rows, links, `Worked out for ${answer.today}`) : '<p>Nothing to show here.</p>'}${dueMore(answer)}`;
-  return `<section class="panel open-accounts" data-due-page><header><h1>Due</h1></header>${form}${body}</section>`;
-}
-
-/** FIRST-PAGE-1: rows of what is late, or due today, or not known. */
-function lateTable(
-  rows: readonly LateRow[],
-  links: DueLinks,
-  caption: string,
-  part: string,
-): string {
-  const columns = ['Record', 'Stage', 'Due', 'How long'];
-  const cell = (column: string, html: string) =>
-    `<td role="cell" data-column-label="${column}">${html}</td>`;
-  return `<div class="data-table-wrap"><table class="review-pairs" role="table" data-late-part="${part}"><caption class="sr-only">${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${columns.map((name) => `<th scope="col" role="columnheader">${name}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows
-    .map((row) => {
-      const page = recordPageOf(links as SurfaceComponentContext, row.entityId);
-      const name = escapeHtml(row.title || 'Open');
-      return `<tr role="row" data-late data-record-id="${escapeHtml(row.recordId)}"><th scope="row" role="rowheader">${
-        page
-          ? `<a href="${escapeHtml(surfaceHref(page, row.recordId, false, links as SurfaceComponentContext))}">${name}</a>`
-          : name
-      }<br>${escapeHtml(row.entityLabel)}</th>${cell('Stage', escapeHtml(row.stage) + (row.began ? `<br>since ${escapeHtml(row.began)}` : ''))}${cell('Due', escapeHtml(row.dueOn ?? 'Not known'))}${cell('How long', escapeHtml(lateWords(row) + (row.place ? `. ${row.place}` : '')))}</tr>`;
-    })
-    .join('')}</tbody></table></div>`;
-}
-
-export function latePageBody(
-  company: string | null,
-  answer: LateAnswer | null,
-  companies: readonly { readonly recordId: string; readonly label: string }[],
-  links: DueLinks,
-): string {
-  const form =
-    companies.length > 1
-      ? `<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${LATE_PARAMETER}" value=""><label>Company <select name="company" required>${companies.some((c) => c.recordId === company) ? '' : '<option value="">Choose a company</option>'}${companies.map((c) => `<option value="${escapeHtml(c.recordId)}"${c.recordId === company ? ' selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}</select></label><button type="submit">Show</button></form>`
-      : '';
-  const part = (
-    title: string,
-    rows: readonly LateRow[],
-    count: number,
-    key: string,
-    none: string,
-  ) =>
-    `<h2>${title}: ${String(count)}</h2>${rows.length ? lateTable(rows, links, title, key) : none && `<p>${none}</p>`}${count > rows.length ? `<p>${String(count - rows.length)} more are not on this page.</p>` : ''}`;
-  const body =
-    answer === null
-      ? '<p>Choose a company.</p>'
-      : answer.kind !== 'late'
-        ? `<p role="alert" data-late-refusal="${answer.kind}">${escapeHtml(LATE_REFUSALS[answer.kind])}</p>`
-        : `<p>Worked out for ${escapeHtml(answer.today)}. The oldest stands first.</p>${part('Late', answer.late, answer.counts.late, 'late', 'Nothing is late.')}${part('Due today', answer.dueToday, answer.counts.today, 'today', 'Nothing is due today.')}${answer.counts.unknown ? part('Not known', answer.unknown, answer.counts.unknown, 'unknown', '') : ''}${
-            answer.withheld
-              ? '<p data-late-withheld>Something else can be late too, but it is not shown: you may not see all it is worked out from.</p>'
-              : ''
-          }`;
-  return `<section class="panel open-accounts" data-late-page><header><h1>Late</h1></header>${form}${body}</section>`;
-}
 
 /** FIRST-PAGE-1: a role's page; parts of one kind in a row stand together. */
 export function firstPageBody(
@@ -6509,32 +6492,20 @@ export function firstPageBody(
       case 'card':
         return [
           'tiles',
-          tile(part.key, part.label, part.href, part.value ?? 'Unavailable'),
+          tile(
+            part.key,
+            part.label,
+            part.href,
+            part.value ?? 'Unavailable',
+            part.note,
+          ),
         ];
-      case 'late': {
-        const { answer } = part;
-        return [
-          'tiles',
-          answer.kind === 'late'
-            ? tile(
-                part.key,
-                'Late',
-                part.href,
-                String(answer.counts.late),
-                `Due today: ${String(answer.counts.today)}${answer.counts.unknown ? ` · Not known: ${String(answer.counts.unknown)}` : ''}${answer.withheld ? ' · Not all is shown' : ''}`,
-              )
-            : tile(
-                part.key,
-                'Late',
-                part.href,
-                'Unavailable',
-                answer.kind === 'narrow'
-                  ? 'Too much to count at once'
-                  : 'It could not be counted just now',
-              ),
-        ];
-      }
       case 'list':
+        if (part.drawing !== undefined)
+          return [
+            'panel',
+            `<section class="panel" data-first-page-part="${escapeHtml(part.key)}"><div class="panel__heading"><h2><a href="${escapeHtml(part.tile.href)}">${escapeHtml(part.tile.label)}</a></h2></div>${part.drawing}</section>`,
+          ];
         return [
           'panel',
           `<div data-first-page-part="${escapeHtml(part.key)}">${renderQueuePreview(
@@ -6550,6 +6521,14 @@ export function firstPageBody(
             },
           )}</div>`,
         ];
+      case 'report':
+        // SCREENS-UPGRADE-1: a report with a chart is drawn; one without is a link.
+        if (part.chart?.parts.length)
+          return [
+            'charts',
+            `<section class="panel first-page-chart" data-first-page-part="${escapeHtml(part.key)}"><h2><a href="${escapeHtml(part.href)}">${escapeHtml(part.label)}</a></h2>${reportFigures(part.chart, new Map())}</section>`,
+          ];
+      // falls through
       default:
         return [
           'links',
@@ -6575,13 +6554,15 @@ export function firstPageBody(
       : '';
   return `<section class="surface-grid" data-first-page>${row(`<h1>${escapeHtml(title)}</h1>`)}${choice}${groups
     .map(({ group, html }) =>
-      row(
-        group === 'tiles'
-          ? `<ul>${html.join('')}</ul>`
-          : group === 'links'
-            ? `<div class="surface-heading__actions">${html.join('')}</div>`
-            : html.join(''),
-      ),
+      group === 'charts'
+        ? `<div class="first-page-charts">${html.join('')}</div>`
+        : row(
+            group === 'tiles'
+              ? `<ul>${html.join('')}</ul>`
+              : group === 'links'
+                ? `<div class="surface-heading__actions">${html.join('')}</div>`
+                : html.join(''),
+          ),
     )
     .join('')}${
     missing.noCompany
@@ -7142,106 +7123,6 @@ export function renderAccountsAsked(context: SurfaceComponentContext): string {
     : '';
 }
 
-/** REPAIR-EDGES-1: the records this bill or invoice was raised from. */
-export function renderRaisedFrom(context: SurfaceComponentContext): string {
-  const raised =
-    context.data?.status === 'READY' ? context.data.raisedFrom : undefined;
-  if (!raised?.records.length) return '';
-  const items = raised.records.map(({ entityId, record }) => {
-    const page = record ? recordPageOf(context, entityId) : undefined;
-    return record && page
-      ? `<li>${escapeHtml(entityLabel(page))}: <a href="${escapeHtml(surfaceHref(page, record.recordId, record.archived, context))}">${escapeHtml(listRecordTitle(page, record, context))}</a></li>`
-      : '<li>A record you cannot open</li>';
-  });
-  return `<section class="panel" data-raised-from><h2>Raised from</h2><ul>${items.join('')}</ul>${raised.more ? `<p>And ${String(raised.more)} more.</p>` : ''}</section>`;
-}
-
-/** PART-FOR-JOB-1: what was ordered for this record's lines, what is here for
- * them, and the way to order the rest. */
-export function renderSupply(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  const supply = data?.supply;
-  const record = data?.composition?.record ?? data?.records[0];
-  const words = supply && supplyWords(supply);
-  if (!supply || !words || !record) return '';
-  const page = recordPageOf(context, supply.orderEntityId);
-  const rows = words.rows.map(
-    ({ line, order, cells }) =>
-      `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th><td role="cell" data-column-label="Order">${order && page ? `<a href="${escapeHtml(surfaceHref(page, order.recordId, false, context))}">${escapeHtml(order.name)}</a>` : escapeHtml(order?.name ?? '')}</td>${cells.map((cell, k) => `<td role="cell" data-column-label="${SUPPLY_COLUMNS[k + 2]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-  );
-  const delivers = supply.status === 'ready' && supply.deliverable === true;
-  const form =
-    supply.offered || delivers
-      ? context.surfaces?.find(
-          (surface) =>
-            surface.lifecycle === 'active' &&
-            surface.surfaceRole === 'form' &&
-            surface.documentEditor &&
-            surfaceSourceEntityId(context.view, surface) ===
-              supply.orderEntityId,
-        )
-      : undefined;
-  const link = (recordId: string | undefined, label: string, deliver = false) =>
-    `<a class="secondary-action" href="${escapeHtml(`${surfaceHref(form!, recordId, false, context)}&${ORDER_FOR}=${encodeURIComponent(orderForValue(record, deliver))}`)}">${escapeHtml(label)}</a>`;
-  const drafts = supply.status === 'ready' ? supply.drafts : [];
-  // A hold is let go on its own page, by the Release that is there already.
-  const holdPage = recordPageOf(
-    context,
-    `${supply.orderEntityId.split(':')[0]!}:entity.reservation`,
-  );
-  const letGo =
-    holdPage && supply.status !== 'withheld'
-      ? supply.lines
-          .flatMap((line) =>
-            line.letGo.map(
-              (hold) =>
-                `<a class="secondary-action" data-let-go href="${escapeHtml(surfaceHref(holdPage, hold.recordId, false, context))}">${escapeHtml(`Let go: line ${String(line.lineNumber)}, ${count(line, hold.quantity)}`)}</a>`,
-            ),
-          )
-          .join(' ')
-      : '';
-  return `<section class="panel" data-ordered-for="${supply.status}"><h2>Ordered for this record</h2>${
-    rows.length
-      ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${SUPPLY_COLUMNS.slice(
-          0,
-          words.amounts ? undefined : -1,
-        )
-          .map((column) => `<th scope="col" role="columnheader">${column}</th>`)
-          .join(
-            '',
-          )}</tr></thead><tbody role="rowgroup">${rows.join('')}</tbody></table></div>`
-      : ''
-  }${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}${letGo ? `<p>${letGo}</p>` : ''}${
-    form && delivers
-      ? `<p>${link(undefined, 'Order for delivery to the customer', true)}</p>`
-      : ''
-  }${
-    form && supply.offered
-      ? `<p>${link(undefined, 'Order for this')}</p>${drafts.length ? `<p>Or add it to an order that is still a draft: ${drafts.map((draft) => link(draft.recordId, draft.name)).join(' ')}</p>` : ''}`
-      : ''
-  }</section>`;
-}
-
-/** TAKEN-LINE-1: what a line still needs and nobody holds for it. */
-export const renderHeldInPart = (
-  lines: readonly HeldInPart[] | undefined,
-): string =>
-  lines?.length
-    ? `<section class="panel" data-held-in-part><h2>Held for this record</h2>${lines
-        .map((line) => `<p>${escapeHtml(heldInPartSentence(line))}</p>`)
-        .join('')}</section>`
-    : '';
-
-/** LINES-FOLLOW-1: the lines nobody holds, takes or bills anything for yet. */
-export const renderWithoutItem = (
-  lines: readonly string[] | undefined,
-): string =>
-  lines?.length
-    ? `<section class="panel" data-lines-without-item><h2>${lines.length === 1 ? '1 line has' : `${String(lines.length)} lines have`} no item yet</h2>${lines
-        .map((line) => `<p>${escapeHtml(withoutItemSentence(line))}</p>`)
-        .join('')}</section>`
-    : '';
-
 /** SIGNIN-CARE-1: the reversal this journal named, still to be posted, and
  * from its day the press that reviews it. */
 function renderJournalReversal(context: SurfaceComponentContext): string {
@@ -7257,8 +7138,8 @@ function renderJournalReversal(context: SurfaceComponentContext): string {
   }</section>`;
 }
 
-/** SIGNIN-CARE-1: the reversals that wait for a person, on Today and on the
- * company's page, until each is in the books. */
+/** SIGNIN-CARE-1: the reversals that wait for a person, on Today, until each
+ * is in the books. */
 function renderReversalsWaiting(
   context: SurfaceComponentContext,
   waiting: ReversalsWaiting | undefined,
@@ -7271,32 +7152,6 @@ function renderReversalsWaiting(
     return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, journal.recordId, false, { view: context.view, legalEntitySelection: [journal.companyId] }))}">${name}</a>` : name}${escapeHtml(journal.when)}</li>`;
   });
   return `<section class="panel" role="status" data-reversals-waiting="${String(waiting.total)}"><h2>${escapeHtml(words.title)}</h2><p>${escapeHtml(words.total)}</p><ul>${items.join('')}</ul>${words.more ? `<p>${escapeHtml(words.more)}</p>` : ''}<p>${escapeHtml(words.wayOut)}</p></section>`;
-}
-
-/** HAS-NOW-1: who has this record now, and what this record still has. */
-export function renderHasNow(context: SurfaceComponentContext): string {
-  const now =
-    context.data?.status === 'READY' ? context.data.hasNow : undefined;
-  if (!now) return '';
-  const said = (line: HasNowLine, words: { name: string; rest: string }) => {
-    const page = line.other && recordPageOf(context, line.other.entityId);
-    return `<p>${
-      page
-        ? `<a href="${escapeHtml(surfaceHref(page, line.other!.recordId, false, context))}">${escapeHtml(words.name)}</a>`
-        : escapeHtml(words.name)
-    }${escapeHtml(words.rest)}</p>`;
-  };
-  const waiting = waitingWords(now.waiting);
-  const who = now.who.length
-    ? `<section class="panel" data-who-has><h2>Who has it now</h2>${now.who.map((line) => said(line, whoHasWords(line))).join('')}${waiting ? `<p>${escapeHtml(waiting)}</p>` : ''}</section>`
-    : '';
-  const has = now.has.length
-    ? `<section class="panel" data-still-has><h2>What this record has now</h2>${now.has.map((line) => said(line, hasWords(line))).join('')}</section>`
-    : '';
-  const place = now.place
-    ? `<section class="panel" data-booking-place><h2>Where it is</h2><p>${escapeHtml(now.place)}</p></section>`
-    : '';
-  return place + who + has;
 }
 
 /** KIND-COUNT-1: the bookings that are short, each by its name. */
@@ -7327,141 +7182,8 @@ export function renderKindShort(
     .join('')}</section>`;
 }
 
-/** SALES-TAX-T4A: the tax code of each line of this bill, and why. */
-export function renderTaxReasons(context: SurfaceComponentContext): string {
-  const reasons =
-    context.data?.status === 'READY' ? context.data.taxReasons : undefined;
-  if (!reasons?.lines.length) return '';
-  return `<section class="panel" data-tax-reasons="${reasons.issued ? 'issued' : 'draft'}"><h2>Tax code of each line</h2>${htmlTable(
-    reasons.issued
-      ? 'As it was when the invoice was issued'
-      : 'As it stands now; it is worked out again when the invoice is issued',
-    ['Line', 'Tax code', 'Why'],
-    taxReasonRows(reasons).map((row) => [...row]),
-  )}</section>`;
-}
-
-/** SALES-TAX-T5: said on the draft, before anybody types a code without tax. */
-export function renderDraftProofs(context: SurfaceComponentContext): string {
-  const proofs =
-    context.data?.status === 'READY' ? context.data.draftProofs : undefined;
-  if (!proofs?.length) return '';
-  return `<section class="panel" data-draft-proofs><h2>Tax this customer is not charged</h2><ul>${proofs.map((one) => `<li>${escapeHtml(`${one.taxName}: “${one.proof}”`)}</li>`).join('')}</ul><p>${escapeHtml(PROOF_WORDS.codes)}</p></section>`;
-}
-
-/** PART-FOR-JOB-1: which record each line of this order is bought for. */
-export function renderPurposes(context: SurfaceComponentContext): string {
-  const purposes =
-    context.data?.status === 'READY' ? context.data.purposes : undefined;
-  if (!purposes || (purposes.status === 'ready' && !purposes.lines.length))
-    return '';
-  const body =
-    purposes.status === 'withheld'
-      ? '<p>Not shown to you.</p>'
-      : `<ul>${purposes.lines
-          .map((line) => {
-            const page =
-              line.record && recordPageOf(context, line.record.entityId);
-            const name =
-              line.record &&
-              `${line.record.name}, line ${String(line.record.lineNumber)}`;
-            return `<li>${escapeHtml(purposeName(line))}: ${
-              name
-                ? `for ${page ? `<a href="${escapeHtml(surfaceHref(page, line.record!.recordId, false, context))}">${escapeHtml(name)}</a>` : escapeHtml(name)}. `
-                : ''
-            }${escapeHtml(purposeWords(line, purposes.waits))}</li>`;
-          })
-          .join('')}</ul>`;
-  return `<section class="panel" data-order-purposes="${purposes.status}"><h2>What these lines are for</h2>${body}</section>`;
-}
-
-/** WAITING-STOCK-1: for which records something of this arrival was held. */
-export function renderGiven(context: SurfaceComponentContext): string {
-  const given =
-    context.data?.status === 'READY' ? context.data.given : undefined;
-  if (!given) return '';
-  const { title, text } = givenIntro(given.status === 'ready' && given.letGo);
-  const body =
-    given.status === 'withheld'
-      ? '<p>For records you cannot open.</p>'
-      : `<p>${escapeHtml(text)}</p><ul>${given.holds
-          .map((hold) => {
-            if (!hold?.record) return '<li>For another record.</li>';
-            const { record } = hold;
-            const page = recordPageOf(context, record.entityId);
-            const name = `${record.name}, line ${String(record.lineNumber)}`;
-            return `<li>${escapeHtml(givenWhat(hold))} for ${
-              page
-                ? `<a href="${escapeHtml(surfaceHref(page, record.recordId, false, context))}">${escapeHtml(name)}</a>`
-                : escapeHtml(name)
-            }. ${escapeHtml(givenSince(hold))}</li>`;
-          })
-          .join('')}</ul>`;
-  return `<section class="panel" data-arrival-given="${given.status}"><h2>${escapeHtml(title)}</h2>${body}</section>`;
-}
-
-/** SUPPLIER-CREDIT-1: billed goods that went back and wait for a credit. */
-export function renderCreditsWaiting(context: SurfaceComponentContext): string {
-  const waiting =
-    context.data?.status === 'READY' ? context.data.creditsWaiting : undefined;
-  if (!waiting) return '';
-  return (
-    '<section class="panel" data-credits-waiting><h2>Returned, credit expected</h2>' +
-    (waiting === 'unread'
-      ? '<p>This could not be read now. Open the page again.</p>'
-      : htmlTable(
-          'Goods the supplier billed that went back and are not credited yet',
-          ['Return', 'Not credited yet', 'Went back', 'Credit expected'],
-          waiting.rows.map((row) => [
-            row.name,
-            `${row.quantity} ${row.unit}`,
-            `${row.sentBack} ${row.unit}`,
-            row.amount,
-          ]),
-        ) +
-        `<p>Credit expected in all: ${escapeHtml(waiting.totals.join(', '))}. Enter the supplier’s credit against the goods sent back, or take the goods in again.</p>`) +
-    '</section>'
-  );
-}
-
-/** REPAIR-EDGES-1: what was invoiced from the record, beside its costs. */
-export function renderInvoiced(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.invoiced) return '';
-  const words = invoicedWords(
-    data.invoiced,
-    (data.composition?.record ?? data.records[0])?.costObjectProfitAndLoss,
-  );
-  const invoices =
-    data.invoiced.status === 'ready' ? data.invoiced.invoices : [];
-  const links = invoices.map((invoice) => {
-    const page = recordPageOf(context, invoice.entityId);
-    const name = escapeHtml(
-      invoice.number ??
-        (page ? `Draft ${entityLabel(page).toLowerCase()}` : 'Draft'),
-    );
-    return `<li>${page ? `<a href="${escapeHtml(surfaceHref(page, invoice.recordId, false, context))}">${name}</a>` : name} · ${escapeHtml(invoice.currency)} ${escapeHtml(invoice.amount)}${invoice.issued ? '' : ' · not issued yet'}</li>`;
-  });
-  return (
-    `<div data-record-invoiced="${data.invoiced.status}">` +
-    (words.rows.length
-      ? htmlTable(
-          'Invoiced from this record',
-          ['Currency', 'Invoiced', 'In draft', 'Posted cost'],
-          words.rows.map((row) => [...row]),
-        )
-      : '') +
-    words.notes
-      .map((note) => `<p class="record-invoiced-note">${escapeHtml(note)}</p>`)
-      .join('') +
-    (links.length ? `<ul>${links.join('')}</ul>` : '') +
-    '</div>'
-  );
-}
-
-/** The name of a link, as a list's column or a form's field shows it. */
-function relationLabel(
-  context: SurfaceComponentContext,
+export function relationLabel(
+  context: Pick<SurfaceComponentContext, 'surfaces'>,
   relationId: string,
 ): string | undefined {
   for (const surface of context.surfaces ?? []) {
@@ -7477,485 +7199,6 @@ function relationLabel(
   return undefined;
 }
 
-/** SMALL-GAPS-271: posted cost, what is ordered, and both together by name. */
-export function renderOrderedCost(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.ordered) return '';
-  const { rows, open, notes } = orderedWords(
-    data.ordered,
-    (data.composition?.record ?? data.records[0])?.costObjectProfitAndLoss,
-  );
-  return (
-    `<div data-record-ordered="${data.ordered.status}">` +
-    (rows.length
-      ? htmlTable(
-          'Ordered and not billed yet',
-          [
-            'Currency',
-            'Posted cost',
-            'Ordered, not billed',
-            'Posted and ordered together',
-          ],
-          rows.map((row) => [...row]),
-        )
-      : '') +
-    (open.length
-      ? `<ul>${open
-          .map(({ line, words }) => {
-            const page = recordPageOf(context, line.orderEntityId);
-            const href =
-              page && surfaceHref(page, line.orderId, false, context);
-            return `<li>${href ? `<a href="${escapeHtml(href)}">${escapeHtml(words)}</a>` : escapeHtml(words)}</li>`;
-          })
-          .join('')}</ul>`
-      : '') +
-    notes
-      .map((note) => `<p class="record-ordered-note">${escapeHtml(note)}</p>`)
-      .join('') +
-    '</div>'
-  );
-}
-
-/** COST-MANY-1: this record and the records linked to it, side by side. */
-export function renderLinkedFigures(context: SurfaceComponentContext): string {
-  const data = context.data?.status === 'READY' ? context.data : undefined;
-  if (!data?.linkedFigures?.types.length) return '';
-  const words = linkedFiguresWords(
-    {
-      invoiced: data.invoiced,
-      posted: (data.composition?.record ?? data.records[0])
-        ?.costObjectProfitAndLoss,
-    },
-    data.linkedFigures,
-    (entityId) => {
-      const page = recordPageOf(context, entityId);
-      return page ? entityLabel(page) : 'Linked records';
-    },
-    (relationId) => relationLabel(context, relationId) ?? 'link',
-    entityLabel(context.surface),
-  );
-  return (
-    '<div data-linked-figures><h3>With linked records</h3>' +
-    (words.rows.length
-      ? htmlTable(
-          'This record and the records linked to it',
-          [
-            'From',
-            'Currency',
-            'Invoiced',
-            'Posted cost',
-            'Invoiced less posted cost',
-          ],
-          words.rows.map((row) => [...row]),
-        )
-      : '') +
-    words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
-    '</div>'
-  );
-}
-
-function renderCostObjectProfitAndLoss(
-  record: SemanticRecordDto | undefined,
-  invoiced = '',
-  linked = '',
-  billed?: RecordInvoiced,
-  clocked?: ClockedHours,
-): string {
-  const report = record?.costObjectProfitAndLoss;
-  if (!report) return '';
-  // SECTIONS-ONE-BILL-1: one margin on the page, never one for each source.
-  const parts = {
-    posted: report,
-    labour: record.labourCost,
-    invoiced: billed,
-    partsFor: record.partsFor,
-  };
-  const one = hasOneMargin(parts);
-  const body =
-    report.status === 'withheld'
-      ? '<p>Breakdown unavailable.</p>'
-      : '<p>Cost-object reporting since ' +
-        escapeHtml(report.cutover.slice(0, 10)) +
-        '.</p>' +
-        (report.months.length
-          ? '<table><thead><tr><th>Month</th><th>Currency</th><th>Income</th><th>Expense</th></tr></thead><tbody>' +
-            report.months
-              .map(
-                (m) =>
-                  '<tr><td>' +
-                  escapeHtml(m.month.slice(0, 7)) +
-                  '</td><td>' +
-                  escapeHtml(m.currency) +
-                  '</td><td>' +
-                  escapeHtml(m.income) +
-                  '</td><td>' +
-                  escapeHtml(m.expense) +
-                  '</td></tr>',
-              )
-              .join('') +
-            '</tbody></table>'
-          : '<p>No attributed journal lines.</p>') +
-        renderRecordProfitability(report, one);
-  return (
-    '<section class="panel"><h2>Profit and loss</h2>' +
-    body +
-    (record?.finishedGoods
-      ? '<div class="finished-goods">' +
-        finishStandingWords(record.finishedGoods)
-          .map((words) => '<p>' + escapeHtml(words) + '</p>')
-          .join('') +
-        '</div>'
-      : '') +
-    renderCostPlan(record?.costPlan, clocked) +
-    renderPartsFor(record.partsFor) +
-    invoiced +
-    renderLabourCost(record) +
-    (one ? renderOneMargin(parts) : '') +
-    linked +
-    '</section>'
-  );
-}
-
-/** PARTS-BY-SECTION-1: the parts by what their lines name. */
-function renderPartsFor(partsFor: SemanticRecordDto['partsFor']): string {
-  const table = (words: PartsForWords | null, caption: string) =>
-    !words
-      ? ''
-      : (words.rows.length
-          ? htmlTable(
-              caption,
-              [...words.heads],
-              words.rows.map((row) => [...row]),
-            )
-          : '') +
-        words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('');
-  const both = partsFor?.status === 'available' && partsFor.own;
-  const body =
-    table(partsForWords(partsFor), 'Parts by what their lines name') +
-    (both
-      ? table(
-          takenForWords(partsFor),
-          'Parts taken on this record or below it, by what their lines name',
-        )
-      : '');
-  return body ? `<div data-parts-for>${body}</div>` : '';
-}
-
-/** MADE-PLAN-1: planned when it was opened, the cost so far, the difference. */
-function renderCostPlan(
-  standing: SemanticRecordDto['costPlan'],
-  clocked: ClockedHours | undefined,
-): string {
-  if (!standing) return '';
-  const { rows, notes } = costPlanWords(standing, clocked);
-  return (
-    '<section class="cost-plan" aria-label="Planned and actual cost"><h3>Planned and actual cost</h3>' +
-    (rows.length
-      ? `<table><thead><tr>${COST_PLAN_HEADS.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows
-          .map(
-            (row) =>
-              `<tr>${row.map((cell, k) => `<td data-label="${COST_PLAN_HEADS[k]!}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-          )
-          .join('')}</tbody></table>`
-      : '') +
-    notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('') +
-    '</section>'
-  );
-}
-
-/** SECTIONS-ONE-BILL-1: billed less all cost, and why there is none. */
-function renderOneMargin(parts: MarginParts): string {
-  const { rows, notes } = marginWords(parts);
-  return (
-    '<div data-one-margin>' +
-    (rows.length
-      ? htmlTable(
-          'Margin',
-          marginColumns(parts),
-          rows.map((row) => [...row]),
-        )
-      : '') +
-    notes.map((note) => '<p>' + escapeHtml(note) + '</p>').join('') +
-    '</div>'
-  );
-}
-
-// LABOUR-COST-2: labour behind the pay-rate permission, beside the posted
-// figures, which are the same for everyone. The server sends figures only when
-// the viewer may read the rate of every entry on the record; otherwise it
-// sends no number at all and the panel says so.
-export function renderLabourCost(
-  record: SemanticRecordDto | undefined,
-): string {
-  const labour = record?.labourCost;
-  if (!labour) return '';
-  if (labour.status !== 'shown')
-    return '<p class="labour-cost">Labour cost is not shown to you.</p>';
-  const missing =
-    labour.missing === 0
-      ? ''
-      : '<p class="labour-cost-missing">' +
-        escapeHtml(
-          labour.missing === 1
-            ? '1 time entry on this record has no pay rate on its work day: labour leaves it out, and the margin is not shown.'
-            : String(labour.missing) +
-                ' time entries on this record have no pay rate on their work day: labour leaves them out, and the margin is not shown.',
-        ) +
-        '</p>';
-  const running = labour.running
-    ? '<p class="labour-cost-running">' +
-      escapeHtml(
-        labour.running === 1
-          ? '1 clock is still running on this record: its time is not in labour or in the margin yet.'
-          : String(labour.running) +
-              ' clocks are still running on this record: their time is not in labour or in the margin yet.',
-      ) +
-      '</p>'
-    : '';
-  if (!labour.totals.length)
-    return (
-      '<div class="labour-cost">' +
-      (labour.entries === 0
-        ? '<p>Labour (not posted): no ended time entries.</p>'
-        : '') +
-      missing +
-      running +
-      '</div>'
-    );
-  return (
-    '<div class="labour-cost">' +
-    htmlTable(
-      'Labour',
-      ['Currency', 'Labour (not posted)'],
-      [...labour.totals]
-        .sort((a, b) => (a.currency < b.currency ? -1 : 1))
-        .map((one) => [one.currency, one.amount]),
-    ) +
-    missing +
-    running +
-    '</div>'
-  );
-}
-
-type AvailableProfitAndLoss = Extract<
-  NonNullable<SemanticRecordDto['costObjectProfitAndLoss']>,
-  { status: 'available' }
->;
-
-/** `northstar.ledger:role.cost_of_sales` reads as "Cost of sales". */
-function accountGroupLabel(roleId: string): string {
-  const words = (roleId.split('.').at(-1) ?? roleId).replaceAll('_', ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function htmlTable(caption: string, head: string[], rows: string[][]) {
-  return (
-    '<table><caption>' +
-    escapeHtml(caption) +
-    '</caption><thead><tr>' +
-    head.map((h) => '<th>' + escapeHtml(h) + '</th>').join('') +
-    '</tr></thead><tbody>' +
-    rows
-      .map(
-        (r) =>
-          '<tr>' +
-          r.map((c) => '<td>' + escapeHtml(c) + '</td>').join('') +
-          '</tr>',
-      )
-      .join('') +
-    '</tbody></table>'
-  );
-}
-
-// JOB-PROFITABILITY-2: an owner must never read a journals-only margin as the
-// job's whole margin. Stock issued and time recorded never carry the link yet.
-export function profitabilityCoverage(
-  sources: AvailableProfitAndLoss['sources'],
-  partsNotIncluded?: number,
-  putBacksWaiting = 0,
-  /** What the words are about: these figures' own margin, or the figures. */
-  subject: 'Margin' | 'What is posted here' = 'Margin',
-): string {
-  // COST-OBJECT-SOURCES-1: say what the margin counts, and what it does not.
-  const counted = [
-    'journals',
-    ...(sources?.includes('document')
-      ? ['the invoice or bill lines that name this record']
-      : []),
-    ...(sources?.includes('stock')
-      ? ['the cost of parts taken from stock for it']
-      : []),
-  ];
-  const missing = [
-    ...(sources?.includes('document') ? [] : ['invoices', 'bills']),
-    // COST-OBJECT-SOURCES-2 (review L2): a server that counts parts not
-    // included says so exactly; a zero-value take, or a link with nothing
-    // taken yet, leaves nothing out. An older server keeps the old wording.
-    ...((
-      partsNotIncluded === undefined
-        ? !sources?.includes('stock')
-        : partsNotIncluded > 0
-    )
-      ? ['parts taken from stock']
-      : []),
-    'time recorded',
-  ];
-  const list = (items: string[]) =>
-    items.length > 1
-      ? items.slice(0, -1).join(', ') + ' and ' + items.at(-1)
-      : items[0]!;
-  const parts =
-    partsNotIncluded !== undefined && partsNotIncluded > 0
-      ? ' ' +
-        String(partsNotIncluded) +
-        (partsNotIncluded === 1 ? ' part line' : ' part lines') +
-        ' taken from stock for this record ' +
-        (partsNotIncluded === 1 ? 'has' : 'have') +
-        ' no cost here: stock accounting is off, the take does not record its cost on this record, or its journal is held.'
-      : '';
-  // COST-OBJECT-SOURCES-2 (review L1): a held put back has its own words.
-  const waiting =
-    putBacksWaiting > 0
-      ? ' ' +
-        (putBacksWaiting === 1
-          ? 'A put back is'
-          : String(putBacksWaiting) + ' put backs are') +
-        " waiting to post; the parts' cost still counts here until " +
-        (putBacksWaiting === 1 ? 'it posts.' : 'they post.')
-      : '';
-  return (
-    (counted.length === 1
-      ? subject + ' counts manual journals only. '
-      : subject + ' counts ' + list(counted) + '. ') +
-    'Not in it: ' +
-    list(missing) +
-    ' for this record (time is not posted to the ledger).' +
-    parts +
-    waiting
-  );
-}
-
-/** JOB-MARK-1: a month of an invoice or bill line counts that line. */
-function countedSources(
-  report: AvailableProfitAndLoss,
-): AvailableProfitAndLoss['sources'] {
-  const { sources, postings } = report;
-  return sources &&
-    !sources.includes('document') &&
-    postings?.some((line) => line.kind === 'recognition')
-    ? [...sources, 'document']
-    : sources;
-}
-
-// JOB-PROFITABILITY-1: revenue and cost by account group, the margin, and the
-// posted lines behind them. The server withholds all of it unless it ties.
-export function renderRecordProfitability(
-  report: AvailableProfitAndLoss,
-  /** The page has one margin of its own (`marginWords`): none is shown here. */
-  one = false,
-): string {
-  const subject = one ? 'What is posted here' : 'Margin';
-  const { totals, accounts, postings } = report;
-  // COST-OBJECT-SOURCES-1: nothing posted, but parts were taken for the
-  // record without a cost here: say so instead of an empty panel.
-  if (!totals?.length && (report.partsNotIncluded ?? 0) > 0)
-    return (
-      '<p class="profitability-coverage">' +
-      escapeHtml(
-        profitabilityCoverage(
-          countedSources(report),
-          report.partsNotIncluded,
-          report.putBacksWaiting,
-          subject,
-        ),
-      ) +
-      '</p>'
-    );
-  if (!totals?.length || !accounts || !postings) return '';
-  const sourced = postings.every((p) => p.source !== undefined);
-  return (
-    '<p class="profitability-coverage">' +
-    escapeHtml(
-      profitabilityCoverage(
-        countedSources(report),
-        report.partsNotIncluded,
-        report.putBacksWaiting,
-        subject,
-      ),
-    ) +
-    '</p>' +
-    // COST-OBJECT-SOURCES-1: parts and other cost when the server splits
-    // cost (0202); the older read keeps its four columns.
-    (() => {
-      const split = totals.every(
-        (t) => t.parts !== undefined && t.otherCost !== undefined,
-      );
-      return htmlTable(
-        one ? 'Posted to this record' : 'Margin',
-        [
-          'Currency',
-          'Revenue',
-          ...(split ? ['Parts', 'Other cost'] : []),
-          'Cost',
-          ...(one ? [] : ['Margin']),
-        ],
-        totals.map((t) => [
-          t.currency,
-          t.revenue,
-          ...(split ? [t.parts!, t.otherCost!] : []),
-          t.cost,
-          ...(one ? [] : [t.margin]),
-        ]),
-      );
-    })() +
-    htmlTable(
-      'Revenue and cost by account',
-      ['Type', 'Account group', 'Account', 'Currency', 'Amount'],
-      accounts.map((a) => [
-        a.class === 'income' ? 'Revenue' : 'Cost',
-        accountGroupLabel(a.group),
-        a.accountCode + ' ' + a.accountLabel,
-        a.currency,
-        a.amount,
-      ]),
-    ) +
-    htmlTable(
-      'Postings',
-      [
-        'Entry',
-        ...(sourced ? ['From'] : []),
-        'Date',
-        'Account',
-        'Currency',
-        'Debit',
-        'Credit',
-      ],
-      postings.map((p) => [
-        p.entryNumber + ' line ' + String(p.line),
-        ...(sourced
-          ? [
-              p.source === 'stock'
-                ? 'Stock taken'
-                : p.source === 'document'
-                  ? 'Invoice or bill'
-                  : 'Journal',
-            ]
-          : []),
-        p.day,
-        p.accountCode,
-        p.currency,
-        p.side === 'debit' ? p.amount : '',
-        p.side === 'credit' ? p.amount : '',
-      ]),
-    ) +
-    (report.postingsTruncated
-      ? '<p>Showing the first ' +
-        String(postings.length) +
-        ' postings. The totals include every posting.</p>'
-      : '')
-  );
-}
-
 /** BOOKED-STOCK-1: what bookings hold of the stock on this page. */
 export function renderBookedStock(stock: BookedStock | undefined): string {
   const words = bookedStockWords(stock);
@@ -7969,18 +7212,6 @@ export function renderBookedStock(stock: BookedStock | undefined): string {
         .join('')}</tbody></table></div>`
     : '';
   return `<section class="panel" data-booked-stock="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}<p>${escapeHtml(words.note)}</p></section>`;
-}
-
-/** LINE-OWED-1: what each stock line ordered, took, got back and is owed. */
-export function renderLinePosition(
-  positions: readonly LineStockFigures[] | undefined,
-  credits?: readonly ReturnCreditOffer[],
-): string {
-  return (positions ?? [])
-    .map((position) =>
-      renderPositionWords(linePositionWords(position, credits)),
-    )
-    .join('');
 }
 
 /**
@@ -8024,23 +7255,6 @@ export function renderReturnCredit(context: SurfaceComponentContext): string {
     .join('');
 }
 
-/** RETURN-PART-2: the same table for one confirmed slip. */
-export const renderSlipPosition = (slip?: SlipStockFigures | null): string =>
-  renderPositionWords(slipPositionWords(slip));
-
-function renderPositionWords(words: LinePositionWords | null): string {
-  if (!words) return '';
-  const table = words.rows.length
-    ? `<div class="data-table-wrap"><table class="review-pairs" role="table"><thead role="rowgroup"><tr role="row">${words.columns.map((column) => `<th scope="col" role="columnheader">${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody role="rowgroup">${words.rows
-        .map(
-          ({ line, cells }) =>
-            `<tr role="row"><th scope="row" role="rowheader">${escapeHtml(line)}</th>${cells.map((cell, at) => `<td role="cell" data-column-label="${escapeHtml(words.columns[at + 1] ?? '')}">${escapeHtml(cell)}</td>`).join('')}</tr>`,
-        )
-        .join('')}</tbody></table></div>`
-    : '';
-  return `<section class="panel" data-line-position="${words.status}"><h2>${escapeHtml(words.heading)}</h2>${table}${words.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</section>`;
-}
-
 export function renderChargeSources(sources?: ChargeSourceValues): string {
   if (!sources) return '';
   const row = (label: string, item: ChargeSourceValues['receipt']) =>
@@ -8073,48 +7287,285 @@ export function renderChargeSources(sources?: ChargeSourceValues): string {
   );
 }
 
-function renderSections(context: SurfaceComponentContext): string {
-  const documents =
-    context.data?.status === 'READY'
-      ? (context.data.recordNote
-          ? `<p class="panel" data-record-note>${escapeHtml(context.data.recordNote)}${context.data.recordNoteHref ? ` <a href="${escapeHtml(context.data.recordNoteHref)}">Where did a number go</a>` : ''}${context.data.recordNoteExpiry ? ` <a href="${escapeHtml(context.data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
-          : '') +
+/** RECORD-PARTS-1: what the company arranged on this record page, and which
+ * defaults may speak while it arranged nothing. */
+export const pageKindOf = (
+  surface: Pick<CompiledSurfaceDefinition, 'layouts' | 'composition'>,
+): PageKind => ({
+  parts: surface.layouts?.find((one) => one.body.mode === 'detail')?.body.parts,
+  composed: surface.composition !== undefined,
+});
+
+/** RECORD-PARTS-1: a way on, where this person's app has the page it opens. */
+function partWay(
+  context: SurfaceComponentContext,
+  way: PartWay,
+  own: SemanticRecordDto | undefined,
+): string {
+  const { opens } = way;
+  const [page, recordId, archived] =
+    opens === 'thisPage'
+      ? [context.surface, own?.recordId, own?.archived ?? false]
+      : 'record' in opens
+        ? [
+            recordPageOf(context, opens.record.entityId),
+            opens.record.recordId,
+            false,
+          ]
+        : [
+            context.surfaces?.find(
+              (surface) =>
+                surface.lifecycle === 'active' &&
+                surface.surfaceRole === 'form' &&
+                surface.documentEditor &&
+                surfaceSourceEntityId(context.view, surface) === opens.form,
+            ),
+            opens.recordId,
+            false,
+          ];
+  if (!page) return '';
+  const more = way.with ? `&${new URLSearchParams(way.with).toString()}` : '';
+  return `${way.before ? `<span>${escapeHtml(way.before)}:</span> ` : ''}<a class="secondary-action" data-way-on href="${escapeHtml(surfaceHref(page, recordId, archived, context) + more)}">${escapeHtml(way.label + (way.to ? `: ${way.to}` : ''))}</a>`;
+}
+
+/** RECORD-PARTS-1: one entry of a part, drawn from its answer alone. */
+function renderKnownEntry(
+  context: SurfaceComponentContext,
+  entry: RecordPartEntry,
+  answer: RecordPartAnswer,
+  partId: string,
+): string {
+  const shown = new Set(entry.columns.map(({ columnId }) => columnId));
+  /** An amount whose currency has no column here says it itself. */
+  const besideCurrency = new Map(
+    answer.columns.flatMap(({ columnId, currency }) =>
+      currency && !shown.has(currency) ? [[columnId, currency]] : [],
+    ),
+  );
+  const cellHtml = (
+    cells: RecordPartAnswer['rows'][number]['cells'],
+    columnId: string,
+  ) => {
+    const cell = cells[columnId];
+    if (!cell) return '';
+    const currency = cells[besideCurrency.get(columnId) ?? '']?.text;
+    return `${currency && /\d/u.test(cell.text) ? `${escapeHtml(currency)} ` : ''}${plainCell(cell)}`;
+  };
+  const plainCell = (cell: PartCell) => {
+    const page = cell.record && recordPageOf(context, cell.record.entityId);
+    return page
+      ? `<a href="${escapeHtml(surfaceHref(page, cell.record!.recordId, false, context))}">${escapeHtml(cell.text)}</a>`
+      : cell.text.includes('\n')
+        ? `<span class="work-log-body">${escapeHtml(cell.text)}</span>`
+        : escapeHtml(cell.text);
+  };
+  const data = context.data?.status === 'READY' ? context.data : undefined;
+  const own = data?.composition?.record ?? data?.records[0];
+  /** Those the company left there, in its order and its words. */
+  const waysOf = (ways: readonly PartWay[] = []) =>
+    (
+      entry.ways?.flatMap(({ wayId, label }) =>
+        ways
+          .filter((way) => way.wayId === wayId)
+          .map((way) =>
+            label === undefined
+              ? way
+              : way.before === undefined
+                ? // The others of a group are called what they lead to.
+                  ways.some((one) => one.wayId === wayId && one.before)
+                  ? way
+                  : { ...way, label }
+                : { ...way, before: label },
+          ),
+      ) ?? ways
+    )
+      .map((way) => partWay(context, way, own))
+      .filter(Boolean);
+  const { url = '', buttons = [] } = data?.partButtons ?? {};
+  /** The buttons a company put beside these rows, here or wherever they are. */
+  const beside = buttons.filter(
+    ({ source, place, part }) =>
+      source === entry.source && (place === 'row' || part === partId),
+  );
+  const look = lookOf(context);
+  /** As beside any other row: what fits is in sight, the others in its "…". */
+  const pressed = (rowId: string, called: string | undefined) =>
+    foldedButtons(
+      beside.map((button) => {
+        const html = stepButton(url, button, { rowId, described: called });
+        return {
+          letters: button.label.length,
+          html: look?.dress(button.actionId, html) ?? html,
+        };
+      }),
+      called ?? 'this row',
+    );
+  const said = (all: readonly string[] | undefined) =>
+    (all ?? []).map((one) => `<p>${escapeHtml(one)}</p>`).join('');
+  const columns = entry.columns.flatMap(({ columnId, label }) => {
+    const found = answer.columns.find((one) => one.columnId === columnId);
+    return found && answer.rows.some(({ cells }) => cells[columnId])
+      ? [{ columnId, label: label ?? found.label, own: label !== undefined }]
+      : [];
+  });
+  const rows = !columns.length
+    ? answer.rows.map(({ say }) => said(say)).join('')
+    : !answer.rows.length
+      ? ''
+      : entry.show === 'table'
+        ? `<div class="data-table-wrap"><table class="review-pairs" role="table">${answer.caption ? `<caption>${escapeHtml(answer.caption)}</caption>` : ''}<thead role="rowgroup"><tr role="row">${columns.map(({ label }) => `<th scope="col" role="columnheader">${escapeHtml(label)}</th>`).join('')}${beside.length ? '<th scope="col" role="columnheader">Actions</th>' : ''}</tr></thead><tbody role="rowgroup">${answer.rows
+            .map(
+              ({ rowId, cells, say, called }) =>
+                `<tr role="row" data-known-row="${escapeHtml(rowId)}">${columns
+                  .map(({ columnId, label }, at) => {
+                    const html =
+                      cellHtml(cells, columnId) +
+                      (at === 0
+                        ? (say ?? [])
+                            .map((one) => `<br>${escapeHtml(one)}`)
+                            .join('')
+                        : '');
+                    return at === 0
+                      ? `<th scope="row" role="rowheader">${html}</th>`
+                      : `<td role="cell" data-column-label="${escapeHtml(label)}">${html}</td>`;
+                  })
+                  .join(
+                    '',
+                  )}${beside.length ? `<td role="cell" data-column-label="Actions" data-cell-role="actions" data-row-buttons>${pressed(rowId, called)}</td>` : ''}</tr>`,
+            )
+            .join('')}</tbody></table></div>`
+        : answer.rows
+            .map(
+              ({ rowId, cells, say, called }) =>
+                (entry.show === 'figures'
+                  ? `<dl class="record-fields" data-known-row="${escapeHtml(rowId)}">${columns
+                      .filter(({ columnId }) => cells[columnId])
+                      .map(
+                        ({ columnId, label }) =>
+                          `<div><dt>${escapeHtml(label)}</dt><dd>${cellHtml(cells, columnId)}</dd></div>`,
+                      )
+                      .join('')}</dl>${said(say)}`
+                  : `<p data-known-row="${escapeHtml(rowId)}">${columns
+                      .filter(({ columnId }) => cells[columnId])
+                      .map(({ columnId, label, own }, at) => {
+                        const text = cells[columnId]!.text;
+                        const space =
+                          at === 0 || /^[\s.,;:]/u.test(text) ? '' : ' ';
+                        return `${space}${own ? `${escapeHtml(label)} ` : ''}${cellHtml(cells, columnId)}`;
+                      })
+                      .join('')}</p>${said(say)}`) + pressed(rowId, called),
+            )
+            .join('');
+  const ways = waysOf(answer.ways);
+  return `<div data-known="${escapeHtml(entry.source)}">${entry.heading ? `<h3>${escapeHtml(entry.heading)}</h3>` : ''}${answer.caption && entry.show !== 'table' && answer.rows.length ? said([answer.caption]) : ''}${rows}${said(answer.state && !answer.say.length ? [PART_STATE_WORDS[answer.state]] : answer.say)}${ways.length ? `<p>${ways.join(' ')}</p>` : ''}</div>`;
+}
+
+/** RECORD-PARTS-1: a part whose every entry has nothing to say is not there,
+ * unless its company put a button in it: that one shows whenever the part does. */
+export function renderKnownPart(
+  context: SurfaceComponentContext,
+  title: string,
+  entries: readonly RecordPartEntry[],
+  partId: string,
+  placed = false,
+): string {
+  const answers =
+    context.data?.status === 'READY' ? (context.data.known ?? []) : [];
+  const html = entries
+    .map((entry) => {
+      const answer = answers.find((one) => one.source === entry.source);
+      if (!answer) return '';
+      // What the company placed says that something is not shown; a default
+      // says that it could not be read, for nobody can tell that from none.
+      const quiet =
+        answer.state === 'withheld' && !answer.say.length && !placed;
+      return quiet ? '' : renderKnownEntry(context, entry, answer, partId);
+    })
+    .join('');
+  // A button of the record that stands in this part, and goes with it.
+  const { url = '', buttons = [] } =
+    (context.data?.status === 'READY' && context.data.partButtons) || {};
+  const ofPart = buttons
+    .filter(({ source, part }) => !source && part === partId)
+    .map((button) => {
+      const drawn = stepButton(url, button);
+      return lookOf(context)?.dress(button.actionId, drawn) ?? drawn;
+    })
+    .join('');
+  const heading =
+    (placed || entries.length > 1
+      ? undefined
+      : answers.find((one) => one.source === entries[0]?.source)?.title) ??
+    title;
+  return html || ofPart
+    ? `<section class="panel" aria-label="${escapeHtml(heading)}" data-record-part="${escapeHtml(partId)}"><h2>${escapeHtml(heading)}</h2>${html}${ofPart}</section>`
+    : '';
+}
+export const renderPlacedPart = (
+  context: SurfaceComponentContext,
+  part: RecordPart,
+): string => {
+  const shows =
+    (context.data?.status === 'READY' && context.data.shows?.get(part.id)) ||
+    'yes';
+  if (shows === 'no') return '';
+  // It goes by a value this person may not see: said, and told by nothing.
+  return shows === 'withheld'
+    ? `<section class="panel" data-record-part="${escapeHtml(part.id)}"><h2>${escapeHtml(part.label.text)}</h2><p>${escapeHtml(PART_STATE_WORDS.withheld)}</p></section>`
+    : renderKnownPart(context, part.label.text, part.entries, part.id, true);
+};
+
+/** RECORD-PARTS-1: the default parts that stand beside the page's tables,
+ * where those have a slot of their own. */
+export const renderDefaultParts = (
+  context: SurfaceComponentContext,
+  stands: DefaultPart['stands'],
+): string =>
+  defaultPartsFor(pageKindOf(context.surface))
+    .filter((one) => one.stands === stands)
+    .map((one) => renderDefaultPart(context, one))
+    .join('');
+const renderDefaultPart = (
+  context: SurfaceComponentContext,
+  one: DefaultPart,
+): string =>
+  renderKnownPart(context, one.title, one.entries, defaultPartId(one));
+
+/** What a record page still draws by hand: `HAND_MADE_MEMBERS`. */
+function renderHandMade(context: SurfaceComponentContext, id: string): string {
+  const { data } = context;
+  if (data?.status !== 'READY') return '';
+  return id === NOTICES_MEMBER
+    ? (data.recordNote
+        ? `<p class="panel" data-record-note>${escapeHtml(data.recordNote)}${data.recordNoteHref ? ` <a href="${escapeHtml(data.recordNoteHref)}">Where did a number go</a>` : ''}${data.recordNoteExpiry ? ` <a href="${escapeHtml(data.recordNoteExpiry)}">Expiry dates of its lots</a>` : ''}</p>`
+        : '') +
         renderJournalReversal(context) +
-        renderReversalsWaiting(context, context.data.reversalsWaiting) +
-        renderDueBooked(context) +
-        renderDuePanel(context) +
         renderAccountsAsked(context) +
-        renderRaisedFrom(context) +
-        renderCreditsWaiting(context) +
-        renderBookedStock(context.data.bookedStock) +
-        renderLinePosition(
-          context.data.linePosition,
-          context.data.composition?.returnCredits,
-        ) +
         renderReturnCredit(context) +
-        renderSupply(context) +
-        renderHeldInPart(context.data.heldInPart) +
-        renderWithoutItem(context.data.withoutItem) +
-        renderHasNow(context) +
-        renderKindShort(context) +
-        renderPurposes(context) +
-        renderTaxReasons(context) +
-        renderDraftProofs(context) +
-        renderGiven(context) +
-        renderSlipPosition(context.data.slipPosition) +
-        renderChargeSources(context.data.chargeSources) +
-        renderRecordInquirySection(context.data.inquirySection) +
-        (context.data.documentsSection ?? '') +
-        renderCostObjectProfitAndLoss(
-          context.data.composition?.record ?? context.data.records[0],
-          renderOrderedCost(context) + renderInvoiced(context),
-          renderLinkedFigures(context),
-          context.data.invoiced,
-          context.data.composition?.clocked,
-        ) +
-        fileOriginPanel(context.data.fileOrigin) +
-        renderRecordChanges(context)
+        renderChargeSources(data.chargeSources)
+    : id === FILES_MEMBER
+      ? renderRecordInquirySection(data.inquirySection) +
+        (data.documentsSection ?? '')
       : '';
+}
+
+function renderSections(context: SurfaceComponentContext): string {
+  const page = pageKindOf(context.surface);
+  /** The page as its company arranged it, else as `pageOrder` has it. */
+  const inOrder = (own: readonly string[], tables?: string): string =>
+    pageOrder<string>(
+      own,
+      tables,
+      // Without a layout the tables, and what follows them, have their own slot.
+      defaultPartsFor(page).filter(
+        ({ stands }) =>
+          stands !== 'afterTables' || tables !== undefined || !page.composed,
+      ),
+      {
+        part: (one) => renderDefaultPart(context, one),
+        handMade: (id) => renderHandMade(context, id),
+      },
+    ).join('');
   const layout =
     context.surface.layouts?.find((l) => l.body.mode === 'detail')?.body ??
     (context.data?.status === 'READY' ? context.data.addressLayout : undefined);
@@ -8122,38 +7573,37 @@ function renderSections(context: SurfaceComponentContext): string {
     context.data?.status === 'READY' ? context.data.addressMaps : undefined;
   if (context.data?.status === 'READY' && context.data.composition) {
     const data = context.data.composition;
+    lookOf(context);
     if (!layout)
-      return renderCompositionFields(context.surface, data) + documents;
+      return inOrder([renderCompositionFields(context.surface, data)]);
     const progress = layout.blocks.some((b) => b.kind === 'progression')
       ? composedProgression(context, data)
       : '';
-    return (
-      '<div class="composed-record-body">' +
-      layout.order
-        .map((id) => {
-          const block = layout.blocks.find((b) => b.id === id);
-          if (block?.kind === 'progression') return progress;
-          if (block?.kind === 'children')
-            return renderCompositionChildren(
-              data,
-              context.surface,
-              context.view,
-              'body',
-            );
-          const section = layout.sections.find((s) => s.id === id)!;
-          if (data.fieldsFailed) return dataDiagnostic('QUERY_UNSUPPORTED');
-          return renderLayoutDetailSection(
-            context,
-            section,
-            data.record,
-            data.fields.cells,
-            maps?.[section.id],
-          );
-        })
-        .join('') +
-      '</div>' +
-      documents
-    );
+    let tables: string | undefined;
+    const members = layout.order.map((id) => {
+      const block = layout.blocks.find((b) => b.id === id);
+      if (block?.kind === 'progression') return progress;
+      if (block?.kind === 'children')
+        return (tables = renderCompositionChildren(
+          data,
+          context.surface,
+          context.view,
+          'body',
+        ));
+      const part = layout.parts?.find((one) => one.id === id);
+      if (part) return renderPlacedPart(context, part);
+      const section = layout.sections.find((s) => s.id === id);
+      if (!section) return renderHandMade(context, id);
+      if (data.fieldsFailed) return dataDiagnostic('QUERY_UNSUPPORTED');
+      return renderLayoutDetailSection(
+        context,
+        section,
+        data.record,
+        data.fields.cells,
+        maps?.[section.id],
+      );
+    });
+    return `<div class="composed-record-body">${layout.parts ? members.join('') : inOrder(members, tables)}</div>`;
   }
   const data = context.data ?? { status: 'UNBOUND' as const };
   if (data.status === 'UNBOUND') {
@@ -8172,14 +7622,43 @@ function renderSections(context: SurfaceComponentContext): string {
         'form',
       )?.form?.fields?.map((field) => [String(field.fieldId), field.label]),
     );
-    return (
-      slotPanel(
+    if (!record)
+      return slotPanel(
         context,
-        record
-          ? `${layout ? layout.sections.map((section) => renderLayoutDetailSection(context, section, record, undefined, maps?.[section.id])).join('') : `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds.map((fieldId) => `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${recordFieldValue(context, record, fieldId)}</dd></div>`).join('')}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`}`
-          : dataDiagnostic('QUERY_NOT_FOUND'),
+        dataDiagnostic('QUERY_NOT_FOUND'),
         'sections-slot',
-      ) + documents
+      );
+    const look = lookOf(context);
+    const section = (one: LayoutBody['sections'][number]) =>
+      renderLayoutDetailSection(
+        context,
+        one,
+        record,
+        undefined,
+        maps?.[one.id],
+      );
+    const members = layout
+      ? layout.order.map((id) => {
+          const part = layout.parts?.find((one) => one.id === id);
+          if (part) return renderPlacedPart(context, part);
+          const own = layout.sections.find((one) => one.id === id);
+          return own ? section(own) : renderHandMade(context, id);
+        })
+      : [
+          `<section class="panel data-panel" data-data-state="exact" data-show-fields-scope><details class="record-section-group" open><summary><h2>Details</h2></summary><dl class="record-fields">${context.surface.fieldIds
+            .filter((fieldId) => !look?.hides('field', fieldId))
+            .map(
+              (fieldId) =>
+                `<div data-field-id="${escapeHtml(fieldId)}"${isEmptyStored(record.values[fieldId]) ? ' data-field-quiet' : ''}${look?.fieldMarks(fieldId) ?? ''}><dt>${escapeHtml(labels.get(fieldId) ?? fieldLabel(fieldId, surfaceEntityId(context), context.surface))}</dt><dd>${look?.fieldValue(fieldId, recordFieldValue(context, record, fieldId)) ?? recordFieldValue(context, record, fieldId)}${look?.fieldAfter(fieldId) ?? ''}</dd></div>`,
+            )
+            .join(
+              '',
+            )}</dl>${showAllFields(context.surface.fieldIds.filter((fieldId) => isEmptyStored(record.values[fieldId])).length)}</details></section>`,
+        ];
+    return slotPanel(
+      context,
+      layout?.parts ? members.join('') : inOrder(members),
+      'sections-slot',
     );
   }
   const admission = resolveFormAdmission(context, record);
@@ -8201,16 +7680,22 @@ function renderSections(context: SurfaceComponentContext): string {
   }
   const { operation, relationContent } = admission;
   const recordId = record?.recordId ?? randomUUID();
+  const posted = record ? postedEdit(context) : undefined;
   const compatibilityFeedback = hasSurfaceSlot(context, 'titleStatus')
     ? ''
     : feedbackHtml(context.feedback);
   const fields = renderFormFields(context, operation, record);
+  const moved =
+    context.data?.status === 'READY' ? context.data.proposedDates : undefined;
+  const fromTimeline = moved
+    ? moveParameters(moved.timeline, moved.shown ?? '')
+    : '';
   const layoutBound = context.surface.layouts?.some(
     (l) => l.body.mode === (record ? 'edit' : 'create'),
   );
   return slotPanel(
     context,
-    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${record.revision}">` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
+    `${compatibilityFeedback}<section class="panel data-panel" data-data-state="${record ? 'exact' : 'empty'}">${fields.summary}<div class="panel__heading"><div><h2>Details</h2></div></div>${relationContent.freeze}<form id="surface-record-form" method="post" action="${escapeHtml(surfaceHref(context.surface, undefined, false, context) + fromTimeline)}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(recordId)}">${record ? `<input type="hidden" name="expectedRevision" value="${escapeHtml(posted?.revision ?? String(record.revision))}">` : ''}${posted?.list ? `<input type="hidden" name="${ROW_LIST}" value="${escapeHtml(posted.list)}">` : ''}${record && posted && posted.revision !== String(record.revision) ? `<p role="alert" data-form-changed>Somebody changed this record after you opened it. What you typed is kept here, but it cannot be saved over that change: <a href="${escapeHtml(surfaceHref(context.surface, record.recordId, false, context))}">open the record as it is now</a>.</p>` : ''}${fields.legend}${renderFillButton({ surfaceId: context.surface.surfaceId, operationId: operation.operationId, mode: record ? 'edit' : 'create', recordId: record?.recordId ?? null, fieldIds: fields.fillable })}<div class="form-fields">${layoutBound ? '' : relationContent.controls}${fields.html}</div>${renderFormFilesFields(context, record)}</form></section>`,
     'sections-slot',
   );
 }
@@ -8706,7 +8191,7 @@ function renderLifecycleForm(
     operation && intent === 'archive'
       ? lineRemovalWords(context.view, record)
       : null;
-  return operation
+  return operation && operationNotRefused(operation, record)
     ? `${leaving ? `<p class="hint" data-line-hours-leaving>${escapeHtml(leaving)}</p>` : ''}<form class="lifecycle-action" method="post" action="${escapeHtml(surfaceHref(context.surface, record.recordId, record.archived, context))}"><input type="hidden" name="operationId" value="${escapeHtml(operation.operationId)}"><input type="hidden" name="idempotencyKey" value="${randomUUID()}"><input type="hidden" name="recordId" value="${escapeHtml(record.recordId)}"><input type="hidden" name="expectedRevision" value="${record.revision}"><button class="secondary-action" type="submit" data-action-id="${escapeHtml(operation.operationId)}">${escapeHtml(operation.label)}</button></form>`
     : '';
 }
@@ -8715,10 +8200,13 @@ function renderLifecycleOverflow(
   context: SurfaceComponentContext,
   record: SemanticRecordDto,
   extra = '',
+  look: PageLook | null = null,
 ): string {
-  const lifecycleForm = renderLifecycleForm(context, record);
-  return lifecycleForm || extra
-    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
+  const own = renderLifecycleForm(context, record);
+  const lifecycleForm = look?.offer('archive', own) ?? own;
+  const moved = look?.menu ?? '';
+  return lifecycleForm || extra || moved
+    ? `<details class="action-overflow"><summary aria-label="More actions">…</summary><div class="action-overflow__menu">${moved}${lifecycleForm}${mergeLink(context, record)}${extra}</div></details>`
     : '';
 }
 
@@ -8729,6 +8217,8 @@ function mergeLink(
 ): string {
   // LINE-HOST-1: a line is not merged; its record is.
   return !record.archived &&
+    // SMALL-CURES-1: one of the two is archived by it.
+    operationForIntent(context, 'archive') !== undefined &&
     !isRecordLine(context.view, record.entityId) &&
     surfaceSupportsRuntimeIntent(
       context.view,
@@ -8955,6 +8445,20 @@ function operationAvailableForRecord(
   );
 }
 
+/** The books' own word for it, in the sentences of the money forms. */
+const OWED_TO_SUPPLIERS = 'payables';
+/** SMALL-CURES-1: a page that does not carry what the rule compares keeps its
+ * offer; the press answers there. */
+const operationNotRefused = (
+  operation: CompiledSurfaceOperationBinding,
+  record: SemanticRecordDto,
+): boolean =>
+  evaluateRegisteredOperationPrecondition(
+    operation.precondition,
+    record.values,
+    { absentUnknown: true },
+  ).outcome !== 'refused';
+
 export function findRelatedSurface(
   view: RuntimeViewContract.RequestRuntimeView,
   surface: CompiledSurfaceDefinition,
@@ -9098,9 +8602,14 @@ function selectionCell(
   record: SemanticRecordDto,
   recordLabel: string,
   title: string,
+  /** TICK-ACT-1: the rows this person may act on; the others have no box. */
+  ticked?: ReadonlyMap<string, ReturnType<typeof tickBox>>,
 ): string {
+  const box = record.archived ? undefined : ticked?.get(record.recordId);
+  if (ticked && !box)
+    return '<td class="selection-cell" data-column-label="Select"></td>';
   const label = `Select ${recordLabel} ${title}`;
-  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"></label></td>`;
+  return `<td class="selection-cell" data-column-label="Select"><label class="record-selector"><span class="sr-only">${escapeHtml(label)}</span><input aria-label="${escapeHtml(label)}" class="record-selector__input" form="${escapeHtml(formId)}" ${box ? `name="${escapeHtml(box.name)}" type="checkbox" value="${escapeHtml(box.value)}"` : `name="recordId" type="checkbox" value="${escapeHtml(record.recordId)}"`}></label></td>`;
 }
 
 function declaredStatusRoles(surface: CompiledSurfaceDefinition): string {
@@ -9154,6 +8663,9 @@ const ENUM_SELECT_MAXIMUM_OPTIONS = 5;
  * one spelling; the reader still validates every posted value at runtime.
  */
 export const FORM_EMPTY_INTENT_PREFIX = 'empty:';
+/** SCREENS-UPGRADE-1: the only fields a row's save carries, and its List. */
+export const ROW_FIELDS = 'rowFields';
+export const ROW_LIST = 'rowList';
 
 /**
  * FORMS-UX-1 slice 5: the end of a record form. Save is the one primary action
@@ -9164,6 +8676,27 @@ export const FORM_EMPTY_INTENT_PREFIX = 'empty:';
  * script (surface-client.ts) adds "Saving…", Ctrl/Cmd+Enter and the
  * unsaved-changes prompt on top.
  */
+/** A document out of its editable stages offers no Edit on its row either. */
+function editableNow(
+  context: SurfaceComponentContext,
+  page: CompiledSurfaceDefinition,
+  record: SemanticRecordDto,
+): boolean {
+  const editor = page.documentEditor;
+  if (!editor?.stateFieldId) return true;
+  const state = record.values[editor.stateFieldId];
+  return (
+    state === undefined ||
+    editor.editableStateIds?.some((one) => one === state) === true
+  );
+}
+
+/** The edit that was refused, as it was posted. */
+const postedEdit = (context: SurfaceComponentContext) =>
+  context.feedback && 'validation' in context.feedback
+    ? context.feedback.validation.posted
+    : undefined;
+
 function renderFormActions(
   context: SurfaceComponentContext,
   record: SemanticRecordDto | null,
@@ -9172,12 +8705,29 @@ function renderFormActions(
 ): string {
   const detail = record ? relatedSurface(context, 'record') : undefined;
   const list = relatedSurface(context, 'list');
-  const cancel = detail
-    ? surfaceHref(detail, record!.recordId, record!.archived, context)
-    : list
-      ? surfaceHref(list, undefined, false, context)
-      : undefined;
-  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}<span class="command-bar__status" role="status" data-form-status></span></div>`;
+  const from = record ? postedEdit(context)?.list : undefined;
+  const cancel = from
+    ? `/?${from}#row-${record!.recordId}`
+    : detail
+      ? surfaceHref(detail, record!.recordId, record!.archived, context)
+      : list
+        ? surfaceHref(list, undefined, false, context)
+        : undefined;
+  // They leave for the record's page; the browser asks before typed values go.
+  const asked =
+    context.data?.status === 'READY' ? context.data.formButtons : undefined;
+  const menu =
+    detail && cancel && asked?.length
+      ? rowButtonsHtml(
+          detail,
+          record!,
+          asked.map((button) => ({ ...button, as: 'menu' as const })),
+          cancel,
+          null,
+          'this record',
+        )
+      : '';
+  return `<div class="command-bar" aria-label="Record commands"><button type="submit" form="surface-record-form" class="primary-action" data-record-form-save${operationId ? ` data-action-id="${escapeHtml(operationId)}"` : ''}>Save</button>${cancel ? `<a class="secondary-action" data-form-cancel href="${escapeHtml(cancel)}">Cancel</a>` : ''}${menu}<span class="command-bar__status" role="status" data-form-status></span></div>`;
 }
 
 interface RenderedFormFields {
@@ -9249,6 +8799,10 @@ function renderFormFields(
     context.feedback && 'validation' in context.feedback
       ? context.feedback.validation
       : null;
+  const moved =
+    record && context.data?.status === 'READY'
+      ? context.data.proposedDates
+      : undefined;
   const invalid = new Set(validation?.fieldIds ?? []);
   const more: string[] = [];
   const moreLabels: string[] = [];
@@ -9272,11 +8826,15 @@ function renderFormFields(
                 context,
                 picker,
                 labels.get(picker.relationId),
+              ).replace(
+                '<div class="form-field',
+                `<div${formLook(context, record)?.fieldMarks(picker.relationId) ?? ''} class="form-field`,
               ),
             ] as const,
         )
       : [],
   );
+  const look = formLook(context, record);
   const first = formFieldIds(surface)
     .filter(
       (fieldId) =>
@@ -9288,7 +8846,7 @@ function renderFormFields(
       const value =
         validation && Object.hasOwn(validation.proposedValues, fieldId)
           ? validation.proposedValues[fieldId]
-          : record?.values[fieldId];
+          : (moved?.values[fieldId] ?? record?.values[fieldId]);
       const field = fieldsById.get(fieldId);
       const inputField = inputFieldsById.get(fieldId);
       // A stored decimal is shown in canonical spelling -- `12.5`, not
@@ -9338,6 +8896,19 @@ function renderFormFields(
       const dateTime = dateTimeBindings(
         context.view.projections.surface.payload,
       ).get(fieldId);
+      // What the record holds, not what a refused save proposed.
+      const stored = record?.values[fieldId];
+      const meaning = inputField
+        ? blankMeans(
+            inputField,
+            stored,
+            record !== null,
+            storedValueHidden(field, inputField, stored, {
+              dateTime: dateTime !== undefined,
+              reference: choices?.status === 'ready',
+            }),
+          )
+        : null;
       const control = dateTime
         ? {
             html: renderDateTimeEntry(
@@ -9347,7 +8918,7 @@ function renderFormFields(
               `${refused ? ' aria-invalid="true"' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}`,
               context.workingCompany?.recordId,
             ),
-            storedValueUnavailable: false,
+            storedValueUnavailable: value === stored && meaning === 'choose',
           }
         : choices?.status === 'ready'
           ? renderFormReferenceControl(
@@ -9358,18 +8929,16 @@ function renderFormFields(
               refused,
             )
           : renderFormControl(field, inputField, fieldId, index, shown, {
-              // Required means not blank on create (UX-FORM-QUIET); an
-              // update keeps its stored value through the companion.
-              attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${!record && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
+              // Required means not blank (UX-FORM-QUIET); a record that never
+              // held one, or whose value cannot be shown, still saves.
+              attributes: `${invalid.has(fieldId) ? ' aria-invalid="true"' : ''}${(!record || meaning === 'emptyText') && nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
               ...(describedBy ? { describedBy } : {}),
             });
       const emptyIntent = renderEmptyIntentControl(
         inputField,
         fieldId,
         label,
-        value,
-        record !== null,
-        control.storedValueUnavailable,
+        meaning,
       );
       const unavailableValue = control.storedValueUnavailable
         ? renderUnavailableStoredValue(fieldId, index, inputField, value)
@@ -9388,7 +8957,26 @@ function renderFormFields(
         inline === null
           ? ''
           : `<p class="field-error" id="${errorId}" data-field-error><span class="sr-only">Error: </span>${escapeHtml(inline)}</p>`;
-      const html = `<div class="form-field" id="${domId}"${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}</span>${control.html}</label>${hintHtml}${record ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${emptyIntent}</div>`;
+      // SCREENS-UPGRADE-1: which answers of which field this one waits for.
+      const waits = layout?.showWhen?.find((rule) => rule.field === fieldId);
+      const asked = waits && showWhenAnswers(waits);
+      const waiting =
+        asked && !refused
+          ? ` data-show-when="value:${escapeHtml(asked.on)}" data-show-values="${escapeHtml(JSON.stringify(asked.values))}"`
+          : '';
+      // SCREENS-UPGRADE-1: greyed out, a field keeps what it holds and is
+      // sent as it is; the reason stands under it.
+      const off = refused ? undefined : look?.greyedOut(fieldId);
+      const tone = look?.tone('field', fieldId);
+      const controlHtml =
+        off === undefined
+          ? control.html
+          : `<span class="field-off" inert>${control.html}</span><span class="sr-only">${escapeHtml(typeof shown === 'string' ? shown : '')}</span>`;
+      const offHtml =
+        off === undefined
+          ? ''
+          : `<p class="form-field__hint" data-field-off>Greyed out: ${escapeHtml(off)}</p>`;
+      const html = `<div class="form-field" id="${domId}"${look?.fieldMarks(fieldId) ?? ''}${waiting}${fillable.has(fieldId) ? ` data-fillable="${escapeHtml(fieldId)}"` : ''}><label><span>${escapeHtml(label)}${marker}${tone ? partTonePill(tone) : ''}</span>${controlHtml}</label>${offHtml}${hintHtml}${record ? '' : leaveEmptyBox(context.view, fieldId, label, { checked: wasLeftEmpty(context, fieldId) })}${errorHtml}${unavailableValue}${off === undefined || meaning !== 'choose' ? emptyIntent : renderEmptyIntentControl(inputField, fieldId, label, 'nothing')}</div>`;
       if (layout) {
         bound.set(fieldId, html);
         return '';
@@ -9400,7 +8988,7 @@ function renderFormFields(
     })
     .join('');
   const legend = anyRequired
-    ? '<p class="form-legend" data-form-required-legend>Fields marked with an asterisk (*) are required.</p>'
+    ? '<p class="form-legend" data-form-required-legend>* Required</p>'
     : '';
   const summary =
     problems.length === 0
@@ -9424,7 +9012,15 @@ function renderFormFields(
             formSectionDomId(index),
           ),
         )
-        .join(''),
+        .join('')
+        // One section named as the panel around it is not named twice.
+        .replace(
+          layout.sections.length === 1 &&
+            layout.sections[0]!.label.text === 'Details'
+            ? '<legend>'
+            : /^$/u,
+          (found) => (found ? '<legend class="sr-only">' : found),
+        ),
       legend,
       summary,
       fillable: fillableIds,
@@ -9501,47 +9097,48 @@ function renderFormReferenceControl(
  * - `clear` emits JSON null, and
  * - `emptyText` emits the real text value `""`.
  *
- * UX-FORM-QUIET: the companion is platform behaviour, not a second control
- * beside every field. It travels as a hidden `nothing` -- on create for every
- * optional field, and on update for every field without a stored value and
- * for every required text field -- so the submission contract the reader
- * enforces from the pinned operation is unchanged while the form shows only
- * its fields. An optional field that HAS a stored value (available or not)
- * offers the existing native choice inside one collapsed "Clear" disclosure,
- * still defaulting to `nothing` (stored empty text: `emptyText`): a non-empty
- * primary control wins as `set`, and a blank control clears nothing unless
- * the operator explicitly chooses `clear`. A required text update can no
- * longer be blanked from the form -- `nothing` leaves it as stored, which
- * also preserves an unavailable value. An unavailable required non-text value
- * keeps its hidden preservation marker. No field value is invented or
- * destroyed by a control default.
+ * It is platform behaviour, not a second control beside every field, and it
+ * travels hidden. What a blank means follows from what the box showed
+ * (owner, 2026-12-26): a box that showed a value and comes back blank was
+ * emptied, so an optional value is cleared and a required text is refused by
+ * name. A box that had nothing to show says nothing. Only a stored value the
+ * control could not show keeps the visible choice, still defaulting to
+ * `nothing`: a person cannot have emptied what they never saw there.
  */
+function blankMeans(
+  field: CompiledSurfaceInputField,
+  stored: unknown,
+  updating: boolean,
+  storedValueUnavailable: boolean,
+): 'choose' | 'clear' | 'emptyText' | 'nothing' | null {
+  const text = field.kind === 'textFieldType';
+  const held =
+    updating && stored !== null && stored !== undefined && stored !== '';
+  if (field.required)
+    return !updating
+      ? null
+      : text
+        ? held && !storedValueUnavailable
+          ? 'emptyText'
+          : 'nothing'
+        : storedValueUnavailable
+          ? 'nothing'
+          : null;
+  if (held) return storedValueUnavailable ? 'choose' : 'clear';
+  return updating && text && stored === '' ? 'emptyText' : 'nothing';
+}
+
 function renderEmptyIntentControl(
   field: CompiledSurfaceInputField | undefined,
   fieldId: string,
   fieldLabelText: string,
-  value: unknown,
-  updating: boolean,
-  storedValueUnavailable: boolean,
+  meaning: ReturnType<typeof blankMeans>,
 ): string {
-  if (!field) return '';
+  if (!field || meaning === null) return '';
   const name = `${FORM_EMPTY_INTENT_PREFIX}${escapeHtml(fieldId)}`;
-  const quiet = `<input type="hidden" name="${name}" value="nothing" data-empty-intent-for="${escapeHtml(fieldId)}">`;
-  if (field.required) {
-    if (!updating) return '';
-    if (field.kind === 'textFieldType') return quiet;
-    if (!storedValueUnavailable) return '';
-    return `<input type="hidden" name="${name}" value="nothing" data-preserve-unavailable-for="${escapeHtml(fieldId)}">`;
-  }
-  if (!updating || value === null || value === undefined) return quiet;
-  const selected =
-    field.kind === 'textFieldType' && value === '' ? 'emptyText' : 'nothing';
-  const option = (
-    intent: 'clear' | 'emptyText' | 'nothing',
-    label: string,
-  ): string =>
-    `<option value="${intent}"${selected === intent ? ' selected' : ''}>${label}</option>`;
-  return `<details class="form-empty-intent"><summary>Clear</summary><label><span>When ${escapeHtml(fieldLabelText)} is blank</span><select name="${name}" data-empty-intent-for="${escapeHtml(fieldId)}" autocomplete="off">${option('nothing', 'Leave unchanged')}${option('clear', 'Clear stored value')}${field.kind === 'textFieldType' ? option('emptyText', 'Save an empty text value') : ''}</select></label></details>`;
+  if (meaning !== 'choose')
+    return `<input type="hidden" name="${name}" value="${meaning}" ${field.required && field.kind !== 'textFieldType' ? 'data-preserve-unavailable-for' : 'data-empty-intent-for'}="${escapeHtml(fieldId)}">`;
+  return `<details class="form-empty-intent"><summary>Clear</summary><label><span>When ${escapeHtml(fieldLabelText)} is blank</span><select name="${name}" data-empty-intent-for="${escapeHtml(fieldId)}" autocomplete="off"><option value="nothing" selected>Leave unchanged</option><option value="clear">Clear stored value</option></select></label></details>`;
 }
 
 /**
@@ -9607,14 +9204,7 @@ export function renderFormControl(
       ? `value:${escapeHtml(fieldId)}`
       : escapeHtml(control.name);
   const extra = control.attributes ?? '';
-  const storedValueUnavailable =
-    value !== null &&
-    value !== undefined &&
-    (field
-      ? !typedControlPreservesValue(field, value)
-      : inputField
-        ? !bareControlPreservesValue(inputField, value)
-        : false);
+  const storedValueUnavailable = storedValueHidden(field, inputField, value);
   // Make the unavailable state deterministic in the rendered HTML rather than
   // relying on each browser to sanitize the value after parsing the attribute.
   const renderedValue = storedValueUnavailable ? undefined : value;
@@ -9719,6 +9309,23 @@ function bareControlPreservesValue(
   return field.kind === 'booleanFieldType'
     ? typeof value === 'boolean'
     : oneLineInputPreservesValue(value);
+}
+
+/** Whether the control for this field cannot show the value a record holds. */
+function storedValueHidden(
+  field: CompiledSurfaceField | undefined,
+  inputField: CompiledSurfaceInputField | undefined,
+  value: unknown,
+  drawn: { readonly dateTime?: boolean; readonly reference?: boolean } = {},
+): boolean {
+  if (value === null || value === undefined) return false;
+  if (drawn.dateTime) return !SavedDateTimeSchema.safeParse(value).success;
+  if (drawn.reference) return typeof value !== 'string';
+  return field
+    ? !typedControlPreservesValue(field, value)
+    : inputField
+      ? !bareControlPreservesValue(inputField, value)
+      : false;
 }
 
 /**
@@ -9994,6 +9601,14 @@ function diagnostic(ref: SurfaceMessageRef): string {
 
 // Declared List markup (canonical `surface.list`), rendered only from the
 // closed registry; list-declaration.ts holds the markup-free request state.
+/** What reads as a figure, so it sits right-aligned under its header. */
+const NUMBER_KINDS: ReadonlySet<string> = new Set([
+  'exactDecimalFieldType',
+  'integerFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+]);
+
 /** The fields a List declares as figures: every one a number. */
 function numericListFields(list: SurfaceList): ReadonlySet<string> {
   const fields = new Set<string>();
@@ -10016,92 +9631,6 @@ function declaredStatusRole(
 ): string | null {
   const raw = record.values[column.field];
   return column.statusRoles?.find((entry) => entry.value === raw)?.role ?? null;
-}
-
-/** What of a charge so far is on an invoice already, and what is not. */
-export const chargeSplit = (
-  charge: Extract<ChargeSoFar, { readonly status: 'charge' }>,
-) =>
-  `${moneyText(charge.billed)} billed, ${moneyText(charge.unbilled)} not yet billed${charge.atEnd === null ? '' : `. ${atEndNote(charge)}`}${charge.overBilled ? `. ${charge.overBilled.join(' ')}` : ''}${charge.byHand ? `. ${charge.byHand.join(' ')}` : ''}`;
-
-/**
- * RUNNING-CHARGE: the List as this page shows it -- a charge column the viewer
- * may not read (withheld, or not read) left out of its columns and views --
- * and each row's charge text beside its values. A row whose quote refused has
- * no text; its reason stands in the cell.
- */
-export function withRunningCharges(
-  list: SurfaceList,
-  records: readonly SemanticRecordDto[],
-  charges: Readonly<Record<string, ChargesSoFar>>,
-): {
-  readonly list: SurfaceList;
-  readonly records: readonly SemanticRecordDto[];
-  readonly refusal: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-  readonly split: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
-} {
-  const chargeColumns = list.columns.filter((column) => column.charge);
-  if (chargeColumns.length === 0)
-    return { list, records, refusal: () => null, split: () => null };
-  const hidden = new Set(
-    chargeColumns
-      .filter((column) => charges[column.columnId]?.status !== 'read')
-      .map((column) => column.columnId),
-  );
-  const shown = chargeColumns.filter((column) => !hidden.has(column.columnId));
-  const cell = (recordId: string, columnId: string) => {
-    const read = charges[columnId];
-    return read?.status === 'read' ? read.cells[recordId] : undefined;
-  };
-  return {
-    list: {
-      ...list,
-      columns: list.columns.filter((column) => !hidden.has(column.columnId)),
-      views: list.views.map((view) =>
-        view.layout
-          ? {
-              ...view,
-              layout: {
-                ...view.layout,
-                columns: view.layout.columns.filter((id) => !hidden.has(id)),
-              },
-            }
-          : view,
-      ),
-    },
-    records: records.map((record) => {
-      const texts = Object.fromEntries(
-        shown.flatMap((column) => {
-          const charge = cell(record.recordId, column.columnId);
-          return charge?.status === 'charge'
-            ? [[column.field, `${moneyText(charge.total)} ${charge.currency}`]]
-            : [];
-        }),
-      );
-      return Object.keys(texts).length === 0
-        ? record
-        : {
-            ...record,
-            displayValues: { ...(record.displayValues ?? {}), ...texts },
-          };
-    }),
-    refusal: (record, column) => {
-      if (!column.charge) return null;
-      const charge = cell(record.recordId, column.columnId);
-      return charge?.status === 'refused' ? charge.reason : null;
-    },
-    split: (record, column) => {
-      if (!column.charge) return null;
-      const charge = cell(record.recordId, column.columnId);
-      return charge?.status === 'charge' ? chargeSplit(charge) : null;
-    },
-  };
 }
 
 /** TOTALS-SHOWN-1: a list page's totals, by record and by total. */
@@ -10201,21 +9730,28 @@ export function withListTotals(
 }
 
 export interface DeclaredListRenderInput {
+  /** CODE-SCREEN-1: the view drawn, or the way back to its drawing. */
+  readonly drawing?: { readonly html: string } | { readonly note: string };
   readonly base: URLSearchParams;
   /** MARK-SENT-1: the "Issued, not sent" filter, on a type we send. */
   readonly sending?: ListSending;
-  /** RUNNING-CHARGE: why a row's running charge cell is blank, if it is. */
   /** RENT-STOPS-1: one more column at the end, “Where it is”. */
   readonly places?: ReadonlyMap<string, string>;
+  /** TOTALS-SHOWN-1: why a row's total is blank, if it is. */
   readonly chargeRefusal?: (
     record: SemanticRecordDto,
     column: DeclaredListColumn,
   ) => string | null;
-  /** RUNNING-CHARGE-2: the billed and not yet billed parts of a cell. */
-  readonly chargeSplit?: (
-    record: SemanticRecordDto,
-    column: DeclaredListColumn,
-  ) => string | null;
+  /** SCREENS-UPGRADE-1: typing into the rows, where this person may. */
+  readonly typing?:
+    | {
+        readonly edit: RecordEdit;
+        /** Where the row's save goes: the Edit form's own address. */
+        readonly action: string;
+        readonly cell: string | null;
+        readonly saved: string | null;
+      }
+    | undefined;
   readonly unfilteredHref?: string | undefined;
   /** UI-CUSTOM-1: the surface's declared tones and sizing. */
   readonly presentation?: CompiledPresentation;
@@ -10226,11 +9762,41 @@ export interface DeclaredListRenderInput {
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
   readonly present: FieldPresenter;
+  /** SCREENS-UPGRADE-1: the fields that hold a figure, to line them up. */
+  readonly numbers?: ReadonlySet<string>;
   /** SMALL-GAPS-271: what a view keeps by the records its rows link to. */
   readonly linkedWords?: (
     link: string,
     linked: NonNullable<SurfaceList['views'][number]['linked']>[number],
   ) => string;
+  /** SMART-LIST-1: of values an engine gives: which are numbers, what the
+   * view adds up, and the company's day it was worked out for. */
+  readonly engine?: {
+    readonly numbers: ReadonlySet<string>;
+    readonly totals: ReturnType<typeof totalsWords>;
+    readonly day?: string;
+    /** Its rows are what typed words find. */
+    readonly answersText?: true;
+    /** How the figures of its source come about. */
+    readonly explains?: string;
+    /** What an engine says under a value, or in its place. */
+    readonly note?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
+    /** The page of the record a cell names. */
+    readonly cellHref?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
+    /** The staff page a cell opens. */
+    readonly pageHref?: (
+      record: SemanticRecordDto,
+      columnId: string,
+    ) => string | null;
+  };
+  /** SMART-LIST-1: the condition of each view that has one, in words. */
+  readonly conditionWords?: Readonly<Record<string, string>> | undefined;
   /** The label queries current policy withheld (SHARED-LISTS-2). */
   readonly labelsWithheld?: ReadonlySet<string>;
   /** The progress query current policy withheld; its figures read "—". */
@@ -10245,6 +9811,8 @@ export interface DeclaredListRenderInput {
   readonly recordLabel: string;
   readonly records: readonly SemanticRecordDto[];
   /** Where a row's action leads, or `null` when it cannot be linked. */
+  /** SCREENS-UPGRADE-1: the record page's own buttons put on every row. */
+  readonly rowButtons?: (record: SemanticRecordDto, title: string) => string;
   readonly rowActionHref: (
     record: SemanticRecordDto,
     action: DeclaredListRowAction,
@@ -10330,17 +9898,19 @@ function withheldNamesNote(
   },
 ): string {
   const cut = refused
-    ? (list.views.find((saved) => saved.viewId === refused.state.viewId)
-        ?.linked ?? [])
+    ? viewLinks(
+        list,
+        list.views.find((saved) => saved.viewId === refused.state.viewId),
+      )
     : [];
   if (cut.length)
     return `<p class="muted" data-view-linked-withheld>${escapeHtml(
       `This view chooses its rows by ${[
         ...new Set(
           cut.map(
-            ({ relation }) =>
-              list.columns.find((column) => column.field === relation)?.label ??
-              'a linked record',
+            ({ relationId }) =>
+              list.columns.find((column) => column.field === relationId)
+                ?.label ?? 'a linked record',
           ),
         ),
       ].join(
@@ -10423,28 +9993,216 @@ function listExportControl(
   base: DeclaredListRenderInput['base'],
   coverage: SharedListCoverage,
 ): string {
-  if (!list.export || input.exportLimit === null) return '';
+  if (!writesFile(list, state.viewId) || input.exportLimit === null) return '';
   if (coverage.totalCount > input.exportLimit)
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
+  const file = list.views.find((view) => view.viewId === state.viewId)?.file;
   return coverage.totalCount > 0
-    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>Export CSV (${escapeHtml(String(coverage.totalCount))})</a>`
+    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>${file ? 'Download the file' : 'Export CSV'} (${escapeHtml(String(coverage.totalCount))})</a>`
     : '';
+}
+
+/** The kinds one plain control in a cell can hold whole. */
+const TYPED_KINDS: ReadonlySet<string> = new Set([
+  'textFieldType',
+  'integerFieldType',
+  'exactDecimalFieldType',
+  'moneyFieldType',
+  'quantityFieldType',
+  'dateFieldType',
+  'booleanFieldType',
+  'enumFieldType',
+]);
+
+/** The Edit form's field a List column shows, when a cell can hold it. */
+function typedField(
+  edit: RecordEdit,
+  column: DeclaredListColumn,
+): CompiledSurfaceField | null {
+  if (
+    column.relation ||
+    column.reference ||
+    column.role === 'status' ||
+    !edit.fieldIds.has(column.field)
+  )
+    return null;
+  const field = edit.form.fields?.find((f) => f.fieldId === column.field);
+  return field &&
+    TYPED_KINDS.has(field.kind) &&
+    field.logical?.logicalType !== 'longText'
+    ? field
+    : null;
+}
+
+type ListTyping = NonNullable<DeclaredListRenderInput['typing']>;
+
+const typedRowId = (record: SemanticRecordDto) => `type-${record.recordId}`;
+
+/** SCREENS-UPGRADE-1: one value of the open row, in its Edit form's control. */
+function typedCell(
+  { edit, cell }: ListTyping,
+  column: DeclaredListColumn,
+  record: SemanticRecordDto,
+): string {
+  const field = typedField(edit, column)!;
+  const inputField = edit.operation.inputFields?.find(
+    (f) => f.fieldId === column.field,
+  );
+  const stored = record.values[column.field];
+  const value =
+    STORED_DECIMAL_KINDS.has(field.kind) && typeof stored === 'string'
+      ? canonicalStoredDecimal(stored)
+      : stored;
+  return renderFormControl(field, inputField, column.field, 0, value, {
+    attributes: ` form="${escapeHtml(typedRowId(record))}" aria-label="${escapeHtml(column.label)}"${cell === column.field ? ' autofocus' : ''}${nativeRequiredAdmissible(field, inputField) ? ' required' : ''}`,
+    currencyRecord: record,
+  }).html;
+}
+
+/**
+ * The open row's form: its Edit form's own update with its revision, for the
+ * values the row shows and no other. A blank means what it does on that form
+ * (`blankMeans`).
+ */
+function typedRowForm(
+  { edit, action }: ListTyping,
+  record: SemanticRecordDto,
+  columns: readonly DeclaredListColumn[],
+  title: string,
+  listAddress: string,
+): string {
+  const fields = columns.flatMap((column) => {
+    const field = typedField(edit, column);
+    const inputField = edit.operation.inputFields?.find(
+      (f) => f.fieldId === column.field,
+    );
+    if (!field) return [];
+    const stored = record.values[column.field];
+    const meaning = inputField
+      ? blankMeans(
+          inputField,
+          stored,
+          true,
+          storedValueHidden(field, inputField, stored),
+        )
+      : null;
+    // A row has no room for the choice: what it cannot show, it leaves.
+    return [
+      {
+        fieldId: column.field,
+        intent: meaning === 'choose' ? 'nothing' : meaning,
+      },
+    ];
+  });
+  const hidden = (name: string, value: string) =>
+    `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`;
+  return `<form id="${escapeHtml(typedRowId(record))}" class="row-typing" method="post" action="${escapeHtml(action)}">${hidden('operationId', edit.operation.operationId)}${hidden('idempotencyKey', randomUUID())}${hidden('recordId', record.recordId)}${hidden('expectedRevision', String(record.revision))}${hidden(ROW_FIELDS, fields.map((f) => f.fieldId).join(' '))}${hidden(ROW_LIST, listAddress)}${fields
+    .map(({ fieldId, intent }) =>
+      intent ? hidden(`${FORM_EMPTY_INTENT_PREFIX}${fieldId}`, intent) : '',
+    )
+    .join(
+      '',
+    )}<button type="submit" class="primary-action" aria-label="${escapeHtml(`Save ${title}`)}">Save</button><a class="secondary-action" data-form-cancel href="${escapeHtml(`/?${listAddress}#row-${record.recordId}`)}">Cancel</a></form>`;
+}
+
+const typeRowHref = (
+  state: DeclaredListState,
+  base: URLSearchParams,
+  recordId: string,
+  fieldId: string,
+) => {
+  const parameters = declaredListParameters(state, base, { typing: recordId });
+  parameters.set('cell', fieldId);
+  // No row anchor: a browser that follows one skips the value's own focus.
+  return `/?${parameters.toString()}`;
+};
+
+/** A stored percentage as a bar's width, held between 0 and 100. */
+function percentShare(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const share = Number(value);
+  return Number.isFinite(share)
+    ? Math.round(Math.min(100, Math.max(0, share)) * 100) / 100
+    : null;
+}
+
+/**
+ * SCREENS-UPGRADE-1: how this person sees the List -- what groups its rows and
+ * which of its columns show. It is this page's address and nothing stored; the
+ * browser may remember it for the person (surface-client.ts).
+ */
+function listDisplayControl(
+  input: DeclaredListRenderInput,
+  offered: readonly DeclaredListColumn[],
+  shown: readonly DeclaredListColumn[],
+): string {
+  const { state, base } = input;
+  if (offered.length < 2) return '';
+  const groups = groupableColumns(offered);
+  const kept = [
+    ...declaredListParameters(state, base, {
+      page: 1,
+      group: undefined,
+      shown: undefined,
+    }).entries(),
+  ]
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    )
+    .join('');
+  const changed = state.group !== undefined || state.shown !== undefined;
+  const reset = `/?${declaredListParameters(state, base, { group: undefined, shown: undefined }).toString()}`;
+  return `<details class="list-display" data-list-display="${escapeHtml(String(base.get('surface') ?? ''))}"><summary class="secondary-action">Display${changed ? '<span class="sr-only">, changed</span><span class="list-display__mark" aria-hidden="true"></span>' : ''}</summary><form method="get" action="/">${kept}${
+    groups.length
+      ? `<label class="list-display__group"><span>Group by</span><select name="group"><option value="">Nothing</option>${groups
+          .map(
+            (column) =>
+              `<option value="${escapeHtml(column.columnId)}"${state.group === column.columnId ? ' selected' : ''}>${escapeHtml(column.label)}</option>`,
+          )
+          .join('')}</select></label>`
+      : ''
+  }<fieldset><legend>Columns</legend>${offered
+    .map((column) => {
+      // The title always shows, so it is said and not drawn as a dead tick.
+      if (column.role === 'title')
+        return `<p class="list-display__always">${escapeHtml(column.label)} <span>always shows</span></p>`;
+      return `<label><input type="checkbox" name="column" value="${escapeHtml(column.columnId)}" aria-label="${escapeHtml(`Show ${column.label}`)}"${shown.includes(column) ? ' checked' : ''}> ${escapeHtml(column.label)}</label>`;
+    })
+    .join(
+      '',
+    )}</fieldset><div class="list-display__actions"><button type="submit">Show</button>${changed ? `<a class="secondary-action" data-list-display-reset href="${escapeHtml(reset)}">Reset</a>` : ''}</div></form></details>`;
 }
 
 export function renderDeclaredList(input: DeclaredListRenderInput): string {
   const { list, state, coverage, base } = input;
   const labelsWithheld = input.labelsWithheld ?? new Set<string>();
   // A withheld name is no order to offer: the rows' order would tell it.
-  const columns = orderedColumns(list, state.viewId).map((column) =>
+  const offered = orderedColumns(list, state.viewId).map((column) =>
     columnNameWithheld(column, labelsWithheld)
       ? { ...column, sortable: false }
       : column,
+  );
+  // SCREENS-UPGRADE-1: the columns this person chose, and what groups the rows.
+  const columns = state.shown
+    ? offered.filter((column) => state.shown!.includes(column.columnId))
+    : offered;
+  const groupColumn = offered.find(
+    (column) => column.columnId === state.group && column.sortable,
+  );
+  const typing = input.typing;
+  const typed = new Set(
+    typing
+      ? columns
+          .filter((column) => typedField(typing.edit, column) !== null)
+          .map((column) => column.columnId)
+      : [],
   );
   const cellText = (
     column: (typeof columns)[number],
     record: SemanticRecordDto,
   ) => declaredCellText(column, record, input.present, labelsWithheld);
-  const activeView = list.views.find((view) => view.viewId === state.viewId);
+  const activeView = viewOf(list, state, state.viewId);
   const titleColumn =
     columns.find((column) => column.role === 'title') ?? columns[0]!;
   const fixed = new Map(
@@ -10504,6 +10262,22 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
         : '';
     })
     .join(' ');
+  // SMART-LIST-1: and one that goes by a condition.
+  const conditionWords =
+    activeView && input.conditionWords?.[activeView.viewId];
+  const comparedPins = conditionWords
+    ? `<span class="muted" data-view-conditions>${escapeHtml(
+        `This view keeps only records where ${conditionWords}.`,
+      )}</span>${
+        coverage.notCompared
+          ? ` <span class="muted" role="status" data-not-compared>${coverage.notCompared === 1 ? '1 is' : `${String(coverage.notCompared)} are`} in another currency and not compared.</span>`
+          : ''
+      }`
+    : '';
+  // CODE-READ-1: rows a company's program gave, perhaps from a part.
+  const programSaid = coverage.workedOut
+    ? `<p class="muted" role="status" data-worked-out-by>${escapeHtml(workedOutWords(coverage.workedOut))}</p>`
+    : '';
   // X6 W5: a view narrowed to the signed-in person says so, and an unlinked
   // person is told why the list is empty. Others with access still see all.
   const viewerNotice =
@@ -10586,7 +10360,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     ).length +
     (state.referenceScope !== undefined ? 1 : 0);
   const exportControl = listExportControl(list, input, state, base, coverage);
-  const controls = `<details class="list-filter" data-list-filter${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
+  const controls = `<details class="list-filter" data-list-filter${input.engine?.answersText ? ' open' : ''}${activeFilters ? ` data-active-filters="${String(activeFilters)}"` : ''}><summary class="secondary-action">Filter${activeFilters ? ` <span class="list-filter__count" aria-label="${String(activeFilters)} active">${String(activeFilters)}</span>` : ''}</summary><form class="list-controls" data-list-search method="get" action="/">${formHidden}${labelsWithheld.size > 0 ? '' : `<div class="form-field list-controls__search"><label><span>Search ${escapeHtml(input.recordLabel.toLowerCase())}</span><input type="search" name="q" value="${escapeHtml(state.search)}" maxlength="240" autocomplete="off" placeholder="Search ${escapeHtml(input.recordLabel.toLowerCase())}"></label></div>`}${filterControls}${sortControls}<div class="list-controls__actions"><button type="submit">Apply</button>${narrowed ? `<a class="secondary-action" href="${escapeHtml(clearHref)}">Clear</a>` : ''}</div></form></details>`;
   // What the view says about itself (who it is filtered to, what it is pinned
   // to) and Export stay outside the disclosure: a phone that never opens
   // Filter still reads why a List is empty and can still export it.
@@ -10594,15 +10368,91 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     input.sending,
     (change) => `/?${declaredListParameters(state, base, change).toString()}`,
   );
+  // BILL-CONTROL-1: a list that is kept to some records says so.
+  const onlyThese = state.only?.length
+    ? `<span class="muted" role="status" data-only-these>${
+        state.only[0] === NO_RECORD
+          ? 'No row was ticked.'
+          : `Only the ${state.only.length === 1 ? 'one record' : `${String(state.only.length)} records`} you chose.${
+              coverage.totalCount < state.only.length
+                ? ` ${String(state.only.length - coverage.totalCount)} of them ${state.only.length - coverage.totalCount === 1 ? 'is' : 'are'} not in this list: archived, or not shown to you.`
+                : ''
+            }`
+      } <a href="${escapeHtml(`/?${declaredListParameters(state, base, { only: undefined, page: 1 }).toString()}`)}">Show all</a></span>`
+    : '';
+  // And a file with a gap says so before it is sent to another program. It has
+  // every column of the view, also one this person hid on the page.
+  const gaps = activeView?.file
+    ? offered.flatMap((column) => {
+        const empty = columnNameWithheld(column, labelsWithheld)
+          ? 0
+          : input.records.filter((record) => !cellText(column, record)).length;
+        return empty
+          ? [
+              `${column.label} (${empty === 1 ? '1 row' : `${String(empty)} rows`})`,
+            ]
+          : [];
+      })
+    : [];
+  const fileGaps = gaps.length
+    ? `<p role="status" data-file-gaps>Nothing stands on this page in: ${escapeHtml(gaps.join(', '))}. The file has empty places there.</p>`
+    : '';
+  const quoted = activeView?.file
+    ? input.records.flatMap((record) =>
+        offered
+          .filter((column) => startsFormula(cellText(column, record) ?? ''))
+          .map(
+            (column) =>
+              `${cellText(titleColumn, record) ?? 'a row'} (${column.label})`,
+          ),
+      )
+    : [];
+  const fileQuotes = quoted.length
+    ? `<p role="status" data-file-quotes>A spreadsheet could take these texts for a formula, so the file puts a ' in front of them: ${escapeHtml(quoted.join(', '))}.</p>`
+    : '';
   const notes =
+    fileGaps ||
+    fileQuotes ||
+    onlyThese ||
+    programSaid ||
     viewerNotice ||
     linkedPins ||
+    comparedPins ||
     pinnedFilters ||
     undeclaredPins ||
     sendingFilter
-      ? `<div class="list-notes">${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${sendingFilter}</div>`
+      ? `<div class="list-notes">${programSaid}${onlyThese}${fileGaps}${fileQuotes}${viewerNotice}${pinnedFilters}${undeclaredPins}${linkedPins}${comparedPins}${sendingFilter}</div>`
       : '';
-  const controlBar = `<div class="list-bar">${notes}${controls}${exportControl}</div>`;
+  // SMART-LIST-1: the day it speaks of, and that not all is shown.
+  const workedOut =
+    input.engine?.day && !input.engine.answersText
+      ? `<p class="muted" data-worked-out="${escapeHtml(input.engine.day)}">Worked out for ${escapeHtml(input.engine.day)}.</p>`
+      : '';
+  const explains = input.engine?.explains
+    ? `<details class="list-notes" data-list-explains><summary>How this is worked out</summary><p>${escapeHtml(input.engine.explains)}</p></details>`
+    : '';
+  const partly = coverage.partly
+    ? `<p role="status" data-list-partly>${NOT_ALL_SHOWN}. Something else can be on this list too, but it is not shown: you may not see all it is worked out from.</p>`
+    : '';
+  const more = coverage.more
+    ? `<p role="status" data-list-more>${BEST_FOUND} Type more to find another.</p>`
+    : '';
+  const unread = coverage.unread?.length
+    ? `<p role="status" data-list-unread>${escapeHtml(unreadWords(coverage.unread, input.engine?.answersText))}</p>`
+    : '';
+  const totals = input.engine?.totals.length
+    ? `<dl class="list-totals" data-list-totals>${input.engine.totals.map(({ label, said }) => `<div><dt>${escapeHtml(label)} in all</dt><dd>${escapeHtml(said)}</dd></div>`).join('')}</dl>`
+    : '';
+  // CODE-SCREEN-1: a drawing stands for all rows of the view, not for a page.
+  const drawn = input.drawing && 'html' in input.drawing ? input.drawing : null;
+  // BATCH-284: it has no columns to choose and no row to type into; the table
+  // beside it has both.
+  const display = drawn ? '' : listDisplayControl(input, offered, columns);
+  const typingControl =
+    !drawn && typed.size > 0 && input.records.length > 0
+      ? `<a class="secondary-action" data-list-typing="${state.typing ? 'on' : 'off'}" href="${escapeHtml(`/?${declaredListParameters({ ...state, typing: undefined }, base, state.typing ? {} : { typing: 'on' }).toString()}`)}">${state.typing ? 'Done editing' : 'Edit rows'}</a>`
+      : '';
+  const controlBar = `${workedOut}${explains}${partly}${more}${unread}<div class="list-bar">${notes}${controls}<div class="list-tools">${display}${typingControl}${exportControl}</div></div>`;
   const sortState = new Map(
     state.sort.map((sort) => [sort.columnId, sort.direction]),
   );
@@ -10610,7 +10460,11 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
   // and the List's declared sums, totals, progress and supply figures.
   const numeric = numericListFields(list);
   const kind = (column: (typeof columns)[number]) =>
-    column.format === 'money' || column.total || numeric.has(column.field)
+    column.format === 'money' ||
+    column.total ||
+    numeric.has(column.field) ||
+    (column.role !== 'title' && input.numbers?.has(column.field)) ||
+    input.engine?.numbers.has(column.field)
       ? ' data-cell-kind="number"'
       : '';
   // UI-CUSTOM-1: declared tones (the release's own first), column sizing
@@ -10680,8 +10534,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   };
   const rowActions =
-    (list.rowActions ?? []).length > 0 &&
-    input.records.some((record) => rowAction(record) !== null);
+    !!input.rowButtons ||
+    ((list.rowActions ?? []).length > 0 &&
+      input.records.some((record) => rowAction(record) !== null));
   // The row's one action -- the first whose condition holds -- as a link to
   // its record page at the named section, named with the row it opens.
   const actionCell = (record: SemanticRecordDto, title: string) => {
@@ -10689,20 +10544,45 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
     const chosen = rowAction(record);
     const action = chosen?.action;
     const href = chosen?.href;
+    const own = input.rowButtons?.(record, title) ?? '';
     // A row whose only action repeats its title link shows nothing here.
     const declared = chosen ? null : declaredRowAction(list, record);
     if (
+      !own &&
       declared &&
       input.detailHref(record) !== null &&
       input.rowActionHref(record, declared) === input.detailHref(record)
     )
       return '<td data-column-label="Actions" data-cell-role="actions"></td>';
-    return `<td data-column-label="Actions" data-cell-role="actions">${
+    return `<td data-column-label="Actions" data-cell-role="actions"${own ? ' data-row-buttons' : ''}>${
       action && href
         ? `<a class="secondary-action" href="${escapeHtml(href)}" data-row-action="${escapeHtml(action.actionId)}" aria-label="${escapeHtml(`${action.label} ${title}`)}">${escapeHtml(action.label)}</a>`
-        : '<span class="muted">—</span>'
-    }</td>`;
+        : own
+          ? ''
+          : '<span class="muted">—</span>'
+    }${own}</td>`;
   };
+  // A heading before the first row of each group. The rows come from the
+  // server in this order, so a group is never split within the List; its
+  // count is said only where the whole List is on this page.
+  const width =
+    columns.length +
+    (input.selectionCell ? 1 : 0) +
+    (rowActions ? 1 : 0) +
+    (state.typing && typed.size > 0 ? 1 : 0);
+  const groupOf = (record: SemanticRecordDto) =>
+    groupColumn ? (cellText(groupColumn, record) ?? '') : '';
+  let previousGroup: string | null = null;
+  const groupHeading = (record: SemanticRecordDto): string => {
+    if (!groupColumn) return '';
+    const group = groupOf(record);
+    if (group === previousGroup) return '';
+    previousGroup = group;
+    const role = declaredStatusRole(groupColumn, record);
+    const members = input.records.filter((row) => groupOf(row) === group);
+    return `<tr class="list-group" data-list-group><th scope="colgroup" colspan="${String(width)}"><span class="list-group__name"${role ? ` data-status-role="${escapeHtml(role)}"` : ''}>${escapeHtml(group || `No ${groupColumn.label.toLowerCase()}`)}</span>${pageCount === 1 ? ` <span class="list-group__count">${String(members.length)}</span>` : ''}</th></tr>`;
+  };
+  const listAddress = declaredListParameters(state, base).toString();
   const body = input.records
     .map((record) => {
       const judged = tones.length ? presentRow(tones, record.values) : null;
@@ -10728,6 +10608,13 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           const { column, late, tone, role } = value;
           const text = cellText(column, record);
           const pill = tone ? tonePill(tone) : '';
+          if (
+            typing &&
+            state.typing === record.recordId &&
+            typed.has(column.columnId) &&
+            !record.archived
+          )
+            return `<td data-column-label="${escapeHtml(column.label)}"${kind(column)}${sized(column)}${role ? ` data-cell-role="${role}"` : ''} data-column-id="${escapeHtml(column.columnId)}" data-cell-typing>${typedCell(typing, column, record)}</td>`;
           const card =
             list.compact === 'scrollTable'
               ? ''
@@ -10773,10 +10660,38 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
               : null;
           if (refused !== null)
             return `<td ${label}><span class="muted" data-charge-refused>—<br>${escapeHtml(refused)}</span>${pill}</td>`;
-          const split = input.chargeSplit?.(record, column) ?? null;
-          if (split !== null && text !== null)
-            return `<td ${label}>${escapeHtml(text)}<br><span class="muted" data-charge-split>${escapeHtml(split)}</span>${pill}</td>`;
-          return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${pill}</td>`;
+          const named =
+            text === null
+              ? null
+              : (input.engine?.cellHref?.(record, column.field) ?? null);
+          const opens = input.engine?.pageHref?.(record, column.field) ?? null;
+          if (opens !== null)
+            return `<td ${label}><a class="secondary-action" href="${escapeHtml(opens)}">${escapeHtml(text!)}</a>${pill}</td>`;
+          if (named !== null)
+            return `<td ${label}>${clipped(column, `<a class="record-link" href="${escapeHtml(named)}">${escapeHtml(text!)}</a>`)}${pill}</td>`;
+          // SMART-LIST-1: what an engine says under its value, or in its place.
+          const note = input.engine?.note?.(record, column.field) ?? null;
+          if (note !== null)
+            return `<td ${label}>${text === null ? '<span class="muted">—</span>' : clipped(column, escapeHtml(text))}<br><span class="muted" data-figure-note>${escapeHtml(note)}</span>${pill}</td>`;
+          const shown =
+            text === null
+              ? '<span class="muted">—</span>'
+              : clipped(column, escapeHtml(text));
+          const share = sizing.get(column.field)?.bar
+            ? percentShare(record.values[column.field])
+            : null;
+          const bar =
+            share === null
+              ? ''
+              : `<svg class="cell-bar" aria-hidden="true" focusable="false"><rect class="cell-bar__track" width="100%" height="6" rx="3"></rect><rect width="${String(share)}%" height="6" rx="3"></rect></svg>`;
+          // A rule's word stands before a figure, so the figures of a column
+          // end on one line; after anything else.
+          const leads = kind(column) !== '';
+          return `<td ${label}${bar ? ' data-cell-bar' : ''}>${leads && pill ? `${pill.trimStart()} ` : ''}${bar}${
+            state.typing && typed.has(column.columnId) && !record.archived
+              ? `<a class="cell-edit" href="${escapeHtml(typeRowHref(state, base, record.recordId, column.field))}" aria-label="${escapeHtml(`Edit ${column.label}: ${text ?? 'blank'}`)}">${shown}</a>`
+              : shown
+          }${late === null ? '' : ` <span class="status-pill" data-status-role="attention" data-overdue-days="${String(late)}">${escapeHtml(`${String(late)} ${late === 1 ? 'day' : 'days'} late`)}</span>`}${leads ? '' : pill}</td>`;
         })
         .join('');
       const title =
@@ -10784,7 +10699,22 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       const rowTone = judged?.row
         ? ` data-row-tone="${judged.row.tone}" data-tone-rule="${escapeHtml(judged.row.ruleId)}"`
         : '';
-      return `<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}">${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${input.places ? `<td data-column-label="Where it is" data-booking-place>${escapeHtml(input.places.get(record.recordId) ?? '—')}</td>` : ''}${actionCell(record, title)}</tr>`;
+      const open =
+        typing && state.typing === record.recordId && !record.archived;
+      const marks = state.typing
+        ? ` id="row-${escapeHtml(record.recordId)}"${typing?.saved === record.recordId ? ' data-row-saved' : ''}${open ? ' data-row-typing' : ''}`
+        : '';
+      const typingCell =
+        state.typing && typed.size > 0
+          ? `<td data-column-label="Save" data-cell-role="actions">${
+              open
+                ? typedRowForm(typing, record, columns, title, listAddress)
+                : typing?.saved === record.recordId
+                  ? '<span class="status-pill" data-status-role="success" role="status">Saved</span>'
+                  : ''
+            }</td>`
+          : '';
+      return `${groupHeading(record)}<tr data-compact-card="true"${rowTone} data-record-id="${escapeHtml(record.recordId)}"${marks}>${input.selectionCell ? input.selectionCell(record, title) : ''}${cells}${input.places ? `<td data-column-label="Where it is" data-booking-place>${escapeHtml(input.places.get(record.recordId) ?? '—')}</td>` : ''}${actionCell(record, title)}${typingCell}</tr>`;
     })
     .join('');
   const emptyViewHref =
@@ -10793,12 +10723,12 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
       : null;
   const empty =
     coverage.totalCount === 0
-      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
+      ? `<div class="data-empty" data-data-state="empty" data-list-empty="${emptyViewHref ? 'narrowed' : 'view'}">${input.engine?.answersText ? `<h3>${state.search.trim() ? (coverage.unread?.length ? 'Nothing found in what was searched.' : 'Nothing found that you may open.') : 'Type a number, a name or a word.'}</h3>` : emptyViewHref ? narrowedListBody(emptyViewHref) : emptyListBody(input.createLink)}</div>`
       : '';
   const pageLink = (target: number, text: string, rel?: string) =>
     `<a class="list-page-link" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: target }).toString()}`)}"${rel ? ` rel="${rel}"` : ''}>${text}</a>`;
   const paging =
-    pageCount > 1
+    pageCount > 1 && !(input.drawing && 'html' in input.drawing)
       ? `<nav class="list-pagination" aria-label="List pages">${page > 1 ? `${pageLink(1, 'First')}${pageLink(page - 1, 'Previous', 'prev')}` : ''}<span class="list-page-status" data-list-page="${String(page)}" data-list-page-count="${String(pageCount)}">Page ${String(page)} of ${String(pageCount)}</span>${page < pageCount ? `${pageLink(page + 1, 'Next', 'next')}${pageLink(pageCount, 'Last')}` : ''}<form class="list-page-jump" method="get" action="/">${[
           ...declaredListParameters(state, base, { page: 1 }).entries(),
         ]
@@ -10811,8 +10741,9 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           )}<label><span class="sr-only">Go to page</span><input type="number" name="page" min="1" max="${String(pageCount)}" value="${String(page)}" inputmode="numeric"></label><button class="secondary-action" type="submit">Go</button></form></nav>`
       : '';
   const count = `${String(coverage.totalCount)} matching ${coverage.totalCount === 1 ? 'record' : 'records'}`;
+  // Which of them are shown says something only when some are not.
   const range =
-    coverage.totalCount > 0
+    coverage.totalCount > lastVisible - firstVisible + 1 && !drawn
       ? `Showing ${String(firstVisible)}–${String(lastVisible)}`
       : '';
   // A List that compares dates with today names the day it was counted on.
@@ -10832,7 +10763,7 @@ export function renderDeclaredList(input: DeclaredListRenderInput): string {
           .join(', '),
       )}.</p>`
     : '';
-  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${empty}${input.records.length > 0 ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${paging}</section>`;
+  return `<section class="panel data-panel" data-data-state="exact" data-list-result="${escapeHtml(coverage.schemaVersion)}" data-declared-list="true"${anchor}><div class="panel__heading"><div><h2>${escapeHtml(input.recordLabel)}</h2></div><div class="list-summary"><span class="list-count" data-list-total="${String(coverage.totalCount)}">${escapeHtml(count)}</span>${range ? `<span class="muted">${escapeHtml(range)}</span>` : ''}</div></div>${withheld}${toneNote}${controlBar}${input.drawing && 'note' in input.drawing ? input.drawing.note : ''}${empty}${drawn && !empty ? drawn.html : ''}${input.records.length > 0 && !drawn ? `<div class="data-table-wrap" data-list-rendering="responsive-single"${list.compact ? ` data-compact="${escapeHtml(list.compact)}"` : ''}${density ? ` data-density="${density}"` : ''}><table><thead><tr>${input.selectionCell ? '<th scope="col"><span class="sr-only">Select</span></th>' : ''}${header}${input.places ? '<th scope="col">Where it is</th>' : ''}${rowActions ? '<th scope="col">Actions</th>' : ''}${state.typing && typed.size > 0 ? '<th scope="col"><span class="sr-only">Save</span></th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>` : ''}${totals}${paging}</section>`;
 }
 
 export function renderDocumentSection(
@@ -10920,7 +10851,30 @@ function renderAddressField(name: string, value: unknown, attributes: string) {
       : '';
   const address = SavedAddressSchema.safeParse(value);
   const draft = AddressInputSchema.safeParse(value);
-  const current = address.success ? address.data : draft.data;
+  const stored = address.success ? address.data : draft.data;
+  const typed = isAddressTyped(value) ? value.typed : undefined;
+  const current:
+    | {
+        readonly text?: string | undefined;
+        readonly lines?: readonly string[] | undefined;
+        readonly city?: string | undefined;
+        readonly region?: string | undefined;
+        readonly postalCode?: string | undefined;
+        readonly country?: string | undefined;
+        readonly pin?:
+          | {
+              readonly latitude?: string | undefined;
+              readonly longitude?: string | undefined;
+            }
+          | undefined;
+      }
+    | undefined = typed
+    ? {
+        ...typed,
+        lines: typed.lines?.split('\n'),
+        pin: { latitude: typed.latitude, longitude: typed.longitude },
+      }
+    : stored;
   const component = (
     key: string,
     label: string,
@@ -11378,6 +11332,26 @@ function openAccountsAgeing(
     .join('');
 }
 
+/** BILL-CONTROL-1: money paid before the bill, beside what is owed. */
+function openAccountsAhead(answer: OpenAccounts): string {
+  if (!answer.paidAhead?.length) return '';
+  const money = (value: string) =>
+    `<td class="print-amount">${escapeHtml(groupedAmount(value))}</td>`;
+  return `<section class="print-section" data-paid-ahead><h2>Paid in advance</h2><p>Paid before the bill. It stands on an account of its own and is not taken off what is owed until it is used on a bill.</p>${answer.paidAhead
+    .map(
+      ({ currency, rows, amount }) =>
+        `<div class="print-table"><table><thead><tr><th scope="col">Supplier</th><th scope="col" class="print-amount">We owe</th><th scope="col" class="print-amount">Paid in advance</th></tr></thead><tbody>${rows
+          .map(
+            (row) =>
+              `<tr><th scope="row">${escapeHtml(row.partyTitle)}</th>${money(row.owed)}${money(row.amount)}</tr>`,
+          )
+          .join(
+            '',
+          )}</tbody><tfoot><tr><th scope="row" colspan="2">Total ${escapeHtml(currencyName(currency))}</th>${money(amount)}</tr></tfoot></table></div>`,
+    )
+    .join('')}</section>`;
+}
+
 /** The page says the ledger agrees, by how much it does not, or why neither. */
 function openAccountsLedger(answer: OpenAccounts): string {
   const { ledger, direction } = answer;
@@ -11457,7 +11431,9 @@ export function openAccountsBody(
           .map((a) =>
             openAccountsStatement(a, statement!.since, answer.day, link),
           )
-          .join('') + openAccountsAgeing(answer, ask, false)
+          .join('') +
+        openAccountsAgeing(answer, ask, false) +
+        openAccountsAhead(answer)
       : `<p>No documents up to ${escapeHtml(answer.day)}.</p>`;
     if (ask.print)
       return {
@@ -11471,7 +11447,7 @@ export function openAccountsBody(
   }
   return {
     title,
-    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}`,
+    html: `<header><h1>${escapeHtml(title)}</h1>${facts}</header>${openAccountsForm(ask, companies, answer)}${openAccountsLedger(answer)}${answer.ageing.length ? openAccountsAgeing(answer, ask, true) : `<p>Nothing was open at the end of ${escapeHtml(answer.day)}.</p>`}${openAccountsAhead(answer)}`,
   };
 }
 
@@ -11545,6 +11521,7 @@ export function myResultBody(
   /** The companies this person may read by name. */
   companies: ReadonlyMap<string, string>,
   found: OwnResultPage | OwnResultEntries | null,
+  days: MyResultDays = {},
 ): { readonly title: string; readonly html: string } {
   const title =
     found?.state === 'own'
@@ -11574,9 +11551,21 @@ export function myResultBody(
   if (!('from' in found))
     return { title, html: head + myResultLines(found, ask) };
   const hidden = found.rows.some((row) => row.amount === null);
+  const { refused } = days;
+  // Refused, the boxes keep what was typed.
+  const box = (name: 'from' | 'through', label: string) =>
+    reportBox(
+      name,
+      label,
+      'date',
+      refused ? (ask[name] ?? '') : found[name],
+      refused?.[name] ?? null,
+    );
+  const figures = () =>
+    `<p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`;
   return {
     title,
-    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}"><label>From <input type="date" name="from" value="${escapeHtml(found.from)}"></label><label>Through <input type="date" name="through" value="${escapeHtml(found.through)}"></label><button type="submit">Show</button></form><p>${escapeHtml(ONLY_ITS_OWN(found.name))}</p>${hidden ? `<p role="note">${COSTS_NOT_SHOWN}</p>` : ''}${found.rows.length ? myResultFigures(found, ask) : `<p>Nothing is booked for ${escapeHtml(found.name)} in this period.</p>`}`,
+    html: `${head}<form method="get" action="/" class="open-accounts-form"><input type="hidden" name="${MY_RESULT_PARAMETER}" value=""><input type="hidden" name="company" value="${escapeHtml(ask.company ?? '')}"><input type="hidden" name="kind" value="${escapeHtml(ask.kind ?? '')}">${box('from', 'From')}${box('through', 'Through')}<button type="submit">Show</button></form>${days.moved ? `<p>${escapeHtml(days.moved)}</p>` : ''}${refused ? '' : figures()}`,
   };
 }
 
@@ -11955,61 +11944,6 @@ export function linePutBackForm(
   )}</p>${rows.join('')}<p>One yes puts it back and saves the line. If one of the two cannot be done, neither is.</p></div>`;
 }
 
-/** PARTS-BY-SECTION-1: choose the other record, read what moves, say yes, done. */
-export function lineMoveBody(
-  ask: LineMoveAsk,
-  answer: LineMoveAnswer,
-  link: (entityId: string, recordId: string) => string | null,
-  requestKey: string,
-): { readonly title: string; readonly html: string } {
-  const title = 'Move a line';
-  const page = (html: string) => ({
-    title,
-    html: `<header><h1>${title}</h1></header>${html}`,
-  });
-  const again = `<p><a href="${escapeHtml(lineMoveHref({ ...ask, to: null }))}">Choose another one</a></p>`;
-  if (answer.kind === 'refused')
-    return page(
-      `<p role="alert" data-line-move-refused="${escapeHtml(answer.reason)}">${escapeHtml(answer.sentence ?? LINE_MOVE_REFUSALS[answer.reason] ?? LINE_MOVE_REFUSALS.unavailable!)}</p>${
-        answer.reason === 'changed'
-          ? `<p><a href="${escapeHtml(lineMoveHref(ask))}">Check it again</a></p>`
-          : ask.to
-            ? again
-            : ''
-      }`,
-    );
-  const named = (entityId: string, side: MergeSide) => {
-    const href = link(entityId, side.recordId);
-    return href
-      ? `<a href="${escapeHtml(href)}">${escapeHtml(side.label)}</a>`
-      : escapeHtml(side.label);
-  };
-  const record = named(answer.record.entityId, answer.record);
-  const line = answer.line ? `Line ${escapeHtml(answer.line)}` : 'The line';
-  const from = answer.from ? named(answer.partEntity, answer.from) : 'none yet';
-  if (answer.kind === 'moved')
-    return page(
-      `<p role="status" data-line-moved>${line} of ${record} counts for ${named(answer.partEntity, answer.to)} now.</p>`,
-    );
-  if (answer.kind === 'choose')
-    return page(
-      `<p>${line} of ${record} counts for: ${from}. Which one are its parts for?</p>${
-        answer.choices.length
-          ? `<ul data-line-move-choices>${answer.choices.map((one) => `<li><a href="${escapeHtml(lineMoveHref({ ...ask, to: one.recordId }))}">${escapeHtml(one.label)}</a></li>`).join('')}</ul>`
-          : `<p>There is no other one that belongs to the same record and that you can open.</p>`
-      }`,
-    );
-  return page(
-    `<dl class="record-fields"><div><dt>Line</dt><dd>${line} of ${record}</dd></div><div><dt>From</dt><dd>${from}</dd></div><div><dt>To</dt><dd>${named(answer.partEntity, answer.to)}</dd></div></dl><h2>What happens</h2><ul data-line-move-effects>${lineMoveEffects(
-      answer,
-    )
-      .map((effect) => `<li>${escapeHtml(effect)}</li>`)
-      .join(
-        '',
-      )}</ul><form method="post" action="${escapeHtml(lineMoveHref(ask))}"><input type="hidden" name="lineMoveToken" value="${escapeHtml(answer.confirmation.token)}"><input type="hidden" name="lineMoveDigest" value="${escapeHtml(answer.confirmation.digest)}"><input type="hidden" name="lineMoveKey" value="${escapeHtml(requestKey)}"><button type="submit" class="primary-action">Move the line</button></form>${again}`,
-  );
-}
-
 /** Probable duplicates: names or codes equal but for how they are written. */
 function mergeAlikeHtml(
   ask: RecordMergeAsk,
@@ -12042,52 +11976,140 @@ function mergeAlikeHtml(
 
 /** BUDGET-CHARTS-1: a report's chart, above the table with the same figures.
  * One ink, and every bar has its name and figure as text. */
-function reportChartHtml(chart: ReportChart, table: string): string {
+function reportChartHtml(
+  chart: ReportChart,
+  table: string,
+  /** The groups whose rows are on this page of the table. */
+  rows: ReadonlyMap<string, string>,
+): string {
+  const figures = reportFigures(chart, rows);
+  return figures
+    ? `<div class="report-with-chart"${chart.shape === 'heat' ? ' data-wide' : ''}><div>${figures}</div><div>${table}</div></div>`
+    : table;
+}
+
+/** The chart itself, one figure for each currency or unit. */
+function reportFigures(
+  chart: ReportChart,
+  rows: ReadonlyMap<string, string>,
+): string {
   const h = escapeHtml;
-  const figureOf = (point: ChartPoint) =>
+  const figureOf = (point: Pick<ChartPoint, 'unit' | 'value'>) =>
     point.value === null
       ? 'No value'
-      : point.value + (point.unit ? ` ${point.unit}` : '');
+      : groupedAmount(point.value) + (point.unit ? ` ${point.unit}` : '');
+  // SCREENS-UPGRADE-1: a mark leads to its own row, where that row is on this
+  // page; pointed at or reached by key it says what it is.
+  const mark = (point: ChartPoint, html: string) => {
+    const row = point.group === undefined ? undefined : rows.get(point.group);
+    return row
+      ? `<a href="#${h(row)}" aria-label="${h(`${point.label}: ${figureOf(point)}`)}">${html}</a>`
+      : html;
+  };
+  const says = (point: ChartPoint) =>
+    `<title>${h(`${point.label}: ${figureOf(point)}`)}</title>`;
+  const stackedHtml = (grid: ChartGrid) => {
+    const known = (cells: readonly (ChartPoint | null)[]) =>
+      cells.reduce((sum, cell) => sum + Number(cell?.value ?? 0), 0);
+    const longest = Math.max(...grid.rows.map((row) => known(row.cells))) || 1;
+    const slot = (i: number) =>
+      grid.rest && i === grid.across.length - 1 ? 'rest' : String(i + 1);
+    const legend = `<ul class="report-chart-key">${grid.across.map((name, i) => `<li data-series="${slot(i)}">${h(name)}</li>`).join('')}</ul>`;
+    return `${legend}<ul>${grid.rows
+      .map((row) => {
+        let from = 0;
+        const parts = row.cells.map((cell, i) => {
+          const width = (Number(cell?.value ?? 0) / longest) * 100;
+          if (!cell || width <= 0) return '';
+          const x = from;
+          from += width;
+          return mark(
+            cell,
+            `<rect data-series="${slot(i)}" x="${x.toFixed(2)}%" width="${width.toFixed(2)}%" height="100%">${says(cell)}</rect>`,
+          );
+        });
+        const unit = row.cells.find((cell) => cell?.unit)?.unit;
+        return `<li data-chart-stack><span>${h(row.label)}</span><span>${h(figureOf({ value: row.total, ...(unit ? { unit } : {}) }))}</span><svg role="group" aria-label="${h(row.cells.flatMap((cell, i) => (cell ? [`${grid.across[i]!} ${figureOf(cell)}`] : [])).join(', '))}">${parts.join('')}</svg></li>`;
+      })
+      .join('')}</ul>`;
+  };
+  const heatHtml = (grid: ChartGrid, title: string) => {
+    const largest = Math.max(
+      ...grid.rows.flatMap((row) =>
+        row.cells.map((cell) => Math.abs(Number(cell?.value ?? 0))),
+      ),
+    );
+    const step = (value: string | null) =>
+      value === null || !largest || Number(value) === 0
+        ? 0
+        : Math.max(1, Math.ceil((Math.abs(Number(value)) / largest) * 5));
+    return `<div class="report-heat"><table><caption class="sr-only">${h(title)}, shaded by size</caption><thead><tr><td></td>${grid.across.map((name) => `<th scope="col">${h(name)}</th>`).join('')}</tr></thead><tbody>${grid.rows
+      .map(
+        (row) =>
+          `<tr><th scope="row">${h(row.label)}</th>${row.cells
+            .map((cell) =>
+              cell
+                ? `<td data-heat="${String(step(cell.value))}"${Number(cell.value ?? 0) < 0 ? ' data-below' : ''} title="${h(`${cell.label}: ${figureOf(cell)}`)}">${mark(cell, h(cell.value === null ? '—' : groupedAmount(cell.value)))}</td>`
+                : '<td><span class="sr-only">Nothing</span></td>',
+            )
+            .join('')}</tr>`,
+      )
+      .join('')}</tbody></table></div>`;
+  };
   const parts = chart.parts.map((part) => {
     const title =
       chart.measure + (part.partition ? ` · ${part.partition}` : '');
     const notes = part.notes.map((n) => `<p>${h(n)}</p>`).join('');
     const figure = (html: string) =>
       `<figure class="report-chart" data-report-chart="${chart.shape}"><figcaption>${h(title)}</figcaption>${html}${notes}</figure>`;
-    if (chart.shape === 'bars') {
+    if (part.grid)
+      return figure(
+        chart.shape === 'heat'
+          ? heatHtml(part.grid, title)
+          : stackedHtml(part.grid),
+      );
+    if (chart.shape !== 'line') {
       const at = barsAt(part.points);
       return figure(
         `<ul>${part.points
           .map((point, i) => {
             const bar = at[i];
-            return `<li data-chart-bar><span>${h(point.label)}</span><span>${h(figureOf(point))}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
+            return `<li data-chart-bar><span>${mark(point, h(point.label))}</span><span>${h(figureOf(point))}</span><svg aria-hidden="true" focusable="false">${bar ? `<rect x="${String(bar.x)}%" y="0" width="${String(bar.width)}%" height="100%" rx="2"/>` : ''}</svg></li>`;
           })
           .join('')}</ul>`,
       );
     }
-    const { dots, pieces, stops, zero } = lineAt(part.points);
+    const { dots, pieces, areas, stops, zero } = lineAt(part.points);
     const { width, height } = LINE_BOX;
     const named = namedPoints(part.points);
+    // The level line stands at the foot unless something is below it.
+    const said = [
+      ...(part.points.some((p) => Number(p.value) < 0)
+        ? ['The level line is zero.']
+        : []),
+      ...(stops
+        ? ['Where the line stops, there is nothing for that time.']
+        : []),
+    ];
     return figure(
-      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${figureOf(p)}`).join(', ')}`)}"><line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
+      `<svg viewBox="0 0 ${String(width)} ${String(height)}" role="img" aria-label="${h(`${title}: ${named.map(([name, p]) => `${name} ${p.label} ${figureOf(p)}`).join(', ')}`)}">${areas.map((p) => `<polygon points="${p}"/>`).join('')}<line class="report-chart-zero" x1="0" x2="${String(width)}" y1="${String(zero)}" y2="${String(zero)}"/>${pieces.map((p) => `<polyline points="${p}"/>`).join('')}${dots
         .map((dot, i) =>
           dot
-            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4"><title>${h(`${part.points[i]!.label}: ${figureOf(part.points[i]!)}`)}</title></circle>`
+            ? `<circle data-chart-point cx="${String(dot.x)}" cy="${String(dot.y)}" r="4">${says(part.points[i]!)}</circle>`
             : '',
         )
         .join(
           '',
-        )}</svg><p>The level line is zero.${stops ? ' Where the line stops, there is nothing for that time.' : ''}</p><dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${h(p.label)}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
+        )}</svg>${said.length ? `<p>${said.join(' ')}</p>` : ''}<dl>${named.map(([name, p]) => `<div><dt>${name}</dt><dd>${mark(p, h(p.label))}: ${h(figureOf(p))}</dd></div>`).join('')}</dl>`,
     );
   });
-  return parts.length
-    ? `<div class="report-with-chart"><div>${parts.join('')}</div><div>${table}</div></div>`
-    : table;
+  return parts.join('');
 }
 
 export function groupedReportHtml(
   report: RegisteredReport,
   url: URL,
+  /** As people call it. */
   company: string,
   answer: Exclude<ReportResult, { kind: 'csv' }>,
   canExport: boolean,
@@ -12100,9 +12122,24 @@ export function groupedReportHtml(
   const href = (params: URLSearchParams) =>
     '/?' + escapeHtml(params.toString());
   // A filter's parameter is named by its path and field, as the request reads it.
+  // NEW-YEAR-1: a first day that was moved stands in its box, and is said.
+  const moved =
+    answer.kind === 'page' ? Object.entries(answer.moved ?? {}) : [];
+  for (const [pid, { from }] of moved) base.set(pid + '.from', from);
+  let refusals = 0;
   const filters = report.revision.body.filters.map((f) => {
     const field = reportColumnFor(report, f)!;
     const pid = filterParameterId(f);
+    const dayBox = (end: '.from' | '.until', other: string, label: string) => {
+      const typed = base.get(pid + end) ?? '';
+      const refused =
+        answer.kind === 'narrow'
+          ? (dayRefusal(typed) ??
+            (!typed && base.get(pid + other) ? DAY_MISSING : null))
+          : null;
+      if (refused) refusals += 1;
+      return reportBox(pid + end, label, 'date', typed, refused);
+    };
     const input = (id: string, label: string, type: string) =>
       '<label>' +
       escapeHtml(label) +
@@ -12118,8 +12155,8 @@ export function groupedReportHtml(
         '<fieldset><legend>' +
         escapeHtml(field.label) +
         '</legend>' +
-        input(pid + '.from', 'From', 'date') +
-        input(pid + '.until', 'Before', 'date') +
+        dayBox('.from', '.until', 'From') +
+        dayBox('.until', '.from', 'Before') +
         '</fieldset>'
       );
     if (field.options)
@@ -12172,6 +12209,7 @@ export function groupedReportHtml(
       '<button>Apply filters</button></form>'
     : '';
   if (answer.kind !== 'page') {
+    if (refusals) return form;
     const text =
       answer.kind === 'refresh'
         ? 'Results changed. Refresh the report.'
@@ -12196,8 +12234,15 @@ export function groupedReportHtml(
   ];
   const cell = (label: string, text: string) =>
     '<td data-label="' + escapeHtml(label) + '">' + escapeHtml(text) + '</td>';
+  const groupRows = new Map(
+    answer.chart && !answer.pivot
+      ? answer.groups.map((r, i) => [chartGroup(r), `report-row-${String(i)}`])
+      : [],
+  );
   const row = (r: GroupedRow, total: boolean) =>
-    '<tr>' +
+    (!total && groupRows.size
+      ? '<tr id="' + groupRows.get(chartGroup(r))! + '">'
+      : '<tr>') +
     answer.dimensionLabels
       .map((label, i) =>
         cell(
@@ -12215,7 +12260,9 @@ export function groupedReportHtml(
       .map((c, i) => {
         const m = effectiveMeasures(report)[i]!;
         const coverage =
-          m.operator.kind !== 'count' && m.operator.kind !== 'distinctTargets'
+          c.recordsWithoutMeasure > 0 &&
+          m.operator.kind !== 'count' &&
+          m.operator.kind !== 'distinctTargets'
             ? ' <small>' +
               c.recordsWithoutMeasure +
               (c.recordsWithoutMeasure === 1
@@ -12225,7 +12272,7 @@ export function groupedReportHtml(
               '</small>'
             : '';
         return (
-          '<td data-label="' +
+          '<td class="report-figure" data-label="' +
           escapeHtml(m.label) +
           '">' +
           // Tagged absence (an empty min, max or average) is never zero.
@@ -12234,7 +12281,7 @@ export function groupedReportHtml(
             : figureLink(
                 url,
                 { partition: r.partition, keys: total ? [] : r.keys },
-                c.value,
+                groupedAmount(c.value),
               )) +
           (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
           (c.exact
@@ -12257,7 +12304,16 @@ export function groupedReportHtml(
       escapeHtml(report.label) +
       '</caption><thead><tr>' +
       headings
-        .map((label) => '<th scope="col">' + escapeHtml(label) + '</th>')
+        .map(
+          (label, i) =>
+            '<th scope="col"' +
+            (i >= headings.length - answer.measureLabels.length
+              ? ' class="report-figure"'
+              : '') +
+            '>' +
+            escapeHtml(label) +
+            '</th>',
+        )
         .join('') +
       '</tr></thead><tbody>' +
       answer.groups.map((r) => row(r, false)).join('') +
@@ -12270,25 +12326,29 @@ export function groupedReportHtml(
   csv.set('export', 'csv');
   csv.set('result', answer.resultDigest);
   return (
+    '<section class="report-page">' +
     form +
-    '<p>Company ' +
+    '<p class="report-asof">' +
     escapeHtml(company) +
     ' · Business date ' +
     escapeHtml(answer.horizon.businessDate) +
-    ' · ' +
-    escapeHtml(answer.horizon.zone) +
-    ' at ' +
-    escapeHtml(answer.horizon.boundary) +
-    ' · Read at ' +
-    escapeHtml(answer.horizon.readInstant) +
-    '</p>' +
+    ' in ' +
+    escapeHtml(answer.horizon.zone.replaceAll('_', ' ')) +
+    (/^00:00(?::00)?$/u.test(answer.horizon.boundary)
+      ? ''
+      : ', from ' + escapeHtml(answer.horizon.boundary)) +
+    ' · Read ' +
+    escapeHtml(answer.horizon.readInstant.slice(0, 16).replace('T', ' ')) +
+    ' UTC</p>' +
+    moved.map(([, { said }]) => '<p>' + escapeHtml(said) + '</p>').join('') +
     note +
-    (answer.chart ? reportChartHtml(answer.chart, table) : table) +
+    (answer.chart ? reportChartHtml(answer.chart, table, groupRows) : table) +
     (answer.groups.length ? '' : '<p>No matching records</p>') +
     (answer.next
       ? '<a rel="next" href="' + href(next) + '">Next page</a>'
       : '') +
-    (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '')
+    (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '') +
+    '</section>'
   );
 }
 
@@ -12338,19 +12398,22 @@ export function reportRecordsHtml(
     .map((c, i) =>
       shown.includes(i)
         ? ''
-        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(c.value ?? 'No value')}</p>`,
+        : `<p>${escapeHtml(measures[i]!.label)}: ${escapeHtml(groupedAmount(c.value ?? 'No value'))}</p>`,
     )
     .join('');
   const next = offset + answer.records.length;
-  return `${back}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
+  const days = Object.values(answer.moved ?? {})
+    .map(({ said }) => `<p>${escapeHtml(said)}</p>`)
+    .join('');
+  return `${back}${days}${note}<table class="grouped-report-table" data-report-records><caption>${escapeHtml(`${report.label}: ${groups.join(' · ') || 'All groups'}${currency ? ' · ' + currency : ''}`)}</caption><thead><tr><th scope="col">Record</th>${shown.map((i) => `<th scope="col">${escapeHtml(measures[i]!.label)}</th>`).join('')}</tr></thead><tbody>${answer.records
     .map((r, at) => {
       const name = names[at];
       const text = escapeHtml(name?.title ?? 'Not shown');
-      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(r.values[i] ?? 'No value'))).join('')}</tr>`;
+      return `<tr>${cell('Record', name?.href && name.title !== null ? `<a href="${escapeHtml(name.href)}">${text}</a>` : text)}${shown.map((i) => cell(measures[i]!.label, escapeHtml(groupedAmount(r.values[i] ?? 'No value')))).join('')}</tr>`;
     })
     .join(
       '',
-    )}</tbody><tfoot><tr>${cell('Record', escapeHtml(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, escapeHtml(answer.figure[i]!.value ?? 'No value'))).join('')}</tr></tfoot></table>${total}${
+    )}</tbody><tfoot><tr>${cell('Record', escapeHtml(`${String(count)} ${what}${count === 1 ? '' : 's'}`))}${shown.map((i) => cell(measures[i]!.label, escapeHtml(groupedAmount(answer.figure[i]!.value ?? 'No value')))).join('')}</tr></tfoot></table>${total}${
     next < count && answer.records.length
       ? `<a rel="next" href="${escapeHtml(reportAddress(url, { open: JSON.stringify(figure), openFrom: String(next) }))}">Next page</a>`
       : ''
@@ -12462,9 +12525,15 @@ function recordInquiryContent(
   });
   // Changing the window starts an ordinary inquiry. A link keeps its explicit basis until edited.
   const inputs = report.inputs
-    .map(
-      (i) =>
-        `<label>${escapeHtml(i.label)} <input name="${escapeHtml(inquiryPrefix + i.name)}" type="${i.type}" value="${escapeHtml(i.type === 'checkbox' ? 'yes' : i.value)}"${i.type === 'checkbox' && i.value === 'yes' ? ' checked' : ''}></label>`,
+    .map((i) =>
+      reportBox(
+        inquiryPrefix + i.name,
+        i.label,
+        i.type,
+        i.type === 'checkbox' ? 'yes' : i.value,
+        i.refused ?? null,
+        i.type === 'checkbox' && i.value === 'yes' ? ' checked' : '',
+      ),
     )
     .join(' ');
   const tables = report.tables
@@ -12700,7 +12769,9 @@ function renderPivotTable(
       escapeHtml(label) +
       '">' +
       // Tagged absence (an empty min, max or average) is never zero.
-      (c.value === null ? 'No value' : figureLink(url, figure, c.value)) +
+      (c.value === null
+        ? 'No value'
+        : figureLink(url, figure, groupedAmount(c.value))) +
       (c.unitId ? ' ' + escapeHtml(c.unitId) : '') +
       coverage +
       '</td>'
@@ -12859,7 +12930,7 @@ function reviewRequestSentence(status: string, reason: string): string {
   );
 }
 
-// SEND-MAIL-1: "Send by email" on a document, and the list of reminders.
+// SEND-MAIL-1: "Send by email" on a document.
 
 const emailHidden = (values: Readonly<Record<string, string | number>>) =>
   Object.entries(values)
@@ -12946,40 +13017,15 @@ export function renderEmailReview(input: {
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { to, toFieldId, reminder, owed, ...others } = said;
+  const { to, toFieldId, owed, reminder: _reminder, ...others } = said;
+  void _reminder;
   // ROLE-SEND-1: '' says that the role sees the address.
   const rest =
     'customerRevision' in others
       ? { ...others, customerRevision: others.customerRevision ?? '' }
       : others;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...reminderValues({ reminder, owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
-}
-
-/** The unpaid documents due for a reminder today; each is approved by itself. */
-export function renderReminders(input: {
-  readonly label: string;
-  readonly rows: readonly ReminderRow[];
-  /** More are due that this person may read. */
-  readonly more: boolean;
-  readonly back: string;
-  readonly may: boolean;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
-}): string {
-  const h = escapeHtml;
-  const days = (count: number) =>
-    `${String(count)} ${count === 1 ? 'day' : 'days'}`;
-  const rows = input.rows
-    .map(
-      (row) =>
-        `<tr><td><a href="${h(row.path)}">${h(row.name)}</a></td><td>${h(row.customer ?? NAME_NOT_SHOWN)}</td><td>${h(row.owed)}</td><td>${h(row.due)}, ${h(days(row.late))} late</td><td>${h(days(row.days))} after it was due${row.last ? `<br><strong data-last-reminder>${h(row.last)}</strong>` : ''}${row.noAddress ? `<br><strong data-no-address>${h(row.noAddress)}</strong>` : ''}</td><td>${input.may ? `<form method="post" action="${h(row.path)}">${emailHidden({ emailAction: 'prepare', expectedRevision: row.revision, remind: row.days })}<button type="submit">Read and approve</button></form>` : ''}</td></tr>`,
-    )
-    .join('');
-  return `<h1>Reminders to send</h1><p>${h(input.label)} that are not fully paid. Nothing goes by itself: read each one and say yes to it.</p>${noticeHtml(input.sender.nothingLeaves ? [input.sender.nothingLeaves] : [])}${input.may ? '' : '<p>Only somebody who may issue this document can send a reminder.</p>'}${
-    rows
-      ? `<table data-email-reminders><thead><tr><th>Document</th><th>Customer</th><th>Still to pay</th><th>Due</th><th>Reminder</th><th></th></tr></thead><tbody>${rows}</tbody></table>${input.more ? `<p>These are the ${String(input.rows.length)} that are latest. More are due; they follow when these are done.</p>` : ''}`
-      : '<p data-no-reminders>No reminder is due today.</p>'
-  }<a class="secondary-action" href="${h(input.back)}">Back to the list</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to ?? ADDRESS_NOT_SHOWN)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to: to ?? '', ...rest, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to: to ?? '', subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */
@@ -13026,12 +13072,6 @@ export function voidQuestionHtml(input: {
   );
 }
 
-/** CREDIT-FREES-1: on the page of a credit whose lines are billed again. */
-export const creditFreedPanel = (freed: CreditFreed | null): string =>
-  freed
-    ? `<section class="panel" aria-label="Billed again" data-credit-freed><h2>Billed again</h2><p>${escapeHtml(`What this credit takes back whole, ${freed.lineIds.length === 1 ? 'one line' : `${String(freed.lineIds.length)} lines`}, became due to be billed again on ${freed.on}, said by ${byWhom(freed.by)}.`)}${freed.takenBack ? ' That was taken back when a credit of it was voided: it counts as billed.' : ''}</p></section>`
-    : '';
-
 /** On the page of the voided document itself. */
 export function voidSaidPanel(input: {
   readonly said: VoidSaid | undefined;
@@ -13051,41 +13091,4 @@ export function voidSaidPanel(input: {
         : '<p>Only somebody who may void this document can take that back.</p>')
     : '';
   return `<section class="panel" aria-label="Void" data-void-said="${said.again}"><h2>Void</h2><p>${escapeHtml(voidSaidWords(said))}</p>${undone}${mark}</section>`;
-}
-
-/** On the page of money held above what its record billed; undefined: whether
- * it was cannot be read now. */
-export const heldAbovePanel = (said: string | null | undefined): string =>
-  said === null
-    ? ''
-    : `<section class="panel" aria-label="Held above the price" data-held-above><h2>Held above the price</h2><p>${escapeHtml(said === undefined ? 'What was said when this was held cannot be shown now. Try again.' : `When this was held: ${said}`)}</p></section>`;
-
-/** On the page of the record whose work it was. */
-export function letGoPanel(
-  /** Null: there is some that this person may not read; undefined: not read. */
-  found: readonly LetGo[] | null | undefined,
-  hrefOf: (one: LetGo) => string | null,
-): string {
-  const section = (body: string) =>
-    `<section class="panel" aria-label="Not to be billed" data-let-go><h2>Not to be billed</h2>${body}</section>`;
-  if (found === undefined)
-    return section(
-      '<p>Whether work of this record was left as not to be billed cannot be shown now. Try again.</p>',
-    );
-  if (found === null)
-    return section(
-      '<p>Some work of this record is on a voided invoice you may not read, so whether it is billed again cannot be shown to you.</p>',
-    );
-  if (!found.length) return '';
-  return section(
-    `<ul>${found
-      .map((one) => {
-        const href = hrefOf(one);
-        const number = escapeHtml(one.number || 'the voided invoice');
-        return `<li><strong>${escapeHtml(`${one.currency} ${voidAmountText(one.amount)}`)}</strong> on ${href ? `<a href="${escapeHtml(href)}">${number}</a>` : number}. ${escapeHtml(voidSaidWords(one.said))}</li>`;
-      })
-      .join(
-        '',
-      )}</ul><p>No button bills it. To bill it after all, open that invoice and choose “${BILL_AGAIN_LABEL}”.</p>`,
-  );
 }

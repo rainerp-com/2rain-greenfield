@@ -25,10 +25,10 @@ import {
   AGREEMENTS,
   importsAgreements,
   NUMBERED,
-  numbersForm,
   NUMBER_SETUP,
   ZONES,
 } from '../helpers/own-numbering-fixture.js';
+import { listPress } from '../helpers/engine-press.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -223,37 +223,13 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
         );
 
         const other = randomUUID();
-        const beforeZones: Record<string, string> = {};
-        const give = async (
-          type: string,
-          company: string | null,
-          key = '',
-          form?: Record<string, string>,
-        ) => {
-          const url = new URL('/', app.baseUrl);
-          url.searchParams.set('numbers', `${N}entity.${type}`);
-          if (company) url.searchParams.set('company', company);
-          const get = async (init: RequestInit = {}) =>
-            (
-              await fetch(url, {
-                headers: { ...HEADERS, origin: app.baseUrl },
-                ...init,
-              })
-            ).text();
-          const shown = await get();
-          if (form && !key) Object.assign(form, numbersForm(shown));
-          return words(
-            key
-              ? await get({
-                  method: 'POST',
-                  body: new URLSearchParams({
-                    ...(form ?? numbersForm(shown)),
-                    numbersKey: key,
-                  }),
-                })
-              : shown,
-          );
-        };
+        let beforeZones: Record<string, string> = {};
+        const press = (type: string, company: string | null) =>
+          listPress(app.baseUrl, HEADERS, type, company);
+        const offered = async (type: string, company: string | null) =>
+          words((await press(type, company).open()).html);
+        const give = async (type: string, company: string | null) =>
+          words((await press(type, company).yes()).html);
 
         await t.test(
           'a number unique over all companies: the press numbers one company’s records, in the one series',
@@ -296,16 +272,13 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
               `${app.baseUrl}/?surface=${N}surface.${REPAIRS}_list&${N}parameter.${REPAIRS}_list_legal_entity_scope=${COMPANY}`,
               { headers: HEADERS },
             );
+            assert.match(await list.text(), />Give numbers \(2\)<\/button>/u);
             assert.match(
-              await list.text(),
-              /Give numbers to the 2 records without one/u,
+              await offered(REPAIRS, COMPANY),
+              /2 records of “Repairs”.*Number none R-0010 to R-0011/u,
             );
             assert.match(
               await give(REPAIRS, COMPANY),
-              /2 records of “Repairs” have no number\. They get R-0010 to R-0011/u,
-            );
-            assert.match(
-              await give(REPAIRS, COMPANY, randomUUID()),
               /2 records got their number: R-0010 to R-0011\. Every record has its number/u,
             );
             const { rows } = await pool.query<{ id: string; after: string }>(
@@ -320,9 +293,10 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
               'the press numbered another company’s record',
             );
             assert.match(
-              await give(REPAIRS, other, '', beforeZones),
-              /2 records of “Repairs” have no number\. They get R-0012 to R-0013/u,
+              await offered(REPAIRS, other),
+              /2 records of “Repairs”.*Number none R-0012 to R-0013/u,
             );
+            beforeZones = await press(REPAIRS, other).form();
           },
         );
 
@@ -334,31 +308,49 @@ test('the edges of a series', { timeout: 900_000 }, async (t) => {
               await make(ZONES, { [name]: zone }, null);
             await publish(NUMBERED.zones.draft());
             // A yes given to the release before is no yes to this one.
-            const late = await give(REPAIRS, other, randomUUID(), {
-              ...beforeZones,
-              numbersGiven: '4',
-              numbersFirst: 'R-0010',
-              numbersLast: 'R-0011',
+            const late = async (more: Record<string, string> = {}) =>
+              words(
+                (
+                  await press(REPAIRS, other).post({
+                    ...beforeZones,
+                    stepKey: randomUUID(),
+                    ...more,
+                  })
+                ).html,
+              );
+            const nothing =
+              /Something changed since you looked, so nothing more was given\./u;
+            assert.match(await late(), nothing);
+            // Nor is the yes of a part before it; what that did is still told.
+            const goesOn = await late({
+              stepCarry: JSON.stringify({
+                made: '2026-01-01T00:00:00.000000',
+                after: other,
+                given: '4',
+                first: 'R-0010',
+                last: 'R-0011',
+              }),
             });
             assert.match(
-              late,
-              /4 records got their number: R-0010 to R-0011\. The application was changed since you pressed, so nothing more was given\./u,
+              goesOn,
+              /4 records got their number: R-0010 to R-0011\./u,
             );
-            assert.match(late, /They get R-0012 to R-0013/u);
+            assert.match(goesOn, nothing);
             assert.match(
-              await give(REPAIRS, other, randomUUID()),
+              await offered(REPAIRS, other),
+              /Number none R-0012 to R-0013/u,
+            );
+            assert.match(
+              await give(REPAIRS, other),
               /2 records got their number: R-0012 to R-0013\. Every record has its number/u,
             );
             const list = await fetch(
               `${app.baseUrl}/?surface=${N}surface.${ZONES}_list`,
               { headers: HEADERS },
             );
+            assert.match(await list.text(), />Give numbers \(2\)<\/button>/u);
             assert.match(
-              await list.text(),
-              /Give numbers to the 2 records without one/u,
-            );
-            assert.match(
-              await give(ZONES, null, randomUUID()),
+              await give(ZONES, null),
               /2 records got their number: Z-1 to Z-2/u,
             );
           },

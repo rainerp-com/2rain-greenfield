@@ -1,4 +1,6 @@
 import { ordersDesign as composedApplicationDefinition } from '../helpers/use-orders-design.js';
+import { RecordFollowsReview } from '../../packages/runtime/src/record-follows.js';
+import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import {
   APPLY,
   type Authored,
@@ -7,6 +9,10 @@ import {
 } from '../helpers/open-item-fixture.js';
 import { utcCivilDays } from '../../packages/runtime/src/civil-date.js';
 import { visibleText } from '../helpers/visible-text.js';
+import {
+  presentationMember,
+  presentationTargets,
+} from '../../packages/customization/src/presentation-revision.js';
 import {
   inventoryValuationReadModel,
   commercialReadModelWithInventoryCost,
@@ -23,7 +29,16 @@ import {
   resolveWorkspaceEntry,
   workspaceSearch,
 } from '../../apps/web/src/workspace-entry.js';
-import { isDateOnlyField } from '../../apps/web/src/field-value-format.js';
+import {
+  displayFieldValue,
+  isDateOnlyField,
+  presentedField,
+  valueInFile,
+} from '../../apps/web/src/field-value-format.js';
+import {
+  profileCsv,
+  readRows,
+} from '../../packages/runtime/src/import-profile/plan.js';
 import {
   isQuietFigure,
   loadSurfaceComposition,
@@ -880,6 +895,35 @@ test('an optional boolean keeps its three states distinguishable', async () => {
   assert.doesNotMatch(yes, /<option value="false" selected>/u);
 });
 
+/** The browser's own submission of a rendered form: every named control. */
+function submissionOf(html: string): Record<string, string> {
+  const form = html.slice(
+    html.indexOf('<form id="surface-record-form"'),
+    html.indexOf('</form>', html.indexOf('<form id="surface-record-form"')),
+  );
+  const posted: Record<string, string> = {};
+  for (const [tag] of form.matchAll(/<(?:input|select|textarea)\b[^>]*>/gu)) {
+    const name = /\bname="([^"]+)"/u.exec(tag)?.[1];
+    if (!name) continue;
+    if (tag.startsWith('<select')) {
+      const rest = form.slice(form.indexOf(tag));
+      const options = rest.slice(0, rest.indexOf('</select>'));
+      posted[name] =
+        /<option value="([^"]*)" selected>/u.exec(options)?.[1] ??
+        /<option value="([^"]*)"/u.exec(options)?.[1] ??
+        '';
+    } else if (tag.startsWith('<textarea')) {
+      posted[name] = '';
+    } else if (/type="checkbox"/u.test(tag)) {
+      if (/\bchecked\b/u.test(tag))
+        posted[name] = /\bvalue="([^"]*)"/u.exec(tag)?.[1] ?? 'on';
+    } else {
+      posted[name] = /\bvalue="([^"]*)"/u.exec(tag)?.[1] ?? '';
+    }
+  }
+  return posted;
+}
+
 /** UX-FORM-QUIET: one harness for rendering and submitting the every-kind form. */
 async function everyKindForm(executor = new InMemoryGenericExecutor()) {
   const compiled = compileFixture(
@@ -896,35 +940,7 @@ async function everyKindForm(executor = new InMemoryGenericExecutor()) {
   const gateways = semanticGateways(policy, executor);
   const url = (recordId?: string) =>
     `/?surface=${encodeURIComponent(EVERY_KIND_FORM)}${recordId ? `&record=${encodeURIComponent(recordId)}` : ''}`;
-  /** The browser's own submission of a rendered form: every named control. */
-  const submissionOf = (html: string): Record<string, string> => {
-    const form = html.slice(
-      html.indexOf('<form id="surface-record-form"'),
-      html.indexOf('</form>', html.indexOf('<form id="surface-record-form"')),
-    );
-    const posted: Record<string, string> = {};
-    for (const [tag] of form.matchAll(/<(?:input|select|textarea)\b[^>]*>/gu)) {
-      const name = /\bname="([^"]+)"/u.exec(tag)?.[1];
-      if (!name) continue;
-      if (tag.startsWith('<select')) {
-        const rest = form.slice(form.indexOf(tag));
-        const options = rest.slice(0, rest.indexOf('</select>'));
-        posted[name] =
-          /<option value="([^"]*)" selected>/u.exec(options)?.[1] ??
-          /<option value="([^"]*)"/u.exec(options)?.[1] ??
-          '';
-      } else if (tag.startsWith('<textarea')) {
-        posted[name] = '';
-      } else if (/type="checkbox"/u.test(tag)) {
-        if (/\bchecked\b/u.test(tag))
-          posted[name] = /\bvalue="([^"]*)"/u.exec(tag)?.[1] ?? 'on';
-      } else {
-        posted[name] = /\bvalue="([^"]*)"/u.exec(tag)?.[1] ?? '';
-      }
-    }
-    return posted;
-  };
-  return { executor, gateways, submissionOf, url, view };
+  return { executor, gateways, url, view };
 }
 
 test('UX-FORM-QUIET: a create form shows only its fields; blank handling, required marking and the primary action are platform behaviour', async () => {
@@ -954,7 +970,7 @@ test('FORMS-UX-1: a record form carries a required legend and an id per field, a
   const html = await everyKindFormHtml(COMPILER_SEMANTIC_PROFILE_V2_VERSION);
   assert.match(
     html,
-    /<p class="form-legend" data-form-required-legend>Fields marked with an asterisk \(\*\) are required\.<\/p>/u,
+    /<p class="form-legend" data-form-required-legend>\* Required<\/p>/u,
   );
   const ids = [
     ...html.matchAll(
@@ -998,7 +1014,7 @@ test('FORMS-UX-1 round 2: a form laid out in two or more sections lists them, ma
   );
 });
 
-test('UX-FORM-QUIET: an update offers Clear only for a stored optional value and preserves an unavailable one', async () => {
+test('UX-FORM-QUIET: an update offers Clear only for a stored value the box cannot show, and preserves it', async () => {
   const html = await everyKindFormHtml(
     COMPILER_SEMANTIC_PROFILE_V2_VERSION,
     (executor) =>
@@ -1016,32 +1032,38 @@ test('UX-FORM-QUIET: an update offers Clear only for a stored optional value and
         html.indexOf(`name="value:${fieldId}"`),
       ),
     );
-  // A stored optional value: one collapsed native choice, defaulting to keep.
+  // A value the box shows: emptying the box is what clears it.
+  const due = companion(EVERY_KIND_FIELD_IDS.due);
   assert.match(
-    companion(EVERY_KIND_FIELD_IDS.due),
-    /<details class="form-empty-intent"><summary>Clear<\/summary>.*<select name="empty:[^"]+" data-empty-intent-for="[^"]+"[^>]*><option value="nothing" selected>Leave unchanged<\/option><option value="clear">Clear stored value<\/option><\/select>/u,
+    due,
+    /<input type="hidden" name="empty:[^"]+" value="clear" data-empty-intent-for=/u,
   );
+  assert.doesNotMatch(due, /<details/u);
   // An unavailable stored value: disclosed, and the default keeps it.
   const count = companion(EVERY_KIND_FIELD_IDS.count);
   assert.match(count, /data-unavailable-value-for=/u);
-  assert.match(count, /<option value="nothing" selected>/u);
+  assert.match(
+    count,
+    /<details class="form-empty-intent"><summary>Clear<\/summary>.*<select name="empty:[^"]+" data-empty-intent-for="[^"]+"[^>]*><option value="nothing" selected>Leave unchanged<\/option><option value="clear">Clear stored value<\/option><\/select>/u,
+  );
   // Nothing stored: only the hidden companion.
   assert.match(
     companion(EVERY_KIND_FIELD_IDS.weight),
     /<input type="hidden" name="empty:[^"]+" value="nothing" data-empty-intent-for=/u,
   );
   assert.doesNotMatch(companion(EVERY_KIND_FIELD_IDS.weight), /<details/u);
-  // Required text: hidden `nothing`, never blankable from the form.
+  // Required text the box shows: emptied, it is refused by name.
   const name = companion(FIXTURE_IDS.fieldIds.parentName);
   assert.match(
     name,
-    /<input type="hidden" name="empty:[^"]+" value="nothing"/u,
+    /<input type="hidden" name="empty:[^"]+" value="emptyText"/u,
   );
-  assert.doesNotMatch(name, /<select|emptyText| required /u);
+  assert.doesNotMatch(name, /<select/u);
+  assert.match(controlFor(html, FIXTURE_IDS.fieldIds.parentName), / required/u);
 });
 
 test('UX-FORM-QUIET: a required text field blank on create is refused beside the field and nothing is invoked', async () => {
-  const { executor, gateways, submissionOf, url, view } = await everyKindForm();
+  const { executor, gateways, url, view } = await everyKindForm();
   const page = await renderSurfaceRuntimeWithData(view, url(), gateways);
   const submission = submissionOf(page.html);
   submission[`value:${FIXTURE_IDS.fieldIds.parentNotes}`] = 'Typed notes';
@@ -1089,8 +1111,8 @@ test('UX-FORM-QUIET: a required text field blank on create is refused beside the
   assert.equal(executor.operationCalls.length, 0);
 });
 
-test('UX-FORM-QUIET: blank optional on create stores nothing; update leaves unchanged by default and Clear clears', async () => {
-  const { executor, gateways, submissionOf, url, view } = await everyKindForm();
+test('UX-FORM-QUIET: blank optional on create stores nothing; an emptied box clears, also after a refused save', async () => {
+  const { executor, gateways, url, view } = await everyKindForm();
   const page = await renderSurfaceRuntimeWithData(view, url(), gateways);
   const created = await submitSurfaceRuntimeIntent(
     view,
@@ -1108,17 +1130,17 @@ test('UX-FORM-QUIET: blank optional on create stores nothing; update leaves unch
     false,
   );
 
-  const recordId = executor.seedValues(tenantA, {
+  let recordId = executor.seedValues(tenantA, {
     [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
     [EVERY_KIND_FIELD_IDS.due]: '2026-03-04',
   });
-  const editing = await renderSurfaceRuntimeWithData(
+  let editing = await renderSurfaceRuntimeWithData(
     view,
     url(recordId),
     gateways,
   );
-  const base = submissionOf(editing.html);
-  assert.equal(base[`empty:${EVERY_KIND_FIELD_IDS.due}`], 'nothing');
+  let base = submissionOf(editing.html);
+  assert.equal(base[`empty:${EVERY_KIND_FIELD_IDS.due}`], 'clear');
   const update = async (extra: Record<string, string>) => {
     const result = await submitSurfaceRuntimeIntent(
       view,
@@ -1129,15 +1151,208 @@ test('UX-FORM-QUIET: blank optional on create stores nothing; update leaves unch
     assert.equal(result.statusCode, 200, result.html.slice(0, 400));
     return asRecord(asRecord(executor.operationCalls.at(-1)!.input).patch);
   };
-  // Default: the blanked control leaves the stored date alone.
-  const kept = await update({ [`value:${EVERY_KIND_FIELD_IDS.due}`]: '' });
-  assert.equal(Object.hasOwn(kept, EVERY_KIND_FIELD_IDS.due), false);
-  // Clear: the operator's explicit choice clears it.
+  // Untouched, the date is sent as it is; what was never filled in is not.
+  const same = await update({});
+  assert.equal(same[EVERY_KIND_FIELD_IDS.due], '2026-03-04');
+  assert.equal(Object.hasOwn(same, EVERY_KIND_FIELD_IDS.count), false);
+  const blankDue = { [`value:${EVERY_KIND_FIELD_IDS.due}`]: '' };
+  assert.equal((await update(blankDue))[EVERY_KIND_FIELD_IDS.due], null);
+
+  // A required text that is emptied is refused beside the field, and what was
+  // emptied with it is still emptied when the form is sent again.
+  recordId = executor.seedValues(tenantA, {
+    [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+    [EVERY_KIND_FIELD_IDS.due]: '2026-03-05',
+  });
+  editing = await renderSurfaceRuntimeWithData(view, url(recordId), gateways);
+  base = submissionOf(editing.html);
+  const calls = executor.operationCalls.length;
+  const refused = await submitSurfaceRuntimeIntent(
+    view,
+    url(recordId),
+    {
+      ...base,
+      idempotencyKey: randomUUID(),
+      ...blankDue,
+      [`value:${FIXTURE_IDS.fieldIds.parentName}`]: '',
+    },
+    gateways,
+  );
+  assert.equal(refused.statusCode, 422);
+  assert.match(refused.html, /data-field-error>.*Enter a value for /u);
+  assert.equal(executor.operationCalls.length, calls);
+  const again = submissionOf(refused.html);
+  assert.equal(again[`value:${EVERY_KIND_FIELD_IDS.due}`], '');
   const cleared = await update({
-    [`value:${EVERY_KIND_FIELD_IDS.due}`]: '',
-    [`empty:${EVERY_KIND_FIELD_IDS.due}`]: 'clear',
+    ...again,
+    [`value:${FIXTURE_IDS.fieldIds.parentName}`]: 'Stored name',
   });
   assert.equal(cleared[EVERY_KIND_FIELD_IDS.due], null);
+});
+
+// SCREENS-JOIN-1: every way out of a refused edit leads to the edit of its
+// record, whoever refused it; the form's own address names no record.
+for (const [name, details, drawnAgain] of [
+  ['MODULE_RECORD_KEPT', {}, true],
+  ['MODULE_TRANSITION_GUARD_REFUSED', {}, true],
+  [
+    'MODULE_FIELD_VALUE_INVALID',
+    {
+      subjectId: EVERY_KIND_FIELD_IDS.due,
+      details: { reason: 'DATE_TIME_NONEXISTENT' },
+    },
+    true,
+  ],
+  ['MODULE_POSTED_VALUE_FROZEN', {}, false],
+] as const)
+  test(`SCREENS-JOIN-1: a refused edit is never a new record (${name})`, async () => {
+    const words = 'This one stays as it is.';
+    const executor = new InMemoryGenericExecutor(
+      Object.assign(new Error(words), {
+        name: 'ModuleRuntimeInterpreterError',
+        code: name,
+        ...details,
+      }),
+    );
+    const { gateways, url, view } = await everyKindForm(executor);
+    const recordId = executor.seedValues(tenantA, {
+      [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+    });
+    const page = await renderSurfaceRuntimeWithData(
+      view,
+      url(recordId),
+      gateways,
+    );
+    const action = /<form id="surface-record-form"[^>]* action="([^"]*)"/u
+      .exec(page.html)![1]!
+      .replaceAll('&amp;', '&');
+    assert.doesNotMatch(action, /record=/u);
+    const posted = {
+      ...submissionOf(page.html),
+      [`value:${FIXTURE_IDS.fieldIds.parentName}`]: 'Typed name',
+      rowList: 'surface=somewhere',
+    };
+    const refused = await submitSurfaceRuntimeIntent(
+      view,
+      action,
+      posted,
+      gateways,
+    );
+    assert.equal(refused.statusCode, 422);
+    assert.ok(refused.html.includes(words), refused.html.slice(0, 600));
+    const back = /<a class="secondary-action" href="([^"]*)">Back</u.exec(
+      refused.html,
+    )?.[1];
+    assert.equal(back === undefined, drawnAgain);
+    const again = submissionOf(
+      drawnAgain
+        ? refused.html
+        : (
+            await renderSurfaceRuntimeWithData(
+              view,
+              back!.replaceAll('&amp;', '&'),
+              gateways,
+            )
+          ).html,
+    );
+    for (const one of ['recordId', 'operationId', 'expectedRevision'] as const)
+      assert.equal(again[one], posted[one], one);
+    if (drawnAgain) {
+      assert.equal(
+        again[`value:${FIXTURE_IDS.fieldIds.parentName}`],
+        'Typed name',
+      );
+      assert.equal(again.rowList, posted.rowList);
+    }
+  });
+
+test('SCREENS-JOIN-1: Cancel on what an edit also changes leads to the edit of its record', async () => {
+  const executor = new InMemoryGenericExecutor(
+    new RecordFollowsReview(
+      [{ text: 'Two other records follow.' }] as never,
+      false,
+    ),
+  );
+  const { gateways, url, view } = await everyKindForm(executor);
+  const recordId = executor.seedValues(tenantA, {
+    [FIXTURE_IDS.fieldIds.parentName]: 'Stored name',
+  });
+  const page = await renderSurfaceRuntimeWithData(
+    view,
+    url(recordId),
+    gateways,
+  );
+  const asked = await submitSurfaceRuntimeIntent(
+    view,
+    url(),
+    submissionOf(page.html),
+    gateways,
+  );
+  assert.match(asked.html, /Two other records follow/u);
+  const cancel = /href="([^"]*)">Cancel</u.exec(asked.html)![1]!;
+  const back = await renderSurfaceRuntimeWithData(
+    view,
+    cancel.replaceAll('&amp;', '&'),
+    gateways,
+  );
+  assert.equal(submissionOf(back.html).recordId, recordId);
+});
+
+test('SCREENS-UPGRADE-1: a greyed-out field is sent as it is, and the page saves', async () => {
+  const f = await orderEntryWitness(false, (source) => {
+    const targets = presentationTargets(source as never);
+    const page = targets.find(
+      (one) => one.page && one.label === 'Item detail',
+    )!;
+    const { kind, ...presentation } = presentationMember(targets, {
+      kind: 'addPresentationRevision',
+      surface: page.surfaceId,
+      rules: [
+        {
+          target: 'field',
+          part: 'northstar.app:field.item_description',
+          when: {
+            schemaVersion: 'v6',
+            kind: 'required',
+            operand: {
+              schemaVersion: 'v6',
+              kind: 'field',
+              fieldId: 'northstar.app:field.item_name',
+              select: 'value',
+            },
+          },
+          effect: 'disable',
+          reason: 'Agreed with the maker',
+        },
+      ],
+    });
+    assert.equal(kind, 'addPresentationRevision');
+    Object.assign(
+      (source.surfaces as Record<string, unknown>[]).find(
+        (one) => one.surfaceId === page.surfaceId,
+      )!,
+      { presentation },
+    );
+  });
+  const id = (local: string) => `${f.ns}:field.item_${local}`;
+  const record = f.executor.seed('item', {
+    [id('name')]: 'Bracket',
+    [id('sku')]: 'BRK-1',
+    [id('base_unit')]: 'EA',
+    [id('description')]: 'Kept in aisle 4',
+  });
+  const url = `/?${new URLSearchParams({ surface: `${f.ns}:surface.item_form`, record: String(record) })}`;
+  const page = await renderSurfaceRuntimeWithData(f.view, url, f.gateways);
+  assert.match(page.html, /data-field-off>Greyed out: Agreed with/u);
+  const posted = submissionOf(page.html);
+  assert.equal(posted[`value:${id('description')}`], 'Kept in aisle 4');
+  const saved = await submitSurfaceRuntimeIntent(
+    f.view,
+    url,
+    posted,
+    f.gateways,
+  );
+  assert.equal(saved.statusCode, 200, saved.html.slice(0, 400));
 });
 
 test('a capability command is artifact-bound, render-minted, and deliberately confirmed', async () => {
@@ -1273,7 +1488,8 @@ test('a capability command is artifact-bound, render-minted, and deliberately co
   assert.equal(preview.statusCode, 200);
   assert.match(preview.html, /data-confirmation-step="preview"/);
   assert.match(preview.html, /data-predicted-effects="registered-capability"/);
-  assert.match(preview.html, new RegExp(`<code>${capabilityId}</code>`));
+  // SMALL-CURES-1: the page a person says yes on carries no code.
+  assert.ok(!preview.html.includes(capabilityId));
   assert.match(preview.html, /<p class="eyebrow">Master<\/p>/u);
   assert.match(preview.html, /<p>Check the details, then confirm\.<\/p>/u);
   assert.match(
@@ -11025,8 +11241,9 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
       .map((match) => match[1]!)
       .sort();
   const withheldMark = '<span class="muted">—</span>';
+  // It stands before the figure, so the column's figures end on one line.
   const shortMark =
-    ' <span class="status-pill" data-status-role="blocked" data-short-mark="true"><span aria-hidden="true">!</span><span class="sr-only">Short of stock</span></span>';
+    '<span class="status-pill" data-status-role="blocked" data-short-mark="true"><span aria-hidden="true">!</span><span class="sr-only">Short of stock</span></span> ';
 
   // Stock as the providers keep it: posted balances by item and location,
   // reservations with what their balances still hold. Free stock of the valve
@@ -11186,8 +11403,8 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
     [salesView('cancelled')]: 0,
   });
   // Short is the order's, marked where anything is short.
-  assert.equal(cell(sales.html, short.orderId, 'short'), `6${shortMark}`);
-  assert.equal(cell(sales.html, draft.orderId, 'short'), `2${shortMark}`);
+  assert.equal(cell(sales.html, short.orderId, 'short'), `${shortMark}6`);
+  assert.equal(cell(sales.html, draft.orderId, 'short'), `${shortMark}2`);
   for (const order of [elsewhere, bolts, closed])
     assert.equal(cell(sales.html, order.orderId, 'short'), '0');
   assert.equal(cell(sales.html, short.orderId, 'open'), '14');
@@ -14493,6 +14710,8 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
       'legal_entity_list',
       // LOCATIONS: each row's location, for its status.
       'location_list',
+      // SMALL-CURES-1: the menu asks the figures of the lists it offers.
+      'party_list',
       'posted_stock_balance_list',
       'purchase_order_line_list',
       'purchase_order_list',
@@ -14503,25 +14722,33 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
       'workspace_stock_reservations',
     ].map((local) => id('query', local)),
   );
-  // A location belongs to no company: its List is read without one.
+  // A location, or a party, belongs to no company: read without one.
   const shared = (call: (typeof stockCalls)[number]) =>
-    (call.decisionInput as { queryId: string }).queryId ===
-    id('query', 'location_list');
+    ['location_list', 'party_list'].some(
+      (local) =>
+        (call.decisionInput as { queryId: string }).queryId ===
+        id('query', local),
+    );
   // The company's own record is read as a label is, without a company.
   const companyRead = (call: (typeof stockCalls)[number]) =>
     (call.decisionInput as { queryId: string }).queryId ===
     id('query', 'legal_entity_list');
-  assert.ok(
-    stockCalls
-      .filter((call) => !companyRead(call))
-      .every(
-        (call) =>
-          JSON.stringify(
-            (call.decisionInput as { arguments: Record<string, unknown> })
-              .arguments[parameter('item_stock_list')],
-          ) === (shared(call) ? undefined : JSON.stringify([scope])),
-      ),
-  );
+  // Each call names this one company, for the page it asks for: this List, or
+  // the Buying worklist that the menu offers. No call names any other.
+  const own = ['item_stock_list', 'item_buying_list'].map(parameter);
+  const companiesOf = (call: (typeof stockCalls)[number]) =>
+    Object.entries(
+      (call.decisionInput as { arguments: Record<string, unknown> }).arguments,
+    ).filter(([name]) => !['fieldIds', 'relationIds'].includes(name));
+  for (const call of stockCalls.filter((one) => !companyRead(one))) {
+    const companies = companiesOf(call);
+    assert.equal(companies.length, shared(call) ? 0 : 1);
+    for (const [name, members] of companies) {
+      assert.ok(own.includes(name));
+      assert.deepEqual(members, [scope]);
+    }
+  }
+  assert.ok(stockCalls.some((call) => companiesOf(call)[0]?.[0] === own[0]));
   assert.ok(
     stockCalls
       .filter(companyRead)
@@ -14616,6 +14843,71 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
   assert.ok(rows.includes("BOLT-20,Bolt,EA,2,2,0,2,0,6,'-4,5,Shortage"));
   // An item with neither level reads empty, never 0.
   assert.ok(rows.includes('NUT-30,Nut,EA,100,100,0,100,0,0,100,,Healthy'));
+
+  // SMALL-CURES-1: a text that a form offers as a choice reads as its words on
+  // a page, and leaves in a file as it is kept: the import reads a text as it
+  // stands, so its words would come back as another value.
+  const reasonField = field('inventory_transaction_reason_code');
+  const document = {
+    archived: false,
+    entityId: id('entity', 'inventory_transaction'),
+    recordId: randomUUID(),
+    revision: 1,
+    values: { [reasonField]: 'COUNT_ERROR' },
+  };
+  const shownReason = (value: string) =>
+    displayFieldValue(f.view, document, reasonField, value);
+  const fileReason = (value: string) =>
+    valueInFile(f.view, document, reasonField, value);
+  assert.equal(shownReason('COUNT_ERROR'), 'Count error');
+  assert.equal(shownReason('Something else'), 'Something else');
+  for (const kept of ['COUNT_ERROR', 'OPENING', 'Something else']) {
+    const cells = [[fileReason(kept)]];
+    const back = readRows(
+      ['Reason'],
+      cells,
+      profileCsv(['Reason'], cells, 'CAD'),
+      [
+        {
+          fieldId: reasonField,
+          label: 'Reason',
+          kind: 'textFieldType',
+          required: false,
+        },
+      ],
+    );
+    assert.deepEqual(back.refused, []);
+    assert.deepEqual(back.rows, [{ row: 2, cells: [kept] }]);
+  }
+  // A field that is a choice itself, which a form shows as one too: its label,
+  // never the ID it is kept by, and the import finds the same choice by it.
+  const typeField = field('inventory_transaction_type');
+  const declared = presentedField(f.view, typeField);
+  assert.ok(declared?.kind === 'enumFieldType');
+  const adjustment = id('option', 'inventory_transaction_type_adjustment');
+  const written = valueInFile(f.view, document, typeField, adjustment);
+  // The form calls it "Adjustment"; the field's own label is what is read back.
+  assert.equal(
+    displayFieldValue(f.view, document, typeField, adjustment),
+    'Adjustment',
+  );
+  assert.equal(written, 'adjustment', 'a choice left the file as its ID');
+  const typed = readRows(
+    ['Type'],
+    [[written]],
+    profileCsv(['Type'], [[written]], 'CAD'),
+    [
+      {
+        fieldId: typeField,
+        label: 'Type',
+        kind: declared.kind,
+        required: true,
+        options: declared.options,
+      },
+    ],
+  );
+  assert.deepEqual(typed.refused, []);
+  assert.deepEqual(typed.rows, [{ row: 2, cells: [adjustment] }]);
 
   // The agent reads the same List through its published preset: the
   // figures argument the web sends, each view's band as `keep`.
@@ -17062,7 +17354,7 @@ test('a tenant record button opens, reviews its bound field, and submits one ord
   assert.equal(executor.operationCalls.length, 1);
   assert.equal(
     executor.operationCalls[0]!.definition.operationId,
-    option.target.operationId,
+    popupOperationId(option),
   );
   assert.deepEqual(asRecord(executor.operationCalls[0]!.input).patch, {
     [description.id]: 'Stores <A>',
@@ -17512,17 +17804,68 @@ test('UI-POLISH-1 fix round 1: Today digest pages past 25 overdue orders to the 
   for (const number of ['PO-D1', 'PO-D2', 'PO-D3'])
     purchase(number, '2026-10-03T00:00:00.000Z');
   const now = new Date('2026-10-02T12:00:00.000Z');
-  const read = (company: string | null) =>
+  const read = (
+    company: string | null,
+    queryGateway = f.gateways.queryGateway,
+  ) =>
     launcherDigest(
       f.view,
       today.launcher!,
       f.surfaces,
       company,
-      f.gateways.queryGateway,
+      queryGateway,
       now,
       () => undefined,
     );
   const digest = await read(scope);
+  assert.equal(digest.notes, undefined);
+  // CODE-READ-1: rows a company's program gave keep their mark in both panels,
+  // once for each list, and an empty panel says it too.
+  const real = f.gateways.queryGateway;
+  const invoke = async (...asked: Parameters<typeof real.invoke>) => {
+    const result = await real.invoke(...asked);
+    const { queryId } = asked[1] as { readonly queryId: string };
+    return result.listCoverage &&
+      queryId.endsWith(':query.expected_receipt_list')
+      ? {
+          ...result,
+          listCoverage: {
+            ...result.listCoverage,
+            workedOut: {
+              by: 'Late orders',
+              asAt: '2026-10-02T12:00:00.000Z',
+              onlyOwn: true as const,
+            },
+          },
+        }
+      : result;
+  };
+  const marked = await read(
+    scope,
+    // Over an empty object: the gateway itself is frozen.
+    new Proxy({} as typeof real, {
+      get: (_none, name) => {
+        const own: unknown = Reflect.get(real, name, real);
+        return name === 'invoke'
+          ? invoke
+          : typeof own === 'function'
+            ? (own.bind(real) as unknown)
+            : own;
+      },
+    }),
+  );
+  assert.equal(marked.notes?.due.length, 1);
+  const own =
+    /: Only from the records that are your own\. Worked out by “Late orders”/gu;
+  const shownDigest = renderLauncherDigest(marked);
+  assert.equal(
+    shownDigest.match(own)?.length,
+    marked.notes!.due.length + marked.notes!.recent.length,
+  );
+  assert.match(
+    renderLauncherDigest({ ...marked, recent: undefined, due: [] }),
+    /your own\..*Nothing is due in the next seven days/u,
+  );
   assert.deepEqual(
     digest.due?.map((row) => row.title).sort(),
     ['PO-D1', 'PO-D2', 'PO-D3'],

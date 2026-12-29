@@ -22,6 +22,7 @@ import {
   managerIsOwner,
   openDailyStock,
   pickListUrl,
+  PICKS,
   sheetRows,
 } from '../helpers/daily-stock-world.js';
 import {
@@ -63,7 +64,7 @@ test(
           connection,
           pool,
           'pick-sheet-units',
-          { lineStock: false },
+          { lineStock: false, before: [PICKS] },
         );
         try {
           await w.ship({
@@ -195,12 +196,6 @@ test(
           };
           await managerIsOwner(w, pool, scope);
           await openDailyStock(pool, scope, ['pickList']);
-          await fetch(pickListUrl(w.app.baseUrl), {
-            method: 'POST',
-            redirect: 'manual',
-            headers: { ...MANAGER.headers, origin: w.app.baseUrl },
-            body: new URLSearchParams({ act: 'on' }),
-          });
           for (const [type, stages] of [
             ['work_order', []],
             ['repair_order', [`${NS}state.custom_repair_order_open`]],
@@ -223,7 +218,7 @@ test(
                 `36 ${w.baseUnit}`,
                 '30',
                 '6',
-                `Work 1 takes 24; Repair 1 takes 6 of 12 (change the line to ${w.baseUnit} before it is taken)`,
+                `Repair 1 takes 6 of 12 (change the line to ${w.baseUnit} before it is taken); Work 1 takes 24`,
               ],
               [
                 'WASHER (WASHER)',

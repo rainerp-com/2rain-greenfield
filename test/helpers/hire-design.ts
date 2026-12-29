@@ -3,6 +3,12 @@
  * as a design only, drafted as the forms draft it. It starts no database, so
  * a unit test may use it. Hires and tools are a test case only (rule 17).
  */
+import {
+  PREPARED_DRAFTS_SOURCE,
+  PREPARED_LEFT_SOURCE,
+  PREPARED_RUNS_SOURCE,
+} from '../../packages/canonical-model/src/prepared-source.js';
+import { readyList } from './source-lists.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -107,6 +113,10 @@ function slotHoursMember(slotId: string, local: string) {
   };
 }
 
+/** A change, or what a form drafts from the design as it is by then. */
+export type DesignChange =
+  | CustomizationPatch
+  | ((authored: Record<string, unknown>) => CustomizationPatch);
 /** What the design has besides the hires. */
 export interface DesignOptions {
   readonly unitRates?: Pick<PriceRuleChoice, 'schedule' | 'unit' | 'also'>;
@@ -117,7 +127,7 @@ export interface DesignOptions {
   /** CREDIT-AHEAD-1: also a payment, and a credit note with typed lines. */
   readonly payments?: boolean;
   /** BATCH-264: more changes, live with the rules above. */
-  readonly more?: readonly CustomizationPatch[];
+  readonly more?: readonly DesignChange[];
   /** REPEAT-BILL-1: the drafts of these record types are prepared when due. */
   readonly prepared?: readonly string[];
 }
@@ -411,7 +421,8 @@ export function composeHires(
       }) as CustomizationPatch,
     );
   }
-  for (const change of more) add(change);
+  for (const change of more)
+    add(typeof change === 'function' ? change(authored) : change);
   const bindAhead = (type: HireRule) => {
     if (!type.ahead) return;
     add({
@@ -472,6 +483,14 @@ export function composeHires(
       entity: `${NS}entity.${local}`,
       prepare: 'whenDue',
     });
+  // TICK-ACT-1: the ready-made lists a company adds with it.
+  if (prepared.length)
+    for (const source of [
+      PREPARED_DRAFTS_SOURCE,
+      PREPARED_LEFT_SOURCE,
+      PREPARED_RUNS_SOURCE,
+    ])
+      add(readyList(source)(authored) as unknown as CustomizationPatch);
   const first = members;
   const before = authored;
   members = [];

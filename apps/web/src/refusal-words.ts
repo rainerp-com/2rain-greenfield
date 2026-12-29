@@ -18,6 +18,10 @@ import {
   stockCostSentence,
 } from '../../../packages/canonical-model/src/stock-cost.js';
 import { stockFinishSentence } from '../../../packages/canonical-model/src/stock-finish.js';
+import {
+  companyMoveSentence,
+  NO_NAMES,
+} from '../../../packages/postgres-provider/src/company-move-words.js';
 import { openingBillSentence } from '../../../packages/postgres-provider/src/opening-bill-words.js';
 import { taxRefusalSentence } from '../../../packages/postgres-provider/src/tax-words.js';
 import { personFacingRefusal } from '../../../packages/runtime/src/refusal-sentences.js';
@@ -32,7 +36,8 @@ const LOOK_AGAIN = 'Open it again to see how it stands, then try once more.';
 const BANK_AGAIN = 'Open the bank account again to see how it stands.';
 const CREDIT = 'Correct the credit note, then issue it again.';
 
-type Kind = 'changed' | 'right' | 'busy' | 'input' | 'design' | 'check';
+type Kind =
+  'changed' | 'right' | 'busy' | 'unknown' | 'input' | 'design' | 'check';
 
 /** What each kind says. `certain`: the refusal alone proves that this step
  * wrote nothing; the others may also come from the read after it. */
@@ -53,6 +58,12 @@ const KIND_WORDS: Readonly<
     certain: true,
     say: () =>
       'Somebody else is working on the same records right now. Try it again in a moment.',
+  },
+  // Never `certain`: the step may have been done.
+  unknown: {
+    certain: false,
+    say: () =>
+      'It is not known yet whether this was done. Open the page again and look before you press once more.',
   },
   input: {
     certain: true,
@@ -76,10 +87,12 @@ const KIND_WORDS: Readonly<
 const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
     analysis: 'imageMismatch',
-    bank: 'depositTotalChanged outstandingChanged reconciliationChanged reviewChanged',
+    bank: 'reconciliationChanged reviewChanged',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
+    companyMove: 'changed',
+    intercompany: 'billDiffers changed',
     booking:
       'endpointChanged requestKeyConflict setRevisionChanged sourceConflict stalePolicy staleRelease',
     communication: 'recordChanged staleRelease',
@@ -88,7 +101,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     import: 'reviewChanged',
     inbox: 'occurrenceConflict recipientsChanged',
     ledger:
-      'closePriorChanged documentChanged previewChanged priorChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
+      'documentChanged previewChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
     lineFill: 'claimMismatch stalePreview',
     link: 'revisionConflict staleRevision',
     openItem:
@@ -155,6 +168,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     codes:
       'INVENTORY_POSTING_LOCK_TIMEOUT LOGIC_BLOCK_BUSY MODULE_WRITE_RETRYABLE',
   },
+  unknown: { step: 'notKnown' },
   input: {
     booking:
       'incompleteSlotSet invalidAvailabilityWindow invalidGroup invalidGroupOwner invalidInterval invalidResourceBlock invalidResourceWindow invalidUsagePage invalidUsageWindow',
@@ -185,7 +199,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
     openItemCarryIn: 'undeclared',
-    openItemPost: 'bindingUnavailable directStockCounter lineRoleInvalid',
+    openItemPost: 'bindingUnavailable directStockCounter',
     postingRule: 'bindingUnavailable linkedStep',
     recognition: 'bindingUnreadable undeclared unsupported',
     recordHold: 'notOpened',
@@ -194,10 +208,12 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     timeClock: 'invalidEntriesBinding',
     workLog: 'invalidEntriesBinding',
     codes:
-      'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
+      'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
   },
   check: {
     ai_employee: 'historyImmutable',
+    companyMove: 'half tried',
+    intercompany: 'immutable unbound',
     address: 'configureNeedsDecisionProof requiresReadCommitted',
     analysis:
       'badSettlement badSwitch hostConfiguration missingCounter requiresReadCommitted',
@@ -281,7 +297,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.closeCoverageUnknown':
     'It cannot be told whether everything of that time is in the books, so nothing was closed. Look at what still waits for the books, then close again.',
   'ledger.closeExceptionsChanged':
-    'What is still open in that time changed after you looked. Read the list again and confirm it, then close.',
+    'Some documents of that time are not in the books, and the list of them was not confirmed as it stands now. Read the list and confirm it, then close.',
   'ledger.closeExceptionsTooMany':
     'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
   'ledger.closeDepreciationUnfinished':
@@ -290,6 +306,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
   'ledger.reopenNotBack':
     'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
+  'ledger.closePriorChanged':
+    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at the company page, write what stands there, then do it again.',
+  'ledger.priorChanged':
+    'What was written as it stands now is missing, or is not how it stands. Look at it again and write what stands there, then do it again.',
   'ledger.reopenReasonRequired': 'Say why the books are reopened.',
   'ledger.booksNotStarted':
     'The books of this company have not started yet. Set the day they start on the company page first.',
@@ -558,8 +578,6 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'More is left to pay than the bill was for. Check both amounts.',
   'openItemCarryIn.linesRefused':
     'An open bill is brought in as one amount, without lines. Take the lines off.',
-  'openItemCarryIn.notEntered':
-    'The open bill was not entered. Check its number, its date and what is left to pay.',
   'openItemCarryIn.numberInSeriesRange':
     'Your own numbering will give out this number later. Let your numbering start above it, or enter the old number with something in front, such as OLD-.',
   'openItemCarryIn.numberMissing': 'Type the number of the old bill.',
@@ -664,6 +682,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is nothing booked month by month that could be taken back here.',
 
   // ---- The bank -------------------------------------------------------------
+  'bank.depositTotalChanged':
+    'The receipts that were chosen do not come to the total that was typed. Check the receipts and the total, then do it again.',
+  'bank.outstandingChanged':
+    'The number or the total of the outstanding items is not what stands there now. Leave both empty, read what the review shows, then confirm that.',
   'bank.accountNotBank': 'That account is no bank account. Choose one that is.',
   // ---- The account a line says (BILL-ACCOUNT-1), without the line at hand ----
   'openItemPost.lineAccountGoods': lineAccountSentence(
@@ -671,6 +693,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   )!,
   'openItemPost.lineAccountKind':
     'A line says an account of another kind than the line posts to. Choose another one on that line, then issue it again.',
+  'openItemPost.lineRoleInvalid':
+    'A line does not say what it is booked as, or says something this document may not be booked as. Choose it in “Posting role” on that line, or choose its account where the line has a field for one, then issue it again. Nothing was issued.',
+  'openItemPost.lineAccountRole':
+    'A line says an account of a kind this document does not post to. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountReserved':
     'A line says an account that is set aside for dealings with another company. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountRetired':
@@ -1059,6 +1085,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The record does not say clearly how often it is billed. Fill that in.',
   'billing.sourceChanged':
     'What is to be billed changed at this moment. Bill again.',
+  SOURCE_LIST_CHANGED:
+    'The application was changed while this list was read. Open the page again.',
+  SOURCE_LIST_TOO_MANY:
+    'There is too much to work this list out at once, so nothing is shown. Open the list of the records instead.',
   BILLING_PRICE_ALREADY_BILLED:
     'Days from that date on are billed already, so a new price cannot begin there. Choose a later day.',
   BILLING_PRICED_ITEM_INVALID:
@@ -1222,6 +1252,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A calculation of this application took too long and was stopped. Try again, and tell whoever may change the application if it goes on.',
   WORKFLOW_APPROVAL_LAPSED:
     'The approval of this step no longer stands. Ask for it again.',
+  'workflow.changedMeanwhile':
+    'What the workflow asks for has changed since you read it. Nothing was done. Read it again.',
+  'workflow.nothingDone':
+    'The step the workflow asked for was not done, so your yes was not kept. Read it again.',
+  'workflow.oneYesOnePress':
+    'One yes answers one question of a workflow. Answer the others one by one.',
+  'workflow.otherPress':
+    'What was done is not what the workflow asked for, so nothing was kept. Read it again.',
 
   // ---- Orders, arrivals, deliveries -----------------------------------------
   FULFILLMENT_CUSTOMER_INELIGIBLE:
@@ -1529,6 +1567,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'This amount needs no approval. Do it directly.',
+  MODULE_MOVE_APPROVAL_REASON_REQUIRED:
+    'A line of this record is above what it may be. Say why it goes through; the reason stays in the history.',
   MODULE_NAMED_RECORD_MERGED:
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PIECE_STAYS:
@@ -1591,6 +1631,24 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'booking.ownerStateNotAllowed':
     'Nothing can be booked while the record is at the stage it is in now.',
 
+  // ---- INTERCO-BILL-1: a bill in another of your own companies ---------------
+  'intercompany.billStands':
+    'This invoice has its bill in the other company already. It is made once.',
+  'intercompany.noLines': 'This invoice has no lines to copy.',
+  'intercompany.notIssued':
+    'Only an issued invoice becomes a bill. Issue it first; one that was voided makes none.',
+  'intercompany.otherCurrency':
+    'This invoice is in another currency than the books of the two companies. Nothing is converted, so no bill is made.',
+  'intercompany.partyTaken':
+    'This record stands for another company in these books already. Choose another record, or take that away first.',
+  'intercompany.partyUnavailable':
+    'This customer or supplier was removed, or you may not open it. Choose another one.',
+  'intercompany.supplierMissing':
+    'Nobody has said yet which supplier in the other company stands for this company, so no bill is made.',
+  'intercompany.taxed':
+    'This invoice was worked out for tax, or one of the two companies is registered for sales tax. How tax between your own companies is treated is for your accountant to say, so no bill is made.',
+  'intercompany.unavailable':
+    'This cannot be done between these two companies here, or you may not do it in both of them. Nothing was changed.',
   'stockCost.beforeCost':
     'A cost was added to these goods on a later day. Date this that day or later, or undo that cost first.',
   'stockCost.closed':
@@ -1673,6 +1731,13 @@ function elsewhere(error: Error): string | null {
         timeClockSentence(message, { name: null }),
         timeClockSentence('timeClock.', { name: null }),
       );
+    case 'companyMove': {
+      const said = known(
+        companyMoveSentence(message, NO_NAMES) ?? '',
+        companyMoveSentence('companyMove.unlisted', NO_NAMES)!,
+      );
+      return said && `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+    }
     case 'workLog':
       return known(workLogSentence(message), workLogSentence('workLog.'));
     case 'tax':

@@ -2,7 +2,11 @@ import {
   canonicalize,
   layoutDigest,
   hidesFillFromFile,
+  declaresShowWhen,
+  LAYOUT_SHOW_WHEN_SURFACE_READER,
+  holdsParts,
   LAYOUT_FILL_SURFACE_READER,
+  LAYOUT_PARTS_SURFACE_READER,
   LAYOUT_SURFACE_READER,
   REPLAYED_LAYOUT_READER,
   SurfaceLayoutSchema,
@@ -43,7 +47,11 @@ export function layoutBindingsProblem(
     (declaring.length && floor < LAYOUT_SURFACE_READER) ||
     (hidesFillFromFile(declaring)
       ? floor < LAYOUT_FILL_SURFACE_READER
-      : floor === LAYOUT_FILL_SURFACE_READER)
+      : floor === LAYOUT_FILL_SURFACE_READER) ||
+    (declaresShowWhen(declaring) && floor < LAYOUT_SHOW_WHEN_SURFACE_READER) ||
+    (holdsParts(declaring)
+      ? floor < LAYOUT_PARTS_SURFACE_READER
+      : floor === LAYOUT_PARTS_SURFACE_READER)
   )
     return 'The surface reader floor and declared layouts disagree.';
   for (const surface of declaring) {

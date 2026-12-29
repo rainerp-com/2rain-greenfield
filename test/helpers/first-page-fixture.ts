@@ -13,6 +13,8 @@ import { draftReport } from '../../packages/customization/src/index.js';
 import { reportTargets } from '../../packages/customization/src/report-revision.js';
 import { PROJECTION_FAMILY_IDS } from '../../packages/compiler/src/index.js';
 import { parseCompiledApplication } from '../../packages/postgres-provider/src/composed-application-runtime.js';
+import { STEP_DUE_SOURCE } from '../../packages/canonical-model/src/step-deadline-source.js';
+import { readyList } from './source-lists.js';
 import {
   entity,
   field,
@@ -101,7 +103,15 @@ export const roundsReport = (authored: Row) => {
         operator: { kind: 'count' },
       },
     ],
-    outputs: [{ kind: 'table' }, { kind: 'csv' }],
+    outputs: [
+      { kind: 'table' },
+      { kind: 'csv' },
+      {
+        kind: 'chart',
+        shape: 'bars',
+        measureId: `${N}measure.custom_count`,
+      },
+    ],
   } as never);
 };
 
@@ -160,6 +170,7 @@ export const page = (roleKey: string, ...parts: readonly string[]) => ({
   parts,
 });
 export const PART = {
+  late: `card ${surface('custom_late_list')} view=${N}list_view.custom_custom_late_list_late`,
   jobs: `card ${surface(`${JOB}_list`)}`,
   jobsList: `list ${surface(`${JOB}_list`)}`,
   machines: `card ${surface(`${MACHINE}_list`)}`,
@@ -167,9 +178,12 @@ export const PART = {
   newJob: `create ${surface(`${JOB}_form`)}`,
   newRound: `create ${surface(`${ROUND}_form`)}`,
 } as const;
+/** What is late, as the company makes it with one press in Customize. */
+export const LATE_LIST = surface('custom_late_list');
+export const lateList = readyList(STEP_DUE_SOURCE);
 export const technicianPage = page(
   TECHNICIAN,
-  'late',
+  PART.late,
   PART.jobs,
   PART.jobsList,
   PART.newJob,
@@ -179,7 +193,7 @@ export const officePage = page(
   PART.newRound,
   PART.machines,
   PART.roundsList,
-  'late',
+  PART.late,
 );
 export const ownBy = relation(`${JOB}_technician`);
 /** The report's part, by the name the design gives it. */

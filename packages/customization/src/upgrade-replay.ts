@@ -18,6 +18,11 @@ import {
   popupOptions,
 } from '../../canonical-model/src/popup-actions.js';
 import { compileLiteralFormulaRules } from '../../compiler/src/formula-validation-plan.js';
+import {
+  GIVES_WAY_PARTS,
+  givesWay,
+  WORKFLOW_GIVES_WAY_PARTS,
+} from '../../canonical-model/src/company-code.js';
 import { retypedCalculatedDisplayField } from '../../canonical-model/src/calculated-display-bindings.js';
 import { retypedFormulaRule } from '../../canonical-model/src/formula-validation-bindings.js';
 import {
@@ -29,6 +34,7 @@ import {
 import {
   applyOne,
   customPermissionBindings,
+  settleApplied,
   type AppliedCustomization,
 } from './apply.js';
 import {
@@ -106,7 +112,13 @@ const proseKeys = ['label', 'message', 'text', 'value', 'bodyDigest'];
 // SANDBOXED-LOGIC-1/2: a logic block's prose and sample values are skipped
 // for that patch kind only; every other kind keeps the narrower list, so a
 // `description` or `examples` key elsewhere still counts for conflicts.
+// CODE-READ-1: nor what a program that gives way reads (`company-code.ts`,
+// promise 8). One that an upgrade leaves without its field goes idle alone.
+// CODE-SCREEN-1: nor the columns a drawing's change holds for its list. One that
+// decides (`uses`) never gives way, whatever else it has.
 const logicBlockProseKeys = [...proseKeys, 'description', 'examples'];
+const givesWayKeys = [...logicBlockProseKeys, ...GIVES_WAY_PARTS, 'arranged'];
+const workflowProseKeys = [...proseKeys, ...WORKFLOW_GIVES_WAY_PARTS];
 
 function referencedIds(
   value: unknown,
@@ -122,10 +134,20 @@ function referencedIds(
     if ((value as { kind?: unknown }).kind === 'declareFirstPage')
       for (const part of (value as { parts: readonly string[] }).parts)
         referencedIds(part.split(/ (?:view=|sum=)?/u), out, skipped);
+    const { kind } = value as { kind?: unknown };
+    // BUTTON-ACTS-1: a button whose act rests on something that went is idle,
+    // and a brought one whose page went is left out: neither stops an upgrade.
+    if (kind === 'engineAction') return out;
     const keys =
-      (value as { kind?: unknown }).kind === 'saveLogicBlock'
-        ? logicBlockProseKeys
-        : skipped;
+      kind === 'saveLogicBlock'
+        ? givesWay((value as { block?: object }).block ?? {})
+          ? givesWayKeys
+          : logicBlockProseKeys
+        : kind === 'saveWorkflow'
+          ? workflowProseKeys
+          : changeKindDescriptor(kind)?.brings
+            ? [...skipped, 'buttons']
+            : skipped;
     for (const [key, child] of Object.entries(value))
       if (!keys.includes(key)) referencedIds(child, out, keys);
   }
@@ -345,11 +367,25 @@ function applyRefusal(
         observed: problem.message,
       };
   }
-  if (patch.kind === 'addPopupActionRevision') {
+  // A button of a catalogue's entry is idle where the entry went or changed; it
+  // never stops an upgrade.
+  if (
+    patch.kind === 'addPopupActionRevision' &&
+    patch.target.kind !== 'engineAction'
+  ) {
     const model = normalizeApplicationPackage(
       target,
     ) as unknown as LayoutDefinition;
     const surface = model.surfaces.find((s) => s.surfaceId === patch.surface);
+    // TICK-ACT-1: such a button whose action went is idle, and stops nothing;
+    // refused is only one that has no list to stand under.
+    if (patch.target.kind === 'tickedRows')
+      return {
+        code: 'RETIRED_TARGET',
+        subject: patch.surface,
+        expected: patch.surface,
+        observed: outcome.message,
+      };
     const option =
       surface && boundPopupOption(popupOptions(model, surface), patch);
     if (
@@ -870,7 +906,15 @@ function applyRefusal(
       expected: { roleKey: patch.roleKey, operationId: patch.target.id },
       observed: outcome.message,
     };
-  // COMPANY-RULES-1: the rule it takes off is not there.
+  // CODE-FLOW-1: the workflow it takes off is not there.
+  if (patch.kind === 'saveWorkflow' && 'takenOff' in patch.workflow)
+    return {
+      code: 'RETIRED_TARGET',
+      subject: patch.workflow.workflowId,
+      expected: { workflow: patch.workflow.workflowId },
+      observed: outcome.message,
+    };
+  // COMPANY-RULES-1: the rule, or CODE-READ-1 the query, it takes off is not there.
   if (patch.kind === 'removeCompanyRule')
     return {
       code: 'RETIRED_TARGET',
@@ -990,6 +1034,8 @@ export function replayCustomizationPatches(
         (kind) => !UPGRADE_PATCH_KINDS.has(kind),
       );
       original = original && structuredClone(original);
+      // Made as recorded, or passed over where that is no longer possible
+      // (`madeAsRecorded`): here it only never is a conflict.
       const retiredBooking =
         (patch.kind === 'declareBookingClass' &&
           (retiredClasses.has(patch) || !patch.choices)) ||
@@ -1018,6 +1064,7 @@ export function replayCustomizationPatches(
         });
         return report;
       }
+      if (original) settleApplied(original);
       const created =
         before && original
           ? [...declarations(original).keys()].filter((id) => !before.has(id))
@@ -1118,11 +1165,18 @@ export function replayCustomizationPatches(
             });
         }
         for (const id of created) {
+          // One taken off later is passed over where its place is taken.
           if (
+            !retiredBooking &&
             target.has(id) &&
             !(
               patch.kind === 'addRecordType' &&
               id.endsWith(':module.custom_record-types')
+            ) &&
+            // CODE-SCREEN-1: a list that has its columns by now keeps them.
+            !(
+              patch.kind === 'saveLogicBlock' &&
+              patch.arranged?.columns.some(({ columnId }) => columnId === id)
             )
           )
             conflicts.push({
@@ -1183,6 +1237,7 @@ export function replayCustomizationPatches(
               );
             } else conflicts.push(applyRefusal(patch, authored, outcome));
           } else {
+            settleApplied(trial);
             if (
               original &&
               patch.kind === 'addRecordType' &&

@@ -1,4 +1,3 @@
-import './use-orders-design.js';
 import { requireOrderApproval } from './require-order-approval.js';
 import { closeFixtureApp, trackFixtureRequests } from './close-fixture-app.js';
 import {
@@ -326,8 +325,10 @@ async function seed(
     balance: await stored('posted_stock_balance'),
   });
   const initialStock = await stockSnapshot();
-  assert.equal((await stored('sales_order')).length, 0);
-  assert.equal((await stored('purchase_order')).length, 0);
+  // The shipped application has neither; only the frozen design does.
+  for (const order of ['sales_order', 'purchase_order'])
+    if (target.entities.some((one) => one.entityId === `${ns}:entity.${order}`))
+      assert.equal((await stored(order)).length, 0);
   const listOrders = await createListOrders(orderVolume);
   async function createListOrders(count: number) {
     if (count === 0) return [];

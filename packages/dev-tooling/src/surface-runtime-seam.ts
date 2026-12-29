@@ -634,6 +634,11 @@ function scanForBypass(
     // ADR-0036 permits this static provider document on the dedicated map host.
     // Its frame receives a public camera and has no SurfaceRuntime authority.
     'apps/web/src/google-basemap.ts',
+    // CODE-SCREEN-1: a saved view drawn by a company's own program: the frame
+    // on the list page, called by surface-runtime.ts, and the sandboxed page in
+    // it, which app-server.ts answers with rows surface-runtime.ts has read. It
+    // is handed values; it has no view, no gateway and no surface authority.
+    'apps/web/src/drawings.ts',
     paths.mapView,
     paths.board,
     paths.calendar,
@@ -661,6 +666,12 @@ function scanForBypass(
     // LINK-SET-LATER-S3: the "Change customer" page of a record's link, imported
     // by surface-runtime.ts (app-server.ts takes only its parameter's name); no
     // surface authority of its own.
+    // BUTTON-ACTS-1: the one form and review of every act behind a company's own
+    // button, drawn by the kind of part.
+    'apps/web/src/step-button.ts',
+    // TICK-ACT-1: the one review of every action on ticked rows, imported only
+    // by surface-runtime.ts; it writes values with the interpreter's own words.
+    'apps/web/src/tick-actions.ts',
     'apps/web/src/link-change.ts',
     // IMPORT-FILE-1: the page that brings a file into a list and the line that
     // names the file on a record's page, imported only by surface-runtime.ts and
@@ -678,11 +689,28 @@ function scanForBypass(
     // INVOICE-WORDS-1: the one words control those forms and Customize share.
     'apps/web/src/customize-line-words.ts',
     'apps/web/src/customize-collect-form.ts',
+    // SCREENS-UPGRADE-1: the marks, buttons and drop-downs of a record page's
+    // own look, called by the registry and the composition alone.
+    'apps/web/src/page-look.ts',
+    // SCREENS-UPGRADE-1's “Looks and rules” form, imported only by
+    // customize-screen.ts; same exception.
+    'apps/web/src/customize-page-look.ts',
+    // SMART-LIST-1's rows of a condition, moved out of customize-screen.ts so
+    // that this form asks in the same ones; imported by those two alone.
+    'apps/web/src/customize-condition.ts',
     // START-UNDO-1's form, imported only by customize-screen.ts; the same.
     'apps/web/src/customize-press-undo-form.ts',
     // STARTER-2's panel of the starter app, imported only by
     // customize-screen.ts; the same.
     'apps/web/src/customize-starter.ts',
+    // BOOKS-REPORT-1's report form and its conditions, imported only by
+    // customize-screen.ts; the same.
+    'apps/web/src/customize-source-report.ts',
+    'apps/web/src/customize-source-condition.ts',
+    // BOOKS-REPORT-1: the tables of a report over a source, for the one report
+    // page of SurfaceRuntime (and its address, by grouped-report.ts); no
+    // surface authority of its own.
+    'apps/web/src/source-report.ts',
     // LINES-MOVE-1's form, the same.
     'apps/web/src/customize-line-move-form.ts',
     // SALES-TAX-T3A's sales tax form, imported only by customize-screen.ts;
@@ -705,6 +733,9 @@ function scanForBypass(
     paths.controlSemantics,
     // Shared field formatting reads compiled metadata without rendering a slot.
     'apps/web/src/field-value-format.ts',
+    // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
+    // the composition and the entry form that draw them; no surface of its own.
+    'apps/web/src/page-look.ts',
     paths.surfaceComposition,
     paths.surfaceLauncher,
     paths.mapView,

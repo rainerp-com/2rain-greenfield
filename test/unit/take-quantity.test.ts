@@ -10,9 +10,14 @@ import {
   lineStockFigures,
   type LineStockSlipLine,
 } from '../../packages/canonical-model/src/line-stock.js';
-import { renderLinePosition } from '../../apps/web/src/component-registry.js';
+import type { LineStockFigures } from '../../packages/canonical-model/src/line-stock.js';
+import { drawnFrom } from '../helpers/record-part-pages.js';
 import { takeQuantityProblems } from '../../apps/web/src/take-quantities.js';
 
+const linePosition = (figures: readonly LineStockFigures[]) =>
+  drawnFrom('northstar.outstanding:source.taken_and_owed', {
+    lineStockPosition: () => Promise.resolve(figures),
+  });
 const check = (
   typed: string,
   bounds: Partial<Parameters<typeof chosenSlipQuantity>[1]> = {},
@@ -112,7 +117,7 @@ test('taken counts what came back, owed does not, and a waiting slip is neither'
   );
 });
 
-test('figures name the unit slips count in, and none when the line names another', () => {
+test('figures name the unit slips count in, and none when the line names another', async () => {
   const units = lineStockFigures(
     [
       line(1),
@@ -126,7 +131,7 @@ test('figures name the unit slips count in, and none when the line names another
     units.map((f) => f.unit),
     ['EA', 'EA', null, null],
   );
-  const table = renderLinePosition([
+  const table = await linePosition([
     {
       takeOperationId: 'take',
       noun: 'parts',
@@ -173,12 +178,12 @@ test('a part put back is counted as that part, and only it is owed again', () =>
   ]);
 });
 
-test('a table that is withheld shows no number, and text is escaped', () => {
+test('a table that is withheld shows no number, and text is escaped', async () => {
   const base = { takeOperationId: 'take', noun: 'parts' };
-  const hidden = renderLinePosition([{ ...base, status: 'withheld' }]);
+  const hidden = await linePosition([{ ...base, status: 'withheld' }]);
   assert.match(hidden, /Not shown to you\./u);
   assert.doesNotMatch(hidden, /\d<|<td/u);
-  const shown = renderLinePosition([
+  const shown = await linePosition([
     {
       ...base,
       status: 'ready',
@@ -194,11 +199,11 @@ test('a table that is withheld shows no number, and text is escaped', () => {
   assert.match(shown, /&lt;b&gt;A\/2&lt;\/b&gt; is waiting/u);
   assert.match(shown, /&lt;i&gt;KIT/u);
   assert.match(shown, /line that was removed or changed its item/u);
-  assert.equal(renderLinePosition(undefined), '');
+  assert.equal(await linePosition([]), '');
   // Billed shows only where it was read; a whole-line bill is not a number.
   assert.doesNotMatch(shown, /Billed/u);
   const [figure] = lineStockFigures([line(1)], []);
-  const billed = renderLinePosition([
+  const billed = await linePosition([
     {
       ...base,
       status: 'ready',
@@ -216,7 +221,7 @@ test('a table that is withheld shows no number, and text is escaped', () => {
     /data-column-label="Still owed">10<\/td><td role="cell" data-column-label="Billed by button">7<\/td>.*data-column-label="Billed by button">Whole line<\/td>/u,
   );
   assert.equal(
-    renderLinePosition([
+    await linePosition([
       { ...base, status: 'ready', waiting: null, strays: false, lines: [] },
     ]),
     '',

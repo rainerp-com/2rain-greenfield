@@ -467,7 +467,9 @@ export function chargeSoFarView(authored: Authored) {
     kind: 'saveListView',
     surface: AGREEMENT_LIST,
     label: 'Charges',
-    columns: list.savedView.columns.map((column) => column.columnId),
+    columns: list.savedView.columns.flatMap(({ columnId, extra }) =>
+      extra ? [] : [columnId],
+    ),
     sort: [],
     filters: [],
     chargeSoFar: true,

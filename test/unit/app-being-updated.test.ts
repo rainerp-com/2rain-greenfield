@@ -214,6 +214,36 @@ test('a sent form is not repeated through a go-live', async () => {
   assert.equal(page.status, 503);
 });
 
+// SCREENS-JOIN-1: the address of an edit form names no record; trying again
+// opens the edit of that record, not an empty form for a new one.
+test('an edit that met a go-live is tried again on its own record', async () => {
+  const id = '50000000-0000-4000-8000-000000000006';
+  const again = async (form: Record<string, string>) =>
+    /data-try-again href="([^"]*)"/u.exec(
+      (
+        await open(
+          new RequestRuntimeViewRefusalError('POINTER_CHANGED_DURING_LOAD'),
+          async () => true,
+          '/?surface=x',
+          form,
+        )
+      ).html,
+    )?.[1];
+  assert.equal(
+    await again({
+      recordId: id,
+      expectedRevision: '3',
+      'value:a:field.b': 'c',
+    }),
+    `/?surface=x&amp;record=${id}`,
+  );
+  // Any other press stays on the page it was sent from.
+  assert.equal(
+    await again({ recordId: id, expectedRevision: '3' }),
+    '/?surface=x',
+  );
+});
+
 test('a refused release keeps its own page when no go-live caused it', async () => {
   const refused = await open(
     new RequestRuntimeViewRefusalError('UNSUPPORTED_RUNTIME_CAPABILITY'),

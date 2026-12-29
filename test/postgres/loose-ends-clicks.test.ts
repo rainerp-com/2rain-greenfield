@@ -50,6 +50,7 @@ test('time corrected on a closed job: told before the yes, and by the button aft
     operationGateway: runtime.operationGateway,
     operationMediation: runtime.operationMediation,
     timeClock: runtime.timeClock,
+    stepButtons: runtime.stepButtons,
   } as never);
   await new Promise<void>((resolve) =>
     server.listen(0, '127.0.0.1', () => resolve()),
@@ -76,13 +77,13 @@ test('time corrected on a closed job: told before the yes, and by the button aft
 
     await w.clock('2031-01-06T16:00:00Z');
     await page
-      .getByRole('link', { name: /^Correct the time of Ben Okafor/u })
+      .getByRole('button', { name: /^Correct time: .*Ben Okafor/u })
       .click();
     const to = page.getByLabel('To', { exact: true });
     const typed = await to.inputValue();
     await to.fill(typed.replace(/T(\d\d):00/u, 'T$1:30'));
     await page.getByLabel('Reason').fill('Left at half past');
-    await page.getByRole('button', { name: 'Review correction' }).click();
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
     const review = await text();
     assert.match(review, /\(2 h 0 min\).*\(2 h 30 min\)/u);
     assert.match(
@@ -91,8 +92,11 @@ test('time corrected on a closed job: told before the yes, and by the button aft
       'the yes is asked without a word about the 32.00',
     );
     assert.doesNotMatch(review, /only once it is approved again/u);
-    await page.getByRole('button', { name: 'Correct this time' }).click();
-    await page.waitForURL(/_detail/u);
+    await page
+      .getByRole('button', { name: 'Correct time', exact: true })
+      .click();
+    assert.match(await text(), /The time of Ben Okafor is .* now\./u);
+    await o.visit(where);
     assert.match(await text(), /Corrected/u);
     assert.match(
       await s.refusedPress(JOB, job),

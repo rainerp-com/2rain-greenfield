@@ -1,4 +1,9 @@
 import '../helpers/use-orders-design.js';
+import {
+  BEFORE_OWN_BILLS,
+  becomesBill,
+  ownBillsDesign,
+} from '../helpers/own-company-bills-design.js';
 import { BUYING, withoutBuying } from '../helpers/buying-orders.js';
 import {
   BUDGET,
@@ -47,7 +52,7 @@ import {
 } from '../../packages/customization/src/popup-revision.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import nodeTest from 'node:test';
 import {
   CLEANING_RULE,
   cleaningRule,
@@ -120,6 +125,14 @@ import {
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 
 type Base = Record<string, unknown>;
+/**
+ * WRITTEN-AT-APPLY-1: `test/helpers/change-kind-cases.ts` reads `cases` from
+ * this file, so a new kind has its case in one place; then no test here runs.
+ */
+const test = (
+  process.env.CHANGE_KIND_CASES_ONLY ? () => undefined : nodeTest
+) as typeof nodeTest;
+
 const file = 'apps/web/release/app.authored.json';
 const base: Base = JSON.parse(readFileSync(file, 'utf8'));
 const tip = parseCompiledApplication(
@@ -313,6 +326,13 @@ function collision(
   return { conflict, change, subject, code };
 }
 const changeSet = (...patches: unknown[]) => ({ kind: 'changeSet', patches });
+const blueLook = {
+  accent: 'blue',
+  ground: 'grey',
+  corners: 'round',
+  rows: 'compact',
+  mode: 'dark',
+};
 const logicBlock = {
   kind: 'saveLogicBlock',
   block: {
@@ -327,6 +347,19 @@ const logicBlock = {
     ],
   },
 } as const;
+/** A design that has this workflow already. */
+const afterReceiving = (design: Base): Base => ({
+  ...structuredClone(design),
+  workflows: [
+    {
+      workflowId: 'after-receiving',
+      schemaVersion: 'v6',
+      trigger: 'goodsReceiptPosted',
+      bodyDigest: 'a'.repeat(64),
+      grants: { queries: [id('query.item_list')], operations: [] },
+    },
+  ],
+});
 const ruleHosts = hireAuthored() as Base;
 const withoutReturned = structuredClone(ruleHosts);
 for (const machine of withoutReturned.stateMachines as Base[])
@@ -728,6 +761,16 @@ const budgetRows = applied(base, [budgetType()]) as Base;
 const retiredBudgetRows = structuredClone(budgetRows);
 declaration(retiredBudgetRows, 'entities', 'entityId', BUDGET).lifecycle =
   'retired';
+// INTERCO-BILL-1: invoices, credit notes and office bills before the part.
+const ownBillPapers = ownBillsDesign(BEFORE_OWN_BILLS)
+  .authored as unknown as Base;
+const retiredOwnBillPapers = structuredClone(ownBillPapers);
+declaration(
+  retiredOwnBillPapers,
+  'entities',
+  'entityId',
+  becomesBill().invoice,
+).lifecycle = 'retired';
 // SEND-MAIL-1: a quote with its customer and PDF, before it is sent by email.
 const quotes = applied(base, quoteTypes()) as Base;
 const retiredQuotes = structuredClone(quotes);
@@ -1416,16 +1459,18 @@ const cases = {
       },
     },
   ),
-  saveWorkflow: retirement('queries', 'queryId', id('query.item_list'), {
-    kind: 'saveWorkflow',
-    workflow: {
-      workflowId: 'after-receiving',
-      schemaVersion: 'v6',
-      trigger: 'goodsReceiptPosted',
-      bodyDigest: 'a'.repeat(64),
-      grants: { queries: [id('query.item_list')], operations: [] },
+  // CODE-FLOW-1 (ruling 1 of batch 284): what a workflow names stops no upgrade,
+  // see the test of its own below. One that is taken off has to be there.
+  saveWorkflow: {
+    source: afterReceiving(base),
+    conflict: base,
+    change: {
+      kind: 'saveWorkflow',
+      workflow: { workflowId: 'after-receiving', takenOff: true },
     },
-  }),
+    code: 'RETIRED_TARGET',
+    subject: 'after-receiving',
+  },
   // SANDBOXED-LOGIC-1: a destination that already holds a block of that ID.
   saveLogicBlock: collision(
     logicBlock,
@@ -2049,6 +2094,14 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('surface.custom_repair_order_list'),
   },
+  // SCREENS-UPGRADE-1: it names no part; a destination that already looks
+  // like this is told so.
+  declareCompanyLook: {
+    conflict: { ...base, companyLook: { schemaVersion: 'v6', ...blueLook } },
+    change: { kind: 'declareCompanyLook', ...blueLook },
+    code: 'RETIRED_TARGET',
+    subject: 'declareCompanyLook',
+  },
   declareStepDeadline: {
     source: clockedRepairOrders,
     conflict: retiredClockedRepairOrders,
@@ -2120,6 +2173,26 @@ const cases = {
     },
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_work_day'),
+  },
+  // INTERCO-BILL-1: the invoice type that becomes a bill identifies it.
+  declareOwnCompanyBills: {
+    source: ownBillPapers,
+    conflict: retiredOwnBillPapers,
+    change: becomesBill(),
+    code: 'RETIRED_TARGET',
+    subject: becomesBill().invoice,
+  },
+  // GOING-OUT-1: a retired record type identifies it.
+  declareFarDates: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareFarDates',
+      entity: id('entity.custom_repair_order'),
+      days: '90',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 
@@ -2740,15 +2813,55 @@ test('upgrade diagnostic codes and meanings match v1', () => {
       'The package cannot be replayed or the refusal is unclassified.',
   });
 });
-for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
-  test(`upgrade replay of ${kind} accepts a compatible base and identifies a conflicting base`, async () => {
+const replays = Object.entries<ReplayCase>(cases);
+const originsOf = (
+  chain: readonly unknown[],
+  source: NonNullable<ReplayCase['source']>,
+) =>
+  chain.map((_, index) => ({
+    patchId: String(index + 1),
+    differentBase: true,
+    ...(index === 0 && { parent: source }),
+  }));
+const chainOf = (example: ReplayCase) =>
+  [...(example.prefix ?? []), example.change].map(patch);
+const compiles = new Map<
+  string,
+  ReturnType<typeof customization.compileInSandbox>
+>();
+/** A replay on its compatible base. Each compiles in a process of its own, so
+ * the next two are started while this one is waited for: one after another they
+ * took 13 of the job's 25 minutes and left three of its four processors idle. */
+function compatibleReplay(at: number) {
+  for (const [kind, example] of replays.slice(at, at + 3)) {
+    if (compiles.has(kind)) continue;
     const source = example.source ?? base;
-    const chain = [...(example.prefix ?? []), example.change].map(patch);
-    const origins = chain.map((_, index) => ({
-      patchId: String(index + 1),
-      differentBase: true,
-      ...(index === 0 && { parent: source }),
-    }));
+    const chain = chainOf(example);
+    const compatible = structuredClone(source);
+    declaration(compatible, 'fields', 'fieldId', itemSku).label =
+      'Stock identifier';
+    if (kind === 'addReportRevision' || kind === 'addMeasureRevision')
+      declaration(compatible, 'fields', 'fieldId', reportOperand).label =
+        'Equipment condition';
+    const started = customization.compileInSandbox({
+      acknowledgement,
+      base: compatible,
+      chain,
+      origins: originsOf(chain, source),
+      tip: customization.serializeRelease(tip),
+      upgradeBaseRoot: tip.compiled.releaseRoot,
+    });
+    // Its own test awaits it and says what went wrong.
+    started.catch(() => undefined);
+    compiles.set(kind, started);
+  }
+  return compiles.get(replays[at]![0])!;
+}
+for (const [at, [kind, example]] of replays.entries()) {
+  test(`upgrade replay of ${kind} accepts a compatible base and identifies a conflicting base`, async () => {
+    const compiling = compatibleReplay(at);
+    const chain = chainOf(example);
+    const origins = originsOf(chain, example.source ?? base);
     const conflict = customization.compileCustomizationCandidate({
       acknowledgement,
       base: example.conflict,
@@ -2768,20 +2881,7 @@ for (const [kind, example] of Object.entries<ReplayCase>(cases)) {
       ),
       JSON.stringify(conflict),
     );
-    const compatible = structuredClone(source);
-    declaration(compatible, 'fields', 'fieldId', itemSku).label =
-      'Stock identifier';
-    if (kind === 'addReportRevision' || kind === 'addMeasureRevision')
-      declaration(compatible, 'fields', 'fieldId', reportOperand).label =
-        'Equipment condition';
-    const result = await customization.compileInSandbox({
-      acknowledgement,
-      base: compatible,
-      chain,
-      origins,
-      tip: customization.serializeRelease(tip),
-      upgradeBaseRoot: tip.compiled.releaseRoot,
-    });
+    const result = await compiling;
     assert.ok(
       result.status === 'compiled',
       JSON.stringify(result.status === 'compiled' ? null : result),
@@ -3686,3 +3786,6 @@ test('a superseded presentation revision is replayed by identity only, so a valu
     JSON.stringify(latest),
   );
 });
+
+export { cases as changeKindCases, base as changeKindBase };
+export type { ReplayCase };

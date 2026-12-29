@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test, { before } from 'node:test';
 
+import { oneListAway } from '../helpers/one-list-away.js';
 import { CLOSED, HELPER } from '../helpers/first-page-fixture.js';
 import {
   COMPANY,
@@ -180,7 +181,7 @@ test('a technician meets their own late jobs and nothing of anybody else’s', a
   assert.deepEqual(own.counts, { late: 2, today: 1, unknown: 1 });
   assert.equal(
     own.withheld,
-    2,
+    true,
     'the rounds are not named, only that something is left out',
   );
   assert.doesNotMatch(JSON.stringify(own), /Of Ana|Late round|Rounds/u);
@@ -191,11 +192,11 @@ test('who may not open the closed days is told no day worked out from them', asy
     !id.includes(`:permission.${part}`);
   await w.holdsOnly(w.ben, { key: OFFICE, may: but(CLOSED) });
   const answer = await w.lateList(w.ben);
-  assert.equal(answer.withheld, 1);
+  assert.equal(answer.withheld, true);
   assert.doesNotMatch(JSON.stringify(answer), /Late round/u);
   await w.holdsOnly(w.ben, { key: OFFICE, may: () => true });
   const whole = await w.lateList(w.ben);
-  assert.equal(whole.withheld, 0);
+  assert.equal(whole.withheld, false);
   assert.match(JSON.stringify(whole), /Late round/u);
   await w.holdsOnly(w.ben, {
     key: OFFICE,
@@ -207,7 +208,7 @@ test('who may not open the closed days is told no day worked out from them', asy
 test('a date hidden from the role leaves its rule out, and no day is told', async () => {
   await w.holdsOnly(w.ben, { key: HELPER, may: () => true });
   const answer = await w.lateList(w.ben);
-  assert.equal(answer.withheld, 1);
+  assert.equal(answer.withheld, true);
   assert.match(JSON.stringify(answer), /Late round/u);
   assert.doesNotMatch(
     JSON.stringify(answer),
@@ -255,4 +256,14 @@ test('another company has its own, and an unknown one nothing', async () => {
     /Late round: 2026-12-08, 2/u,
   );
   assert.doesNotMatch(JSON.stringify(await w.lateList(w.ana)), /Of company B/u);
+});
+
+test('without one list, each in turn, no other day', async () => {
+  const { asked } = await oneListAway({
+    admin: w.admin,
+    gateway: w.world.runtime.queryGateway,
+    run: (work) => w.run(w.ana.actor, (view) => work(view as never)),
+    company: COMPANY,
+  });
+  assert.deepEqual(asked, ['northstar.steps:source.due']);
 });

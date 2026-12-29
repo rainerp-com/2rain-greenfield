@@ -249,6 +249,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_POSTED_VALUE_FROZEN' ||
+      // SMALL-CURES-1: why this one stays as it is, where the engine says it.
+      code === 'MODULE_OPERATION_PRECONDITION_REFUSED' ||
       // APPROVED-AMOUNT-1: the approver, the way back, and the figure only
       // where this person's own read of the record shows it.
       code === 'MODULE_APPROVED_AMOUNT_KEPT')
@@ -291,7 +293,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_MOVE_APPROVAL_NOT_NEEDED' ||
-      code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN')
+      code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN' ||
+      code === 'MODULE_MOVE_APPROVAL_REASON_REQUIRED')
   )
     return message;
   // HIRE-RIGHT-1: a date that is also a booking's, and an archive of what is
@@ -370,6 +373,8 @@ export function blockingLinks(error: unknown): readonly BlockingLink[] {
     : (JSON.parse(dependents) as readonly BlockingLink[]);
 }
 
+const { compare: byName } = new Intl.Collator('en', { numeric: true });
+
 /**
  * CLOSED-WORDS-1: the kinds of record that stand in the way of an archive, and
  * the first three of each. `found` is null for a kind the person may not read:
@@ -402,7 +407,8 @@ export function blockedBySentence(
     };
     const fresh = found!.names.filter((name) => !kind.names.includes(name));
     kinds.set(label, {
-      names: [...kind.names, ...fresh].slice(0, 3),
+      // The read gives them in no order; the same record says the same twice.
+      names: [...kind.names, ...fresh].sort(byName).slice(0, 3),
       more: kind.more || found!.more || kind.names.length + fresh.length > 3,
       unnamed: kind.unnamed || found!.unnamed,
     });

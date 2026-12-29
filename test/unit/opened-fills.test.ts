@@ -26,6 +26,7 @@ import {
 import { clockStageChangeSentences } from '../../packages/customization/src/clock-stage-words.js';
 import {
   applyCustomizationPatches,
+  customizationTargets,
   openedRecordTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
@@ -294,4 +295,43 @@ test('time that would go round in a circle is refused in words, in either order'
       JSON.stringify(applyCustomizationPatches(app, [...chain, ...both])),
       /goes round in a circle: while they are open nobody could clock in on any of them/u,
     );
+});
+
+test('BATCH-282: a set that first gives a list its stages still offers a step that opens a record', (t) => {
+  const logged = t.mock.method(console, 'error', () => undefined);
+  // As the assistant reads the offers for the next member of the same set.
+  const live = composeSteps([...CHECK_STEPS]).authored;
+  const drafted = applyCustomizationPatches(live, [
+    patch({
+      kind: 'addRecordType',
+      label: 'Folder',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text' }],
+    }),
+    patch({
+      kind: 'declareLifecycle',
+      entity: `${N}entity.custom_folder`,
+      initial: 'New',
+      states: [{ label: 'New' }, { label: 'Filed' }],
+      transitions: [{ from: 'New', to: 'Filed', label: 'File' }],
+    }),
+  ]);
+  assert.equal(
+    drafted.status,
+    'applied',
+    JSON.stringify(drafted).slice(0, 300),
+  );
+  const { authored } = drafted as { authored: Row };
+  const offers = (design: unknown) => {
+    const { openedRecords, madeTotals } = customizationTargets(design as never);
+    return {
+      opened: openedRecords?.map((one) => `${one.operation} ${one.opens.id}`),
+      madeTotals,
+    };
+  };
+  const drafting = offers(authored);
+  assert.ok(drafting.opened?.includes(`${CONFIRM} ${entity(CHECK)}`));
+  // All of them: what the whole design offers, in the same order.
+  assert.deepEqual(drafting, offers(normalized(authored)));
+  assert.equal(logged.mock.callCount(), 0, 'a catalogue could not be read');
 });

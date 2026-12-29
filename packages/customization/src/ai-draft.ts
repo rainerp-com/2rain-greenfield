@@ -1,4 +1,7 @@
+import { showWhenAnswers } from '../../canonical-model/src/layout.js';
+import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
+import { offeredBillsPaid } from './bills-paid-draft.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
@@ -47,6 +50,7 @@ import {
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotCorrections } from './booking-slot-corrections.js';
+import { draftSlotLate } from './booking-slot-late.js';
 import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
@@ -55,7 +59,7 @@ import { draftSlotPause } from './booking-slot-pause.js';
 import { draftSlotMoments } from './booking-slot-moments.js';
 import { draftSlotStop } from './booking-slot-stop.js';
 import { draftBookingSlotTasksChoice } from './booking-slot-tasks-draft.js';
-import { draftReport } from './report-revision.js';
+import { draftReport, draftSourceReport } from './report-revision.js';
 import {
   draftDocumentTemplate,
   draftDocumentTemplateRetirement,
@@ -139,7 +143,7 @@ import {
   mapPlacementMember,
   uploadCategoryMember,
 } from './field-member-draft.js';
-import { layoutCommand } from './layout-revision.js';
+import { knownPartLines, layoutCommand } from './layout-revision.js';
 import { draftMapRevision } from './map-revision.js';
 import {
   AddDateTimeFieldSchema,
@@ -148,6 +152,7 @@ import {
 } from './patch.js';
 import type { CustomizationPatch, UnsupportedCustomization } from './patch.js';
 import { popupCommand, popupOptionId } from './popup-revision.js';
+import { tickedOptionId } from './ticked-button.js';
 import { presentationMember } from './presentation-revision.js';
 import { customizationTargets, type CustomizationTargets } from './targets.js';
 import {
@@ -157,7 +162,11 @@ import {
   whenThenValidationDraft,
 } from './validation-draft.js';
 import { offeredFacts, WhenThen } from './when-then.js';
-import { WorkflowDraftSchema, type WorkflowDraft } from './workflow-draft.js';
+import {
+  WorkflowDraftSchema,
+  workflowOffInput,
+  type WorkflowDraft,
+} from './workflow-draft.js';
 
 /**
  * AI drafting (CUSTOMIZE slice 4, plan §5.6's conversational channel): a
@@ -244,6 +253,10 @@ const WORKFLOW_ID_PATTERN = String(
     }
   ).properties.workflowId.pattern,
 );
+
+/** A list that is there; a source is one only once a change makes it. */
+const isMade = (list: CustomizationTargets['lists'][number]) =>
+  !list.ofSource?.isNew;
 
 function draftingTool(
   kinds: readonly DrafterKindName[] = DRAFTER_KIND_NAMES,
@@ -333,6 +346,13 @@ export const DRAFTING_TOOL: {
   readonly name: string;
 } = TOOL;
 
+const buttonInputs = (option: PopupOption) =>
+  option.fields.map((f) => ({
+    binding: f.id,
+    label: f.label,
+    sources: f.automatic ? ['entry', 'constant', 'record'] : ['entry'],
+  }));
+
 export function draftingSystemPrompt(targets: CustomizationTargets): string {
   return [
     "You turn a business person's request for a change to their ERP into exactly one typed change.",
@@ -360,6 +380,19 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 ),
               ]
             : []),
+        ]
+      : []),
+    ...(targets.supplierMoney?.length
+      ? [
+          'Money paid to a supplier, and supplier credits (changeSet selection supplierMoney; credit is the ID; only one with paidMoney true can stand as paid in advance):',
+          ...targets.supplierMoney.map((choice) =>
+            JSON.stringify({
+              credit: choice.credit,
+              label: choice.label,
+              supplier: choice.customerLabel,
+              paidMoney: choice.supplier === 'paid',
+            }),
+          ),
         ]
       : []),
     ...(targets.supplierSettlements?.length
@@ -503,6 +536,16 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           '',
         ]
       : []),
+    // CODE-SCREEN-1: the program and what it draws, never a row or a picture.
+    ...(targets.drawings?.length
+      ? [
+          'Drawings of views (saveLogicBlock with draws), as they are now:',
+          ...targets.drawings.map((block) =>
+            JSON.stringify({ ...block, compiled: undefined, idle: undefined }),
+          ),
+          '',
+        ]
+      : []),
     ...(targets.metricLists?.length
       ? [
           'Metric card targets:',
@@ -552,12 +595,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               clocks,
               partsBill,
               creditLimit,
+              billsPaid,
               signatures,
               files,
               facts: whenThen,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}${offeredBillsPaid(billsPaid)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -809,7 +853,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // SMALL-GAPS-275: the stages in which a record is ready to bill.
     ...(targets.readyButtons?.length
       ? [
-          'Live billing buttons that can have a page “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes the page off):',
+          'Live billing buttons whose records can stand on the list “Ready to bill” (declareDocumentGeneration with kind, the listed label and readyToBill: {button, states}; states are the listed stages that mean the work is done, none takes them off it):',
           ...targets.readyButtons.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -823,7 +867,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // STAGE-BILLS-1: what the lines of a live billing button are.
     ...(targets.billRules?.length
       ? [
-          'Live billing buttons whose lines can say what they are (declareDocumentGeneration with kind, the listed label and lineRules: {button, rules}; rules null takes all off, or {marks?: {fieldId: a listed choice, agreed?, extra?, never?: its option IDs, waits?: [{optionId, until: {kind: back} when books, or {kind: linked, relationId and stateIds from waitsFor}}]}, difference?: {expectedFieldId, actualFieldId: two listed costs, percent, words?}, deposit?: {fieldId, relationId?: link, currencyFieldId?: currency} from deposits, upTo?: [{stateId from stages, percent}]}; agreed only where mayTotal; everything left out is taken off):',
+          'Live billing buttons whose lines can say what they are (declareDocumentGeneration with kind, the listed label and lineRules: {button, rules}; rules null takes all off, or {marks?: {fieldId: a listed choice, agreed?, extra?, never?: its option IDs, waits?: [{optionId, until: {kind: back} when books, or {kind: linked, relationId and stateIds from waitsFor}}]}, difference?: {expectedFieldId, actualFieldId: two listed costs, percent, words?, bought?: {relationId: a listed bought link: where nobody typed the actual cost it is what the supplier billed}}, deposit?: {fieldId, relationId?: link, currencyFieldId?: currency} from deposits, upTo?: [{stateId from stages, percent}]}; agreed only where mayTotal; everything left out is taken off):',
           ...targets.billRules.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -876,6 +920,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles whose dates a person could change on the page of the record that books (addBookingSlotTasks with action allowDates or stopDates): the date-and-time fields of that record that can follow (dates), the two that should (suggested), what is allowed today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotDates.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotLate?.length
+      ? [
+          'Booking roles for a hand-over after the booked end, with a new end (addBookingSlotTasks with action allowLate or stopLate): the dates of the record that change with it (follows), whether it can today (allowed), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotLate.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.bookingSlotCorrections?.length
@@ -978,6 +1028,30 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                 label: v.label,
                 lifecycle: v.lifecycle,
               })),
+            }),
+          ),
+        ]
+      : []),
+    ...(targets.queryLists?.length
+      ? [
+          'Lists a query can read (saveLogicBlock with looksUp): the list, its record type, its fields (of; fills is the type of the input column) and links:',
+          ...targets.queryLists.map((one) => JSON.stringify(one)),
+        ]
+      : []),
+    ...(targets.querySources?.length
+      ? [
+          "Rows of the platform's own a query can read (from {kind: 'source', sourceId: source}; never narrowed by only):",
+          ...targets.querySources.map((one) => JSON.stringify(one)),
+        ]
+      : []),
+    ...(targets.programs?.length
+      ? [
+          'Calculations and queries of this company (saving the same logicBlockId again is the next version of one):',
+          ...targets.programs.map(({ logicBlockId, label, looksUp }) =>
+            JSON.stringify({
+              logicBlockId,
+              label,
+              is: looksUp ? 'query' : 'calculation',
             }),
           ),
         ]
@@ -1103,7 +1177,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Moves that need an approval now (requireApproval; to change only who approves, repeat the same entity, action and requesterMayDecide):',
           ...targets.approvedMoves.map(
             (move) =>
-              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byLines ? (move.byAmount ? 'by its lines and by amount' : 'by its lines') : move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+          ),
+        ]
+      : []),
+    ...(targets.comparedLines?.length
+      ? [
+          'Lines an approval may look at (requireApproval lines: relationId, then in each check fieldId, and through with againstFieldId):',
+          ...targets.comparedLines.map(
+            ({
+              entityId,
+              relationId,
+              label,
+              figures,
+              against,
+              units,
+              againstUnits,
+            }) =>
+              `- ${entityId} lines ${relationId} — ${label}: figures ${figures.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}; against ${against.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ')}; texts that may be the unit of a figure ${units.map((one) => `${one.fieldId} "${one.label}"`).join(', ') || 'none'}; units there ${againstUnits.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ') || 'none'}`,
           ),
         ]
       : []),
@@ -1184,9 +1275,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           })),
       }),
     ),
+    ...sourceReportLines(targets.sourceReports),
     ...(targets.presentation?.length
       ? [
-          'Lists a colour rule or sizing can present (surface, values its rows read with type and options, columns, current rules):',
+          "Lists and record pages whose look can change (surface, values with type and options, columns or the page's own parts, current rules and drop-downs):",
           ...targets.presentation.map((t) =>
             JSON.stringify({
               surface: t.surfaceId,
@@ -1200,31 +1292,115 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
                   : {}),
               })),
               columns: t.columns.map((c) => c.fieldId),
+              ...(t.page
+                ? {
+                    page: {
+                      fields: t.page.fields,
+                      sections: t.page.sections,
+                      lineTables: t.page.tables.map((table) => ({
+                        id: table.id,
+                        label: table.label,
+                        columns: table.columns,
+                        values: (t.lines?.[table.id] ?? []).map((o) => ({
+                          fieldId: o.fieldId,
+                          label: o.label,
+                          type: o.type.kind,
+                          ...(o.options
+                            ? { options: o.options.map((x) => x.label) }
+                            : {}),
+                        })),
+                      })),
+                      buttons: t.page.buttons,
+                    },
+                  }
+                : {}),
               current: (t.current?.status === 'active'
-                ? t.current.toneRules
+                ? [...t.current.toneRules, ...(t.current.states ?? [])]
                 : []
               ).map((r) => r.reason.text),
+              ...(t.current?.status === 'active' && t.current.buttons
+                ? {
+                    currentButtons: t.current.buttons,
+                    currentMenus: t.current.menus ?? [],
+                  }
+                : {}),
             }),
           ),
         ]
       : []),
     ...(targets.popupActions?.length
       ? [
-          ...targets.popupActions.map((o) =>
+          // An act is told once, and then only where it can stand: the asks of
+          // an act are the same on every page.
+          ...[
+            ...new Map(
+              targets.popupActions.flatMap((o) =>
+                o.engine && !o.idle ? [[o.engine.kind, o] as const] : [],
+              ),
+            ).values(),
+          ].map((o) =>
             JSON.stringify({
-              option: popupOptionId(o),
-              page: o.page,
+              act: o.engine!.kind,
               operation: o.label,
-              inputs: o.fields.map((f) => ({
-                binding: f.id,
-                label: f.label,
-                sources: f.automatic
-                  ? ['entry', 'constant', 'record']
-                  : ['entry'],
+              does: o.engine!.button.does,
+              on: o.engine!.button.on,
+              inputs: buttonInputs(o),
+            }),
+          ),
+          ...targets.popupActions
+            .filter(({ idle }) => !idle)
+            .map((o) =>
+              JSON.stringify({
+                option: popupOptionId(o),
+                page: o.page,
+                ...(o.engine
+                  ? { act: o.engine.kind }
+                  : { operation: o.label, inputs: buttonInputs(o) }),
+                recordFields: o.sources.map((s) => ({
+                  fieldId: s.id,
+                  label: s.label,
+                })),
+              }),
+            ),
+        ]
+      : []),
+    ...(targets.tickedButtons?.length
+      ? [
+          'Lists whose ticked rows can have a button (option, page, actions with what each always asks, fields a person may type, numbers to add up, buttons there now):',
+          ...targets.tickedButtons.map((o) =>
+            JSON.stringify({
+              option: tickedOptionId(o),
+              page: o.page,
+              actions: o.type.entries.map((e) => ({
+                action: e.operationId,
+                label: e.name,
+                together: e.ticked.together,
+                ...(e.mustAsk.length ? { mustAsk: e.mustAsk } : {}),
+                ...(e.ownAsks?.length
+                  ? {
+                      mayAsk: e.ownAsks.map(({ fieldId, label }) => ({
+                        id: fieldId,
+                        label,
+                      })),
+                    }
+                  : {}),
               })),
-              recordFields: o.sources.map((s) => ({
-                fieldId: s.id,
-                label: s.label,
+              ...(o.type.entries.some((e) => e.mayAsk)
+                ? {
+                    fields: o.type.fields.map((f) => ({
+                      id: f.fieldId,
+                      label: f.label,
+                    })),
+                  }
+                : {}),
+              numbers: o.type.figures.map((f) => ({
+                id: f.fieldId,
+                label: f.label,
+              })),
+              buttons: o.existing.map(({ revision }) => ({
+                label: revision.label.text,
+                actionId: revision.actionId,
+                predecessor: revision.revisionId,
               })),
             }),
           ),
@@ -1285,7 +1461,8 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
         ' ' +
         t.body.mode +
         ' ' +
-        t.body.sections
+        (t.closed ? '(only parts and their place) ' : '') +
+        (t.closed ? [] : t.body.sections)
           .map(
             (s) =>
               s.id +
@@ -1296,23 +1473,52 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               ']',
           )
           .concat(t.body.blocks.map((b) => b.id + ' ' + b.label.text))
+          .concat(
+            (t.answers ?? []).map(
+              (one) =>
+                'answers of ' +
+                one.field +
+                ': ' +
+                one.values.map((v) => `${v.value} "${v.label}"`).join(', '),
+            ),
+            (t.body.showWhen ?? []).map((rule) => {
+              const asked = showWhenAnswers(rule);
+              return `${rule.field} shows only when ${asked?.on ?? 'another field'} is ${asked?.values.join(' or ') ?? 'answered'}`;
+            }),
+          )
+          .concat(knownPartLines(t))
           .join('; '),
     ),
     'Lists you can arrange:',
-    ...targets.lists.map(
-      (list) =>
-        `- ${list.surfaceId} — ${list.label}: ${list.columns
-          .map(
-            (column) =>
-              `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
-          )
-          .join(', ')}`,
-    ),
+    ...targets.lists
+      .filter(isMade)
+      .map(
+        (list) =>
+          `- ${list.surfaceId} — ${list.label}: ${list.columns
+            .map(
+              (column) =>
+                `${column.fieldId} "${column.label}"${column.hidden ? ' (available, hidden)' : ''}`,
+            )
+            .join(', ')}`,
+      ),
     'Saved view targets:',
     ...targets.lists.flatMap((list) =>
       list.savedView
         ? [
-            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}`).join(', ')}`,
+            `- ${list.surfaceId} — ${list.label}: ${list.savedView.columns.map((column) => `${column.columnId} "${column.label}"${column.title ? ' (required title)' : ''}${column.sortable ? ' (sortable)' : ''}${column.extra ? ' (a figure, not shown yet)' : ''}`).join(', ')}`,
+            ...(list.ofSource
+              ? [
+                  `  ${list.ofSource.isNew ? 'A source, not a list yet' : 'Rows an engine gives'}: ${list.ofSource.row}`,
+                ]
+              : []),
+            ...(list.savedView.columns.some(({ adds }) => adds)
+              ? [
+                  `  Can be added up: ${list.savedView.columns.flatMap(({ adds, columnId }) => (adds ? [columnId] : [])).join(', ')}`,
+                ]
+              : []),
+            ...(list.views ?? []).map(
+              (view) => `  Has the view ${view.viewId} "${view.label}"`,
+            ),
             ...list.savedView.filters.map(
               (filter) =>
                 `  Filter ${filter.field} "${filter.label}": ${filter.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
@@ -1328,9 +1534,10 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               (choice) =>
                 `  Linked ${choice.link} "${choice.linkLabel}" ${choice.field} "${choice.label}": ${choice.options.map((option) => `${option.value} "${option.label}"`).join(', ')}`,
             ),
-            ...(list.savedView.chargeSoFar
-              ? ['  Charge so far: available']
-              : []),
+            ...(list.savedView.compared ?? []).map(
+              ({ operand, label, kind, currency, options }) =>
+                `  Condition value ${JSON.stringify(operand)} "${label}" (${kind}${currency ? `, ${currency.kind === 'fixed' ? currency.code : currency.codes.join(' or ')}` : ''})${options ? `: ${options.map((option) => `${option.optionId} "${option.label}"`).join(', ')}` : ''}`,
+            ),
           ]
         : [],
     ),
@@ -1433,6 +1640,8 @@ export interface DraftingOptions<T> {
    * this author; absent, no refund selection is offered or accepted.
    */
   readonly refundReadable?: readonly StaffLineReference[];
+  /** BILL-CONTROL-1: the same reader's supplier payments and credits too. */
+  readonly supplierMoney?: boolean;
   /**
    * BUILDER-SUPPLIER-SELECTION-1: the record types the signed-in author can
    * read now, filled only by the trusted provider, as for the manual supplier
@@ -1486,6 +1695,12 @@ export function boundedDiagnostics(issues: readonly string[]): string[] {
   return shown;
 }
 
+/** CODE-FLOW-1: only where the company has one. */
+const workflowOffLine = (workflowIds: readonly string[] = []): string =>
+  workflowIds.length
+    ? `\nWorkflows there are today: ${workflowIds.join(', ')}. To take one off, send saveWorkflow with workflow {workflowId, takenOff:true} and neither body nor fixtures. To change one, save it again with its workflowId.`
+    : '';
+
 export function workflowPromptSection(
   sdk: string,
   rules: readonly string[] = [],
@@ -1497,7 +1712,7 @@ export function workflowPromptSection(
   goodsReceipts = false,
 ): string {
   return [
-    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries}}, a TypeScript body and fixtures. The trigger is one of these members:',
+    'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
     ...workflowTriggerDrafterLines(
       recordTypes,
       transitions,
@@ -1508,7 +1723,9 @@ export function workflowPromptSection(
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
-    'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for an external event, return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
+    'Each fixture has the trigger\'s event and effects in execution order {call, result}. Use the exact canonical IDs in these SDK declarations and declare only the calls the body makes. Sleep uses milliseconds (up to 90 days) and yields null. For requests to wait for something outside this application (a reply, a payment provider, a delivery company), return unsupported with missingCapability "durable external-event waits (named gap)". requestApproval yields a boolean. Never call operations or read live records to test a draft.',
+    'First ask whether a button, an action that also does other steps, a reminder rule, a list or a report does it: then answer with that and write no workflow.',
+    'A body itself only makes records (sdk.operation on a create). Every other act (a move, an edit, a bill, a posting, a record made by a button) it proposes: list the act in grants.proposes and call sdk.propose(act, input, says), which gives a ticket at once and goes on; a person who may do it reads the figures and says yes or no, each proposal by itself. A proposal is a prepared press and NOT an approval: "done" says the act was done, never that somebody agreed to what it rests on; when a person has to approve something, the approval belongs on the act itself. sdk.waitFor([...]) gives {branch, tickets}: the first ticket that is answered, else the first other branch that is met (milliseconds, a day of the company, or a record saved after a revision that was read before), and how every ticket it names stands. Wait for or withdraw every proposal before the body ends; an open one lapses with the run. Set grants.proposes (it may be empty) to use waitFor. In a fixture propose yields the number of its own place among the effects, counted from 0 (or the ticket of the same proposal that is still open), withdraw "withdrawn" or the answer that came first, and a ticket is {ticket, answer:"open"|"done"|"declined"|"withdrawn"|"lapsed", recordId}: recordId is the record of a done act and null otherwise.',
     sdk,
   ].join('\n');
 }
@@ -1525,6 +1742,7 @@ function withGuidedChoices<T>(
   const {
     customerCreditRefunds: _ignored,
     heldMoneyTargets: _held,
+    supplierMoney: _supplierMoney,
     supplierSettlements: _planted,
     customerReceipts: _receipts,
     creditNotes: _credits,
@@ -1534,6 +1752,7 @@ function withGuidedChoices<T>(
   } = targets;
   void _ignored;
   void _held;
+  void _supplierMoney;
   void _planted;
   void _receipts;
   void _credits;
@@ -1566,18 +1785,25 @@ function withGuidedChoices<T>(
   const { choices } = customerCreditRefundPreview(
     options.definition,
     options.refundReadable,
+    undefined,
+    options.supplierMoney === true,
   );
+  const ours = choices.filter((choice) => choice.supplier);
+  const theirs = choices.filter((choice) => !choice.supplier);
   const heldTargets = heldRecordTargets(
     options.definition,
     options.receiptReadable ?? [],
   );
-  return choices.length
-    ? {
-        ...withSuppliers,
-        customerCreditRefunds: choices,
-        ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
-      }
-    : withSuppliers;
+  return {
+    ...withSuppliers,
+    ...(ours.length ? { supplierMoney: ours } : {}),
+    ...(theirs.length
+      ? {
+          customerCreditRefunds: theirs,
+          ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -1841,12 +2067,17 @@ export function kindChoiceSystemPrompt(
   return [
     "You read a business person's request for a change to their ERP and choose which kinds of change will draft it. You do not draft it.",
     `Answer ONLY by calling the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool, exactly once. Never answer in text.`,
-    'List every kind any part of the request needs; listing an extra kind is harmless, missing one is not. If no kind fits, list the closest: the drafting step refuses what cannot be drafted.',
+    'List every kind any part of the request needs; an extra kind is harmless, a missing one is not. If none fits, list the closest: the drafting step refuses what cannot be drafted.',
     'Kinds:',
     ...catalog,
     ...(targets.customerCreditRefunds?.length
       ? [
           'A cash refund of a customer credit, or money received from a customer and held for a record, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+        ]
+      : []),
+    ...(targets.supplierMoney?.length
+      ? [
+          'Money paid to a supplier in advance, or paid back by a supplier, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
         ]
       : []),
     ...(targets.supplierSettlements?.length
@@ -2008,22 +2239,73 @@ const recordKinds = new Set<DrafterKindName>([
   'addAddressField',
 ]);
 
+/** BOOKS-REPORT-1: what a report over the rows of an engine, or of a list, can
+ * be made of: the same sources and columns as on the form. */
+function sourceReportLines(
+  reports: CustomizationTargets['sourceReports'],
+): readonly string[] {
+  if (!reports?.hosts.length) return [];
+  return [
+    'sourceReports.hosts (a list the report stands beside, and its reports):',
+    ...reports.hosts.map(({ source, label, reports: beside }) =>
+      JSON.stringify({
+        listSurfaceId: source.listSurfaceId,
+        label,
+        existing: beside
+          .filter((r) => r.lifecycle === 'active')
+          .map((r) => ({
+            id: r.revision.reportId,
+            label: r.label,
+            sourceId:
+              'engine' in r.revision.body
+                ? r.revision.body.engine.sourceId
+                : undefined,
+          })),
+      }),
+    ),
+    'sourceReports.sources (what one row is; movements have a period, the others a day or now; each column with its kind; + means it can be added up):',
+    ...reports.sources.names.flatMap(({ sourceId }) => {
+      const source = reports.sources.of(sourceId);
+      if (!source) return [];
+      return [
+        `- ${sourceId} — ${source.label}: ${source.row}; ${source.speaksOf}; ${source.columns
+          .map(
+            ({ columnId, label, value, adds }) =>
+              `${columnId} "${label}" ${value.kind}${adds ? '+' : ''}${
+                value.kind === 'choice'
+                  ? ` (${value.options.map((o) => `${o.optionId} "${o.label}"`).join(', ')})`
+                  : ''
+              }`,
+          )
+          .join(', ')}`,
+      ];
+    }),
+  ];
+}
+
 function draftContext(
   targets: CustomizationTargets,
   kinds: readonly DrafterKindName[],
 ): CustomizationTargets {
   if (!kinds.every((kind) => recordKinds.has(kind))) {
     const selected = new Set(kinds);
+    const { sourceReports, ...rest } = targets;
     return {
-      ...targets,
+      ...rest,
       ...(selected.has('addReportRevision') ||
       selected.has('addMeasureRevision')
         ? {}
         : { reports: [] }),
+      ...(sourceReports &&
+        selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      // CODE-READ-1: long, and only a query needs it.
+      ...(selected.has('saveLogicBlock')
+        ? {}
+        : { queryLists: [], querySources: [], programs: [] }),
       lists: selected.has('saveListView')
         ? targets.lists
-        : targets.lists.map(({ surfaceId, label, columns }) => ({
+        : targets.lists.filter(isMade).map(({ surfaceId, label, columns }) => ({
             surfaceId,
             label,
             columns,
@@ -2125,7 +2407,7 @@ async function draftWithKinds<T>(
               ),
           ),
           targets.workflowGoodsReceipts,
-        )}`
+        )}${workflowOffLine(targets.workflowIds)}`
       : '');
   const context: DraftContext = {
     targetsAfter: options.definition
@@ -2137,6 +2419,7 @@ async function draftWithKinds<T>(
     definition: options.definition,
     consentFloors: new Map(),
     refundReadable: options.refundReadable,
+    supplierMoney: options.supplierMoney,
     supplierReadable: options.supplierReadable,
     receiptReadable: options.receiptReadable,
     linkedDocument,
@@ -2262,6 +2545,8 @@ interface DraftContext {
   readonly consentFloors?: Map<string, number | null>;
   /** BUILDER-REFUND-CHOICE-1: DraftingOptions.refundReadable. */
   readonly refundReadable?: readonly StaffLineReference[] | undefined;
+  /** BILL-CONTROL-1: DraftingOptions.supplierMoney. */
+  readonly supplierMoney?: boolean | undefined;
   /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
   readonly supplierReadable?: readonly StaffLineReference[] | undefined;
   /** BANK-RECONCILIATION-1: DraftingOptions.receiptReadable. */
@@ -2295,6 +2580,46 @@ function guardMoveMember(
       action: move.label,
       requires: fact,
       ...otherwise,
+    };
+  }
+  // GOING-OUT-1: its bills are paid.
+  if (req.billsPaid !== undefined) {
+    const { letThrough, ...wanted } = req.billsPaid as {
+      share?: string;
+      held?: string[];
+      atOut?: true;
+      letThrough?: { action: string; reason: string };
+    };
+    const through = target?.moves.find(
+      (m) => m.operationId === letThrough?.action,
+    );
+    if (
+      !target?.billsPaid ||
+      !move ||
+      (letThrough && !through) ||
+      (wanted.atOut && !target.billsPaid.goesOut) ||
+      Object.keys(req).some(
+        (key) =>
+          !['entity', 'kind', 'action', 'billsPaid', 'otherwise'].includes(
+            key,
+          ) && req[key] !== undefined,
+      ) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type whose bills can be waited for, listed actions, and nothing else to wait for; it refuses, it never warns.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: {
+        kind: 'billsPaid',
+        ...wanted,
+        ...(letThrough && through
+          ? { letThrough: { action: through.label, reason: letThrough.reason } }
+          : {}),
+      },
     };
   }
   // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
@@ -2660,6 +2985,24 @@ function convertMember(
     case 'addReportRevision': {
       const { report } =
         DRAFTER_SELECTION_SCHEMAS.addReportRevision.parse(input);
+      const overEngines = local().sourceReports;
+      const chosen = overEngines?.hosts.find(
+        (host) =>
+          host.source.listSurfaceId === report.listSurfaceId &&
+          (report.engine !== undefined ||
+            host.reports.some((r) => r.revision.reportId === report.reportId)),
+      );
+      if (overEngines && chosen)
+        return [
+          draftSourceReport(
+            overEngines,
+            report.listSurfaceId,
+            report.label,
+            report.engine,
+            report.reportId,
+            report.status,
+          ),
+        ];
       const target = local().reports?.find(
         (candidate) => candidate.source.listSurfaceId === report.listSurfaceId,
       );
@@ -2695,7 +3038,13 @@ function convertMember(
     case 'addPresentationRevision':
       return [presentationMember(local().presentation ?? [], input)];
     case 'addPopupActionRevision':
-      return [popupCommand(base.popupActions ?? [], req.button)];
+      return [
+        popupCommand(
+          base.popupActions ?? [],
+          req.button,
+          base.tickedButtons ?? [],
+        ),
+      ];
     case 'addLinkedStep':
       return [
         (input as { opens?: unknown }).opens !== undefined
@@ -2731,6 +3080,8 @@ function convertMember(
         ];
       if (setting.action === 'allowLosses' || setting.action === 'stopLosses')
         return [draftSlotLosses(local().bookingSlotLosses ?? [], setting)];
+      if (setting.action === 'allowLate' || setting.action === 'stopLate')
+        return [draftSlotLate(local().bookingSlotLate ?? [], setting)];
       if (setting.action === 'allowDates' || setting.action === 'stopDates')
         return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       if (
@@ -2879,6 +3230,7 @@ function mapMember(
   const layouts = (targets.layouts ?? []).filter(
     (t) =>
       t.body.mode === 'detail' &&
+      !t.closed &&
       (req.surface === undefined || t.body.surfaceId === req.surface),
   );
   const layout =
@@ -3300,6 +3652,35 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
       ? { status: 'parsed', patch: parsed.patch, guided: 'customerCreditHold' }
       : invalid('selection: the hold does not parse.');
   },
+  supplierMoney(selection, context, invalid) {
+    if (
+      !context.definition ||
+      !context.refundReadable ||
+      !context.supplierMoney
+    )
+      return invalid(
+        'selection: no money paid to a supplier can be set up here; draft another change or report unsupported.',
+      );
+    const { kind: _kind, ...request } = selection;
+    void _kind;
+    const authored = canonicalAuthoredProjection(
+      catalogDefinition(context.definition),
+    );
+    const preview = customerCreditRefundPreview(
+      authored,
+      context.refundReadable,
+      request,
+      true,
+    );
+    if (preview.status !== 'preview' || !preview.refund.supplier)
+      return invalid(
+        `selection: ${preview.status === 'invalid' ? preview.reason : 'choose a listed supplier payment, the two names and the prefix.'}`,
+      );
+    const parsed = parseCustomizationPatch(preview.change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'supplierMoney' }
+      : invalid('selection: the change does not parse.');
+  },
   supplierSettlement(selection, context, invalid) {
     if (!context.definition || !context.supplierReadable)
       return invalid(
@@ -3538,6 +3919,18 @@ function readToolInput(
         'workflow',
         'No callable workflow targets are available.',
       );
+    const off = workflowOffInput(input);
+    if (off) {
+      const { workflowId } = off.workflow;
+      return targets.workflowIds?.includes(workflowId)
+        ? { status: 'parsed', patch: off }
+        : {
+            status: 'invalid',
+            issues: [
+              `workflow.workflowId: there is no workflow ${workflowId}; use a listed one.`,
+            ],
+          };
+    }
     const parsed = WorkflowDraftSchema.safeParse(input);
     return parsed.success
       ? { status: 'workflowDraft', draft: parsed.data }

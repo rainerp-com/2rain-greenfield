@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { OwnerClicks } from './owner-clicks.js';
+import { lineOf, type OwnerClicks } from './owner-clicks.js';
 import { openBuilder, saveAndSend } from './owner-clicks-designs.js';
 import { companyToday } from './owner-clicks-journey.js';
 import {
@@ -116,7 +116,7 @@ export async function receivePart(
   await o.choose(
     'Line 1 origin',
     arrival.orderLine.split(' ')[0]!,
-    arrival.orderLine,
+    lineOf(arrival.orderLine),
   );
   await o.press('Save draft');
   const record = o.record();
@@ -158,12 +158,12 @@ export async function draftBill(
   await o.choose('Supplier', 'Supplier', 'Supplier A');
   await o.fill('Line 1 description', name);
   await o.fill('Line 1 unit', 'EA');
-  await o.choose('Line 1 request', orderLine.split(' ')[0]!, orderLine);
+  await o.choose('Line 1 request', orderLine.split(' ')[0]!, lineOf(orderLine));
   await o.choose('Line 1 product', 'Seal', 'Seal kit');
   await o.choose(
     'Line 1 delivery',
     line.delivery.split(' ')[0]!,
-    line.delivery,
+    lineOf(line.delivery),
   );
   await fillFigures(o, line);
   await o.press('Save draft');

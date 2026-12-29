@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   applyCustomizationPatches,
+  withEngineButtons,
   bookableResourceTargets,
   bookingOwnerTargets,
   draftBookableResource,
@@ -18,6 +19,7 @@ import {
   preparePatchForRecording,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
+import { keyedRelease } from './keyed-release.js';
 import { releaseOf } from './time-billing-fixture.js';
 
 type Row = Record<string, unknown>;
@@ -284,12 +286,26 @@ export function shopOf(
     done = applyCustomizationPatches(shipped, chain);
     if (done.status !== 'applied')
       return { authored, said: (done as { message: string }).message };
-    authored = done.authored as Row;
+    // As Save does: the buttons an engine brings are written into the change.
+    const plain = chain.at(-1)!;
+    const written = withEngineButtons(plain, authored, done.authored);
+    if (written !== plain) {
+      chain.splice(-1, 1, written);
+      done = applyCustomizationPatches(shipped, chain);
+      assert.equal(done.status, 'applied', JSON.stringify(done).slice(0, 900));
+    }
+    authored = (done as unknown as { authored: Row }).authored;
   }
   return { authored, said: null };
 }
 export const roleReadsRelease = (...changes: readonly Change[]) =>
   installed((authored) => authored, changes);
+/** FIND-AND-NOTICE-1: the same, with the stored search key of every type. */
+export const keyedRoleReadsRelease = (...changes: readonly Change[]) => {
+  const { authored, said } = shop(...changes);
+  assert.equal(said, null);
+  return keyedRelease({ ...authored, package: shipped!.package });
+};
 export const releaseWithGiving = (...changes: readonly Change[]) =>
   installed(giveJobs, changes);
 export const installed = (

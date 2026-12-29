@@ -113,6 +113,7 @@ export const BLOCKS = {
       'declareOpenItem',
       'declareOpenItemApplication',
       'declareOpenItemCarryIn',
+      'declareOwnCompanyBills',
       'declareHeldMoney',
       'declareDueTerms',
     ],
@@ -202,9 +203,12 @@ export const BLOCKS = {
       'saveListView',
       'addMetricCard',
       'declareChangeHistory',
+      'declareFarDates',
       'declareFileImport',
       'declareBudget',
       'declareMonthlyBooks',
+      // SCREENS-UPGRADE-1: colours, corners and rows of every page.
+      'declareCompanyLook',
     ],
     engines: [],
   },
@@ -2039,9 +2043,9 @@ const ROWS: Readonly<Partial<Record<BlockId, readonly Row[]>>> = {
     [
       'view',
       'together',
-      'One Due page for all types, linked from each type’s list. Limit: no column, filter, board or report has it.',
+      'One list “Due again” of any type, made in Customize with one press, with its own views, columns and conditions. Limit: a board, calendar or map does not go by it.',
       T + 'due-again-pages.test.ts',
-      'the Due page, its link and its choices',
+      'the list of what is due, its place and its views',
     ],
     [
       'role',
@@ -2207,6 +2211,8 @@ export const CHOICES = {
     filesGiven: ['rule+paper', 'stage+paper'],
     whenThen: ['record+rule', 'link+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
+    // GOING-OUT-1: asked again when what it booked or takes from stock goes.
+    billsPaid: ['stage+rule', 'rule+booking', 'rule+stock', 'rule+books'],
   },
   /** What the owner can say about one action of a lifecycle. */
   'action carries': {
@@ -2231,6 +2237,8 @@ export const CHOICES = {
     linksAgree: ['link+rule'],
     hasLine: ['line+rule', 'stage+rule'],
     creditLimit: ['link+rule', 'line+rule', 'stage+rule', 'rule+books'],
+    // GOING-OUT-1: asked again when what it booked or takes from stock goes.
+    billsPaid: ['stage+rule', 'rule+booking', 'rule+stock', 'rule+books'],
   },
   /** What a linked step does to the linked record or its booking. */
   'linked step does': {

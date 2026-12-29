@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { clockOverSentence } from '../../apps/web/src/time-clock.js';
-import { correctionNotes } from '../../apps/web/src/time-correction.js';
+import { correctionNotes } from '../../packages/runtime/src/time-words.js';
 import {
   approvableAgain,
   overStagesOf,

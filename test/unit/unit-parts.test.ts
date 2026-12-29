@@ -2,7 +2,13 @@
 // are generated: existing files stay put, a new file lands in the lightest
 // part, and every discovered file runs in exactly one part.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -11,13 +17,16 @@ import {
   regenProducers,
   regenUnitCiMatrix,
 } from '../../scripts/regen-shared.mjs';
+import { reachabilityProducers } from '../helpers/reachability-producers.js';
 import {
   ciPartNumbers,
+  ESTIMATES,
   expandUnitPartStep,
   main,
   packParts,
   partLoad,
   partProblems,
+  PART_ID,
   placeNewFiles,
   readEstimates,
 } from '../../scripts/unit-parts.mjs';
@@ -52,6 +61,20 @@ test('a new file lands in the lightest part and no existing file moves', () => {
     [['x.test.ts'], ['y.test.ts']],
   );
   assert.deepEqual(parts, [['a.test.ts'], ['b.test.ts', 'c.test.ts']]);
+});
+
+test('almost every unit file has a time of its own', () => {
+  // BATCH-283: part 8 held 66 files without one, counted 10 s each, and ran
+  // into its limit. Then: read the times of a full run into the file, --repack.
+  const { seconds } = readEstimates(readFileSync(ESTIMATES, 'utf8'));
+  const without = reachabilityProducers
+    .filter(({ id }) => PART_ID.test(id))
+    .flatMap(({ argv }) => argv)
+    .filter((file) => !seconds.has(file));
+  assert.ok(
+    without.length <= 10,
+    `${String(without.length)} unit files have no time in ${ESTIMATES}: ${without.join(', ')}`,
+  );
 });
 
 test('a repack places every file exactly once, longest first, balanced', () => {

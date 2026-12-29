@@ -369,6 +369,8 @@ export function firstMoveRefusal(
 /** Refusals of a part that carry a sentence a person may read. */
 export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_TRANSITION_GUARD_REFUSED',
+  // SMALL-CURES-1: why it stays as it is, where the engine says it in words.
+  'MODULE_OPERATION_PRECONDITION_REFUSED',
   // LOOKUP-KEEP-1: a field that starts from another record; names no amount.
   'MODULE_STARTING_VALUE_REFUSED',
   // SERVICE-DUE-1: a lower reading, in the meter's words.
@@ -411,6 +413,7 @@ export const WORDED: ReadonlySet<string> = new Set([
   // APPROVE-BY-AMOUNT-1: nobody can approve it yet, or nobody has to.
   'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN',
   'MODULE_MOVE_APPROVAL_NOT_NEEDED',
+  'MODULE_MOVE_APPROVAL_REASON_REQUIRED',
   'MODULE_FIELD_VALUE_NOT_ALLOWED',
   'MODULE_UNIQUE_VIOLATION',
   'MODULE_VALIDATION_REFUSED',

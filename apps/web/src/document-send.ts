@@ -9,7 +9,6 @@ import {
   DocumentSentArguments,
   documentSendNamed,
   isDocumentSendWay,
-  type DocumentSend,
   type ShownDocumentSend,
   type DocumentSendAction,
   type DocumentSendOperationBinding,
@@ -22,7 +21,13 @@ import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/seman
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
 import type { DeclaredListState } from './list-declaration.js';
 import { escapeHtml } from './html.js';
-import { NAME_NOT_SHOWN } from './withheld-names.js';
+import {
+  howSent,
+  sentTo,
+  standingSend,
+} from '../../../packages/runtime/src/document-email-words.js';
+
+export { howSent, sentTo, standingSend };
 
 /** What was recorded for documents the page has already read. */
 export type DocumentSendGateway = (
@@ -53,19 +58,8 @@ export const sendOperation = (
     action,
   );
 
-export const standingSend = (sends: readonly DocumentSend[]) =>
-  sends.find((send) => send.withdrawn === null) ?? null;
-export const howSent = (send: DocumentSend) =>
-  send.way === 'byHand'
-    ? 'by hand'
-    : send.way === 'other'
-      ? 'another way'
-      : `by ${DOCUMENT_SEND_WAYS[send.way].toLowerCase()}`;
 export const recordedBy = (name: string | null) =>
   name || 'a person without a staff name';
-/** To whom, or that this person may not see it. */
-export const sentTo = (send: DocumentSend) =>
-  send.sentTo === null ? `(${NAME_NOT_SHOWN})` : send.sentTo;
 /** The send a person takes back, as they read it before confirming. */
 export const takenBackWords = (send: ShownDocumentSend) =>
   `Sent ${howSent(send)} on ${send.sentOn} to ${send.sentTo}, recorded by ${recordedBy(send.recordedBy)}`;
@@ -196,12 +190,6 @@ export interface ListSending {
   /** Issued documents of the company not marked as sent; null: not counted. */
   readonly notSent: number | null;
   readonly active: boolean;
-  /** SEND-MAIL-1: where the reminders are, on a type that has them. */
-  readonly reminders?: {
-    readonly href: string;
-    /** Of those this person may read; null: it could not be read. */
-    readonly due: boolean | null;
-  };
   /** The document's state field: the column follows it, where it is shown. */
   readonly after: string;
 }
@@ -308,10 +296,7 @@ export function renderSendingFilter(
   href: (change: Partial<DeclaredListState>) => string,
 ): string {
   if (!sending) return '';
-  const reminders = sending.reminders
-    ? `<p><a class="secondary-action" data-reminders href="${escapeHtml(sending.reminders.href)}">Reminders to send${sending.reminders.due === null ? '' : sending.reminders.due ? ': some are due' : ': none today'}</a></p>`
-    : '';
   if (sending.active)
     return `<p data-list-sending="notSent"><strong>Issued, not sent${sending.notSent === null ? '' : ` (${String(sending.notSent)})`}</strong> <a href="${escapeHtml(href({ page: 1, sending: undefined }))}">Show all</a></p>`;
-  return `<p data-list-sending="all"><a class="secondary-action" href="${escapeHtml(href(NOT_SENT_STATE))}">Issued, not sent${sending.notSent === null ? '' : ` (${String(sending.notSent)})`}</a></p>${reminders}`;
+  return `<p data-list-sending="all"><a class="secondary-action" href="${escapeHtml(href(NOT_SENT_STATE))}">Issued, not sent${sending.notSent === null ? '' : ` (${String(sending.notSent)})`}</a></p>`;
 }

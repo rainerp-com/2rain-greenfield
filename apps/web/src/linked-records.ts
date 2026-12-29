@@ -19,6 +19,7 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { mayOpenList, mayReadFigures } from './engine-list.js';
 import { plainQuery } from './shared-names-page.js';
 import {
   workspaceList,
@@ -198,8 +199,7 @@ export async function closedLists(
     if (!definition) continue;
     try {
       const opens = async (company: string | null) =>
-        (await gateway.previewEligibility(view, queryId, company)) ===
-        'eligible';
+        mayOpenList(view, gateway, surface, company);
       if (definition.legalEntityScope) {
         // Once for all lists, also when the answer is that nobody can say.
         if (companies === undefined)
@@ -214,7 +214,9 @@ export async function closedLists(
         const plain = plainQuery(view, definition)?.queryId ?? queryId;
         if (
           (await gateway.previewNamesOnly(view, plain)) === null &&
-          (await gateway.previewSharedRecord(view, plain)) === null
+          // The record by a tick has no page where it is figures that are shut.
+          ((await gateway.previewSharedRecord(view, plain)) === null ||
+            !(await mayReadFigures(view, gateway, surface, null)))
         )
           closed.add(surface.surfaceId);
       }

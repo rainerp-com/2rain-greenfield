@@ -13,7 +13,7 @@ import { compiledPopups } from './popup-actions.js';
 import { compilePresentation } from './surface-presentation.js';
 import { boardBindingConflicts, boardSelfProblem } from './board.js';
 import { SURFACE_SLOTS } from './constants.js';
-import { baseLayout, layoutProblem } from './layout.js';
+import { pageLayout, layoutProblem } from './layout.js';
 import type { VersionedNormalizedApplicationPackage } from './schemas.js';
 import { CanonicalModelError, diagnostic } from './diagnostics.js';
 import {
@@ -219,7 +219,8 @@ export function validateSurfaceWorkspaces(
         if (modes.has(mode) || layout.body.surfaceId !== surface.surfaceId)
           fail(surface.surfaceId, 'Layout mode or owner differs.');
         modes.add(mode);
-        const problem = layoutProblem(layout, baseLayout(model, surface, mode));
+        const page = pageLayout(model, surface, mode);
+        const problem = layoutProblem(layout, page?.body ?? null, page?.closed);
         if (problem) fail(surface.surfaceId, problem);
       }
     }

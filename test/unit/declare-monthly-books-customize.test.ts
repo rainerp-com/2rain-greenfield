@@ -12,6 +12,8 @@ import {
   MONTHLY_BOOKS_OPERATION_READER,
   monthlyBooksProblem,
 } from '../../packages/canonical-model/src/monthly-books.js';
+import { bindTickActions } from '../../packages/canonical-model/src/tick-actions.js';
+import { withoutEngine } from '../../packages/postgres-provider/src/step-engines.js';
 import * as customization from '../../packages/customization/src/index.js';
 import {
   monthlyBooksKind,
@@ -25,9 +27,7 @@ import {
   booksChain,
   DRAFT,
   PAYMENT_TYPE,
-  paysBills,
   repeats,
-  showsCashFlow,
   supplierTypes,
   type Json,
 } from '../helpers/monthly-books-designs.js';
@@ -89,40 +89,50 @@ test('the approver reads what comes, that nothing posts by itself, and what stay
   assert.deepEqual(monthlyBooksSentences(to, to), []);
 });
 
-test('a payment run stands only beside a payment type it can fill in whole', () => {
-  const parts = (authored: Json) =>
+test('only the journal is offered anew: a statement and a run are blocks of their own now', () => {
+  const parts = customization
+    .changeKindOffers(
+      monthlyBooksKind,
+      customization.customizationTargets(
+        normal(booksAuthored([supplierTypes()])),
+      ),
+    )
+    .map((o) => {
+      const { part, entityId } = o as MonthlyBooksOffer;
+      return `${part} ${entityId}`;
+    })
+    .sort();
+  assert.deepEqual(parts, [`repeatingJournal ${DRAFT}`]);
+});
+
+test('TICK-ACT-1: a payment run published before is replayed byte for byte, does nothing and is only taken off', () => {
+  const run = (show: boolean): Json => ({
+    kind: 'declareMonthlyBooks',
+    part: 'paymentRun',
+    entity: PAYMENT_TYPE,
+    show,
+  });
+  const plain = booksAuthored([supplierTypes()]);
+  const on = booksAuthored([supplierTypes(), run(true)]);
+  // The design as it was stored before, and nothing of today's catalogue in it.
+  assert.deepEqual(on, {
+    ...plain,
+    monthlyBooks: [{ part: 'paymentRun', entityId: PAYMENT_TYPE }],
+  });
+  assert.deepEqual(
+    booksAuthored([supplierTypes(), run(true), run(false)]),
+    plain,
+  );
+  assert.deepEqual(bindTickActions(normal(on)), []);
+  const offered = (authored: Json) =>
     customization
       .changeKindOffers(
         monthlyBooksKind,
         customization.customizationTargets(normal(authored)),
       )
-      .map((o) => {
-        const { part, entityId } = o as MonthlyBooksOffer;
-        return `${part} ${entityId}`;
-      })
-      .sort();
-  const always = [
-    'cashFlow northstar.app:entity.legal_entity',
-    `repeatingJournal ${DRAFT}`,
-  ];
-  assert.deepEqual(parts(baseAuthored()), always);
-  assert.deepEqual(parts(booksAuthored([supplierTypes()])), [
-    always[0],
-    `paymentRun ${PAYMENT_TYPE}`,
-    always[1],
-  ]);
-  const asks = {
-    kind: 'addField',
-    entity: PAYMENT_TYPE,
-    field: { label: 'Reason', type: 'text', required: true },
-  };
-  assert.deepEqual(parts(booksAuthored([supplierTypes(), asks])), always);
-  const on = booksAuthored([supplierTypes(), paysBills(), showsCashFlow()]);
-  const words = monthlyBooksSentences(booksAuthored([supplierTypes()]), on);
-  assert.equal(words.length, 2);
-  assert.match(words.join(' '), /all of them, or none/u);
-  assert.match(words.join(' '), /No bank file is made and nothing is sent/u);
-  assert.match(words.join(' '), /A move between own accounts counts nowhere/u);
+      .some((one) => (one as MonthlyBooksOffer).part === 'paymentRun');
+  assert.equal(offered(plain), false);
+  assert.equal(offered(on), true);
 });
 
 test('it is closed where people sign in, by its kind and by its pages', () => {
@@ -131,8 +141,18 @@ test('it is closed where people sign in, by its kind and by its pages', () => {
     'the kind is open in the real sign-in',
   );
   const pilot = readFileSync('apps/api/src/pilot-composition-root.ts', 'utf8');
-  for (const page of ['repeatingJournals', 'paymentRun', 'cashFlow'])
+  for (const page of ['repeatingJournals'])
     assert.ok(!pilot.includes(page), `${page} is composed for the sign-in`);
+  // TICK-ACT-1: ticked rows are there, the engine that pays is not.
+  assert.match(
+    pilot,
+    /tickRun: tickRun\(\s*pool,\s*operationGateway,\s*operationMediation,\s*withoutEngine\(engines, 'settle'\),\s*\)/u,
+    'paying several bills is composed for the sign-in',
+  );
+  assert.equal(pilot.match(/tickRun\(/gu)?.length, 1);
+  const engines = { of: (kind: string) => ({ kind }) as never };
+  assert.equal(withoutEngine(engines, 'settle').of('settle'), null);
+  assert.ok(withoutEngine(engines, 'settle').of('prepareDue'));
 });
 
 test('the form and the assistant propose the same change', async () => {

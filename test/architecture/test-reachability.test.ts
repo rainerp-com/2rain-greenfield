@@ -1112,6 +1112,7 @@ test('the Playwright producers run every browser spec in exactly one job and rep
     'order-entry',
     'planner-map',
     'dispatch-day',
+    'stage-total',
   ]) {
     assert.deepEqual(
       selectedBy.get(resolve(`apps/web/test/browser/${name}.spec.ts`)),
@@ -1187,7 +1188,7 @@ test('language coverage downloads only the current attempt for each suite', () =
       /^ +(?:name|pattern): ((?:reachability|language-coverage-receipts)-.*)$/gmu,
     ),
   ].map(([, template]) => artifactForAttempt(template!, 12));
-  assert.equal(downloads.length, 4);
+  assert.equal(downloads.length, 5);
   // CI-SPEED-4: each unit matrix part uploads its own two artifacts.
   const jobs = [
     ...ciPartNumbers(workflow).map((part) => ({
@@ -1195,6 +1196,7 @@ test('language coverage downloads only the current attempt for each suite', () =
       part: String(part),
     })),
     { job: 'unit-walkthroughs', part: '' },
+    { job: 'unit-upgrade', part: '' },
     { job: 'node-suites', part: '' },
   ];
   assert.ok(jobs.length >= 4);
@@ -1255,6 +1257,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
     ['quality', 'skipped', 'success', false],
     ['unit', 'skipped', 'success', false],
     ['unit-walkthroughs', 'skipped', 'success', false],
+    ['unit-upgrade', 'skipped', 'success', false],
     ['node-suites', 'skipped', 'success', false],
     ['language-coverage', 'skipped', 'success', false],
     ['postgres-composed', 'failure', 'success', false],
@@ -1273,6 +1276,7 @@ test('CI aggregates only after every evidence-producing job succeeds', () => {
       quality: { result: 'success' },
       unit: { result: 'success' },
       'unit-walkthroughs': { result: 'success' },
+      'unit-upgrade': { result: 'success' },
       'node-suites': { result: 'success' },
       'language-coverage': { result: 'success' },
       security: { result: 'success' },
@@ -1325,11 +1329,13 @@ test('a cancelled, skipped or failed unit part makes the gate red', () => {
         quality: { result: 'success' },
         unit: { result },
         'unit-walkthroughs': { result: 'success' },
+        'unit-upgrade': { result: 'success' },
         'node-suites': { result: 'success' },
         'language-coverage': {
           result: tier === 'quick' ? 'skipped' : 'success',
         },
         architecture: { result: 'success' },
+        'architecture-long': { result: 'success' },
         ...(tier === 'full'
           ? Object.fromEntries(
               [
@@ -1366,16 +1372,19 @@ test('a cancelled, skipped or failed unit part makes the gate red', () => {
 });
 
 test('quick CI requires both unit suites and their combined inventory covers every unit file once', () => {
-  // The two unit jobs run the unit parts (the `unit` matrix, CI-SPEED-4) and
-  // the walkthroughs; unit-compile-perf is the walkthroughs job's own step.
+  // The unit jobs run the unit parts (the `unit` matrix, CI-SPEED-4), the
+  // walkthroughs and the upgrade replays; unit-compile-perf is the walkthroughs job's own step.
   const unitProducers = [
     ...unitPartIds,
     'unit-walkthroughs',
+    'unit-upgrade',
     'unit-compile-perf',
   ];
   for (const id of unitProducers)
     assert.ok(
-      ['unit', 'unit-walkthroughs'].includes(getReachabilityProducer(id).ciJob),
+      ['unit', 'unit-walkthroughs', 'unit-upgrade'].includes(
+        getReachabilityProducer(id).ciJob,
+      ),
       id,
     );
   assert.deepEqual(
@@ -1396,9 +1405,11 @@ test('quick CI requires both unit suites and their combined inventory covers eve
       quality: { result: 'success' },
       unit: { result: 'success' },
       'unit-walkthroughs': { result },
+      'unit-upgrade': { result: 'success' },
       'node-suites': { result: 'success' },
       'language-coverage': { result: 'skipped' },
       architecture: { result: 'success' },
+      'architecture-long': { result: 'success' },
     };
     const run = spawnSync(
       process.execPath,

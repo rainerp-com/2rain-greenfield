@@ -2590,7 +2590,9 @@ async function postingRouteJourney(page: Page, baseUrl: string): Promise<void> {
   });
   expect(refusedRewrite.status()).toBe(422);
   const refusedRewriteHtml = await refusedRewrite.text();
-  expect(refusedRewriteHtml).toContain('OPERATION_RECORD_CHANGED');
+  // SMALL-CURES-1: nobody changed it meanwhile, so the page says what stopped it.
+  expect(refusedRewriteHtml).toMatch(/cannot be done while/u);
+  expect(refusedRewriteHtml).not.toContain('OPERATION_RECORD_CHANGED');
   expect(refusedRewriteHtml).toContain('MODULE_OPERATION_PRECONDITION_REFUSED');
   expect(refusedRewriteHtml).not.toContain('OPERATION_UNAVAILABLE');
 

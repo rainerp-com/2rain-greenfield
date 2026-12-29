@@ -28,11 +28,16 @@ export const SANDBOX_DEFAULT_LIMITS = Object.freeze({
 
 export interface SandboxRequest {
   readonly acknowledgement: AcknowledgementInput;
-  /** The first-party authored application the chain applies to. */
-  readonly base: Readonly<Record<string, unknown>>;
+  /**
+   * The first-party authored application the chain applies to. WRITTEN-AT-
+   * APPLY-1: or `'tip'`: each change from `startAt` is applied to the release
+   * before it as that release is stored, and no change before it is applied
+   * again; those are only what later changes may ask about.
+   */
+  readonly base: Readonly<Record<string, unknown>> | 'tip';
   /** Every patch from the base to the candidate, in order. */
   readonly chain: readonly CustomizationPatch[];
-  /** The first-party release the base compiles to. */
+  /** The first-party release the base compiles to; the live one for `'tip'`. */
   readonly tip: SerializedRelease;
   /** Already reproduced chain prefix. The next step compiles its successor. */
   readonly startAt?: number;
@@ -172,93 +177,132 @@ export function runSandboxRequest<T>(
     new URL('packages/customization/src/sandbox-loader.mjs', root).href,
   ];
   const environment = { NORTH_STAR_SANDBOX_WALL_CLOCK_MS: String(wallClock) };
-  const child = (options.launch ?? defaultLaunch)(path, execArgv, environment);
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    const settle = (action: () => void) => {
-      if (settled) return;
-      settled = true;
-      cancel();
-      action();
-    };
-    const cancel = (options.startTimer ?? defaultTimer)(wallClock, () => {
-      child.kill('SIGKILL');
-      settle(() => {
-        reject(
-          new SandboxFailure(
-            'SANDBOX_TIMED_OUT',
-            kind === 'verifyWorkflowDraft'
-              ? 'The workflow draft took too long to verify.'
-              : kind === 'verifyLogicBlock'
-                ? 'The calculation took too long to check.'
-                : `the isolated compile did not finish within ${String(wallClock)} ms`,
-          ),
-        );
-      });
-    });
-    child.once('message', (message: unknown) => {
-      settle(() => {
+  const attempt = (first: boolean) =>
+    new Promise<T | typeof NOT_STARTED>((resolve, reject) => {
+      const child = (options.launch ?? defaultLaunch)(
+        path,
+        execArgv,
+        environment,
+      );
+      let settled = false;
+      let cancelStart = () => {};
+      const settle = (action: () => void) => {
+        if (settled) return;
+        settled = true;
+        cancel();
+        cancelStart();
+        action();
+      };
+      const cancel = (options.startTimer ?? defaultTimer)(wallClock, () => {
         child.kill('SIGKILL');
-        if (
-          typeof message !== 'object' ||
-          message === null ||
-          (message as { protocol?: unknown }).protocol !==
-            SANDBOX_PROTOCOL_VERSION
-        ) {
+        settle(() => {
           reject(
             new SandboxFailure(
-              'SANDBOX_PROTOCOL_INVALID',
-              'the sandbox answered outside its protocol',
+              'SANDBOX_TIMED_OUT',
+              kind === 'verifyWorkflowDraft'
+                ? 'The workflow draft took too long to verify.'
+                : kind === 'verifyLogicBlock'
+                  ? 'The calculation took too long to check.'
+                  : `the isolated compile did not finish within ${String(wallClock)} ms`,
             ),
           );
-          return;
-        }
-        const answer = message as {
-          environmentRefusal?: string;
-          response?: unknown;
-        };
-        if (answer.environmentRefusal) {
-          reject(
-            new SandboxFailure(
-              'SANDBOX_REFUSED_ENVIRONMENT',
-              answer.environmentRefusal,
-            ),
-          );
-          return;
-        }
-        if (!answer.response) {
-          reject(
-            new SandboxFailure(
-              'SANDBOX_PROTOCOL_INVALID',
-              'the sandbox sent no response',
-            ),
-          );
-          return;
-        }
-        try {
-          resolve(parse(answer.response));
-        } catch (error) {
-          reject(error);
-        }
+        });
       });
-    });
-    child.once('exit', (code, signal) => {
-      settle(() => {
-        reject(
-          new SandboxFailure(
-            'SANDBOX_CRASHED',
-            `the isolated ${kind} exited before answering (${String(code ?? signal)})`,
-          ),
+      // Rarely a process never comes up. It has done nothing then: it is stopped
+      // and started once more after a third of its limit; the second has all of it.
+      if (first)
+        cancelStart = (options.startTimer ?? defaultTimer)(
+          Math.floor(wallClock / 3),
+          () => {
+            settle(() => {
+              child.kill('SIGKILL');
+              resolve(NOT_STARTED);
+            });
+          },
         );
+      child.on('message', (message: unknown) => {
+        if (isStarted(message)) {
+          cancelStart();
+          return;
+        }
+        settle(() => {
+          child.kill('SIGKILL');
+          if (
+            typeof message !== 'object' ||
+            message === null ||
+            (message as { protocol?: unknown }).protocol !==
+              SANDBOX_PROTOCOL_VERSION
+          ) {
+            reject(
+              new SandboxFailure(
+                'SANDBOX_PROTOCOL_INVALID',
+                'the sandbox answered outside its protocol',
+              ),
+            );
+            return;
+          }
+          const answer = message as {
+            environmentRefusal?: string;
+            response?: unknown;
+          };
+          if (answer.environmentRefusal) {
+            reject(
+              new SandboxFailure(
+                'SANDBOX_REFUSED_ENVIRONMENT',
+                answer.environmentRefusal,
+              ),
+            );
+            return;
+          }
+          if (!answer.response) {
+            reject(
+              new SandboxFailure(
+                'SANDBOX_PROTOCOL_INVALID',
+                'the sandbox sent no response',
+              ),
+            );
+            return;
+          }
+          try {
+            resolve(parse(answer.response));
+          } catch (error) {
+            reject(error);
+          }
+        });
       });
-    });
-    child.once('error', (error) => {
-      settle(() => {
-        reject(new SandboxFailure('SANDBOX_CRASHED', error.message));
+      child.once('exit', (code, signal) => {
+        settle(() => {
+          reject(
+            new SandboxFailure(
+              'SANDBOX_CRASHED',
+              `the isolated ${kind} exited before answering (${String(code ?? signal)})`,
+            ),
+          );
+        });
       });
+      child.once('error', (error) => {
+        settle(() => {
+          reject(new SandboxFailure('SANDBOX_CRASHED', error.message));
+        });
+      });
+      child.send({ protocol: SANDBOX_PROTOCOL_VERSION, kind, request });
     });
-    child.send({ protocol: SANDBOX_PROTOCOL_VERSION, kind, request });
-  });
+  return attempt(true).then((answer) =>
+    answer === NOT_STARTED ? (attempt(false) as Promise<T>) : answer,
+  );
+}
+
+const NOT_STARTED = Symbol('the process never came up');
+
+const isStarted = (message: unknown): boolean =>
+  typeof message === 'object' &&
+  message !== null &&
+  (message as { protocol?: unknown }).protocol === SANDBOX_PROTOCOL_VERSION &&
+  (message as { started?: unknown }).started === true;
+
+/** What each worker says once it listens. */
+export function sayStarted(): void {
+  process.send?.({ protocol: SANDBOX_PROTOCOL_VERSION, started: true });
 }
 
 function defaultLaunch(

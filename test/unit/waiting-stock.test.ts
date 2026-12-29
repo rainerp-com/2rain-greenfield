@@ -9,7 +9,7 @@ import {
   preparePatchForRecording,
   recordAdditionOffers,
 } from '../../packages/customization/src/index.js';
-import { renderGiven } from '../../apps/web/src/component-registry.js';
+import { drawnFrom } from '../helpers/record-part-pages.js';
 import { lineStockEditForms } from '../../apps/web/src/customize-screen.js';
 import {
   changed,
@@ -130,15 +130,15 @@ test('WAITING-STOCK-1: the form offers the steps, and the approver reads what it
   );
 });
 
-test('WAITING-STOCK-1: a record this person may not open is another record, and no more', () => {
-  const html = renderGiven({
-    data: {
-      status: 'READY',
-      records: [],
-      given: { status: 'ready', letGo: false, holds: [null] },
+test('WAITING-STOCK-1: a record this person may not open is another record, and no more', async () => {
+  const html = await drawnFrom('northstar.supply:source.given', {
+    operationGateway: {},
+    orderedFor: {
+      forArrival: () =>
+        Promise.resolve({ status: 'ready', letGo: false, holds: [null] }),
     },
-  } as never);
-  assert.match(html, /<li>For another record\.<\/li>/u);
+  });
+  assert.match(html, />For another record\.<\/p>/u);
   assert.doesNotMatch(html, /\d EA|Taken/u);
 });
 

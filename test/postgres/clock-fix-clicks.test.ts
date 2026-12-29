@@ -184,8 +184,8 @@ test(
           );
 
           // Ana holds every right, and still does not correct time.
-          const correct = page.getByRole('link', {
-            name: 'Correct the time of Ana Ruiz, 2031-05-06',
+          const correct = page.getByRole('button', {
+            name: /^Correct time: .*Ana Ruiz/u,
           });
           await o.visit(onJob);
           assert.equal(await correct.count(), 0, 'Correct is shown to anybody');
@@ -194,12 +194,17 @@ test(
           await correct.first().click();
           await page.getByLabel('To', { exact: true }).fill('2031-05-06T09:45');
           await page.getByLabel('Reason').fill('Left at a quarter to ten');
-          await page.getByRole('button', { name: 'Review correction' }).click();
+          await page
+            .getByRole('button', { name: 'Review', exact: true })
+            .click();
           const review = await text();
           assert.match(review, /08:15 to 10:15 \(2 h 0 min\)/u);
           assert.match(review, /08:15 to 09:45 \(1 h 30 min\)/u);
-          await page.getByRole('button', { name: 'Correct this time' }).click();
-          await page.waitForURL(/custom_job_detail/u);
+          await page
+            .getByRole('button', { name: 'Correct time', exact: true })
+            .click();
+          assert.match(await text(), /The time of Ana Ruiz is .* now\./u);
+          await o.visit(onJob);
           assert.match(await text(), /Corrected/u);
           assert.match(
             await myTime(),
@@ -213,7 +218,9 @@ test(
           await take();
           await page.getByLabel('To', { exact: true }).fill('2031-05-06T09:00');
           await page.getByLabel('Reason').fill('Too late');
-          await page.getByRole('button', { name: 'Review correction' }).click();
+          await page
+            .getByRole('button', { name: 'Review', exact: true })
+            .click();
           assert.match(await text(), /not here for you to correct/u);
 
           // A closed job takes no clock, and the page says why.

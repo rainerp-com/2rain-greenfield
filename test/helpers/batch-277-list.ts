@@ -2,14 +2,15 @@
  * (`several-units-steps.ts`), opened and read as its page does it. */
 import assert from 'node:assert/strict';
 
-import type { PickSheetView } from '../../apps/web/src/daily-stock.js';
+import type { PickSheet } from '../../packages/postgres-provider/src/pick-sheet-read.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   managerIsOwner,
   openDailyStock,
-  pickListUrl,
+  ofPlace,
+  toldOf,
 } from './daily-stock-world.js';
-import { entity, field, N, words, type ProofWorld } from './proof-world.js';
+import { entity, field, N, type ProofWorld } from './proof-world.js';
 import { UNIT } from './several-units.js';
 
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -56,11 +57,10 @@ export async function listOfLines(w: ProofWorld, day: string) {
         from: day,
         to: day,
         undated: false,
-        place,
       }),
     );
     assert.ok(!('withheld' in read), JSON.stringify(read));
-    return read as PickSheetView;
+    return ofPlace(read as PickSheet, place);
   };
   /** [place, what, whose line, why its place is not known] */
   const units = async (place: string | null = null) =>
@@ -74,13 +74,8 @@ export async function listOfLines(w: ProofWorld, day: string) {
         ]),
       )
       .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
-  /** The page itself, in words. */
-  const page = async () =>
-    words(
-      await (
-        await fetch(pickListUrl(w.app.baseUrl, { from: day, to: day }), manager)
-      ).text(),
-    );
+  /** What a reader of it is told, in words. */
+  const page = async () => toldOf(await sheet());
   const offers = async () =>
     (await as((view) => dailyStock.sheet.offers(view, COMPANY))).filter(
       ({ entityId }) => entityId === entity(UNIT),

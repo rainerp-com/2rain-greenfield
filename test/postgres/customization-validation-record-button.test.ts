@@ -1,6 +1,7 @@
 // postgres-suite: postgres-83 (estimate 589 s)
 import '../helpers/use-orders-design.js';
 import { requireOrderApproval } from '../helpers/require-order-approval.js';
+import { popupOperationId } from '../../packages/canonical-model/src/popup-actions.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -140,10 +141,23 @@ test(
           const open = async () => {
             const html = await post(actualUrl, button);
             assert.match(html, /<dialog open[^>]*data-task-fallback="page"/u);
-            assert.ok(
-              html.includes(operation) && html.includes(record.recordId),
+            // The press carries the record, the button and its token; the name
+            // the program gives the operation is told to nobody (SMALL-CURES-1).
+            const form = /<form class="composition-inputs"[^]*?<\/form>/u.exec(
+              html,
+            )?.[0];
+            assert.ok(form, 'the Task has no form');
+            assert.match(
+              form,
+              new RegExp(`^[^>]*action="[^"]*record=${record.recordId}&`, 'u'),
             );
-            const token = /name="taskToken" value="([^"]+)"/u.exec(html)?.[1];
+            assert.ok(
+              form.includes(
+                `name="compositionAction" value="${revision.actionId}"`,
+              ),
+            );
+            assert.ok(!html.includes(operation), 'the page names an operation');
+            const token = /name="taskToken" value="([^"]+)"/u.exec(form)?.[1];
             assert.ok(token);
             return { ...button, taskToken: token };
           };
@@ -174,7 +188,7 @@ test(
             await import('../../packages/customization/src/popup-revision.js');
           const place = (await opened.service.targets()).popupActions!.find(
             (o) =>
-              o.target.operationId.endsWith(
+              popupOperationId(o)?.endsWith(
                 ':operation.purchase_order_release',
               ),
           )!;

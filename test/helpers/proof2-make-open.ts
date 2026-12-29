@@ -87,4 +87,5 @@ export const withMakeWorld = (
   slug: string,
   steps: readonly Step[],
   run: (world: MakeWorld) => Promise<void>,
-) => withRepairWorld(slug, steps, (w) => run(pages(w)));
+  place?: Parameters<typeof withRepairWorld>[3],
+) => withRepairWorld(slug, steps, (w) => run(pages(w)), place);

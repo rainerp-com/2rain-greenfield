@@ -85,7 +85,7 @@
     {
       "name": "le271-review-names-no-way-out",
       "claim": "Before the yes the review of a correction says that no button bills it and that it is settled by hand (silent harm: 32.00 nobody asks for).",
-      "file": "apps/web/src/time-correction.ts",
+      "file": "packages/runtime/src/time-words.ts",
       "original": "        ...(about.approval === 'never' && act !== 'remove'",
       "replacement": "        ...(about.approval === undefined && act !== 'remove'",
       "test": {

@@ -139,6 +139,17 @@ test('an archive names the kinds and the first three, and never a kind that may 
     ])!,
     /used by: Jobs J-1, J-2, J-3 and more\./u,
   );
+  // Lines come in no order of their own: the sentence has one.
+  for (const names of [
+    ['Width', 'Length', 'Bolt 10', 'Bolt 9'],
+    ['Bolt 9', 'Length', 'Width', 'Bolt 10'],
+  ])
+    assert.match(
+      blockedBySentence([
+        { label: 'Results', line: true, found: found(names) },
+      ])!,
+      /still has lines: Results Bolt 9, Bolt 10, Length and more\./u,
+    );
   assert.equal(
     blockedBySentence([{ label: 'Payslips', line: false, found: null }]),
     null,
@@ -164,4 +175,10 @@ test('a message that says itself what happened keeps its words; only general wor
     body('InventoryPostingError', 'INVENTORY_STOCK_BOOKED'),
     />Not done<.*This stock is booked/u,
   );
+});
+
+test('BATCH-282: a step of which it is not known whether it was done is never said to have done nothing', () => {
+  const said = refusalWords(new Error('step.notKnown'));
+  assert.equal(said?.certain, false);
+  assert.match(said!.sentence, /not known yet whether this was done/u);
 });

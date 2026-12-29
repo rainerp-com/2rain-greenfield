@@ -21,6 +21,9 @@ import {
 } from '../../packages/customization/src/index.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, seededId, worldOver } from '../agent/agent-world.js';
+import { tickPresses } from '../helpers/tick-pages.js';
+import { tickedButton } from '../helpers/ticked-buttons.js';
+import { pageText } from '../helpers/visible-text.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -85,7 +88,10 @@ function designs() {
     },
   );
   assert.ok(holding.status === 'drafted', JSON.stringify(holding));
-  return [invoicing, receiving, holding.change];
+  return {
+    changes: [invoicing, receiving, holding.change],
+    authored: over(over(invoiced, receiving), holding.change),
+  };
 }
 
 test(
@@ -109,7 +115,8 @@ test(
             const live = await opened.service.activate(drafted.patchId);
             assert.equal(live.status, 'activated', JSON.stringify(live));
           };
-          for (const change of designs()) await ship(change);
+          const { changes, authored } = designs();
+          for (const change of changes) await ship(change);
           const target = (await opened.service.targets()).boards?.find(
             (b) => b.frame.entityId === `${NS}entity.${ORDER}`,
           );
@@ -119,7 +126,14 @@ test(
             'Order board',
             defaultBoardChoices(target),
           );
-          await ship(board);
+          // TICK-ACT-1: the same move, over the ticked rows of the orders' list.
+          const ticked = tickedButton(authored, {
+            list: `${NS}surface.${ORDER}_list`,
+            label: 'Close the ticked orders',
+            action: `${NS}operation.${ORDER}_action_close`,
+            together: 'each',
+          });
+          await ship({ kind: 'changeSet', patches: [board, ticked] });
 
           // Fixture state: the company's books, one account for each role.
           const { tenantId, environmentId } = app.runtime.identity;
@@ -278,6 +292,33 @@ test(
               'the board closes a record without a word about the money it holds',
             );
 
+          // Its ticked row says the same, and the yes covers it.
+          const list = new URL('/', app.baseUrl);
+          list.searchParams.set('surface', `${NS}surface.${ORDER}_list`);
+          list.searchParams.set(
+            `${NS}parameter.${ORDER}_list_legal_entity_scope`,
+            COMPANY,
+          );
+          const { tick, yes } = tickPresses(async (form) => {
+            const response = await fetch(list, {
+              headers: {
+                cookie: manager,
+                ...(form && { origin: list.origin }),
+              },
+              ...(form && {
+                method: 'POST',
+                body: new URLSearchParams(form),
+              }),
+            });
+            return { status: response.status, html: await response.text() };
+          }, 'Close the ticked orders');
+          const read = await tick([order]);
+          assert.match(
+            pageText(read.html),
+            /Still booked as held for this record and owed back: CAD 300\.00\. .* first release the money from the receipt and void the hold\./u,
+            'an order is closed from a list without a word about the money it holds',
+          );
+
           // Released, not voided: the books still owe it back.
           const [line] = await world.list(
             `${NS}query.custom_hold_allocation_list`,
@@ -295,6 +336,18 @@ test(
             (await review('Open', 'Close')).warning ?? '',
             /owed back: CAD 300\.00\. .* first void the hold/u,
             'the board passes over money released but not voided',
+          );
+          // The yes was given to other words: it is asked again, and not closed.
+          const late = await fetch(list, {
+            method: 'POST',
+            headers: { cookie: manager, origin: list.origin },
+            body: new URLSearchParams(yes(read)),
+          });
+          const again = pageText(await late.text());
+          assert.match(again, /changed since you read it/u);
+          assert.match(
+            again,
+            /owed back: CAD 300\.00\. .* first void the hold/u,
           );
 
           // Void: nothing is held, so the board closes it without a warning.

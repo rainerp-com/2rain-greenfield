@@ -11,6 +11,7 @@ import test from 'node:test';
 
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { engineForm, engineHttp } from '../helpers/engine-press.js';
 import { SECTION_STEPS, sectionWorld } from '../helpers/parts-by-section.js';
 import { JOB, PART, SECTION } from '../helpers/proof2-make-build.js';
 import { withMakeWorld } from '../helpers/proof2-make-open.js';
@@ -145,6 +146,12 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         );
         assert.deepEqual(await s.agree(first, rail, await preview(gate)), {
           kind: 'refused',
+          reason: 'otherRecord',
+        });
+        // The yes to one section is no yes to another one.
+        const other = await s.section('Post', p);
+        assert.deepEqual(await s.agree(first, other, await preview(gate)), {
+          kind: 'refused',
           reason: 'changed',
         });
         await stands(frame);
@@ -171,52 +178,58 @@ test('a saved line goes to another section by one button and one yes', (t) =>
     await t.test(
       'the button, the page and the yes, as a person presses them',
       async () => {
-        const html = async (path: string) =>
-          (await fetch(new URL(path, baseUrl), { headers: MANAGER })).text();
+        const { open, post, review: reviewed } = engineHttp(baseUrl, MANAGER);
         const record = await (
           await fetch(w.urlOf(JOB, job.id), { headers: MANAGER })
         ).text();
-        const href = [
-          ...record.matchAll(/data-line-move href="([^"]+)"[^>]*>([^<]+)</gu),
+        // The button stands beside the line, under the name the design has.
+        const [, path, actionId, label] = [
+          ...record.matchAll(
+            /<form method="post" class="step-button" action="([^"]+)"><input type="hidden" name="stepButton" value="([^"]+)"><button[^>]*>([^<]+)</gu,
+          ),
         ].find((m) => m[1]!.includes(first))!;
-        assert.equal(href[2], 'Change “For section”');
-        const plain = (path: string) => path.replaceAll('&amp;', '&');
-        const choose = await html(plain(href[1]!));
-        assert.match(words(choose), /Line 1 of .*counts for: Sections Frame/u);
-        const to = /data-line-move-choices><li><a href="([^"]+)"/u.exec(
-          choose,
-        )![1]!;
-        const review = await html(plain(to));
+        assert.equal(label, 'Change “For section”');
+        const line = path!.replaceAll('&amp;', '&');
+        const choose = await open(line, actionId!);
+        assert.match(words(choose.html), /Counts for Sections Frame/u);
+        assert.match(choose.html, />Sections Gate<\/option>/u);
+        const review = await reviewed(line, actionId!, { to: gate });
         assert.match(
-          words(review),
-          /CAD 22\.05, what its parts have cost so far, leaves Sections Frame and comes to Sections Gate\. It counts from \d+ \w+ \d{4}\. The months before stay/u,
+          words(review.html),
+          /Counts for Sections Frame Sections Gate.*CAD 22\.05, what its parts have cost so far, leaves Sections Frame and comes to Sections Gate\. It counts from \d+ \w+ \d{4}\. The months before stay/u,
         );
-        const form = new URLSearchParams(
-          [...review.matchAll(/name="(lineMove\w+)" value="([^"]+)"/gu)].map(
-            (m) => [m[1]!, m[2]!],
+        const form = engineForm(review.html, 'review');
+        assert.equal(
+          (await post(line, form, 'https://elsewhere.example')).status,
+          400,
+        );
+        await stands(frame);
+        // Pressed twice at the same moment: it moves once, and both answers say
+        // where the line stands now. None says that nothing was done.
+        const both = await Promise.all([post(line, form), post(line, form)]);
+        for (const { status, html } of both) {
+          assert.equal(status, 200, words(html));
+          assert.match(words(html), /ine.* counts for Sections Gate now/u);
+        }
+        assert.ok(
+          both.some(({ html }) =>
+            /Line 1 of .* counts for Sections Gate now/u.test(words(html)),
           ),
         );
-        const post = (origin: string) =>
-          fetch(new URL(plain(to), baseUrl), {
-            method: 'POST',
-            headers: {
-              ...MANAGER,
-              origin,
-              'content-type': 'application/x-www-form-urlencoded',
-            },
-            body: form.toString(),
-          });
-        assert.equal((await post('https://elsewhere.example')).status, 400);
-        await stands(frame);
-        const done = await (await post(new URL(baseUrl).origin)).text();
-        assert.match(words(done), /Line 1 of .* counts for Sections Gate now/u);
         await stands(gate);
         assert.deepEqual(await s.parts(SECTION, gate), ['29.40']);
-        // Pressed twice: nothing moves again.
+        // The answer was lost and the same form comes again: it says what it
+        // did, and nothing moves again.
         assert.match(
-          words(await (await post(new URL(baseUrl).origin)).text()),
+          words((await post(line, form)).html),
+          /done already by this very form\. Nothing was done a second time\. The line counts for Sections Gate now/u,
+        );
+        // Another form finds the line there.
+        assert.match(
+          words((await post(line, { ...form, stepKey: randomUUID() })).html),
           /stands there already/u,
         );
+        assert.deepEqual(await s.parts(SECTION, gate), ['29.40']);
       },
     );
     await t.test(
@@ -235,6 +248,28 @@ test('a saved line goes to another section by one button and one yes', (t) =>
         const closed = await s.agree(first, frame, await preview(frame));
         assert.deepEqual(closed, { kind: 'refused', reason: 'state' });
         await stands(gate);
+      },
+    );
+    await t.test(
+      'parts of 58.80 go from the first section to the second: 58.80 less there, 58.80 more here, the job unchanged',
+      async () => {
+        const hinge = await w.item('HINGE');
+        await (await w.buy([[hinge, '10', '14.7']])).receive();
+        const porch = await s.project('Porch');
+        const one = await s.section('One', porch);
+        const two = await s.section('Two', porch);
+        const order = await w.job('W-58', [], {}, { project: porch }, false);
+        const parts = await s.line(order.id, 1, hinge, '4', one);
+        await w.move(JOB, order.id, 'open');
+        await w.take(order.id);
+        assert.deepEqual(await s.parts(SECTION, one), ['58.80']);
+        const together = await s.parts(JOB, order.id);
+        assert.deepEqual(together, ['58.80']);
+        const seen = await s.moveLine(parts, two);
+        assert.deepEqual(seen.cost, [{ currency: 'CAD', amount: '58.80' }]);
+        assert.deepEqual(await s.parts(SECTION, one), [], 'nothing is left');
+        assert.deepEqual(await s.parts(SECTION, two), ['58.80']);
+        assert.deepEqual(await s.parts(JOB, order.id), together);
       },
     );
     await t.test('without the right to edit the line: no button', async () => {

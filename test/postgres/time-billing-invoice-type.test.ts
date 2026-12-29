@@ -30,7 +30,7 @@ import {
 } from '../helpers/time-billing-fixture.js';
 import { timeBillingWorld } from '../helpers/time-billing-world.js';
 import { nameFor } from '../helpers/time-correctors.js';
-import { wallMinute } from '../../apps/web/src/time-correction.js';
+import { wallMinute } from '../../packages/runtime/src/time-words.js';
 
 const LINE = '2 h at CAD 90.00 an hour, 3 Feb 2025';
 

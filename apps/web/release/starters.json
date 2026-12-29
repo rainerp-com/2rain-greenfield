@@ -213,7 +213,7 @@
         "id": "buying-list",
         "kind": "parts",
         "name": "Order from the buying list",
-        "about": "Items ticked on the Buying worklist become drafts of Purchase orders, one for each supplier: the item’s preferred supplier, else the last one, at the last price paid. A person reads and may change every draft before it is made. Nothing is sent or received.",
+        "about": "Adds the list “What to order” with its button “Order”: the items ticked there become drafts of Purchase orders, one for each supplier: the item’s preferred supplier, else the last one, at the last price paid. A person reads and may change every draft before it is made. Nothing is sent or received.",
         "needs": ["purchase-orders"],
         "parts": [
           {
@@ -243,6 +243,10 @@
                 "lines": true
               }
             }
+          },
+          {
+            "form": "readyList",
+            "source": "northstar.buying:source.to_order"
           }
         ]
       },

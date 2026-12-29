@@ -17,6 +17,7 @@ import { labourCostPeople } from './declare-labour-cost.js';
 import { catalogDefinition } from '../catalog-definition.js';
 import type { declareCorrectedTimeCredit } from './document-generation.js';
 import { linkTarget, recordComposition } from './editor.js';
+import { copyEngineButtons } from './engine-buttons.js';
 import {
   type Json,
   type Outcome,
@@ -287,5 +288,6 @@ export function applyTimeCorrections(
       },
     ],
   });
+  copyEngineButtons(authored, patch.buttons);
   return addCredit();
 }

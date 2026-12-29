@@ -26,7 +26,7 @@ import {
   linkStaffRecord,
 } from './owner-clicks-repair.js';
 import { ownList } from './owner-clicks-starter.js';
-import { ownerClicks, type OwnerClicks } from './owner-clicks.js';
+import { lineOf, ownerClicks, type OwnerClicks } from './owner-clicks.js';
 import {
   withStaffBrowser,
   type BrowserStaffFixture,
@@ -73,6 +73,10 @@ export async function withThreeInOne(
     readonly place?: (authored: Record<string, unknown>) => void;
     /** Another company of the same kind; the configured one unless given. */
     readonly initial?: () => ReturnType<typeof threeInOneInitial>;
+    /** FORTY-AGAIN-1: the customer's own pages too, on which a paper is signed. */
+    readonly signing?: true;
+    /** FORTY-AGAIN-1: the owner's page, before anything is clicked. */
+    readonly onPage?: (page: Page) => void;
   } = {},
 ) {
   const clock = phaseClock();
@@ -100,14 +104,40 @@ export async function withThreeInOne(
         const browser = await launchStaffBrowser(f);
         f.review!.onClose(() => browser.close());
         const { page } = await ownerPageFor(browser, f);
+        options.onPage?.(page);
         const o = ownerClicks(page, f.realm.erpOrigin, f.realm.identityOrigin);
         people.push(o);
         recording = true;
         await o.watch();
-        const compare = () => {
+        // A page that has just loaded may still have a font on its way: what
+        // the browser has already sent gets ten seconds to reach the listener.
+        // A request that never arrives fails as before.
+        const compare = async () => {
+          const asked = people.flatMap((one) => one.takeRequests());
+          const onTheWay = () => {
+            const dropped = people.flatMap((one) => one.aborted());
+            const received = new Map<string, number>();
+            for (const { method, path } of requests)
+              received.set(
+                `${method} ${path}`,
+                (received.get(`${method} ${path}`) ?? 0) + 1,
+              );
+            return asked.some((sent) => {
+              const left = received.get(sent) ?? 0;
+              received.set(sent, left - 1);
+              return left <= 0 && !dropped.includes(sent);
+            });
+          };
+          for (
+            const deadline = Date.now() + 10_000;
+            onTheWay() && Date.now() < deadline;
+          ) {
+            await page.waitForTimeout(50);
+            asked.push(...people.flatMap((one) => one.takeRequests()));
+          }
           assertBrowserOnly(
             requests.splice(0),
-            people.flatMap((one) => one.takeRequests()),
+            asked,
             people.flatMap((one) => one.aborted()),
           );
         };
@@ -122,7 +152,7 @@ export async function withThreeInOne(
             people.push(person);
           },
           unwatched: async (work, again = true) => {
-            compare();
+            await compare();
             compared = true;
             recording = false;
             try {
@@ -135,7 +165,7 @@ export async function withThreeInOne(
           },
         });
         for (const one of people) one.assertClean('during the daily work');
-        if (!compared) compare();
+        if (!compared) await compare();
         for (const one of people) one.stop();
         const { rows } = await f.pool.query<{ size: string }>(
           'SELECT pg_database_size(current_database())::text AS size',
@@ -149,6 +179,8 @@ export async function withThreeInOne(
         clientAddresses: true,
         debts,
         initial,
+        // The owner's own rights send the document (DOC-GRANTS-1).
+        ...(options.signing && { signing: [] }),
         onErpRequest: ({ method, path }) => {
           if (recording) requests.push({ method, path });
         },
@@ -828,7 +860,7 @@ export async function buyTogether(
     await o.fill(`${line.at} unit`, 'EA');
     await o.choose(`${line.at} product`, line.search, line.item);
     await o.choose(`${line.at} stock location`, 'North', 'North depot');
-    await o.choose(`${line.at} origin`, 'Goods', line.description);
+    await o.choose(`${line.at} origin`, 'Goods', lineOf(line.description));
   }
   await o.press('Save draft');
   const receipt = o.record();

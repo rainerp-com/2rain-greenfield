@@ -135,15 +135,11 @@ test('jobs number themselves, by clicking', { timeout: 900_000 }, async (t) => {
           await open(VISITS, visit);
           assert.match(await said(), /Gate/u);
           await page.goto(`${app.baseUrl}/?surface=${N}surface.${JOBS}_list`);
-          await page
-            .getByRole('link', {
-              name: 'Give numbers to the 2 records without one',
-            })
-            .click();
+          await page.getByRole('button', { name: 'Give numbers (2)' }).click();
           await page.waitForLoadState('load');
           assert.match(
             await said(),
-            /2 records of “Jobs” have no number\. They get J-0101 to J-0102/u,
+            /2 records of “Jobs”.*none J-0101 to J-0102/u,
           );
           await page.getByRole('button', { name: 'Give numbers' }).click();
           await page.waitForLoadState('load');
@@ -151,7 +147,7 @@ test('jobs number themselves, by clicking', { timeout: 900_000 }, async (t) => {
             await said(),
             /2 records got their number: J-0101 to J-0102\. Every record has its number\./u,
           );
-          await page.getByRole('link', { name: 'Back to the list' }).click();
+          await page.getByRole('link', { name: 'Back', exact: true }).click();
           await page.waitForLoadState('load');
           const row = page.locator('main tr', { hasText: 'Gate' });
           assert.equal(
@@ -183,16 +179,18 @@ test('jobs number themselves, by clicking', { timeout: 900_000 }, async (t) => {
             page.on('request', (request) => {
               if (request.method() === 'POST') sent += 1;
             });
-            await page.goto(
-              `${app.baseUrl}/?numbers=${N}entity.${JOBS}&company=${COMPANY}`,
-            );
+            await page.goto(`${app.baseUrl}/?surface=${N}surface.${JOBS}_list`);
+            await page
+              .getByRole('button', { name: 'Give numbers (200)' })
+              .click();
+            await page.waitForLoadState('load');
             assert.match(
               await said(),
-              /They get J-0103 to J-0302.*After your press the page goes on by itself/u,
+              /none J-0103 to J-0302.*After your press the page goes on by itself/u,
             );
             await page.getByRole('button', { name: 'Give numbers' }).click();
             await page
-              .locator('[data-numbers-none]')
+              .getByText('Every record has its number.')
               .waitFor({ timeout: 120_000 });
             assert.match(
               await said(),

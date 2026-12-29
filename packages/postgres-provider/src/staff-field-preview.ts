@@ -71,6 +71,7 @@ import {
   customerCreditRefundPreview,
   refundReferenceTargets,
   heldReferenceTargets,
+  withoutReturning,
 } from '@north-star/customization';
 import {
   trustedContextForRequestRuntimeView,
@@ -213,7 +214,9 @@ export async function savedStaffChanges(
         )
           continue;
         try {
-          changes.push(JSON.parse(row.payload.toString('utf8')));
+          changes.push(
+            withoutReturning(JSON.parse(row.payload.toString('utf8'))),
+          );
         } catch {
           continue;
         }
@@ -1550,6 +1553,8 @@ export async function staffRefundPreview(
   request?: unknown,
   /** DEPOSIT-HOLD-1: also read which records the money may be held for. */
   holds = false,
+  /** BILL-CONTROL-1: and money paid to a supplier, where that is open. */
+  supplierMoney = false,
 ) {
   const authored = releaseAuthored(definition);
   const credits = await readableRefundReferences(queries, view, authored);
@@ -1565,7 +1570,12 @@ export async function staffRefundPreview(
         )
       : [];
   const readable = [...credits, ...held];
-  return customerCreditRefundPreview(authored, readable, request);
+  return customerCreditRefundPreview(
+    authored,
+    readable,
+    request,
+    supplierMoney,
+  );
 }
 
 /**
@@ -1629,6 +1639,7 @@ export function staffRefundDisplay(
     credit: choice.credit,
     label: choice.label,
     customerLabel: choice.customerLabel,
+    ...(choice.supplier && { supplier: choice.supplier }),
   }));
   // DEPOSIT-HOLD-1: named only when there is one, so a refund-only page is
   // unchanged.
@@ -1660,6 +1671,8 @@ export function staffRefundDisplay(
       ...(refund.heldFor === undefined
         ? {}
         : { heldFor: refund.heldFor, heldForLabel: refund.heldForLabel }),
+      ...(refund.supplier && { supplier: refund.supplier }),
+      ...(refund.standsOn && { standsOn: refund.standsOn }),
     },
   };
 }

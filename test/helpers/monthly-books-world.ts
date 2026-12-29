@@ -77,7 +77,7 @@ function fieldsOf(html: string): Record<string, string> {
 export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
-  run: (w: Awaited<ReturnType<typeof worldOf>>) => Promise<void>,
+  run: (w: MonthlyBooksWorld) => Promise<void>,
 ) {
   const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
@@ -95,7 +95,10 @@ export async function withMonthlyBooks(
         tenantSlug: slug,
       });
       try {
-        await run(await worldOf(app, pool, slug, databaseUrl));
+        await run({
+          ...(await worldOf(app, pool, slug, databaseUrl)),
+          compiledApplication,
+        });
       } finally {
         await app.close();
       }
@@ -377,14 +380,16 @@ async function worldOf(
       company: string = COMPANY,
       /** BATCH-272: its tax code, where bills have tax. */
       code?: string,
+      /** TICK-ACT-1: another type of bill of the same shape. */
+      type = 'custom_office_bill',
     ) {
-      const own = (local: string) => `${NS}:field.custom_office_bill_${local}`;
+      const own = (local: string) => `${NS}:field.${type}_${local}`;
       const recordId = randomUUID();
       const made = async (local: string, input: Json) => {
         const done = await world.invoke(local, input as never);
         assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
       };
-      await made('custom_office_bill_create', {
+      await made(`${type}_create`, {
         recordId,
         legalEntityId: company,
         values: {
@@ -392,9 +397,9 @@ async function worldOf(
           [own('currency')]: 'CAD',
           [own('document_date')]: date,
         },
-        relations: { [`${NS}:relation.custom_office_bill_supplier`]: supplier },
+        relations: { [`${NS}:relation.${type}_supplier`]: supplier },
       });
-      await made('custom_office_bill_lines_create', {
+      await made(`${type}_lines_create`, {
         recordId: randomUUID(),
         legalEntityId: company,
         values: {
@@ -404,10 +409,10 @@ async function worldOf(
           ...(code && { [own('lines_tax_code')]: code }),
         },
         relations: {
-          [`${NS}:relation.custom_office_bill_lines_parent`]: recordId,
+          [`${NS}:relation.${type}_lines_parent`]: recordId,
         },
       });
-      await this.issue('custom_office_bill', recordId, undefined, company);
+      await this.issue(type, recordId, undefined, company);
       return recordId;
     },
     /** Every document of a type: name, amount, still open, and its state. */
@@ -454,4 +459,7 @@ async function worldOf(
     },
   };
 }
-export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>>;
+export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
+  /** What the application was started with, for a test that changes it. */
+  readonly compiledApplication: ReturnType<typeof rentalApplication>;
+};

@@ -1474,7 +1474,14 @@ test(
             async () => {
               const owner = await company();
               const day = await today(owner);
-              const start = day.slice(0, 8) + '01';
+              // No period may be due yet: on the last day of a month its own
+              // is, so there the first one is the month that comes.
+              const thisMonth = day.slice(0, 8) + '01';
+              const nextMonth = recognitionEnd(thisMonth, { periods: 1 });
+              const start =
+                Date.parse(nextMonth) - Date.parse(day) > 86_400_000
+                  ? thisMonth
+                  : nextMonth;
               const next = recognitionEnd(start, { periods: 3 });
               const until = new Date(
                 Date.parse(next + 'T00:00:00Z') - 86_400_000,

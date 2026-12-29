@@ -35,7 +35,7 @@
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "a right that is missing shows no figure and no name",
-          "expected": "1860.00"
+          "expected": "1,860.00"
         },
         {
           "file": "test/postgres/report-opens.test.ts",
@@ -57,12 +57,12 @@
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "540.00 opens its two invoices of 270.00",
-          "expected": "1230.00"
+          "expected": "1,230.00"
         },
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "void papers, asked for on the page",
-          "expected": "1230.00"
+          "expected": "1,230.00"
         },
         {
           "file": "test/postgres/report-opens.test.ts",
@@ -72,7 +72,7 @@
         {
           "file": "test/postgres/report-opens.test.ts",
           "name": "each cell of a pivot opens its own",
-          "expected": "1860.00"
+          "expected": "1,860.00"
         }
       ]
     },
@@ -165,8 +165,8 @@
       "name": "ro1-closed-in-the-worker",
       "claim": "A signed-in owner cannot choose what a paper was raised from until it is opened.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked'],\n",
-      "replacement": "    addReportRevision: ['kind=chart'],\n",
+      "original": "    addReportRevision: ['kind=chart', 'raised', 'booked', 'sourceId'],\n",
+      "replacement": "    addReportRevision: ['kind=chart', 'sourceId'],\n",
       "test": {
         "files": ["test/unit/staff-review-kinds.test.ts"]
       },
@@ -186,7 +186,7 @@
     {
       "name": "ro1-closed-in-the-database",
       "claim": "Nor can a worker that forgot it.",
-      "file": "db/migrations/0372_fee_with_time.sql",
+      "file": "db/migrations/0397_going_out.sql",
       "original": "      ('addReportRevision','$.**.raised'),\n",
       "replacement": "",
       "test": {

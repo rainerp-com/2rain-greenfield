@@ -1,3 +1,4 @@
+import { engineSourceIndex } from './engine-sources.js';
 import { linesEditedBy } from './own-lines.js';
 import {
   bindOpenItemDetail,
@@ -487,6 +488,12 @@ function normalizeParsed(
             grants: {
               operations: sortedStrings(workflow.grants.operations),
               queries: sortedStrings(workflow.grants.queries),
+              ...(workflow.grants.proposes && {
+                proposes: sortedStrings(workflow.grants.proposes),
+              }),
+              ...(workflow.grants.reads && {
+                reads: sortedStrings(workflow.grants.reads),
+              }),
             },
           }))
           .sort((left, right) =>
@@ -724,6 +731,20 @@ function normalizeParsed(
           ),
         ),
       }),
+    // INTERCO-BILL-1: emitted only when declared, so omission keeps every byte.
+    ...(authored.languageVersion === 'v6' &&
+      authored.ownCompanyBills && {
+        ownCompanyBills: authored.ownCompanyBills
+          .map((one) => ({
+            ...one,
+            copies: [...one.copies].sort((left, right) =>
+              compareCodeUnits(left.to, right.to),
+            ),
+          }))
+          .sort((left, right) =>
+            compareCodeUnits(left.invoiceEntityId, right.invoiceEntityId),
+          ),
+      }),
     // SMALL-GAPS-271: emitted only when declared, so omission keeps every byte.
     ...(authored.languageVersion === 'v6' &&
       authored.orderedCosts && {
@@ -752,6 +773,9 @@ function normalizeParsed(
           compareCodeUnits(left.roleKey, right.roleKey),
         ),
       }),
+    // SCREENS-UPGRADE-1: emitted only when declared.
+    ...(authored.languageVersion === 'v6' &&
+      authored.companyLook && { companyLook: { ...authored.companyLook } }),
     ...(authored.languageVersion === 'v6' &&
       authored.stepDeadlines && {
         stepDeadlines: [...authored.stepDeadlines].sort(
@@ -767,11 +791,20 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // GOING-OUT-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.farDates && {
+        farDates: [...authored.farDates].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // IMPORT-FILE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.fileImports && {
-        fileImports: [...authored.fileImports].sort((left, right) =>
-          compareCodeUnits(left.entityId, right.entityId),
+        fileImports: [...authored.fileImports].sort(
+          (left, right) =>
+            compareCodeUnits(left.entityId, right.entityId) ||
+            compareCodeUnits(left.id ?? '', right.id ?? ''),
         ),
       }),
     // RECORD-FOLLOWS-1: emitted only when declared.
@@ -1851,6 +1884,8 @@ function validateSemantics(
   validateReferenceLocality(packageRevision, diagnostics);
   if (packageRevision.languageVersion === 'v6')
     validateReportSources(packageRevision, diagnostics);
+  // Read when the first report asks, and once for all of them.
+  const sources = engineSourceIndex(packageRevision);
   if (packageRevision.languageVersion === 'v6')
     for (const surface of packageRevision.surfaces) {
       if (surface.openItemAccount && surface.lifecycle === 'active') {
@@ -1896,7 +1931,7 @@ function validateSemantics(
         surface.surfaceId !==
           reportId.replace(':report.custom_', ':surface.custom_report_')
           ? reportId
-          : reportBindingProblem(packageRevision, body);
+          : reportBindingProblem(packageRevision, body, sources);
       if (problem)
         diagnostics.push(
           diagnostic(

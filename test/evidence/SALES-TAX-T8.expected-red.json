@@ -552,7 +552,7 @@
     {
       "name": "t8-minus-stays-a-number",
       "claim": "A figure below zero stays a number in the spreadsheet.",
-      "file": "apps/web/src/tax-report.ts",
+      "file": "apps/web/src/list-declaration.ts",
       "original": "? value : csvCell(value)",
       "replacement": "? csvCell(value) : csvCell(value)",
       "test": {
