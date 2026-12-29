@@ -329,7 +329,7 @@
     {
       "name": "outside-visitor-count-asks-whose-door",
       "claim": "How many records go out by a door is told only to the person whose door it is.",
-      "file": "db/migrations/0396_outside_visitor.sql",
+      "file": "db/migrations/0397_outside_lines.sql",
       "original": "      AND (x.company_id, x.holder_principal_id) = (company, s.principal_id)\n",
       "replacement": "",
       "test": {
