@@ -80,7 +80,7 @@ export async function firstStock(w: PartForRecordWorld, pool: Pool) {
   const confirm = async (
     args: Readonly<Record<string, string>>,
     who: Person = w.manager,
-    company = COMPANY,
+    company: string = COMPANY,
   ) => {
     const input = {
       recordId: company,
