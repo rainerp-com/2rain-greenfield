@@ -222,12 +222,15 @@ test('an amount a step adds to a line stays with who may read what it came from'
           0,
           `found by ${figure}`,
         );
-      for (const fieldId of [WEAR, USE])
+      for (const fieldId of [WEAR, USE]) {
+        const sort = [{ fieldId, direction: 'ascending' }];
+        assert.ok((await w.list(ana, CHARGE, { sort })).records.length);
         await assert.rejects(
-          w.list(ben, CHARGE, { sort: [{ fieldId, direction: 'asc' }] }),
+          w.list(ben, CHARGE, { sort }),
           SharedListContractError,
           `sorted by ${fieldId}`,
         );
+      }
     },
   );
 
