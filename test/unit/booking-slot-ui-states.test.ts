@@ -4,7 +4,7 @@
  * booked. Unit: the member's apply (C1, C2, C6), the compiler's admission (C3,
  * a limit on Cancel), the reader floor, the screen form and the AI drafter
  * drafting the same member, the preview sentences, the refusal sentence and
- * T5 over the shipped release (C4). The writer's enforcement is in
+ * T5 over the frozen design (C4). The writer's enforcement is in
  * test/postgres/booking-slot-ui-states.test.ts.
  */
 import '../helpers/use-orders-design.js';
@@ -455,11 +455,11 @@ test('the screen form and the AI drafter draft the same limitBookingStates membe
   assert.deepEqual((fromModel as { patch: unknown }).patch, f.limit);
 });
 
-// ---- T5 over the shipped release (C4) ----
+// ---- T5 over the frozen design (C4): its pages have the most Tasks ----
 
-test('every Task offered on the shipped release’s record pages before T5 is offered after', () => {
+test('every Task offered on the frozen design’s record pages before T5 is offered after', () => {
   // T5 evaluates only step 1, only when it runs on the page's own record and
-  // reads back the page's type. Over the shipped release every such guard is
+  // reads back the page's type. Over the frozen design every such guard is
   // one the bare command already carried, and evaluates on a record image
   // (never "unsupported", which would withhold the Task); later steps, such as
   // a counter sale's reserve and ship, are never evaluated.

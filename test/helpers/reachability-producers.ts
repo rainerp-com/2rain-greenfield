@@ -164,6 +164,7 @@ export const reachabilityProducers = [
     'test/unit/task-refusal-certainty.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/stored-release-reads-shipped.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',
@@ -752,6 +753,7 @@ export const reachabilityProducers = [
     'test/compiler/report-company-access.test.ts',
     'test/compiler/report-analysis.test.ts',
     'test/compiler/app-size-limits.test.ts',
+    'test/compiler/shipped-design-censuses.test.ts',
   ]),
   nodeProducer('performance', 'performance', 'test:performance', [
     'test/compiler/performance-budget.test.ts',

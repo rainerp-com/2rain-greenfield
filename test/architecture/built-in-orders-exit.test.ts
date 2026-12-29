@@ -6,7 +6,7 @@
  * the application as it ships.
  */
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -24,6 +24,7 @@ import {
 import { workflowAuthoringRules } from '../../packages/postgres-provider/src/workflow-compile.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import { readUnboundPermissionAcknowledgementFor } from '../../apps/web/scripts/unbound-permission-acknowledgement.js';
+import { frozenDesignUsers } from '../helpers/frozen-design-users.js';
 import { compileRental } from '../helpers/line-totals-fixture.js';
 import { tryStepsOn } from '../helpers/three-in-one-setup.js';
 
@@ -213,14 +214,55 @@ test('BUILT-IN-OUT-1: the prices of the catalog do not take Undo from a rename',
   assert.deepEqual(because('party_default_currency'), ['readByConsumer']);
 });
 
-/** Tests, and the servers they start, of posting code that still recognises the old records. */
-const STILL_ON_THE_OLD_DESIGN = 418;
+/** Tests, by themselves or through a helper or a server they start, of posting
+ * code that still recognises the old records. */
+const STILL_ON_THE_OLD_DESIGN = 'test/architecture/frozen-design-users.json';
 
 test('BUILT-IN-OUT-1: fewer and fewer tests need the frozen design', () => {
-  const users = globSync(['test/**/*.ts', 'apps/web/test/browser/*.ts']).filter(
-    (file) =>
-      /^import .*use-orders-design\.js';$/mu.test(readFileSync(file, 'utf8')),
+  const told = JSON.parse(readFileSync(STILL_ON_THE_OLD_DESIGN, 'utf8')) as {
+    readonly tests: readonly string[];
+  };
+  const found = frozenDesignUsers();
+  // MAY ONLY LOSE LINES: a new test runs on the application as it ships.
+  assert.deepEqual(
+    found.filter((file) => !told.tests.includes(file)),
+    [],
+    `${STILL_ON_THE_OLD_DESIGN} may only lose lines: make this test run on a company's own records`,
   );
-  // MAY ONLY SHRINK: a new test runs on the application as it ships.
-  assert.equal(users.length, STILL_ON_THE_OLD_DESIGN);
+  assert.deepEqual(
+    told.tests.filter((file) => !found.includes(file)),
+    [],
+    `take these lines out of ${STILL_ON_THE_OLD_DESIGN}: they no longer need the frozen design`,
+  );
+  assert.deepEqual(told.tests, [...new Set(told.tests)].sort());
+});
+
+test('BUILT-IN-OUT-1: a test is found through its helpers and the servers it starts', () => {
+  // Not written out, or this very test would be found.
+  const design = ['use', 'orders', 'design.js'].join('-');
+  const files: Record<string, string> = {
+    'test/helpers/a-suite.ts': `import './${design}';`,
+    'test/helpers/a-server.ts': "import * as suite from './a-suite.js';",
+    'test/helpers/a-later.ts': "await import('./a-suite.js');",
+    'test/unit/by-itself.test.ts': `import { x } from '../helpers/${design}';`,
+    'test/unit/by-helper.test.ts': "export * from '../helpers/a-suite.js';",
+    'test/unit/by-later.test.ts': "import '../helpers/a-later.js';",
+    'apps/web/test/browser/by-server.spec.ts':
+      "spawn('node', [\n  'test/helpers/a-server.ts',\n]);",
+    'test/unit/by-type.test.ts':
+      "import type { x } from '../helpers/a-suite.js';",
+    'test/unit/by-word.test.ts': '// see use-orders-design\nconst x = 1;',
+  };
+  assert.deepEqual(
+    frozenDesignUsers(
+      (file) => files[file] ?? null,
+      Object.keys(files).filter((file) => /\.(?:test|spec)\.ts$/u.test(file)),
+    ),
+    [
+      'apps/web/test/browser/by-server.spec.ts',
+      'test/unit/by-helper.test.ts',
+      'test/unit/by-itself.test.ts',
+      'test/unit/by-later.test.ts',
+    ],
+  );
 });

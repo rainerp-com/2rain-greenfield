@@ -4,6 +4,7 @@
  * functions, in a company with stock in the books. The expected cents are this
  * file's own arithmetic, never the code under test.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { COMPANY } from '../agent/agent-world.js';

@@ -5,7 +5,6 @@
  * shop and in the balance sheet, with the figures of the brief; the kinds of
  * the accounts only for who may read the books, and of one company.
  */
-import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';

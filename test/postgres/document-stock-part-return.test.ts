@@ -5,6 +5,7 @@
  * its cost is the cost the parts went out at, its journal its own new lines on
  * the accounts and the record of the issue.
  */
+import '../helpers/use-orders-design.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withStockDocuments } from '../helpers/document-stock-world.js';

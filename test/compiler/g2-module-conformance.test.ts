@@ -2285,7 +2285,7 @@ const RELEASE_SCRIPT = 'apps/web/scripts/compile-app-release.ts';
 
 type AcknowledgementEntry = { permissionId: string; resource: string };
 
-test('unbound-permission acknowledgement: the unchanged composed application builds only with its exact evaluator-binding census', () => {
+test('unbound-permission acknowledgement: the unchanged frozen design builds only with its exact evaluator-binding census', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition(),
   );

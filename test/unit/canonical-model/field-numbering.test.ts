@@ -33,7 +33,7 @@ function refused(mutate: (app: Application) => void): string {
   assert.fail('the numbering was accepted');
 }
 
-test('Sales, Purchase and shipment numbers are declared server-assigned sequences', () => {
+test('the frozen design’s Sales, Purchase and shipment numbers are declared server-assigned sequences', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition() as never,
   );

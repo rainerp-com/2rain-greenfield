@@ -14,7 +14,7 @@
       "kills": [
         {
           "file": "test/unit/prices-home.test.ts",
-          "name": "PRICES-HOME-1: a priced line is the same definition with and without the sales module",
+          "name": "PRICES-HOME-1: a priced line needs no order of the application’s own",
           "expected": "option\\.supplier"
         }
       ]

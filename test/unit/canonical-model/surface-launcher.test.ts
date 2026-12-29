@@ -130,7 +130,7 @@ function refused(mutate: (app: ReturnType<typeof application>) => void) {
   assert.fail('the declaration was accepted');
 }
 
-test('WAREHOUSE-MODE: the Warehouse is a launcher Task in navigation, its tiles open declared List views and its scan opens documents by number, then items by SKU', () => {
+test('WAREHOUSE-MODE, frozen design: the Warehouse is a launcher Task in navigation, its tiles open declared List views and its scan opens documents by number, then items by SKU', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition() as never,
   );
@@ -283,7 +283,7 @@ test('WAREHOUSE-MODE: a launcher is refused by name off a Task, over an undeclar
   );
 });
 
-test('WAREHOUSE-MODE: the period lock page offers Close and Reopen as its own operations, Reopen only while a period is closed', () => {
+test('WAREHOUSE-MODE, frozen design: the period lock page offers Close and Reopen as its own operations, Reopen only while a period is closed', () => {
   const normalized = normalizeApplicationPackage(
     composedApplicationDefinition() as never,
   );

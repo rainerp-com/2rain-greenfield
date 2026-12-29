@@ -23,8 +23,9 @@ const STOCK = deriveLineStockIds(entity(`${JOB}_lines`));
 
 /** What a person of that company does with its goods. */
 export function ownStockSteps(w: PartForRecordWorld) {
-  /** Ordered and received at a cost: [number or null, quantity, unit cost]. */
-  const arrives = async (
+  /** Ordered, and an arrival of it made ready, not yet received: [number or
+   * null, quantity, unit cost]. */
+  const arriving = async (
     item: string,
     lines: readonly (readonly [string | null, string, string])[],
     at = w.now(),
@@ -57,6 +58,11 @@ export function ownStockSteps(w: PartForRecordWorld) {
         },
       );
     await w.move(ARRIVAL, recordId, 'mark_ready');
+    return recordId;
+  };
+  /** The same, received. */
+  const arrives = async (...asked: Parameters<typeof arriving>) => {
+    const recordId = await arriving(...asked);
     await w.receive(recordId);
     return recordId;
   };
@@ -82,7 +88,7 @@ export function ownStockSteps(w: PartForRecordWorld) {
     await w.confirmTake(slip);
     return job;
   };
-  return { arrives, takes };
+  return { arriving, arrives, takes };
 }
 
 export async function withOwnStock(
