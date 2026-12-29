@@ -1,5 +1,9 @@
 import { directlyWrittenEntityIds } from '../../canonical-model/src/filtered-aggregates.js';
-import type { BoundFormulaValidation } from '../../canonical-model/src/formula-validation-bindings.js';
+import {
+  takenLimitSides,
+  type BoundFormulaValidation,
+} from '../../canonical-model/src/formula-validation-bindings.js';
+import { keptByPeople } from '../../canonical-model/src/record-stays.js';
 import type { ValidationPredicate } from '../../canonical-model/src/formula-validation.js';
 import type { VersionedNormalizedApplicationPackage } from '../../canonical-model/src/schemas.js';
 
@@ -24,6 +28,23 @@ const fieldsOf = (predicate: ValidationPredicate): readonly string[] => {
   }
 };
 
+/** Numbers of a record that an engine writes past its actions: what a return
+ * closes of its line (`line-stock-owed.ts`), and a credit limit of 0 that becomes
+ * empty when the limit begins to be asked (0302). */
+function engineWrittenFields(design: unknown): ReadonlySet<string> {
+  const found = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (typeof value !== 'object' || value === null) return;
+    const { closed, limitFieldId, no, yes } = value as Record<string, unknown>;
+    if (typeof limitFieldId === 'string') found.add(limitFieldId);
+    if (typeof closed === 'string' && yes !== undefined && no !== undefined)
+      found.add(closed);
+    Object.values(value).forEach(visit);
+  };
+  visit(design);
+  return found;
+}
+
 /**
  * TOTALS-RULE-1: why a limit on what is taken would not be asked of every
  * writer, or could make two people wait for each other; null when it holds.
@@ -34,41 +55,33 @@ export function takenLimitProblem(
   guardable: ReadonlySet<string>,
 ): string | null {
   const { targetId } = binding.rule;
-  if (directlyWrittenEntityIds(revision).has(targetId))
+  const written = directlyWrittenEntityIds(revision);
+  if (written.has(targetId))
     return 'The platform writes these records itself, so it could change what may be taken without asking the limit.';
+  const engineWritten = engineWrittenFields(revision);
+  const sides = takenLimitSides(binding.rule);
+  if (engineWritten.has(sides?.limit ?? ''))
+    return 'The platform writes this number itself, so it could change what may be taken without asking the limit. Choose a number that people fill in.';
   const machines = revision.stateMachines.filter(
     ({ lifecycle }) => lifecycle !== 'retired',
   );
-  // A customer's answer moves its record in the database itself.
-  const answered = new Set(
-    (revision.customerLinks ?? []).flatMap(({ purpose }) =>
-      'approveOperationId' in purpose
-        ? [
-            String(purpose.approveOperationId),
-            String(purpose.declineOperationId),
-          ]
-        : [],
-    ),
-  );
-  for (const { childEntityId, filter } of binding.aggregates ?? []) {
+  for (const {
+    aggregandFieldId,
+    childEntityId,
+    filter,
+  } of binding.aggregates ?? []) {
+    if (engineWritten.has(aggregandFieldId ?? ''))
+      return 'The platform writes the number this total adds up itself, so the limit would not be asked there.';
     const asked = new Set(filter ? fieldsOf(filter.predicate) : []);
+    // By people alone: no engine moves it, and no customer by a link.
     if (
       machines.some(
         (machine) =>
           machine.entity.targetId === childEntityId &&
           machine.stateField !== undefined &&
-          asked.has(machine.stateField.fieldId) &&
-          (!guardable.has(machine.machineId) ||
-            revision.operations.some(
-              ({ effect, operationId }) =>
-                effect.kind === 'transitionStateEffect' &&
-                answered.has(operationId) &&
-                machine.transitions.some(
-                  ({ transitionId }) =>
-                    transitionId === effect.transition.targetId,
-                ),
-            )),
-      )
+          asked.has(machine.stateField.fieldId),
+      ) &&
+      !keptByPeople(revision, childEntityId, guardable, written)
     )
       return 'This total counts by a stage that the platform or a customer moves, so the limit would not be asked there.';
   }

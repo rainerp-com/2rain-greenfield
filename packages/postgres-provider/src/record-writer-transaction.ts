@@ -11,6 +11,7 @@ import {
 import { postsWhatItMakes } from '../../canonical-model/src/linked-step.js';
 import { assertUuid } from '../../platform-runtime/src/trust/contracts.js';
 import { withModuleRuntimeRole } from './module-runtime-interpreter.js';
+import { takenInOneAct } from './taken-limits.js';
 
 import {
   bindWriterChildSession,
@@ -102,7 +103,18 @@ async function hostWrites<T>(
     active: true,
   };
   try {
-    const value = await held.run(writer, () => work(client));
+    const value = await held.run(writer, () =>
+      // TOTALS-RULE-1: a list kept or thrown away whole is asked at its end,
+      // also when it is only looked at and thrown away after.
+      attempt?.whole
+        ? takenInOneAct(
+            client,
+            { verifying: false, tells: null },
+            (ask) => withModuleRuntimeRole(client, ask),
+            () => work(client),
+          )
+        : work(client),
+    );
     writer.active = false;
     if (writer.pending)
       throw new Error('Record writer child outlived its transaction callback');

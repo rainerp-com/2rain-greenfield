@@ -5,11 +5,14 @@
  * sides: when a record that is counted is written, and when the record that is
  * taken from is. It names no record type, no page and no engine.
  *
- * One order of locks: the counted record, the record it is a line of, then the
- * records it takes from, by type and record ID. A writer that would have to
- * wait against that order does not wait and is refused, so among limits nobody
- * waits in a circle. The total is read after the lock is held, in a statement
- * of its own, so it sees what the writer before saved.
+ * One order of locks, the one a list of steps has (`lockStepRecords`): the
+ * counted record itself, then the records it belongs to and takes from
+ * together, the deepest type first, then type, then record ID; before any value
+ * of the write is worked out, because that reads the same records under a
+ * weaker lock. A writer that would have to wait against that order does not
+ * wait and is refused, so among limits nobody waits in a circle. The total is
+ * read after the lock is held, in a statement of its own, so it sees what the
+ * writer before saved.
  */
 import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
@@ -28,6 +31,8 @@ import {
   takenTotalSql,
 } from './module-runtime-interpreter.js';
 import { approvalCompanyPredicate } from './move-approval.js';
+import { connectionOf } from './request-context.js';
+import { heightOf, type StepLockRecord } from './step-locks.js';
 
 type StorageEntity = StorageTargetPayloadV1['entities'][number];
 type StorageRelation = StorageTargetPayloadV1['relations'][number];
@@ -83,8 +88,11 @@ export type TakenTeller = (
 
 interface Act {
   /** The release check writes made-up records, which no limit is for. */
-  readonly verifying: boolean;
-  readonly tells: TakenTeller;
+  verifying: boolean;
+  /** Of the person whose press it is; a list learns it with its first step. */
+  tells: TakenTeller | null;
+  /** Asked again when all is written: a rule that read a total before. */
+  readonly later: Map<string, () => Promise<void>>;
   readonly held: Set<string>;
   last: string;
   readonly asked: Map<string, Asked>;
@@ -92,6 +100,7 @@ interface Act {
 }
 
 const acts = new WeakMap<PoolClient, Act>();
+const actOf = (client: PoolClient) => acts.get(connectionOf(client));
 const known = new WeakMap<object, readonly Limit[]>();
 const none = async () => undefined;
 
@@ -232,27 +241,55 @@ async function sourceAt(
   return { entity, recordId, company: rows[0].company };
 }
 
+const heights = new WeakMap<object, Map<string, number>>();
+/** Where a record stands in the one order: the deepest type first. */
+export function lockPlace(
+  storage: StorageTargetPayloadV1,
+  { entity, recordId, company }: Source,
+): string {
+  let known_ = heights.get(storage);
+  if (!known_) heights.set(storage, (known_ = new Map()));
+  let height = known_.get(entity.entityId);
+  if (height === undefined)
+    known_.set(entity.entityId, (height = heightOf(storage, entity.entityId)));
+  return `${String(99 - height).padStart(2, '0')} ${entity.entityId} ${recordId.toLowerCase()} ${company ?? ''}`;
+}
 const keyOf = ({ entity, recordId, company }: Source) =>
   `${entity.entityId} ${recordId.toLowerCase()} ${company ?? ''}`;
-const sorted = (sources: readonly Source[]) =>
-  [...new Map(sources.map((one) => [keyOf(one), one])).entries()].sort(
-    ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
-  );
+
+/** A press waits this long for a record somebody else holds, and no longer: a
+ * few people on one record behind one slow press must not stop the others. */
+const WAIT = '4000ms';
 
 /** Holds the records that are taken from until the act is done, in order. */
-async function hold(client: PoolClient, sources: readonly Source[]) {
-  const act = acts.get(client);
-  for (const [key, { entity, recordId, company }] of sorted(sources)) {
-    if (act?.held.has(key)) continue;
+async function hold(
+  client: PoolClient,
+  storage: StorageTargetPayloadV1,
+  sources: readonly Source[],
+) {
+  const act = actOf(client);
+  const wanted = [
+    ...new Map(sources.map((one) => [lockPlace(storage, one), one])),
+  ]
+    .filter(([place]) => !act?.held.has(place))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (!wanted.length) return;
+  const { rows } = await client.query<{ was: string }>(
+    `SELECT was, set_config('lock_timeout', $1, true)
+       FROM (SELECT current_setting('lock_timeout') AS was OFFSET 0) AS now`,
+    [WAIT],
+  );
+  for (const [place, { entity, recordId, company }] of wanted) {
     const values: unknown[] = [recordId];
     await client
       .query(
         `SELECT 1 FROM north_star_module.${quoted(entity.physicalTableName)}
           WHERE ${HERE} AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}
-          FOR NO KEY UPDATE${act && key < act.last ? ' NOWAIT' : ''}`,
+          FOR NO KEY UPDATE${act && place < act.last ? ' NOWAIT' : ''}`,
         values,
       )
       .catch((error: unknown) => {
+        // The transaction is over: nothing was changed and it is done again.
         if ((error as { code?: unknown } | null)?.code !== '55P03') throw error;
         throw new ModuleRuntimeInterpreterError(
           TAKEN_BUSY,
@@ -261,9 +298,12 @@ async function hold(client: PoolClient, sources: readonly Source[]) {
         );
       });
     if (!act) continue;
-    act.held.add(key);
-    if (key > act.last) act.last = key;
+    act.held.add(place);
+    if (place > act.last) act.last = place;
   }
+  await client.query("SELECT set_config('lock_timeout', $1, true)", [
+    rows[0]!.was,
+  ]);
 }
 
 /** What is taken and what may be, as stored now, under the lock. */
@@ -332,10 +372,10 @@ async function judge(
   if (!now || room === null || room >= 0n) return;
   const was = roomOf(before);
   if (was !== null && room >= was) return;
-  const act = acts.get(client);
+  const act = actOf(client);
   const { rule } = limit.binding;
   let said = rule.message.trim();
-  const title = act
+  const title = act?.tells
     ? await act.tells(
         client,
         storage,
@@ -379,19 +419,27 @@ export async function takenInOneAct<T>(
   underModule: <R>(run: () => Promise<R>) => Promise<R>,
   run: () => Promise<T>,
 ): Promise<T> {
-  if (acts.has(client)) return run();
+  const outer = actOf(client);
+  if (outer) {
+    // A list that is kept or thrown away whole is one act.
+    Object.assign(outer, how);
+    return run();
+  }
   const act: Act = {
     ...how,
+    later: new Map(),
     held: new Set(),
     last: '',
     asked: new Map(),
     storage: undefined,
   };
-  acts.set(client, act);
+  const connection = connectionOf(client);
+  acts.set(connection, act);
   try {
     const done = await run();
-    if (act.asked.size)
+    if (act.asked.size || act.later.size)
       await underModule(async () => {
+        for (const [, ask] of act.later) await ask();
         for (const [, one] of [...act.asked].sort(([a], [b]) =>
           a < b ? -1 : 1,
         ))
@@ -399,8 +447,19 @@ export async function takenInOneAct<T>(
       });
     return done;
   } finally {
-    acts.delete(client);
+    acts.delete(connection);
   }
+}
+
+/** A rule that read a total before the write is asked again when the whole act
+ * is written: a step or a fill may have added what it counts. */
+export function askWhenAllIsWritten(
+  client: PoolClient,
+  key: string,
+  ask: () => Promise<void>,
+): void {
+  const act = actOf(client);
+  if (act && !act.verifying) act.later.set(key, ask);
 }
 
 export interface TakenWrite {
@@ -413,33 +472,143 @@ export interface TakenWrite {
   readonly links?: Readonly<Record<string, string | null | undefined>>;
 }
 
-/** Locks what several new records will take from, before the first of them. */
+/** New records, or more links of them, of one type. */
+export interface TakenWrites {
+  readonly entityId: string;
+  readonly links: readonly NonNullable<TakenWrite['links']>[];
+}
+
+/**
+ * Locks, together and in order, what records will take from and the records
+ * they belong to, before any value of them is worked out. `own`: a saved record
+ * that is written, whose own row comes first.
+ */
 export async function holdTakenFrom(
   client: PoolClient,
   scope: Scoped,
-  entity: StorageEntity,
-  writes: readonly Pick<TakenWrite, 'links'>[],
+  writes: readonly TakenWrites[],
   company: string | null,
+  own?: { readonly entity: StorageEntity; readonly recordId: string },
 ): Promise<void> {
-  if (acts.get(client)?.verifying) return;
-  const links = countedLinks(scope, entity.entityId).filter(
-    ({ relation }) => relation.ownership !== 'parentScopedChild',
-  );
+  const act = actOf(client);
+  if (act?.verifying || !limitsOf(scope.view).length) return;
+  const { storage } = scope;
   const sources: Source[] = [];
-  for (const { relation } of links)
-    for (const id of new Set(
-      writes.flatMap((one) => one.links?.[relation.relationId] ?? []),
-    )) {
-      const source = await sourceAt(
+  let of = company;
+  for (const { entityId, links } of writes) {
+    if (!countedLinks(scope, entityId).length) continue;
+    const relations = storage.relations.filter(
+      (one) =>
+        one.sourceEntityId === entityId &&
+        one.relationColumn.origin !== 'field' &&
+        (one.ownership === 'parentScopedChild' ||
+          countedLinks(scope, entityId).some(
+            ({ relation }) => relation.relationId === one.relationId,
+          )),
+    );
+    const named = [...links];
+    if (own?.entity.entityId === entityId) {
+      const row = await ownRow(
         client,
-        scope.storage,
-        relation,
-        id,
+        own.entity,
+        own.recordId,
         company,
+        relations,
       );
-      if (source) sources.push(source);
+      if (!row) return;
+      of = row.company;
+      named.push(row.links);
     }
-  await hold(client, sources);
+    for (const relation of relations)
+      for (const id of new Set(
+        named.flatMap((one) => one[relation.relationId] ?? []),
+      )) {
+        const source = await sourceAt(client, storage, relation, id, of);
+        if (source) sources.push(source);
+      }
+  }
+  await hold(client, storage, sources);
+  // What is found on the way later stands after this record or is not waited for.
+  if (act && own) {
+    const place = lockPlace(storage, { ...own, company: of });
+    if (place > act.last) act.last = place;
+  }
+}
+
+/** A list of steps locks these with its records, in its one order. */
+export async function takenByRecords(
+  client: PoolClient,
+  scope: Scoped,
+  records: readonly StepLockRecord[],
+  company: string | null | undefined,
+): Promise<readonly StepLockRecord[]> {
+  const found: StepLockRecord[] = [];
+  if (!limitsOf(scope.view).length) return found;
+  for (const { entityId, recordId } of records) {
+    const links = countedLinks(scope, entityId);
+    const entity = scope.storage.entities.find(
+      (one) => one.entityId === entityId,
+    );
+    if (!links.length || !entity) continue;
+    const row = await ownRow(
+      client,
+      entity,
+      recordId,
+      company ?? null,
+      links.map(({ relation }) => relation),
+      false,
+    );
+    for (const { relation } of links) {
+      const id = row?.links[relation.relationId];
+      if (id) found.push({ entityId: relation.targetEntityId, recordId: id });
+    }
+  }
+  return found;
+}
+
+/** A saved record's company and the links that count, its row held. */
+async function ownRow(
+  client: PoolClient,
+  entity: StorageEntity,
+  recordId: string,
+  company: string | null,
+  relations: readonly StorageRelation[],
+  held = true,
+): Promise<{
+  readonly company: string | null;
+  readonly links: Readonly<Record<string, string | null>>;
+} | null> {
+  const values: unknown[] = [recordId];
+  const columns = [
+    ...new Set(relations.map((one) => one.relationColumn.physicalName)),
+  ];
+  const { rows } = await client.query<Record<string, string | null>>(
+    `SELECT ${[
+      `${entity.legalEntity ? quoted(entity.legalEntity.column) : 'NULL'}::text AS own_company`,
+      ...columns.map((name) => `${quoted(name)}::text AS ${quoted(name)}`),
+    ].join(', ')}
+       FROM north_star_module.${quoted(entity.physicalTableName)}
+      WHERE ${HERE} AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}
+      LIMIT 2${held ? ' FOR NO KEY UPDATE' : ''}`,
+    values,
+  );
+  // None: the statement itself says that the record is not there.
+  const row = rows[0];
+  if (!row) return null;
+  if (rows.length > 1)
+    throw new ModuleRuntimeInterpreterError(
+      'MODULE_RECORD_NOT_FOUND',
+      'module record was not found',
+    );
+  return {
+    company: row.own_company ?? null,
+    links: Object.fromEntries(
+      relations.map((one) => [
+        one.relationId,
+        row[one.relationColumn.physicalName] ?? null,
+      ]),
+    ),
+  };
 }
 
 /**
@@ -453,7 +622,7 @@ export async function keepWithinTaken(
   entity: StorageEntity,
   write: TakenWrite,
 ): Promise<() => Promise<void>> {
-  const act = acts.get(client);
+  const act = actOf(client);
   if (act?.verifying) return none;
   const counted = countedLinks(scope, entity.entityId);
   const own = write.creating
@@ -464,37 +633,15 @@ export async function keepWithinTaken(
   let links: Readonly<Record<string, string | null | undefined>> = {};
   if (!write.creating) {
     // The counted record first: its own row, before what it takes from.
-    const values: unknown[] = [write.recordId];
-    const columns = [
-      ...new Set(counted.map(({ relation }) => relation.relationColumn)),
-    ];
-    const { rows } = await client.query<Record<string, string | null>>(
-      `SELECT ${[
-        `${entity.legalEntity ? quoted(entity.legalEntity.column) : 'NULL'}::text AS own_company`,
-        ...columns.map(
-          ({ physicalName }) =>
-            `${quoted(physicalName)}::text AS ${quoted(physicalName)}`,
-        ),
-      ].join(', ')}
-         FROM north_star_module.${quoted(entity.physicalTableName)}
-        WHERE ${HERE} AND ${quoted(entity.recordIdentity.column)} = $1${approvalCompanyPredicate(entity, company, values)}
-        LIMIT 2 FOR NO KEY UPDATE`,
-      values,
+    const row = await ownRow(
+      client,
+      entity,
+      write.recordId,
+      company,
+      counted.map(({ relation }) => relation),
     );
-    // None: the statement itself says that the record is not there.
-    if (!rows[0]) return none;
-    if (rows.length > 1)
-      throw new ModuleRuntimeInterpreterError(
-        'MODULE_RECORD_NOT_FOUND',
-        'module record was not found',
-      );
-    company = rows[0].own_company ?? null;
-    links = Object.fromEntries(
-      counted.map(({ relation }) => [
-        relation.relationId,
-        rows[0]![relation.relationColumn.physicalName],
-      ]),
-    );
+    if (!row) return none;
+    ({ company, links } = row);
   }
   const touched: { limit: Limit; source: Source; side: Asked['side'] }[] =
     own.map((limit) => ({
@@ -519,6 +666,7 @@ export async function keepWithinTaken(
     }
   await hold(
     client,
+    scope.storage,
     touched.map(({ source }) => source),
   );
   const asked = act?.asked ?? new Map<string, Asked>();
