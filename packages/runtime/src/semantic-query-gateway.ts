@@ -72,15 +72,15 @@ import { requestDeadline } from './request-deadline.js';
 import {
   answerSource,
   askable,
-  lookedUp,
   mayAsk,
+  seesWhole,
   sourceContract,
   type SourceAnswer,
   type SourceAnswerHost,
   type SourceAskAnswer,
   type SourceQuestion,
-} from './source-answer.js';
-import type { SourceTaking } from '../../canonical-model/src/source-ask.js';
+  type SourceTaking,
+} from './sources-answer.js';
 import {
   reportBodyFields,
   reportCollection,
@@ -704,7 +704,7 @@ export interface SemanticQueryExecutor {
   executeReportRecords?(
     request: GroupedExecution & Pick<ReportOpenRequest, 'figure' | 'offset'>,
   ): Promise<ReportRecordsResult>;
-  /** BOOKS-ASK-1: a source as somebody asks it, under the same rights. */
+  /** BOOKS-ASK-1: what an engine lists, as somebody asks it in words. */
   executeSourceAsk?(
     request: Pick<GroupedExecution, 'view' | 'queries' | 'remaining'> & {
       readonly company: string;
@@ -2020,7 +2020,7 @@ export class SemanticQueryGateway {
     );
   }
 
-  /** BOOKS-ASK-1: what a report or a source is asked with. Everything goes
+  /** BOOKS-ASK-1: what a report or a list of an engine is asked with. All goes
    * through the run of a person's report, which asks the rights. */
   #sourceHost(
     view: IssuedRequestRuntimeView,
@@ -2114,7 +2114,7 @@ export class SemanticQueryGateway {
     return (await mayAsk(host, queryId)) ? sourceContract(host, queryId) : null;
   }
 
-  /** Whether this person may read ALL that a report, a source or the records of
+  /** Whether this person may read ALL that a report, an engine's or the records of
    * a list are worked out from: a figure of it may then be told them. */
   async seesSource(
     view: IssuedRequestRuntimeView,
@@ -2122,29 +2122,11 @@ export class SemanticQueryGateway {
     company: string,
   ): Promise<{ readonly label: string; readonly whole: boolean }> {
     assertRequestRuntimeView(view);
-    const host = this.#sourceHost(view, company);
-    const found = lookedUp(host, queryId);
-    // What is not there any more can be asked of nobody.
-    if (!found) return { label: 'something that was read', whole: false };
-    if (found.report && !(await host.mayReport(found.report.queryId)))
-      return { label: 'a report', whole: false };
-    if (found.kind === 'grouped')
-      return { label: found.report.label, whole: true };
-    const { source, label } = found;
-    const ask = this.askRests(view, company);
-    for (const { rests } of [...source.parts, ...source.columns]) {
-      if (!rests) continue;
-      const may = await ask(rests);
-      if (
-        !may ||
-        may.hidden.size > 0 ||
-        [...may.own.values()].some((plans) => plans.length > 0)
-      )
-        return { label, whole: false };
-    }
-    // One that judges its rows itself, or gives each person their own, is told
-    // to nobody else.
-    return { label, whole: !source.judged && source.rows !== 'mine' };
+    return seesWhole(
+      this.#sourceHost(view, company),
+      this.askRests(view, company),
+      queryId,
+    );
   }
 
   async invokeAggregate(

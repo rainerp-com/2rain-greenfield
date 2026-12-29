@@ -3,8 +3,7 @@
  * BOOKS-ASK-1: what the assistant is NOT told. A company that added no report
  * has nothing of the books; one that adds it has it, and has it no more when it
  * is taken off. Another company has nothing of the first. Whoever may not read
- * the books, a mark or a job is given no figure of it, and is told so; a
- * condition on what is kept tells nothing either. Too long an answer loses no
+ * the books is given no figure of them, and is told so. Too long an answer loses no
  * figure, a word that did nothing is said, and a name is never an instruction.
  */
 import assert from 'node:assert/strict';
@@ -21,7 +20,12 @@ import {
   KETTLES,
   withKettles,
 } from '../helpers/books-ask-design.js';
-import { fill, person, type Bag } from '../helpers/books-ask-world.js';
+import {
+  fill,
+  person,
+  withoutRight,
+  type Bag,
+} from '../helpers/books-ask-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
 
@@ -77,29 +81,7 @@ test(
         const patch = incomeReport(w.authored as never);
         await live(patch);
 
-        const without = async (
-          permission: string,
-          work: () => Promise<void>,
-        ) => {
-          const [tenant] = w.scope;
-          const turn = async (gone: boolean) => {
-            await w.pool.query(
-              `UPDATE platform.current_policy_permission_grants SET revoked_at=${gone ? 'transaction_timestamp()' : 'NULL'}
-                WHERE tenant_id=$1 AND permission_id=$2`,
-              [tenant, permission],
-            );
-            await w.pool.query(
-              'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE tenant_id=$1',
-              [tenant],
-            );
-          };
-          await turn(true);
-          try {
-            await work();
-          } finally {
-            await turn(false);
-          }
-        };
+        const without = withoutRight(w);
         const byShop = {
           ...MAY,
           by: ['Shop'],
@@ -153,42 +135,6 @@ test(
             );
           },
         );
-
-        await t.test(
-          'a mark that is kept is said, and its amounts stay',
-          async () => {
-            await without(`${NS}:permission.custom_shop_read`, async () => {
-              const answer = await query(LINES, byShop);
-              assert.deepEqual(
-                answer.rows.map((one: Bag) => [one.row, one.figures.Debit]),
-                [['Not shown to you', '3535.84 CAD']],
-              );
-              assert.deepEqual(answer.keptBack.what, ['Shop']);
-              assert.doesNotMatch(JSON.stringify(answer), /North|South/u);
-            });
-          },
-        );
-
-        await t.test('a condition on what is kept tells nothing', async () => {
-          await without(`${NS}:permission.custom_shop_read`, async () => {
-            for (const condition of [
-              { fieldId: 'mark_shop', is: 'equal', value: 'North' },
-              { fieldId: 'mark_shop', is: 'holds', value: 'Nor' },
-              { fieldId: 'mark_shop', is: 'filled' },
-            ])
-              assert.equal(
-                refusedAll(
-                  await query(LINES, {
-                    ...MAY,
-                    figures: ['debit'],
-                    conditions: [condition],
-                  }),
-                ).outcome,
-                'kept-back',
-                'rows were told by a mark that is kept',
-              );
-          });
-        });
 
         await t.test(
           'a colleague who may not read it is not told a figure of it',
@@ -284,7 +230,11 @@ test(
           );
           assert.equal(answer.notUsed, undefined);
           assert.match(JSON.stringify(answer), /3460\.74/u);
-          assert.doesNotMatch(JSON.stringify(answer), /1500\.00/u);
+          // The statement stands beside the time before it: the days are the asked.
+          assert.match(
+            JSON.stringify(answer),
+            /"value":"2025-05-31".*"value":"2025-05-01"/u,
+          );
         });
 
         await t.test(

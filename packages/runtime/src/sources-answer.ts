@@ -37,7 +37,10 @@ import {
   SourceAskProblem,
   textMark,
   type SourceAsked,
+  type SourceTaking,
 } from '../../canonical-model/src/source-ask.js';
+
+export type { SourceTaking };
 import {
   askedSourceReport,
   type SourceReport,
@@ -70,6 +73,7 @@ import type {
   ImmutableJsonValue,
   RequestRuntimeView,
 } from './request-runtime-view.js';
+import type { restsAsker } from './engine-rests.js';
 import {
   ENDS_DISAGREE,
   sourceChoicesOf,
@@ -348,6 +352,36 @@ export async function mayAsk(
     ? host.mayReport(found.report.queryId)
     : found.kind === 'over' &&
         host.readable({ source: found.source } as SourceReport);
+}
+
+/** Whether this person may read ALL that it is worked out from: then a figure
+ * of it may be told them, whoever read it. */
+export async function seesWhole(
+  host: SourceAnswerHost,
+  ask: ReturnType<typeof restsAsker>,
+  id: string,
+): Promise<{ readonly label: string; readonly whole: boolean }> {
+  const found = lookedUp(host, id);
+  // What is not there any more can be asked of nobody.
+  if (!found) return { label: 'something that was read', whole: false };
+  if (found.report && !(await host.mayReport(found.report.queryId)))
+    return { label: 'a report', whole: false };
+  if (found.kind === 'grouped')
+    return { label: found.report.label, whole: true };
+  const { source, label } = found;
+  for (const { rests } of [...source.parts, ...source.columns]) {
+    if (!rests) continue;
+    const may = await ask(rests);
+    if (
+      !may ||
+      may.hidden.size > 0 ||
+      [...may.own.values()].some((plans) => plans.length > 0)
+    )
+      return { label, whole: false };
+  }
+  // One that judges its rows itself, or gives each person their own, is told
+  // to nobody else.
+  return { label, whole: !source.judged && source.rows !== 'mine' };
 }
 
 type Found =

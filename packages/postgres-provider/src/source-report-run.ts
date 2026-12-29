@@ -78,7 +78,7 @@ import {
   takingColumns,
   type SourceTaking,
 } from '../../canonical-model/src/source-ask.js';
-import type { SourceRowsPage } from '../../runtime/src/source-answer.js';
+import type { SourceRowsPage } from '../../runtime/src/sources-answer.js';
 
 export interface SourceRun {
   readonly pool: Pool;

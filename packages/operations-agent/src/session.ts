@@ -2079,7 +2079,7 @@ export class OperationsAgentSession {
           const query = catalog.query(id);
           if (catalog.operation(id) || (query && query.queryType !== 'list'))
             continue;
-          const found = await this.#options.runtime.queryGateway.describeSource(
+          const found = await this.#sources.describeSource?.(
             view as never,
             query?.queryId ?? id,
             this.#options.companyId,
@@ -2182,15 +2182,21 @@ export class OperationsAgentSession {
   /** BOOKS-ASK-1: the reports and sources this person may ask, by the same key
    * as `#usableIds`: a right that is gone is asked again on the next call. */
   readonly #asks = new Map<string, AskableSources>();
+  /** A host may have none of it; then there is nothing to ask. */
+  get #sources(): Partial<
+    Pick<AgentRuntime['queryGateway'], 'askableSources' | 'describeSource'>
+  > {
+    return this.#options.runtime.queryGateway;
+  }
   async #askable(view: RequestRuntimeView): Promise<AskableSources> {
     const company = this.#options.companyId;
     const key = `${view.principalId}|${company}|${view.entryPolicyVersion}|${view.release.releaseId}`;
     let known = this.#asks.get(key);
     if (!known) {
-      known = await this.#options.runtime.queryGateway.askableSources(
+      known = (await this.#sources.askableSources?.(
         view as never,
         company,
-      );
+      )) ?? { open: [], kept: [] };
       this.#asks.clear();
       this.#asks.set(key, known);
     }

@@ -155,3 +155,27 @@ export async function fill(w: MarksWorld) {
   }
   return { company, weir, moss, north, bill: bill.recordId };
 }
+
+/** Work done while nobody has one right; then it is given back. */
+export const withoutRight =
+  (w: Pick<MarksWorld, 'pool' | 'scope'>) =>
+  async (permission: string, work: () => Promise<void>): Promise<void> => {
+    const [tenant] = w.scope;
+    const turn = async (gone: boolean) => {
+      await w.pool.query(
+        `UPDATE platform.current_policy_permission_grants SET revoked_at=${gone ? 'transaction_timestamp()' : 'NULL'}
+          WHERE tenant_id=$1 AND permission_id=$2`,
+        [tenant, permission],
+      );
+      await w.pool.query(
+        'UPDATE platform.current_policy_epochs SET policy_version=policy_version+1 WHERE tenant_id=$1',
+        [tenant],
+      );
+    };
+    await turn(true);
+    try {
+      await work();
+    } finally {
+      await turn(false);
+    }
+  };

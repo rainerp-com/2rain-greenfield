@@ -388,7 +388,7 @@ import {
 } from '../../runtime/src/declared-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
 import { sourceReportCsv } from '../../runtime/src/source-report.js';
-import type { SourceAskAnswer } from '../../runtime/src/source-answer.js';
+import type { SourceAskAnswer } from '../../runtime/src/sources-answer.js';
 import {
   runSource,
   runSourceReport,

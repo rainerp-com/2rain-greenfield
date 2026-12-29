@@ -19,7 +19,12 @@ import {
   withReports,
 } from '../helpers/books-ask-design.js';
 import { withResultMarks } from '../helpers/result-marks-world.js';
-import { fill, person, type Bag } from '../helpers/books-ask-world.js';
+import {
+  fill,
+  person,
+  withoutRight,
+  type Bag,
+} from '../helpers/books-ask-world.js';
 import { LINEAGE_INSTALL_VOLUME } from '../helpers/postgres.js';
 
 const LINES = 'northstar.ledger:source.posted_lines';
@@ -505,7 +510,7 @@ test(
       'bill',
       async (w) => {
         const { company } = await fill(w);
-        const { session } = person(w, company);
+        const { session, query } = person(w, company);
         const map = await session.businessMap();
         const id = (label: string) =>
           new RegExp(`^- (\\S+) "${label}" \\[report\\]`, 'mu').exec(map)?.[1];
@@ -554,6 +559,61 @@ test(
               JSON.stringify(answers, null, 1).slice(0, 6000),
             );
           });
+
+        const without = withoutRight(w);
+        const refusedAll = (answer: Bag) => {
+          assert.doesNotMatch(JSON.stringify(answer), /\d+\.\d\d CAD/u);
+          return answer;
+        };
+        const byShop = {
+          ...MAY,
+          by: ['Shop'],
+          figures: ['debit'],
+          conditions: [
+            { fieldId: 'account_kind', is: 'equal', value: 'Cost of sales' },
+          ],
+        };
+        await t.test(
+          'a mark that is kept is said, and its amounts stay',
+          async () => {
+            await without(
+              `northstar.app:permission.custom_shop_read`,
+              async () => {
+                const answer = await query(LINES, byShop);
+                assert.deepEqual(
+                  answer.rows.map((one: Bag) => [one.row, one.figures.Debit]),
+                  [['Not shown to you', '3535.84 CAD']],
+                );
+                assert.deepEqual(answer.keptBack.what, ['Shop']);
+                assert.doesNotMatch(JSON.stringify(answer), /North|South/u);
+              },
+            );
+          },
+        );
+
+        await t.test('a condition on what is kept tells nothing', async () => {
+          await without(
+            `northstar.app:permission.custom_shop_read`,
+            async () => {
+              for (const condition of [
+                { fieldId: 'mark_shop', is: 'equal', value: 'North' },
+                { fieldId: 'mark_shop', is: 'holds', value: 'Nor' },
+                { fieldId: 'mark_shop', is: 'filled' },
+              ])
+                assert.equal(
+                  refusedAll(
+                    await query(LINES, {
+                      ...MAY,
+                      figures: ['debit'],
+                      conditions: [condition],
+                    }),
+                  ).outcome,
+                  'kept-back',
+                  'rows were told by a mark that is kept',
+                );
+            },
+          );
+        });
       },
       false,
       LINEAGE_INSTALL_VOLUME,
