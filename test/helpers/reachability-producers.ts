@@ -164,6 +164,9 @@ export const reachabilityProducers = [
     'test/unit/task-refusal-certainty.test.ts',
     'test/unit/verification-leftovers.test.ts',
     'test/unit/zone-data-guard.test.ts',
+    'test/unit/formula-before-after.test.ts',
+    'test/unit/formula-functions.test.ts',
+    'test/unit/formula-rule.test.ts',
   ]),
   nodeProducer('unit-3', 'unit', 'test:unit:core:3', [
     'test/unit/customization.test.ts',

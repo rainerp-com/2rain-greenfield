@@ -1,4 +1,4 @@
-// postgres-suite: postgres-880 (estimate 120 s)
+// postgres-suite: postgres-855 (estimate 210 s)
 /**
  * FORMULAS-1 on PostgreSQL: the fifty everyday functions, three cases each, in
  * calculated fields and in values worked out at the look, on types a company
