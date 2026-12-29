@@ -410,11 +410,11 @@ export async function figures(
       b.entry('2027-02-11', lines(['1020', -900], ['1010', 900]));
       turned('2027-02-12', '2027-03-08', ['1010', -100], ['1020', 100]);
       await b.write();
-      assert.deepEqual((await b.month('2027-02')).rows, {
-        'by_hand 6010': -80,
-        'cost 6100': -12,
-        'hand 6000': -500,
-      });
+      assert.deepEqual(
+        (await b.month('2027-02')).rows,
+        { 'by_hand 6010': -80, 'cost 6100': -12, 'hand 6000': -500 },
+        'a journal counts as something else',
+      );
       assert.deepEqual((await b.month('2027-03')).rows, {
         'by_hand 6010': 80,
         'cost 6100': 12,
