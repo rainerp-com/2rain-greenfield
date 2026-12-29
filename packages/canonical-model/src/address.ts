@@ -148,6 +148,47 @@ export function addressColumnId(
         component.toLowerCase();
 }
 
+// Countries that write the postal code before the town.
+const POSTAL_CODE_FIRST = new Set(
+  'AT BE CH CZ DE DK EE ES FI FR GR HR HU IS IT LI LT LU LV NL NO PL PT RO SE SI SK'.split(
+    ' ',
+  ),
+);
+
+/**
+ * An address as a paper prints it, on several lines. Where its street and town
+ * are kept apart, in the order of its country; else its one text, a line at
+ * each line break or comma. Nothing that was typed is dropped from that text.
+ */
+export function addressPaperText(value: unknown, locale: string): string {
+  const { text, lines, city, region, postalCode, country } =
+    AddressInputSchema.extend({ revision: z.string().optional() }).parse(value);
+  const joined = (parts: readonly (string | undefined)[], by = ' ') =>
+    parts.filter(Boolean).join(by);
+  if (!lines?.length || !city) {
+    const typed = text.split(/\r?\n/u);
+    return joined(
+      (typed.length > 1 ? typed : text.split(',')).map((line) => line.trim()),
+      '\n',
+    );
+  }
+  const town =
+    country === 'GB' || country === 'IE'
+      ? [city, region, postalCode]
+      : country && POSTAL_CODE_FIRST.has(country)
+        ? [joined([postalCode, city]), region]
+        : [
+            joined([
+              country === 'US' && region ? `${city},` : city,
+              region,
+              postalCode,
+            ]),
+          ];
+  const land =
+    country && new Intl.DisplayNames(locale, { type: 'region' }).of(country);
+  return joined([...lines, ...town, land], '\n');
+}
+
 export function addressJson(value: unknown) {
   return z.json().parse(value);
 }

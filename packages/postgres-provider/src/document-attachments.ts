@@ -2655,6 +2655,9 @@ function ownPartsOf(template: DocumentTemplateRevision): readonly PaperShows[] {
               queryId: block.queryId,
               fieldIds: fields([
                 block.currencyFieldId,
+                block.order && isOwnPlace(block.order)
+                  ? block.order.fieldId
+                  : null,
                 ...block.columns.filter(isOwnPlace).map((one) => one.fieldId),
               ]),
             },

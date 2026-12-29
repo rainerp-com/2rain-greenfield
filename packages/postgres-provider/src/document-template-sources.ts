@@ -1,5 +1,6 @@
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import {
+  addressPaperText,
   canonicalize,
   SavedDateTimeSchema,
   formatRecordZone,
@@ -29,6 +30,7 @@ import {
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
 import { readCivilDate } from '../../runtime/src/civil-date.js';
+import { hasAddress } from './address-storage.js';
 import { documentDigest } from './document-content.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
 import type { DocumentPdfInput } from './document-pdf.js';
@@ -46,6 +48,7 @@ import {
 import {
   isLinkedPlace,
   isOwnPlace,
+  placeToken,
   printsLinkedNames,
 } from '../../canonical-model/src/linked-names.js';
 import {
@@ -67,12 +70,16 @@ export interface DocumentFieldAuthority {
     'public' | 'internal' | 'confidential' | 'restricted';
   readonly fieldKind: string;
   readonly currencyCode?: string;
+  /** The record type does not let a record go without it. */
+  readonly required?: true;
 }
 
 interface FieldSource extends DocumentFieldAuthority {
   readonly fieldId: string;
   readonly absentText?: string;
   readonly negativeLabel?: string;
+  /** PAPERS-GAPS-1: left empty, its place on the paper is empty. */
+  readonly mayBeEmpty?: true;
 }
 
 export interface DocumentQuerySource {
@@ -229,11 +236,20 @@ export function documentSourceField(
     !field ||
     (field.classification !== 'public' &&
       field.classification !== 'internal') ||
-    field.fieldKind !== column?.fieldContract.fieldKind ||
+    // An address is stored in parts; its column holds the text of it.
+    (field.fieldKind === 'addressFieldType'
+      ? !hasAddress(entity, fieldId)
+      : field.fieldKind !== column?.fieldContract.fieldKind) ||
     !query.selections.some((selection) => selection.fieldId === fieldId)
   )
     throw unavailableBinding();
-  return { ...field, fieldId };
+  // What a kept paper says of its fields stays as it was.
+  const authority: { -readonly [K in keyof FieldSource]: FieldSource[K] } = {
+    ...field,
+    fieldId,
+  };
+  delete authority.required;
+  return authority;
 }
 
 export function documentQueryDigest(query: RegisteredQueryDefinition): string {
@@ -371,9 +387,20 @@ export async function readDocumentTemplateSources(
       rows: parentRelationId
         ? await withLotDays(records, entity.entityId, fieldIds)
         : records,
-      fields: new Map(fields.map((field) => [field.fieldId, field])),
+      fields: new Map<string, FieldSource>(
+        fields.map((field) => [
+          field.fieldId,
+          context.fields.get(field.fieldId)?.required
+            ? field
+            : { ...field, mayBeEmpty: true },
+        ]),
+      ),
     };
   };
+  const typeOf = (fieldId: string) =>
+    (definition() as PaperDefinition).fields.find(
+      (field) => String(field.fieldId) === fieldId,
+    )?.fieldType;
   const withLotDays: LotDayWriter = async (rows, entityId, fieldIds) => {
     const found = await lotDays(
       entityId,
@@ -419,6 +446,7 @@ export async function readDocumentTemplateSources(
       undefined,
       names,
       codeOf,
+      typeOf,
     );
     return {
       ...output,
@@ -453,6 +481,7 @@ export async function readDocumentTemplateSources(
     linked.block,
     names,
     codeOf,
+    typeOf,
   );
   await linked.recordsBehindFigures();
   return {
@@ -515,6 +544,8 @@ export async function materializeDocumentTemplate<
   ) => Promise<readonly DocumentPdfInput['blocks'][number][]>,
   names?: LinkedNames,
   codeOf: () => Promise<PrintedCode | null> = () => Promise.resolve(null),
+  /** PAPERS-GAPS-1: asked only of what the lines are sorted by. */
+  typeOf: (fieldId: string) => SortedType | undefined = () => undefined,
 ) {
   const header = await read(template.headerQueryId, null, [
     ...(!preview && template.identityFieldId !== null
@@ -526,10 +557,11 @@ export async function materializeDocumentTemplate<
     ...(template.currencyFieldId ? [template.currencyFieldId] : []),
   ]);
   const record = header.rows[0]!;
+  const numberField = preview ? null : template.identityFieldId;
+  if (numberField !== null && isEmpty(record.values[numberField]))
+    throw neededHere('The number of this paper', 'empty');
   const identity =
-    preview || template.identityFieldId === null
-      ? null
-      : issueIdentity(record.values[template.identityFieldId]);
+    numberField === null ? null : issueIdentity(record.values[numberField]);
   const blocks: DocumentPdfInput['blocks'][number][] = [];
   const headerNames = await names?.header();
   for (const [index, block] of template.layout.entries()) {
@@ -538,6 +570,15 @@ export async function materializeDocumentTemplate<
       blocks.push(...(await linked(block, index, record)));
     } else if (block.kind === 'field') {
       if (isLinkedPlace(block) && !headerNames) throw unavailableBinding();
+      // An empty field of its own prints nothing; of a linked record, a dash.
+      const state = isLinkedPlace(block)
+        ? headerNames!.state(index)
+        : isEmpty(record.values[block.fieldId])
+          ? 'empty'
+          : 'value';
+      if (block.empty === 'stop' && state !== 'value')
+        throw neededHere(`“${block.label}”`, state);
+      if (block.empty === 'leaveOut' && state === 'empty') continue;
       const value = isLinkedPlace(block)
         ? headerNames!(index)
         : formatField(record, header.fields.get(block.fieldId)!, template);
@@ -546,11 +587,20 @@ export async function materializeDocumentTemplate<
         text: safeDocumentPdfText(block.label + ': ' + value),
       });
     } else if (block.kind === 'table') {
+      const { order } = block;
       const table = await read(block.queryId, block.parentRelationId, [
         ...block.columns.filter(isOwnPlace).map(({ fieldId }) => fieldId),
         ...(block.currencyFieldId ? [block.currencyFieldId] : []),
+        ...(order && isOwnPlace(order) ? [order.fieldId] : []),
       ]);
       const linkedColumns = block.columns.filter(isLinkedPlace);
+      // What the lines are sorted by is read as a column is, shown or not.
+      if (
+        order &&
+        isLinkedPlace(order) &&
+        !linkedColumns.some((one) => placeToken(one) === placeToken(order))
+      )
+        linkedColumns.push(order);
       if (linkedColumns.length && !names) throw unavailableBinding();
       const idOf = (row: Row) => (row as unknown as SemanticRecordDto).recordId;
       const said = linkedColumns.length
@@ -563,11 +613,52 @@ export async function materializeDocumentTemplate<
             linkedColumns,
           )
         : null;
+      // In the order of the list, so that a line is named by its number there.
+      for (const [line, row] of table.rows.entries())
+        for (const column of block.columns) {
+          if (column.empty !== 'stop') continue;
+          const state = isLinkedPlace(column)
+            ? said!.state(idOf(row), column)
+            : isEmpty(row.values[column.fieldId])
+              ? 'empty'
+              : 'value';
+          if (state !== 'value')
+            throw neededHere(
+              `“${column.label}” on line ${String(line + 1)} of “${block.label}”`,
+              state,
+            );
+        }
+      let rows = table.rows;
+      if (order) {
+        // Sorted by what its maker may not see, the lines would tell of it:
+        // they stay in the order of their list, and the maker is told so.
+        const key = isLinkedPlace(order)
+          ? (row: Row) =>
+              said!.state(idOf(row), order) === 'value'
+                ? said!.value(idOf(row), order)
+                : null
+          : (row: Row) => {
+              const value = row.values[order.fieldId];
+              if (value === undefined)
+                throw new DocumentRequestError(
+                  403,
+                  `“${block.label}” is sorted by “${order.label}”, which you may not see. Nothing was made.`,
+                );
+              return value;
+            };
+        rows = sortedRows(
+          table.rows,
+          key,
+          typeOf(order.fieldId),
+          order.direction,
+          template.format.locale,
+        );
+      }
       blocks.push({
         kind: 'table',
         title: safeDocumentPdfText(block.label),
         columns: block.columns.map(({ label }) => safeDocumentPdfText(label)),
-        rows: table.rows.map((row) =>
+        rows: rows.map((row) =>
           block.columns.map((column) =>
             isLinkedPlace(column)
               ? said!(idOf(row), column)
@@ -621,6 +712,7 @@ export function formatField(
 ): string {
   const value = record.values[field.fieldId];
   if (value === null && field.absentText) return field.absentText;
+  if (value === null && field.mayBeEmpty) return '';
   const { locale, currency, numberGrouping, dateStyle, timeZone } =
     template.format;
   switch (field.fieldKind) {
@@ -686,10 +778,80 @@ export function formatField(
         timeZone: civil ? 'UTC' : timeZone,
       }).format(date);
     }
+    case 'addressFieldType':
+      return typeof value === 'object' && value !== null
+        ? addressPaperText(value, locale)
+        : String(value);
     default:
       if (typeof value !== 'string') throw unavailableBinding();
       return value;
   }
+}
+
+const isEmpty = (value: unknown) => value === null || value === '';
+
+/** PAPERS-GAPS-1: said before anything is made, by the name on the paper. */
+const neededHere = (where: string, state: 'empty' | 'unseen' | 'value') =>
+  new DocumentRequestError(
+    422,
+    state === 'unseen'
+      ? `${where} is needed on this paper, and you may not see it. Nothing was made.`
+      : `${where} is needed on this paper and is empty. Nothing was made.`,
+  );
+
+interface SortedType {
+  readonly kind: string;
+  readonly options?: readonly { readonly optionId: string }[];
+}
+
+/** Numbers by their size, choices as the company lists them, words as the
+ * paper's language has them; empty last, and alike as they stood. */
+function sortedRows<Row>(
+  rows: readonly Row[],
+  key: (row: Row) => unknown,
+  type: SortedType | undefined,
+  direction: 'ascending' | 'descending',
+  locale: string,
+): readonly Row[] {
+  const words = new Intl.Collator(locale, { numeric: true });
+  const said = (value: unknown): string | number => {
+    if (type?.kind === 'enumFieldType') {
+      const at = type.options?.findIndex(({ optionId }) => optionId === value);
+      return at === undefined || at < 0 ? String(value) : at;
+    }
+    if (typeof value === 'number') return value;
+    if (typeof value === 'boolean') return Number(value);
+    if (typeof value === 'object' && value !== null)
+      return String(
+        'instant' in value
+          ? value.instant
+          : 'text' in value
+            ? value.text
+            : canonicalize(value),
+      );
+    const text = String(value);
+    // An exact number of up to fifteen digits is compared as it stands.
+    return type?.kind.match(
+      /^(integer|exactDecimal|money|quantity)FieldType$/u,
+    ) && /^-?\d+(\.\d+)?$/u.test(text)
+      ? Number(text)
+      : text;
+  };
+  const sign = direction === 'ascending' ? 1 : -1;
+  return rows
+    .map((row) => {
+      const value = key(row);
+      return { row, by: isEmpty(value) ? null : said(value) };
+    })
+    .sort((a, b) =>
+      a.by === null || b.by === null
+        ? Number(a.by === null) - Number(b.by === null)
+        : sign *
+          (typeof a.by === 'number' && typeof b.by === 'number'
+            ? a.by - b.by
+            : words.compare(String(a.by), String(b.by))),
+    )
+    .map(({ row }) => row);
 }
 
 /** An exact amount as this paper writes its numbers. */

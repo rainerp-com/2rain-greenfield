@@ -38,7 +38,6 @@ import {
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
-import { hasAddress } from './address-storage.js';
 import {
   documentQueryDigest,
   documentSourceField,
@@ -86,24 +85,6 @@ const batches = <T>(all: readonly T[], size: number): readonly T[][] =>
   Array.from({ length: Math.ceil(all.length / size) }, (_, index) =>
     all.slice(index * size, (index + 1) * size),
   );
-
-/** A field of a list, as `documentSourceField` finds it; an address too, whose
- * column holds the text of it. */
-const sourceField: typeof documentSourceField = (
-  context,
-  query,
-  entity,
-  fieldId,
-) => {
-  const field = context.fields.get(fieldId);
-  return field?.fieldKind === 'addressFieldType' &&
-    hasAddress(entity, fieldId) &&
-    (field.classification === 'public' ||
-      field.classification === 'internal') &&
-    query.selections.some((selection) => selection.fieldId === fieldId)
-    ? { ...field, fieldId }
-    : documentSourceField(context, query, entity, fieldId);
-};
 
 /** What of one list the person may be told: null when nothing at all. */
 interface Access {
@@ -419,8 +400,18 @@ export async function asIssuedReader(
 }
 
 type Column = LinkedPlace<{ readonly fieldId: string; readonly label: string }>;
+/** PAPERS-GAPS-1: whether a place holds something, and if not why. */
+export type PlaceState = 'value' | 'empty' | 'unseen';
 /** The text of one place beside one printed row. */
-export type LinkedCells = (rowId: string, column: Column) => string;
+export type LinkedCells = ((rowId: string, column: Column) => string) & {
+  readonly state: (rowId: string, column: Column) => PlaceState;
+  /** What stands there as it is stored, to sort by. */
+  readonly value: (rowId: string, column: Column) => unknown;
+};
+export const NO_LINKED_CELLS: LinkedCells = Object.assign(() => EMPTY, {
+  state: (): PlaceState => 'empty',
+  value: () => null,
+});
 
 export function linkedNamesReader({
   view,
@@ -482,16 +473,7 @@ export function linkedNamesReader({
       );
     return printable(
       formatField(
-        {
-          values: {
-            // An address is stored in parts and said by its whole text.
-            [fieldId]: (authority.fieldKind === 'addressFieldType' &&
-            typeof value === 'object' &&
-            'text' in value
-              ? value.text
-              : value) as string,
-          },
-        },
+        { values: { [fieldId]: value as string } },
         { ...authority, fieldId },
         template,
       ),
@@ -523,6 +505,7 @@ export function linkedNamesReader({
       )
         throw unavailableBinding();
     const texts = new Map<string, string>();
+    const stored = new Map<string, unknown>();
     const unseen = new Set<string>();
     /** By its first link, and by its second where it has one. */
     const groups = new Map<string, Map<string | null, Column[]>>();
@@ -605,7 +588,7 @@ export function linkedNamesReader({
         entityId: query.sourceEntityId,
         companyId,
         fields: [...new Set(fieldIds)].map((fieldId) =>
-          sourceField(context, query, entity, fieldId),
+          documentSourceField(context, query, entity, fieldId),
         ),
         recordIds: [...recordIds].sort(),
       });
@@ -652,7 +635,7 @@ export function linkedNamesReader({
       const entity = context.storage.entities.find(
         ({ entityId }) => entityId === seen.query.sourceEntityId,
       )!;
-      const authority = sourceField(
+      const authority = documentSourceField(
         context,
         seen.query,
         entity,
@@ -664,7 +647,8 @@ export function linkedNamesReader({
         if (id === null) continue;
         // Linked, and not this person's to see: another's record, or gone.
         if (!rows.has(id)) unseen.add(token);
-        else
+        else {
+          stored.set(`${rowId} ${token}`, value(id, column.fieldId));
           texts.set(
             `${rowId} ${token}`,
             say(
@@ -674,6 +658,7 @@ export function linkedNamesReader({
               `${name(column).name}${header ? '' : `, line ${String(index + 1)},`}`,
             ),
           );
+        }
       }
     };
 
@@ -731,21 +716,42 @@ export function linkedNamesReader({
     for (const column of columns)
       if (unseen.has(placeToken(column))) leftOut.push(name(column));
     // Part of a column that was not all theirs to see is still told as read.
-    return (rowId, column) =>
-      texts.get(`${rowId} ${placeToken(column)}`) ?? EMPTY;
+    const value = (rowId: string, column: Column) =>
+      stored.get(`${rowId} ${placeToken(column)}`) ?? null;
+    return Object.assign(
+      (rowId: string, column: Column) =>
+        texts.get(`${rowId} ${placeToken(column)}`) ?? EMPTY,
+      {
+        value,
+        state: (rowId: string, column: Column): PlaceState => {
+          const held = value(rowId, column);
+          if (held !== null && held !== '') return 'value';
+          return unseen.has(placeToken(column)) ? 'unseen' : 'empty';
+        },
+      },
+    );
   };
 
   return {
     leftOut: leftOut as readonly LeftOutPart[],
     sources: sources as readonly LinkedNameSource[],
     /** The header's places, by the block that prints each. */
-    header: async (): Promise<(index: number) => string> => {
+    header: async (): Promise<
+      ((index: number) => string) & {
+        readonly state: (index: number) => PlaceState;
+      }
+    > => {
       const places = template.layout.flatMap((block, index) =>
         block.kind === 'field' && block.via
           ? [{ ...block, via: block.via, index }]
           : [],
       );
-      if (!places.length) return () => EMPTY;
+      const at = (index: number) =>
+        places.find((place) => place.index === index)!;
+      if (!places.length)
+        return Object.assign(() => EMPTY, {
+          state: (): PlaceState => 'empty',
+        });
       const said = await read(
         'header',
         template.headerQueryId,
@@ -761,11 +767,10 @@ export function linkedNamesReader({
           name: `“${column.label}”`,
         }),
       );
-      return (index) =>
-        said(
-          target.recordId,
-          places.find((place) => place.index === index)!,
-        );
+      return Object.assign(
+        (index: number) => said(target.recordId, at(index)),
+        { state: (index: number) => said.state(target.recordId, at(index)) },
+      );
     },
     table: (
       index: number,
@@ -788,7 +793,7 @@ export function linkedNamesReader({
               name: `“${column.label}” in ${where}`,
             }),
           )
-        : Promise.resolve(() => EMPTY),
+        : Promise.resolve(NO_LINKED_CELLS),
   };
 }
 export type LinkedNames = ReturnType<typeof linkedNamesReader>;

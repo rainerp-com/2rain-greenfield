@@ -48,7 +48,8 @@ export const printsLinkedNames = (
     block.kind === 'field'
       ? isLinkedPlace(block)
       : block.kind === 'table'
-        ? block.columns.some(isLinkedPlace)
+        ? block.columns.some(isLinkedPlace) ||
+          Boolean(block.order && isLinkedPlace(block.order))
         : block.kind === 'linkedTable' &&
           [...block.columns, ...(block.lines?.columns ?? [])].some(
             isLinkedPlace,

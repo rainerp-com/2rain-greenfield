@@ -7406,7 +7406,7 @@ function documentTemplateForm(
     { length: Math.max(6, fields.length) },
     (_, index) =>
       `<label>Field ${index + 1} <select name="field_${index}"><option value="">Leave empty</option>
-      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>`,
+      ${options(headerPlaces, fields[index] ? current?.headerQueryId + '/' + placeToken(fields[index]) : undefined)}</select></label>${whenEmptySlot('empty', index, fields[index]?.empty)}`,
   ).join('');
   const table = current?.layout.find((block) => block.kind === 'table');
   const tableOptions = target.tables.flatMap(
@@ -7437,7 +7437,7 @@ function documentTemplateForm(
         (_, index) =>
           `<label>Column ${index + 1} <select name="column_${index}"><option value="">Leave empty</option>
       ${options(tablePlaces, table?.columns[index] ? [table.queryId, table.parentRelationId, placeToken(table.columns[index])].join('/') : undefined)}
-    </select></label>`,
+    </select></label><label><input type="checkbox" name="needed_${index}"${table?.columns[index]?.empty ? ' checked' : ''}> Needed (${index + 1})</label>`,
       ).join('')
     : '';
   const linkedPart = linkedTemplateFields(target, current, headerPlaces);
@@ -7496,7 +7496,16 @@ function documentTemplateForm(
     ${
       tableSlots
         ? `<details><summary>Line table</summary><label>Table heading <input name="tableLabel" maxlength="80" value="${value(table?.label)}"></label>
-      ${tableSlots}<label>Line currency field <select name="lineCurrency"><option value="">None</option>
+      ${tableSlots}<p>Without a tick an empty cell stays empty. With “Needed”, a paper with that cell empty is not made, and the person is told which.</p>
+      <label>Sort lines by <select name="lineOrder"><option value="">Their own order</option>${options(tablePlaces, table?.order ? [table.queryId, table.parentRelationId, placeToken(table.order)].join('/') : undefined)}</select></label>
+      <label>Which comes first <select name="lineOrderDirection">${options(
+        [
+          ['ascending', 'Lowest or earliest'],
+          ['descending', 'Highest or latest'],
+        ],
+        table?.order?.direction,
+      )}</select></label>
+      <label>Line currency field <select name="lineCurrency"><option value="">None</option>
       ${options(tableOptions, table?.currencyFieldId ? [table.queryId, table.parentRelationId, table.currencyFieldId].join('/') : undefined)}</select></label></details>`
         : ''
     }
@@ -7510,6 +7519,21 @@ function documentTemplateForm(
     <label><input type="checkbox" name="pageNumbers"${current?.pageNumbers !== false ? ' checked' : ''}> Page numbers</label>
     <button class="primary-action">Draft template revision</button></fieldset></form><a href="/?customize">Back to Customize</a>`;
 }
+
+/** PAPERS-GAPS-1: what a printed field does when it is empty. */
+const whenEmptySlot = (
+  name: 'empty' | 'underEmpty',
+  index: number,
+  chosen: string | undefined,
+): string =>
+  `<label>If empty (${name === 'empty' ? '' : 'under '}${String(index + 1)}) <select name="${name}_${String(index)}">${options(
+    [
+      ['', 'Print its name with nothing'],
+      ['leaveOut', 'Leave the line out'],
+      ['stop', 'Needed: make no paper'],
+    ],
+    chosen ?? '',
+  )}</select></label>`;
 
 /** PAPER-NAMES-1. */
 const NAMES_WORDS =
@@ -7661,6 +7685,18 @@ function linkedTemplateFields(
                 ]
               : [],
           );
+  const underEmpty =
+    start < 0
+      ? []
+      : current!.layout
+          .slice(start)
+          .flatMap((block) =>
+            block.kind === 'field'
+              ? [block.empty]
+              : block.kind === 'worked'
+                ? [undefined]
+                : [],
+          );
   const linked = linkedOptions.length
     ? `<details${table ? ' open' : ''}><summary>Records that link here</summary>
       <p>Prints every record that links to this one through the link you choose. A person who may not see them is told so before the paper is made.</p>
@@ -7684,7 +7720,7 @@ function linkedTemplateFields(
   return `${linked}
     <details${under.length ? ' open' : ''}><summary>Under the tables</summary>
       <p>A worked-out figure prints as the record’s page shows it.</p>
-      ${slots('Figure', 'under_', (index) => select('@@', '##', 'Leave empty', [...workedOptions, ...headerOptions], under[index]))}</details>`;
+      ${slots('Figure', 'under_', (index) => select('@@', '##', 'Leave empty', [...workedOptions, ...headerOptions], under[index]) + whenEmptySlot('underEmpty', index, underEmpty[index]))}</details>`;
 }
 
 function queryTitle(id: string) {

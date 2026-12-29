@@ -14,7 +14,11 @@ import {
   isLinkedPlace,
   isOwnPlace,
 } from '../../canonical-model/src/linked-names.js';
-import type { LinkedCells, LinkedNames } from './document-linked-names.js';
+import {
+  NO_LINKED_CELLS,
+  type LinkedCells,
+  type LinkedNames,
+} from './document-linked-names.js';
 import {
   LINKED_PAPER_MAX_RECORDS,
   LINKED_PAPER_MAX_ROWS,
@@ -622,7 +626,7 @@ export function linkedPaperReader({
           rows.map(({ recordId }) => recordId),
           linked,
         )
-      : Promise.resolve(() => EMPTY);
+      : Promise.resolve(NO_LINKED_CELLS);
   };
   const linkedTable = async (
     block: LinkedTableBlock,
