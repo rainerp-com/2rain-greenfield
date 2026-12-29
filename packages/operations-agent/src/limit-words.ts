@@ -85,7 +85,7 @@ export interface LimitWords {
 
 const EVERY_AMOUNT = 'Any amount';
 
-/** "Purchase order" as people say several of them within a sentence. */
+/** "Site entry" as people say several of them within a sentence. */
 function several(label: string): string {
   const words = label
     .split(' ')

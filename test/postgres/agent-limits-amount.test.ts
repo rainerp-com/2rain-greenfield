@@ -40,7 +40,15 @@ import {
   seededId,
   withAgentWorlds,
 } from '../agent/agent-world.js';
-import { NAMES, purchaseOrder } from '../agent/arrange.js';
+import { NAMES } from '../agent/arrange.js';
+import {
+  barrelOrder,
+  barrelOrders,
+  ORDER,
+  ORDER_TOTAL,
+  ORDER_TYPE,
+  PLACE_ORDER,
+} from '../helpers/barrel-orders.js';
 import { COMPANY_PAGE } from '../helpers/not-an-owner.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 
@@ -182,6 +190,8 @@ function errands() {
             : { kind: 'balance' },
         })),
       },
+      // A third one, whose step changes its stage and nothing else.
+      ...barrelOrders,
     ].map((patch) => {
       const parsed = parseCustomizationPatch(patch);
       assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
@@ -201,7 +211,7 @@ function errands() {
 const LOOKS: Readonly<Record<string, string>> = {
   line: `${TYPE}_lines`,
   claim: CLAIM_TYPE,
-  order: 'purchase_order',
+  order: ORDER_TYPE,
 };
 const YES = 'Your company wants to be asked above 5,000.00 CAD in one chat.';
 
@@ -831,31 +841,30 @@ test('a limit above an amount, on a type that a company made', async (t) => {
       );
 
       await t.test(
-        '"ask me above 5,000", and the AI places a purchase order of 20,000',
+        '"ask me above 5,000", and the AI places an order of 20,000',
         async () => {
           await limited(
             {
-              recordTypeIds: [`${NS}:entity.purchase_order`],
-              steps: [op('purchase_order_release')],
-              goesBy: `${NS}:metric.order_total`,
+              recordTypeIds: [ORDER],
+              steps: [PLACE_ORDER],
+              goesBy: ORDER_TOTAL,
             },
             async () => {
               for (const [price, over] of [
                 ['12', false],
                 ['20000', true],
               ] as const) {
-                const { recordId } = await purchaseOrder(
+                const recordId = await barrelOrder(
                   world,
                   seededId(NAMES.cascade),
-                  [{ item: seededId(NAMES.notebook), quantity: '1', price }],
-                  false,
+                  [{ pieces: '1', price }],
                 );
                 const { asks, card, runId } = await ask({
                   look: [`order ${recordId}`],
                   plans: [
                     [
                       {
-                        operationId: op('purchase_order_release'),
+                        operationId: PLACE_ORDER,
                         target: recordId,
                       },
                     ],
@@ -866,7 +875,7 @@ test('a limit above an amount, on a type that a company made', async (t) => {
                 assert.deepEqual(deeds, []);
                 assert.match(
                   (card?.reasons as string[])[1]!,
-                  /This comes to 2\d,\d{3}\.\d\d CAD\.$/u,
+                  /This comes to 20,000\.00 CAD\.$/u,
                 );
                 await answer(runId, false);
               }

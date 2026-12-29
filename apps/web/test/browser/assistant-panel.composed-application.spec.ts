@@ -1,4 +1,3 @@
-import '../../../../test/helpers/use-orders-design.js';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -14,6 +13,7 @@ import {
   type ConversationEntry,
   type ModelAdapter,
 } from '../../../../packages/operations-agent/src/index.js';
+import { compiledByTsx } from '../../../../test/helpers/compiled-by-tsx.js';
 import { withEphemeralPostgres } from '../../../../test/helpers/postgres.js';
 import { choosesKinds, kindChoice } from './drafting-kind-choice.js';
 import { openNavigationGroups } from './navigation.js';
@@ -512,6 +512,10 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
       port: 0,
       tenantSlug: 'panel-navigation',
+      compiledApplication: compiledByTsx(
+        'barrel-orders',
+        'applicationWithBarrelOrders',
+      ),
       assistantModel: async () => model,
     });
     try {
@@ -545,7 +549,7 @@ test('a resized assistant follows the person onto the new PO and finishes a deta
       await openNavigationGroups(page);
       await page
         .getByRole('navigation', { name: 'Release navigation' })
-        .getByRole('link', { name: 'Purchase orders', exact: true })
+        .getByRole('link', { name: 'Barrel order', exact: true })
         .click();
       await expect(panel).toBeVisible();
       await expect(panel.locator('[data-live-said]')).toHaveText(

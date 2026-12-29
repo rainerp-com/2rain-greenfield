@@ -45,12 +45,17 @@ import {
   type DemoActor,
 } from '../agent/agent-world.js';
 import { f, ids, NAMES, op, q, rel } from '../agent/arrange.js';
+import {
+  applicationWithBarrelOrders,
+  LINE_TYPE,
+  ORDER,
+  ORDER_TYPE,
+} from '../helpers/barrel-orders.js';
 
 /** A worker that died long enough ago to be replaced. */
 const LONG_AGO: RunClock = (database) =>
   database - 2 * RUN_LIMITS.silentMilliseconds;
 const cookie = (actor: DemoActor) => `northstar-demo-actor=${actor}`;
-const ORDER = `${NS}:entity.purchase_order`;
 
 type Card = Record<string, unknown>;
 type Asked = { name: string; input: unknown };
@@ -65,28 +70,26 @@ const plan = (...intents: unknown[]): Asked => ({
   name: 'erp_plan',
   input: { intents },
 });
-/** One order with two lines: three deeds. */
+/** One order of the company's own type with two lines: three deeds. */
 const orderPlan = (reference: string) => {
-  const { cascade, notebook } = ids();
   const line = (number: string) => ({
-    operationId: op('purchase_order_line_create'),
+    operationId: op(`${LINE_TYPE}_create`),
     values: {
-      [f('purchase_order_line_line_number')]: number,
-      [f('purchase_order_line_item_id')]: notebook,
-      [f('purchase_order_line_ordered_quantity')]: '1',
-      [f('purchase_order_line_unit_price')]: '1',
+      [f(`${LINE_TYPE}_line_number`)]: number,
+      [f(`${LINE_TYPE}_what`)]: NAMES.notebook,
+      [f(`${LINE_TYPE}_pieces`)]: '1',
+      [f(`${LINE_TYPE}_unit_price`)]: '1',
     },
-    relations: { [rel('purchase_order_line_order')]: { fromStep: 1 } },
+    relations: { [rel(`${LINE_TYPE}_parent`)]: { fromStep: 1 } },
   });
   return plan(
     {
-      operationId: op('purchase_order_create'),
+      operationId: op(`${ORDER_TYPE}_create`),
       values: {
-        [f('purchase_order_supplier_party_id')]: cascade,
-        [f('purchase_order_order_date')]: '2026-12-28T12:00:00.000Z',
-        [f('purchase_order_currency')]: 'CAD',
-        [f('purchase_order_supplier_reference')]: reference,
+        [f(`${ORDER_TYPE}_day`)]: '2026-12-28',
+        [f(`${ORDER_TYPE}_reference`)]: reference,
       },
+      relations: { [rel(`${ORDER_TYPE}_supplier`)]: ids().cascade },
     },
     line('1'),
     line('2'),
@@ -421,7 +424,7 @@ class Page {
 
 test('the worker of the AI on the real gateway', async (t) => {
   await withAgentWorlds('agent-run-worker', async (worlds) => {
-    const world = await worlds.fresh('worker');
+    const world = await worlds.fresh('worker', applicationWithBarrelOrders());
     const pages = rolePool(world.databaseUrl, 'north_star_runtime', 6);
     const working = rolePool(
       world.databaseUrl,
@@ -495,17 +498,16 @@ test('the worker of the AI on the real gateway', async (t) => {
       };
     };
     const orders = async (reference: string) => {
-      const all = await world.list(q('purchase_order_list'));
+      const all = await world.list(q(`${ORDER_TYPE}_list`));
       const made = all.filter(
-        ({ values }) =>
-          values[f('purchase_order_supplier_reference')] === reference,
+        ({ values }) => values[f(`${ORDER_TYPE}_reference`)] === reference,
       );
       const lines = await Promise.all(
         made.map(({ recordId }) =>
-          world.list(q('purchase_order_line_list'), {
+          world.list(q(`${LINE_TYPE}_list`), {
             parentScope: {
               recordId,
-              relationId: rel('purchase_order_line_order'),
+              relationId: rel(`${LINE_TYPE}_parent`),
             },
           }),
         ),
@@ -968,7 +970,7 @@ test('the worker of the AI on the real gateway', async (t) => {
           const { rowCount } = await admin.query(
             `UPDATE platform.current_policy_permission_grants
                 SET revoked_at=${held ? 'NULL' : 'transaction_timestamp()'}
-              WHERE permission_id LIKE '%purchase_order_line_create%'`,
+              WHERE permission_id LIKE '%${LINE_TYPE}_create%'`,
           );
           assert.ok(rowCount! > 0, 'no such right');
         };
@@ -1040,7 +1042,7 @@ test('the worker of the AI on the real gateway', async (t) => {
                 them.add({
                   ...never,
                   limitId: randomUUID(),
-                  recordTypeIds: [`${NS}:entity.purchase_order_line`],
+                  recordTypeIds: [`${NS}:entity.${LINE_TYPE}`],
                 }),
               );
               return done;
