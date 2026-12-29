@@ -4,11 +4,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { escapeIdentifier, type PoolClient } from 'pg';
+import { composedApplicationSeed } from '../../packages/domain/src/app/seed.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { withStockDocuments } from '../helpers/document-stock-world.js';
 import { seedInventoryValuation } from '../helpers/inventory-valuation-fixture.js';
 import { BULK_SAYS } from '../../packages/postgres-provider/src/bulk-jobs.js';
 import { whileItStillRests } from '../../packages/postgres-provider/src/write-fence.js';
+
+const DAY = 86_400_000;
 
 test(
   'a valued issue and its return persist the reviewed company book basis',
@@ -430,6 +433,108 @@ test(
                 recordId: count.recordId,
                 expectedRevision: 3,
               }),
+            );
+          },
+        );
+        /** Parts of their own, each with so many on hand for thirty days. */
+        const sample = composedApplicationSeed('distributor').find(
+          ({ operationId }) => operationId === `${ns}operation.item_create`,
+        )!;
+        const partsOnHand = async (count: number, quantity: string) => {
+          const moment = new Date(Date.now() - 30 * DAY).toISOString();
+          const parts = Array.from({ length: count }, () => randomUUID());
+          for (const part of parts)
+            await world.invoke('item_create', {
+              recordId: part,
+              values: {
+                ...sample.values,
+                [`${ns}field.item_sku`]: `P-${part}`,
+              },
+              relations: {},
+            });
+          const arrival = randomUUID();
+          await world.create(
+            'inventory_transaction',
+            {
+              actor_id: 'fixture',
+              effective_at: moment,
+              recorded_at: moment,
+              reason_code: 'SETUP',
+              reason_narrative: 'What is on hand',
+              source_id: arrival,
+              source_type: 'inventoryTransaction',
+              state: `${ns}option.inventory_transaction_state_draft`,
+              type: `${ns}option.inventory_transaction_type_adjustment`,
+            },
+            {},
+            arrival,
+          );
+          for (const [index, part] of parts.entries())
+            await world.create(
+              'inventory_transaction_line',
+              {
+                item_id: part,
+                to_location_id: location,
+                line_number: String(index + 1),
+                quantity,
+                unit_id: 'EA',
+              },
+              { transaction: arrival },
+            );
+          const operationId = `${ns}operation.inventory_transaction_post`;
+          const reviewed = await review(arrival, operationId);
+          const posted = await post(
+            reviewed,
+            randomUUID(),
+            reviewed.grant,
+            operationId,
+          );
+          assert.equal(posted.outcome, 'succeeded');
+          return parts;
+        };
+        await pool.query(
+          'UPDATE platform.inventory_posting_configurations SET maximum_backdate_days=40',
+        );
+        /** A slip of each part on each day, the last day with the lowest ids. */
+        const lastWeeks = async (parts: readonly string[], days: number) => {
+          const ids = Array.from({ length: parts.length * days }, () =>
+            randomUUID(),
+          ).sort();
+          const slips: { id: string; at: string; part: string }[] = [];
+          for (const [index, id] of ids.entries()) {
+            const part = parts[index % parts.length]!;
+            const at = new Date(
+              Date.now() - (Math.floor(index / parts.length) + 1) * DAY,
+            ).toISOString();
+            await draft('1', undefined, false, part, undefined, [], at, id);
+            slips.push({ id, at, part });
+          }
+          return slips;
+        };
+        /** In which order they were booked. */
+        const booked = async (slips: readonly { id: string }[]) =>
+          (
+            await pool.query<{ id: string }>(
+              `SELECT source_record_id AS id FROM platform.inventory_movement_facts
+                WHERE source_record_id=ANY($1::uuid[]) ORDER BY recorded_at,effective_at`,
+              [slips.map(({ id }) => id)],
+            )
+          ).rows.map(({ id }) => id);
+        await t.test(
+          'twenty slips of one part on twenty days, in the worst order of ids',
+          async () => {
+            const slips = await lastWeeks(await partsOnHand(1, '30'), 20);
+            const { jobId } = await shown(slips.map(({ id }) => id));
+            await begin(jobId);
+            const now = await advance(jobId);
+            assert.deepEqual(
+              [now.state, now.done, now.skipped, now.failed],
+              ['done', 20, 0, 0],
+              JSON.stringify(await left(jobId)),
+            );
+            assert.deepEqual(
+              await booked(slips),
+              slips.map(({ id }) => id).reverse(),
             );
           },
         );

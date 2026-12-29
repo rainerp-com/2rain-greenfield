@@ -18,6 +18,9 @@
  * once. A record that anyone changed after it was seen is left as it is: by its
  * revision, and by a digest of all else the yes was given to (`seenOf`), which
  * is compared in the transaction that writes.
+ *
+ * What goes by itself goes in the order of the moments that its operation posts
+ * by (`postsBy`): a later one begins when all earlier ones have ended.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -34,6 +37,7 @@ import {
   writableBulkValue,
   type BulkDescription,
 } from '../../canonical-model/src/bulk-change.js';
+import { isOpenItemIssue } from '../../canonical-model/src/open-item.js';
 import {
   localName,
   pinnedCatalog,
@@ -55,6 +59,7 @@ import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   SemanticOperationPolicyDeniedError,
   evaluateRegisteredOperationPrecondition,
+  type RegisteredCapabilityOperationDefinition,
   type RegisteredOperationDefinition,
   type SemanticOperationGateway,
   type SemanticOperationMediationAuthority,
@@ -70,7 +75,7 @@ import {
   type AiDeed,
   type AiLimit,
 } from '../../operations-agent/src/run-rights.js';
-import { hasLines, holdItsLines, linesSeen } from './lines-seen.js';
+import { hasLines, holdItsLines, linesSeen, momentsOf } from './lines-seen.js';
 import {
   MODULE_RUNTIME_READ_ROLE,
   withModuleRuntimeRole,
@@ -166,6 +171,8 @@ export interface BulkPreview {
 }
 interface Taken {
   readonly ordinal: number;
+  /** Its place in the order of the moments; `null`: there is no such order. */
+  readonly wave: number | null;
   readonly recordId: string;
   readonly revision: number;
   readonly before: Readonly<Record<string, ImmutableJsonValue>>;
@@ -178,6 +185,8 @@ interface Found {
   readonly record: SemanticRecordDto;
   readonly before: Record<string, ImmutableJsonValue>;
   readonly after: Record<string, ImmutableJsonValue>;
+  /** The moment it would be posted by; told to nobody. */
+  at: number | null;
   why: string | null;
   about: string | null;
   lines: string | null;
@@ -288,6 +297,31 @@ const seenOf = ({ about, lines, review }: Seen): string | null =>
 /** Where the operation says what amount it is about (its approval). */
 const amountOf = ({ effect }: RegisteredOperationDefinition) =>
   effect.kind === 'transitionStateEffect' ? effect.approval?.amount : undefined;
+
+/**
+ * The field of the record that an operation declares its posting to be dated
+ * by: that of a posted document, or that of an item that is owed. `null`: it
+ * declares none, so its records go in the order of their ids.
+ */
+export function postsBy(
+  operation: Pick<
+    RegisteredCapabilityOperationDefinition,
+    'documentPosting' | 'openItem'
+  >,
+): string | null {
+  const roles: Readonly<Record<string, string | undefined>> =
+    operation.documentPosting?.roles ?? {};
+  const { openItem } = operation;
+  const issue = openItem && ('issue' in openItem ? openItem.issue : openItem);
+  return (
+    roles.effectiveAt ??
+    roles.date ??
+    (isOpenItemIssue(issue)
+      ? issue.item.posting?.documentDateFieldId
+      : undefined) ??
+    null
+  );
+}
 
 interface Moves {
   readonly currency: string;
@@ -536,6 +570,7 @@ export class BulkJobs {
       // Many together only change fields of the record by its own fields, which
       // its revision tells; a list has no total that is worked out from lines.
       !mayGoTogether(operation) && hasLines(storage, list.sourceEntityId);
+    const moment = postsBy(operation as Parameters<typeof postsBy>[0]);
 
     const jobId = randomUUID();
     const make = () =>
@@ -568,24 +603,25 @@ export class BulkJobs {
     const found = new Map<string, Found>();
     await this.snapshot(async () => {
       for await (const page of this.#pages(view, wanted)) {
+        const read = <T>(work: (client: PoolClient) => Promise<T>) =>
+          withTrustedRequestRead(
+            this.pool,
+            trustedContextForRequestRuntimeView(view),
+            (client, snapshot) =>
+              snapshot
+                ? work(client)
+                : withModuleRuntimeRole(client, () => work(client)),
+            MODULE_RUNTIME_READ_ROLE,
+          );
         const lines =
           lined && page.length > 0
-            ? await withTrustedRequestRead(
-                this.pool,
-                trustedContextForRequestRuntimeView(view),
-                (client, snapshot) => {
-                  const read = () =>
-                    linesSeen(
-                      client,
-                      storage,
-                      list.sourceEntityId,
-                      page.map(({ recordId }) => recordId),
-                    );
-                  return snapshot
-                    ? read()
-                    : withModuleRuntimeRole(client, read);
-                },
-                MODULE_RUNTIME_READ_ROLE,
+            ? await read((client) =>
+                linesSeen(
+                  client,
+                  storage,
+                  list.sourceEntityId,
+                  page.map(({ recordId }) => recordId),
+                ),
               )
             : null;
         const more = beside
@@ -596,6 +632,20 @@ export class BulkJobs {
               page.map(({ recordId }) => recordId),
             )
           : null;
+        // As the server, for everybody: who may post it may not always see its
+        // date. It is kept beside the record and is in no answer.
+        const moments =
+          moment !== null && page.length > 0
+            ? await read((client) =>
+                momentsOf(
+                  client,
+                  storage,
+                  list.sourceEntityId,
+                  moment,
+                  page.map(({ recordId }) => recordId),
+                ),
+              )
+            : null;
         for (const record of page) {
           const values = { ...more?.get(record.recordId), ...record.values };
           const worked = change.map(
@@ -662,6 +712,7 @@ export class BulkJobs {
               ),
             ),
             after: why ? {} : (after as Record<string, ImmutableJsonValue>),
+            at: moments?.get(record.recordId) ?? null,
             why,
             about,
             lines: its,
@@ -680,10 +731,18 @@ export class BulkJobs {
         if (moves !== 'none') move(moves);
 
     if (!restOf) await make();
+    const waves = new Map(
+      [...new Set([...found.values()].map(({ at }) => at ?? Infinity))]
+        .sort((a, b) => a - b)
+        .map((at, index) => [at, index + 1]),
+    );
     // By record id: two jobs over the same records then lock them in one order.
+    // Beside it the place of its moment among the others, by which it goes when
+    // it goes by itself; a record without that moment goes last.
     const rows = [
-      ...[...found].map(([id, { record, before, after, seen, why }]) => ({
+      ...[...found].map(([id, { record, before, after, at, seen, why }]) => ({
         id,
+        wave: moment === null ? null : waves.get(at ?? Infinity)!,
         revision: record.revision,
         label: labelOf(record),
         before,
@@ -699,6 +758,7 @@ export class BulkJobs {
           : [
               {
                 id,
+                wave: null,
                 revision: 1,
                 label,
                 before: {},
@@ -1328,7 +1388,7 @@ export class BulkJobs {
     }
   }
 
-  /** Records by themselves, a few beside each other. */
+  /** Records by themselves, a few of one moment beside each other. */
   async #alone(
     view: RequestRuntimeView,
     job: BulkJob,
@@ -1338,49 +1398,59 @@ export class BulkJobs {
     readonly denied: number;
     readonly moved: boolean;
   }> {
-    const taken = [
-      ...(await this.#ask<readonly Taken[]>(
-        view,
-        'bulk_job_take($1,$2,true,$3,$4)',
-        [job.companyId, job.jobId, ALONE.most, ALONE.holdSeconds],
-      )),
-    ];
-    const count = taken.length;
+    const taken = await this.#ask<readonly Taken[]>(
+      view,
+      'bulk_job_take($1,$2,true,$3,$4)',
+      [job.companyId, job.jobId, ALONE.most, ALONE.holdSeconds],
+    );
     let denied = 0;
     let moved = false;
+    /** One of an order ended without an answer: none may go before it. */
+    let waits = false;
     let beside: number = ALONE.beside;
     const anew = new Map<number, number>();
-    const next = async (): Promise<void> => {
-      for (let one = taken.shift(); one; one = taken.shift()) {
-        const { ordinal } = one;
-        let mark: Mark | 'anew' | null = moved
-          ? { ordinal, state: 'alone' }
-          : await this.#one(view, job, operation, one);
-        if (mark === 'anew') {
-          const times = (anew.get(ordinal) ?? 0) + 1;
-          anew.set(ordinal, times);
-          if (times < REVIEWED_ANEW) {
-            taken.push(one);
-            // Those beside it are in each other's way: one fewer from here on.
-            // Whoever is left takes it.
-            if (beside === 1) continue;
-            break;
+    // Those of one moment beside each other. The next moment begins when all of
+    // them have ended, so nothing overtakes what is to be posted before it.
+    for (const wave of new Set(taken.map((one) => one.wave))) {
+      const queue = taken.filter((one) => one.wave === wave);
+      let running = Math.min(beside, queue.length);
+      const next = async (): Promise<void> => {
+        for (let one = queue.shift(); one; one = queue.shift()) {
+          const { ordinal } = one;
+          let mark: Mark | 'anew' | null =
+            moved || waits
+              ? { ordinal, state: 'alone' }
+              : await this.#one(view, job, operation, one);
+          if (mark === 'anew') {
+            const times = (anew.get(ordinal) ?? 0) + 1;
+            anew.set(ordinal, times);
+            if (times < REVIEWED_ANEW) {
+              queue.push(one);
+              // Those beside it are in each other's way: one fewer from here on.
+              // Whoever is left takes it.
+              if (running === 1) continue;
+              beside = running - 1;
+              break;
+            }
+            mark = { ordinal, state: 'failed', why: BULK_SAYS.busy };
           }
-          mark = { ordinal, state: 'failed', why: BULK_SAYS.busy };
+          if (mark === null) {
+            waits = wave !== null;
+            continue;
+          }
+          if (mark.state === 'alone' && !waits) moved = true;
+          if (mark.why === BULK_SAYS.noRight) denied += 1;
+          await this.#ask(view, 'bulk_job_mark($1,$2,$3)', [
+            job.companyId,
+            job.jobId,
+            JSON.stringify([mark]),
+          ]);
         }
-        if (mark === null) continue;
-        if (mark.state === 'alone') moved = true;
-        if (mark.why === BULK_SAYS.noRight) denied += 1;
-        await this.#ask(view, 'bulk_job_mark($1,$2,$3)', [
-          job.companyId,
-          job.jobId,
-          JSON.stringify([mark]),
-        ]);
-      }
-      beside -= 1;
-    };
-    await Promise.all(Array.from({ length: ALONE.beside }, next));
-    return { taken: count, denied, moved };
+        running -= 1;
+      };
+      await Promise.all(Array.from({ length: running }, next));
+    }
+    return { taken: taken.length, denied, moved };
   }
 
   /** What amount a record is about now, by the read that its operation names. */

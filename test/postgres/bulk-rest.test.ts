@@ -18,7 +18,11 @@ import {
   type BulkPreview,
 } from '../../packages/postgres-provider/src/bulk-jobs.js';
 import { rolePool } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { stopChangeButton, STOP_CHANGE } from '../helpers/bulk-stop-button.js';
 import { engineForm, engineHttp } from '../helpers/engine-press.js';
@@ -196,8 +200,8 @@ test(
         type: string,
         values: Json,
         relations: Record<string, string> = {},
+        recordId: string = randomUUID(),
       ) => {
-        const recordId = randomUUID();
         await does(`${type}_create`, {
           recordId,
           legalEntityId: COMPANY,
@@ -639,6 +643,189 @@ test(
             ]);
           }
           assert.deepEqual(await prices('Fir'), { 110: 130 });
+        },
+      );
+
+      /** Runs `work`, and tells in which order records were sent and answered. */
+      const watched = async (
+        work: () => Promise<unknown>,
+        before: (recordId: string, nth: number) => void = () => undefined,
+      ) => {
+        const gateway = bulkJobs['operations'];
+        const { invoke } = gateway;
+        const sent: string[] = [];
+        const said: string[] = [];
+        gateway.invoke = (async (...input: Parameters<typeof invoke>) => {
+          const { recordId } = (input[1] as { input: { recordId: string } })
+            .input;
+          sent.push(recordId);
+          said.push(`+${recordId}`);
+          try {
+            before(recordId, sent.length);
+            return await invoke.apply(gateway, input);
+          } finally {
+            said.push(`-${recordId}`);
+          }
+        }) as never;
+        await work().finally(() => {
+          gateway.invoke = invoke;
+        });
+        return { sent, said };
+      };
+      const oneAfterAnother = (ids: readonly string[]) =>
+        ids.flatMap((id) => [`+${id}`, `-${id}`]);
+
+      await t.test(
+        'one by one: in the order of the day that it is booked by',
+        async () => {
+          const supplier = await w.supplier('Day Mill');
+          const day = (ago: number) =>
+            new Date(Date.parse(today()) - ago * 86_400_000)
+              .toISOString()
+              .slice(0, 10);
+          /** Bills, the lowest id with the last of these days. */
+          const bills = async (name: string, days: readonly number[]) => {
+            const ids = days.map(() => randomUUID()).sort();
+            const latest = [...days].sort((a, b) => a - b);
+            for (const [index, id] of ids.entries()) {
+              await make(
+                BILL,
+                {
+                  name: `${name} ${String(index)}`,
+                  currency: 'CAD',
+                  document_date: day(latest[index]!),
+                },
+                { supplier },
+                id,
+              );
+              await line(BILL, id, '10', '1', { item: 'Board' });
+            }
+            return ids;
+          };
+          const issue = (name: string) =>
+            prepare(describe(BILL, 'action_issue', `${name} `));
+
+          const mays = await bills(
+            'May',
+            Array.from({ length: 15 }, (_, index) => index + 1),
+          );
+          const byDay = [...mays].reverse();
+          const { job, examples } = await issue('May');
+          // The order is told to nobody: not everybody may see the day.
+          assert.deepEqual(
+            examples.map(({ recordId }) => recordId),
+            mays.slice(0, 5),
+          );
+          assert.ok(!('wave' in examples[0]!));
+          await begin(job.jobId);
+          const first = await watched(() => advance(job.jobId, 0));
+          assert.deepEqual(first.said, oneAfterAnother(byDay.slice(0, 12)));
+          await turn(job.jobId, 'stop');
+          const left = await rest(job.jobId);
+          await begin(left.job.jobId);
+          const then = await watched(() => advance(left.job.jobId));
+          assert.deepEqual(then.said, oneAfterAnother(byDay.slice(12)));
+
+          // Two who do it at once, as a page and the worker: no other order.
+          const junes = await bills(
+            'June',
+            Array.from({ length: 16 }, (_, index) => index + 1),
+          );
+          const both = (await issue('June')).job.jobId;
+          await begin(both);
+          const { said } = await watched(async () => {
+            for (let round = 0; round < 40; round += 1) {
+              const [one] = await Promise.all([advance(both), advance(both)]);
+              if (one.state === 'done') return;
+            }
+          });
+          assert.deepEqual(said, oneAfterAnother([...junes].reverse()));
+
+          // One whose answer was lost: nothing goes before it is known.
+          const julys = await bills('July', [1, 2, 3, 4]);
+          const lost = (await issue('July')).job.jobId;
+          await begin(lost);
+          const broken = await watched(
+            () => advance(lost),
+            (_, nth) => {
+              if (nth === 2)
+                throw Object.assign(new Error('gone'), { code: '57P01' });
+            },
+          );
+          assert.deepEqual(broken.sent, [julys[3], julys[2]]);
+          assert.deepEqual(tally(await advance(lost)), ['running', 4, 1, 0, 0]);
+          await setBack(
+            "UPDATE platform.bulk_job_records SET held_until = now() - interval '1 second' WHERE job_id = $1 AND state = 'begun'",
+            [lost],
+          );
+          const on = await watched(() => advance(lost));
+          assert.deepEqual(on.sent, [julys[2], julys[1], julys[0]]);
+
+          // One without a day goes last, though its id is the lowest.
+          const undated = await make(
+            BILL,
+            { name: 'Sept none', currency: 'CAD' },
+            { supplier },
+            '00000000-0000-4000-8000-00000000b111',
+          );
+          await bills('Sept', [2, 1]);
+          const { rows: placed } = await w.pool.query<{ wave: number }>(
+            'SELECT wave FROM platform.bulk_job_records WHERE job_id = $1 AND record_id = $2',
+            [(await issue('Sept')).job.jobId, undated],
+          );
+          assert.deepEqual(placed, [{ wave: 3 }]);
+
+          // Of one day they go beside each other.
+          await bills('August', [1, 1, 1]);
+          const same = (await issue('August')).job.jobId;
+          await begin(same);
+          const together = await watched(() => advance(same));
+          assert.ok(together.said[1]!.startsWith('+'));
+          for (const jobId of [left.job.jobId, both, lost, same]) {
+            const over = await look(jobId);
+            assert.deepEqual(
+              [over.state, over.done],
+              ['done', over.total],
+              JSON.stringify(await rows(jobId, 'failed', 'skipped')),
+            );
+          }
+        },
+      );
+
+      await t.test(
+        'what was done in an order is put back the other way round',
+        async () => {
+          await crates('Rye', 4);
+          const { job } = await prepare(
+            describe(CRATE, 'update', 'Rye ', tenUp),
+          );
+          await doIt({ job } as BulkPreview);
+          // No operation that posts can be put back today. The database is ready
+          // for one that can.
+          await setBack(
+            'UPDATE platform.bulk_job_records SET wave = ordinal WHERE job_id = $1',
+            [job.jobId],
+          );
+          const back = randomUUID();
+          await mine((view) =>
+            withTrustedRequestTransaction(
+              pool,
+              trustedContextForRequestRuntimeView(view),
+              (client) =>
+                client.query(
+                  'SELECT platform.bulk_job_undo($1,$2,$3,$4,false,$5)',
+                  [COMPANY, job.jobId, back, job.contract, BULK_SAYS.unread],
+                ),
+            ),
+          );
+          const { rows: order } = await w.pool.query<{ wave: number }>(
+            'SELECT wave FROM platform.bulk_job_records WHERE job_id = $1 ORDER BY ordinal',
+            [back],
+          );
+          assert.deepEqual(
+            order.map(({ wave }) => wave),
+            [4, 3, 2, 1],
+          );
         },
       );
 
