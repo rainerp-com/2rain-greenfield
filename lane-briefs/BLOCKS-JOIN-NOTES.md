@@ -59,3 +59,5 @@ Order at the join: after batch 287 and the three accounting jobs. Every migratio
 - **BUILT-IN-OUT-1** ACCEPT 508600ce60 (program), d7fd3d9f38 (tests).
 
 - **OUTSIDE-1-CUSTOMER** ACCEPT 26d2df90af. Its 0398 gets a new number after the webstore join; keep `theirs`, `lines ? whose` and the second half of `more` wherever its functions are stated again; the sentence about totals comes before any page for customers opens.
+
+- **FINISH-COST-1** ACCEPT 725747fea4; lands together with FIRST-STOCK-1 after batch 288; `stock-finish.ts` and `refusal-words.ts` need both texts. The record of BUILT-IN-OUT-1 says that FINISH-COST-1 cures the new company: correct that line when it lands (it cures the right; FIRST-STOCK-1 the books).
