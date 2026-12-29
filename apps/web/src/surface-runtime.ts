@@ -19632,10 +19632,8 @@ export async function renderOutsidePreview(
         : record;
     // People outside read the same words whether a link names nothing or
     // something that may not be shown (0397): the words tell neither.
-    if (from === 'gone' || (from === null && one.audience.kind === 'everyone'))
+    if (from === 'gone' || from === null)
       return { label, text: 'Not available' };
-    // An empty link names nothing.
-    if (from === null) return { label, text: null };
     const value =
       from === undefined || from === 'kept' ? undefined : from.values[fieldId];
     // Absent is not empty: it is kept from this person.

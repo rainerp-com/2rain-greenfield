@@ -353,12 +353,12 @@ test('each field of the lines and of a linked record is an item, with the rights
     [by('What').amount, by('What').asks],
     [undefined, undefined],
   );
-  // None of a customer's page says its type, so none goes out yet.
+  // Those of a customer's page say their type too.
   const theirs = Object.values(before.customer).filter(
     ({ kind }) => kind === 'lines' || kind === 'linked',
   );
   assert.ok(theirs.length > 0);
-  assert.ok(theirs.every(({ entityId }) => entityId === undefined));
+  assert.ok(theirs.every(({ entityId }) => entityId !== undefined));
 });
 
 test('an item of the lines is another when people would read it differently', () => {
