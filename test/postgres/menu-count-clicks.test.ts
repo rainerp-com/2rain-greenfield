@@ -113,8 +113,6 @@ test('a company puts a number beside an entry, and a person meets it after the p
   assert.match(await link.innerText(), /Machines/u);
   assert.equal(await beside(MACHINES).getAttribute('title'), '3');
   assert.equal(await page.locator('[data-menu-count]').count(), 1);
-  if (process.env.MENU_COUNT_PICTURE)
-    await page.screenshot({ path: process.env.MENU_COUNT_PICTURE });
   // The next page has it at once, and asks nobody.
   const before = asked.length;
   await page.goto(app.baseUrl + here);

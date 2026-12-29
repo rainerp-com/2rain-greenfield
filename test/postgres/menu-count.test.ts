@@ -15,7 +15,6 @@ import {
   JOB,
   MACHINE,
   OFFICE,
-  ROUND,
   TECHNICIAN,
   technicianMay,
   type FirstPageWorld,
