@@ -396,6 +396,34 @@ export async function ownRecordsFor(
 }
 
 /**
+ * The same as the page of each record asks it: a record of a type that all
+ * companies share stands in none, so its page asks every company of the person,
+ * also where it is named beside a record of one company.
+ */
+export async function ownRecordsAsOpened(
+  policy: CurrentPolicyGateway,
+  view: RequestRuntimeView,
+  company: string | null,
+): Promise<OwnRecords> {
+  if (company === null) return ownRecordsFor(policy, view);
+  const shared = new Set(
+    roleReadsOfView(view).flatMap(({ entityId, own }) =>
+      own && !pinnedRecordReadQuery(view, entityId)?.legalEntityScope
+        ? [entityId]
+        : [],
+    ),
+  );
+  const here = await ownRecordsFor(policy, view, [company]);
+  if (!shared.size) return here;
+  return new Map([
+    ...[...here].filter(([entityId]) => !shared.has(entityId)),
+    ...[...(await ownRecordsFor(policy, view))].filter(([entityId]) =>
+      shared.has(entityId),
+    ),
+  ]);
+}
+
+/**
  * Whether a read of `dependent` beside `outer` would add up, or tell of,
  * records that are not the person's own. The lines of a record the person may
  * see are all theirs, so a record's own lines may be read beside it.

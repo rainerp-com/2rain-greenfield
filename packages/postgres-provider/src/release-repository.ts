@@ -1,4 +1,8 @@
-import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import {
+  makesSourceChoice,
+  SOURCE_CHOICE_SURFACE_READER,
+  SOURCE_REPORT_SURFACE_READER,
+} from '../../canonical-model/src/source-report-body.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
@@ -1071,6 +1075,18 @@ function verifyCompiledRelease(
     throw integrity(
       'REPORT_ANALYSIS_READER_MISMATCH',
       'Reports over what an engine lists and the surface reader floor disagree.',
+    );
+  if (
+    declaredSurfaces.some(
+      (s) =>
+        isRecord(s) && isRecord(s.report) && makesSourceChoice(s.report.body),
+    )
+      ? surfaceFloor < SOURCE_CHOICE_SURFACE_READER
+      : surfaceFloor === SOURCE_CHOICE_SURFACE_READER
+  )
+    throw integrity(
+      'REPORT_ANALYSIS_READER_MISMATCH',
+      'Reports that make a choice of their source and the surface reader floor disagree.',
     );
   if (
     readsPapers(declaredSurfaces)

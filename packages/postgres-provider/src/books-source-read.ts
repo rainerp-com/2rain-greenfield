@@ -9,6 +9,10 @@ import {
   BOOKS_COLUMNS as C,
   BOOKS_LINES_SOURCE,
   BOOKS_PROVIDER,
+  BOOKS_WHEN_PAID_SOURCE,
+  BOOKS_WHY_PAID_SOURCE,
+  GOODS_CHOICE,
+  GOODS_COUNT,
   OTHER_RECORD,
 } from '../../canonical-model/src/books-sources.js';
 import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
@@ -98,6 +102,42 @@ function partyJoins(at: EngineReadAt) {
   }
   return { joins, cases, values };
 }
+/** CASH-BASIS-1: every type of paper this design settles, with its table. */
+const paperNames = (at: EngineReadAt) =>
+  [
+    ...new Set(
+      parsePinnedOperationCatalog(
+        at.view.projections.operation.payload,
+      ).flatMap((op) => {
+        const { openItem } = op as {
+          openItem?: { item?: { entityId?: string } };
+        };
+        return openItem?.item?.entityId ? [openItem.item.entityId] : [];
+      }),
+    ),
+  ].map((typeId) => ({ typeId }));
+/** What the paper of a row is called, or what settled it. */
+function paperJoins(at: EngineReadAt, side: 'from' | 'by', alias: string) {
+  const joins: string[] = [];
+  const cases: string[] = [];
+  const values: string[] = [];
+  for (const [i, { typeId }] of paperNames(at).entries()) {
+    const paper = recordNameSql(
+      at.view,
+      at.storage,
+      typeId,
+      `${alias}${String(i)}`,
+    );
+    if (!paper) continue;
+    values.push(typeId);
+    const own = `b.${side}_type=$OWN${String(values.length)}$`;
+    joins.push(paper.on(`CASE WHEN ${own} THEN b.${side}_record END`, '$1'));
+    cases.push(`WHEN ${own} THEN ${paper.sql}`);
+  }
+  return { joins, cases, values };
+}
+const UNFOLLOWED =
+  'Not told: a payment here cannot be followed to the paper it settled, or a kind of paper was taken out of the design. A figure without it would be too small.';
 function jobJoins(at: EngineReadAt) {
   const types =
     (
@@ -149,7 +189,9 @@ registerEngineSourceReader({
     // The block asks for the columns it uses; without that, for all.
     const wanted = (columnId: string) =>
       !at.declared || at.declared.columns.some((c) => c.columnId === columnId);
-    const group = `coalesce(${bind(JSON.stringify(GROUPS))}::jsonb->>(b.class||'/'||b.kind),$${String(values.length)}::jsonb->>(b.class||'/'))`;
+    // A value a statement does not use has no kind: it is bound where it is read.
+    const groupSql = () =>
+      `coalesce(${bind(JSON.stringify(GROUPS))}::jsonb->>(b.class||'/'||b.kind),$${String(values.length)}::jsonb->>(b.class||'/'))`;
     const account = {
       code: C.code,
       account: C.account,
@@ -164,14 +206,16 @@ registerEngineSourceReader({
       if (at.day === undefined) throw new Error('Balances stand at a day');
       return {
         kind: 'statement',
-        text: `SELECT b.*,${group} AS account_group
+        text: `SELECT b.*,${groupSql()} AS account_group
           FROM north_star_internal.ledger_source_balances($1,$2,$3,$4,${bind(at.day)}::date) b`,
         values,
         columns: { ...account, this_year: C.thisYear },
         said,
       };
     }
-    if (sourceId !== BOOKS_LINES_SOURCE || !at.period)
+    const byPaid =
+      sourceId === BOOKS_WHEN_PAID_SOURCE || sourceId === BOOKS_WHY_PAID_SOURCE;
+    if ((sourceId !== BOOKS_LINES_SOURCE && !byPaid) || !at.period)
       throw new Error(`The ledger does not list ${sourceId}`);
     const named = (
       columnId: string,
@@ -195,15 +239,66 @@ registerEngineSourceReader({
       };
     };
     const party = named(C.party, () => partyJoins(at));
-    const job = named(C.job, () => jobJoins(at));
+    const job =
+      sourceId === BOOKS_WHY_PAID_SOURCE
+        ? { joins: [], sql: 'NULL::text' }
+        : named(C.job, () => jobJoins(at));
     const papers = at.declared?.columns.find(
       (c) => c.columnId === C.from,
     )?.value;
     const known =
       papers?.kind === 'choice' ? papers.options.map((o) => o.optionId) : [];
+    if (byPaid) {
+      const goods = at.chosen?.[GOODS_CHOICE];
+      // The block refuses a report that does not say; so does the database.
+      if (goods === undefined || !(goods in GOODS_COUNT))
+        return { kind: 'refused' };
+      const kinds = bind([
+        ...new Set([...known, ...paperNames(at).map(({ typeId }) => typeId)]),
+      ]);
+      const typeOf = (column: string) =>
+        `CASE WHEN ${column}=ANY(${kinds}::text[]) THEN ${column} WHEN ${column} IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END`;
+      const lines = sourceId === BOOKS_WHEN_PAID_SOURCE;
+      const paper = named(C.paper, () => paperJoins(at, 'from', 'f'));
+      const paidBy = lines
+        ? named(C.paidBy, () => paperJoins(at, 'by', 'y'))
+        : { joins: [], sql: 'NULL::text' };
+      return {
+        kind: 'statement',
+        text: `SELECT b.*,${lines ? `${groupSql()} AS account_group,${typeOf('b.by_type')} AS settled_by,${paidBy.sql} AS settled_with,${job.sql} AS job,` : ''}
+            ${typeOf('b.from_type')} AS came_from,${paper.sql} AS paper,${party.sql} AS party
+          FROM north_star_internal.${lines ? 'ledger_cash_lines' : 'ledger_cash_steps'}($1,$2,$3,$4,${bind(goods)},${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
+          ${[...party.joins, ...(lines ? job.joins : []), ...paper.joins, ...paidBy.joins].join(' ')}`,
+        values,
+        columns: {
+          currency: C.currency,
+          amount: C.paidAmount,
+          came_from: C.from,
+          paper: C.paper,
+          party: C.party,
+          ...(lines
+            ? {
+                day: C.day,
+                entry: C.entry,
+                code: C.code,
+                account: C.account,
+                kind: C.kind,
+                account_group: C.group,
+                what: C.what,
+                counts: C.counts,
+                settled_by: C.paidByType,
+                settled_with: C.paidBy,
+                job: C.job,
+              }
+            : { reason: C.reason }),
+        },
+        refusals: { 'ledger.settlementsUnknown': UNFOLLOWED },
+        said,
+      };
+    }
     return {
       kind: 'statement',
-      text: `SELECT b.*,${group} AS account_group,
+      text: `SELECT b.*,${groupSql()} AS account_group,
           -- A hidden type that is left is none of those the column names.
           CASE WHEN b.from_type=ANY(${bind(known)}::text[]) THEN b.from_type WHEN b.from_type IS NOT NULL THEN ${bind(OTHER_RECORD)}::text END AS came_from,
           CASE WHEN b.takes_back='yes' THEN 'nowhere' WHEN b.from_type IS NULL THEN 'nowhere'

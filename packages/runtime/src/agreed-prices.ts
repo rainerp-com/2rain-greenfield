@@ -1,5 +1,8 @@
 import { recordReadQuery } from '../../canonical-model/src/record-read-query.js';
-import { opensOf } from '../../canonical-model/src/opened-record.js';
+import {
+  copiesFromFields,
+  releaseDesign,
+} from '../../canonical-model/src/design-writes.js';
 import { isCustomizableRecordType } from '../../canonical-model/src/layout.js';
 import {
   startingEvidence,
@@ -156,7 +159,7 @@ const knownCosts = new WeakMap<object, ByShown>();
 /**
  * LOOKUP-KEEP-1: the fields that tell what an item costs: its standard cost,
  * and a field that starts from it (a selling price made of the cost and the
- * owner's mark-up), with all that is worked out from that one. A release
+ * owner's mark-up) or that it is copied into, with all worked out from those. A release
  * without such a field has COST-HIDDEN-1's list and no other.
  */
 function costFieldIds(
@@ -170,7 +173,7 @@ function costFieldIds(
   if (before) return before;
   const costs = itemCostFieldIds(view);
   const started = new Set(
-    startedValues(view, shown)
+    [...startedValues(view, shown), ...copiesOf(view)]
       .filter(({ from }) => namesField(from, costs))
       .map(({ fieldId }) => fieldId),
   );
@@ -250,8 +253,8 @@ export function markUpsOf(
 
 /**
  * The totals of a record that are added up when it is read, of lines whose
- * values started from another record. Before LOOKUP-KEEP-1 the binder refused
- * every such total beside a guarded amount, so this follows nothing else.
+ * values started from another record or were copied onto them. The binder
+ * refuses every such total beside a guarded amount itself.
  */
 function totalsOnRead(view: RequestRuntimeView): WorkedOut {
   return rowsAt(view.projections.query.payload, 'queries').flatMap((query) => [
@@ -278,9 +281,10 @@ export function workedOut(
 ): WorkedOut {
   const shown = view.projections.formulaRule?.payload;
   const started = startedValues(view, prices);
+  const copies = copiesOf(view);
   return [
     ...started,
-    ...(started.length ? totalsOnRead(view) : []),
+    ...(started.length || copies.length ? totalsOnRead(view) : []),
     ...rowsAt(view.projections.operation.payload, 'operations').flatMap(
       (operation) =>
         rowsAt(operation.inputContract, 'derivedFields').map((field) => ({
@@ -289,7 +293,7 @@ export function workedOut(
           from: [field.expression, field.pricing ?? null, field.totals ?? null],
         })),
     ),
-    ...copiesOf(view),
+    ...copies,
     ...(typeof shown === 'object' &&
     shown !== null &&
     Object.hasOwn(shown, 'calculatedFields')
@@ -303,50 +307,48 @@ export function workedOut(
   ];
 }
 
-/** JOB-GAPS-276: the amounts a fill copies onto the lines it adds. */
-const filledOf = ({ lineFill }: Readonly<Record<string, unknown>>) =>
-  lineFill && {
-    entityId: (lineFill as { targetLineEntity?: unknown }).targetLineEntity,
-    lines: { map: rowsAt(lineFill, 'amounts') },
-  };
-
+interface OpenItem {
+  readonly entityId: string;
+  readonly lines?: { readonly relationId?: string };
+}
 /**
- * What a button that makes a record, a step that opens one, or a fill copies
- * from one owner's field into another. A copy on an invoice or on a built-in
- * record is not followed: whoever reads an invoice or an order reads its
- * prices. What an owner's own calculation writes cannot be told from the
- * release's projections; the approver and the form say so.
+ * What the design copies from one field into another, by whatever writes there:
+ * the one list of `design-writes.ts`, and nothing of our own. A copy on an
+ * invoice or on a built-in record is not followed: whoever reads an invoice or
+ * an order reads its prices. But for the amounts of a fill: whoever approved it
+ * read that they are hidden from then on, on every line of that record. What an
+ * owner's own calculation writes cannot be told from the release's projections;
+ * the approver and the form say so.
  */
-function copiesOf(
-  view: RequestRuntimeView,
-): readonly { readonly fieldId: string; readonly from: unknown }[] {
+function copiesOf(view: RequestRuntimeView): WorkedOut {
   const operations = rowsAt(view.projections.operation.payload, 'operations');
-  const invoices = new Set(
-    operations.map((o) => {
-      const { item } = (o.openItem ?? {}) as {
-        readonly item?: { readonly entityId?: unknown };
-      };
-      return item?.entityId;
-    }),
-  );
-  return [
-    ...rowsAt(view.projections.surface.payload, 'documentGenerations').map(
-      (generation) => generation.target,
-    ),
-    ...operations.map(opensOf),
-    ...operations.map(filledOf),
-  ].flatMap((made) => {
-    if (typeof made !== 'object' || made === null) return [];
-    const { entityId, header, lines } = made as {
-      readonly entityId?: unknown;
-      readonly header?: unknown;
-      readonly lines?: unknown;
-    };
-    if (invoices.has(entityId)) return [];
-    return [...rowsAt({ header }, 'header'), ...rowsAt(lines, 'map')]
-      .filter(({ to }) => String(to).includes(':field.custom_'))
-      .map(({ from, to }) => ({ fieldId: String(to), from }));
+  const items = operations.flatMap(({ openItem }) => {
+    const { item } = (openItem ?? {}) as { readonly item?: OpenItem };
+    return item ? [item] : [];
   });
+  const lines = new Set(items.map((item) => item.lines?.relationId));
+  // An invoice, and the lines of one.
+  const invoices = new Set([
+    ...items.map(({ entityId }) => entityId),
+    ...operations
+      .filter(({ inputContract }) =>
+        rowsAt(inputContract, 'relationInputs').some(({ relationId }) =>
+          lines.has(relationId as string),
+        ),
+      )
+      .map(
+        ({ effect }) =>
+          (effect as { entity?: { targetId?: string } }).entity?.targetId,
+      ),
+  ]);
+  return copiesFromFields(releaseDesign(view.projections))
+    .filter(
+      ({ to, on, charged, amounts }) =>
+        !charged &&
+        (amounts || !invoices.has(on)) &&
+        to.includes(':field.custom_'),
+    )
+    .map(({ to, from }) => ({ fieldId: to, from }));
 }
 
 /**

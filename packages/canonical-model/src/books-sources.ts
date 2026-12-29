@@ -6,6 +6,7 @@ import {
   registerEngineSourceProvider,
   wholeLists,
   type EngineColumnDeclaration,
+  type EngineSourceChoice,
   type EngineSourceDeclaration,
   type EngineValue,
 } from './engine-sources.js';
@@ -14,6 +15,8 @@ import { active, rows, target } from './record-fact.js';
 
 export const BOOKS_LINES_SOURCE = 'northstar.ledger:source.posted_lines';
 export const BOOKS_BALANCES_SOURCE = 'northstar.ledger:source.account_balances';
+export const BOOKS_WHEN_PAID_SOURCE = 'northstar.ledger:source.when_paid';
+export const BOOKS_WHY_PAID_SOURCE = 'northstar.ledger:source.why_when_paid';
 
 /** The kinds an account can have in the chart, in its order. */
 export const ACCOUNT_KINDS = {
@@ -93,7 +96,62 @@ export const BOOKS_COLUMNS = {
   takesBack: `${NS}takes_back`,
   undoneAt: `${NS}undone_at`,
   thisYear: `${NS}this_fiscal_year`,
+  // CASH-BASIS-1: of the two sources by when it was paid.
+  paidAmount: `${NS}when_paid_amount`,
+  what: `${NS}what_it_is`,
+  counts: `${NS}in_the_profit`,
+  paper: `${NS}paper`,
+  paidByType: `${NS}settled_by`,
+  paidBy: `${NS}settled_with`,
+  reason: `${NS}reason`,
 } as const;
+/** CASH-BASIS-1: what a part of money, or of a settlement, is. The first seven
+ * are the profit when paid; no other one is income or cost. */
+export const WHEN_PAID = {
+  income: 'Income',
+  goods: 'Cost of goods',
+  cost: 'Costs',
+  earlier: 'Costs booked earlier, paid now',
+  ahead: 'Paid now for other months',
+  hand: 'Written without money',
+  moved: 'Costs moved into stock',
+  unmatched: 'Not matched to a paper yet',
+  held: 'Deposits of customers and money paid ahead',
+  tax: 'Sales tax',
+  stock: 'Goods bought for stock',
+  apart: 'No income and no cost',
+  before: 'Papers from before these books',
+  mixed: 'Not sorted',
+  by_hand: 'Owed or spread by hand, no money',
+  not_explained: 'Not explained',
+} as const;
+/** Why the profit when paid differs from the profit in the books. The first is
+ * where it starts; the last two are no step, but accounts that do not agree. */
+export const WHY_PAID = {
+  books: 'Profit in the books',
+  not_yet: 'Not paid yet, or written off',
+  earlier: 'Paid or taken back now, in the books before',
+  spread: 'Spread over months in the books, counted when paid',
+  goods_sold: 'Cost of goods in the books, counted when paid for',
+  goods_billed: 'Goods billed or bought, no cost in the books yet',
+  by_hand: 'Owed or spread by hand, counted when paid',
+  mixed: 'Money that is not sorted',
+  not_explained: 'Not explained',
+  tie_money: 'Does not agree with the money accounts',
+  tie_owed: 'Does not agree with what is owed',
+} as const;
+/** Goods count once: when they are paid for, or when they are sold or used. */
+export const GOODS_CHOICE = 'northstar.ledger:choice.goods_count';
+export const GOODS_COUNT = { paid: 'when paid for', sold: 'when sold or used' };
+const GOODS: EngineSourceChoice = {
+  choiceId: GOODS_CHOICE,
+  label: 'Goods count',
+  words: 'Ask your accountant which one your business uses.',
+  options: Object.entries(GOODS_COUNT).map(([optionId, label]) => ({
+    optionId,
+    label,
+  })),
+};
 export const OTHER_RECORD = 'other';
 /** BOOKS-GAPS-1: where an entry is taken back, if it can be. */
 const UNDONE_AT = {
@@ -247,6 +305,55 @@ export const booksSources = (
       rests: wholeLists([statement]),
     },
   ];
+  const cameFrom: EngineColumnDeclaration = {
+    columnId: BOOKS_COLUMNS.from,
+    label: 'What it came from',
+    empty: true,
+    value: {
+      kind: 'choice',
+      options: [
+        ...papers.map(({ id, label }) => ({ optionId: id, label })),
+        { optionId: OTHER_RECORD, label: 'Another kind of record' },
+      ],
+    },
+    ...(paperLists.length && { rests: wholeLists(paperLists) }),
+  };
+  const party: readonly EngineColumnDeclaration[] = parties.length
+    ? [
+        {
+          columnId: BOOKS_COLUMNS.party,
+          label: 'Customer or supplier',
+          empty: true,
+          value: { kind: 'text' },
+          rests: wholeLists(parties),
+        },
+      ]
+    : [];
+  const job: readonly EngineColumnDeclaration[] = jobTypes.length
+    ? [
+        {
+          columnId: BOOKS_COLUMNS.job,
+          label: 'Job',
+          empty: true,
+          value: { kind: 'text' },
+          ...(jobLists.length && { rests: wholeLists(jobLists) }),
+        },
+      ]
+    : [];
+  // CASH-BASIS-1: which paper, and what settled it: told with the right to the
+  // lists of all of them, as what a line came from.
+  const settles = (
+    columnId: string,
+    label: string,
+    value: EngineValue = { kind: 'text' },
+  ): readonly EngineColumnDeclaration[] =>
+    paperLists.length
+      ? [{ columnId, label, empty: true, value, rests: wholeLists(paperLists) }]
+      : [];
+  const paidAmount = money(BOOKS_COLUMNS.paidAmount, 'Amount');
+  const currency = ACCOUNT.find(
+    ({ columnId }) => columnId === BOOKS_COLUMNS.currency,
+  )!;
   return [
     {
       sourceId: BOOKS_LINES_SOURCE,
@@ -265,41 +372,9 @@ export const booksSources = (
           label: 'How it was posted',
           value: choice(JOURNALS),
         },
-        {
-          columnId: BOOKS_COLUMNS.from,
-          label: 'What it came from',
-          empty: true,
-          value: {
-            kind: 'choice',
-            options: [
-              ...papers.map(({ id, label }) => ({ optionId: id, label })),
-              { optionId: OTHER_RECORD, label: 'Another kind of record' },
-            ],
-          },
-          ...(paperLists.length && { rests: wholeLists(paperLists) }),
-        },
-        ...(parties.length
-          ? [
-              {
-                columnId: BOOKS_COLUMNS.party,
-                label: 'Customer or supplier',
-                empty: true as const,
-                value: { kind: 'text' as const },
-                rests: wholeLists(parties),
-              },
-            ]
-          : []),
-        ...(jobTypes.length
-          ? [
-              {
-                columnId: BOOKS_COLUMNS.job,
-                label: 'Job',
-                empty: true as const,
-                value: { kind: 'text' as const },
-                ...(jobLists.length && { rests: wholeLists(jobLists) }),
-              },
-            ]
-          : []),
+        cameFrom,
+        ...party,
+        ...job,
         {
           columnId: BOOKS_COLUMNS.takesBack,
           label: 'Takes an earlier entry back',
@@ -341,6 +416,74 @@ export const booksSources = (
       speaksOf: 'day',
       order: [{ columnId: BOOKS_COLUMNS.code, direction: 'ascending' }],
       limits: { rows: 20_000 },
+    },
+    {
+      sourceId: BOOKS_WHEN_PAID_SOURCE,
+      label: 'Income and costs when paid',
+      row: 'one part of money that came or went, or of a settlement, for one line of one paper; money in and income above zero, money out and costs below',
+      columns: [
+        { columnId: BOOKS_COLUMNS.day, label: 'Day', value: { kind: 'date' } },
+        {
+          columnId: BOOKS_COLUMNS.what,
+          label: 'What it is',
+          value: choice(WHEN_PAID),
+        },
+        {
+          columnId: BOOKS_COLUMNS.counts,
+          label: 'Counts in the profit',
+          value: { kind: 'yesNo' },
+        },
+        paidAmount,
+        // Money that nobody can sort stands on no account.
+        ...ACCOUNT.filter(({ value }) => value.kind !== 'money').map(
+          (column): EngineColumnDeclaration =>
+            column === currency ? column : { ...column, empty: true },
+        ),
+        {
+          columnId: BOOKS_COLUMNS.entry,
+          label: 'Journal entry',
+          empty: true,
+          value: { kind: 'text' },
+        },
+        cameFrom,
+        ...settles(BOOKS_COLUMNS.paper, 'Paper'),
+        ...settles(BOOKS_COLUMNS.paidByType, 'Kind of payment', cameFrom.value),
+        ...settles(BOOKS_COLUMNS.paidBy, 'Payment'),
+        ...party,
+        ...job,
+      ],
+      parts,
+      companies: 'one',
+      speaksOf: 'period',
+      chooses: [GOODS],
+      order: [
+        { columnId: BOOKS_COLUMNS.day, direction: 'ascending' },
+        { columnId: BOOKS_COLUMNS.entry, direction: 'ascending' },
+      ],
+      limits: { rows: 1_000_000 },
+    },
+    {
+      sourceId: BOOKS_WHY_PAID_SOURCE,
+      label: 'From the profit in the books to the profit when paid',
+      row: 'what one paper or entry adds to the difference, for one reason; it starts at the profit in the books, and all of it together is the profit when paid',
+      columns: [
+        {
+          columnId: BOOKS_COLUMNS.reason,
+          label: 'Reason',
+          value: choice(WHY_PAID),
+        },
+        paidAmount,
+        currency,
+        cameFrom,
+        ...settles(BOOKS_COLUMNS.paper, 'Paper'),
+        ...party,
+      ],
+      parts,
+      companies: 'one',
+      speaksOf: 'period',
+      chooses: [GOODS],
+      order: [{ columnId: BOOKS_COLUMNS.reason, direction: 'ascending' }],
+      limits: { rows: 1_000_000 },
     },
   ];
 };

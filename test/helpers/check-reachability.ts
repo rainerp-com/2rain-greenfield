@@ -1,4 +1,5 @@
-import { fixedQuickFile } from './quick-files.js';
+import { suiteFiles } from './older-commits.js';
+import { fixedQuickFile, quickRepeat } from './quick-files.js';
 import { quickSelection } from './quick-ci.js';
 import {
   aggregateEvidence,
@@ -6,14 +7,20 @@ import {
 } from './reachability-evidence.js';
 import { reachabilityProducers } from './reachability-producers.js';
 
-try {
+async function main(): Promise<void> {
   const quick = process.env.CI_TIER === 'quick' ? quickSelection() : undefined;
   const producers = quick?.producers ?? reachabilityProducers;
+  // CI-ONCE-4: every file of a job that was repeated whole must have run.
+  const repeated: string[] = [];
+  if (quick)
+    for (const { ciJob, id } of reachabilityProducers)
+      if (quickRepeat().includes(ciJob))
+        repeated.push(...(await suiteFiles(id)));
   const required = quick
     ? new Set(
         [...discoverRepositoryTests()]
           .filter(fixedQuickFile)
-          .concat(quick.files),
+          .concat(quick.files, repeated),
       )
     : undefined;
   const result = aggregateEvidence(
@@ -32,9 +39,11 @@ try {
   process.stdout.write(
     `reachability: PASS (${result.executedCount}/${result.discoveredCount} test files executed; ${producers.length} producer artifacts)\n`,
   );
-} catch (error) {
+}
+
+void main().catch((error: unknown) => {
   process.stderr.write(
     `reachability: FAIL\n${error instanceof Error ? error.message : String(error)}\n`,
   );
   process.exitCode = 1;
-}
+});

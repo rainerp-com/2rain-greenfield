@@ -57,6 +57,17 @@ export const SOURCE_REPORT_VERSION = 'source-report/v1';
 /** What a company chooses; the assistant drafts the same. */
 export const SourceReportChoicesSchema = z.strictObject({
   sourceId: canonicalId,
+  /** CASH-BASIS-1: the answers to what the source asks of every report. */
+  chosen: z
+    .array(
+      z.strictObject({
+        choiceId: canonicalId,
+        optionId: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u),
+      }),
+    )
+    .min(1)
+    .max(4)
+    .optional(),
   /** The rows that count; absent: every row. */
   keep: condition.optional(),
   rows: z.discriminatedUnion('kind', [
@@ -171,8 +182,40 @@ export const hasPeriod = (
   source: EngineSourceDeclaration,
   choices: Pick<SourceReportChoices, 'day'>,
 ): boolean => source.speaksOf !== 'now' || choices.day !== undefined;
+/** CASH-BASIS-1: the choice a report over this source still has to make, in
+ * words, or null. It is never made for anybody. */
+export function unsaidChoice(
+  { label: name, chooses = [] }: EngineSourceDeclaration,
+  { chosen = [] }: Pick<SourceReportChoices, 'chosen'>,
+): string | null {
+  for (const { choiceId, label: what, words, options } of chooses) {
+    const said = chosen.filter((one) => one.choiceId === choiceId);
+    if (
+      said.length !== 1 ||
+      !options.some(({ optionId }) => optionId === said[0]!.optionId)
+    )
+      return `Say first: “${what}” ${options.map((o) => o.label).join(' or ')}. ${words}`;
+  }
+  return chosen.some((one) =>
+    chooses.every(({ choiceId }) => choiceId !== one.choiceId),
+  )
+    ? `“${name}” does not ask for a choice this report makes.`
+    : null;
+}
 /** What does not hold together, in words a person can act on, or null. */
 export function sourceReportProblem(
+  choices: SourceReportChoices,
+  sourceOf: (sourceId: string) => EngineSourceDeclaration | undefined,
+): string | null {
+  const source = sourceOf(choices.sourceId);
+  return (
+    (source && unsaidChoice(source, choices)) ??
+    sourceReportMisfit(choices, sourceOf)
+  );
+}
+/** The same without a choice that is still to be made: such a report is there,
+ * and its page says what is missing. */
+export function sourceReportMisfit(
   choices: SourceReportChoices,
   sourceOf: (sourceId: string) => EngineSourceDeclaration | undefined,
 ): string | null {

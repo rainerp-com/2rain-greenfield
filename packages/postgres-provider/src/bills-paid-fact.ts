@@ -250,9 +250,13 @@ export async function billsPaidAnswer(
       throw error;
     },
   );
-  const mayRead = [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(
-    names.mayRead,
-  );
+  // OWN-NAMES-1: these are figures of every bill, so of nobody's own alone.
+  const mayRead =
+    [...rule.billReadQueryIds, ...rule.heldReadQueryIds].every(names.mayRead) &&
+    ![
+      ...bills.map(({ entityId }) => entityId),
+      ...rule.held.map(({ itemId }) => itemId),
+    ].some(names.onlyTheirs);
   const stop = (sentence: string, about: readonly Bill[] = []): CreditAnswer =>
     mayRead
       ? {

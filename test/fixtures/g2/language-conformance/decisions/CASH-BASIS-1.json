@@ -1,0 +1,9 @@
+{
+  "packet": "CASH-BASIS-1",
+  "rationale": {
+    "unobserved": "CASH-BASIS-1: a report over a source that asks for a choice (`engine.chosen`) is made by a company; no first-party package declares one. test/unit/source-report-choice.test.ts and source-report-form.test.ts observe it present, absent, wrong and twice; test/postgres/when-paid-real.test.ts publishes such reports and serves them on PostgreSQL."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].report.body.engine.chosen.$presence"
+  ]
+}

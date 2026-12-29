@@ -311,6 +311,9 @@ test('only a free pump is sold or written off', { timeout: 900_000 }, (t) =>
                       names: {
                         type: () => 'One',
                         title: () => Promise.resolve('named'),
+                        told: () => Promise.resolve(() => ({ title: 'named' })),
+                        isTheirs: () => Promise.resolve(true),
+                        onlyTheirs: () => false,
                         state: () => '',
                         mayRead: () => true,
                       },

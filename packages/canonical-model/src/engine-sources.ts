@@ -284,6 +284,15 @@ export const untoldWords = (
 ): string | null =>
   count === 0 ? null : `${String(count)} ${count === 1 ? one : many}.`;
 
+export interface EngineSourceChoice {
+  readonly choiceId: string;
+  /** What is chosen, as the start of a sentence its answers end: "Goods count". */
+  readonly label: string;
+  /** What stands beside it for whoever chooses. */
+  readonly words: string;
+  readonly options: readonly EngineOption[];
+}
+
 /** Rows of an engine's own. */
 export interface EngineSourceDeclaration {
   readonly sourceId: string;
@@ -378,6 +387,13 @@ export interface EngineSourceDeclaration {
   /** BOOKS-REPORT-1: what a reader may ask for beside the time ("Also records
    * without a day"); the engine finds `yes` under its ID in `answers`. */
   readonly asks?: readonly { readonly askId: string; readonly label: string }[];
+  /**
+   * CASH-BASIS-1: what a report over it has to say once, when it is made: which
+   * of these answers its figures go by. It is saved with that report, there is
+   * no default, and a report that does not say is refused in words. The engine
+   * finds the answer under the choice's ID in `chosen`.
+   */
+  readonly chooses?: readonly EngineSourceChoice[];
   /** BOOKS-REPORT-1: what only the provider's own reader needs again, kept with
    * the design that chose the source. No block looks into it. */
   readonly detail?: Readonly<Record<string, unknown>>;
@@ -628,6 +644,17 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     return 'speaks of no period, so it did not stand anywhere';
   if (source.asks && !distinct(source.asks.map(({ askId }) => askId)))
     return 'can be asked for the same thing twice';
+  if (
+    source.chooses &&
+    (!distinct(source.chooses.map(({ choiceId }) => choiceId)) ||
+      source.chooses.some(
+        ({ choiceId, options }) =>
+          !sound(choiceId) ||
+          options.length < 2 ||
+          !distinct(options.map(({ optionId }) => optionId)),
+      ))
+  )
+    return 'offers a choice that is none, or one twice';
   if (
     order.some(
       ({ columnId }) =>

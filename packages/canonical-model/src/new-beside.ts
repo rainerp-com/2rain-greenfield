@@ -12,7 +12,7 @@ import { active, rows, target, type Json } from './record-fact.js';
  */
 
 /** A lower runtime refuses the key. Provisional; renumbered at integration. */
-export const NEW_BESIDE_SURFACE_READER = 292;
+export const NEW_BESIDE_SURFACE_READER = 293;
 export const MAX_NEW_BESIDE_TYPES = 128;
 export const MAX_NEW_BESIDE_NAMES = 64;
 
