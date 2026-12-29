@@ -326,7 +326,11 @@ registerEngineSourceProvider({
             {
               label: 'Mail sent',
               views: [
-                { label: 'All', columns: [...shown, MAIL.said], sort: newest },
+                {
+                  label: 'All',
+                  columns: [...shown, MAIL.last, MAIL.said],
+                  sort: newest,
+                },
               ],
             },
           ],
