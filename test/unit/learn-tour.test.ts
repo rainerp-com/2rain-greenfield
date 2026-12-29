@@ -370,7 +370,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // SCAN-1: + Undo, of the last scan. No step of a declared Task.
     '<button form="draft-editor-form" class="link-action" name="draftAction" ': 2,
     '<button form="draft-editor-form" name="draftAction" value="${buffer.pend': 1,
-    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 5,
+    // PARTNER-CODES-1: + Remember a code. No step of a declared Task.
+    '<button form="draft-editor-form" class="secondary-action" name="draftAct': 6,
     '<button form="draft-editor-form" name="draftAction" value="saveThen">': 1,
     '<button form="draft-editor-form" name="draftAction" value="save">': 1,
     '<button class="sr-only" name="draftAction" value="refresh" tabindex="-1"': 1,

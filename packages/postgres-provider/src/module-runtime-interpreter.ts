@@ -18606,6 +18606,9 @@ async function transitionRecordState(
     values,
   );
   requireMutation(result.rowCount);
+  // PARTNER-CODES-1: a move may write a value it asks for.
+  if (Object.keys(input.patch).length)
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
   // X30 (X15): the single state writer's check, in this transaction (a
   // refusal rolls the UPDATE back): an approved edge moves only with a
   // decision this transaction consumed.
