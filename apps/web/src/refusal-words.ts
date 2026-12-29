@@ -923,7 +923,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'stockDifference.costNeeded':
     'Nobody knows yet what this item costs. Type what one unit costs.',
   'stockDifference.costRight':
-    'A cost has to be typed here, and you may not see costs. Ask somebody who may.',
+    'A cost has to be typed here, and you may not see costs. Ask somebody who may. While no record type brings goods in at a cost yet, only the owner may.',
   'stockDifference.costUnknown':
     'What this item costs is not known, so the difference cannot be booked. Release the entries that still wait for it first.',
   'stockDifference.currencies':
