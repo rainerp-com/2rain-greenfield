@@ -24,6 +24,7 @@ import {
   type BulkReason,
   type BulkRecord,
 } from '../../../packages/postgres-provider/src/bulk-jobs.js';
+export type { BulkJob };
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,

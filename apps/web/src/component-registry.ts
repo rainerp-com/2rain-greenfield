@@ -43,9 +43,8 @@ import {
   SUGGESTION_SEEN,
 } from './starting-value-words.js';
 import { ruleNote } from './rule-notes.js';
-import { bulkButtons, bulkStandings } from './bulk-pages.js';
+import { bulkButtons, bulkStandings, type BulkJob } from './bulk-pages.js';
 import { tickButtons, type tickBox } from './tick-actions.js';
-import type { BulkJob } from '../../../packages/postgres-provider/src/bulk-jobs.js';
 import type { CompiledTickAction } from '../../../packages/canonical-model/src/tick-actions.js';
 import {
   journalReversalWords,
