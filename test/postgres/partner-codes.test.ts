@@ -11,6 +11,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import type { PoolClient } from 'pg';
+
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
+import { partnerCodeTaken } from '../../packages/postgres-provider/src/partner-code-guard.js';
 import {
   partnerCodesNamed,
   partnersOf,
@@ -148,6 +152,82 @@ test('one code of one partner is one thing, wherever it is looked for', async (t
           JSON.stringify(both),
         );
         assert.equal((await found('NEW1', [ada])).length, 1);
+      });
+
+      await t.test('the second of two writes waits for the first', async () => {
+        const type = entity('tag');
+        const column = (id: string) => physicalNameFor('column', id);
+        const linkColumn = (id: string) => column(`${id}/target-record-id`);
+        const stored = {
+          entityId: type,
+          physicalTableName: physicalNameFor('table', type),
+          recordIdentity: { column: 'record_id' },
+          archive: { archivedAtColumn: 'archived_at' },
+          legalEntity: { column: 'legal_entity_id' },
+          columns: [
+            {
+              canonicalFieldId: TAGS_ARE_CODES.code,
+              physicalName: column(TAGS_ARE_CODES.code),
+            },
+          ],
+        };
+        const links = [TAGS_ARE_CODES.partner, TAGS_ARE_CODES.thing];
+        const storage = {
+          relations: links.map((relationId) => ({
+            relationId,
+            sourceEntityId: type,
+            relationColumn: { physicalName: linkColumn(relationId) },
+          })),
+        };
+        const payload = await w.as('manager', (view) =>
+          Promise.resolve(view.projections.surface.payload),
+        );
+        const { tenantId, environmentId } = w.f.app.runtime.identity;
+        const mark = column(TAGS_ARE_CODES.code);
+        const table = `north_star_module.${stored.physicalTableName}`;
+        const write = async (client: PoolClient, bulb: string) => {
+          await client.query('BEGIN');
+          for (const [name, value] of [
+            ['north_star.tenant_id', tenantId],
+            ['north_star.environment_id', environmentId],
+          ])
+            await client.query('SELECT set_config($1,$2,true)', [name, value]);
+          const recordId = randomUUID();
+          await client.query(
+            `INSERT INTO ${table} (tenant_id, environment_id, legal_entity_id, record_id, revision, ${mark}, ${links.map(linkColumn).join(', ')})
+             VALUES ($1,$2,$3,$4,1,'ONCE',$5,$6)`,
+            [tenantId, environmentId, scope, recordId, ada.recordId, bulb],
+          );
+          return () =>
+            partnerCodeTaken(
+              client,
+              storage as never,
+              payload,
+              stored as never,
+              recordId,
+            );
+        };
+        const [one, two] = [await w.f.pool.connect(), await w.f.pool.connect()];
+        try {
+          const first = await write(one, hinge.recordId);
+          const second = await write(two, bolt.recordId);
+          assert.equal(await first(), null);
+          let answered = false;
+          const waits = second().then((taken) => {
+            answered = true;
+            return taken;
+          });
+          // It cannot answer before the first one is stored or gone.
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          assert.equal(answered, false, 'the second did not wait');
+          await one.query('COMMIT');
+          assert.equal((await waits)?.thing, bolt.recordId);
+        } finally {
+          await two.query('ROLLBACK');
+          await one.query('ROLLBACK');
+          one.release();
+          two.release();
+        }
       });
 
       await t.test(

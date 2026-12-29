@@ -22,9 +22,9 @@ import type { RequestRuntimeView } from '../../../packages/runtime/src/request-r
 import {
   SEMANTIC_OPERATION_REQUEST_VERSION,
   type SemanticOperationGateway,
+  type SemanticOperationMediationAuthority,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import { registeredQueryFromPinnedView } from '../../../packages/runtime/src/semantic-query-gateway.js';
-import type { SurfaceRuntimeGateways } from './surface-runtime.js';
 
 export const LEARN_CODE = 'learnCode:';
 
@@ -101,10 +101,13 @@ export async function learnOffer(
 export async function learnCode(
   view: RequestRuntimeView,
   company: string | null,
-  gateways: Pick<
-    SurfaceRuntimeGateways,
-    'operationGateway' | 'operationMediation'
-  >,
+  gateways: {
+    readonly operationGateway: Pick<SemanticOperationGateway, 'invoke'>;
+    readonly operationMediation: Pick<
+      SemanticOperationMediationAuthority,
+      'issueInvocation'
+    >;
+  },
   offer: LearnOffer,
 ): Promise<void> {
   const result = await gateways.operationGateway.invoke(

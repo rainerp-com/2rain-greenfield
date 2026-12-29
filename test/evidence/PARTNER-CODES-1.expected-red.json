@@ -31,6 +31,16 @@
           "file": "test/postgres/partner-codes.test.ts",
           "name": "who may not see one of the two learns of neither",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "a column says whose numbers it holds",
+          "expected": "did not match the regular expression"
+        },
+        {
+          "file": "test/postgres/partner-codes.test.ts",
+          "name": "the second of two writes waits for the first",
+          "expected": "strictly equal"
         }
       ]
     },
@@ -46,8 +56,8 @@
       "kills": [
         {
           "file": "test/postgres/partner-codes.test.ts",
-          "name": "of two people at once one is refused",
-          "expected": "fulfilled"
+          "name": "the second of two writes waits for the first",
+          "expected": "the second did not wait"
         }
       ]
     },
