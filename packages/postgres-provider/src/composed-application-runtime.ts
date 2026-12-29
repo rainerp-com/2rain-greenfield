@@ -198,7 +198,11 @@ import { whoHasRead } from './who-has-read.js';
 import { storageOf } from './charge-so-far.js';
 import { lineStockPositionRead } from './line-stock-position-read.js';
 import { unbilledLinesRead } from './unbilled-lines-read.js';
-import { documentEmailReader } from './document-email.js';
+import {
+  companySenderReader,
+  documentEmailReader,
+  type CompanySenderReader,
+} from './document-email.js';
 import {
   journalReversalsRead,
   type JournalReversals,
@@ -407,6 +411,7 @@ export interface ComposedApplicationRuntime {
   readonly itemVoids: ReturnType<typeof openItemVoids>;
   /** SEND-MAIL-1: the emails of a document and what became of each. */
   readonly documentEmails: ReturnType<typeof documentEmailReader>;
+  readonly companySender: CompanySenderReader;
   /** REPAIR-EDGES-1: a bill's stored link to its source, read both ways. */
   readonly recordInvoiced: ReturnType<typeof recordInvoicedRead>;
   readonly recordOrdered: ReturnType<typeof recordOrderedRead>;
@@ -825,6 +830,7 @@ export async function createComposedApplicationRuntime(
       documentSends: documentSendReader(runtimePool, queryGateway),
       itemVoids: openItemVoids(runtimePool, queryGateway),
       documentEmails: documentEmailReader(runtimePool, queryGateway),
+      companySender: companySenderReader(runtimePool),
       recordInvoiced: recordInvoicedRead(
         queryGateway,
         storedInvoiceLinks(runtimePool),

@@ -24,7 +24,7 @@ import {
   GuardedConnectionError,
   guardedConnection,
   secured,
-  type GuardedStandIn,
+  type GuardedDialler,
 } from './guarded-connection.js';
 
 /** TLS from the start, and STARTTLS. No other port is ever dialled. */
@@ -33,6 +33,7 @@ export type MailServerPort = (typeof MAIL_SERVER_PORTS)[number];
 
 /** Why a message did not go; each a key of EMAIL_REASONS. */
 export type MailServerReason =
+  | 'mailClosed'
   | 'serverNotReached'
   | 'serverNotSecure'
   | 'serverBusy'
@@ -78,6 +79,12 @@ export const MAIL_CLOCKS: MailClocks = {
 };
 /** After this long since the attempt began the last dot is not handed over. */
 export const MAIL_ATTEMPT_MS = 60_000;
+/** How long the answer to the last dot may take: a server may read the whole
+ * file first (RFC 5321, 4.5.3.2.6 asks for ten minutes; a person waits less). */
+export const MAIL_VERDICT_MS = 5 * 60_000;
+/** The outbox calls an attempt unknown after this. A person may say that it did
+ * not go 15 minutes after it began (`mail_settle`). */
+export const MAIL_ANSWER_SECONDS = 6 * 60;
 
 const LINE_MAXIMUM = 2_000;
 const ANSWER_MAXIMUM = 32_768;
@@ -230,15 +237,16 @@ export interface MailServerDelivery {
   readonly message: Buffer;
   /** When the attempt was taken out of the outbox, on both clocks. */
   readonly began: { readonly monotonic: number; readonly wall: number };
-  readonly localDemo: boolean;
   readonly clocks?: MailClocks;
-  readonly standIn?: GuardedStandIn;
+  /** In place of `MAIL_VERDICT_MS`, for the tests. */
+  readonly verdictMs?: number;
+  readonly dialler?: GuardedDialler;
 }
 
 export async function deliverToMailServer(
   delivery: MailServerDelivery,
 ): Promise<MailServerAnswer> {
-  const { host, port, from, to, began, standIn } = delivery;
+  const { host, port, from, to, began, dialler } = delivery;
   const clocks = delivery.clocks ?? MAIL_CLOCKS;
   const left = () =>
     MAIL_ATTEMPT_MS -
@@ -253,9 +261,8 @@ export async function deliverToMailServer(
     host,
     port,
     ports: MAIL_SERVER_PORTS,
-    localDemo: delivery.localDemo,
     signal,
-    ...(standIn && { standIn }),
+    ...(dialler && { dialler }),
   };
   let socket: Socket | null = null;
   /** In the middle of the message a goodbye would be read as its text. */
@@ -361,7 +368,9 @@ export async function deliverToMailServer(
     if (left() <= 0) end(later('serverBrokeOff'));
     if (socket.destroyed || signal.aborted) throw new Broken();
     dotMayHaveGone = true;
-    const last = await talk.ask('.', signal);
+    // The attempt's own time does not cut this off: the answer may be slow.
+    const verdict = AbortSignal.timeout(delivery.verdictMs ?? MAIL_VERDICT_MS);
+    const last = await talk.ask('.', verdict);
     inMessage = false;
     if (last.code === 250) {
       const reference = referenceOf(last);
@@ -375,13 +384,15 @@ export async function deliverToMailServer(
     if (dotMayHaveGone) throw new MailUnknownError();
     if (error instanceof Broken) return later('serverBrokeOff');
     if (error instanceof GuardedConnectionError)
-      return error.code === 'guarded.notSecure'
-        ? later('serverNotSecure')
-        : error.code === 'guarded.hostRefused' ||
-            error.code === 'guarded.addressRefused'
-          ? // It will not get better by itself: the mailbox names that host.
-            later('serverNotReached', true)
-          : later('serverNotReached');
+      return error.code === 'guarded.closed'
+        ? { outcome: 'notSent', reason: 'mailClosed' }
+        : error.code === 'guarded.notSecure'
+          ? later('serverNotSecure')
+          : error.code === 'guarded.hostRefused' ||
+              error.code === 'guarded.addressRefused'
+            ? // It will not get better by itself: the mailbox names that host.
+              later('serverNotReached', true)
+            : later('serverNotReached');
     throw error;
   } finally {
     // It is over either way: a "goodbye" that is never answered costs nothing.

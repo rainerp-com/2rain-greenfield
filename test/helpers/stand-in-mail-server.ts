@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { promisify } from 'node:util';
 
-import type { GuardedStandIn } from '../../packages/postgres-provider/src/guarded-connection.js';
+import type { GuardedDialler } from '../../packages/postgres-provider/src/guarded-connection.js';
 
 export const MAIL_HOST = 'mail.harbour.example';
 /** An address of the public kind that nobody dials: `dial` leads it here. */
@@ -45,7 +45,7 @@ export interface TakenMail {
 }
 export interface StandInMailServer {
   readonly port: 465 | 587;
-  readonly standIn: GuardedStandIn;
+  readonly dialler: GuardedDialler;
   /** What it took: this many emails went to a customer. */
   readonly taken: TakenMail[];
   /** Every line a client said, and whether TLS stood. */
@@ -101,7 +101,7 @@ export async function openStandInMailServer(
     addresses: [LOOKED_UP],
     offers: ['AUTH PLAIN LOGIN', 'SIZE 20000000', 'ENHANCEDSTATUSCODES'],
     behindStartTls: '',
-    standIn: {
+    dialler: {
       anyName: true,
       ca: cert,
       lookup: () => Promise.resolve(state.addresses),

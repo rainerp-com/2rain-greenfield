@@ -290,6 +290,8 @@ import { voidOf } from '../../../packages/runtime/src/bill-again-operations.js';
 import {
   addressSource,
   emailNotices,
+  mailboxFacts,
+  mailboxRead,
 } from '../../../packages/runtime/src/document-email-words.js';
 import {
   readEmailForm,
@@ -308,6 +310,8 @@ import {
   emailGone,
   emailNamesIn,
   EMAIL_REASONS,
+  emailInput,
+  emailOnItsWay,
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   type EmailName,
@@ -6157,7 +6161,7 @@ async function documentEmailPanel(
       )) === 'eligible',
     path: sentPath(surface.surfaceId, record.recordId, scope, company),
     revision: record.revision,
-    sender: documentEmails.sender,
+    sender: await documentEmails.senderOf(view, company),
   });
 }
 
@@ -6335,7 +6339,7 @@ async function submitDocumentEmail(
       const input = {
         recordId,
         expectedRevision: form.expectedRevision,
-        arguments: { ...form.arguments },
+        arguments: emailInput(form.arguments),
       };
       await gateways.operationMediation.resolveConfirmationGrant(
         view,
@@ -6424,7 +6428,7 @@ async function submitDocumentEmail(
       (await documentEmails.read(view, email, [company], [recordId])).get(
         recordId,
       ) ?? [];
-    if (emails.some((e) => e.outcome === 'waiting' || e.outcome === 'handing'))
+    if (emails.some((e) => emailOnItsWay(e.outcome)))
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailWaiting']!);
     const standing = standingSend(
       (
@@ -6436,11 +6440,8 @@ async function submitDocumentEmail(
         )
       )?.get(recordId)?.sends ?? [],
     );
-    const notices = emailNotices({
-      emails,
-      standing,
-      sender: documentEmails.sender,
-    });
+    const sender = await documentEmails.senderOf(view, company);
+    const notices = emailNotices({ emails, standing, sender });
     // Words that name what is still to pay hold only for the amount of now.
     const namesOwed = emailNamesIn(
       `${email.subject} ${email.words}`,
@@ -6515,7 +6516,8 @@ async function submitDocumentEmail(
       // A reminder is an act of its own (`send-paper.ts`).
       reminder: null,
       owed: draft.owed,
-      sender: documentEmails.sender.id,
+      sender: sender.id,
+      ...mailboxRead(sender.mailbox),
     });
     if (!said.success)
       return refusedPage(DOCUMENT_EMAIL_REFUSALS['openItem.emailInput']!);
@@ -6528,7 +6530,7 @@ async function submitDocumentEmail(
     const input = {
       recordId,
       expectedRevision: draft.expectedRevision,
-      arguments: { ...said.data },
+      arguments: emailInput(said.data),
     };
     return page(
       200,
@@ -6540,6 +6542,7 @@ async function submitDocumentEmail(
         fileHref,
         fileName,
         source: addressSource(said.data.toFieldId ? field : null, name),
+        from: mailboxFacts(sender.mailbox),
         notices,
         grant: await gateways.operationMediation.renderConfirmationGrant(
           view,
@@ -6603,6 +6606,7 @@ async function statementEmailPanel(
       [operation.operationId],
       company,
     )) === 'eligible';
+  const sender = await documentEmails.senderOf(view, company);
   return issued
     .map((edition) =>
       renderEmailPanel({
@@ -6618,7 +6622,7 @@ async function statementEmailPanel(
         may,
         path: own.pathname + own.search,
         revision: 1,
-        sender: documentEmails.sender,
+        sender,
       }),
     )
     .join('');

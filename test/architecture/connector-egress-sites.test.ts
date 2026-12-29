@@ -30,8 +30,8 @@ const SITES: Readonly<Record<string, readonly [number, string]>> = {
     'THE connector egress site (INT-1b): allow-listed hosts, demo-only live calls',
   ],
   'packages/postgres-provider/src/guarded-connection.ts': [
-    2,
-    'a host that a person typed (MAIL-1): one lookup, public addresses only, TLS, demo-only',
+    1,
+    'TLS over a connection to a host that a person typed (MAIL-1); no look-up and no dialling is bound',
   ],
   'packages/postgres-provider/src/address-provider.ts': [
     1,
@@ -103,10 +103,13 @@ test('INT-1b: every outbound-connection site in product code is listed, and conn
   ]);
 });
 
-test('MAIL-1: no product code puts a stand-in in place of the guarded way out', () => {
-  // The two files that take it from their caller, and nobody else.
+test('MAIL-1: no product code binds a look-up or a dialler to the guarded way out', () => {
+  // They take one from their caller and pass it on. An app that made one would
+  // name it or write its two halves, so neither stands anywhere else.
   const naming = productFiles().filter((path) =>
-    /\bstandIn\b/u.test(readFileSync(join(ROOT, path), 'utf8')),
+    /\b(?:dialler|GuardedDialler)\b|\bdial\s*[:(]/u.test(
+      readFileSync(join(ROOT, path), 'utf8'),
+    ),
   );
   assert.deepEqual(naming.sort(), [
     'packages/postgres-provider/src/guarded-connection.ts',

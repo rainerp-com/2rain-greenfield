@@ -3,28 +3,26 @@
  * stays the way out to hosts a definition lists; this file is for a mail server
  * now, and for a typed web address later (DOOR-1).
  *
+ * CLOSED. The product binds no look-up and no dialling here, whatever a switch of
+ * the host says, until the owner opens real sending: a call without a `dialler`
+ * ends with `guarded.closed`. Only the tests hand one in, and it leads to a server
+ * of their own; `connector-egress-sites.test.ts` holds that. Opening it means
+ * binding `dns.lookup` (all addresses) and `net.connect` to the CHECKED address.
+ *
  * - The name is looked up ONCE. One address of it that is private, local, our
  *   own, reserved, or carries such an IPv4 address inside an IPv6 one refuses
  *   the whole name: a name that answers twice differently gains nothing.
  * - It connects to exactly the address that was checked, never by the name
  *   again, and follows nowhere.
  * - The certificate is checked against the name, TLS 1.2 or newer.
- * - Outside the local demo it refuses before it looks anything up (owner's
- *   ruling D11), as the live connector transport does, at every call.
- *
- * `standIn` replaces the lookup and the dialling for the tests' own server. No
- * product file may name it: `connector-egress-sites.test.ts` holds that.
  */
-import { lookup as systemLookup } from 'node:dns/promises';
-import { connect, BlockList, isIP, type Socket } from 'node:net';
+import { BlockList, isIP, type Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { connect as connectSecurely, type TLSSocket } from 'node:tls';
 
-import { realProviderCallsAllowed } from './connector-transport.js';
-
 export type GuardedConnectionErrorCode =
-  /** Real hosts are called in the local demo only. */
-  | 'guarded.outsideDemo'
+  /** No way out is bound: the owner has not opened it. */
+  | 'guarded.closed'
   /** No name with a dot, or a port that is not one of the caller's. */
   | 'guarded.hostRefused'
   /** The name leads to an address that is not on the public internet. */
@@ -77,12 +75,18 @@ for (const [net, bits] of [
 ] as const)
   REFUSED_IPV6.addSubnet(net, bits, 'ipv6');
 
+/** Public addresses that lead to this host from outside, which no interface of it
+ * shows: `NORTH_STAR_OWN_ADDRESSES`, with commas. It can only refuse more. */
+export const OWN_ADDRESSES_VARIABLE = 'NORTH_STAR_OWN_ADDRESSES';
 const ourOwn = (): ReadonlySet<string> =>
-  new Set(
-    Object.values(networkInterfaces()).flatMap((all) =>
+  new Set([
+    ...Object.values(networkInterfaces()).flatMap((all) =>
       (all ?? []).map(({ address }) => address.toLowerCase()),
     ),
-  );
+    ...(process.env[OWN_ADDRESSES_VARIABLE] ?? '')
+      .split(',')
+      .map((address) => address.trim().toLowerCase()),
+  ]);
 
 /** Whether an address is on the public internet and is not this machine. */
 export function publicAddress(
@@ -106,7 +110,7 @@ export function publicAddress(
 }
 
 /** A name with a dot, never a number: `10.0.0.1`, `2130706433` and `0x7f.1` are
- * none, because the last label begins with a letter. 0475 holds the same rule. */
+ * none, because the last label begins with a letter. 0403 holds the same rule. */
 const HOST =
   /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/u;
 const LOCAL_NAME =
@@ -114,10 +118,10 @@ const LOCAL_NAME =
 export const isTypedHost = (host: string): boolean =>
   HOST.test(host) && !LOCAL_NAME.test(host);
 
-/** The tests' own server in place of the internet. */
-export interface GuardedStandIn {
+/** What looks a name up and dials an address. */
+export interface GuardedDialler {
   readonly lookup: (host: string) => Promise<readonly string[]>;
-  /** Given the checked address; the test leads it to its own server. */
+  /** Given the checked address, never the name. */
   readonly dial: (address: string, port: number) => Socket;
   readonly ca?: string;
   /** Names the tests use are under reserved endings. */
@@ -128,9 +132,9 @@ export interface GuardedTarget {
   readonly port: number;
   /** The caller's own ports; a typed one is one of these. */
   readonly ports: readonly number[];
-  readonly localDemo: boolean;
   readonly signal: AbortSignal;
-  readonly standIn?: GuardedStandIn;
+  /** Absent, as everywhere in the product: closed. */
+  readonly dialler?: GuardedDialler;
 }
 
 /** Runs one step until the signal ends it; what comes later is nobody's. */
@@ -176,36 +180,27 @@ const opened = (
 export async function guardedConnection(
   target: GuardedTarget,
 ): Promise<Socket> {
-  const { host, port, signal, standIn } = target;
-  if (!standIn && !realProviderCallsAllowed(process.env, target.localDemo))
-    throw new GuardedConnectionError('guarded.outsideDemo');
+  const { host, port, signal, dialler } = target;
+  if (!dialler) throw new GuardedConnectionError('guarded.closed');
   if (
-    !(standIn?.anyName ? HOST.test(host) : isTypedHost(host)) ||
+    !(dialler.anyName ? HOST.test(host) : isTypedHost(host)) ||
     !target.ports.includes(port)
   )
     throw new GuardedConnectionError('guarded.hostRefused');
-  const addresses = await until(
-    signal,
-    standIn
-      ? standIn.lookup(host)
-      : systemLookup(host, { all: true, verbatim: true }).then((all) =>
-          all.map(({ address }) => address),
-        ),
-  ).catch((error: unknown) => {
-    throw error instanceof GuardedConnectionError
-      ? error
-      : new GuardedConnectionError('guarded.nameUnknown');
-  });
+  const addresses = await until(signal, dialler.lookup(host)).catch(
+    (error: unknown) => {
+      throw error instanceof GuardedConnectionError
+        ? error
+        : new GuardedConnectionError('guarded.nameUnknown');
+    },
+  );
   const own = ourOwn();
   const address = addresses[0];
   if (address === undefined)
     throw new GuardedConnectionError('guarded.nameUnknown');
   if (!addresses.every((one) => publicAddress(one, own)))
     throw new GuardedConnectionError('guarded.addressRefused');
-  const socket = standIn
-    ? standIn.dial(address, port)
-    : // An address is no name: nothing is looked up a second time.
-      connect({ host: address, port });
+  const socket = dialler.dial(address, port);
   await opened(socket, 'connect', signal, 'guarded.unreachable');
   return socket;
 }
@@ -213,7 +208,7 @@ export async function guardedConnection(
 /** TLS over it, with the certificate of this very name. */
 export async function secured(
   socket: Socket,
-  target: Pick<GuardedTarget, 'host' | 'signal' | 'standIn'>,
+  target: Pick<GuardedTarget, 'host' | 'signal' | 'dialler'>,
 ): Promise<TLSSocket> {
   const secure = connectSecurely({
     socket,
@@ -222,7 +217,7 @@ export async function secured(
     // Said although it is the default: a setting of the process that turns the
     // check off (NODE_TLS_REJECT_UNAUTHORIZED) does not reach this connection.
     rejectUnauthorized: true,
-    ...(target.standIn?.ca && { ca: target.standIn.ca }),
+    ...(target.dialler?.ca && { ca: target.dialler.ca }),
   });
   await opened(secure, 'secureConnect', target.signal, 'guarded.notSecure');
   return secure;

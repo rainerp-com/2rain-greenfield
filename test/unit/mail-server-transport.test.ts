@@ -13,7 +13,6 @@ import {
 } from '../../packages/postgres-provider/src/guarded-connection.js';
 import {
   deliverToMailServer,
-  MAIL_ATTEMPT_MS,
   MAIL_CLOCKS,
   type MailClocks,
   type MailServerDelivery,
@@ -49,23 +48,21 @@ const began = () => ({
   monotonic: MAIL_CLOCKS.monotonic(),
   wall: MAIL_CLOCKS.wall(),
 });
+const delivery = (server: StandInMailServer): MailServerDelivery => ({
+  host: MAIL_HOST,
+  port: server.port,
+  user: FROM,
+  password: 'a made-up word',
+  from: FROM,
+  to: TO,
+  message: message(),
+  began: began(),
+  dialler: server.dialler,
+});
 const deliver = (
   server: StandInMailServer,
   over: Partial<MailServerDelivery> = {},
-) =>
-  deliverToMailServer({
-    host: MAIL_HOST,
-    port: server.port,
-    user: FROM,
-    password: 'a made-up word',
-    from: FROM,
-    to: TO,
-    message: message(),
-    began: began(),
-    localDemo: false,
-    standIn: server.standIn,
-    ...over,
-  });
+) => deliverToMailServer({ ...delivery(server), ...over });
 const open = async (
   t: TestContext,
   input: Parameters<typeof openStandInMailServer>[0] = {},
@@ -74,15 +71,6 @@ const open = async (
   t.after(() => server.close());
   return server;
 };
-/** Little time left, so that a test of silence does not take a minute. */
-const almostOver = () => {
-  const { monotonic, wall } = began();
-  return {
-    monotonic: monotonic - MAIL_ATTEMPT_MS + 700,
-    wall: wall - MAIL_ATTEMPT_MS + 700,
-  };
-};
-
 for (const port of [465, 587] as const)
   test(`MAIL-1: port ${String(port)}: one message goes whole, and nothing about us is said before TLS`, async (t) => {
     const server = await open(t, { port });
@@ -222,7 +210,7 @@ for (const [name, turn] of [
   test(`MAIL-1: after the last dot, ${name}: unknown, never "later"`, async (t) => {
     const server = await open(t);
     server.turns.message = [turn];
-    await assert.rejects(deliver(server, { began: almostOver() }), {
+    await assert.rejects(deliver(server, { verdictMs: 700 }), {
       code: 'MAIL_UNKNOWN',
       message: 'mail.unknown',
     });
@@ -300,9 +288,9 @@ test('MAIL-1: a certificate of another name, or one nobody vouches for, ends it'
     reason: 'serverNotSecure',
   });
   const own = await open(t);
-  const { lookup, dial } = own.standIn;
+  const { lookup, dial } = own.dialler;
   const unvouched = { lookup, dial, anyName: true as const };
-  assert.deepEqual(await deliver(own, { standIn: unvouched }), {
+  assert.deepEqual(await deliver(own, { dialler: unvouched }), {
     outcome: 'later',
     reason: 'serverNotSecure',
   });
@@ -380,27 +368,31 @@ test('MAIL-1: a typed host is a name with a dot, never a number or a local name'
     assert.equal(isTypedHost(host), true, host);
 });
 
-test('MAIL-1: without the tests’ stand-in nothing is looked up or dialled outside the demo', async () => {
-  for (const localDemo of [false, true]) {
-    const before = { ...process.env };
-    try {
-      // In the demo the switch is asked too, and CI refuses whatever it says.
-      process.env.NORTH_STAR_CONNECTOR_DEMO = '1';
-      process.env.CI = 'true';
-      await assert.rejects(
-        guardedConnection({
-          host: 'smtp.harbour-mail.com',
-          port: 465,
-          ports: [465],
-          localDemo,
-          signal: AbortSignal.timeout(1_000),
-        }),
-        { code: 'guarded.outsideDemo' },
-      );
-    } finally {
-      process.env = before;
-    }
+test('MAIL-1: without a dialler of the tests nothing is looked up or dialled, whatever the switches say', async (t) => {
+  const server = await open(t);
+  const before = { ...process.env };
+  try {
+    process.env.NORTH_STAR_CONNECTOR_DEMO = '1';
+    delete process.env.CI;
+    await assert.rejects(
+      guardedConnection({
+        host: 'smtp.harbour-mail.com',
+        port: 465,
+        ports: [465],
+        signal: AbortSignal.timeout(1_000),
+      }),
+      { code: 'guarded.closed' },
+    );
+    const closed = { ...delivery(server) };
+    delete (closed as { dialler?: unknown }).dialler;
+    assert.deepEqual(await deliverToMailServer(closed), {
+      outcome: 'notSent',
+      reason: 'mailClosed',
+    });
+  } finally {
+    process.env = before;
   }
+  assert.deepEqual(server.dialled, []);
 });
 
 test('MAIL-1: the writer: a header holds no line break, a name is no second receiver', () => {

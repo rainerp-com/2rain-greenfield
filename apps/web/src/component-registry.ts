@@ -55,13 +55,14 @@ import {
 import { draftValues, type EmailDraft } from './document-email.js';
 import {
   DOCUMENT_EMAIL_LABEL,
+  emailOnItsWay,
   EMAIL_ADDRESS_MAXIMUM,
   EMAIL_SUBJECT_MAXIMUM,
   EMAIL_WORDS_MAXIMUM,
   type DocumentEmailArguments,
   type DocumentEmailRecord,
 } from '../../../packages/canonical-model/src/document-email.js';
-import type { MailSender } from '../../../packages/runtime/src/mail-sender.js';
+import type { CompanySender } from '../../../packages/runtime/src/mail-sender.js';
 import {
   kindShortRest,
   kindShortTitle,
@@ -12870,14 +12871,12 @@ export function renderEmailPanel(input: {
   readonly may: boolean;
   readonly path: string;
   readonly revision: number;
-  readonly sender: Pick<MailSender, 'nothingLeaves'>;
+  readonly sender: Pick<CompanySender, 'nothingLeaves'>;
 }): string {
   const { emails } = input;
   if (!input.sendable && !emails?.length) return '';
   const unsigned = emails?.some(({ outcome }) => outcome === 'signature');
-  const waiting = emails?.some(
-    ({ outcome }) => outcome === 'waiting' || outcome === 'handing',
-  );
+  const waiting = emails?.some(({ outcome }) => emailOnItsWay(outcome));
   const offer = !input.sendable
     ? ''
     : emails === null
@@ -12926,14 +12925,16 @@ export function renderEmailReview(input: {
   readonly fileHref: string;
   readonly fileName: string;
   readonly source: string;
+  /** MAIL-1: from which mailbox, and what stands under the words. */
+  readonly from: readonly { readonly label: string; readonly value: string }[];
   readonly notices: readonly string[];
   readonly grant: string;
 }): string {
   const { draft, said } = input;
-  const { to, toFieldId, owed, reminder: _reminder, ...others } = said;
+  const { to, toFieldId, owed, reminder: _reminder, mailbox, ...others } = said;
   void _reminder;
   const which = input.statement ? { statement: input.statement } : {};
-  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd><dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to, ...others, ...(owed !== null && { owed }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
+  return `<h1>Send this email?</h1>${noticeHtml(input.notices)}<dl data-email-review><dt><strong>To</strong></dt><dd data-email-to>${escapeHtml(to)}</dd><dd>${escapeHtml(input.source)}</dd><dt><strong>Subject</strong></dt><dd data-email-subject>${escapeHtml(said.subject)}</dd><dt><strong>Words</strong></dt><dd data-email-words class="work-log-body">${escapeHtml(said.words)}</dd>${input.from.map(({ label, value }) => `<dt><strong>${escapeHtml(label)}</strong></dt><dd class="work-log-body">${escapeHtml(value)}</dd>`).join('')}<dt><strong>Attached</strong></dt><dd><a href="${escapeHtml(input.fileHref)}" target="_blank" rel="noopener">${escapeHtml(input.fileName)}</a></dd></dl><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'confirm', expectedRevision: draft.expectedRevision, to, ...others, ...(owed !== null && { owed }), ...(mailbox && { mailbox: `${mailbox.connectionId} ${String(mailbox.revision)}` }), toFieldId: toFieldId ?? '', confirmationGrant: input.grant, ...which })}<button class="primary-action" type="submit">Yes, send it</button></form><form method="post" action="${escapeHtml(input.path)}">${emailHidden({ emailAction: 'edit', ...draftValues(draft), to, subject: said.subject, words: said.words, ...which })}<button type="submit">Change it</button></form><a class="secondary-action" href="${escapeHtml(input.path)}">Back to record</a>`;
 }
 
 /** Each line that the void would make due again, and the lines it would not. */
