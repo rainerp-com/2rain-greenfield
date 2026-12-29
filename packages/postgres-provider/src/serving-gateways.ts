@@ -169,7 +169,7 @@ import {
 import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
@@ -1073,6 +1073,7 @@ export function composeServingGateways(
     operationGateway,
     queryGateway,
     operationMediation,
+    randomBytes(32),
   );
   // LOST-UNIT-2: who was faster, and which roles may.
   const pressTold = createPressTold({

@@ -12,7 +12,7 @@
  * does, within its company and type. Presses of one key or one source take the
  * same transaction lock, and whoever comes second reads what is there.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import {
@@ -41,6 +41,7 @@ import {
   type RecordWithLinesRequest,
   type RecordWithLinesThere,
 } from '../../runtime/src/record-with-lines.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import { personFacingRefusal } from '../../runtime/src/refusal-sentences.js';
 import {
@@ -177,6 +178,12 @@ class RefusedAt extends Error {
     super('a record was refused', { cause });
   }
 }
+/** A refusal of this writer's own, in the words the person reads. */
+class SaidNo extends Error {
+  constructor(readonly sentence: string) {
+    super(sentence);
+  }
+}
 /** What a run finds before it makes anything: it is there already. */
 class ThereAlready extends Error {
   constructor(
@@ -283,6 +290,9 @@ export function recordWithLines(
   operations: SemanticOperationGateway,
   queries: SemanticQueryGateway,
   mediation: SemanticOperationMediationAuthority,
+  /** Each host its own: the mark of a look holds what the company's rules read,
+   * and nobody may find that out by trying values against it. */
+  key: Buffer,
   clock: () => Date = () => new Date(),
 ): RecordWithLinesGateway {
   type OperationView = Parameters<typeof operations.invoke>[0];
@@ -731,9 +741,7 @@ export function recordWithLines(
     recordId: string,
     includeArchived = false,
   ): Promise<SemanticRecordDto | undefined> => {
-    const [create] = creates(view, entityId);
-    const query =
-      create && registeredQueryFromPinnedView(view, create.readBackQueryId);
+    const query = pinnedRecordReadQuery(view, entityId);
     if (query?.queryType !== 'get') return undefined;
     const scope = query.legalEntityScope;
     const { outcome, records } = await queries.invoke(view, {
@@ -898,14 +906,10 @@ export function recordWithLines(
       mediation.issueInvocation(own, request.channel, request.company),
     );
     if (done.outcome !== 'succeeded')
-      throw new ModuleRuntimeInterpreterError(
-        'MODULE_OPERATION_UNSUPPORTED',
-        'This cannot be made here.',
-      );
+      throw new SaidNo('This cannot be made here.');
     // Written, and not theirs to read back: then nobody saw what it became.
     if (!done.readBack)
-      throw new ModuleRuntimeInterpreterError(
-        'MODULE_READBACK_WITHHELD',
+      throw new SaidNo(
         'You may add this but not open it, so what it becomes cannot be shown to you.',
       );
     return done.readBack;
@@ -1038,11 +1042,13 @@ export function recordWithLines(
             : code === 'MODULE_REQUIRED_FIELD_MISSING' ||
                 code === 'MODULE_REQUIRED_RELATION_MISSING'
               ? 'This value is required.'
-              : code === 'MODULE_UNIQUE_VIOLATION' && at
-                ? 'Another record, or an earlier line here, already has this value, and it must be different on each.'
-                : code === 'MODULE_RELATION_VIOLATION'
-                  ? 'This record cannot be linked here: it is archived, or of another company.'
-                  : String(message))),
+              : code === 'MODULE_FIELD_VALUE_INVALID'
+                ? 'This value does not fit here: it is too long, or not of the right kind.'
+                : code === 'MODULE_UNIQUE_VIOLATION' && at
+                  ? 'Another record, or an earlier line here, already has this value, and it must be different on each.'
+                  : code === 'MODULE_RELATION_VIOLATION'
+                    ? 'This record cannot be linked here: it is archived, or of another company.'
+                    : String(message))),
     };
   };
 
@@ -1286,8 +1292,8 @@ export function recordWithLines(
   ): string =>
     // What the company's rules read stands apart: a change of that alone shows
     // nothing on the page, and is then said in so many words.
-    `${read}.` +
-    createHash('sha256')
+    `${createHmac('sha256', key).update(read).digest('hex')}.` +
+    createHmac('sha256', key)
       .update(
         canonicalize([
           view.release.releaseId,

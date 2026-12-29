@@ -295,7 +295,7 @@ test('a record with its lines from given values, in one press', async (t) => {
           request,
           taken,
           0,
-        ),
+        ) as ReturnType<typeof randomUUID>,
         'buyer',
       );
       const real = await w.make(request, ready(await w.look(request)).seen);

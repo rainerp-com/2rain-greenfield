@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import type { RecordWithLinesReady } from '../../packages/runtime/src/record-with-lines.js';
 import {
   FESTIVAL,
@@ -139,6 +140,58 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       const late = await w.look(again);
       assert.ok(late.status === 'there' && late.by === 'key');
       assert.equal(late.record?.recordId, first.recordId);
+    });
+
+    await t.test('an order of our own is made the same way', async () => {
+      const id = (kind: string, name: string) =>
+        `northstar.app:${kind}.sales_order${name}`;
+      const { rows } = await w.f.pool.query<{ item: string; party: string }>(
+        `SELECT ${physicalNameFor('column', 'northstar.app:field.item_name')} AS item,
+                (SELECT ${physicalNameFor('column', 'northstar.app:field.party_name')}
+                   FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.party')}
+                  WHERE record_id = $1) AS party
+           FROM north_star_module.${physicalNameFor('table', 'northstar.app:entity.item')}
+          WHERE record_id = $2`,
+        [w.f.customer, w.f.item],
+      );
+      const { item, party } = rows[0]!;
+      const order = (customer: string, product: string) =>
+        w.ask({
+          entityId: id('entity', ''),
+          values: {
+            [id('field', '_customer_party_id')]: customer,
+            [id('field', '_order_date')]: '2026-12-01',
+            [id('field', '_currency')]: 'CAD',
+          },
+          lines: [
+            {
+              entityId: id('entity', '_line'),
+              rows: [1, 2].map((n) => ({
+                values: {
+                  [id('field', '_line_item_id')]: product,
+                  [id('field', '_line_unit_id')]: 'EA',
+                  [id('field', '_line_ordered_quantity')]: String(n),
+                  [id('field', '_line_unit_price')]: '12.5',
+                },
+              })),
+            },
+          ],
+        });
+      const nobody = await w.look(order('Nobody & Sons', item));
+      assert.ok(nobody.status === 'doubts', JSON.stringify(nobody));
+      assert.match(nobody.doubts[0]!.reason, /called "Nobody & Sons"/u);
+      const byName = order(party, item);
+      const made = await press(byName);
+      const row = (await w.live(id('entity', ''))).find(
+        (one) => one.record_id === made.recordId,
+      )!;
+      assert.equal(
+        row[physicalNameFor('column', id('field', '_customer_party_id'))],
+        w.f.customer,
+      );
+      assert.equal(made.lines[0]!.recordIds.length, 2);
+      // Its number is the next of the series, whoever looked at it before.
+      assert.match(made.label, /\d/u);
     });
 
     await t.test('five hundred lines at once, and not one more', async () => {
