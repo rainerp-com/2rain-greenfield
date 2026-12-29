@@ -7,3 +7,12 @@ BUILD one button a company places on any type: "Make a copy". The company choose
 TOO, faults seen: (a) Customize accepts "Fill lines" that leaves out a required field, and confirming it shows "Your app is not available": refuse it in Customize in words, and give a sentence on the page for a design that already stands; (b) the job page offers the same fill twice, once as a button that only says "List".
 DONE WHEN, on made-up types: version 2 of a recipe with 30 lines from one press; jobs that began stay on 1, new ones take 2 when the company says so; a quote copied for another customer takes today's prices and says which 3 changed; two presses at once make one.
 One independent read of the code follows. Push DESIGN READY, later CODE FINAL COPY-RECORD-1.
+
+
+## THE DESIGN IS READ (orchestrator), 29 December: ACCEPT at d26334cd8, build it
+Take along:
+1. A price or agreed value that this person may not write stays the setup's own, and the review says which lines that concerns; a copy never carries a price past a right.
+2. "As they were" on a price that has an end or a customer of its own: the review names it ("agreed until 31 December") so that nobody copies a price that is over without reading it.
+3. What is left out because it is withheld is named as the lists' files do it today, no other way.
+4. Merge packet/LINES-AT-ONCE-1 again at its CODE FINAL AGAIN; its cures on dates, on links that the design fills in and on differences are yours too: have one test of each through a copy.
+5. The two faults of "Fill lines" may land first, in a commit of their own.
