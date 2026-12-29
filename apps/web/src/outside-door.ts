@@ -91,8 +91,9 @@ const LEFT_OUT: Readonly<
   cost: (names) => `Left out, for it once held what an item costs: ${names}.`,
   workedOut: (names) =>
     `Left out, for it is worked out only when somebody reads it: ${names}.`,
-  later: (names) =>
-    `Left out, for pictures, lines and linked records cannot go out yet: ${names}.`,
+  right: (names) =>
+    `Left out, for whoever opened these pages may not read it now: ${names}.`,
+  later: (names) => `Left out, for it cannot go out yet: ${names}.`,
 };
 
 /** “What we rent” 3, “For sale” 12 */
@@ -125,7 +126,7 @@ export function outsideDoorWords(
             ]
           : []),
       ...(
-        ['waits', 'otherDoor', 'cost', 'workedOut', 'later'] as const
+        ['waits', 'otherDoor', 'right', 'cost', 'workedOut', 'later'] as const
       ).flatMap((why) => {
         const of = left.filter((one) => one.why === why);
         // Two words of a page can be long: the first of each name is enough.

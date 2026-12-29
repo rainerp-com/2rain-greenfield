@@ -1168,7 +1168,7 @@ test('linked records are read together, however many lines name them', async () 
     );
   await assert.rejects(within(0), { name: 'TimeoutError' });
   const inTime = (await within(10_000)).get(link)?.get(many);
-  assert.ok(inTime && inTime !== 'kept');
+  assert.ok(inTime && typeof inTime !== 'string');
   assert.equal(inTime.values[field(`${MACHINE}_name`)], 'Loader');
 });
 

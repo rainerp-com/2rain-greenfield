@@ -19628,6 +19628,10 @@ export async function renderOutsidePreview(
       part.kind === 'linked'
         ? linked.get(part.relationId)?.get(record.recordId)
         : record;
+    // People outside read the same words whether a link names nothing or
+    // something that may not be shown (0397): the words tell neither.
+    if (from === 'gone' || (from === null && one.audience.kind === 'everyone'))
+      return { label, text: 'Not available' };
     // An empty link names nothing.
     if (from === null) return { label, text: null };
     const value =

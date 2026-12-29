@@ -79,10 +79,12 @@ export type OutsideRecords =
   | { readonly kind: 'unavailable' | 'failed' };
 
 /** By link, then by the record it stands on: the record that is named, null
- * where the link is empty, `kept` where it is not this person's to see. */
+ * where the link is empty, `kept` where it is not this person's to see, and
+ * `gone` where it was archived, as the one that goes is by a merge too: people
+ * outside get nothing of it, though staff still open it. */
 export type OutsideLinked = ReadonlyMap<
   string,
-  ReadonlyMap<string, SemanticRecordDto | 'kept' | null>
+  ReadonlyMap<string, SemanticRecordDto | 'gone' | 'kept' | null>
 >;
 
 export interface OutsideRecordsGateway {
@@ -231,7 +233,7 @@ export function createOutsideRecordsGateway(options: {
         : new Map<string, SemanticRecordDto>();
     const answer = new Map<
       string,
-      ReadonlyMap<string, SemanticRecordDto | 'kept' | null>
+      ReadonlyMap<string, SemanticRecordDto | 'gone' | 'kept' | null>
     >();
     for (const relationId of Object.keys(links.lists)) {
       const list = seen.find((one) => one.link.relationId === relationId)?.list;
@@ -280,10 +282,12 @@ export function createOutsideRecordsGateway(options: {
       };
       answer.set(
         relationId,
-        new Map(
+        new Map<string, SemanticRecordDto | 'gone' | 'kept' | null>(
           [...named].map(([id, to]) => {
             const row = to === null ? undefined : found.get(to);
-            return [id, to === null ? null : row && theirs(row) ? row : 'kept'];
+            if (to === null) return [id, null];
+            if (!row || !theirs(row)) return [id, 'kept'];
+            return [id, row.archived ? 'gone' : row];
           }),
         ),
       );

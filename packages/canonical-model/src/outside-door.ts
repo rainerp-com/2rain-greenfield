@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { AGREED_PRICE_LISTS } from './item-costs.js';
-import { bindOutsideViews } from './outside-binding.js';
+import { bindOutsideViews, type BoundOutsideLinks } from './outside-binding.js';
 import {
   costPartsOf,
   costsAfter,
@@ -10,10 +10,12 @@ import {
 } from './outside-costs.js';
 import { outsidePagesOf, outsidePartKey } from './outside-page.js';
 import {
+  amountsShown,
   outsideTypes,
   outsideViewsOf,
   placeOf,
   type OutsideAudience,
+  type OutsideRecordPart,
 } from './outside-view.js';
 
 /**
@@ -50,10 +52,12 @@ export interface OutsideItem {
    * with it. */
   readonly address?: string;
   readonly first?: true;
-  /** A cost is asked of each: the fields of the lines stand in one item. */
+  /** A cost is asked of each. */
   readonly shows?: readonly string[];
   readonly amount?: true;
-  /** Of a view: its record type, and what that is called. */
+  /** Of a view, of lines and of a linked record: the record type, and what that
+   * is called. Of a page for customers the last two have none yet, and so they
+   * stay in: whose record a link may name is asked by the customers' reader. */
   readonly entityId?: string;
   readonly type?: string;
   /** Of a view, in words: whose records it shows, and which of them. */
@@ -61,6 +65,13 @@ export interface OutsideItem {
   readonly only?: string;
   /** Of a view: each right it rests on, and what the right is about. */
   readonly needs?: readonly (readonly [string, string])[];
+  /** Of lines, of a linked record and of an amount on a line: the rights this
+   * part alone rests on. `all`: to a type that all companies share. */
+  readonly asks?: readonly OutsideRight[];
+  /** The link that makes these the lines of the record, or that is followed. */
+  readonly relationId?: string;
+  /** Of lines: the number they are ordered by. */
+  readonly numberField?: string;
   /** For the reader of records, by ID, and each of them bound by the digest: of
    * a view the yes-or-no field and the stages' field that say which records; of
    * a stage or a choice itself; of a field the currency or unit of its amount. */
@@ -70,9 +81,12 @@ export interface OutsideItem {
   readonly unit?: string;
   /** Or the field of the record that holds the currency. */
   readonly unitField?: string;
+  /** Of an amount on a line whose currency its record holds: that type. */
+  readonly unitOf?: string;
   /** The place of a field in its view. The order is not signed. */
   readonly at?: number;
 }
+type OutsideRight = readonly [right: string, about: string, of?: 'all'];
 export type OutsideItems = Readonly<Record<string, OutsideItem>>;
 export type OutsideNote = Readonly<Record<OutsideAudience, OutsideItems>> & {
   /** What ever held a cost, of all that is shown, and what put it there. */
@@ -142,6 +156,11 @@ function madeOf(def: unknown): (id: string) => readonly unknown[] {
     return [...found].sort(([a], [b]) => (a < b ? -1 : 1));
   };
 }
+
+/** Each right once. */
+const once = <T extends OutsideRight>(all: readonly T[]): readonly T[] => [
+  ...new Map(all.map((one) => [one.join(' '), one])).values(),
+];
 
 /** A part nobody said here how an owner signs it: no note is written, and
  * without one every site stays dark. */
@@ -214,6 +233,22 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
 
   const types = new Map(outsideTypes(def).map((one) => [one.entityId, one]));
   const made = madeOf(def);
+  const typeNames = new Map(
+    rows(def, 'entities').map((one) => [one.entityId, String(one.label)]),
+  );
+  /** The type a link stands on, or leads to. */
+  const typeOf = (
+    relationId: string,
+    end: 'from' | 'to',
+  ): { readonly entityId: string; readonly type: string } => {
+    const link = rows(def, 'relations').find(
+      (one) => one.relationId === relationId,
+    );
+    const entityId = ref(
+      end === 'to' ? link?.targetEntity : link?.sourceEntity,
+    );
+    return { entityId, type: typeNames.get(entityId) ?? entityId };
+  };
   const fields = new Map(
     rows(def, 'fields').map((one) => [String(one.fieldId), one]),
   );
@@ -233,10 +268,21 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
   /** In what an amount or a quantity is counted, as people write it and never
    * by our ID: a number without it could be read as another, so the reader
    * leaves out a quantity whose unit has no name. */
-  const unitOf = (fieldId: string): Pick<OutsideItem, 'unit' | 'unitField'> => {
+  const unitOf = (
+    fieldId: string,
+    /** Of a line: the link to its record, and the type of that. */
+    record?: { readonly relationId: string; readonly entityId: string },
+  ): Pick<OutsideItem, 'unit' | 'unitField' | 'unitOf'> => {
     const currency = amountsOf.get(fieldId);
-    if (currency?.kind === 'stored')
-      return { unitField: String(currency.fieldId) };
+    if (currency?.kind === 'stored') {
+      const via = (currency.via ?? []) as readonly string[];
+      return {
+        unitField: String(currency.fieldId),
+        ...(record &&
+          via.length === 1 &&
+          via[0] === record.relationId && { unitOf: record.entityId }),
+      };
+    }
     const type = fields.get(fieldId)?.fieldType as Row | undefined;
     const unit =
       currency?.currencyCode ??
@@ -263,6 +309,14 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       throw new Error(`The right to read by “${queryId}” is not known.`);
     return [[right, about]];
   };
+  /** The same for one part. As staff are asked: a role in one company alone
+   * opens nothing of a type that all companies share. */
+  const asks = (queryId: string): OutsideRight[] =>
+    reads(queryId).map(([right, about]) =>
+      queries.find((one) => one.queryId === queryId)?.legalEntityScope
+        ? [right, about]
+        : [right, about, 'all'],
+    );
   const priceLists = AGREED_PRICE_LISTS.flatMap((type) =>
     queries
       .filter(
@@ -281,37 +335,32 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
     const link =
       view.audience.kind === 'customer' ? view.audience.relationId : null;
     const yes = view.only && type.yes.find((f) => f.id === view.only!.fieldId);
-    const offered = [...type.fields, ...type.pictures, ...type.linked];
-    let amounts = false;
-    for (const [at, part] of view.parts.entries()) {
-      if (part.kind === 'lines') {
-        items[`${above} lines ${part.relationId}`] = {
-          kind: 'lines',
-          label: view.lines!.label,
-          digest: digestOf([
-            part,
-            view.lines!.label,
-            made(part.relationId),
-            part.parts.map((one) => [
-              made(one.fieldId),
-              one.kind === 'linked' ? made(one.relationId) : null,
-              choicesOf(one.fieldId),
-            ]),
-          ]),
-          above,
-          shows: part.parts.map(({ fieldId }) => fieldId),
-        };
-        continue;
-      }
+    // Found by the type of each field, on the record, on its lines and on what
+    // either links to: the same list the approver and the form name.
+    const amounts = new Set(amountsShown(type, view).map(({ id }) => id));
+    /** One field, of the record itself or of a record it links to. */
+    const addPart = (
+      part: OutsideRecordPart,
+      at: number,
+      above: string,
+      from: BoundOutsideLinks | undefined,
+      line?: { readonly relationId: string; readonly entityId: string },
+    ) => {
       const { kind } = part;
       if (kind !== 'field' && kind !== 'picture' && kind !== 'linked')
         return unknownPart(kind);
       const place = placeOf(part);
       const key = `${above} ${kind} ${place}`;
       const label = view.labels[place] ?? place;
-      const amount = offered.find((one) => one.id === place)?.amount;
-      amounts ||= amount === true;
-      const counted = kind === 'field' ? unitOf(part.fieldId) : {};
+      const amount = amounts.has(place);
+      const counted = kind === 'field' ? unitOf(part.fieldId, line) : {};
+      const to = part.kind === 'linked' ? typeOf(part.relationId, 'to') : null;
+      const asked = [
+        ...(part.kind === 'linked' && from
+          ? [from.queryId, from.lists[part.relationId]!].flatMap(asks)
+          : []),
+        ...(amount && (line || to) ? priceLists : []),
+      ];
       items[key] = {
         kind,
         label,
@@ -319,8 +368,12 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           part,
           label,
           made(part.fieldId),
-          kind === 'linked' ? made(part.relationId) : null,
+          part.kind === 'linked' ? made(part.relationId) : null,
           counted,
+          // What a link leads to, and whose record that must be.
+          ...(part.kind === 'linked'
+            ? [to, from?.whose?.[part.relationId] ?? null]
+            : []),
         ]),
         above,
         fieldId: part.fieldId,
@@ -328,6 +381,9 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         ...counted,
         shows: [part.fieldId],
         ...(amount && { amount }),
+        ...(part.kind === 'linked' && { relationId: part.relationId }),
+        ...(to && audience === 'everyone' && to),
+        ...(asked.length > 0 && { asks: once(asked) }),
       };
       for (const choice of choicesOf(part.fieldId))
         items[`${key} choice ${choice[0]!}`] = {
@@ -337,6 +393,35 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           above: key,
           of: choice[0]!,
         };
+    };
+    for (const [at, part] of view.parts.entries()) {
+      if (part.kind !== 'lines') {
+        addPart(part, at, above, view.links);
+        continue;
+      }
+      const { label, queryId, numberFieldId, links } = view.lines!;
+      const { relationId } = part;
+      const of = typeOf(relationId, 'from');
+      const key = `${above} lines ${relationId}`;
+      items[key] = {
+        kind: 'lines',
+        label,
+        // Each of its fields is an item of its own.
+        digest: digestOf([
+          relationId,
+          label,
+          of,
+          made(relationId),
+          numberFieldId ?? null,
+        ]),
+        above,
+        relationId,
+        ...(numberFieldId && { numberField: numberFieldId }),
+        ...(audience === 'everyone' && of),
+        asks: once(asks(queryId)),
+      };
+      for (const [n, one] of part.parts.entries())
+        addPart(one, n, key, links, { relationId, entityId: view.entityId });
     }
     for (const id of view.stateIds ?? []) {
       const label = type.stages.find((one) => one.id === id)?.label ?? id;
@@ -348,15 +433,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
         of: id,
       };
     }
-    const lists = [view.links, view.lines?.links].flatMap((one) =>
-      one ? [one.queryId, ...Object.values(one.lists)] : [],
-    );
-    const needs = [
-      view.queryId,
-      view.listQueryId,
-      view.lines?.queryId,
-      ...lists,
-    ].flatMap(reads);
+    const needs = [view.queryId, view.listQueryId].flatMap(reads);
     items[above] = {
       kind: 'view',
       label: view.title,
@@ -375,14 +452,10 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
       ...(yes && { only: yes.label }),
       ...(view.only && { onlyField: view.only.fieldId }),
       ...(view.stateFieldId && { stateField: view.stateFieldId }),
-      needs: [
-        ...new Map(
-          [...needs, ...(amounts ? priceLists : [])].map((one) => [
-            one.join(' '),
-            one,
-          ]),
-        ).values(),
-      ],
+      needs: once([
+        ...needs,
+        ...(type.fields.some(({ id }) => amounts.has(id)) ? priceLists : []),
+      ]),
     };
   }
   return items;
