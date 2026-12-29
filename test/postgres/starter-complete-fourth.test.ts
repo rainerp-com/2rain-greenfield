@@ -16,7 +16,7 @@ import { withStarterWorld } from '../helpers/starter-world.js';
 test('the starter goes on with its fourth round where three are live', async (t) => {
   await withStarterWorld('starter-fourth', async (world) => {
     const before = await publishRounds(world, [[0], [1, 2]]);
-    assert.equal(before.length, 17);
+    assert.equal(before.length, 19);
     const { o, page } = await world.person('manager');
     const { rounds } = await roundsByClicking(
       page,
@@ -27,7 +27,16 @@ test('the starter goes on with its fourth round where three are live', async (t)
     t.diagnostic(JSON.stringify(rounds));
     assert.deepEqual(
       rounds.map((round) => [...round.steps]),
-      [['supplier-payments', 'supplier-credits', 'today']],
+      [
+        [
+          'supplier-payments',
+          'supplier-credits',
+          // SOURCES-MORE-1: two numbers in place of "Recent documents" and
+          // "Due this week".
+          'this-week',
+          'today',
+        ],
+      ],
     );
     const steps = await shownSteps(page);
     assert.deepEqual(

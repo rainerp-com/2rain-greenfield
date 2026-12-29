@@ -1,4 +1,4 @@
-// postgres-suite: postgres-704 (estimate 150 s)
+// postgres-suite: postgres-708 (estimate 150 s)
 /**
  * OWN-NAMES-1 on PostgreSQL: no sentence names a record to somebody who sees
  * only their own. Ana sees every job, Ben only the ones that name him; both are
