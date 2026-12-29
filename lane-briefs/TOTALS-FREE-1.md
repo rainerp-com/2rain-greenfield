@@ -1,0 +1,9 @@
+# TOTALS-FREE-1: a total never stops somebody from saving a linked record
+
+BLOCKS-ROUND.md holds for you whole. Branch packet/TOTALS-FREE-1 from packet/TOTALS-ROOM-1 at 58f299aeaa (read its record: "The bound of 1,000 does more than the order assumed"). Critical by content (a stored amount, an approval): one independent read. RULE ZERO.
+**The fault:** once a type has a total over LINKED records (a customer's jobs), the 1,001st job of that customer is refused: "The record has more lines than it can hold." A customer with 1,001 jobs is ordinary, and the owner wants no default caps on size. Lines that belong to a document keep their bound; that is a different thing.
+1. First measure and write down what the bound protects: who reads all linked records under which lock, at which save, and what 1,000, 10,000 and 100,000 linked records cost there. Short design (at most 40 lines, DESIGN READY TOTALS-FREE-1), then go on without waiting.
+2. Wanted: saving a linked record is never refused for its number. A total that is only shown is worked out by the database when it is read. A total that something is decided or stored from (a stored formula, a rule, an approval, a credit check) stays exact and under its lock, by a sum in the database or a kept sum, not by reading each record into the program; if a true limit remains there, it is far beyond ordinary use, named in Customize before it is reached, and it stops the decision, never the saving of a job.
+3. Designs of today keep their bytes and figures. Rights: a total over records that this person may not all see says what it says today.
+4. Measured: 100,000 linked records, 20 people saving at once; the save takes no longer than with ten. Two at once under an approval's amount; archived, moved to another customer, another company.
+End with CODE FINAL TOTALS-FREE-1.
