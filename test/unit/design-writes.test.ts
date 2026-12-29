@@ -80,6 +80,8 @@ function ruledOn(
 
 const STEP_WRITES = [
   'setField',
+  // A day of the pressed record, into the one the list makes.
+  'copyDay',
   'addLine',
   'makeRecord',
   'billLines',
@@ -91,12 +93,14 @@ const STEP_WRITES = [
 ];
 const STEP_EXEMPT: Exempt = {
   'it moves a record, a booking or goods, and fills in no field':
-    'handOver return move collect moveBooked endLost takeStock mergeDuplicate',
+    'handOver return move moveMade collect moveBooked endLost takeStock moveGoods mergeDuplicate',
   'it copies how many pieces of what onto a slip, never an amount':
     'makeSlip moveLine moveToCompany takeMoveBack',
   'the price rule of the design works out what it charges, on a bill':
     'billTime prepareDue',
   'it posts what is written already': 'issueBill settle',
+  'the engine’s own record of what a cost waits on, or of the asset register: what it comes to is worked out in the books, and told to who may see it there':
+    'chooseCosts costsWait costsBack becomeEquipment backToStock',
   'it takes back what an earlier press did': 'takeBack turnBack',
   'a person types or chooses it, and reads it before the yes':
     'carryIn correctTime removeTime orderItems nameOwnCompany moveMoney',
@@ -172,6 +176,7 @@ const SECTION_EXEMPT: Exempt = {
   'it shows, finds, prints or sends what is there':
     'changeHistories companyBudget companyLook customerLinks documentEmails documentTemplatePointers documentTemplateRevisions dueRules farDates firstPages mapPlacements monthlyBooks orderedCosts stepDeadlines',
   'which records can have codes; a code is no field of theirs': 'recordCodes',
+  'how many days back goods may be dated: a limit, and no field': 'stockBack',
   'a person types or uploads it':
     'documentCategories documentFields fileImports meterReadings timeClockRules',
   'an engine works it out, on a bill or in the books, by rules of its own':
@@ -186,7 +191,7 @@ const OPERATION_EXEMPT: Exempt = {
   'it says what the operation is, and who may do it when':
     'changeApproval confirmation effect kind label lifecycle module operationId permission precondition readBack schemaVersion tier',
   'the engine’s own record of stock, money or time':
-    'custody documentPosting orderAction stagedChangeWriter stockBinding stockCost structure workLog',
+    'custody documentPosting gatheredCost orderAction stagedChangeWriter stockBinding stockCost structure workLog',
   'which fields a button may fill: the button itself is on the list':
     'generationTarget',
 };
@@ -694,6 +699,13 @@ const EXAMPLE = {
               setField: { fieldId: into('set'), value: { kind: 'today' } },
             },
             {
+              operationId: `${X}operation.kiln_update`,
+              setField: {
+                fieldId: into('day_copied'),
+                value: { kind: 'field', fieldId: from('day_copied') },
+              },
+            },
+            {
               operationId: `${X}operation.line_create`,
               addLine: {
                 parentRelationId: linkTo('added_to'),
@@ -1037,7 +1049,7 @@ const CHANGE_EXEMPT: Exempt = {
   'it says who may do or see something, and when':
     'addValidation declareKeptLinks declareKeptWhile declarePermissionByName declareRecordCodes declareResourceBlock declareResourceEligibility declareRoleReads guardMove limitBookingStates narrowPermission removeCompanyRule requireApproval saveStaffRole unNarrowPermission',
   'an engine works it out, on a bill, in the books or in stock':
-    'addPostingRule addRatePlanVersion bindRatePlan declareCostPlan declareDocumentMatch declareDocumentTax declareHeldMoney declareItemFlow declareJournalCostObject declareJournalTax declareLabourCost declareOpenItem declareOpenItemApplication declareOpenItemCarryIn declareOpenItemPosting declarePreparedBills declareStockCosts declareStructure endPostingRule',
+    'addPostingRule addRatePlanVersion bindRatePlan declareCostLines declareCostPlan declareDocumentMatch declareDocumentTax declareHeldMoney declareItemFlow declareJournalCostObject declareJournalTax declareLabourCost declareOpenItem declareOpenItemApplication declareOpenItemCarryIn declareOpenItemPosting declarePreparedBills declareStockCosts declareStructure endPostingRule',
   'the clock, the diary or the next number says it':
     'addBookingSlotTasks addTimeEntries addWorkLog declareBookableResource declareBookingClass declareBookingSet declareClockAsks declareClockStages declareDayClock declareNumbering declareTimeCorrections setTimeClockRules',
   'it prints, sends or shows somebody outside what is there':
@@ -1599,7 +1611,7 @@ test('nothing that main withholds is shown: each way, on a record and on an invo
     now.filter((id) => !main.includes(id));
   assert.deepEqual(
     more(record),
-    'added address exchanged filled follows form form_line own_line own_unit pressed quantity short tasked unit_price'.split(
+    'added address day_copied exchanged filled follows form form_line own_line own_unit pressed quantity short tasked unit_price'.split(
       ' ',
     ),
     'a way is withheld that was not, or no longer',

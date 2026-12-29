@@ -90,6 +90,11 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "when all is paid, matched, turned back or sold in the end, both profits are the same to the cent",
           "expected": "something never counts, or twice"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "hours that wait, goods made of them, and a piece kept as own equipment count once",
+          "expected": "a wage that waits counts twice"
         }
       ]
     },
@@ -171,6 +176,11 @@
           "file": "test/postgres/when-paid-cases.test.ts",
           "name": "a journal turned back counts as it did, on its own day; money between own accounts never",
           "expected": "a journal counts as something else"
+        },
+        {
+          "file": "test/postgres/when-paid-cases.test.ts",
+          "name": "hours that wait, goods made of them, and a piece kept as own equipment count once",
+          "expected": "a wage that waits counts twice"
         }
       ]
     },

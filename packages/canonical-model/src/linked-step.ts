@@ -666,7 +666,9 @@ const ISSUE = 'northstar.openitem:capability.open_item_issue';
 
 /** BILL-FIRST-1: the record type whose goods a document's own button moves:
  * in, back to who sent them, or in again. Never a slip that goes out: that one
- * is taken only by the list that makes it (`takeStock`). */
+ * is taken only by the list that makes it (`takeStock`). Nor goods that a record
+ * finished, or a finish that is taken back: that is one entry, confirmed by
+ * itself (MAKE-STOCK-1). */
 const goodsFrom = (operation: unknown): readonly string[] => [
   (
     operation as {
@@ -674,18 +676,25 @@ const goodsFrom = (operation: unknown): readonly string[] => [
     }
   ).documentPosting.state.from,
 ];
-const goodsMoved = (operation: unknown): string | undefined => {
-  const block = (
-    operation as
-      | {
-          readonly documentPosting?: {
-            readonly effect?: unknown;
-            readonly header?: { readonly entity?: string };
-          };
-        }
-      | undefined
-  )?.documentPosting;
+interface MovesGoods {
+  readonly documentPosting?: {
+    readonly effect?: unknown;
+    readonly header?: { readonly entity?: string };
+    readonly gathers?: unknown;
+    readonly receiveOperation?: string;
+  };
+}
+const goodsMoved = (
+  operation: unknown,
+  among: readonly { readonly operationId: string }[] | undefined,
+): string | undefined => {
+  const block = (operation as MovesGoods | undefined)?.documentPosting;
+  const undoes = among?.find(
+    ({ operationId }) => operationId === block?.receiveOperation,
+  ) as MovesGoods | undefined;
   return block &&
+    !block.gathers &&
+    !undoes?.documentPosting?.gathers &&
     ['receive', 'sendBack', 'takeBack', 'return'].includes(String(block.effect))
     ? block.header?.entity
     : undefined;
@@ -777,7 +786,7 @@ export function declaresGoodsStep(design: MergedDesign): boolean {
           (operation?.effect?.kind === 'transitionStateEffect' ||
             capability === DOCGEN)) ||
         (!made && capability === ISSUE) ||
-        goodsMoved(operation) !== undefined
+        goodsMoved(operation, source?.operations) !== undefined
       );
     }),
   );
@@ -1350,7 +1359,7 @@ export function linkableAction(
       };
     }
     default:
-      if (goodsMoved(operation) === targetEntityId)
+      if (goodsMoved(operation, revision.operations) === targetEntityId)
         return {
           kind: 'moveGoods',
           problem: null,
