@@ -675,13 +675,16 @@ visitorTest(
         );
         const { rows } = await client.query<{
           views: { label: string; records: number }[] | null;
-        }>('SELECT platform.outside_door_counted($1,$2,$3,$4,$5) AS views', [
-          w.scope.tenantId,
-          w.scope.environmentId,
-          digest(who.handle),
-          company,
-          id,
-        ]);
+        }>(
+          "SELECT nullif(platform.outside_door_counted($1,$2,$3,$4,$5)->'views','null') AS views",
+          [
+            w.scope.tenantId,
+            w.scope.environmentId,
+            digest(who.handle),
+            company,
+            id,
+          ],
+        );
         return rows[0]!.views && flat(rows[0]!.views);
       } finally {
         await client.query('ROLLBACK');

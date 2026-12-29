@@ -556,3 +556,69 @@ test('one look counts what the database worked and not the work on a picture, an
     ['due two null null', 'due one f r'],
   );
 });
+
+test('a look that breaks as a whole goes on at another door and another company', async () => {
+  const { outsidePictureLooks } =
+    await import('../../packages/postgres-provider/src/outside-pictures.js');
+  const doors = ['1', '5', 'f'].map(
+    (n) => n.repeat(8) + '-0000'.repeat(3) + '-' + n.repeat(12),
+  );
+  const companies = ['2', '8'].map((n) => ({
+    tenant: n.repeat(8) + '-0000'.repeat(3) + '-' + '0'.repeat(12),
+    environment: doors[0]!,
+    company: doors[0]!,
+  }));
+  /** As SQL finds them: the first from there on, and after the last the first. */
+  const from = <T>(all: readonly T[], is: (one: T) => boolean) =>
+    all.find(is) ?? all[0]!;
+  let slow: readonly string[] = [];
+  let asked: string[] = [];
+  const pool = {
+    query: async (text: string, [at, , , last]: (string | null)[]) => {
+      const gone = text.includes('outside_picture_gone');
+      const door = from(doors, (one) => one >= (at ?? ''));
+      const of = from(companies, ({ tenant }) =>
+        last === null || !at ? true : tenant > at,
+      );
+      const name = gone ? of.tenant : door;
+      asked.push(name);
+      if (slow.includes(name)) throw new Error('statement timeout');
+      return {
+        rows: [
+          gone
+            ? {
+                ...of,
+                on_after: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+                gone: 0,
+                doors: [],
+                door: null,
+                failed: null,
+              }
+            : {
+                door,
+                on_field: null,
+                on_after: null,
+                next_door: from(doors, (one) => one > door),
+                failed: null,
+                record: null,
+              },
+        ],
+      };
+    },
+  };
+  for (const one of [...doors, ...companies.map(({ tenant }) => tenant)]) {
+    slow = [one];
+    asked = [];
+    const look = outsidePictureLooks(pool as never);
+    let broke = 0;
+    for (let n = 0; n < 600; n += 1) if ((await look()).broke) broke += 1;
+    // It is asked again at its turn, and never holds up the others. Where
+    // nobody knows which one broke, the next place is any, hence so many looks.
+    assert.ok(broke > 0 && broke < 450, `${one} broke ${String(broke)} of 600`);
+    for (const other of [...doors, ...companies.map(({ tenant }) => tenant)])
+      assert.ok(
+        asked.filter((name) => name === other).length > 20,
+        `${other} waits behind ${one}`,
+      );
+  }
+});

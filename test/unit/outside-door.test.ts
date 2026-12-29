@@ -690,7 +690,7 @@ test('the preview says whether the pages are open, why not, and what can be pres
   const unread = [{ item: 'x', label: 'Tasks', why: 'right' }];
   assert.match(
     outsideDoorWords(shown({ leftOut: unread as never }), 'everyone').said[1]!,
-    /^Left out, for whoever opened these pages may not read it now: Tasks\.$/u,
+    /^Left out, for whoever opened these pages may not read it now: Tasks\. It is shown again when they may\.$/u,
   );
   for (const dark of ['checking', 'word', 'restored'] as const) {
     const words = outsideDoorWords(shown({ dark }), 'customer');

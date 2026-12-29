@@ -685,7 +685,8 @@ linesTest(
     assert.equal(
       said!.records,
       '“What we have done” shows of Jobs, in the stages Done: Name, from the linked record: Machine · Name, Machine · Remark, Machine · Size (Large, Small), ' +
-        'and the lines of each record, “Tasks”, with Charge, Kind (Paint, Repair), Rate, What, from the linked record: Place · Name, Used machine · Name',
+        'and the lines of each record, “Tasks”, with Charge, Kind (Paint, Repair), Rate, What, from the linked record: Place · Name, Used machine · Name. ' +
+        'A linked record is shown there also when it is not on the site itself',
     );
     assert.equal(said!.amountsThatGoOut, 'Charge in “Tasks”, Rate in “Tasks”');
     // What reads it, and by which rights, is of the plan and never of the yes.

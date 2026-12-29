@@ -4,6 +4,8 @@
  * the others; the points of a picture are worked on here, between two calls and
  * in no transaction, by a process of its own (`small-picture.ts`).
  */
+import { randomUUID } from 'node:crypto';
+
 import pg from 'pg';
 
 import { smallPictureOf } from './small-picture.js';
@@ -53,6 +55,16 @@ export interface OutsidePictureLook {
  * for the hard pictures of another longer than for one of them. */
 const BEGIN_WITHIN_MILLISECONDS = 10_000;
 
+const LAST = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+/** The next place in the order of the doors; after the last comes the first. */
+const after = (door: string): string => {
+  const next = (BigInt(`0x${door.replaceAll('-', '')}`) + 1n) % 2n ** 128n;
+  return next
+    .toString(16)
+    .padStart(32, '0')
+    .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u, '$1-$2-$3-$4-$5');
+};
+
 /**
  * Staff worker, as the login that cleans up for it. Each call is one look: what
  * is to go among at most 500 copies of ONE company, and the pictures without a
@@ -64,6 +76,12 @@ const BEGIN_WITHIN_MILLISECONDS = 10_000;
  * round only takes its time once more. A place that is wrong or old shows
  * nothing, for SQL takes only pictures that a door shows (`outside_picture_due`).
  * A picture that was not finished has no row, so the round comes to it again.
+ *
+ * What SQL cannot set aside itself, such as a time limit of the server, breaks
+ * the look. The next one goes on elsewhere, so that one slow door or company
+ * never holds up the others: behind the door that was asked, or, where nobody
+ * knows which it was, at any place; and one that broke over the copies looks for
+ * missing pictures first.
  */
 export function outsidePictureLooks(
   workflowWorker: Pick<pg.Pool, 'query'>,
@@ -71,8 +89,13 @@ export function outsidePictureLooks(
   now: () => number = () => performance.now(),
 ): (signal?: AbortSignal) => Promise<OutsidePictureLook> {
   let turn: string | null = null;
+  /** Whether that is a door SQL named, and no place we went on to ourselves. */
+  let named = false;
+  /** The last look broke over the copies that are to go. */
+  let copiesBroke = false;
   const places = new Map<string, Place>();
-  let copies: Gone | undefined;
+  let copies:
+    Pick<Gone, 'tenant' | 'environment' | 'company' | 'on_after'> | undefined;
   /** What was told, by the step and the door, until that one succeeds. */
   const told = new Set<string>();
 
@@ -80,6 +103,7 @@ export function outsidePictureLooks(
     let took = 0;
     let busy = false;
     const failed: { door: string | null; number: string }[] = [];
+    let step: 'copies' | 'door' | 'picture' = 'copies';
     const ask = async <T extends pg.QueryResultRow>(
       text: string,
       values: unknown[],
@@ -101,29 +125,36 @@ export function outsidePictureLooks(
     };
     try {
       // First, so that nothing that goes wrong with a picture holds it up.
-      [copies] = await ask<Gone>(
-        'SELECT * FROM platform.outside_picture_gone($1,$2,$3,$4)',
-        [
-          copies?.tenant ?? null,
-          copies?.environment ?? null,
-          copies?.company ?? null,
-          copies?.on_after ?? null,
-        ],
-      );
-      if (copies) {
-        if (copies.gone > 0) busy = true;
-        if (copies.failed !== null) said('gone', copies.door, copies.failed);
-        else
-          for (const door of [null, ...copies.doors]) said('gone', door, null);
+      if (!copiesBroke) {
+        const [gone] = await ask<Gone>(
+          'SELECT * FROM platform.outside_picture_gone($1,$2,$3,$4)',
+          [
+            copies?.tenant ?? null,
+            copies?.environment ?? null,
+            copies?.company ?? null,
+            copies?.on_after ?? null,
+          ],
+        );
+        copies = gone;
+        if (gone) {
+          if (gone.gone > 0) busy = true;
+          if (gone.failed !== null) said('gone', gone.door, gone.failed);
+          else
+            for (const door of [null, ...gone.doors]) said('gone', door, null);
+        }
       }
+      copiesBroke = false;
       signal?.throwIfAborted();
+      step = 'door';
       const stood = turn === null ? undefined : places.get(turn);
       const due = await ask<Due>(
         'SELECT * FROM platform.outside_picture_due($1,$2,$3)',
         [turn, stood?.on_field ?? null, stood?.on_after ?? null],
       );
       const [first] = due;
+      step = 'picture';
       turn = first?.next_door ?? null;
+      named = turn !== null;
       if (first) {
         const { door, on_field, on_after } = first;
         if (on_field === null) places.delete(door);
@@ -156,6 +187,22 @@ export function outsidePictureLooks(
       }
       return { busy, took, failed };
     } catch (error) {
+      if (step === 'copies') {
+        copiesBroke = true;
+        // Behind the company it stood in, or behind any tenant.
+        copies =
+          copies && copies.on_after !== LAST
+            ? { ...copies, on_after: LAST }
+            : {
+                tenant: randomUUID(),
+                environment: LAST,
+                company: LAST,
+                on_after: LAST,
+              };
+      } else if (step === 'door') {
+        turn = turn !== null && named ? after(turn) : randomUUID();
+        named = false;
+      }
       return {
         busy,
         took,

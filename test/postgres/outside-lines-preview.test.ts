@@ -5,6 +5,7 @@
  * the tables as an installation makes them. The record types are made up.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
 import pg from 'pg';
@@ -16,22 +17,22 @@ import {
   writeOutsideNotes,
 } from '../../packages/postgres-provider/src/outside-door.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
+import { DOCUMENT_PERMISSIONS } from '../../packages/canonical-model/src/documents.js';
+import { outsidePictureLooks } from '../../packages/postgres-provider/src/outside-pictures.js';
 import { COMPANY } from '../agent/agent-world.js';
 import type { Json } from '../helpers/outside-door-world.js';
 import {
   CHARGE,
-  CHANGES_OF_LINES,
-  column,
   CURRENCY,
   JOB,
+  JOB_NAME,
   KIND,
-  lineShop,
   MACHINE,
+  NAME,
   OF_JOB,
   PLACE,
   RATE,
   SIZE,
-  table,
   TASK,
   USED,
   VIEW,
@@ -39,15 +40,28 @@ import {
   type OneRecord,
   type Part,
 } from '../helpers/outside-lines-world.js';
+import {
+  ALL_VIEW,
+  CHANGES_OF_PARTS,
+  JOB_AT,
+  MACHINE_AT,
+  partColumn as column,
+  partShop,
+  partTable as table,
+  RESULT,
+} from '../helpers/outside-parts-world.js';
+import { putPicture } from '../helpers/outside-pictures-world.js';
+import { photo } from '../helpers/made-pictures.js';
 import { roleReadsRelease } from '../helpers/role-reads-fixture.js';
 import { roleReadsWorldOf } from '../helpers/role-reads-world.js';
 import { decisionDesk, signedIn } from '../helpers/standing-authority.js';
 
-const release = roleReadsRelease(...CHANGES_OF_LINES);
+const release = roleReadsRelease(...CHANGES_OF_PARTS);
 let w: Awaited<ReturnType<typeof roleReadsWorldOf>>;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 let visitor: pg.Client;
 let door: string;
+let cleaner: pg.Pool;
 before(async () => {
   w = await roleReadsWorldOf('outside-lines-preview', release);
   const { admin } = w;
@@ -79,12 +93,15 @@ before(async () => {
       WHERE (r.tenant_id,r.environment_id,r.role_key)=($1,$2,'staff-owner')`,
     [
       ...at,
-      JSON.stringify(
-        (lineShop.design.permissions as Json[]).map((one) => [
+      JSON.stringify([
+        ...(partShop.design.permissions as Json[]).map((one) => [
           one.permissionId,
           (one.resource as Json).targetId,
         ]),
-      ),
+        ...[DOCUMENT_PERMISSIONS.view, DOCUMENT_PERMISSIONS.download].map(
+          (right) => [right, 'northstar.documents:resource.attachments'],
+        ),
+      ]),
     ],
   );
   const login = (user: string) => new pg.Pool({ ...connection, user, max: 2 });
@@ -101,7 +118,7 @@ before(async () => {
       verifier,
       runtime,
       owner.context,
-      async () => lineShop.design,
+      async () => partShop.design,
     );
     assert.equal(written, 1);
     door = await withTrustedRequestTransaction(
@@ -123,6 +140,8 @@ before(async () => {
   // The database is stopped before the hook below runs.
   visitor.on('error', () => undefined);
   await visitor.connect();
+  cleaner = login('north_star_workflow_worker');
+  cleaner.on('error', () => undefined);
   app = await startComposedApplication({
     databaseUrl: w.world.databaseUrl,
     port: 0,
@@ -132,6 +151,7 @@ before(async () => {
 });
 after(async () => {
   await app?.close();
+  await cleaner?.end();
 });
 
 const NONE = 'Not available';
@@ -155,9 +175,9 @@ const clean = (html: string) =>
   );
 /** What the preview shows of one record of the view: its name, its other
  * values and its lines, each by its label. */
-async function previewed(record: string) {
+async function previewed(record: string, view = VIEW) {
   const answer = await fetch(
-    `${app.baseUrl}/?${new URLSearchParams({ outside: VIEW, company: COMPANY, record }).toString()}`,
+    `${app.baseUrl}/?${new URLSearchParams({ outside: view, company: COMPANY, record }).toString()}`,
     { headers: { cookie: 'northstar-demo-actor=manager' } },
   );
   const html = await answer.text();
@@ -181,10 +201,10 @@ async function previewed(record: string) {
     html,
   };
 }
-const visited = async (record: string) => {
+const visited = async (record: string, view = VIEW) => {
   const { rows } = await visitor.query<{ seen: OneRecord | null }>(
     'SELECT platform.outside_record($1,$2,$3) AS seen',
-    [door, VIEW, record],
+    [door, view, record],
   );
   const { seen } = rows[0]!;
   assert.ok(seen);
@@ -201,7 +221,7 @@ const visited = async (record: string) => {
 };
 
 const finish = async (id: string) => {
-  const operation = (lineShop.design.operations as Json[]).find(
+  const operation = (partShop.design.operations as Json[]).find(
     (one) => one.label === 'Finish' && String(one.operationId).includes(JOB),
   )!;
   const moved = await w.act(
@@ -359,5 +379,113 @@ test('the preview shows staff what the reader gives, line by line and link by li
   assert.deepEqual(
     [(await previewed(cases['many lines'])).lines.length, NONE],
     [100, (await previewed(cases['a machine that was sold'])).name],
+  );
+});
+
+test('a picture, an address, lines and links of one view read the same for staff as for a visitor', async () => {
+  const at = (text: string) => ({
+    schemaVersion: 'northstar.address-value/v1',
+    text,
+  });
+  const madeAt = async (
+    local: string,
+    values: Record<string, unknown>,
+    links: Record<string, string> = {},
+  ) => {
+    const recordId = randomUUID();
+    const result = await w.invokeAs(w.ana, `${local}_create`, {
+      recordId,
+      legalEntityId: COMPANY,
+      values,
+      relations: links,
+    });
+    assert.equal(result.outcome, 'succeeded', JSON.stringify(result));
+    return recordId;
+  };
+  const jobAt = async (where: string | null, machineAt: string | null) => {
+    const machine = await madeAt(MACHINE, {
+      [NAME]: 'Crane',
+      [MACHINE_AT]: machineAt && at(machineAt),
+    });
+    const job = await madeAt(
+      JOB,
+      {
+        [JOB_NAME]: 'Mast',
+        [`northstar.app:field.${JOB}_value`]: '80',
+        [JOB_AT]: where && at(where),
+      },
+      { [OF_JOB]: machine },
+    );
+    await w.made(
+      TASK,
+      { line_number: '1', what: 'Lift', hours: '1' },
+      { parent: job },
+    );
+    await finish(job);
+    return job;
+  };
+  const both = await jobAt('1 Test Street, Northtown', 'Yard 3, Northtown');
+  const none = await jobAt(null, null);
+  const like = await jobAt('shop.north:gate', 'shop.north:gate');
+  await putPicture(
+    w.admin,
+    { tenantId: w.tenant, environmentId: w.environment },
+    RESULT,
+    {
+      record: both,
+      bytes: photo(80, 60),
+      scope: COMPANY,
+      by: w.ana.principal,
+    },
+  );
+  const looks = outsidePictureLooks(cleaner);
+  for (let n = 0; n < 4; n += 1) assert.deepEqual((await looks()).failed, []);
+  const small = async (record: string) =>
+    (
+      await visitor.query<{ copy: Buffer | null }>(
+        'SELECT platform.outside_picture($1,$2,$3,$4) AS copy',
+        [door, ALL_VIEW, record, RESULT.name],
+      )
+    ).rows[0]!.copy;
+  for (const [what, id] of Object.entries({ both, none })) {
+    const { html, ...preview } = await previewed(id, ALL_VIEW);
+    const pictured = /<img[^>]*src="([^"]*)"/u.exec(html);
+    const seen = await visited(id, ALL_VIEW);
+    assert.deepEqual(
+      {
+        ...preview,
+        values: preview.values.filter(([label]) => label !== 'Result'),
+      },
+      seen,
+      what,
+    );
+    assert.doesNotMatch(html, /Not shown to you|not everything is shown/u);
+    const copy = await small(id);
+    assert.equal(pictured === null, copy === null, what);
+    if (!pictured) continue;
+    const image = await fetch(
+      app.baseUrl + pictured[1]!.replaceAll('&amp;', '&'),
+      { headers: { cookie: 'northstar-demo-actor=manager' } },
+    );
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), copy);
+  }
+  assert.ok(await small(both));
+  const told = Object.fromEntries((await previewed(both, ALL_VIEW)).values);
+  assert.deepEqual(
+    [told.Site, told['Machine · Stands at']],
+    ['1 Test Street, Northtown', 'Yard 3, Northtown'],
+  );
+  // The reader leaves such an address out, and the preview says so.
+  const said = await previewed(like, ALL_VIEW);
+  const kept = said.values.filter(([, text]) => text === LIKE_ID);
+  assert.deepEqual(
+    kept.map(([label]) => label),
+    ['Site', 'Machine · Stands at'],
+  );
+  assert.deepEqual(
+    said.values.filter(
+      ([label, text]) => text !== LIKE_ID && label !== 'Result',
+    ),
+    (await visited(like, ALL_VIEW)).values,
   );
 });

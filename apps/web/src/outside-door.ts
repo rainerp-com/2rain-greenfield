@@ -92,7 +92,7 @@ const LEFT_OUT: Readonly<
   workedOut: (names) =>
     `Left out, for it is worked out only when somebody reads it: ${names}.`,
   right: (names) =>
-    `Left out, for whoever opened these pages may not read it now: ${names}.`,
+    `Left out, for whoever opened these pages may not read it now: ${names}. It is shown again when they may.`,
   later: (names) => `Left out, for it cannot go out yet: ${names}.`,
 };
 

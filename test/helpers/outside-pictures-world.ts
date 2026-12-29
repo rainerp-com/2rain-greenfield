@@ -176,8 +176,22 @@ export async function lookedRound(
   }
 }
 
-export async function picturesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
-  const w = await visitorWorld(admin, connection, pictureShop);
+export const picturesWorld = async (
+  admin: pg.Pool,
+  connection: pg.PoolConfig,
+) =>
+  withPictures(
+    await visitorWorld(admin, connection, pictureShop),
+    admin,
+    connection,
+  );
+/** A visitor's world with the worker beside it, and pictures on its records. */
+export async function withPictures<
+  W extends Pick<
+    Awaited<ReturnType<typeof visitorWorld>>,
+    'ana' | 'end' | 'scope' | 'visitor' | 'west'
+  >,
+>(w: W, admin: pg.Pool, connection: pg.PoolConfig) {
   const cleaner = new pg.Pool({
     ...connection,
     user: 'north_star_workflow_worker',

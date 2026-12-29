@@ -918,6 +918,28 @@ test('the approver and the form name every amount that goes out, by its type', (
       form,
       /A text that looks like an internal ID, such as “shop\.north:gate”, is left out for people outside\./u,
     );
+  // And that a linked record needs no yes of its own, with the ways out; only
+  // where one can be chosen.
+  const anyway =
+    /A field of a linked record is shown there also when that record is not on the site itself\. To stop that, take the field off this view, or empty the link on the record\./u;
+  const offers = customization.changeKindOffers(
+    outsideViewKind,
+    targetsOf(chosen),
+  ) as readonly OutsideViewOffer[];
+  for (const [at, { audience, fields, lines }] of offers.entries())
+    assert.equal(
+      anyway.test(
+        renderChangeKindForm(outsideViewKind, targetsOf(chosen) as never, at),
+      ),
+      audience === 'everyone' &&
+        [...fields, ...lines].some(({ id }) => id.includes('>')),
+    );
+  assert.ok(
+    offers.some(
+      ({ audience, fields }) =>
+        audience === 'everyone' && fields.some(({ id }) => id.includes('>')),
+    ),
+  );
   // And the assistant is told to say it.
   assert.match(
     outsideViewKind.drafter.guidance,

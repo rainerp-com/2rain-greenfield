@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ID_TEXTS_LEFT_OUT,
+  LINKED_SHOWN_ANYWAY,
   MAX_OUTSIDE_LINE_FIELDS,
   MAX_OUTSIDE_PARTS,
   MAX_OUTSIDE_STAGES,
@@ -161,7 +162,7 @@ const byWhat = (all: NonNullable<OutsideViewOffer['once']>) =>
  * amounts that go out now, and those that can be chosen beside them; and which
  * text of a chosen field, of a line or of a linked record stays in. */
 const offerNote = (offer: unknown): string => {
-  const { fields, lines, now, once = [] } = offer as OutsideViewOffer;
+  const { audience, fields, lines, now, once = [] } = offer as OutsideViewOffer;
   const amounts = [...fields, ...lines].filter(({ amount }) => amount);
   const chosen = new Set([...(now?.fields ?? []), ...(now?.lines ?? [])]);
   const [out, more] = [true, false].map((is) =>
@@ -179,6 +180,9 @@ const offerNote = (offer: unknown): string => {
       `Amounts that go out: ${quoted(out!)}. Check that none of them is a cost.`,
     more!.length &&
       `Amounts you can choose: ${quoted(more!)}. What you choose goes out: choose none that is a cost.`,
+    audience === 'everyone' &&
+      [...fields, ...lines].some(({ id }) => id.includes('>')) &&
+      LINKED_SHOWN_ANYWAY,
     ID_TEXTS_LEFT_OUT,
   ]
     .filter(Boolean)

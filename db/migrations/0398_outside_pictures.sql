@@ -5,7 +5,10 @@
 
 -- 1. The small copies, by the digest of the picture each was made of. Of one
 -- that could not be made it says why, so that it is not tried again. No login
--- reads or writes it; the functions below do.
+-- reads or writes it; the functions below do. A file that is taken off is kept
+-- by the product (0370), and so may its copy be until the round comes to it.
+-- Whoever builds a real erasing of files must take the copies of that file away
+-- here in the same commit.
 CREATE TABLE platform.outside_pictures (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL, company_id uuid NOT NULL,
   record_id uuid NOT NULL, field_id text NOT NULL,
@@ -393,7 +396,8 @@ RETURNS TABLE (why text, copy bytea) LANGUAGE sql STABLE SECURITY DEFINER SET se
 $$;
 
 -- 7. The words an owner signs: the migration of the lines whole, but that a
--- picture is named.
+-- picture is named, and that a linked record is shown whether or not a view of
+-- its own shows it.
 CREATE OR REPLACE FUNCTION north_star_internal.outside_decision_terms(t uuid, e uuid, p uuid, company uuid, kind text, answer text, target uuid)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d platform.outside_doors; generation uuid; BEGIN
@@ -424,7 +428,10 @@ DECLARE d platform.outside_doors; generation uuid; BEGIN
               || CASE WHEN f.v->>'kind' = 'picture' THEN ' (the picture, as a small copy without place and device)' ELSE '' END || coalesce(' (' || (SELECT string_agg(o.v->>'label', ', ' ORDER BY o.key)
               FROM i o WHERE o.v->>'above' = f.key) || ')', ''), ', ' ORDER BY f.key) FROM i f
             WHERE f.v->>'above' = g.key AND f.v->>'kind' IN ('field','picture')), 'nothing')
-          || north_star_internal.outside_said_beside(d.signed, g.key), '; ' ORDER BY g.key) FROM i g WHERE g.v->>'kind' = 'view'),
+          || north_star_internal.outside_said_beside(d.signed, g.key), '; ' ORDER BY g.key)
+          -- It needs no yes of its own (outside_read).
+          || CASE WHEN EXISTS (SELECT FROM i WHERE i.v->>'kind' = 'linked') THEN '. A linked record is shown there also when it is not on the site itself' ELSE '' END
+        FROM i g WHERE g.v->>'kind' = 'view'),
       'amountsThatGoOut', coalesce((SELECT string_agg((i.v->>'label') || ' in “' || (d.signed #>> ARRAY[i.v->>'above', 'label']) || '”', ', ' ORDER BY i.key)
           FROM i WHERE i.v->'amount' = 'true'), 'none'),
       'whatTheYesDoesNotCover', 'what people and the company’s own code write, '

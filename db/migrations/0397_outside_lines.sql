@@ -16,13 +16,24 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (SELECT FROM north_star_internal.standing_live_grants(d.tenant_id, d.environment_id, d.holder_principal_id,
       d.company_id, needed->>0, needed->>1) g WHERE needed->>2 IS NULL OR g.legal_entity_id IS NULL)
 $$;
+-- Of parts that rest on rights of their own, {part: [right]}, those that whoever
+-- opened the pages may not read now. Each right is asked once, however many
+-- parts rest on it: a design can have hundreds of parts and a handful of rights.
+CREATE FUNCTION north_star_internal.outside_unheld(d platform.outside_doors, asks jsonb) RETURNS text[]
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH resting AS MATERIALIZED (SELECT i.key, n.value AS needed FROM jsonb_each(asks) i, jsonb_array_elements(i.value) n),
+  -- Kept apart, or the question would be asked before the same ones are put together.
+  rights AS MATERIALIZED (SELECT DISTINCT r.needed FROM resting r),
+  missing AS MATERIALIZED (SELECT r.needed FROM rights r WHERE NOT north_star_internal.outside_held(d, r.needed))
+  SELECT coalesce(array_agg(DISTINCT r.key), '{}') FROM resting r JOIN missing m USING (needed)
+$$;
 -- 0395 whole, but for that question.
 CREATE OR REPLACE FUNCTION north_star_internal.outside_out(d platform.outside_doors) RETURNS jsonb
 LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN north_star_internal.outside_dark(d) IS NULL THEN (SELECT coalesce(jsonb_object_agg(i.key, i.value), '{}')
-      FROM platform.outside_plans x, jsonb_each(x.shown) i
+      FROM platform.outside_plans x CROSS JOIN LATERAL (SELECT north_star_internal.outside_unheld(d, x.asks) AS parts OFFSET 0) unheld, jsonb_each(x.shown) i
      WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id)
-       AND NOT EXISTS (SELECT FROM jsonb_array_elements(x.asks->i.key) n WHERE NOT north_star_internal.outside_held(d, n))
+       AND i.key <> ALL (unheld.parts)
        AND (NOT i.value ? 'through' OR EXISTS (SELECT FROM platform.outside_doors o
          JOIN platform.outside_plans q USING (tenant_id, environment_id, door_id)
          WHERE (o.tenant_id, o.environment_id, o.company_id, o.audience, o.state)
@@ -310,7 +321,28 @@ DECLARE d platform.outside_doors; generation uuid; BEGIN
       'audience', d.audience, 'door', d.door_id, 'release', d.release_id, 'fence', d.fence,
       'items', encode(sha256(convert_to(d.signed::text, 'UTF8')), 'hex'))); END $$;
 
+-- 6. Identity, 0396: beside the terms of a door that waits for its yes, for the
+-- person whose door it is. Now also which parts this yes leaves off, for they may
+-- not read them now. It stands beside the terms and is no part of them, for it
+-- changes with their rights alone; it is told also when the records cannot be
+-- counted for a table that somebody holds (`views` null).
+CREATE OR REPLACE FUNCTION platform.outside_door_counted(t uuid, e uuid, identity_key bytea, company uuid, door uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE s platform.staff_sessions := north_star_internal.staff_decision_session(t, e, identity_key); d platform.outside_doors; stay_off text[]; views jsonb; BEGIN
+  SELECT x.* INTO d FROM platform.outside_doors x JOIN platform.active_release_pointers a USING (tenant_id, environment_id, release_id, fence)
+    WHERE (x.tenant_id, x.environment_id, x.door_id, x.state, x.audience) = (t, e, door, 'prepared', 'everyone')
+      AND (x.company_id, x.holder_principal_id) = (company, s.principal_id)
+      AND (t, e) = (north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id());
+  IF d.door_id IS NULL OR NOT north_star_internal.outside_word(t, e) OR north_star_internal.outside_holder_lapse(d) IS NOT NULL THEN RETURN NULL; END IF;
+  stay_off := north_star_internal.outside_unheld(d, (SELECT coalesce(jsonb_object_agg(i.key, i.value->'asks'), '{}') FROM jsonb_each(d.signed) i WHERE i.value ? 'asks')); BEGIN
+    views := north_star_internal.outside_counted(t, e, d.company_id, d.signed,
+      north_star_internal.outside_reads(d.signed, platform.document_storage(t, e)));
+  EXCEPTION WHEN lock_not_available THEN views := NULL; END;
+  -- What stands on a part that stays off is not named again.
+  RETURN jsonb_build_object('views', views, 'off', (SELECT coalesce(jsonb_agg((i.value->>'label') || ' in “' || (d.signed #>> ARRAY[i.value->>'above', 'label']) || '”' ORDER BY i.key), '[]')
+    FROM jsonb_each(d.signed) i WHERE i.key = ANY (stay_off) AND (i.value->>'above') <> ALL (stay_off))); END $$;
+
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'north_star_internal'::regnamespace
-      AND p.proname IN ('outside_held','outside_reads_beside','outside_kept','outside_place_beside','outside_said_beside') LOOP
+      AND p.proname IN ('outside_held','outside_unheld','outside_reads_beside','outside_kept','outside_place_beside','outside_said_beside') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;

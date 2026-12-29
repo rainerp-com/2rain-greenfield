@@ -19676,19 +19676,20 @@ export async function renderOutsidePreview(
       kept = true;
       return { label, text: 'Not shown to you' };
     }
+    const text =
+      value === null || value === ''
+        ? null
+        : displayFieldValue(view, from, fieldId, value, header);
+    // An address goes out as its one line of text, by the same rule.
     if (
-      typeof value === 'string' &&
-      LOOKS_LIKE_ID.test(value) &&
-      presentedField(view, fieldId)?.kind === 'textFieldType'
+      text !== null &&
+      LOOKS_LIKE_ID.test(typeof value === 'string' ? value : text) &&
+      ['addressFieldType', 'textFieldType'].includes(
+        String(presentedField(view, fieldId)?.kind),
+      )
     )
       return { label, text: ID_TEXT_LEFT_OUT };
-    return {
-      label,
-      text:
-        value === null || value === ''
-          ? null
-          : displayFieldValue(view, from, fieldId, value, header),
-    };
+    return { label, text };
   };
   /** What a view shows; `unread` when it failed or took too long. Of `only`
    * one record that one, and none when the view does not show it. */

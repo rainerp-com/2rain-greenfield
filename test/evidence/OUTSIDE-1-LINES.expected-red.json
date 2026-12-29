@@ -132,7 +132,7 @@
       "name": "outside-lines-right-asked-at-each-read",
       "claim": "The rights of lines and linked records are asked again at every read.",
       "file": "db/migrations/0397_outside_lines.sql",
-      "original": "       AND NOT EXISTS (SELECT FROM jsonb_array_elements(x.asks->i.key) n WHERE NOT north_star_internal.outside_held(d, n))\n",
+      "original": "       AND i.key <> ALL (unheld.parts)\n",
       "replacement": "",
       "test": {
         "files": ["test/postgres/outside-lines.test.ts"],

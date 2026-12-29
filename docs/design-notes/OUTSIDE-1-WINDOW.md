@@ -131,6 +131,8 @@ the record, the release, the version of rights and its age. **Two sentences of `
   fields come along.
 - **As built by piece 4 (`0397`).** The lines are a part of `outside_record` and no function of their own: one question, one moment, one look before and one after. Of more than a hundred it is said that there are more; there is no next page. A part
   whose right the holder lacks is off, and the page stays. A link that names nothing and one that names what may not be shown answer the same, so the words do not tell that something is linked.
+  A linked record needs no yes of its own; the words an owner signs and the form say so. What stays off because the signer lacks a right is said beside the terms before the yes, and is not signed, for it changes with their rights alone
+  (`OUTSIDE-1-PARTS`). An address goes out as its one line of text, by the rule for every text; its other parts, the place on a map among them, never.
 - **A linked record of another customer.** In a view for customers: if the linked record's own type names a customer of the same type, it must name **the same** customer; if it is itself of that type, it must **be** that customer. Otherwise "not
   available", also when it is reached from a line. With several such links, each one that is filled must fit, and one must be filled. What this costs: where customers and suppliers are one type, an item that names its supplier is not available to a
   customer. Customize says so when the part is chosen; the way out is a field on the line that is filled from the item.
@@ -152,7 +154,8 @@ the record, the release, the version of rights and its age. **Two sentences of `
 - `jpeg-js` is already here and reads JPEG (`pp/document-content.ts:2`, `:76`); it can write them too (*not tried*). PNG is only checked here, not turned into pixels: until piece 5 has a way without new software, such a picture is left out, and staff
   are told. The staff worker makes the copies, never a visitor's request; until one is there, its place is empty.
 - **The worker looks in small steps:** one door and at most 500 files, one company and at most 500 copies, then a rest of ten times as long. A picture that is hidden is out of reach at once, with the commit; the row of its copy is taken away
-  later, when the round comes to it (`OUTSIDE-1-PICTURES` record, Times).
+  later, when the round comes to it (`OUTSIDE-1-PICTURES` record, Times). While many copies are being made that takes some 20 to 30 minutes, and longer with more open doors and copies in the whole installation. Whoever builds a real erasing of
+  files must take the copy away in the same commit (`platform.outside_pictures`).
 - **The address** is made of door, view, record (enciphered, section 3) and field: no file name and no company in it. Each request asks the door, whether the record is shown, and whether this view shows that field. A browser keeps it five minutes at
   most.
 

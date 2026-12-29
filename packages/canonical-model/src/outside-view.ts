@@ -66,6 +66,11 @@ const LIKE_THIS = 'looks like an internal ID, such as “shop.north:gate”';
 export const ID_TEXTS_LEFT_OUT = `A text that ${LIKE_THIS}, is left out for people outside.`;
 export const ID_TEXT_LEFT_OUT = `Left out for people outside: it ${LIKE_THIS}`;
 
+/** The same place, where a field of a linked record can be chosen for everyone:
+ * the reader asks nothing of that record but that it is there. */
+export const LINKED_SHOWN_ANYWAY =
+  'A field of a linked record is shown there also when that record is not on the site itself. To stop that, take the field off this view, or empty the link on the record.';
+
 export interface OutsideChoice {
   readonly id: string;
   readonly label: string;

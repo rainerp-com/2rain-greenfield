@@ -113,26 +113,31 @@ export const LINES = `view ${VIEW} lines ${PARENT}`;
 
 type Stored = NonNullable<Parameters<typeof makeRecordTables>[1]>;
 const TYPES = [MACHINE, JOB, PLACE, TASK];
-export const table = (local: string) =>
-  (lineShop.storage.entities as Stored).find(
-    (one) => one.entityId === entity(local),
-  )!;
-/** The column of a field, or of a link. */
-export const column = (local: string, id: string): string => {
-  const found =
-    table(local).columns.find((one) => one.canonicalFieldId === id)
-      ?.physicalName ??
-    (
-      lineShop.storage.relations as {
-        relationId: string;
-        relationColumn: { physicalName: string };
-      }[]
-    ).find((one) => one.relationId === id)?.relationColumn.physicalName;
-  assert.ok(found, id);
-  return found;
+/** Where a shop with these changes, or with more, keeps its records. */
+export const keptIn = ({ storage }: Pick<typeof lineShop, 'storage'>) => {
+  const table = (local: string) =>
+    (storage.entities as Stored).find((one) => one.entityId === entity(local))!;
+  /** The column of a field, or of a link. */
+  const column = (local: string, id: string): string => {
+    const found =
+      table(local).columns.find((one) => one.canonicalFieldId === id)
+        ?.physicalName ??
+      (
+        storage.relations as {
+          relationId: string;
+          relationColumn: { physicalName: string };
+        }[]
+      ).find((one) => one.relationId === id)?.relationColumn.physicalName;
+    assert.ok(found, id);
+    return found;
+  };
+  return { table, column };
 };
-export const makeLineTables = (admin: pg.Pool | pg.PoolClient) =>
-  makeRecordTables(admin, TYPES.map(table));
+export const { table, column } = keptIn(lineShop);
+export const makeLineTables = (
+  admin: pg.Pool | pg.PoolClient,
+  made = lineShop,
+) => makeRecordTables(admin, TYPES.map(keptIn(made).table));
 
 /** What a visitor reads of one part: a value, or that it is not available. */
 export interface Part {
@@ -164,8 +169,14 @@ interface At {
     readonly environmentId: string;
   };
 }
-export async function linesWorld(admin: pg.Pool, connection: pg.PoolConfig) {
-  const w = await visitorWorld(admin, connection, lineShop);
+/** `made`: a shop with more than the one above. */
+export async function linesWorld(
+  admin: pg.Pool,
+  connection: pg.PoolConfig,
+  made = lineShop,
+) {
+  const { table, column } = keptIn(made);
+  const w = await visitorWorld(admin, connection, made);
   const add = async (
     local: string,
     values: Values,
