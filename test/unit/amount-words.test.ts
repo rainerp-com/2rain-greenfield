@@ -21,8 +21,19 @@ import {
   templatePatchFromForm,
   wordsChoices,
 } from '../../packages/customization/src/document-template-draft.js';
-import type { DocumentTemplateTarget } from '../../packages/customization/src/index.js';
-import { formatField } from '../../packages/postgres-provider/src/document-template-sources.js';
+import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
+import {
+  customizationTargets,
+  type DocumentTemplateTarget,
+} from '../../packages/customization/src/index.js';
+import {
+  formatField,
+  materializeDocumentTemplate,
+} from '../../packages/postgres-provider/src/document-template-sources.js';
+import { bankControl, PAYMENT_TYPE } from '../helpers/bank-file-designs.js';
+import { field } from '../helpers/bill-control-designs.js';
+import { application } from '../helpers/bill-first-design.js';
+import { booksAuthored } from '../helpers/monthly-books-designs.js';
 
 const en = (exact: string, currency: string | null = 'CAD') =>
   amountInWords(exact, 'en', currency);
@@ -123,7 +134,7 @@ test('the form offers each amount in words and no other field, and the assistant
     {
       kind: 'field',
       fieldId: f('owed'),
-      label: 'Owed, in words (English)',
+      label: 'Owed in words',
       words: 'en',
     },
   ]);
@@ -211,5 +222,76 @@ test('one table names every language, and an older reader refuses such a paper',
   assert.ok(isWordable('moneyFieldType') && !isWordable('textFieldType'));
   assert.ok(
     Object.values(SURFACE_READER_RUNGS).includes(AMOUNT_WORDS_SURFACE_READER),
+  );
+});
+
+test('a company prints a cheque from its own payment: drafted, compiled and written', async () => {
+  const design = booksAuthored(bankControl());
+  const own = customizationTargets(
+    normalizeApplicationPackage(design) as never,
+  ).documentTemplateTargets!.find(({ entityId }) => entityId === PAYMENT_TYPE)!;
+  const p = (local: string) => field(`custom_office_payment_${local}`);
+  const patch = draftDocumentTemplate([own], {
+    kind: 'addDocumentTemplateRevision',
+    entity: PAYMENT_TYPE,
+    templateEdit: {
+      label: 'Cheque',
+      documentKind: 'contract',
+      identityField: p('number'),
+      heading: 'Pay',
+      fields: [p('document_date'), p('amount'), `${p('amount')}@en`],
+      currencyField: p('currency'),
+    },
+  });
+  const drawn = booksAuthored([...bankControl(), patch as never]);
+  assert.ok(application(drawn).compiled);
+  const [paper] = drawn.documentTemplateRevisions as never[];
+  const kinds: Record<string, string> = {
+    [p('document_date')]: 'dateFieldType',
+    [p('amount')]: 'exactDecimalFieldType',
+  };
+  const { input } = await materializeDocumentTemplate(
+    paper as never,
+    true,
+    (_query, _parent, fieldIds) =>
+      Promise.resolve({
+        rows: [
+          {
+            values: {
+              [p('document_date')]: '2026-03-09',
+              [p('amount')]: '1234.50',
+              [p('currency')]: 'CAD',
+            },
+          },
+        ],
+        fields: new Map(
+          fieldIds.map((fieldId) => [
+            fieldId,
+            {
+              fieldId,
+              classification: 'internal' as const,
+              fieldKind: kinds[fieldId] ?? 'textFieldType',
+            },
+          ]),
+        ),
+      }),
+  );
+  assert.equal(
+    (input.blocks.at(-1) as { text: string }).text,
+    'Amount in words: One thousand two hundred thirty-four and 50/100 CAD',
+  );
+  // A text is no amount.
+  const wrong = structuredClone(drawn) as typeof drawn;
+  (
+    wrong.documentTemplateRevisions as { layout: Record<string, unknown>[] }[]
+  )[0]!.layout.push({
+    kind: 'field',
+    fieldId: p('name'),
+    label: 'Name',
+    words: 'en',
+  });
+  assert.throws(
+    () => application(wrong),
+    /Only an amount is written in words/u,
   );
 });

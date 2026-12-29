@@ -49,7 +49,11 @@ const allOf = (source: Shows | undefined): readonly Choice[] => [
   ...(source?.names ?? []),
 ];
 /** PAY-FILE-1: an amount of the header, printed in words. */
-type WordsChoice = Choice & { readonly words: AmountWordsLanguage };
+type WordsChoice = Choice & {
+  readonly words: AmountWordsLanguage;
+  /** What stands before it on the paper; `label` is what the form offers. */
+  readonly printed: string;
+};
 export const wordsChoices = (
   source: Shows | undefined,
 ): readonly WordsChoice[] =>
@@ -60,6 +64,7 @@ export const wordsChoices = (
           fieldId: `${choice.fieldId}${wordsToken(words)}`,
           label: `${choice.label}, in words (${AMOUNT_WORDS[words].label})`,
           words,
+          printed: `${choice.label.slice(0, 71)} in words`,
         }))
       : [],
   );
@@ -75,7 +80,8 @@ export const printedToken = (place: {
 }): string => `${placeToken(place)}${wordsToken(place.words)}`;
 /** What the layout holds of a choice: its field, and through which links. */
 const placeOf = (choice: Choice): Printed => {
-  const words = 'words' in choice ? (choice as WordsChoice).words : undefined;
+  const said = 'words' in choice ? (choice as WordsChoice) : undefined;
+  const words = said?.words;
   return {
     ...('place' in choice
       ? {
@@ -87,7 +93,7 @@ const placeOf = (choice: Choice): Printed => {
             ? choice.fieldId.slice(0, -wordsToken(words).length)
             : choice.fieldId,
         }),
-    label: choice.label.slice(0, 80),
+    label: said?.printed ?? choice.label.slice(0, 80),
     ...(words && { words }),
   };
 };
