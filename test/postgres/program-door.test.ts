@@ -658,7 +658,9 @@ test('a program reads one list through the door, and nothing else', async (t) =>
         // Nor with the rights of a function that may, as the posting engines spend
         // an approval: the guard is on the table and looks at who is connected.
         await pool.query(`CREATE FUNCTION public.door_probe(tab regclass) RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS
-          $$ BEGIN EXECUTE format('UPDATE %s SET tenant_id=tenant_id WHERE false', tab); END $$`);
+          $$ BEGIN EXECUTE format('INSERT INTO %1$s SELECT * FROM %1$s WHERE false', tab);
+             IF tab <> 'platform.custody_grants'::regclass THEN -- one is never changed, by anybody
+               EXECUTE format('UPDATE %s SET tenant_id=tenant_id WHERE false', tab); END IF; END $$`);
         const spend = (login: pg.Pool, table: string) =>
           world.as(login, owner, (client) =>
             client.query('SELECT public.door_probe($1::regclass)', [
