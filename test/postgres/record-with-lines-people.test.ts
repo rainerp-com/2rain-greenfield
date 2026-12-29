@@ -87,7 +87,6 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
       const seen = (await w.look(request)) as RecordWithLinesReady;
       try {
         for (const [change, words] of [
-          [{ company: second }, /^You may not add Kite festival/u],
           [
             { company: w.f.scope, without: ['custom_kite_festival_create'] },
             /^You may not add Kite festival/u,
@@ -99,6 +98,7 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
             },
             /^You may not add .*stalls/iu,
           ],
+          [{ company: second }, /^You may not add Kite festival/u],
         ] as const) {
           await buyer(change as Parameters<typeof buyer>[0]);
           for (const answer of [
