@@ -218,7 +218,7 @@ const hostOf = (authored: Json, lines: string) =>
 test('SETS-1: an order whose priced lines take stock can turn it on, and both hold by the same moves', () => {
   for (const by of ['thing', 'quib'] as const) {
     const both = changed(shelf, setsChange(by));
-    const pieces = LINES;
+    const [offers, pieces] = [hostOf(both, OFFERS), hostOf(both, PIECES)];
     assert.ok(offers.hold && pieces.sets && !offers.sets);
     assert.deepEqual(pieces.hold, offers.hold);
     // What is said of one is said of the other.

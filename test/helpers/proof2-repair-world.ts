@@ -32,6 +32,8 @@ async function openRepairWorld(
   const app = await startComposedApplication({
     compiledApplication: initialOf(made, place).compiled,
     databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
+    // Papers can be made and read back.
+    documentDemoScanner: true,
     port: 0,
     tenantSlug: slug,
   });

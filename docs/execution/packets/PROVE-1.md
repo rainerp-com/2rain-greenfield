@@ -13,7 +13,7 @@ Branch `packet/PROVE-1` from `packet/BATCH-286` d13877511 (its record still said
 | 3 | Four papers from own templates | PROVED with limits; a label has no label size and no barcode | `four-papers` 8/8, 528 s |
 | 4 | A frame order | NOT PROVED: too much is not refused; no column on the papers' line tables | `frame-order` 6/6, 200 s |
 | 5 | Versions of a parts list | PARTLY: no button makes version 2 from version 1 | `parts-versions` 6/6, 325 s |
-| 6 | A set sold as one | NOT as stated: the priced line names no parts | `sold-set` 6/6, 340 s |
+| 6 | A set sold as one | NOT as stated here; the priced line names its parts since SETS-1 | `sold-set` 6/6, 340 s |
 
 A passing test asserts the gap where there is one; no test was bent.
 
@@ -28,7 +28,7 @@ A passing test asserts the gap where there is one; no test was bent.
 | 4 | A rule limits what other records may take from a record, checked when each of them is saved, under a lock on that record. | validation bindings: a rule reads a linked record's total (`loadValidationAggregates` and its binder) |
 | 4 | A lines table shows a total of each line, or of the line it links to, as a column. | the columns offered by the `page:lines` part |
 | 5 | A record of any type is copied, with its lines, into a new record of the same type. | `apply/line-fill.ts`, the refusal of a link to the own type, and `lineFillOffers` (still two presses) |
-| 6 | A line that names a set moves the stock of the parts in that set's list, times the line's quantity. | line stock (`declareLineStock`) opening the named list, with the `explodeStructure` read |
+| 6 | (built by SETS-1) A line that names a set moves the stock of the parts in that set's list, times the line's quantity. | line stock (`declareLineStock`) opening the named list, with the `explodeStructure` read |
 
 ## Product faults seen, none fixed (for the orchestrator to place)
 1. A rule "Quantity is at least Called off" (a total) is accepted, and then **no new line can be saved at all** (`MODULE_VALIDATION_OPERAND_UNREADABLE`).
