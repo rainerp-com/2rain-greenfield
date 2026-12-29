@@ -826,7 +826,69 @@
         {
           "file": "test/unit/outside-door.test.ts",
           "name": "a field is another when what the design fills it with is another",
-          "expected": "1 !== 5|!=="
+          "expected": "1 !== 16"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-steps-fill-a-field",
+      "claim": "What a step of an action writes is known: a field waits for a new yes, and a cost is offered neither on the line nor in its total.",
+      "file": "packages/canonical-model/src/outside-costs.ts",
+      "original": "of stepsOfMove(merged, action))",
+      "replacement": "of stepsOfMove(merged, {}))",
+      "test": {
+        "files": [
+          "test/unit/outside-door.test.ts",
+          "test/unit/outside-view-customize.test.ts"
+        ],
+        "namePattern": "^(?:a field is another when what the design fills it with is another|a cost that a step puts on a line is offered neither there nor in a total of it)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/outside-door.test.ts",
+          "name": "a field is another when what the design fills it with is another",
+          "expected": "11 !== 16"
+        },
+        {
+          "file": "test/unit/outside-view-customize.test.ts",
+          "name": "a cost that a step puts on a line is offered neither there nor in a total of it",
+          "expected": "_rate is offered"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-archived-in-order",
+      "claim": "An archived company closes its doors in the order in which everything else takes them.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "NEW.record_id::uuid, 'live') ORDER BY x.door_id LOOP",
+      "replacement": "NEW.record_id::uuid, 'live') ORDER BY x.door_id DESC LOOP",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:an archived company closes its doors in the order in which others take them)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "an archived company closes its doors in the order in which others take them",
+          "expected": "it held the later door"
+        }
+      ]
+    },
+    {
+      "name": "outside-door-company-held-at-the-yes",
+      "claim": "A company that is archived while a yes is being applied stays closed when it comes back.",
+      "file": "db/migrations/0395_outside_door.sql",
+      "original": "CASE WHEN hold THEN 'FOR SHARE' END",
+      "replacement": "CASE WHEN false THEN 'FOR SHARE' END",
+      "test": {
+        "files": ["test/postgres/outside-door.test.ts"],
+        "namePattern": "^(?:a company archived while a yes is being applied stays closed when it comes back)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-door.test.ts",
+          "name": "a company archived while a yes is being applied stays closed when it comes back",
+          "expected": "\\+   'live'"
         }
       ]
     },

@@ -138,7 +138,8 @@ test('a value that is worked out changes with what it is made of', () => {
 });
 
 test('a field is another when what the design fills it with is another', () => {
-  // Who fills it, and from where: a rule it starts by, and a copy.
+  // Who fills it, and from where or with what: a rule it starts by, a copy, and
+  // a value that stands in the design.
   const note = field(`${MACHINE}_internal_note`);
   const basis = field(`${MACHINE}_name_from`);
   const start = (more?: Json) => (of: Json) => {
@@ -169,19 +170,96 @@ test('a field is another when what the design fills it with is another', () => {
     Object.values(outsideNoteOf(design(change), new Map()).everyone).find(
       ({ fieldId }) => fieldId === NAME,
     )!.digest;
+  const made = (target: Json) => (of: Json) => {
+    of.documentGenerations = [
+      ...((of.documentGenerations as Json[] | undefined) ?? []),
+      { label: 'Make', target },
+    ];
+  };
+  const step =
+    (does: Json, label = 'Take back') =>
+    (of: Json) => {
+      (of.stateMachines as Json[]).push({
+        transitions: [{ label, linkedSteps: [does] }],
+      });
+    };
+  const sets = (value: Json) => step({ setField: { fieldId: NAME, value } });
+  const adds = (value: Json) =>
+    step({ addLine: { values: { [NAME]: value } } });
+  const button =
+    (source: Json, label = 'Say it') =>
+    (of: Json) => {
+      (of.surfaces as Json[]).push({
+        popupActions: [
+          {
+            status: 'active',
+            label: { text: label },
+            inputs: [{ binding: NAME, source }],
+          },
+        ],
+      });
+    };
+  const words = (more: Json) =>
+    made({ lines: { words: { toFieldId: NAME, ...more } } });
+  const link = { relationId: 'test.shop:relation.of', nameFieldId: basis };
   const forms = [
     name(),
     name(start()),
     name(start({ sourceFieldId: PRICE })),
     name(copy('Take over')),
     name(copy('Take over', PRICE)),
+    name(sets({ kind: 'fixed', value: 'Did not pay' })),
+    name(sets({ kind: 'fixed', value: 'Paid' })),
+    name(sets({ kind: 'today' })),
+    name(button({ kind: 'constant', type: 'text', value: 'Did not pay' })),
+    name(button({ kind: 'constant', type: 'text', value: 'Paid' })),
+    name(adds({ kind: 'bookedField', fieldId: SIZE })),
+    name(adds({ kind: 'pieceInStock' })),
+    name(words({ ownFieldId: basis })),
+    name(words({ link })),
+    name(made({ mark: { fieldId: NAME, optionId: 'test.shop:option.back' } })),
+    name(made({ mark: { fieldId: NAME, optionId: 'test.shop:option.out' } })),
   ];
   assert.equal(new Set(forms).size, forms.length);
   // The words beside the rule or on the button fill nothing.
   assert.equal(name(start({ names: { source: 'A note' } })), forms[1]);
   assert.equal(name(copy('Take it over')), forms[3]);
+  const paid = { kind: 'constant', type: 'text', value: 'Paid' };
+  assert.equal(name(button(paid, 'Say so')), forms[9]);
+  assert.equal(name(button({ kind: 'userEntry' })), forms[0]);
+  // A step that a company rule proposes is a step as any other.
+  const proposed = name((of) => {
+    const [action] = (of.stateMachines as Json[]).flatMap(
+      (one) => one.transitions as Json[],
+    );
+    const does = {
+      setField: { fieldId: NAME, value: { kind: 'fixed', value: 'Paid' } },
+    };
+    of.logicBlocks = [
+      {
+        logicBlockId: 'a-rule',
+        uses: [
+          {
+            proposes: {
+              transitionId: action!.transitionId,
+              position: 1,
+              steps: [{ port: 'yes', step: does }],
+            },
+          },
+        ],
+      },
+    ];
+  });
+  assert.equal(proposed, forms[6]);
   // And no field but the one that is filled.
   assert.deepEqual(changed(copy('Take over')), ['field Name']);
+  assert.deepEqual(changed(sets({ kind: 'today' })), ['field Name']);
+  // Nor does a button that is moved fill it with something else.
+  const [one, two] = [copy('Take over'), copy('Take over', PRICE)];
+  const both = (...order: ((of: Json) => void)[]) =>
+    name((of) => order.forEach((change) => change(of)));
+  assert.notEqual(both(one, two), both(one));
+  assert.equal(both(one, two), both(two, one));
 });
 
 test('a right that is not known and a part nobody named make no note', () => {
