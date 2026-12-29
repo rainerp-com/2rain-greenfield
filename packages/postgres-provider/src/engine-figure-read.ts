@@ -48,7 +48,9 @@ export type FiguresOfRecord = (
   asked: {
     readonly company: string;
     readonly recordId: string;
-    readonly revision: number;
+    /** Asked by a figure known for shown records only; without it that one is
+     * unread. A workflow, which is offered none of them, leaves it out. */
+    readonly revision?: number;
     readonly figureIds: readonly string[];
   },
 ) => Promise<readonly FigureOfRecord[]>;
@@ -165,6 +167,7 @@ export function figuresOfRecord(options: {
     for (const { figure } of allowed)
       if (figure.known === 'shown')
         await withoutReadSnapshot(async () => {
+          if (revision === undefined) throw new Error('No revision to read');
           const reader = engineSourceReader(figure.provider);
           if (figure.judged && !(await reader.mayFigure?.(at, figure.figureId)))
             return notTheirs.add(figure.figureId);
