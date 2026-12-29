@@ -166,6 +166,49 @@ test('what others do between the check and the yes', async (t) => {
       );
 
       await t.test(
+        'many missing names come in also where a piece has no time left for its first row',
+        async () => {
+          const page = await review(
+            Array.from({ length: 12 }, (_, at): Cell[] => [
+              `N-${String(at)}`,
+              'Lamp',
+              { n: '1' },
+              `New maker ${String(at)}`,
+            ]),
+          );
+          // A slow server: a piece has its rows when its second is over.
+          const take =
+            'platform.bulk_job_take(uuid,uuid,boolean,integer,integer)';
+          const { rows } = await w.f.pool.query<{ is: string }>(
+            'SELECT pg_get_functiondef($1::regprocedure) AS is',
+            [take],
+          );
+          const slow = rows[0]!.is.replace(
+            /\bBEGIN\b/u,
+            'BEGIN PERFORM pg_sleep(1.1);',
+          );
+          assert.notEqual(slow, rows[0]!.is);
+          await w.f.pool.query(slow);
+          try {
+            let now = await w.pressJob(LIST, page, 'begin');
+            for (
+              let looks = 0;
+              looks < 12 && /data-import-standing="running"/u.test(now.html);
+              looks++
+            )
+              now = await w.look(LIST, page.jobId);
+            assert.match(said(now.html), /Saved: 12\. Not saved: 0\./u);
+          } finally {
+            await w.f.pool.query(rows[0]!.is);
+          }
+          const made = await lanterns('N-');
+          assert.equal(new Set(made.map(({ maker }) => maker)).size, 12);
+          for (let at = 0; at < 12; at++)
+            assert.equal((await makers(`New maker ${String(at)}`)).length, 1);
+        },
+      );
+
+      await t.test(
         'rows that are given back run nothing in a spreadsheet, and come in as they were',
         async () => {
           const link = '=HYPERLINK("http://example.test/?"&A2,"open")';
