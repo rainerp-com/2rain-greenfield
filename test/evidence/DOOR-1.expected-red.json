@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "error: 'a key'"
+          "expected": "^a key$"
         },
         {
           "file": "test/postgres/program-door.test.ts",
@@ -337,14 +337,43 @@
       "original": "        whoActs(identity).kind === 'program' ? 'read' : 'write',",
       "replacement": "        'write',",
       "test": {
-        "files": ["test/postgres/program-door.test.ts"],
-        "namePattern": "^(?:a program reads one list through the door, and nothing else|switched off in the middle of a page: the page is not sent)$"
+        "files": ["test/postgres/program-door.test.ts"]
       },
       "kills": [
         {
           "file": "test/postgres/program-door.test.ts",
+          "name": "page by page it equals the list of the staff",
+          "expected": "500 !== 200"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a program of another company is told only of its own, and cannot name one",
+          "expected": "strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a type that all companies share is told by its own tick alone",
+          "expected": "reading 'sort'"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "an address that is not there, a wrong key and one switched off answer alike",
+          "expected": "500 !== 200"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a wrong key does not use up the program",
+          "expected": "500 !== 200"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
           "name": "switched off in the middle of a page: the page is not sent",
-          "expected": "read-only transaction"
+          "expected": "SELECT FOR SHARE in a read-only transaction"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "only the owner makes and ends a key, and sees what was refused",
+          "expected": "strictly deep-equal"
         }
       ]
     }
