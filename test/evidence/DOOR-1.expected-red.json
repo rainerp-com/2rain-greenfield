@@ -273,6 +273,45 @@
           "expected": "a person was told by the tick of a program"
         }
       ]
+    },
+    {
+      "name": "door-1-scope-of-that-login",
+      "claim": "A check that holds the pages' login to its own customer holds the answering login too.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "    ('north_star_internal', 'inventory_business_period', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'','),\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "whatever asks for a login by name asks the answering one no less",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "who asks only for an AI employee or a robot is listed with its reason",
+          "expected": "inventory_business_period"
+        }
+      ]
+    },
+    {
+      "name": "door-1-no-key-for-anothers-kind",
+      "claim": "A connection whose sealed keys another login opens takes no key of a program.",
+      "file": "db/migrations/0403_program_door.sql",
+      "original": "  IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN\n    RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/program-door.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-door.test.ts",
+          "name": "a connection whose keys another login opens takes no key of a program",
+          "expected": "Missing expected rejection"
+        }
+      ]
     }
   ]
 }

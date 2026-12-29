@@ -22,6 +22,12 @@ CREATE ROLE north_star_program LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATER
 -- reset comes back to this one. The tables of the modules still take a switch (0008).
 GRANT north_star_runtime TO north_star_program WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;
 GRANT USAGE ON SCHEMA platform TO north_star_door, north_star_program;
+-- A pass, a handle and what a record holds are parameters, and settings of a login are
+-- not inherited: neither writes a parameter into the server's log (as 0213).
+ALTER ROLE north_star_door SET log_parameter_max_length = 0;
+ALTER ROLE north_star_door SET log_parameter_max_length_on_error = 0;
+ALTER ROLE north_star_program SET log_parameter_max_length = 0;
+ALTER ROLE north_star_program SET log_parameter_max_length_on_error = 0;
 
 -- ---------------------------------------------------------------------------
 -- 1. The principal of a connection.
@@ -188,11 +194,22 @@ DECLARE p uuid := north_star_internal.connection_principal(); BEGIN
     OR NOT north_star_internal.standing_is_owner(north_star_internal.trusted_tenant_id(), north_star_internal.trusted_environment_id(), p)
     THEN RAISE EXCEPTION 'connection.ownerOnly' USING ERRCODE = '42501'; END IF;
   RETURN p; END $$;
+-- A kind of connection whose sealed keys another login opens (a mailbox) is no program.
+-- The list of such kinds comes with the packet that has the first (MAIL-1); it is asked
+-- by its name, so that this holds whichever of the two is installed first.
+CREATE FUNCTION north_star_internal.connection_kind_of_another_login(connector text) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+DECLARE taken boolean := false; BEGIN
+  IF to_regprocedure('north_star_internal.connection_key_logins()') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT FROM north_star_internal.connection_key_logins() k WHERE k.connector_id = $1)' INTO taken USING connector; END IF;
+  RETURN taken; END $$;
 CREATE FUNCTION platform.connection_key_put(scope_company uuid, scope_connection uuid, hash bytea) RETURNS uuid
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE p uuid := north_star_internal.connection_owner(scope_company); c platform.connections; made uuid; BEGIN
   c := north_star_internal.connection_row(scope_company, scope_connection, false);
   IF c.status = 'revoked' THEN RAISE EXCEPTION 'connection.notActive' USING ERRCODE = '55000'; END IF;
+  IF north_star_internal.connection_kind_of_another_login(c.connector_id) THEN
+    RAISE EXCEPTION 'connection.noProgram' USING ERRCODE = '42501'; END IF;
   UPDATE platform.connection_keys k SET ends_at = clock_timestamp(), ended_by = p
     WHERE k.connection_id = c.connection_id AND k.ends_at IS NULL;
   INSERT INTO platform.connection_keys (tenant_id, environment_id, company_id, connection_id, key_hash, made_by)
@@ -394,7 +411,7 @@ DO $$ DECLARE tab regclass; BEGIN
 -- ---------------------------------------------------------------------------
 DO $$ DECLARE fn regprocedure; BEGIN
   FOR fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace IN ('platform'::regnamespace, 'north_star_internal'::regnamespace)
-      AND (p.proname LIKE 'program\_%' OR p.proname IN ('is_program', 'connection_principal_fixed', 'connection_refused', 'connection_key_live',
+      AND (p.proname LIKE 'program\_%' OR p.proname IN ('is_program', 'connection_principal_fixed', 'connection_refused', 'connection_key_live', 'connection_kind_of_another_login',
         'connection_owner', 'connection_key_put', 'connection_key_end', 'connection_calls_list', 'connection_call_open', 'connection_call_refused',
         'connection_pass_take', 'connection_call_principal', 'connection_call_close')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn); END LOOP; END $$;

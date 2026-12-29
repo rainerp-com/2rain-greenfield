@@ -883,6 +883,149 @@ test('a program reads one list through the door, and nothing else', async (t) =>
     );
 
     await t.test(
+      'whatever asks for a login by name asks the answering one no less',
+      async () => {
+        const kinds: Readonly<Record<string, string>> = {
+          'north_star_internal.advance_semantic_aggregate_generation':
+            'its own scope: names it',
+          'north_star_internal.connection_guard':
+            'lets the connector worker pass; all others need a right',
+          'north_star_internal.inventory_base_unit_change_allowed':
+            'asks the module login only, as of the pages',
+          'north_star_internal.inventory_business_period':
+            'its own scope: names it',
+          'north_star_internal.is_not_a_person': 'names it',
+          'north_star_internal.program_call': 'for it alone',
+          'north_star_internal.program_never_decides': 'refuses it',
+          'north_star_internal.program_row_allowed': 'names it',
+          'north_star_internal.staff_change_admission_written':
+            'writes down who it was',
+          'north_star_internal.staff_configure_store_writers':
+            'takes rights from the pages’ login, and so from its member',
+          'north_star_internal.staff_verification_provenance':
+            'writes down who it was',
+          'north_star_internal.workflow_manage_start': 'writes down who it was',
+          'platform.connection_call_close': 'for it alone',
+          'platform.connection_call_open': 'for the front alone',
+          'platform.connection_call_refused': 'for the front alone',
+          'platform.connection_inbound_target':
+            'for the connector worker alone',
+          'platform.connection_item_claim': 'for the connector worker alone',
+          'platform.connection_link_apply':
+            'lets the connector worker pass; all others need a right',
+          'platform.connection_pass_take': 'for it alone',
+          'platform.task_journal_write': 'for the pages’ login alone',
+        };
+        const { rows } = await pool.query<{ name: string }>(
+          `SELECT p.pronamespace::regnamespace||'.'||p.proname AS name FROM pg_proc p
+            WHERE p.pronamespace IN ('platform'::regnamespace,'north_star_internal'::regnamespace,'north_star_module'::regnamespace)
+              AND p.prosrc ~ 'session_user|''north_star_(runtime|module_runtime)''' ORDER BY 1`,
+        );
+        assert.deepEqual(
+          rows.map((row) => row.name),
+          Object.keys(kinds),
+        );
+        // No row policy, trigger or check asks for a login by name; a policy for
+        // the pages' login holds for its member. What names CURRENT_USER gives the
+        // two projection writers their rows: both logins switch to those alike.
+        const { rows: others } = await pool.query(
+          `SELECT policyname AS name FROM pg_policies
+             WHERE permissive='RESTRICTIVE' OR regexp_replace(coalesce(qual,'')||coalesce(with_check,''),
+               'CURRENT_USER = ''north_star_(receipt|fulfillment)_projection_writer''','','g') ~* 'session_user|current_user|north_star_runtime'
+           UNION ALL SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND pg_get_triggerdef(oid) ~* 'session_user|current_user|''north_star_(runtime|program)'
+           UNION ALL SELECT conname FROM pg_constraint WHERE pg_get_constraintdef(oid) ~* 'session_user|current_user'`,
+        );
+        assert.deepEqual(others, []);
+        // One of each kind, on both logins. The scope: another customer's day.
+        await pool.query(`CREATE FUNCTION public.door_day(t uuid) RETURNS date LANGUAGE sql SECURITY DEFINER AS
+          'SELECT north_star_internal.inventory_business_period(t, now())'`);
+        for (const login of [pools.program, pools.runtime]) {
+          await assert.rejects(
+            world.as(login, world.owner, (client) =>
+              client.query('SELECT public.door_day($1)', [randomUUID()]),
+            ),
+            /INVENTORY_TRUSTED_SCOPE_MISMATCH/u,
+          );
+          // The row policies: another customer's rows are not there.
+          const seen = async (customer: string) =>
+            world.as(login, world.owner, async (client) => {
+              await client.query(
+                "SELECT set_config('north_star.tenant_id',$1,true)",
+                [customer],
+              );
+              return (
+                await client.query(
+                  'SELECT 1 FROM platform.active_release_pointers',
+                )
+              ).rowCount;
+            });
+          assert.deepEqual(
+            [await seen(tenant), await seen(randomUUID())],
+            [1, 0],
+          );
+          // A right: who holds none is refused.
+          await assert.rejects(
+            world.as(login, randomUUID(), (client) =>
+              client.query(
+                "SELECT platform.connection_add($1,'a-kite',1,NULL)",
+                [companyA],
+              ),
+            ),
+            /connection\.denied/u,
+          );
+        }
+        await pool.query('DROP FUNCTION public.door_day(uuid)');
+        // For the pages' login alone.
+        await assert.rejects(
+          pools.program.query(
+            "SELECT platform.task_journal_write($1,$2,$3,NULL,false,'x',NULL,NULL,NULL,NULL,NULL,true,NULL)",
+            [tenant, environment, world.owner],
+          ),
+          /taskJournal\.refused/u,
+        );
+        // Settings of a login are not inherited: it has each that its own has.
+        const { rows: settings } = await pool.query<{
+          who: string;
+          has: string[];
+        }>(
+          `SELECT setrole::regrole::text AS who, ARRAY(SELECT unnest(setconfig) ORDER BY 1) AS has FROM pg_db_role_setting
+            WHERE setrole IN ('north_star_runtime'::regrole,'north_star_program'::regrole,'north_star_door'::regrole) ORDER BY 1`,
+        );
+        const silent = [
+          'log_parameter_max_length=0',
+          'log_parameter_max_length_on_error=0',
+        ];
+        assert.deepEqual(settings, [
+          { who: 'north_star_door', has: silent },
+          { who: 'north_star_program', has: silent },
+          { who: 'north_star_runtime', has: silent },
+        ]);
+      },
+    );
+
+    await t.test(
+      'a connection whose keys another login opens takes no key of a program',
+      async () => {
+        const [made] = await world.byOwner<{ id: string }>(
+          "SELECT platform.connection_add($1,'kite-post',1,NULL) AS id",
+          [companyA],
+        );
+        const put = () =>
+          world.newKey({ company: companyA, connection: made!.id });
+        // The list as the first packet with such a kind brings it, with a
+        // made-up kind.
+        await pool.query(`CREATE FUNCTION north_star_internal.connection_key_logins() RETURNS TABLE (connector_id text,key_login name)
+          LANGUAGE sql IMMUTABLE AS $$ VALUES ('kite-post'::text,'north_star_kite_worker'::name) $$`);
+        await assert.rejects(put(), /connection\.noProgram/u);
+        await world.newKey(planner);
+        await pool.query(
+          'DROP FUNCTION north_star_internal.connection_key_logins()',
+        );
+        await put();
+      },
+    );
+
+    await t.test(
       'who asks only for an AI employee or a robot is listed with its reason',
       async () => {
         const its = 'it is about AI employees themselves';
