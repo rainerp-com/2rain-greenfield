@@ -20,3 +20,17 @@ WHAT ELSE WILL USE THIS TRIGGER (the runs of the assistant, packet/AI-BASE-1, no
 4. The last one still runs when the next is due: skip, wait or side by side, as the company chose.
 5. No built-in cap on how long the started thing runs; a company may set one.
 6. Whose rights hold when nobody is signed in: ONE answer for workflows and for runs. Write the choices with your advice for the owner; build nothing that settles it.
+
+THE READ OF THE DESIGN: REVISE at 6adb50f58 (29 December, 02:00Z). Full text: `git show origin/claude/review-START-1-design`. The shape stands: the clock as a row, one block. Take the cure of each fault and each "take along". RULINGS where there is a choice:
+- 2. NOT a question for the owner: ADR-0073 has the answer of 11 December 2026. A run begun by a clock works with the CURRENT rights of the person whose clock it is, cut to what was approved for the workflow; a right lost stops it, and it says so. The same for an assistant's routine. A run begun by a record stays as it is today (its robot within what the approver may). Nothing is "built as 1"; no robot with a role. Because 0245 cannot simply be reused (owner's seat, new signature, the lease), write in at most 25 lines how these rights are asked at every step of a run that waits for weeks, and push that part first as "RIGHTS READY START-1"; the same reader reads only that part. Build everything else meanwhile.
+- 1 and 3. Who may set, pause and end a clock: whoever may stop a run in that company, and the workflow's owner; asked in the database too, and again at each start. Whoever may set one needs the right to open the workflow. A clock belongs to who set it last. All of it in the owner's list, each changed function with its plain sentence.
+- 4. A waiting start of a clock is carried over to the live version. The limits of 0067 stay; the row says started, waiting, dropped.
+- 5. "Once for each record" means once for as long as this trigger stands; a record that leaves the view and comes back does not start again, and the block says so. "Once each time" is the other choice. Pages above 500, those done taken off first.
+- 6 and 7. As the read says. One view that is too long never silences the others: cure this for every view that tells, it is a fault of today.
+- 8. Sites kept once at the check; a run's box marked only where it is certain.
+- 9 and 10. The closed table of reasons; a lost connection and its like wait without being counted, tries are counted in a row at one step.
+- 11. The start waits, the occurrence is finished.
+- 12. One clock for each company and started thing.
+- 13. Refused when drafted, in words.
+- 14. "Start now" on the clock's row, for the same people, once for each press.
+If this grows too large for one batch, cut it: A = the clock, its rights, its row, telling and "Start now"; B = going on after a failure; C = the picture. A is final first.
