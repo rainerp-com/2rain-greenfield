@@ -19,6 +19,7 @@ import {
   fileControl,
   KEPT_VIEW,
   LOOSE_VIEW,
+  OPEN_VIEW,
   REED,
   REED_VIEW,
 } from '../helpers/pay-file-designs.js';
@@ -332,16 +333,31 @@ test(
               read.text,
               /It stands in file 3 of “Kept file”, made.* does not stop the program that has the file/u,
             );
-            const listed = await w.people
-              .owner((view) =>
-                w.app.runtime.queryGateway.invoke(view, {
-                  schemaVersion: 'v1',
-                  queryId: 'x',
-                  arguments: {},
-                } as never),
-              )
-              .catch((error: unknown) => String(error));
-            assert.ok(listed);
+            const files = await w.visit(w.listUrl('custom_files_made'));
+            assert.equal(files.status, 200, files.text);
+            assert.match(
+              files.text,
+              /Kept file 3.*Amount CAD 1493\.38.*Kept file 1.*The bank refused it: wrong day/u,
+            );
+            // Rows an engine works out are written in a layout as well.
+            const bill = await w.draft({
+              name: 'Open bill',
+              supplier: suppliers[1]!,
+              lines: [{ amount: '12.5' }],
+            });
+            await w.confirm(bill, await w.pressIssue(bill));
+            const owed = await download(
+              `${w.listUrl('custom_still_open', { view: OPEN_VIEW })}&export=csv`,
+            );
+            assert.match(owed.type, /text\/plain/u, owed.text);
+            assert.match(owed.text, /\t1250\r\n/u);
+            const rows = owed.text.trimEnd().split('\r\n');
+            assert.equal(
+              rows
+                .slice(0, -1)
+                .reduce((sum, row) => sum + Number(row.split('\t')[1]), 0),
+              Number(rows.at(-1)!.split('\t')[1]),
+            );
           },
         );
 

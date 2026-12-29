@@ -10,6 +10,14 @@ import {
   PAYMENT_TYPE,
   PAYMENTS,
 } from './bank-file-designs.js';
+import {
+  FILES,
+  FILES_SOURCE,
+} from '../../packages/canonical-model/src/files-source.js';
+import {
+  OPEN_DOCUMENT,
+  OPEN_DOCUMENTS_SOURCE,
+} from '../../packages/canonical-model/src/open-document-source.js';
 import { NS, type Json } from './monthly-books-designs.js';
 
 export const PAID_TO = relation('custom_office_payment_supplier');
@@ -197,10 +205,40 @@ export const reedView = (): Json => ({
   },
 });
 export const REED_VIEW = `${NS}:list_view.custom_custom_reed_dues_list_reed_file`;
+const over = (surface: string, listLabel: string, more: Json): Json => ({
+  kind: 'saveListView',
+  surface,
+  listLabel,
+  label: 'All of them',
+  sort: [],
+  filters: [],
+  ...more,
+});
+/** The files as a list, and a file of what an engine works out: what is owed. */
+export const engineLists = (): Json[] => [
+  over(FILES_SOURCE, 'Files made', {
+    columns: [FILES.name, FILES.sums, FILES.by, FILES.counts, FILES.reason],
+  }),
+  over(OPEN_DOCUMENTS_SOURCE, 'Still open', {
+    columns: [OPEN_DOCUMENT.title, OPEN_DOCUMENT.left, OPEN_DOCUMENT.currency],
+    fileDates: 'DDMMYYYY',
+    fileLayout: {
+      separator: 'tab',
+      amounts: 'smallest',
+      each: [
+        { kind: 'column', column: OPEN_DOCUMENT.title },
+        { kind: 'column', column: OPEN_DOCUMENT.left },
+      ],
+      last: [{ kind: 'count' }, { kind: 'sum', column: OPEN_DOCUMENT.left }],
+    },
+  }),
+];
 /** Everything: twelve bills are paid, and their payments are one file. */
 export const fileControl = (): Json[] => [
   ...payControl(),
   ...keptFiles(),
   reedView(),
+  ...engineLists(),
 ];
 export { FILE_VIEW };
+export const OPEN_VIEW = `${NS}:list_view.custom_custom_still_open_list_all_of_them`;
