@@ -8,6 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 
+import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
 import {
   isOpenItemIssue,
   type OpenItemTypeBinding,
@@ -92,6 +93,8 @@ const refused = (reason: string, sentence?: string): StepRefused => ({
 /** What the engines behind it refuse, in the words of this act. */
 const whyNot = (error: unknown): StepRefused => {
   if (error instanceof TickRowsLeft) return refused('changed');
+  if ((error as { readonly code?: unknown }).code === MOVE_APPROVAL_REQUIRED)
+    return refused('needsApproval');
   const message = error instanceof Error ? error.message : '';
   if (message === WRITE_OFF_REFUSALS.taxed) return refused('taxed');
   if (message === WRITE_OFF_REFUSALS.carries)
