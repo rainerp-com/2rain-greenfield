@@ -6,6 +6,7 @@
  * a line says 5 and somebody types 12. A scan in the small form, then Save: 12.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
@@ -211,10 +212,15 @@ test(
                 exact: true,
               });
               // One that is there and is no customer cannot be chosen here.
-              await world.create('party', {
-                number: 'C-1',
-                name: 'Only a supplier',
+              const other = await world.invoke('party_create', {
+                recordId: randomUUID(),
+                values: {
+                  [`${N}field.party_number`]: 'C-1',
+                  [`${N}field.party_name`]: 'Only a supplier',
+                },
+                relations: {},
               });
+              assert.equal(other.outcome, 'succeeded');
               await customer.click();
               await customer.fill('Only a supplier');
               await page.getByRole('option', { name: /^\+ New/u }).click();

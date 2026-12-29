@@ -478,6 +478,7 @@ interface CustomizationTargets {
   readonly programs?: readonly LogicBlockDefinition[] | undefined;
   readonly idlePrograms?: readonly string[] | undefined;
   readonly presentation?: ServiceTargets['presentation'];
+  readonly newBesideOffers?: ServiceTargets['newBesideOffers'];
   readonly guardMoves?: ServiceTargets['guardMoves'];
   readonly postingRuleForms?: ServiceTargets['postingRuleForms'];
   readonly unpostedActions?: ServiceTargets['unpostedActions'];
@@ -4681,7 +4682,7 @@ function ratioForm(targets: CustomizationTargets, entityId: string): string {
 function withNewBeside(
   link: unknown,
   target: string,
-  { newBesideOffers = [] }: ServiceTargets,
+  { newBesideOffers = [] }: CustomizationTargets,
 ): unknown {
   const now = newBesideOffers.find(({ entityId }) => entityId === target);
   if (now?.now.where === 'everywhere') return link;
