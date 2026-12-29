@@ -1,8 +1,8 @@
 # BATCH-288 — the accounting batch: what goods cost, the paper that comes first, faster lists, one count once
 
-Status: BUILDING (joined, the note is done, the database files of the pieces are green; the other gates of the lane are running)
+Status: BUILT (gates green in the lane; the join read of 8bba13fd7 is still open, its points come after; the full run is GitHub's)
 CI tier: pull request
-Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged and what came after it (`ac8444c48`, all cures of its full run), with batch 287 and main with 286. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
+Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged and what came after it (`a41513f10`, all cures of its full run), with batch 287 and main with 286. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
 
 ## For the owner: what each piece means
 | Piece, taken at | Migration | In plain words |
@@ -55,5 +55,6 @@ A supplier's bill of 10 at 12.00 comes first, 4.20 of its tax cannot be claimed:
 - Every PostgreSQL file of the pieces and their neighbours, and the unit, architecture, compiler and integration files the joined code reaches. Files that ran out of time beside others passed when run again alone. `repository-hygiene` is red here for want of Docker only and is left to the required check.
 - The unit files found two more lists without an answer for the new steps, and the gates one rule stated twice: which link of an order or an arrival says who supplies it. It is one function now (`deliveryAccounts`).
 - Controls run red and restored: two of the join (`b288-…`), three of CASH-BASIS-1, two of TAX-IN-COST-1, and one each of LIST-SPEED-1, ENTRY-SPEED-1, BILL-FIRST-1 and MADE-COST-1.
+- After the cures of BUILT-IN-OUT-1's full run: the tests they touch, 33 more neighbours that reach the joined code only through a helper (supplier tax, posting of bills, company moves, finished goods, counts, starters), and the unit files that pair parts with each other. Not run here: some 400 further files that share only a helper with the pieces; the full run has them.
 - No test comes above 85 percent of its own time limit.
 
