@@ -53,7 +53,7 @@ A **description** (`packages/canonical-model/src/bulk-change.ts`) is `{operation
 1. **What was shown is what is done.** The records are fixed at the preview, each with its revision. One that anybody changed since, for whatever reason, is left as it is and named, also when it would still fit the filter. One that no longer fits because of its own values has changed. One that no longer fits because of something else (a linked record, a new day) is done: it was shown.
 2. **Many together** only for a plain edit of a record's own fields: no yes, no money, no stock, no status. Up to 50 in one transaction, at most a second long, two beside each other. All else goes one by one, three beside each other, each under its own key. What the many do not take goes one by one too, so the ordinary door says why.
 3. **Rights** are read from the database again before every record, not only for each piece. Ten refusals in a row pause the job: the right is gone.
-4. **The AI's limits** are asked with "many at once", the kind of the operation itself and all amounts together, which is never less than the largest one. In two currencies, or where the operation declares no amount (issuing an invoice), a limit above an amount asks: too often, never too seldom. **A limit set while the job runs stops the rest of it.**
+4. **The AI's limits** are asked with "many at once", the kind of the operation itself and all amounts together, which is never less than the largest one. Jobs begun by a person's own button ask no limit of the AI, and two jobs are two sums. In two currencies, or where the operation declares no amount (issuing an invoice), a limit above an amount asks: too often, never too seldom. **A limit set while the job runs stops the rest of it**: it is asked before every piece, after a pause and after a restart. One for "when nobody is there" is asked when the job begins: its records are one deed of that moment.
 5. **Undo** is for changed fields. It is a job of its own, with its own preview. A status, an archive or a booking is not put back by it.
 6. **The cap of twelve steps is gone.** A plan may have as many as the work needs.
 
@@ -71,7 +71,16 @@ Kept: the two tables, the way pieces are taken and marked in the transaction tha
 
 ## Speed
 
-SPEED
+Measured in the cloud sandbox (4 cores), real PostgreSQL and the real gateway:
+
+| | Aim | Quiet machine | Four test files at once |
+|---|---|---|---|
+| 1,000 ordinary changes | under 10 s | **7.5 s** | about 17 s |
+| 3,000 ordinary changes | | 29 s | 50 s |
+| preview of 3,000 | under 3 s | **1.3 s** | 1.5 s |
+| one by one, a status | | 21 ms each | 32 ms each |
+
+**Where the time went.** At first 34 ms a record: 17 of them ten questions about rights, asked one at a time. Now the rights of a record are read once, and only if the version of the policy moved since the record before. The list of queries was written out anew for each record (1.7 ms); now once. Two pieces run beside each other, because the program mostly waits. **Where it goes now:** 23 statements for each record, 11 ms in all: the change itself, its history, its event, its receipt and the checks of who is asking. Fewer would mean writing many records in one statement, past the ordinary door, so I stopped here.
 
 ## The button on a list
 
@@ -81,7 +90,21 @@ Under a list with a company's button over ticked rows, the bar has the same butt
 
 ## Tests
 
-TESTS
+On real PostgreSQL and the real gateway, with types a company made, a scripted model and invented names.
+
+- `test/postgres/bulk-jobs.test.ts`: **both doors leave the same behind**, compared row by row over every table of the database, for a built-in type and a company's own (the only thing more is one line of the batch writer for each transaction); 3,000 records; the whole process killed at eight moments of the many together and at three of the one by one, nothing twice; two jobs over the same records; one that cannot does not stop the others; pause, go on, stop; undo with some changed since; a right taken away while it runs, and between two records of one transaction; the AI's limits set while it runs, asked again after a pause and by another process; amounts added up; every kind of field; only what this person sees; another company untouched.
+- `test/postgres/bulk-agent.test.ts`: the AI's whole way: as many calls of the model for 3 records as for 60; undo by one word; a limit that asks, with number and examples, answered no and yes; orders released; invoices issued, one of them impossible, and not a second time; fifteen steps in one plan; the worker goes on alone.
+- `test/postgres/bulk-list.test.ts`: the button by clicking, in a browser.
+- `test/unit/bulk-change.test.ts`: the values and the AI's words.
+- **Controls** (`test/evidence/BULK-1.expected-red.json`), each run red and put back: the rights of the record before; a limit after the start; a list of another company; what was sent is not sent again.
+
+**Everything I saw red, with its cause**
+
+- In the work I took over, never run before: nearly all of the two PostgreSQL files. The tests asked for a company on parts that belong to all, used other connections than the gateways, and one waited for itself. Behind them stood the real faults listed above.
+- `ticked-button-customize` ("the design is walked once"): red on `AI-BASE-1` alone too at `c54f3c91fb`; TICKED
+- `agent-run-store.test.ts` did not pass the types before AI-BASE-1 mended it.
+- Mine, mended: the guard of the AI's limits found that the engine held the object that can change them; it only gets to read them now. Three refusals without a sentence. A table no undo was told of. A changed value made over while it was checked. Two shards over their time.
+- **Cannot run here, no Docker:** `dependency-boundaries` (three tests of the matrix guard) and `repository-hygiene` ("matrix lock and legacy-process waits"); the last one is red here on AI-BASE-1 too.
 
 ## Not proven, and what is left
 
