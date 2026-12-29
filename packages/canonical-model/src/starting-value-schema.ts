@@ -111,7 +111,9 @@ function startingPrices(id: z.ZodType<string>) {
   };
 }
 
-/** CHOICE-MEMORY-1: by how many fields a choice is remembered at most. */
+/** CHOICE-MEMORY-1: the source whose rows are what was chosen before. */
+export const REMEMBERED_SOURCE = 'northstar.choices:source.remembered';
+/** By how many fields a choice is remembered at most. */
 export const MAXIMUM_SAME = 4;
 
 /** With the first and the last: four places at most. */

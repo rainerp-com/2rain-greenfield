@@ -118,11 +118,11 @@ import {
 } from './work-plan-read.js';
 import { agentDelegationOf, standingAuthorityOf } from '@north-star/runtime';
 import { madeByPerson } from './line-maker.js';
-import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
   askedInPress,
   chosenBefore,
   questionKey,
+  choiceTold,
   sameValues,
   type AskedInPress,
   type MemoryAsked,
@@ -2923,19 +2923,14 @@ export class PostgresModuleRuntimeInterpreter
                 },
                 company,
                 reads,
+                request.view,
               ));
             if (before) {
               found.push({
                 fieldId: rule.fieldId,
                 value: before.value,
                 link: rule.linkTo !== undefined,
-                told: await this.#toldOf(
-                  client,
-                  request,
-                  entity.entityId,
-                  company,
-                  before.choice,
-                ),
+                ...(before.told && { told: before.told }),
               });
               continue;
             }
@@ -2963,32 +2958,6 @@ export class PostgresModuleRuntimeInterpreter
         });
       },
     );
-  }
-
-  /** CHOICE-MEMORY-1: how often, when last and by whom, as this person may be
-   * told it: a name goes by the rule of the record's History. */
-  async #toldOf(
-    client: PoolClient,
-    { view }: Pick<SemanticOperationExecutionRequest, 'view'>,
-    entityId: string,
-    company: string | null,
-    { times, more, at, documentId }: RememberedChoice,
-  ): Promise<ChosenTold> {
-    const said = { times, ...(more && { more }) };
-    if (at === null || documentId === null)
-      return { ...said, last: null, by: null };
-    const read = pinnedRecordReadQuery(view, entityId);
-    const { rows } = await asTrustedRuntimeLogin(client, () =>
-      client.query<{ last: string; by: string | null }>(
-        `SELECT to_char($1::timestamptz AT TIME ZONE coalesce(
-                  (SELECT c.time_zone FROM platform.business_calendar_read($2::uuid) c), 'UTC'),
-                  'YYYY-MM-DD') AS last,
-                (SELECT p.name FROM platform.record_change_people($3, $4, $2::uuid, ARRAY[$5::uuid]) p
-                  WHERE p.name IS NOT NULL LIMIT 1) AS by`,
-        [at, company, read?.permissionId ?? null, entityId, documentId],
-      ),
-    );
-    return { ...said, ...rows[0]! };
   }
 
   /**
@@ -3045,13 +3014,7 @@ export class PostgresModuleRuntimeInterpreter
               one,
               found && {
                 value: found.value,
-                ...(await this.#toldOf(
-                  client,
-                  request,
-                  entityId,
-                  company,
-                  found.choice,
-                )),
+                ...(await choiceTold(asked, request.view, [found.choice]))[0]!,
                 onlySuggested: rule.suggest === true,
               },
             );
@@ -10375,7 +10338,9 @@ async function rememberedFor(
   record: SameOf,
   company: string | null,
   reads: StartReads | undefined,
-): Promise<Remembered | null> {
+  /** Whoever asks on a form is told more than the value. */
+  tells?: SemanticOperationExecutionRequest['view'],
+): Promise<(Remembered & { readonly told?: ChosenTold }) | null> {
   if (!reads) return null;
   const asked = await memoryAsked(
     client,
@@ -10402,7 +10367,10 @@ async function rememberedFor(
       return null;
   }
   const [choices] = await rememberedOf(asked, [record], reads);
-  return stillChosen(asked, rule, choices!, reads);
+  const found = await stillChosen(asked, rule, choices!, reads);
+  return found && tells
+    ? { ...found, told: (await choiceTold(asked, tells, [found.choice]))[0]! }
+    : found;
 }
 
 /** What the places give, asked in the owner's order from `from` on. */

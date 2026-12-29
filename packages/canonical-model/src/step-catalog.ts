@@ -48,6 +48,7 @@ import {
   WORKFLOW_RUNS_SOURCE,
 } from './workflow-sources.js';
 import { cameraReads, LIVE_CODES_SOURCE } from './record-codes.js';
+import { REMEMBERED_SOURCE } from './starting-value-schema.js';
 import { isLabel } from './label-paper.js';
 import { numberedParts } from './numbered-parts.js';
 import { recordGetOf } from './record-fact.js';
@@ -111,6 +112,7 @@ export type StepEngineKind =
   | 'makeCode'
   | 'takeOffCode'
   | 'moveCode'
+  | 'forgetChoice'
   | 'openLabels'
   | 'goTo'
   | 'countLine'
@@ -2806,6 +2808,32 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       undo: { entry: 'moveCode' },
       compared: CODE_COMPARED,
       keys: 'derived',
+    },
+  }),
+  // CHOICE-MEMORY-1: what people chose before is not proposed any more.
+  forgetChoice: engine('forgetChoice', ['record', 'value'], {
+    notAStep: A_PERSON_READS_IT,
+    button: {
+      version: 1,
+      on: { row: REMEMBERED_SOURCE },
+      label: 'Forget',
+      does: 'It stops one earlier choice from being proposed when the same fields are the same. The records that have it stay as they are, and it counts again once somebody chooses it again.',
+      asks: [],
+      offered: { byDesign: () => [answers(REMEMBERED_SOURCE)] },
+      whoMay:
+        'whoever sees all records of the type and every field the choice goes by, and may change the field,',
+      reads: ['which choice, for which values, how often and when it was made'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed:
+          'You cannot forget this for the company: it takes the right to see all these records and to change this field.',
+        again:
+          'This was chosen again since you looked. Nothing was forgotten. Look again.',
+      },
+      again: 'A second press finds it forgotten already and changes nothing.',
+      undo: 'Choose it again on a record: then it is proposed again.',
+      compared: 'underLocks',
+      keys: 'form',
     },
   }),
   // SCAN-1: an act that only opens a paper.

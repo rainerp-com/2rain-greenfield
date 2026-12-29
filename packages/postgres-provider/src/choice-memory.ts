@@ -5,19 +5,26 @@
  * Who asks has been asked already whether this person may read the type, the
  * field and what it goes by; the records that are not theirs are left out in
  * the statement itself (`own`), so no number and no value tells of them. The
- * company stands in every statement.
+ * company stands in every statement. Only that something was forgotten has a
+ * table of its own (0409).
  *
  * Whether a record counts is told by the words beside the field (chosen,
  * checked, filled in) AND by the change that wrote it: what the assistant or a
  * timed step wrote is no choice of a person, whatever the words say.
  */
+import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { PoolClient } from 'pg';
 
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import type { CompiledMemory } from '../../canonical-model/src/starting-value-schema.js';
-import { CHOSEN_WORDS } from '../../canonical-model/src/starting-value.js';
+import {
+  CHOSEN_WORDS,
+  type ChosenTold,
+} from '../../canonical-model/src/starting-value.js';
+import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
 import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
@@ -242,6 +249,68 @@ export function countedRecords(asked: MemoryAsked, values: unknown[]) {
   };
 }
 
+/** One spelling of a value: "12.0" is "12.00". */
+const spelled = (value: string | null) =>
+  value !== null && /^-?\d+\.\d+$/u.test(value)
+    ? value.replace(/\.?0+$/u, '')
+    : value;
+const print = (value: unknown) =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+/** What the table keeps in place of the values: nobody reads them from it. */
+export const samePrint = (
+  { remembers }: Pick<MemoryAsked, 'remembers'>,
+  said: readonly (string | null)[],
+): string =>
+  print(
+    remembers.same
+      .map(({ via, fieldId, kind }, at) => [
+        via ?? '',
+        fieldId,
+        kind === 'text' ? said[at] : spelled(said[at]!),
+      ])
+      .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)),
+  );
+export const choicePrint = (choice: string): string => print(spelled(choice));
+
+/** By the print of the values and of the choice: up to which change it was
+ * forgotten. */
+async function forgottenOf(
+  { client, scope, entityId, fieldId, company }: MemoryAsked,
+  prints: readonly string[],
+): Promise<ReadonlyMap<string, bigint>> {
+  const { rows } = await asTrustedRuntimeLogin(client, () =>
+    client.query<{ of: string; through: string }>(
+      `SELECT same_print || ' ' || choice_print AS of, max(through_order)::text AS through
+         FROM platform.choice_memory_forgotten
+        WHERE tenant_id = $1 AND environment_id = $2 AND entity_id = $3 AND field_id = $4
+          AND legal_entity_id IS NOT DISTINCT FROM $5::uuid AND same_print = ANY($6::text[])
+        GROUP BY same_print, choice_print`,
+      [
+        scope.tenantId,
+        scope.environmentId,
+        entityId,
+        fieldId,
+        company,
+        [...new Set(prints)],
+      ],
+    ),
+  );
+  return new Map(rows.map((row) => [row.of, BigInt(row.through)]));
+}
+/** Whether this person's form forgot something already. */
+export const forgottenAlready = async (
+  client: PoolClient,
+  { tenantId, environmentId, principalId }: TrustedRequestContext,
+  formKey: string,
+): Promise<boolean> =>
+  (
+    await client.query(
+      `SELECT FROM platform.choice_memory_forgotten
+        WHERE tenant_id = $1 AND environment_id = $2 AND forgotten_by = $3 AND form_key = $4`,
+      [tenantId, environmentId, principalId, formKey],
+    )
+  ).rowCount !== 0;
+
 interface Candidate {
   readonly id: string;
   readonly choice: string;
@@ -365,10 +434,15 @@ function inOrder(
   found: readonly Candidate[],
   at: ReadonlyMap<string, Chosen>,
   more: boolean,
+  forgotten: ReadonlyMap<string, bigint>,
+  same: string,
 ): readonly RememberedChoice[] {
   const counted = found.flatMap((one) => {
     const change = at.get(one.id);
     if (change?.writer === 'program') return [];
+    const through = forgotten.get(`${same} ${choicePrint(one.choice)}`);
+    if (through !== undefined && BigInt(change?.order ?? -1) <= through)
+      return [];
     return [
       {
         ...one,
@@ -414,7 +488,9 @@ function inOrder(
 async function walkedBack(
   asked: MemoryAsked,
   said: readonly string[],
+  forgotten: ReadonlyMap<string, bigint>,
 ): Promise<readonly RememberedChoice[]> {
+  const same = samePrint(asked, said);
   const { client } = asked;
   const at = new Map<string, Chosen>();
   const found: Candidate[] = [];
@@ -467,14 +543,20 @@ async function walkedBack(
       found.push(...(await candidatesOf(asked, [said], fresh)).rows);
     if (
       !full ||
-      found.some(
-        ({ id, kind }) => kind === 'chosen' && at.get(id)?.writer === 'person',
+      inOrder(found, at, true, forgotten, same).some(({ order, choice }) =>
+        found.some(
+          ({ id, kind, choice: of }) =>
+            of === choice &&
+            kind === 'chosen' &&
+            at.get(id)?.order === order &&
+            at.get(id)?.writer === 'person',
+        ),
       )
     )
       break;
     before = until;
   }
-  return inOrder(found, at, true);
+  return inOrder(found, at, true, forgotten, same);
 }
 
 /**
@@ -504,15 +586,104 @@ export async function chosenBefore(
   const of = Map.groupBy(rows, ({ at }) => at);
   const few = rows.filter(({ at }) => of.get(at)!.length <= REMEMBERED_AT_MOST);
   const when = few.length ? await chosenAt(asked, few, parentType) : new Map();
+  const prints = open.map(({ said }) => samePrint(asked, said));
+  const forgotten = rows.length
+    ? await forgottenOf(
+        asked,
+        prints.filter((_one, place) => of.has(place)),
+      )
+    : new Map<string, bigint>();
   for (const [place, { said, at }] of open.entries()) {
     const own = of.get(place) ?? [];
     if (own.length)
       answers[at] =
         own.length > REMEMBERED_AT_MOST
-          ? await walkedBack(asked, said)
-          : inOrder(own, when, false);
+          ? await walkedBack(asked, said, forgotten)
+          : inOrder(own, when, false, forgotten, prints[place]!);
   }
   return answers;
+}
+
+/** What some records say and chose, with everything that was chosen for the same
+ * values: the rows of a list, each by one record that has the choice. One that
+ * counts no more is left out. */
+export async function choicesOfRecords(
+  asked: MemoryAsked,
+  recordIds: readonly string[],
+): Promise<
+  readonly {
+    readonly recordId: string;
+    readonly said: readonly (string | null)[];
+    /** As they are stored, to be read. */
+    readonly raw: readonly (string | null)[];
+    readonly stored: RememberedChoice;
+    readonly all: readonly RememberedChoice[];
+  }[]
+> {
+  const values: unknown[] = [];
+  const { chosen, id, from, where, same } = countedRecords(asked, values);
+  values.push(recordIds);
+  const { rows } = await asked.client.query<{
+    id: string;
+    choice: string;
+    said: (string | null)[];
+    raw: (string | null)[];
+  }>(
+    `SELECT ${id}::text AS id, ${chosen} AS choice,
+            ARRAY[${same.map(({ said }) => said).join(', ')}]::text[] AS said,
+            ARRAY[${same.map(({ column }) => `${column}::text`).join(', ')}]::text[] AS raw
+       FROM ${from}
+      WHERE ${where.join(' AND ')} AND ${id} = ANY($${String(values.length)}::uuid[])`,
+    values,
+  );
+  const answers = await chosenBefore(
+    asked,
+    rows.map(({ said }) => said),
+  );
+  return rows.flatMap(({ id: recordId, choice, said, raw }, at) => {
+    const stored = answers[at]!.find((one) => one.choice === choice);
+    return stored ? [{ recordId, said, raw, stored, all: answers[at]! }] : [];
+  });
+}
+
+/** How often, when last and by whom, as this person may be told it: a name goes
+ * by the rule of the record's History, the day by the company's calendar. */
+export async function choiceTold(
+  { client, entityId, company }: MemoryAsked,
+  view: RequestRuntimeView,
+  choices: readonly RememberedChoice[],
+): Promise<readonly ChosenTold[]> {
+  const known = choices.filter(({ documentId }) => documentId !== null);
+  const { rows } = known.length
+    ? await asTrustedRuntimeLogin(client, () =>
+        client.query<{ id: string; last: string; by: string | null }>(
+          `SELECT d.id, to_char(d.at AT TIME ZONE coalesce(
+                    (SELECT c.time_zone FROM platform.business_calendar_read($3::uuid) c), 'UTC'),
+                    'YYYY-MM-DD') AS last, min(p.name) AS by
+             FROM (SELECT DISTINCT * FROM unnest($1::text[], $2::timestamptz[]) u(id, at)) d
+             LEFT JOIN platform.record_change_people($4, $5, $3::uuid, $1::uuid[]) p
+               ON p.document_id::text = d.id
+            GROUP BY d.id, d.at`,
+          [
+            known.map(({ documentId }) => documentId),
+            known.map(({ at }) => at),
+            company,
+            pinnedRecordReadQuery(view, entityId)?.permissionId ?? null,
+            entityId,
+          ],
+        ),
+      )
+    : { rows: [] };
+  const of = new Map(rows.map((row) => [row.id, row]));
+  return choices.map(({ times, more, documentId }) => {
+    const row = documentId === null ? undefined : of.get(documentId);
+    return {
+      times,
+      ...(more && { more }),
+      last: row?.last ?? null,
+      by: row?.by ?? null,
+    };
+  });
 }
 
 /** What was asked in one press, by the field, the company and the values. Many
