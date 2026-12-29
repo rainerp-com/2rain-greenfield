@@ -160,6 +160,8 @@ test('after the own press the number is the new one', async () => {
   );
   await o.fill('Name', 'Made by Ben');
   await o.fill('Value', '5');
+  await o.fill('Line 1 what', 'Dig');
+  await o.fill('Line 1 hours', '1');
   await page
     .getByRole('button', { name: /^(?:Create|Save)/u })
     .first()

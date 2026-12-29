@@ -85,7 +85,8 @@ import {
   withTimeClockIndicator,
 } from './surface-runtime.js';
 import {
-  countingInTurn,
+  menuInTurn,
+  pressBegins,
   menuCountMemory,
   menuSession,
   sessionNow,
@@ -501,9 +502,8 @@ export function createSurfaceRuntimeServer(
       const session = signInOf(request, response);
       menuSession.enterWith(session);
       if (request.method !== 'GET' && !asksByItself(request.url)) {
-        menuCountMemory.pressed(session);
-        for (const done of ['finish', 'close'])
-          response.once(done, () => menuCountMemory.pressed(session));
+        const ended = pressBegins(session);
+        for (const done of ['finish', 'close']) response.once(done, ended);
       }
       const url = new URL(request.url ?? '/', 'http://surface-runtime.local');
       const reading = fills(url);
@@ -1717,14 +1717,12 @@ async function handleRequest(
           const kept = menuCountMemory.recall(view, sessionNow(), company);
           if (kept) return kept;
           const keep = menuCountMemory.asking(view, sessionNow(), company);
-          const counts = await readMenuCounts(
-            view,
-            company,
-            gateways,
-            countingInTurn(() => response.destroyed),
+          const counts = await menuInTurn(
+            () => response.destroyed,
+            (one) => readMenuCounts(view, company, gateways, one),
           );
-          if (!response.destroyed) keep(counts);
-          return { age: 0, counts };
+          if (counts && !response.destroyed) keep(counts);
+          return { age: 0, counts: counts ?? {} };
         },
       );
       response.setHeader('content-type', 'application/json');

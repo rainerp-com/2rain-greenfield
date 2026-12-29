@@ -149,15 +149,19 @@ export const menuSession = new AsyncLocalStorage<string>();
 export const sessionNow = (): string => menuSession.getStore() ?? '';
 
 /**
- * How many numbers the whole program counts at once, for all people together.
- * The real sign-in serves everybody over six connections: a save finds one,
- * and the numbers wait.
+ * How many menus the whole program counts at once, for all people together,
+ * each one number after the other. The real sign-in serves everybody over six
+ * connections: a save finds one, and the numbers wait.
  */
-const AT_ONCE = Number(process.env.AT_ONCE ?? 2);
-/** The longest one of them may take; without it the entry stands alone. */
-export const MENU_COUNT_MS = 2_000;
-/** The longest a menu waits for its turn; then it stays without a number. */
-const TURN_MS = 15_000;
+const MENUS_AT_ONCE = 2;
+/** The longest one number may take; without it the entry stands alone. */
+const MENU_COUNT_MS = 2_000;
+/** The longest one menu may take, so that a slow one holds up nobody long. */
+const MENU_MS = 6_000;
+/** The longest a menu waits for its turn; then it stays without numbers. */
+const TURN_MS = 30_000;
+/** The longest a number stands back for a press that is being answered. */
+const STAND_BACK_MS = 300;
 
 /** So many pieces of work at a time, in the order they came. */
 export class Turns {
@@ -182,21 +186,49 @@ export class Turns {
     }
   }
 }
-const turns = new Turns(AT_ONCE);
+const menus = new Turns(MENUS_AT_ONCE);
 
-/** A counting that waits its turn, has its bound, and gives null instead of a
- * fault. `gone` says that nobody waits for the answer any more. */
-export function countingInTurn(
+/** How many presses are being answered now. */
+let pressing = 0;
+/** A press of this sign-in, until `end` is called: the numbers of its menu are
+ * asked anew, and whatever is still to be counted lets it go first. */
+export function pressBegins(session: string): () => void {
+  pressing += 1;
+  menuCountMemory.pressed(session);
+  let ended = false;
+  return () => {
+    menuCountMemory.pressed(session);
+    if (!ended) pressing -= 1;
+    ended = true;
+  };
+}
+async function standBack(): Promise<void> {
+  const until = performance.now() + STAND_BACK_MS;
+  while (pressing > 0 && performance.now() < until)
+    await new Promise((next) => setTimeout(next, 10));
+}
+
+/** One counting: with its bound, and null instead of a fault. */
+export type CountOne = <T>(work: () => Promise<T>) => Promise<T | null>;
+
+/** The numbers of one menu when its turn comes; null when that was too late,
+ * or `gone` says that nobody waits for them any more. */
+export function menuInTurn<T>(
   gone: () => boolean,
-  countMs = MENU_COUNT_MS,
-  now: () => number = () => performance.now(),
-): <T>(work: () => Promise<T>) => Promise<T | null> {
-  const until = now() + TURN_MS;
-  return (work) =>
-    turns
-      .take(
-        () => !gone() && now() < until,
-        () => withinTime(countMs, work),
-      )
-      .catch(() => null);
+  menu: (one: CountOne) => Promise<T>,
+): Promise<T | null> {
+  const until = performance.now() + TURN_MS;
+  return menus.take(
+    () => !gone() && performance.now() < until,
+    () => {
+      const end = performance.now() + MENU_MS;
+      return menu(async (work) => {
+        await standBack();
+        const left = Math.min(MENU_COUNT_MS, end - performance.now());
+        return gone() || left <= 0
+          ? null
+          : withinTime(left, work).catch(() => null);
+      });
+    },
+  );
 }

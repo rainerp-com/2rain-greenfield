@@ -209,7 +209,7 @@ import {
   menuCountsOf,
 } from '../../../packages/canonical-model/src/menu-count.js';
 import {
-  type countingInTurn,
+  type CountOne,
   menuCountMemory,
   menuCountShown,
   type MenuCountShown,
@@ -19688,7 +19688,7 @@ export async function readMenuCounts(
   view: RuntimeViewContract.RequestRuntimeView,
   company: string | null,
   gateways: SurfaceRuntimeGateways,
-  inTurn: ReturnType<typeof countingInTurn>,
+  one: CountOne,
 ): Promise<MenuCountsShown> {
   const { surfaces, navigation } = readCompiledSurfaceManifest(view);
   const active = surfaces.filter(({ lifecycle }) => lifecycle === 'active');
@@ -19697,7 +19697,7 @@ export async function readMenuCounts(
     ({ entry }) => inMenu.has(entry),
   );
   if (declared.length === 0) return {};
-  const closed = await inTurn(() =>
+  const closed = await one(() =>
     closedLists(
       view,
       gateways.queryGateway,
@@ -19713,40 +19713,38 @@ export async function readMenuCounts(
     menuCountKey,
   );
   const shown: Record<string, MenuCountShown> = {};
-  await Promise.all(
-    [...wanted.values()].map(async (entries) => {
-      const { surface: surfaceId, view: viewId } = entries[0]!;
-      const list = active.find((one) => one.surfaceId === surfaceId);
-      if (!list) return;
-      const card = await inTurn(async () => {
-        const { query } = readCompiledSurfaceDataBinding(view, list);
-        // The company the menu stands in, or the one the list opens in itself.
-        const opensIn =
-          query.legalEntityScope && !company
-            ? await resolveWorkspaceEntry(
-                view,
-                list,
-                new URL('/', 'http://menu.local'),
-                gateways.queryGateway,
-              )
-            : null;
-        return shownPart(
-          view,
-          { kind: 'card', surface: surfaceId, ...(viewId && { view: viewId }) },
-          active,
-          company ?? opensIn?.selected ?? null,
-          gateways,
-          gateways.clock?.() ?? new Date(),
-          0,
-        );
-      });
-      if (!card || card === 'noCompany' || card.kind !== 'card') return;
-      for (const { entry, zero } of entries) {
-        const words = menuCountShown(card, zero === true);
-        if (words) shown[entry] = words;
-      }
-    }),
-  );
+  for (const entries of wanted.values()) {
+    const { surface: surfaceId, view: viewId } = entries[0]!;
+    const list = active.find((one) => one.surfaceId === surfaceId);
+    if (!list) continue;
+    const card = await one(async () => {
+      const { query } = readCompiledSurfaceDataBinding(view, list);
+      // The company the menu stands in, or the one the list opens in itself.
+      const opensIn =
+        query.legalEntityScope && !company
+          ? await resolveWorkspaceEntry(
+              view,
+              list,
+              new URL('/', 'http://menu.local'),
+              gateways.queryGateway,
+            )
+          : null;
+      return shownPart(
+        view,
+        { kind: 'card', surface: surfaceId, ...(viewId && { view: viewId }) },
+        active,
+        company ?? opensIn?.selected ?? null,
+        gateways,
+        gateways.clock?.() ?? new Date(),
+        0,
+      );
+    });
+    if (!card || card === 'noCompany' || card.kind !== 'card') continue;
+    for (const { entry, zero } of entries) {
+      const words = menuCountShown(card, zero === true);
+      if (words) shown[entry] = words;
+    }
+  }
   return shown;
 }
 
