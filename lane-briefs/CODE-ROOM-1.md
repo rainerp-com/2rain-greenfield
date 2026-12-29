@@ -34,3 +34,10 @@ The whole read: claude/review-CODE-ROOM-1-code. The walls hold; the shipped serv
 3. The ten small ones of the read, all. A caller that goes away ends its room, with a test for that caller. "No room" while an upgrade is staged is a wait, never a refusal. The list for the owner gets the step that sets CODE_ROOM_SOCKET and restarts.
 4. My ruling on test:integration: on a machine without root the wall tests are SKIPPED BY NAME with one line that says why; where CODE_ROOM_TEST=unit is set (GitHub) a missing wall stays red. A laptop that cannot make rooms must not be red for ever.
 Push CODE FINAL AGAIN CODE-ROOM-1; the same reader looks at the changed lines only.
+
+
+## SECOND READ, 29 December: ACCEPT at ac37cbb60 (claude/review-CODE-ROOM-1-code-2). Words and one notice, then BUILT; no new read
+1. The guide: step 4 also right for Ubuntu 22.04 and Debian 12 (take the `AppArmorProfile=` line out); no login file may be readable to the new account; the command line of the demo is never used on a signed-in database.
+2. An upgrade that waits for a room is told to the owner of the business where failed upgrades are told today, not only in the log.
+3. The two cases that drop out when a machine has no swap or no Ubuntu restriction print their name and "not tried", and are red on GitHub like the others.
+Push BUILT CODE-ROOM-1.
