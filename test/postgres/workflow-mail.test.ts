@@ -297,10 +297,33 @@ test(
               assert.deepEqual(await became('Hello'), [
                 'from-clinic: notChecked',
               ]);
+              // By a list its check failed and it started nothing; the one that
+              // came direct is then no copy of a start.
+              const list = {
+                id: randomUUID(),
+                date,
+                head: ['Authentication-Results: mx.x.example; dmarc=fail'],
+              };
+              await comes('Order 12', list);
+              await comes('Order 12', { ...list, head: [] });
+              assert.deepEqual(await became('Order 12'), [
+                'orders: checkFailed',
+                'orders: waits',
+              ]);
+              // After a move of the whole mailbox what stood already starts nothing.
+              await comes('Order 13', { ...list, id: 'moved' });
+              server.validity += 1;
+              await comes('Order 13', { ...list, id: 'moved', head: [] });
+              assert.deepEqual(await became('Order 13'), [
+                'orders: checkFailed',
+                'orders: copy',
+              ]);
+              await starts();
               await starts();
               await desk.work();
               assert.equal((await runs('Order 8')).length, 1);
               assert.equal((await runs('Order 9')).length, 0);
+              assert.equal((await runs('Order 12')).length, 1);
             },
           );
 

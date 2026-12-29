@@ -9,10 +9,12 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { fileIntake } from '../../packages/postgres-provider/src/file-intake.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openEmailWorld } from '../helpers/document-email-world.js';
 import {
   BILLS,
+  cleanScanner,
   email,
   openReadingWorld,
   type ReceivedRow,
@@ -416,6 +418,66 @@ test(
           );
 
           await t.test(
+            'a file that breaks the scanner is named and taken, and never holds up what is behind it',
+            async () => {
+              const real = fileIntake(cleanScanner);
+              const away = () =>
+                Object.assign(new Error('away'), { status: 503 });
+              // The scanner answers “ERROR” for this one file, and is there.
+              server.put(
+                email({
+                  subject: 'Breaks it',
+                  files: [png('trap.png'), png('good.png')],
+                }),
+              );
+              server.put(email({ subject: 'Behind it' }));
+              await r.look({
+                intake: (file, signal) =>
+                  file.fileName === 'trap.png'
+                    ? Promise.reject(away())
+                    : real(file, signal),
+              });
+              assert.deepEqual(
+                (await bySubject('Breaks it')).map(({ files }) =>
+                  files!.map(({ name, why }) => [name, why]),
+                ),
+                [
+                  [
+                    ['trap.png', 'check'],
+                    ['good.png', null],
+                  ],
+                ],
+              );
+              assert.equal((await bySubject('Behind it')).length, 1);
+              // It dies on the file, and somebody starts it again each time.
+              server.put(
+                email({ subject: 'Kills it', files: [png('trap.png')] }),
+              );
+              server.put(
+                email({ subject: 'Behind that', files: [png('good.png')] }),
+              );
+              const unread = async () =>
+                (await mine()).filter(({ notes }) =>
+                  notes.includes('unreadable'),
+                ).length;
+              const before = await unread();
+              for (let n = 0; n < 3; n += 1) {
+                assert.equal((await bySubject('Behind that')).length, 0);
+                let lives = true;
+                await r.look({
+                  intake: (file, signal) => {
+                    if (file.fileName === 'trap.png') lives = false;
+                    return lives ? real(file, signal) : Promise.reject(away());
+                  },
+                });
+              }
+              assert.equal((await bySubject('Behind that')).length, 1);
+              assert.equal((await bySubject('Kills it')).length, 0);
+              assert.equal(await unread(), before + 1);
+            },
+          );
+
+          await t.test(
             'an answer stands with its record by our own ID alone',
             async () => {
               const clinic = await w.account(
@@ -586,7 +648,14 @@ test(
           await t.test(
             'a server that counts anew, or a message moved out and back, brings nothing twice',
             async () => {
-              const before = (await mine()).length;
+              const counted = async () =>
+                (
+                  await pool.query<{ day_count: number }>(
+                    'SELECT day_count FROM platform.mailbox_looks WHERE connection_id = $1',
+                    [box],
+                  )
+                ).rows[0]!.day_count;
+              const [before, today] = [(await mine()).length, await counted()];
               const held = server.mails.filter(({ at }) => at > new Date(0));
               server.validity = 8;
               server.next = 1;
@@ -598,11 +667,11 @@ test(
               await r.look();
               await r.look();
               const rows = await mine();
-              // The one that could not be read has no bytes to be known by.
+              // Those that could not be read have no bytes to be known by.
               const unreadable = rows.filter(({ notes }) =>
                 notes.includes('unreadable'),
               ).length;
-              assert.equal(unreadable, 1);
+              assert.equal(unreadable, 2);
               const fresh = rows.slice(before).map(({ subject }) => subject);
               assert.deepEqual(
                 rows
@@ -616,8 +685,10 @@ test(
                 ),
                 [false],
               );
-              // "A trap" is read now; nothing else but the two new ones came.
-              assert.equal(rows.length - before, 3 + 1, JSON.stringify(fresh));
+              // Those two are read now; nothing else but the two new ones came.
+              assert.equal(rows.length - before, 2 + 2, JSON.stringify(fresh));
+              // What stood already takes nothing of the day's room.
+              assert.equal(await counted(), today + 2 + 2);
             },
           );
 
