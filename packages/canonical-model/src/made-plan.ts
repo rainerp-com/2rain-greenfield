@@ -493,9 +493,9 @@ export function planMade(input: PlanInput): PlanRow[] {
         : from;
     let there =
       exactUnits(item.usable) +
-      onTheWay -
-      lateTotal +
+      onTheWay +
       drafted -
+      lateTotal -
       (promised < 0n ? promised : 0n);
     // Less than nothing on the shelf is missing itself.
     const belowNothing = there < 0n ? -there : 0n;

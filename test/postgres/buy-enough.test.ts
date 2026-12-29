@@ -79,9 +79,17 @@ test(
           const used = async (item: string, came: string, taken: string) => {
             await m.stock(item, came);
             await ago(item, 40, false);
-            const { recordId } = await w.job(`Used ${item.slice(0, 8)}`, [
-              [item, taken],
-            ]);
+            const { recordId } = await w.world.create(
+              JOB,
+              { name: `Used ${item.slice(0, 8)}` },
+              { location: w.main },
+            );
+            await w.world.create(
+              `${JOB}_lines`,
+              { line_number: '1', description: 'Part', needed: taken },
+              { parent: recordId, product: item },
+            );
+            await w.move(JOB, recordId, 'open');
             const slip = w.succeeded(
               await w.press(takeOperationId, { recordId }),
             );
@@ -155,7 +163,7 @@ test(
             const { recordId } = await w.world.create(
               JOB,
               { name: 'Tiles', how_many: '10', ready_by: companyDay(9) },
-              { customer: w.customer, location: w.main, makes: tile },
+              { location: w.main, makes: tile },
             );
             await w.move(JOB, recordId, 'open');
             const page = await plan.open();
