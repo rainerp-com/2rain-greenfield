@@ -593,6 +593,9 @@ export function dateTimeConsumerRefusal(
       if (path.startsWith('derivedDecimals.')) return;
       // SMART-LIST-1: a condition compares the day it falls on for the company.
       if (path.startsWith('surfaces.list.views.conditions.')) return;
+      // ROUTES-3: a place plan reads the instant; its binder asks that these
+      // four are moments, and nothing else of it may name one.
+      if (/^placePlans\.(?:from|until|leaves|back)FieldId$/u.test(path)) return;
       // LINK-START-1: a moment starts as the same kind of moment of a linked
       // record; its binder asks that both keep time the same way.
       if (

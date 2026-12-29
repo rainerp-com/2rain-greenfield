@@ -107,6 +107,7 @@ import { MAXIMUM_VIEW_TOTALS } from './list-conditions.js';
 import { firstPageSchemas } from './first-page.js';
 import { CompanyLookSchema } from './company-look.js';
 import { stepDeadlineSchemas } from './step-deadline-schema.js';
+import { placePlanSchemas } from './place-plan-schema.js';
 import { documentTaxSchemas } from './document-tax-schema.js';
 import { documentMatchSchemas } from './document-match-schema.js';
 import { postingRuleSchemas } from './posting-rule-schema.js';
@@ -3872,7 +3873,11 @@ const recordFollowers = recordFollowerSchemas(CanonicalIdSchema);
 // SMALL-GAPS-271: what is ordered for a record beside its posted cost.
 const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
-const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
+const stepDeadlines = {
+  ...stepDeadlineSchemas(CanonicalIdSchema),
+  // ROUTES-3: work that is at a place, and what may stand on what.
+  ...placePlanSchemas(CanonicalIdSchema),
+};
 // HISTORY-1: the record types whose page lists its changes.
 const changeHistory = {
   ...changeHistorySchemas(CanonicalIdSchema),

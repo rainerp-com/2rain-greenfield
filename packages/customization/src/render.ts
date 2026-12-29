@@ -270,6 +270,7 @@ import { costsOf } from '../../canonical-model/src/role-reads.js';
 import { lineFillSentences } from './line-fill.js';
 import { documentEmailChangeSentences } from './document-email-offers.js';
 import { farDatesSentences } from './change-kinds/declare-far-dates.js';
+import { placePlanSentences } from './place-plan-words.js';
 import { changeHistorySentences } from './change-kinds/declare-change-history.js';
 import { fileImportSentences } from './change-kinds/declare-file-import.js';
 import { recordCodesSentences } from './change-kinds/declare-record-codes.js';
@@ -1179,6 +1180,8 @@ export function renderReleaseDiff(input: {
   lines.push(
     ...farDatesSentences(from as unknown as Json, to as unknown as Json),
   );
+  // ROUTES-3: how work at a place is gone to, and what fits.
+  lines.push(...placePlanSentences(from, to));
   // IMPORT-FILE-1: which lists take a file of records.
   lines.push(
     ...fileImportSentences(from as unknown as Json, to as unknown as Json),

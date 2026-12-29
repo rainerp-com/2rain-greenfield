@@ -162,6 +162,7 @@ import { dueAgainProblem } from '../../canonical-model/src/due-again.js';
 import { recordFollowerProblem } from '../../canonical-model/src/record-follower.js';
 import { firstPageProblem } from '../../canonical-model/src/first-page.js';
 import { stepDeadlineProblem } from '../../canonical-model/src/step-deadline.js';
+import { placePlanProblem } from '../../canonical-model/src/place-plan.js';
 import { documentGenerationProblems } from '../../canonical-model/src/document-generation.js';
 import {
   WorkflowGrantBindingError,
@@ -1016,6 +1017,23 @@ function compileApplicationInternal(
             deadline?.subject ?? page!.subject,
           ),
           rule: deadline?.message ?? page!.rule,
+        },
+      ],
+      maximumDiagnostics,
+    );
+  // ROUTES-3: the same check Customize apply calls.
+  const placeProblem = placePlanProblem(packageRevision);
+  if (placeProblem)
+    return failure(
+      [
+        {
+          ...compilerDiagnostic(
+            'COMPILER_TYPE_INVALID',
+            'typeCheck',
+            '$.placePlans',
+            placeProblem.subject,
+          ),
+          rule: placeProblem.message,
         },
       ],
       maximumDiagnostics,

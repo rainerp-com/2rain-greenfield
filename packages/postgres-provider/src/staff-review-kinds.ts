@@ -131,6 +131,9 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareChangeHistory',
   'declareFarDates',
   'declareFileImport',
+  // ROUTES-3: they read where people go, and bookings follow in a later slice.
+  'declarePlacePlan',
+  'declareLoadLimits',
   'declareRecordCodes',
   'declareClockStages',
   'declareClockStart',

@@ -77,7 +77,7 @@ export const LINK_MORE_THAN_A_NAME: readonly (readonly [RegExp, string])[] = [
     'bills or the books go by it',
   ],
   [
-    /^(?:orderedCosts|companyBudgets?|costPlans?|recordFollowers|dueRules|meterReadings|stepDeadlines)\b|creditLimit/u,
+    /^(?:orderedCosts|companyBudgets?|costPlans?|recordFollowers|dueRules|meterReadings|stepDeadlines|placePlans)\b|creditLimit/u,
     'costs, limits or what is due are worked out by it',
   ],
   [

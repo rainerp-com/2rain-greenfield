@@ -69,6 +69,11 @@ import {
   declaresStepDeadlines,
 } from '../../canonical-model/src/step-deadline.js';
 import {
+  PLACE_PLAN_SURFACE_READER,
+  bindPlacePlans,
+  declaresPlacePlans,
+} from '../../canonical-model/src/place-plan.js';
+import {
   compiledMoveConditions,
   doneByOwnStep,
   type MoveConditionDefinition,
@@ -1443,6 +1448,16 @@ export function lowerBaseProjectionPayloads(
       ...(declaresStepDeadlines(verificationPackageRevision) && {
         stepDeadlines: bindStepDeadlines(verificationPackageRevision),
       }),
+    };
+  }
+  // ROUTES-3: the place plans, with every name and list the engine reads by.
+  if (declaresPlacePlans(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      placePlans: bindPlacePlans(verificationPackageRevision),
     };
   }
   // SCREENS-UPGRADE-1: how the application looks.
@@ -2887,6 +2902,7 @@ function surfaceManifestPayload(
     declaresFirstPages(original) ? FIRST_PAGE_SURFACE_READER : 0,
     declaresCompanyLook(original) ? COMPANY_LOOK_SURFACE_READER : 0,
     declaresStepDeadlines(original) ? STEP_DEADLINE_SURFACE_READER : 0,
+    declaresPlacePlans(original) ? PLACE_PLAN_SURFACE_READER : 0,
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,

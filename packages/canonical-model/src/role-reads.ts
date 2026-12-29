@@ -96,6 +96,8 @@ const WITHHELD: readonly RegExp[] = [
   /^logicBlocks\[\]\.looksUp\.(?:reads\[\]\.(?:columns|only)\[\]\.of|gives\.columns\[\]\.value\.fieldId)$/u,
   // FIRST-PAGE-1: Late leaves out a rule by a date this person may not see.
   /^stepDeadlines\[\]\.by\.fieldId$/u,
+  // ROUTES-3: a list tells nothing that rests on a field kept from the person.
+  /^placePlans\[\]\./u,
 ];
 
 /** Values worked out from a field: hidden with it, wherever they stand. */
@@ -390,6 +392,7 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   queries: 'the search for records',
   resolvedValues: 'a price or value looked up on another record',
   stateMachines: 'an action, its condition or its approval',
+  placePlans: 'the order and times of work at a place',
   stepDeadlines: 'the day a stage must be done by',
   workflows: 'an automatic step',
 };
