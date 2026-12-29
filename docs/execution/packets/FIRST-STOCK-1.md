@@ -46,12 +46,13 @@ No page, block, button, permission or record type. The existing task "Set up sto
 ## Gates
 Sandbox: Node 22.24.0 (not the pinned 22.22.2), PostgreSQL 16 through `fake-docker`.
 - Types (both halves), ESLint and Prettier on touched files, boundaries, new document names, schema (406 migrations), shared files, shipped and demo release, lineage, expected-red manifests: clean.
-- **PostgreSQL, 47 files green**: the four of this packet and 43 around them (setup, rails, opening, counts, costs, finishing, freight, rights, companies, clicks, `migrations`). `stock-account-setup` was red once: stock that moved is refused at the review now; its test asks both places.
-- Unit, compiler and integration, the 202 files that name a changed subject: 2,618 green. Two compile time budgets were red while the machine was full and green alone (7 of 7).
-- Architecture without the `matrix`, `lock` and `dependency-boundaries` files: green, but for `matrix lock and legacy-process waits fail busy at their bounded deadline` (needs real Docker, as before).
-- **Not verified:** a full run; `scripts/check-records.sh`; the new words seen in a browser; 10,000 arrivals.
+- **Step 2, on the files as they are now:** PostgreSQL, 39 files green: the four of this packet; counts, opening stock and holds in companies outside the books and in them; moves between own companies; costs, rights and rollbacks; finishing; the setup, the rails and the booked receipt (with their controls); clicks through the pages of counts and shop stock; `migrations`. The snapshot is taken again, the schema check passes. 102 unit tests around the changed words and functions. In step 1, 47 PostgreSQL files and 2,618 unit, compiler and integration tests were green; those that no change here can reach were not run again.
+- Architecture without the `matrix`, `lock` and `dependency-boundaries` files: green, but for `matrix lock and legacy-process waits fail busy at their bounded deadline` (needs real Docker, as before). `scripts/check-records.sh` ran on the whole history and names nothing of this packet.
+- **Not verified:** a full run; the notices looked at by eye in a browser (their review pages are clicked through by tests); 10,000 arrivals.
 
 ## Limits
+- The refusal of opening stock on a closed day still ends with "or count again on an open day", which does not help for opening stock; the notice before the yes says what does.
+- A figure in one company stays closed when the trial brought goods into another own company, though none of them may have come here. The safe side of ruling 1; narrower would ask for the moves between the two.
 - The standard cost typed on an item is decided by the page, not the database. Example: Arrivals and Deliveries are both live, Kim reads Arrivals only and sees no standard cost; Deliveries is rolled back; Kim now sees the 7.31 typed on an item, but no average. Closing it needs an EXECUTE grant.
 - After a rollback the reads of every release a rollback ever left are asked for. With nine rollbacks the slowest of the three questions took about 0.1 s here; 10,000 arrivals were not measured.
 - A company in the books whose `stockDifferences` or `stockTransfers` is closed cannot count or move until they are opened; the notice says so.
