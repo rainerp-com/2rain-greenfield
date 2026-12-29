@@ -16,7 +16,7 @@
         {
           "file": "test/unit/formula-before-after.test.ts",
           "name": "every formula of the repository gives what it gave, to the last digit",
-          "expected": "Expected values to be strictly deep-equal"
+          "expected": "- 'absent'"
         }
       ]
     },
