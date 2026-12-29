@@ -75,7 +75,7 @@ Controls: `test/evidence/START-1.expected-red.json`, nine; 27 of older packets n
 ## Limits, said where a person meets them or here
 - Several chosen weekdays (Mon, Wed, Fri) are known to the rule and not offered by the form. Not several times a day. Closed days are not known; the form says so.
 - After a change of the company's time zone the next time still comes by the old one, once. The row says so.
-- A clock needs a person with an account of their own; the names of the local demo have none.
+- A clock needs a person with an account of their own who may stop a run or looks after the workflow. The names of the local demo (manager, buyer) are none of these, so there the lists are empty and nothing can be set by clicking; the tests make such people. The picture shows there.
 - "What your workflows did" still says "too many" above 500 steps. The list of failed runs says the same above 500 runs.
 - A workflow of an earlier version has no picture until its next release.
 - Of a workflow by the clock there is no case yet in the assistant's paid evaluation (dated exception in `workflow-triggers.test.ts`): its scorer runs on the event of a record.
@@ -85,4 +85,4 @@ Controls: `test/evidence/START-1.expected-red.json`, nine; 27 of older packets n
 The scheduler stays off, and `saveWorkflow` closed, in a signed-in store; there the database refuses such a clock as well.
 
 ## Not checked
-The live model's drafts; a browser (the parts are those every list and button uses); 10,000 clocks (the claim goes by the index `schedules_due`).
+The live model's drafts; the form of a clock in a browser (its parts are those every list and button uses; the picture was looked at on the Customize page); 10,000 clocks (the claim goes by the index `schedules_due`).

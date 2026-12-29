@@ -82,6 +82,7 @@ export async function clockPeopleScenarios(t: Steps, desk: ClockDesk) {
       texts.join(' | '),
     );
     assert.ok(texts.includes('3. Looks at the time. Then it ends.'));
+    assert.ok(texts.includes('Its clock comes due. Then 1.'));
   });
 
   await t.test('set on its row, in words, and it is hers', async () => {

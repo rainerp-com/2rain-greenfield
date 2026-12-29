@@ -3201,13 +3201,19 @@ export class PostgresCustomizationService {
         ...workflow
       }) => ({
         ...workflow,
-        ...drawnOf(readWorkflowTrace(drawn), labels || new Map()),
+        ...drawnOf(
+          readWorkflowTrace(drawn),
+          labels || new Map(),
+          eventType === CLOCK_DUE_EVENT_TYPE
+            ? 'Its clock comes due.'
+            : undefined,
+        ),
         body: shownWorkflowBody(bundle),
         trigger:
           eventType === RECEIPT_POSTED_EVENT.eventType
             ? RECEIPT_POSTED_EVENT.label
             : eventType === CLOCK_DUE_EVENT_TYPE
-              ? 'A clock, set on the list of clocks'
+              ? 'Its clock comes due'
               : recordType && condition
                 ? `Condition turned true (${condition.rearm === 'once' ? 'once' : 'each time'}): ${recordType}`
                 : recordType && fieldId && schedule
