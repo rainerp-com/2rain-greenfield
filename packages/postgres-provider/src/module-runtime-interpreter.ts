@@ -9594,6 +9594,9 @@ async function startFromPlaces(
     return input;
   }
   const target = found.value as string | null;
+  // The person may not see whom the link is about, and then only this tells
+  // that it became another since they looked.
+  noteRuleReads(() => [entity.entityId, input.recordId, fieldId, target]);
   if (!prior)
     return target === null
       ? input

@@ -20,6 +20,7 @@ import {
 } from '../../runtime/src/opened-record-run.js';
 import { readCalendarSelection } from '../../runtime/src/calendar-read.js';
 import type { SurfaceCalendar, SurfaceList } from '@north-star/canonical-model';
+import { canonicalize } from '../../canonical-model/src/canonicalize.js';
 import { comparedFigures } from '../../canonical-model/src/figure-columns.js';
 import { templateCreateSurface } from '../../runtime/src/record-template-library.js';
 import {
@@ -29,11 +30,13 @@ import {
 } from '../../canonical-model/src/document-send.js';
 import { VOID_ON_ITS_PAGE } from '../../canonical-model/src/open-item-void.js';
 import {
-  differenceWords,
+  differencesTold,
   doubtWords,
+  filledWords,
   thereWords,
   type GivenRecord,
   type RecordWithLinesLook,
+  type RecordWithLinesMade,
   type RecordWithLinesReady,
   type RecordWithLinesRequest,
 } from '../../runtime/src/record-with-lines.js';
@@ -125,7 +128,13 @@ import { capabilityChildren } from '../../domain/src/app/capability-children.js'
 import { pricedCustomer } from '../../runtime/src/priced-customer.js';
 import { referenceTargets } from '../../domain/src/app/record-references.js';
 import type { ImmediateEditDeclaration } from '../../canonical-model/src/reversibility.js';
-import { asData, type OperationsAgentToolId } from './tools.js';
+import {
+  asData,
+  OPERATIONS_AGENT_TOOLS,
+  OPERATIONS_AGENT_TOOLS_WITH_LINES,
+  type ModelToolDefinition,
+  type OperationsAgentToolId,
+} from './tools.js';
 
 // Tenant-defined scalar lookups are release-specific. Only the active
 // compiled catalog can extend the exact-identity requirement.
@@ -169,6 +178,8 @@ export interface PlanForApproval {
   readonly summary: string;
   /** Why this plan needs the person's yes, one reason per kind of step. */
   readonly reasons?: readonly string[];
+  /** The rest of them, where they are many: the person can open them all. */
+  readonly more?: readonly string[];
   readonly steps: readonly {
     readonly step: number;
     readonly operationId: string;
@@ -456,12 +467,21 @@ export class OperationsAgentSession {
   /** Currency codes the person named in the current request only. */
   #requestCurrencies = new Set<string>();
   readonly #undone = new Set<string>();
+  /** LINES-AT-ONCE-1: a press whose answer was lost, until it is known. */
+  #unsettled: RecordWithLinesRequest | undefined;
   /** Executions in commit order, and the plans the host has verified. */
   #sequence = 0;
   readonly #verified = new Set<string>();
   constructor(options: OperationsAgentSessionOptions) {
     this.#options = options;
     this.#mint = options.mintId ?? randomUUID;
+  }
+
+  /** The five tools as this host has them. */
+  get tools(): readonly ModelToolDefinition[] {
+    return this.#options.runtime.recordWithLines
+      ? OPERATIONS_AGENT_TOOLS_WITH_LINES
+      : OPERATIONS_AGENT_TOOLS;
   }
 
   /** Every plan this session executed, with its step results. */
@@ -1028,7 +1048,9 @@ export class OperationsAgentSession {
   ): Promise<PlanStep | { readonly reason: string }> {
     const { recordWithLines } = this.#options.runtime;
     const where = `step 1 (${localName(operation.operationId)})`;
-    if (!recordWithLines || effectKind(operation) !== 'createRecordEffect')
+    if (!recordWithLines)
+      throw new ToolInputError(`${where}: this operation takes no lines`);
+    if (effectKind(operation) !== 'createRecordEffect')
       throw new ToolInputError(`${where}: only a create takes lines`);
     for (const key of Object.keys(intent))
       if (!['operationId', 'values', 'relations', 'lines'].includes(key))
@@ -1100,13 +1122,31 @@ export class OperationsAgentSession {
         ),
       };
     });
-    const request: RecordWithLinesRequest = {
+    const asked = {
       entityId: catalog.operationEntity(operation),
       company: this.#options.companyId,
-      key: this.#mint(),
-      channel: 'AGENT',
+      channel: 'AGENT' as const,
       ...given(operation, intent, where),
       lines,
+    };
+    // An earlier press may have made it after all: that is asked first, under
+    // the key it had, before anything is planned anew.
+    const lost = this.#unsettled;
+    if (lost?.entityId === asked.entityId) {
+      const found = await recordWithLines.look(view, lost);
+      if (found.status === 'there' || found.status === 'busy') {
+        if (found.status === 'there') this.#unsettled = undefined;
+        return { reason: lookWords(found) };
+      }
+    }
+    const { key: lostKey, ...lostRest } = lost ?? {};
+    const request: RecordWithLinesRequest = {
+      ...asked,
+      // The very same record keeps its key, so it can only be made once.
+      key:
+        lostKey && canonicalize(lostRest as never) === canonicalize(asked)
+          ? lostKey
+          : this.#mint(),
     };
     const ready = await recordWithLines.look(view, request);
     if (ready.status !== 'ready') return { reason: lookWords(ready) };
@@ -1125,7 +1165,7 @@ export class OperationsAgentSession {
         { ...request.values },
         null,
       ),
-      warnings: ready.differs.slice(0, 20).map(differenceWords),
+      warnings: toldToModel(ready),
       together: { request, ready, operations },
     };
   }
@@ -1138,11 +1178,21 @@ export class OperationsAgentSession {
   ): Promise<StepResult> {
     const { request, ready } = step.together!;
     const at = { step: step.step, operationId: step.operation.operationId };
-    const made = await this.#options.runtime.recordWithLines!.make(
-      view,
-      request,
-      ready.seen,
-    );
+    const writer = this.#options.runtime.recordWithLines!;
+    let made: RecordWithLinesMade | RecordWithLinesLook;
+    try {
+      made = await writer.make(view, request, ready.seen);
+      if (made.status === 'busy' && !made.waiting) {
+        // The answer was lost: what stands is looked up once, by the same key.
+        this.#unsettled = request;
+        made = await writer.look(view, request);
+      }
+    } catch (error) {
+      this.#unsettled = request;
+      throw error;
+    }
+    if (made.status === 'made' || made.status === 'there')
+      this.#unsettled = undefined;
     const recordId =
       made.status === 'made'
         ? made.recordId
@@ -1159,7 +1209,9 @@ export class OperationsAgentSession {
         error:
           made.status === 'changed'
             ? `Something changed since the person read this${made.rules ? ': a value that a rule of the company reads' : ''}. Nothing was made. Plan it again and ask them.`
-            : lookWords(made as Exclude<typeof made, { status: 'made' }>),
+            : made.status === 'ready'
+              ? 'Its answer was lost, and nothing of it stands. Plan the same once more and ask them.'
+              : lookWords(made as Exclude<typeof made, { status: 'made' }>),
       };
     const record = await readRecord(
       this.#options.runtime,
@@ -2132,7 +2184,9 @@ export class OperationsAgentSession {
       throw new ToolInputError('intents must be a non-empty array');
     if (input.intents.length > 12)
       throw new ToolInputError(
-        'at most 12 steps in one plan; the lines of a new record go in `lines` of its create',
+        this.#options.runtime.recordWithLines
+          ? 'at most 12 steps in one plan; the lines of a new record go in `lines` of its create'
+          : 'at most 12 steps in one plan',
       );
     const intents = input.intents;
     if (
@@ -2362,7 +2416,13 @@ export class OperationsAgentSession {
                 ? await this.#moveWarnings(view, step.operation, step.recordId)
                 : [],
           };
-      const warned = steps.flatMap((step) => step.warnings ?? []);
+      const told = steps.map((step) =>
+        step.together ? differencesTold(step.together.ready.differs) : null,
+      );
+      const warned = steps.flatMap(
+        (step, index) => told[index]?.shown ?? step.warnings ?? [],
+      );
+      const more = told.flatMap((one) => one?.more ?? []);
       const release = releaseOf(view);
       const digest = planDigest(steps, release, this.#options.companyId);
       const only = steps.length === 1 ? steps[0] : undefined;
@@ -2391,6 +2451,7 @@ export class OperationsAgentSession {
         planId,
         summary: `${String(steps.length)} step(s)`,
         ...(reasons.length > 0 ? { reasons } : {}),
+        ...(more.length > 0 ? { more } : {}),
         steps: steps.map((step) => ({
           step: step.step,
           operationId: step.operation.operationId,
@@ -2456,15 +2517,18 @@ export class OperationsAgentSession {
       const stepClasses = ai
         ? steps.flatMap((step) => [
             confirmationClassOf(step.operation, step.risk),
-            ...(step.together?.operations ?? []).map((operation) =>
-              confirmationClassOf(
-                operation,
-                writeRisk(
-                  catalog,
+            // Every line is an act of its own: thirty of them are a bulk.
+            ...(step.together?.operations ?? []).flatMap((operation, kind) =>
+              step.together!.request.lines[kind]!.rows.map(() =>
+                confirmationClassOf(
                   operation,
-                  this.#options.immediateEdits,
-                  {},
-                  null,
+                  writeRisk(
+                    catalog,
+                    operation,
+                    this.#options.immediateEdits,
+                    {},
+                    null,
+                  ),
                 ),
               ),
             ),
@@ -3872,17 +3936,30 @@ function lookWords(
   return [...told, ...(more ? [`And ${String(more)} more.`] : [])].join(' ');
 }
 /** What the yes makes: the record's own values, and how many lines of what. */
-function togetherWords({ type, record, lines, filled }: RecordWithLinesReady) {
+function togetherWords(ready: RecordWithLinesReady) {
+  const { type, record, lines } = ready;
+  const filled = filledWords(ready);
   const kinds = lines.map(({ kind, rows }) => `${String(rows.length)} ${kind}`);
   return [
     `new ${type}${kinds.length ? ` with ${kinds.join(' and ')}` : ''}, all or nothing`,
     ...record.cells.map(({ column, value }) => `${column}: ${value}`),
     ...(filled.length
-      ? [
-          `filled in by the form: ${[...new Set(filled.map(({ column }) => column))].join(', ')}`,
-        ]
+      ? [`filled in by your own setup: ${filled.join(', ')}`]
       : []),
   ].join('. ');
+}
+/** The differences for the model, which has sent the values itself: the first of
+ * them, and how many more the person reads. */
+function toldToModel({ differs }: RecordWithLinesReady): readonly string[] {
+  const { shown, more } = differencesTold(differs);
+  const all = [...shown, ...more];
+  const rest = all.length - 20;
+  return rest > 0
+    ? [
+        ...all.slice(0, 20),
+        `And ${String(rest)} more, left out here; the person reads them all.`,
+      ]
+    : all;
 }
 /** Every line, under the columns of all kinds. */
 function linesReview({

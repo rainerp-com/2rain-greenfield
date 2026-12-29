@@ -183,6 +183,62 @@ test('the assistant makes a record with its lines in one act', async (t) => {
       assert.deepEqual(await w.counts(), [1, 20, 10]);
     });
 
+    await t.test('an AI employee asks for many, as its owner set', async () => {
+      const recommended = (
+        await w.f.pool.query('SELECT platform.ai_settings_recommended() AS s')
+      ).rows[0].s.confirmation as Record<string, string>;
+      assert.equal(recommended.createUpdate, 'run');
+      assert.equal(recommended.bulk, 'ask');
+      const asked: PlanForApproval[] = [];
+      const plans = async (lines: number, more: object = {}) => {
+        const employee = new OperationsAgentSession({
+          runtime: w.f.app.runtime,
+          personHeaders: { cookie: 'northstar-demo-actor=manager' },
+          companyId: w.f.scope,
+          approve: (card) => {
+            asked.push(card);
+            return Promise.resolve(false);
+          },
+          aiEmployee: {
+            confirmation: () =>
+              Promise.resolve({ ...recommended, ...more } as never),
+            approvedArgument: 'approved',
+          },
+          immediateEdits: [],
+        });
+        const { content } = await employee.call(
+          'erp_plan',
+          plan(kites(lines), []) as never,
+        );
+        return String((content as { approval?: string }).approval);
+      };
+      assert.match(await plans(30), /^declined by the person/u);
+      assert.equal(asked.length, 1, 'thirty lines ran without a yes');
+      // The record and ten lines are eleven records; and nine lines are ten.
+      assert.match(await plans(10), /^declined by the person/u);
+      assert.match(await plans(9), /^runs at once/u);
+      assert.match(await plans(30, { bulk: 'run' }), /^runs at once/u);
+      assert.equal(asked.length, 2);
+    });
+
+    await t.test('every price that differs is on the card', async () => {
+      const rows = kites(25);
+      for (const row of rows) row.relations = { maker: 'BW' };
+      yes = false;
+      const { said } = await call('erp_plan', plan(rows, []));
+      yes = true;
+      const differ = cards
+        .at(-1)!
+        .reasons!.filter((one) => /^Line \d+ of Kites, Price/u.test(one));
+      assert.equal(differ.length, 25, JSON.stringify(cards.at(-1)!.reasons));
+      const { warnings } = said.steps[0] as unknown as { warnings: string[] };
+      assert.equal(warnings.length, 21);
+      assert.equal(
+        warnings[20],
+        'And 5 more, left out here; the person reads them all.',
+      );
+    });
+
     await t.test('it is a plan of its own', async () => {
       const both = plan(kites(1), []);
       const { said, isError } = await call('erp_plan', {

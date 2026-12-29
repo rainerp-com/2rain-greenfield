@@ -249,6 +249,13 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     card.appendChild(element('p', 'This needs your yes before it runs:', 'assistant-heading'));
     if (event.company) card.appendChild(element('p', 'In ' + event.company + '.', 'assistant-muted'));
     (event.reasons || []).forEach((reason) => card.appendChild(element('p', reason, 'assistant-muted')));
+    // The rest of a long list of reasons: said that it is there, and one press away.
+    if (event.more && event.more.length) {
+      const more = card.appendChild(element('details'));
+      more.setAttribute('data-assistant-more', '');
+      more.appendChild(element('summary', 'And ' + event.more.length + ' more'));
+      event.more.forEach((reason) => more.appendChild(element('p', reason, 'assistant-muted')));
+    }
     const list = card.appendChild(element('ol'));
     event.steps.forEach((step) => {
       const item = list.appendChild(element('li', step.text));

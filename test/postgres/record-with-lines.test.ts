@@ -112,6 +112,32 @@ test('a record with its lines from given values, in one press', async (t) => {
       assert.deepEqual(await w.counts(), [1, 20, 10]);
     });
 
+    await t.test('one form on two servers is made once', async () => {
+      const before = await w.counts();
+      const other = await w.secondHost();
+      try {
+        const request = w.ask();
+        const [here, there] = [
+          ready(await w.look(request)),
+          ready(await other.look(request)),
+        ];
+        const pressed = await Promise.all([
+          w.make(request, here.seen),
+          other.make(request, there.seen),
+        ]);
+        assert.deepEqual(pressed.map(({ status }) => status).sort(), [
+          'made',
+          'there',
+        ]);
+        assert.deepEqual(
+          await w.counts(),
+          before.map((n, i) => n + [1, 20, 10][i]!),
+        );
+      } finally {
+        await other.close();
+      }
+    });
+
     await t.test(
       'line 17 is wrong: nothing is made, and it is named',
       async () => {

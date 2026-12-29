@@ -17,7 +17,8 @@ import type { Pool, PoolClient } from 'pg';
 
 import {
   canonicalize,
-  DATE_TIME_VALUE_VERSION,
+  civilText,
+  parseCivil,
   type SurfaceDocumentEditor,
 } from '@north-star/canonical-model';
 import {
@@ -30,6 +31,7 @@ import {
   RECORD_WITH_LINES_LIMITS,
   type GivenDifference,
   type GivenDoubt,
+  type GivenFilled,
   type GivenMade,
   type GivenPlace,
   type GivenRecord,
@@ -63,6 +65,7 @@ import {
 import {
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
+  MAXIMUM_RELATION_TARGETS,
   type SemanticQueryGateway,
   type SemanticRecordDto,
 } from '../../runtime/src/semantic-query-gateway.js';
@@ -77,8 +80,13 @@ import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import { readCompanyCivilDays } from './company-civil-days.js';
 import { designWords } from './design-words.js';
 import { ModuleRuntimeInterpreterError } from './module-runtime-interpreter.js';
+import { oneAtATime, type OneAtATime } from './one-at-a-time.js';
 import { surfacesOf } from './page-labels.js';
 import { recordNamed } from './record-by-name.js';
+import {
+  dateTimeCell,
+  type ScalarImportField,
+} from './record-import-mapping.js';
 import {
   readRecordLabels,
   recordLabel,
@@ -110,6 +118,9 @@ const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
 const TIMES_AGAIN = 200;
 /** Of a record that was made from other values, so many differences are told. */
 const DIFFERENCES_TOLD = 20;
+/** So long a look or a press waits for another one on this host. */
+const TURN_MS = 9_500;
+type ZoneSource = NonNullable<ScalarImportField['dateTime']>;
 
 /** One kind of record of the request: the record itself, or one of its lines. */
 interface Kind {
@@ -125,6 +136,8 @@ interface Kind {
   /** By type that is linked, the fields that tell its records apart. */
   readonly codes: ReadonlyMap<string, readonly string[]>;
   readonly totals: readonly string[];
+  /** The links the design fills in where nobody gave one, with their types. */
+  readonly startedLinks: ReadonlyMap<string, string>;
 }
 const lineNumberOf = ({ editor, entityId }: Kind) =>
   editor?.lineNumberFieldId ??
@@ -144,10 +157,18 @@ interface Planned {
   readonly links: Record<string, string>;
   /** Given for a field that only the system writes: compared, never written. */
   readonly compared: Readonly<Values>;
-  /** Written by the form itself, and worth telling. */
-  readonly filled: readonly string[];
+  /** The fields and links somebody gave a value for. */
+  readonly given: ReadonlySet<string>;
   /** Different on every run without anything having changed. */
   readonly passing: ReadonlySet<string>;
+}
+/** A link of a record as it stands. */
+interface StandingLink {
+  readonly id: string;
+  readonly entityId: string;
+  /** Null: the person may not see which one, and `label` says so. */
+  readonly target: string | null;
+  readonly label?: string;
 }
 /** One question to the database, on the connection of whoever asks. */
 type Ask = (
@@ -184,6 +205,8 @@ class SaidNo extends Error {
     super(sentence);
   }
 }
+const NOT_THEIRS_TO_OPEN =
+  'You may add this but not open it, so what it becomes cannot be shown to you.';
 /** What a run finds before it makes anything: it is there already. */
 class ThereAlready extends Error {
   constructor(
@@ -272,7 +295,16 @@ const contentOf = ({ values, links, lines }: RecordWithLinesRequest) =>
 
 const isFigure = (kind: string) =>
   DECIMAL_KINDS.includes(kind) || kind === 'integerFieldType';
+/** The time on the clock, whether it is given or stored whole; else null. */
+const civilOf = (value: unknown): string | null => {
+  if (typeof value !== 'object' || value === null || !('civil' in value))
+    return null;
+  const civil = parseCivil(String(value.civil));
+  return 'code' in civil ? null : civilText(civil);
+};
 const sameValue = (kind: string, a: unknown, b: unknown): boolean => {
+  const [one, other] = [civilOf(a), civilOf(b)];
+  if (one !== null && other !== null) return one === other;
   const plain = (value: unknown) =>
     isFigure(kind)
       ? (canonicalDecimal(String(value ?? '')) ?? String(value ?? ''))
@@ -294,6 +326,8 @@ export function recordWithLines(
    * and nobody may find that out by trying values against it. */
   key: Buffer,
   clock: () => Date = () => new Date(),
+  /** One for each host. */
+  inTurn: OneAtATime = oneAtATime(TURN_MS),
 ): RecordWithLinesGateway {
   type OperationView = Parameters<typeof operations.invoke>[0];
 
@@ -492,6 +526,12 @@ export function recordWithLines(
         parentRelationId: parent,
         codes,
         totals: parent === null ? totals : [],
+        startedLinks: new Map(
+          startingValues(create.inputContract.resolvedValues).flatMap(
+            ({ fieldId, linkTo }) =>
+              linkTo === undefined ? [] : [[fieldId, linkTo] as const],
+          ),
+        ),
         label:
           parent === null
             ? null
@@ -592,7 +632,14 @@ export function recordWithLines(
       const values: Values = {};
       const links: Record<string, string> = {};
       const compared: Values = {};
-      const filled: string[] = [];
+      const givenHere = new Set(
+        [
+          ...Object.entries(given.values ?? {}),
+          ...Object.entries(given.links ?? {}),
+        ].flatMap(([key, value]) =>
+          value === null || value === '' ? [] : [key],
+        ),
+      );
       const passing = new Set<string>();
       const id = line === null ? recordId : lineIdOf(recordId, part);
       const system = systemFields(contract);
@@ -629,7 +676,9 @@ export function recordWithLines(
           continue;
         }
         const typed = typedValue(field, raw, {
-          civil: civil.has(fieldId),
+          zoneSource: civil.get(fieldId),
+          company: request.company,
+          dayOnly: kind.form.get(fieldId)?.dateOnly === true,
           option: (optionId) => words.value(fieldId, optionId),
           choice: kind.form.get(fieldId)?.presentation,
         });
@@ -669,10 +718,17 @@ export function recordWithLines(
         const own = contract.fields.find((f) => f.fieldId === fieldId);
         const value = own && declaredDefault(field, now, days);
         if (value === undefined) continue;
-        const typed = typedValue(own!, value, { civil: civil.has(fieldId) });
+        const typed = typedValue(
+          own!,
+          defaultText(value, field, own!, civil.has(fieldId)),
+          {
+            zoneSource: civil.get(fieldId),
+            company: request.company,
+            dayOnly: field.dateOnly === true,
+          },
+        );
         if ('reason' in typed) continue;
         values[fieldId] = typed.value;
-        filled.push(fieldId);
         if (field.defaultNow) passing.add(fieldId);
       }
       if (line !== null) {
@@ -718,7 +774,7 @@ export function recordWithLines(
           values,
           links,
           compared,
-          filled,
+          given: givenHere,
           passing,
         });
     };
@@ -742,25 +798,65 @@ export function recordWithLines(
     entityId: string,
     recordId: string,
     includeArchived = false,
+    /** The links it is asked to state beside its values. */
+    links: readonly string[] = [],
   ): Promise<SemanticRecordDto | undefined> => {
     const query = pinnedRecordReadQuery(view, entityId);
     if (query?.queryType !== 'get') return undefined;
     const scope = query.legalEntityScope;
-    const { outcome, records } = await queries.invoke(view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: query.queryId,
-      arguments: {
-        recordId,
-        ...(includeArchived && { includeArchived }),
-        ...(scope && {
-          [scope.operand.parameterId]:
-            scope.cardinality === 'exactlyOne' ? company : [company],
-        }),
-      },
-    });
-    return outcome === 'exact'
-      ? records.find((record) => record.recordId === recordId)
-      : undefined;
+    let relationLabels: NonNullable<SemanticRecordDto['relationLabels']> = {};
+    let found: SemanticRecordDto | undefined;
+    for (
+      let at = 0;
+      at === 0 || at < links.length;
+      at += MAXIMUM_RELATION_TARGETS
+    ) {
+      const relationTargets = links.slice(at, at + MAXIMUM_RELATION_TARGETS);
+      const { outcome, records } = await queries.invoke(view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: query.queryId,
+        arguments: {
+          recordId,
+          ...(includeArchived && { includeArchived }),
+          ...(relationTargets.length && { relationTargets }),
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company],
+          }),
+        },
+      });
+      found =
+        outcome === 'exact'
+          ? records.find((record) => record.recordId === recordId)
+          : undefined;
+      if (!found) return undefined;
+      relationLabels = { ...relationLabels, ...found.relationLabels };
+    }
+    return found && links.length ? { ...found, relationLabels } : found;
+  };
+  /** Each linked record by its name, as this person may open it. */
+  const namesOf = async (
+    view: RequestRuntimeView,
+    company: string,
+    links: Iterable<{ readonly entityId: string; readonly target: string }>,
+  ): Promise<(entityId: string, target: string) => string> => {
+    const byType = new Map<string, Set<string>>();
+    for (const { entityId, target } of links)
+      byType.set(
+        entityId,
+        (byType.get(entityId) ?? new Set<string>()).add(target),
+      );
+    const names = new Map<string, string>();
+    for (const [entityId, ids] of byType)
+      for (const [id, label] of await readRecordLabels(
+        queries,
+        view,
+        entityId,
+        [...ids],
+        company,
+      ))
+        names.set(`${entityId}/${id}`, label);
+    return (entityId, target) => names.get(`${entityId}/${target}`)!;
   };
   const opened = async (
     view: RequestRuntimeView,
@@ -873,6 +969,30 @@ export function recordWithLines(
 
   type Stored = Map<Planned, SemanticRecordDto>;
 
+  /** The record with the links that the design filled in: a create says its
+   * values back and no link. */
+  const withStarted = async (
+    view: RequestRuntimeView,
+    { company }: RecordWithLinesRequest,
+    { kind, links, recordId }: Planned,
+    row: SemanticRecordDto,
+    again = false,
+  ): Promise<SemanticRecordDto> => {
+    const started = [...kind.startedLinks.keys()].filter((id) => !links[id]);
+    if (!started.length && !again) return row;
+    const found = await readOne(
+      view,
+      company,
+      kind.entityId,
+      recordId,
+      false,
+      started,
+    );
+    if (found) return found;
+    if (!started.length) return row;
+    throw new SaidNo(NOT_THEIRS_TO_OPEN);
+  };
+
   const makeOne = async (
     child: RequestRuntimeView,
     request: RecordWithLinesRequest,
@@ -906,10 +1026,7 @@ export function recordWithLines(
     if (done.outcome !== 'succeeded')
       throw new SaidNo('This cannot be made here.');
     // Written, and not theirs to read back: then nobody saw what it became.
-    if (!done.readBack)
-      throw new SaidNo(
-        'You may add this but not open it, so what it becomes cannot be shown to you.',
-      );
+    if (!done.readBack) throw new SaidNo(NOT_THEIRS_TO_OPEN);
     return done.readBack;
   };
 
@@ -956,11 +1073,23 @@ export function recordWithLines(
         }
       return rows;
     });
-    // The record as its lines leave it: totals are worked out with each line.
-    if (records.length > 1) {
-      const after = await opened(view, request, records[0]!.recordId);
-      if (after) stored.set(records[0]!, after);
-    }
+    // As everything leaves them: the links the design filled in, and the totals
+    // of the record itself, which are worked out with each line.
+    for (const [index, record] of records.entries())
+      try {
+        stored.set(
+          record,
+          await withStarted(
+            view,
+            request,
+            record,
+            stored.get(record)!,
+            index === 0 && records.length > 1,
+          ),
+        );
+      } catch (error) {
+        throw new RefusedAt(record, error);
+      }
     return { stored, read };
   };
 
@@ -1029,6 +1158,7 @@ export function recordWithLines(
       details?.fieldId,
       ...anchorsOf(details?.fieldAnchors),
     ].find((id): id is string => typeof id === 'string' && columns.has(id));
+    const field = contract.fields.find(({ fieldId }) => fieldId === at);
     return {
       ...place,
       column: at ? kind.column(at) : null,
@@ -1040,13 +1170,18 @@ export function recordWithLines(
             : code === 'MODULE_REQUIRED_FIELD_MISSING' ||
                 code === 'MODULE_REQUIRED_RELATION_MISSING'
               ? 'This value is required.'
-              : code === 'MODULE_FIELD_VALUE_INVALID'
-                ? 'This value does not fit here: it is too long, or not of the right kind.'
-                : code === 'MODULE_UNIQUE_VIOLATION' && at
-                  ? 'Another record, or an earlier line here, already has this value, and it must be different on each.'
-                  : code === 'MODULE_RELATION_VIOLATION'
-                    ? 'This record cannot be linked here: it is archived, or of another company.'
-                    : String(message))),
+              : code === 'MODULE_FIELD_VALUE_INVALID' &&
+                  field?.fieldKind === 'dateTimeFieldType'
+                ? details?.reason
+                  ? String(message)
+                  : instantWords(field)
+                : code === 'MODULE_FIELD_VALUE_INVALID'
+                  ? 'This value does not fit here: it is too long, or not of the right kind.'
+                  : code === 'MODULE_UNIQUE_VIOLATION' && at
+                    ? 'Another record, or an earlier line here, already has this value, and it must be different on each.'
+                    : code === 'MODULE_RELATION_VIOLATION'
+                      ? 'This record cannot be linked here: it is archived, or of another company.'
+                      : String(message))),
     };
   };
 
@@ -1060,40 +1195,22 @@ export function recordWithLines(
     asked: ReadonlyMap<string, readonly GivenDifference[]>,
   ): Promise<RecordWithLinesReady> => {
     const words = designWords(view, request.entityId);
-    const linkedIds = new Map<string, Set<string>>();
-    const targets = (record: Planned) => [
-      ...Object.entries(record.links)
-        .filter(([id]) => id !== record.kind.parentRelationId)
-        .map(([id, target]) => ({
-          id,
-          target,
-          entityId: record.kind.create.inputContract.relationInputs.find(
-            (link) => link.relationId === id,
-          )!.targetEntityId!,
-        })),
-      ...Object.entries(record.values).flatMap(([id, target]) => {
-        const entityId = pointsTo(view, record.kind.form.get(id));
-        return entityId && typeof target === 'string'
-          ? [{ id, target, entityId }]
-          : [];
-      }),
-    ];
-    for (const record of records)
-      for (const { entityId, target } of targets(record))
-        linkedIds.set(
-          entityId,
-          (linkedIds.get(entityId) ?? new Set()).add(target),
-        );
-    const names = new Map<string, string>();
-    for (const [entityId, ids] of linkedIds)
-      for (const [id, label] of await readRecordLabels(
-        queries,
-        view,
-        entityId,
-        [...ids],
-        request.company,
-      ))
-        names.set(`${entityId}/${id}`, label);
+    const targets = (record: Planned) => linksOf(view, record, stored);
+    const name = await namesOf(
+      view,
+      request.company,
+      records.flatMap((record) =>
+        targets(record).flatMap(({ entityId, target }) =>
+          target === null ? [] : [{ entityId, target }],
+        ),
+      ),
+    );
+    const linkWords = ({
+      entityId,
+      target,
+      label,
+    }: ReturnType<typeof targets>[number]) =>
+      target === null ? label! : name(entityId, target);
     const cellsOf = (record: Planned): GivenMade => {
       const { kind } = record;
       const contract = kind.create.inputContract;
@@ -1109,9 +1226,9 @@ export function recordWithLines(
       ]);
       return {
         cells: [
-          ...links.map(({ id, entityId, target }) => ({
-            column: kind.column(id),
-            value: names.get(`${entityId}/${target}`)!,
+          ...links.map((link) => ({
+            column: kind.column(link.id),
+            value: linkWords(link),
           })),
           ...[...shown].flatMap((id) => {
             const value = row.values[id];
@@ -1119,14 +1236,47 @@ export function recordWithLines(
               value === '' ||
               links.some((link) => link.id === id) ||
               contract.relationInputs.some((r) => r.relationId === id) ||
-              id === lineNumberOf(kind) ||
-              kind.editor?.createValues?.some((v) => v.fieldId === id) ||
-              kind.editor?.lineCreateValues?.some((v) => v.fieldId === id)
+              writtenByForm(kind, id)
               ? []
               : [{ column: kind.column(id), value: said(words, id, value) }];
           }),
         ],
       };
+    };
+    /** Everything that nobody gave and that the design put there. */
+    const filledOf = (record: Planned): GivenFilled[] => {
+      const { kind, place, given } = record;
+      const contract = kind.create.inputContract;
+      const row = stored.get(record)!;
+      const system = systemFields(contract);
+      const links = targets(record);
+      return [
+        ...links
+          .filter(({ id }) => !given.has(id))
+          .map((link) => ({
+            ...place,
+            column: kind.column(link.id),
+            value: linkWords(link),
+          })),
+        ...contract.fields.flatMap(({ fieldId: id }) => {
+          const value = row.values[id];
+          return value == null ||
+            value === '' ||
+            given.has(id) ||
+            system.has(id) ||
+            links.some((link) => link.id === id) ||
+            contract.relationInputs.some((r) => r.relationId === id) ||
+            writtenByForm(kind, id)
+            ? []
+            : [
+                {
+                  ...place,
+                  column: kind.column(id),
+                  value: said(words, id, value),
+                },
+              ];
+        }),
+      ];
     };
     const differs = records.flatMap((record) => [
       ...differencesOf(record, stored.get(record)!, words),
@@ -1146,15 +1296,45 @@ export function recordWithLines(
         };
       }),
       differs,
-      filled: records.flatMap(({ kind, place, filled, values }) =>
-        filled.map((id) => ({
-          ...place,
-          column: kind.column(id),
-          value: said(words, id, values[id]),
-        })),
-      ),
+      filled: records.flatMap(filledOf),
       seen: seenOf(view, request, records, stored, differs, read),
     };
+  };
+
+  /** Every link of a record as it stands: the given ones, and those the design
+   * filled in. One the person may not see has words and no ID. */
+  const linksOf = (
+    view: RequestRuntimeView,
+    record: Planned,
+    stored: Stored,
+  ): readonly StandingLink[] => {
+    const { kind, links, values } = record;
+    const { relationInputs, fields } = kind.create.inputContract;
+    const row = stored.get(record)!;
+    const given = Object.entries(links)
+      .filter(([id]) => id !== kind.parentRelationId)
+      .map(([id, target]) => ({
+        id,
+        target,
+        entityId: relationInputs.find(({ relationId }) => relationId === id)!
+          .targetEntityId!,
+      }));
+    const started = [...kind.startedLinks].flatMap(
+      ([id, entityId]): StandingLink[] => {
+        const { recordId, label } = row.relationLabels?.[id] ?? {};
+        if (links[id]) return [];
+        if (recordId) return [{ id, entityId, target: recordId }];
+        return label ? [{ id, entityId, target: null, label }] : [];
+      },
+    );
+    const named = fields.flatMap(({ fieldId: id }): StandingLink[] => {
+      const entityId = pointsTo(view, kind.form.get(id));
+      const target = row.values[id] ?? values[id];
+      return entityId && typeof target === 'string' && target
+        ? [{ id, target, entityId }]
+        : [];
+    });
+    return [...given, ...started, ...named];
   };
 
   /** Beside a figure somebody gave stands what the design would have written:
@@ -1188,6 +1368,7 @@ export function recordWithLines(
                 given: said(words, fieldId, row.values[fieldId] ?? given),
                 ours: said(words, fieldId, ours),
                 kept: 'given',
+                ...figure(kindOf(fieldId)),
               },
             ];
       }),
@@ -1205,74 +1386,139 @@ export function recordWithLines(
                 given: shortened(String(given)),
                 ours: ours === null ? 'empty' : said(words, id, ours),
                 kept: 'ours',
+                ...figure(kindOf(id)),
               },
             ];
       }),
     ];
   };
 
-  /** A given text, date or choice keeps no second value beside it, so what the
-   * design would have written is found by leaving it out once. */
+  /** A given text, date, choice or link keeps no second value beside it, so
+   * what the design would have written is found by leaving it out once. */
   const askedAnew = async (
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
     records: readonly Planned[],
     as: Identity,
   ): Promise<ReadonlyMap<string, readonly GivenDifference[]>> => {
-    const silent = ({ kind }: Planned) =>
+    const typed = ({ kind, values, links }: Planned) =>
       startingValues(kind.create.inputContract.resolvedValues)
-        .filter((rule) => rule.referenceValueFieldId === undefined)
+        .filter(
+          (rule) =>
+            rule.referenceValueFieldId === undefined &&
+            (rule.linkTo === undefined
+              ? values[rule.fieldId] != null
+              : links[rule.fieldId] !== undefined),
+        )
         .map(({ fieldId }) => fieldId as string);
-    const typed = (record: Planned) =>
-      silent(record).filter((id) => record.values[id] != null);
     if (!records.some((record) => typed(record).length)) return new Map();
-    const without = records.map((record) => ({
-      ...record,
-      values: Object.fromEntries(
-        Object.entries(record.values).filter(
-          ([id]) => !typed(record).includes(id),
-        ),
-      ),
-    }));
-    let stored: Stored;
+    const without = records.map((record): Planned => {
+      const left = new Set(typed(record));
+      const rest = <T>(all: Readonly<Record<string, T>>) =>
+        Object.fromEntries(Object.entries(all).filter(([id]) => !left.has(id)));
+      return {
+        ...record,
+        values: rest(record.values),
+        links: rest(record.links),
+      };
+    });
+    const context = trustedContextForRequestRuntimeView(view);
+    /** By the ID of the record; missing: it cannot stand without them. */
+    let ours: ReadonlyMap<string, SemanticRecordDto>;
     try {
-      ({ stored } = await rehearseGivenRecord(
+      const { stored } = await rehearseGivenRecord(
         pool,
-        trustedContextForRequestRuntimeView(view),
+        context,
         randomUUID(),
         () => run(view, request, without, as, false),
-      ));
+      );
+      ours = new Map([...stored].map(([{ recordId }, row]) => [recordId, row]));
     } catch (error) {
       if (!(error instanceof RefusedAt) || uncertainFailure(error.cause))
         throw error;
-      // It cannot stand without the given value, so there is nothing of ours.
-      return new Map();
+      // One of them cannot stand without what was given. The others are asked
+      // all the same, each by itself, or their differences would be untold.
+      const each = new Map<string, SemanticRecordDto>();
+      await rehearseRecordWrites(
+        pool,
+        context,
+        randomUUID(),
+        async () => {
+          for (const [index, record] of without.entries()) {
+            const make = (one: Planned) =>
+              withRecordWriterChildRequest(view, (child) =>
+                makeOne(child, request, one, as),
+              );
+            try {
+              const row = await make(record);
+              each.set(
+                record.recordId,
+                await withStarted(view, request, record, row),
+              );
+            } catch (refused) {
+              // A fault is thrown, a refusal is no answer.
+              doubtOf(record, refused);
+              await make(records[index]!).catch((again: unknown) =>
+                doubtOf(record, again),
+              );
+            }
+          }
+        },
+        GIVEN_RECORD_LIMITS,
+      );
+      ours = each;
     }
     const words = designWords(view, request.entityId);
+    const name = await namesOf(
+      view,
+      request.company,
+      records.flatMap(({ kind, links, recordId }) =>
+        [...kind.startedLinks].flatMap(([id, entityId]) =>
+          [
+            links[id],
+            links[id] && ours.get(recordId)?.relationLabels?.[id]?.recordId,
+          ].flatMap((target) => (target ? [{ entityId, target }] : [])),
+        ),
+      ),
+    );
     return new Map(
-      records.map((record, index) => {
-        const { kind, place, values } = record;
-        const row = stored.get(without[index]!)!;
-        return [
-          record.recordId,
-          typed(record).flatMap((id): GivenDifference[] => {
-            const ours = row.values[id];
-            const { fieldKind } = kind.create.inputContract.fields.find(
-              ({ fieldId }) => fieldId === id,
-            )!;
-            return ours == null || sameValue(fieldKind, values[id], ours)
+      records.map((record) => {
+        const { kind, place, values, links, recordId } = record;
+        const row = ours.get(recordId);
+        const told = (id: string): GivenDifference[] => {
+          const one = { ...place, column: kind.column(id) };
+          const entityId = kind.startedLinks.get(id);
+          if (entityId !== undefined) {
+            const target = row?.relationLabels?.[id]?.recordId;
+            // Not theirs to see: that it differs would tell them of it.
+            return !target || target === links[id]
               ? []
               : [
                   {
-                    ...place,
-                    column: kind.column(id),
-                    given: said(words, id, values[id]),
-                    ours: said(words, id, ours),
+                    ...one,
+                    given: name(entityId, links[id]!),
+                    ours: name(entityId, target),
                     kept: 'given',
                   },
                 ];
-          }),
-        ];
+          }
+          const value = row?.values[id];
+          const { fieldKind } = kind.create.inputContract.fields.find(
+            ({ fieldId }) => fieldId === id,
+          )!;
+          return value == null || sameValue(fieldKind, values[id], value)
+            ? []
+            : [
+                {
+                  ...one,
+                  given: said(words, id, values[id]),
+                  ours: said(words, id, value),
+                  kept: 'given',
+                  ...figure(fieldKind),
+                },
+              ];
+        };
+        return [recordId, typed(record).flatMap(told)];
       }),
     );
   };
@@ -1298,7 +1544,7 @@ export function recordWithLines(
           view.release.contentHash,
           company,
           records.map((record) => {
-            const { kind, recordId, links, passing } = record;
+            const { kind, recordId, passing } = record;
             const given = new Set(
               kind.create.inputContract.assignedFields?.map(
                 ({ fieldId }) => fieldId,
@@ -1307,7 +1553,10 @@ export function recordWithLines(
             return [
               kind.create.operationId,
               recordId,
-              links,
+              linksOf(view, record, stored).map(({ id, target, label }) => [
+                id,
+                target ?? label,
+              ]),
               Object.fromEntries(
                 Object.entries(stored.get(record)!.values).filter(
                   ([id]) => !given.has(id) && !passing.has(id),
@@ -1342,9 +1591,8 @@ export function recordWithLines(
     return {
       ...there,
       other: {
-        differs: record
-          ? await otherwiseThere(view, request, kinds, record)
-          : [],
+        differs: [],
+        ...(record && (await otherwiseThere(view, request, kinds, record))),
       },
     };
   };
@@ -1354,33 +1602,77 @@ export function recordWithLines(
     request: RecordWithLinesRequest,
     kinds: readonly Kind[],
     header: SemanticRecordDto,
-  ): Promise<readonly GivenDifference[]> => {
+  ): Promise<NonNullable<RecordWithLinesThere['other']>> => {
     const words = designWords(view, request.entityId);
     const { records } = await planned(view, request, kinds, header.recordId);
     const found: GivenDifference[] = [];
+    const told = () => ({
+      differs: found.slice(0, DIFFERENCES_TOLD),
+      ...(found.length > DIFFERENCES_TOLD && { more: true as const }),
+    });
     const noLine = 'no such line';
-    for (const { kind, place, recordId, values, filled } of records) {
-      if (found.length >= DIFFERENCES_TOLD) return found;
+    for (const {
+      kind,
+      place,
+      recordId,
+      values,
+      links,
+      given: typed,
+    } of records) {
+      if (found.length > DIFFERENCES_TOLD) return told();
+      const linked = Object.entries(links).filter(
+        ([id]) => id !== kind.parentRelationId,
+      );
       const row =
-        place.line === null
+        place.line === null && !linked.length
           ? header
-          : await readOne(view, request.company, kind.entityId, recordId);
+          : await readOne(
+              view,
+              request.company,
+              kind.entityId,
+              recordId,
+              place.line === null,
+              linked.map(([id]) => id),
+            );
       if (!row) {
         found.push({ ...place, given: 'a line', ours: noLine, kept: 'ours' });
         continue;
       }
+      for (const [id, target] of linked) {
+        const { recordId: there, label } = row.relationLabels?.[id] ?? {};
+        // Not theirs to see: that it differs would tell them of it.
+        if (there === target || (!there && label)) continue;
+        const { targetEntityId: entityId } =
+          kind.create.inputContract.relationInputs.find(
+            ({ relationId }) => relationId === id,
+          )!;
+        const name = await namesOf(
+          view,
+          request.company,
+          [target, there].flatMap((one) =>
+            one ? [{ entityId: entityId!, target: one }] : [],
+          ),
+        );
+        found.push({
+          ...place,
+          column: kind.column(id),
+          given: name(entityId!, target),
+          ours: there ? name(entityId!, there) : 'empty',
+          kept: 'ours',
+        });
+      }
       const given = request.lines.find((one) => one.entityId === kind.entityId);
-      const typed = Object.keys(
+      for (const id of Object.keys(
         (place.line === null ? request : given?.rows[place.line - 1])?.values ??
           {},
-      );
-      for (const id of typed) {
+      )) {
         const ours = row.values[id];
         if (
           ours === undefined ||
           row.withheldFieldIds?.includes(id) ||
           !Object.hasOwn(values, id) ||
-          filled.includes(id)
+          // Given empty: what the design put there is no other value.
+          !typed.has(id)
         )
           continue;
         const { fieldKind } = kind.create.inputContract.fields.find(
@@ -1416,7 +1708,7 @@ export function recordWithLines(
           kept: 'ours',
         });
     }
-    return found.slice(0, DIFFERENCES_TOLD);
+    return told();
   };
 
   type Prepared = {
@@ -1497,6 +1789,17 @@ export function recordWithLines(
   /** One step from its beginning; what is found on the way that is neither a
    * record made nor a refusal begins it again once. */
   const step = async <T>(
+    view: RequestRuntimeView,
+    request: RecordWithLinesRequest,
+    work: (found: Prepared) => Promise<T>,
+  ): Promise<T | RecordWithLinesThere | RecordWithLinesRefused> =>
+    (await inTurn(() => stepNow(view, request, work))) ?? {
+      status: 'busy',
+      waiting: true,
+      reason:
+        'Another record with its lines is being made here now, and one is made at a time. Nothing of this one was begun: try again in a moment.',
+    };
+  const stepNow = async <T>(
     view: RequestRuntimeView,
     request: RecordWithLinesRequest,
     work: (found: Prepared) => Promise<T>,
@@ -1651,16 +1954,32 @@ function pointsTo(
     : undefined;
 }
 
-/** The date-times that are kept as a day and a time of a place (ADR-0087). */
-const civilFields = (view: RequestRuntimeView): ReadonlySet<string> =>
-  new Set(
+/** What the form writes by itself and no person reads as a value. */
+const writtenByForm = (kind: Kind, id: string): boolean =>
+  id === lineNumberOf(kind) ||
+  [
+    ...(kind.editor?.createValues ?? []),
+    ...(kind.editor?.lineCreateValues ?? []),
+  ].some(({ fieldId }) => fieldId === id);
+const figure = (kind: string) =>
+  isFigure(kind) ? { figure: true as const } : {};
+
+/** The date-times that are kept as a day and a time of a place (ADR-0087), and
+ * whose clock each of them is read by. */
+const civilFields = (
+  view: RequestRuntimeView,
+): ReadonlyMap<string, ZoneSource> =>
+  new Map(
     (
       (
         view.projections.surface.payload as {
-          readonly dateTimeBindings?: readonly { readonly fieldId: string }[];
+          readonly dateTimeBindings?: readonly {
+            readonly fieldId: string;
+            readonly zoneSource: { readonly kind: ZoneSource };
+          }[];
         }
       ).dateTimeBindings ?? []
-    ).map(({ fieldId }) => fieldId),
+    ).map(({ fieldId, zoneSource }) => [fieldId, zoneSource.kind]),
   );
 
 const anchorsOf = (text: string | undefined): readonly unknown[] => {
@@ -1679,7 +1998,9 @@ const said = (
 ): string =>
   typeof value === 'object' && value !== null
     ? 'civil' in value
-      ? String(value.civil).slice(0, 16).replace('T', ' ')
+      ? String(value.civil)
+          .replace(/(:\d{2})(?::00(?:\.0+)?|(:\d{2})\.0+)$/u, '$1$2')
+          .replace('T', ' ')
       : JSON.stringify(value)
     : words.value(fieldId, value);
 
@@ -1688,15 +2009,33 @@ function typedValue(
   field: Fields[number],
   raw: ImmutableJsonValue,
   as: {
-    readonly civil: boolean;
+    /** Set where the moment is kept as a place's own clock shows it. */
+    readonly zoneSource: ZoneSource | undefined;
+    readonly company: string;
+    /** The form asks this moment as a day alone. */
+    readonly dayOnly: boolean;
     readonly option?: (optionId: string) => string;
     readonly choice?: SurfaceEditorField['presentation'];
   },
 ): { readonly value: ImmutableJsonValue } | { readonly reason: string } {
   const { fieldKind, enumOptionIds } = field;
+  if (fieldKind === 'dateTimeFieldType' && as.zoneSource) {
+    // The very reading of the file import, and the create's own of the text:
+    // whole or not at all, since a zone cut off makes it another moment.
+    const value = dateTimeCell(
+      as.zoneSource,
+      typeof raw === 'object' ? JSON.stringify(raw) : String(raw),
+      as.company,
+    );
+    const civil = value && parseCivil(value.civil as string);
+    return !civil || 'code' in civil
+      ? {
+          reason: `${civil && 'code' in civil ? civil.message : 'Enter a date and time as YYYY-MM-DDTHH:MM.'} It is the time on the clock of the place itself, without “Z” and without an offset.`,
+        }
+      : { value };
+  }
   if (typeof raw === 'object')
-    return fieldKind === 'addressFieldType' ||
-      (fieldKind === 'dateTimeFieldType' && as.civil)
+    return fieldKind === 'addressFieldType'
       ? { value: raw }
       : { reason: 'Give one plain value.' };
   if (fieldKind === 'booleanFieldType')
@@ -1708,6 +2047,9 @@ function typedValue(
   if (typeof raw === 'boolean') return { reason: 'Give one plain value.' };
   const text = String(raw);
   if (isFigure(fieldKind)) {
+    // More digits than a number of the computer holds: it is another one now.
+    if (typeof raw === 'number' && text.replace(/\D/gu, '').length > 15)
+      return { reason: 'Give a number of so many digits as text.' };
     const { precision, scale } = field.bounds;
     const whole = fieldKind === 'integerFieldType';
     const value = canonicalDecimal(text);
@@ -1746,23 +2088,41 @@ function typedValue(
           reason: `“${shortened(text)}” is not one of its choices: ${shortened(offered.map(({ label }) => label).join(', '))}.`,
         };
   }
+  // A day where the form asks a day; else the whole moment as it is written.
   if (fieldKind === 'dateTimeFieldType')
-    return as.civil
-      ? {
-          value: {
-            schemaVersion: DATE_TIME_VALUE_VERSION,
-            civil: text.slice(0, 16),
-          },
-        }
-      : {
-          value:
-            field.temporal.timezoneSemantics === 'utcInstant'
-              ? utcControlValue(text, field.temporal.precision)
-              : text,
-        };
+    return {
+      value:
+        as.dayOnly &&
+        field.temporal.timezoneSemantics === 'utcInstant' &&
+        /^\d{4}-\d{2}-\d{2}$/u.test(text)
+          ? utcControlValue(text, field.temporal.precision)
+          : text,
+    };
   return {
     value: fieldKind === 'textFieldType' ? text.replace(/\r\n?/gu, '\n') : text,
   };
 }
 const onlyOne = <T>(found: readonly T[]): T | undefined =>
   found.length === 1 ? found[0] : undefined;
+/** How a moment is written that is kept as one instant. */
+const instantWords = ({ temporal }: Fields[number]): string => {
+  const part = temporal.precision === 'millisecond' ? '.000' : '';
+  return temporal.timezoneSemantics === 'utcInstant'
+    ? `Give the whole date and time in UTC, such as 2026-12-10T15:00:00${part}Z.`
+    : `Give the whole date and time with its offset, such as 2026-12-10T15:00:00${part}-07:00.`;
+};
+/** The form's own value for a moment, as it is typed: midnight where a place's
+ * clock is meant, and never the instant of UTC read off as if it were one. */
+const defaultText = (
+  value: ImmutableJsonValue,
+  form: SurfaceEditorField,
+  field: Fields[number],
+  civil: boolean,
+): ImmutableJsonValue =>
+  field.fieldKind !== 'dateTimeFieldType' || typeof value !== 'string'
+    ? value
+    : civil && form.defaultDaysFromToday !== undefined
+      ? `${value.slice(0, 10)}T00:00`
+      : field.temporal.precision === 'second'
+        ? value.replace(/\.000Z$/u, 'Z')
+        : value;
