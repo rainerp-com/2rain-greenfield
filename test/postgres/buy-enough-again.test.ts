@@ -6,7 +6,6 @@
  * out by hand: 21 used in 7 days + 5 spare - 8 there = 18, so 20.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { buyingOrders } from '../../packages/postgres-provider/src/buying-orders.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -25,6 +24,7 @@ import {
   ns,
   ORDER,
 } from '../helpers/part-for-record-designs.js';
+import { waitingSteps } from '../helpers/waiting-stock-steps.js';
 import { partForRecordService } from '../helpers/part-for-record-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -50,7 +50,7 @@ test(
           pool,
         );
         try {
-          await partForRecordBooks(w, pool);
+          const { books } = await partForRecordBooks(w, pool);
           const p = buyingPages(w, pool);
           const plan = buyingPages(w, pool, 'plan');
           const m = madeSteps(w);
@@ -266,129 +266,29 @@ test(
           await t.test(
             'what came back, a voided shipment, a move and a count are no use',
             async () => {
-              const { slip } = await s.used(wax, '108', '90');
-              const before = (await both('WAX')).how!;
-              assert.match(before, /90 EA left stock in the 30 days/u);
-              // Thirty of the ninety are put back.
-              const [line] = await w.linesOf(`${JOB}_lines_stock_slip`, slip);
-              const back = w.succeeded(
-                await w.press(s.stock.putBackOperationId, {
-                  recordId: slip,
-                  quantities: [{ lineId: line!, quantity: '30' }],
-                }),
-              );
-              await w.posted(s.stock.returnOperationId, back.recordId);
-              const at = new Date().toISOString();
-              const second = await w.place('SECOND');
-              const document = async (
-                type: string,
-                quantity: string,
-                places: Record<string, string>,
-              ) => {
-                const id = randomUUID();
-                await w.world.create(
-                  'inventory_transaction',
-                  {
-                    actor_id: 'fixture',
-                    effective_at: at,
-                    recorded_at: at,
-                    reason_code: 'SCRAP',
-                    reason_narrative: 'Fell off the shelf',
-                    source_id: id,
-                    source_type: 'inventoryTransaction',
-                    state: `${ns}option.inventory_transaction_state_draft`,
-                    type: `${ns}option.inventory_transaction_type_${type}`,
-                  },
-                  {},
-                  id,
-                );
-                await w.world.create(
-                  'inventory_transaction_line',
-                  {
-                    item_id: wax,
-                    line_number: '1',
-                    quantity,
-                    unit_id: 'EA',
-                    ...places,
-                  },
-                  { transaction: id },
-                );
-                await w.posted(`${ns}operation.inventory_transaction_post`, id);
-              };
-              await document('transfer', '7', {
-                from_location_id: w.main,
-                to_location_id: second,
-              });
-              // Counted: four fewer than there should be.
-              const count = randomUUID();
-              await w.world.create(
-                'stock_count',
-                {
-                  kind: `${ns}option.stock_count_kind_initial`,
-                  state: `${ns}option.stock_count_state_draft`,
-                  location_id: second,
-                  counted_at: at,
-                  reason_code: 'PHYSICAL_COUNT',
-                  reason_narrative: 'Monthly count',
-                  count_type: `${ns}option.stock_count_count_type_opening`,
-                  counting_mode: `${ns}option.stock_count_counting_mode_open`,
-                },
-                {},
-                count,
-              );
-              await w.world.create(
-                'stock_count_line',
-                {
-                  line_number: '1',
-                  item_id: wax,
-                  unit_id: 'EA',
-                  physical_quantity: '3',
-                  expected_quantity: '0',
-                  counted_quantity: '0',
-                  variance_quantity: '0',
-                },
-                { session: count },
-              );
-              for (const [index, step] of ['start', 'review'].entries())
-                w.succeeded(
-                  await w.world.invoke(`stock_count_${step}`, {
-                    recordId: count,
-                    expectedRevision: index + 1,
-                  }),
-                );
-              await w.posted(`${ns}operation.stock_count_post`, count);
-              // Shipped and voided: a correction of a shipment is posted as one
-              // with the other sign. Both stand as the posting service writes
-              // them, beside a real one of this item.
+              await s.used(wax, '138', '90');
+              await books.enable(s.stock.returnOperationId);
+              // Thirty more are taken, and put back.
+              const slip = await s.take(wax, '30');
+              await waitingSteps(w).putBack(slip);
+              // A company that keeps stock in its books cannot move or count by hand
+              // yet, and has no built-in order here to ship. So these stand as the
+              // posting service writes them, beside the 90 really taken: seven
+              // moved, four fewer counted, and twelve shipped and voided, which is
+              // posted as a shipment with the other sign.
               const { name } = s.movements;
-              const client = await pool.connect();
-              try {
-                await client.query('BEGIN');
-                await client.query(
-                  'SET LOCAL session_replication_role = replica',
-                );
-                const { rowCount } = await client.query(
-                  `INSERT INTO ${name}
-                     SELECT (jsonb_populate_record(NULL::${name}, to_jsonb(one) || jsonb_build_object(
-                              'record_id', gen_random_uuid(),
-                              $2::text, sign.delta, $3::text, $4::text,
-                              $5::text, gen_random_uuid(), $6::text, gen_random_uuid()))).*
-                       FROM (SELECT * FROM ${name} WHERE ${s.moved('item_id')}::text = $1 AND ${s.moved('quantity_delta')} = -90) one,
-                            (VALUES (-12), (12)) sign(delta)`,
-                  [
-                    wax,
-                    s.moved('quantity_delta'),
-                    s.moved('posting_role'),
-                    `${ns}option.inventory_posting_role_shipment`,
-                    s.moved('source_id'),
-                    s.moved('source_line'),
-                  ],
-                );
-                assert.equal(rowCount, 2);
-                await client.query('COMMIT');
-              } finally {
-                client.release();
-              }
+              const beside = await s.again(
+                name,
+                `${s.moved('item_id')}::text = '${wax}' AND ${s.moved('quantity_delta')} = -90`,
+                `(VALUES ('transfer', -7), ('transfer', 7), ('count', -4),
+                         ('shipment', -12), ('shipment', 12)) AS more(role, delta)`,
+                `jsonb_build_object('record_id', gen_random_uuid(),
+                   '${s.moved('quantity_delta')}', more.delta,
+                   '${s.moved('posting_role')}', '${ns}option.inventory_posting_role_' || more.role,
+                   '${s.moved('source_id')}', gen_random_uuid(),
+                   '${s.moved('source_line')}', gen_random_uuid())`,
+              );
+              assert.equal(beside, 5);
               const { rows: roles } = await pool.query<{ role: string }>(
                 `SELECT DISTINCT split_part(${s.moved('posting_role')}::text, 'posting_role_', 2) AS role
                    FROM ${name} WHERE ${s.moved('item_id')}::text = $1 ORDER BY 1`,
@@ -396,7 +296,7 @@ test(
               );
               assert.deepEqual(
                 roles.map(({ role }) => role),
-                ['count', 'issue', 'receipt', 'return', 'shipment', 'transfer'],
+                ['count', 'issue', 'receive', 'return', 'shipment', 'transfer'],
               );
               // All of it before today, for today is not counted.
               await s.ago(
@@ -404,11 +304,11 @@ test(
                 5,
                 `${s.moved('effective_at')} > now() - interval '1 day'`,
               );
-              // 90 taken less 30 put back: 60 in 30 days, 2 a day.
+              // 120 taken less 30 put back: 90 in 30 days, 3 a day.
               await s.set(wax, { always_there: '100' });
               assert.match(
                 (await both('WAX')).how!,
-                /60 EA left stock in the 30 days up to \S+, 2 EA a day/u,
+                /90 EA left stock in the 30 days up to \S+, 3 EA a day/u,
               );
             },
           );

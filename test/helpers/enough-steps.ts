@@ -44,10 +44,8 @@ export function enoughSteps(
       client.release();
     }
   };
-  /** So many came 40 days ago, and so many were taken 10 days ago. */
-  const used = async (item: string, came: string, taken: string) => {
-    await m.stock(item, came);
-    await ago(item, 40, `${moved('quantity_delta')} > 0`);
+  /** So many are taken for a job, today; the slip they are on. */
+  const take = async (item: string, taken: string) => {
     const { recordId } = await w.world.create(
       JOB,
       { name: `Used ${item.slice(0, 8)}` },
@@ -63,8 +61,14 @@ export function enoughSteps(
       await w.press(stock.takeOperationId, { recordId }),
     ).recordId;
     await w.posted(stock.issueOperationId, slip);
+    return slip;
+  };
+  /** So many came 40 days ago, and so many were taken 10 days ago. */
+  const used = async (item: string, came: string, taken: string) => {
+    await m.stock(item, came);
+    await ago(item, 40, `${moved('quantity_delta')} > 0`);
+    await take(item, taken);
     await ago(item, 10, `${moved('quantity_delta')} < 0`);
-    return { job: recordId, slip };
   };
   const setDay = async (
     type: string,
@@ -76,11 +80,43 @@ export function enoughSteps(
       `UPDATE ${w.table(entity(type)).name} SET ${w.table(entity(type)).column(column)} = $2 WHERE record_id = $1`,
       [id, companyDay(day)],
     );
+  /** Rows of a table once more for each of `more`, but for what `changes`. */
+  const again = async (
+    table: string,
+    which: string,
+    more: string,
+    changes: string,
+  ) => {
+    const { rows } = await pool.query<{ name: string }>(
+      `SELECT quote_ident(attname) AS name FROM pg_attribute
+        WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+          AND attgenerated = '' AND attidentity = ''`,
+      [table],
+    );
+    const names = rows.map(({ name }) => name);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL session_replication_role = replica');
+      const { rowCount } = await client.query(
+        `INSERT INTO ${table} (${names.join(', ')})
+           SELECT ${names.map((name) => `made.${name}`).join(', ')}
+             FROM ${more} CROSS JOIN (SELECT * FROM ${table} WHERE ${which}) one
+            CROSS JOIN LATERAL jsonb_populate_record(NULL::${table}, to_jsonb(one) || ${changes}) made`,
+      );
+      await client.query('COMMIT');
+      return rowCount;
+    } finally {
+      client.release();
+    }
+  };
   return {
+    again,
     stock,
     movements,
     moved,
     ago,
+    take,
     used,
     setDay,
     expectedOn: (order: string, days: number) =>

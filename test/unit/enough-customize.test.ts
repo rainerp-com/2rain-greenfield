@@ -258,4 +258,24 @@ test('who may not read what it rests on, or only their own of it, is told so and
       );
       assert.equal(asked, 'withheld', `${query}, own records: ${String(own)}`);
     }
+  // A number that is kept from them on the record itself is not told either.
+  for (const fieldId of [ENOUGH.pack, ENOUGH.spare, ENOUGH.supplierPack])
+    assert.equal(
+      await readEnough(
+        undefined as never,
+        {
+          previewEligibility: () => Promise.resolve('eligible'),
+          previewOwnRecordsOnly: () => Promise.resolve(false),
+          previewWithheldFields: () => Promise.resolve(new Set([fieldId])),
+        } as never,
+        undefined as never,
+        target as never,
+        'a-company',
+        declared,
+        entity('item'),
+        new Date(),
+      ),
+      'withheld',
+      fieldId,
+    );
 });

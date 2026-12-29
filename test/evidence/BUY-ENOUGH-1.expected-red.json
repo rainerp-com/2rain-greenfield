@@ -121,6 +121,113 @@
           "expected": "90 EA left stock"
         }
       ]
+    },
+    {
+      "name": "be-slowest-day-for-all",
+      "claim": "An order the list made counts as there for each of its items (silent harm: bought twice).",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "const apart = into.expected && !expectedOnce && countsNeed(into.enough);",
+      "replacement": "const apart = false;",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "a slower item of one supplier never makes the list order the other again",
+          "expected": "a draft for each day"
+        },
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "where the day stands on the lines, one draft holds a day for each",
+          "expected": "Expected on"
+        }
+      ]
+    },
+    {
+      "name": "be-jobs-not-seen",
+      "claim": "What is being made counts on the list of what to order as in the plan (silent harm: bought beside what is made).",
+      "file": "packages/postgres-provider/src/buying-needs.ts",
+      "original": "const page = madePage(items, facts.facts, plan, plans);",
+      "replacement": "const page = madePage(items, facts.facts, planning || 'refused' in plan ? plan : { ...plan, makes: [] }, plans);",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what is being made counts on both lists, and both say one number",
+          "expected": "being made on"
+        }
+      ]
+    },
+    {
+      "name": "be-minimum-forgets-jobs",
+      "claim": "What is being made covers a minimum as well (silent harm: bought beside what is made).",
+      "file": "packages/postgres-provider/src/buying-figures.ts",
+      "original": "    ? exactUnits(enough.onTheWay) - exactUnits(onOrder)\n",
+      "replacement": "    ? 0n\n",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what is being made counts on both lists, and both say one number",
+          "expected": "'28 EA'"
+        }
+      ]
+    },
+    {
+      "name": "be-put-back-is-used",
+      "claim": "What was put back is no use (silent harm: too much is ordered).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "const USED = ['shipment', 'issue', 'return'] as const;",
+      "replacement": "const USED = ['shipment', 'issue'] as const;",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what came back, a voided shipment, a move and a count are no use",
+          "expected": "120 EA left stock"
+        }
+      ]
+    },
+    {
+      "name": "be-counted-is-used",
+      "claim": "What a count corrects is no use (silent harm: too much is ordered).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "const USED = ['shipment', 'issue', 'return'] as const;",
+      "replacement": "const USED = ['shipment', 'issue', 'return', 'count'] as const;",
+      "test": {
+        "files": ["test/postgres/buy-enough-again.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/buy-enough-again.test.ts",
+          "name": "what came back, a voided shipment, a move and a count are no use",
+          "expected": "94 EA left stock"
+        }
+      ]
+    },
+    {
+      "name": "be-kept-number-told",
+      "claim": "A number kept from a person is not told through what is enough (permissions).",
+      "file": "packages/postgres-provider/src/enough-read.ts",
+      "original": "      if (numbered.has(fieldId)) return 'withheld';\n",
+      "replacement": "      void fieldId;\n",
+      "test": {
+        "files": ["test/unit/enough-customize.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/enough-customize.test.ts",
+          "name": "who may not read what it rests on, or only their own of it, is told so and gets no smaller number",
+          "expected": "undefined"
+        }
+      ]
     }
   ]
 }
