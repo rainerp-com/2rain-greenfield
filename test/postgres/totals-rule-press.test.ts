@@ -15,6 +15,7 @@ import {
   applyCustomizationPatches,
   customizationTargets,
 } from '../../packages/customization/src/index.js';
+import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { literalValidationDraft } from '../../packages/customization/src/validation-draft.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
@@ -244,28 +245,22 @@ const DESIGN = [
     showOn: ['page'],
   }),
   holds('round', 'first'),
-  // A lap is done only without a held draw, and when its paper is signed.
+  // A lap is done only without a held draw, and while its paper is there.
   type('Paper', []),
-  {
-    ...lifecycle('paper', 'Signed', 'Sign'),
-    transitions: [
-      { label: 'Sign', from: 'Open', to: 'Signed' },
-      { label: 'Withdraw', from: 'Signed', to: 'Open' },
-    ],
-  },
   type('Lap', []),
   link('lap', 'paper', 'Paper'),
+  {
+    kind: 'declareKeptLinks',
+    entity: id('entity.custom_paper'),
+    links: [id('relation.custom_lap_paper')],
+  },
   link('draw', 'lap', 'Lap'),
   lifecycle('lap', 'Done', 'Finish'),
   {
     kind: 'guardMove',
     entity: id('entity.custom_lap'),
     action: 'Finish',
-    requires: {
-      kind: 'linkedIn',
-      link: id('relation.custom_lap_paper'),
-      states: ['Signed'],
-    },
+    requires: { kind: 'linkedActive', link: id('relation.custom_lap_paper') },
   },
   value('lap', {
     kind: 'total',
@@ -326,7 +321,7 @@ test(
   (t) =>
     withEphemeralPostgres(
       'totals-rule-press',
-      async ({ connection }) => {
+      async ({ connection, pool }) => {
         const url = `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`;
         const runtime = await startRuntime(url, 'totals-rule-press', {
           compiledApplication: RELEASE,
@@ -574,17 +569,8 @@ test(
           await t.test(
             'a step that was passed over leaves no rule behind',
             async () => {
-              const turn = async (signed: boolean) => {
+              const turn = async (kept: boolean) => {
                 const paper = await made('paper', { name: 'Paper' });
-                const move = async (action: string) =>
-                  assert.equal(
-                    await tried(
-                      `custom_paper_action_${action}`,
-                      await at('paper', paper),
-                    ),
-                    'done',
-                  );
-                await move('sign');
                 const lap = await made('lap', { name: 'Lap' }, { paper });
                 const of = await draw(await frame({}), '1', { lap });
                 const recordId = await made(
@@ -594,10 +580,17 @@ test(
                 );
                 const looked = await finish('turn', recordId);
                 // Between the look and the press, so the press tries the lap.
-                if (!signed) await move('withdraw');
+                if (!kept)
+                  assert.equal(
+                    await tried(
+                      'custom_paper_archive',
+                      await at('paper', paper),
+                    ),
+                    'done',
+                  );
                 return { lap, said: await looked.press() };
               };
-              // Withdrawn: the lap stays open, and its rule is not asked.
+              // Archived: the lap stays open, and its rule is not asked.
               const open = await turn(false);
               assert.equal(open.said, 'done');
               assert.equal(await shown('lap', open.lap, 'held_draws'), '1');
@@ -637,7 +630,19 @@ test(
             await t.test(name, async () => {
               const free = async () =>
                 made('pull', { name: 'Pull', quantity: '20' });
-              for (let round = 0; round < 10; round += 1) {
+              // The way back gives the lock up at a moment that two people seldom
+              // share. So whoever has set a link takes a while to be saved: the
+              // other one, if it does not wait, cannot see it yet.
+              if (width) {
+                const table = `north_star_module.${physicalNameFor('table', id('entity.custom_pull'))}`;
+                await pool.query(
+                  `CREATE FUNCTION public.slow_save() RETURNS trigger LANGUAGE plpgsql
+                     AS 'BEGIN PERFORM pg_sleep(0.5); RETURN NULL; END';
+                   CREATE CONSTRAINT TRIGGER slow_save AFTER UPDATE ON ${table}
+                     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.slow_save()`,
+                );
+              }
+              for (let round = 0; round < (width ? 3 : 10); round += 1) {
                 const of = await frame({
                   room: '500',
                   ...(width && { width }),
