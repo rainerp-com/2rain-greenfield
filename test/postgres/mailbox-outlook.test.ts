@@ -17,6 +17,7 @@ import {
   mailKeyring,
   outlookReturn,
 } from '../../packages/postgres-provider/src/mailbox-acts.js';
+import { OUTLOOK } from '../../packages/postgres-provider/src/mail-outlook.js';
 import type {
   StepAnswers,
   StepThing,
@@ -285,6 +286,68 @@ test(
                 SECRETS.access,
               ]);
               assert.equal((await w.sends(one.recordId)).length, 1);
+            },
+          );
+
+          await t.test(
+            'a paper that does not fit into one call is refused at the yes',
+            async () => {
+              const small = await m.sendIssued('Large', clinic);
+              const client = await pool.connect();
+              const refusal = async (bytes: number) => {
+                await client.query('BEGIN');
+                try {
+                  // Its file, as large as that, in place of the one it has.
+                  await client.query(
+                    'SET LOCAL session_replication_role = replica',
+                  );
+                  const file = Buffer.alloc(bytes, 1);
+                  const digest = createHash('sha256')
+                    .update(file)
+                    .digest('hex');
+                  await client.query(
+                    `INSERT INTO platform.document_blobs (tenant_id,environment_id,owner_scope,digest,content_type,bytes)
+                     VALUES ($1,$2,$3,$4,'application/pdf',$5)`,
+                    [w.scope[0], w.scope[1], COMPANY, digest, file],
+                  );
+                  await client.query(
+                    'UPDATE platform.document_emails SET digest=$2 WHERE message_id=$1',
+                    [small.messageId, digest],
+                  );
+                  await client.query(
+                    'DELETE FROM platform.document_email_mailboxes WHERE message_id=$1',
+                    [small.messageId],
+                  );
+                  return await client
+                    .query(
+                      'SELECT north_star_internal.document_email_from(b,$2) FROM platform.mailboxes b WHERE connection_id=$1',
+                      [box, small.messageId],
+                    )
+                    .then(
+                      () => 'taken',
+                      (error: Error) => error.message,
+                    );
+                } finally {
+                  await client.query('ROLLBACK');
+                }
+              };
+              try {
+                assert.equal(
+                  await refusal(2_000_000),
+                  'openItem.emailFileTooLarge',
+                );
+                assert.equal(await refusal(1_999_999), 'taken');
+              } finally {
+                client.release();
+              }
+              // What is let through does fit: the file twice in base64, in lines.
+              assert.ok(
+                Math.ceil((((1_999_999 * 4) / 3) * 78) / 76 + 20_000) *
+                  (4 / 3) <
+                  OUTLOOK.operations.send!.maxRequestBytes,
+              );
+              await work.poll();
+              assert.equal((await events(small.recordId)).at(-1), 'sent');
             },
           );
 

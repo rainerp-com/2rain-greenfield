@@ -633,6 +633,8 @@ export const DOCUMENT_EMAIL_REFUSALS: Readonly<Record<string, string>> =
       'The mailbox your company sends from is paused. Nothing was sent. The owner of the company sees why in the list of mailboxes.',
     'openItem.emailDayLimit':
       'This mailbox has sent, or has waiting, all the emails it may send today. Nothing was sent. Try again tomorrow, or ask the owner of the company for a higher limit.',
+    'openItem.emailFileTooLarge':
+      'This paper is too large for Outlook, which takes files under 2 MB from here. Nothing was sent. Download it and send it from Outlook yourself.',
     'openItem.emailPerson':
       'Only a person can say yes to an email, on the page that shows it.',
     'openItem.emailCustomerNotShown':

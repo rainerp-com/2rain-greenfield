@@ -117,6 +117,18 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   UPDATE platform.mail_sign_ins x SET ended_at = clock_timestamp(), outcome = became, verifier = NULL, code = NULL WHERE x.sign_in_id = sign_in;
   RETURN became; END $$;
 
+-- Outlook takes an email in one call of 4,000,000 bytes, and the file is written
+-- twice in base64 on the way: one of 2,000,000 bytes and more does not fit, and
+-- the person is told at the yes, not after it. A test has no file.
+CREATE OR REPLACE FUNCTION north_star_internal.document_email_from(b platform.mailboxes,message uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, pg_temp AS $$ BEGIN
+  IF b.sender = 'outlook' AND EXISTS (SELECT FROM platform.document_emails m JOIN platform.document_blobs f
+      ON (f.tenant_id,f.environment_id,f.owner_scope,f.digest)=(m.tenant_id,m.environment_id,m.company_id::text,m.digest)
+      WHERE (m.tenant_id,m.environment_id,m.message_id)=(b.tenant_id,b.environment_id,message) AND f.byte_length >= 2000000) THEN
+    RAISE EXCEPTION 'openItem.emailFileTooLarge'; END IF;
+  INSERT INTO platform.document_email_mailboxes VALUES (b.tenant_id,b.environment_id,message,b.company_id,b.connection_id,b.address,b.sender_name,b.signature,b.answers_to,
+    left(encode(sha256(uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid())),'hex'),32)); END $$;
+
 -- 0150's writer, for each login of the list too: the guard on the table asks
 -- whether the kind is its own. A person's way is as it was.
 CREATE OR REPLACE FUNCTION platform.connection_secret_put(scope_company uuid, scope_connection uuid, scope_slot text,
