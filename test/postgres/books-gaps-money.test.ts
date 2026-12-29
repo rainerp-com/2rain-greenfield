@@ -28,6 +28,7 @@ import {
   booksReportUrl,
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const REPORT = cashFlowReport();
 const dayBefore = (day: string) =>
@@ -109,6 +110,7 @@ test(
             [COMPANY, usd, '1020', 'northstar.ledger:role.cash', 'Dollar bank'],
           );
           w.accounts.set(`${COMPANY} 1020`, usd);
+          await useOtherCurrencies(w.pool, COMPANY, { USD: [[day, '1.35']] });
           await f.write(
             COMPANY,
             day,

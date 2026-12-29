@@ -10,6 +10,7 @@ import {
   withResultMarks,
 } from '../helpers/result-marks-world.js';
 import { cents, PERIOD, reportOf } from '../helpers/result-report-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 // SHOP-RESULT-1B: the income statement with a column for each shop. The
 // amounts are those of the design; every paper is issued as a person does it.
@@ -420,6 +421,10 @@ test(
             'CAD',
             shops.map((_, n) => 1_400 - n * 100),
           );
+          await useOtherCurrencies(w.pool, owner, {
+            EUR: [['2025-03-01', '1.5']],
+            USD: [['2025-03-01', '1.35']],
+          });
           await sold(
             'USD',
             shops.map((_, n) => n + 1),

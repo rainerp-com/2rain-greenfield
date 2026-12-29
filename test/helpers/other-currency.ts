@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
 
 /** What this needs of a connection: the owner's, with tenant and environment set. */
 interface Owner {
@@ -49,7 +50,45 @@ export async function typeRate(
 ): Promise<void> {
   await owner.query(
     `SELECT north_star_internal.dated_factor_record($1,'currency',$2,(SELECT home_currency FROM platform.ledger_companies
-       WHERE company_id = $1),$3,$4,'person',NULL,gen_random_uuid())`,
+       WHERE (tenant_id,company_id) = (north_star_internal.trusted_tenant_id(),$1)),$3,$4,'person',NULL,gen_random_uuid())`,
     [company, currency, day, rate],
+  );
+}
+
+/** The same through a pool of the owner's, for a world that keeps its context to itself. */
+export async function useOtherCurrencies(
+  pool: Pool,
+  company: string,
+  rates: Parameters<typeof setUpOtherCurrencies>[2],
+  /** Where several tenants of one database have a company of that ID. */
+  tenant: string | null = null,
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `SELECT set_config('north_star.tenant_id',tenant_id::text,true),set_config('north_star.environment_id',environment_id::text,true)
+         FROM platform.ledger_companies WHERE company_id=$1 AND ($2::uuid IS NULL OR tenant_id=$2::uuid)`,
+      [company, tenant],
+    );
+    await setUpOtherCurrencies(client, company, rates);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The currency of books that hold no entry yet, as a person says it. */
+export async function sayHomeCurrency(
+  owner: Owner,
+  company: string,
+  currency: string,
+): Promise<void> {
+  await owner.query(
+    "UPDATE platform.ledger_companies SET home_currency=$2, home_currency_from='said' WHERE company_id=$1",
+    [company, currency],
   );
 }

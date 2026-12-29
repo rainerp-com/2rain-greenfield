@@ -12,6 +12,7 @@ import {
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
 import { seedBusinessCalendar } from '../helpers/business-calendar-seed.js';
+import { setUpOtherCurrencies } from '../helpers/other-currency.js';
 
 test('posted company books', { timeout: 1_200_000 }, async (t) => {
   await withEphemeralPostgres(
@@ -124,6 +125,16 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
               ],
             );
         }
+        await setUpOtherCurrencies(admin, COMPANY, {
+          EUR: [
+            ['2026-03-12', '1.5'],
+            ['2026-10-15', '1.5'],
+          ],
+          USD: [
+            ['2026-10-13', '1.35'],
+            ['2026-10-15', '1.35'],
+          ],
+        });
         const postArgs = (
           company: string,
           day: object,
@@ -543,6 +554,7 @@ test('posted company books', { timeout: 1_200_000 }, async (t) => {
                   sourceLineSetVersion: 1,
                   ruleId: 'example.app:rule.issue',
                   ruleVersion: 1,
+                  reasonCode: 'openItem.issue',
                 }),
               ]);
               const result = await report(

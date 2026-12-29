@@ -63,7 +63,7 @@ test(
         };
         await account(COMPANY, '7100', 'exchange_gain');
         await account(COMPANY, '7200', 'exchange_loss');
-        const told = async (company = COMPANY) =>
+        const told = async (company: string = COMPANY) =>
           (
             await w.asOwner(
               `SELECT home_currency AS home, home_currency_from AS "from", (SELECT count(*)::int FROM platform.currency_setups s
@@ -71,7 +71,7 @@ test(
               [company],
             )
           )[0];
-        const rates = async (company = COMPANY) =>
+        const rates = async (company: string = COMPANY) =>
           (
             (await w.asOwner(
               `SELECT from_unit||' '||factor_date||' '||trim_scale(factor)||' v'||revision AS one FROM platform.dated_factors
@@ -133,7 +133,11 @@ test(
             const review = await on(setUp.actionId).review(dollars);
             assert.equal(review.status, 200, review.text.slice(0, 800));
             assert.match(review.text, /7100 No 7100/u);
-            assert.equal((await told())!.setups, 0, 'the review wrote');
+            assert.equal(
+              ((await told()) as { readonly setups: number }).setups,
+              0,
+              'the review wrote',
+            );
             const second = await on(setUp.actionId).review({
               ...dollars,
               rateDays: '9',

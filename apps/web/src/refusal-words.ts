@@ -1811,6 +1811,16 @@ const DEPTH = 4;
  * (its cause) speaks only when the outer one is not listed.
  */
 export function refusalWords(error: unknown): RefusalWords | null {
+  // Another currency is said wherever it stands: under a posting of stock too.
+  for (
+    let at: unknown = error, depth = 0;
+    at instanceof Error && depth < DEPTH;
+    at = at.cause, depth += 1
+  ) {
+    const sentence = currencySentence(at.message);
+    if (sentence)
+      return { code: CODE.exec(at.message)![1]!, sentence, certain: true };
+  }
   for (
     let at: unknown = error, depth = 0;
     at instanceof Error && depth < DEPTH;
@@ -1826,8 +1836,7 @@ export function refusalWords(error: unknown): RefusalWords | null {
       const closed = code === 'ledger.closedBooks';
       const own = closed
         ? closedBooksSentence(at.message)
-        : (currencySentence(code === carried ? code : at.message) ??
-          (Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
+        : ((Object.hasOwn(OWN, code) ? OWN[code]! : null) ??
           (code.includes('.') ? elsewhere(new Error(code)) : null));
       if (own) return { code, sentence: own, certain: true };
       const kind = KIND_OF.get(code);

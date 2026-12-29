@@ -10,6 +10,7 @@ import test from 'node:test';
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { cents, ledgerFileWorld, sum } from '../helpers/ledger-file-world.js';
 import { withMonthlyBooks } from '../helpers/monthly-books-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const DAYS = { from: '2025-03-01', asOf: '2025-03-31' };
 
@@ -35,6 +36,9 @@ test(
           ['1010', 'D', amount],
           ['4000', 'C', amount],
         ]);
+      await useOtherCurrencies(books.pool, shop, {
+        USD: [['2025-03-15', '1.35']],
+      });
       await w.write(
         shop,
         '2025-03-15',

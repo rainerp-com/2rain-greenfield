@@ -24,6 +24,7 @@ import {
   cashFlowReport,
 } from '../helpers/source-report-designs.js';
 import { withoutTags } from '../helpers/visible-text.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const REPORT = cashFlowReport();
 
@@ -236,6 +237,9 @@ test(
         await t.test(
           'another currency stands apart; another company is not here',
           async () => {
+            await useOtherCurrencies(w.pool, COMPANY, {
+              USD: [[inside, '1.35']],
+            });
             await write(
               inside,
               [

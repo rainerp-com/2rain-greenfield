@@ -15,6 +15,7 @@ import { LedgerFileBrokenError } from '../../packages/postgres-provider/src/ledg
 import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { cents, ledgerFileWorld, sum } from '../helpers/ledger-file-world.js';
 import { DRAFT, withMonthlyBooks } from '../helpers/monthly-books-world.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const MARCH = { from: '2025-03-01', through: '2025-03-31' };
 const JOURNAL_READ = [
@@ -144,6 +145,9 @@ test(
         'CAD',
         { type: DRAFT, record: draft },
       );
+      await useOtherCurrencies(books.pool, shop, {
+        USD: [['2025-03-21', '1.35']],
+      });
       await w.write(
         shop,
         '2025-03-21',

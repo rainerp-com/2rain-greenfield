@@ -32,6 +32,7 @@ import {
 } from '../helpers/postgres.js';
 import { billAgain, letGo } from '../helpers/let-go.js';
 import { utcDay } from '../helpers/one-day.js';
+import { sayHomeCurrency } from '../helpers/other-currency.js';
 
 const b = BILLABLE;
 const f = b.field;
@@ -83,6 +84,7 @@ test(
             'INSERT INTO platform.ledger_companies(tenant_id,environment_id,company_id,books_start) VALUES ($1,$2,$3,$4)',
             [tenant, environment, COMPANY, '2000-01-01'],
           );
+          await sayHomeCurrency(pool, COMPANY, 'USD');
           await pool.query(
             'INSERT INTO platform.ledger_entry_counters(tenant_id,environment_id,company_id) VALUES ($1,$2,$3)',
             [tenant, environment, COMPANY],

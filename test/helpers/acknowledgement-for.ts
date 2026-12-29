@@ -21,12 +21,31 @@ export function acknowledgementFor(
       resolve(release, 'app.authored.json'),
       packageId,
     );
+  // What the shipped app knows, and beside it what only the frozen design does.
   const shipped = read('apps/web/release');
+  const frozen = read('test/fixtures/orders-design');
   const known = new Set(shipped.entries.map((entry) => entry.permissionId));
+  const bound = new Set(
+    shipped.evaluatorBindings?.map(({ permissionId }) => permissionId),
+  );
   return narrowAcknowledgementToDeclared(
     [...declared].every((id) => known.has(id))
       ? shipped
-      : read('test/fixtures/orders-design'),
+      : {
+          ...shipped,
+          entries: [
+            ...shipped.entries,
+            ...frozen.entries.filter(
+              ({ permissionId }) => !known.has(permissionId),
+            ),
+          ],
+          evaluatorBindings: [
+            ...(shipped.evaluatorBindings ?? []),
+            ...(frozen.evaluatorBindings ?? []).filter(
+              ({ permissionId }) => !bound.has(permissionId),
+            ),
+          ],
+        },
     declared,
   );
 }

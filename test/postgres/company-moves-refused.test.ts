@@ -214,12 +214,13 @@ test(
         await t.test('another currency in the other company', async () => {
           const foreign = await p.newItem();
           await p.receive(foreign, [['2', '5']]);
-          await m.receiveIn(RENTAL, foreign, [
-            { quantity: '1', unitCost: '7', currency: 'USD' },
-          ]);
-          await m.refused(
-            m.goods(SHOP, RENTAL, [{ item: foreign, quantity: '1' }]),
-            /in another currency than DEFAULT\. Nothing is converted/u,
+          // CURRENCY-1: goods that are paid in dollars do not come into books in
+          // CAD, so there is none that a move could meet there.
+          await assert.rejects(
+            m.receiveIn(RENTAL, foreign, [
+              { quantity: '1', unitCost: '7', currency: 'USD' },
+            ]),
+            /This cannot be booked in USD: these books are kept in CAD/u,
           );
         });
 

@@ -48,6 +48,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 const ns = 'northstar.app:';
 const role = (name: string) => `northstar.ledger:role.${name}`;
@@ -1965,6 +1966,12 @@ test(
                     ).recordId,
                   ),
                   /openItem\.counterpartyMismatch/u,
+                );
+                await useOtherCurrencies(
+                  pool,
+                  COMPANY,
+                  { USD: [['2020-05-03', '1.35']] },
+                  b.scope[0],
                 );
                 await refusesReview(
                   'another currency',

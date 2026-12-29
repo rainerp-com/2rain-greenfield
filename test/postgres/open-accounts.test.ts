@@ -23,6 +23,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { useOtherCurrencies } from '../helpers/other-currency.js';
 
 type Direction = 'receivable' | 'payable';
 type Kind = 'fee_note' | 'receipt' | 'credit_note';
@@ -231,6 +232,9 @@ for (const direction of ['receivable', 'payable'] as const)
             });
             const paid = await issue('receipt', '300.00', '2020-06-15');
             await issue('credit_note', '50.00', '2020-06-20');
+            await useOtherCurrencies(pool, COMPANY, {
+              USD: [['2020-06-16', '1.35']],
+            });
             await issue('receipt', '12.00', '2020-06-16', { currency: 'USD' });
             const matched = randomUUID();
             await ok('custom_receipt_application_create', {
