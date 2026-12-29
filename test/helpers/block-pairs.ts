@@ -218,7 +218,7 @@ export const BLOCKS = {
     label: 'Work at a place',
     // ROUTES-3: the order, times and load of a trip, worked out when looked at.
     kinds: ['declarePlacePlan', 'declareLoadLimits'],
-    engines: [],
+    engines: ['routing'],
   },
   role: {
     label: 'Roles',
