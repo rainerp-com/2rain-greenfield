@@ -154,6 +154,7 @@ import { changeHistoryProblem } from '../../canonical-model/src/change-history.j
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
+import { asPlaced } from '../../canonical-model/src/placed-things.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
@@ -1226,12 +1227,14 @@ function compileApplicationInternal(
       )
     : null;
   let basePlans: ReturnType<typeof decorateV3ProjectionPlans>;
+  // BOOKS-PARTS-1: what no page has of an engine's parts is not in the release.
+  const placed = asPlaced(packageRevision);
   try {
     basePlans = decorateV3ProjectionPlans(
       lowerBaseProjectionPayloads(
-        projectionDispatchRevision(packageRevision),
+        projectionDispatchRevision(placed),
         isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
-        packageRevision,
+        placed,
         input.profile.compilerSemanticProfileVersion,
         formula.status === 'compiled' ? formula.payload : null,
         displays.fields,
@@ -1240,7 +1243,7 @@ function compileApplicationInternal(
         dateTime?.payload,
         logical?.payload,
       ),
-      packageRevision,
+      placed,
     );
   } catch (error) {
     if (error instanceof AccountLinkDeclarationError)

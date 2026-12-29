@@ -6,75 +6,10 @@
  */
 import { BANK_CAPABILITY_IDS } from './ledger-bank.js';
 import { FIXED_ASSET_CAPABILITY_IDS } from './fixed-asset-capabilities.js';
-import { registerEnginePart, type EnginePart } from './engine-parts.js';
-
-const part = (
-  name: string,
-  label: string,
-  about: string,
-  takenOff: readonly string[],
-): EnginePart => {
-  const made: EnginePart = {
-    partId: `northstar.ledger:part.${name}`,
-    label,
-    about,
-    takenOff: [
-      'Everything posted stays in the books, and reports still count it. Added again, all of it is there.',
-      ...takenOff,
-    ],
-    clock: 'none',
-  };
-  registerEnginePart(made);
-  return made;
-};
-export const BOOKS_PARTS = {
-  books: part(
-    'books',
-    'Books',
-    'Accounts, journals, statements and closing, for a company that keeps its books here.',
-    [
-      'Closed months stay closed, and nobody can open one until the part is back.',
-    ],
-  ),
-  stock: part(
-    'stock_in_books',
-    'Stock in the books',
-    'The accounts that stock posts to.',
-    ['Stock goes on posting to the accounts that were chosen.'],
-  ),
-  bank: part(
-    'bank',
-    'Bank',
-    'Deposits, and a bank account checked against its statement.',
-    [
-      'A reconciliation that is open stays open and waits: nobody can finish or discard it until the part is back.',
-    ],
-  ),
-  assets: part(
-    'fixed_assets',
-    'Fixed assets',
-    'Things the company keeps and uses: what they cost, and what is worn of them.',
-    [
-      'Months that are not depreciated yet wait, and can be booked once the part is back.',
-    ],
-  ),
-  overTime: part(
-    'over_time',
-    'Income and costs over time',
-    'Income or a cost that is booked month by month.',
-    [
-      'What is still to be spread is not booked any more. It waits, and can be booked once the part is back.',
-    ],
-  ),
-  betweenCompanies: part(
-    'between_own_companies',
-    'Between own companies',
-    'An amount booked in two companies of the same owner at once.',
-    [
-      'A step that was posted cannot be turned back here until the part is back.',
-    ],
-  ),
-} as const;
+import { registerEnginePart } from './engine-parts.js';
+import { JOURNAL_ENGINE } from './journal-engine.js';
+import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
+import { active, rows, target } from './record-fact.js';
 
 export type BooksActKind =
   | 'setBooksStart'
@@ -112,7 +47,6 @@ export interface BooksAsk {
 }
 export interface BooksAct {
   readonly kind: BooksActKind;
-  readonly part: EnginePart;
   readonly capabilityId: string;
   readonly label: string;
   readonly does: string;
@@ -170,12 +104,9 @@ const ACKNOWLEDGED = text(
 /** A pasted statement: 2,000 lines, each with a description. */
 const STATEMENT_MOST = 400_000;
 
-const { books, stock, bank, assets, overTime, betweenCompanies } = BOOKS_PARTS;
-
 export const BOOKS_ACTS: readonly BooksAct[] = [
   {
     kind: 'setBooksStart',
-    part: books,
     capabilityId: ledger('books_start'),
     label: 'Set books start',
     does: 'It sets the first day a company keeps its books here. It cannot move once an entry is recorded.',
@@ -187,7 +118,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'putAccount',
-    part: books,
     capabilityId: ledger('account_put'),
     label: 'Put account',
     does: 'It adds an account by a new code, or renames or switches off the account with that code; its kind is fixed.',
@@ -203,7 +133,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'setUpChart',
-    part: books,
     capabilityId: ledger('chart_setup'),
     label: 'Set up chart',
     does: 'It adds the accounts of a starter: the country rows, plus the province rows when a province is chosen. None of them may exist already.',
@@ -219,7 +148,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'closeBooks',
-    part: books,
     capabilityId: ledger('books_close'),
     label: 'Close books through',
     does: 'From then on journal entries dated on or before that day are refused. Nothing already posted changes. Stock is closed apart from it.',
@@ -229,7 +157,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'closeYear',
-    part: books,
     capabilityId: ledger('books_close'),
     label: 'Close year',
     does: 'It closes the books through the last day of a fiscal year. Prior years’ earnings are then fixed for as long as the books stay closed through that day.',
@@ -239,7 +166,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'reopenBooks',
-    part: books,
     capabilityId: ledger('books_reopen'),
     label: 'Reopen books to',
     does: 'Journal entries dated after that day are accepted again. Nothing already posted changes, and the reason is kept.',
@@ -252,7 +178,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'setUpStockBooks',
-    part: stock,
     capabilityId: ledger('stock_setup'),
     label: 'Set up stock accounting',
     does: 'It chooses the accounts stock posts to and enables one published stock action. The accounts are permanent once chosen. An enabled action stays enabled until a design changes how it works.',
@@ -271,7 +196,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'depositReceipts',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.deposit,
     label: 'Deposit receipts',
     does: 'It moves received payments that wait in undeposited funds to a bank account as one deposit, dated on or after its latest receipt. Each receipt can be in one deposit only.',
@@ -292,7 +216,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'voidDeposit',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.depositVoid,
     label: 'Void deposit',
     does: 'It reverses a deposit with a new journal entry; its receipts can be deposited again. It is refused while the deposit is matched in a bank reconciliation.',
@@ -306,7 +229,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'startReconciliation',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.statement,
     label: 'Start bank reconciliation',
     does: 'It starts a bank reconciliation from a statement (CSV with Date, Amount and Description columns). Opening balance plus the lines must equal the closing balance.',
@@ -327,7 +249,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'matchBankLines',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.match,
     label: 'Match statement lines',
     does: 'It matches statement lines to journal lines on the bank account, or undoes matches. Undoing a line whose fee or interest was posted reverses that entry (one such line per step).',
@@ -352,7 +273,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'postBankLine',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.linePost,
     label: 'Post bank fee or interest',
     does: 'It posts a statement line the books lack: money out as a bank fee, money in as interest. The entry is matched to the line.',
@@ -367,7 +287,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'completeReconciliation',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.complete,
     label: 'Complete bank reconciliation',
     does: 'It completes a month when every statement line is matched and the closing balance plus the outstanding items equals the books. The items carry forward.',
@@ -393,7 +312,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'reopenReconciliation',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.reopen,
     label: 'Reopen bank reconciliation',
     does: 'It reopens the latest completed bank reconciliation of an account, so its matches can change. The reason is kept.',
@@ -402,7 +320,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'discardReconciliation',
-    part: bank,
     capabilityId: BANK_CAPABILITY_IDS.discard,
     label: 'Discard bank reconciliation',
     does: 'It discards the unfinished reconciliation of an account (wrong statement). Fees and interest posted from its lines stay in the books: undo their matches first, which reverses them.',
@@ -411,7 +328,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'chooseAssetAccounts',
-    part: assets,
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.accounts,
     label: 'Set fixed asset accounts',
     does: 'It chooses the accounts that assets put in service from now on use.',
@@ -424,7 +340,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'putAssetInService',
-    part: assets,
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.register,
     label: 'Put asset in service',
     does: 'It puts a bought asset in service from its posted purchase line; nothing is posted, and the month must be open. With only an asset number it takes back an asset put in service by mistake, while none of it is depreciated or disposed of.',
@@ -445,7 +360,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'depreciateAssets',
-    part: assets,
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.run,
     label: 'Depreciate fixed assets',
     does: 'It posts a month of straight-line depreciation for every asset that is due. With an asset number it undoes the latest posted month of that asset instead.',
@@ -463,7 +377,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'disposeOfAsset',
-    part: assets,
     capabilityId: FIXED_ASSET_CAPABILITY_IDS.dispose,
     label: 'Dispose of asset',
     does: 'It takes an asset out of the books on a day, with any sale proceeds, once every earlier month is depreciated.',
@@ -483,7 +396,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'recognizeOverTime',
-    part: overTime,
     capabilityId: ledger('recognition_run'),
     label: 'Recognize revenue',
     does: 'It moves what was earned or used up so far of what is spread over months to its income or cost accounts, month by month, and books credit notes against it.',
@@ -501,7 +413,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'reverseRecognized',
-    part: overTime,
     capabilityId: ledger('recognition_reverse'),
     label: 'Reverse last recognition',
     does: 'It undoes the latest recognition run with its exact mirror on the run’s own day, so the months can be run again.',
@@ -512,7 +423,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'chooseBetweenAccounts',
-    part: betweenCompanies,
     capabilityId: ledger('intercompany_designate'),
     label: 'Set intercompany accounts',
     does: 'It chooses, in this company, the account for what a partner company owes us and the one for what we owe it. They are set once for each partner.',
@@ -525,7 +435,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'postBetweenCompanies',
-    part: betweenCompanies,
     capabilityId: ledger('intercompany_post'),
     label: 'Post intercompany step',
     does: 'It books one amount in this company and the partner together, or in neither.',
@@ -543,7 +452,6 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
   },
   {
     kind: 'reverseBetweenCompanies',
-    part: betweenCompanies,
     capabilityId: ledger('intercompany_reverse'),
     label: 'Reverse intercompany step',
     does: 'It books the exact opposite of a step in both companies together, or in neither, on a day not before the step. A step is reversed once.',
@@ -554,3 +462,147 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
 ];
 export const booksAct = (kind: string): BooksAct | undefined =>
   BOOKS_ACTS.find((one) => one.kind === kind);
+
+/** What every part of the books says of what is posted. */
+const STAYS =
+  'Everything posted stays in the books, and reports still count it. Added again, all of it is there.';
+/** Without a first day and accounts none of them can begin. */
+const BEGIN: readonly BooksActKind[] = ['setBooksStart', 'putAccount'];
+
+/** The journals people write: the types whose Post is the ledger's own, and the
+ * statements the ledger answers on a company. */
+const booksPages = (design: unknown): readonly string[] => {
+  const journals = new Set(
+    rows(design, 'operations').flatMap((operation) => {
+      const { engine, header } = (operation.documentPosting ?? {}) as {
+        readonly engine?: unknown;
+        readonly header?: { readonly entity?: unknown };
+      };
+      return active(operation) && engine === JOURNAL_ENGINE && header?.entity
+        ? [String(header.entity)]
+        : [];
+    }),
+  );
+  return rows(design, 'surfaces').flatMap((surface) => {
+    const of = rows(design, 'queries').find(
+      ({ queryId }) => queryId === target(surface.dataSource),
+    );
+    return active(surface) &&
+      surface.surfaceRole === 'list' &&
+      journals.has(String(target(of?.sourceEntity)))
+      ? [String(surface.surfaceId)]
+      : [];
+  });
+};
+const booksStatements = (design: unknown): readonly string[] =>
+  rows(design, 'queries').flatMap((query) =>
+    active(query) &&
+    (query.readModel as { readonly binding?: unknown } | undefined)?.binding ===
+      JOURNAL_INQUIRY_BINDING
+      ? [String(query.queryId)]
+      : [],
+  );
+
+registerEnginePart({
+  partId: 'northstar.ledger:part.books',
+  label: 'Books',
+  about:
+    'Accounts, journals, statements and closing, for a company that keeps its books here.',
+  acts: [
+    'setBooksStart',
+    'putAccount',
+    'setUpChart',
+    'closeBooks',
+    'closeYear',
+    'reopenBooks',
+  ],
+  pages: booksPages,
+  statements: booksStatements,
+  takenOff: [
+    STAYS,
+    'Closed months stay closed, and nobody can open one until this is back.',
+  ],
+  clock: {
+    takenOff:
+      'A journal that was agreed to be reversed on a day is still reversed on that day.',
+  },
+});
+registerEnginePart({
+  partId: 'northstar.ledger:part.stock_in_books',
+  label: 'Stock in the books',
+  about: 'The accounts that stock posts to.',
+  acts: ['setUpStockBooks'],
+  needs: BEGIN,
+  takenOff: [
+    STAYS,
+    'Stock goes on posting to the accounts that were chosen. If a change of the design touches a stock action, that action is refused until somebody sets it up again, and that needs this back.',
+  ],
+  clock: 'none',
+});
+registerEnginePart({
+  partId: 'northstar.ledger:part.bank',
+  label: 'Bank',
+  about: 'Deposits, and a bank account checked against its statement.',
+  acts: [
+    'depositReceipts',
+    'voidDeposit',
+    'startReconciliation',
+    'matchBankLines',
+    'postBankLine',
+    'completeReconciliation',
+    'reopenReconciliation',
+    'discardReconciliation',
+  ],
+  needs: BEGIN,
+  takenOff: [
+    STAYS,
+    'A reconciliation that is open stays open and waits: nobody can finish or discard it until this is back.',
+  ],
+  clock: 'none',
+});
+registerEnginePart({
+  partId: 'northstar.ledger:part.fixed_assets',
+  label: 'Fixed assets',
+  about:
+    'Things the company keeps and uses: what they cost, and what is worn of them.',
+  acts: [
+    'chooseAssetAccounts',
+    'putAssetInService',
+    'depreciateAssets',
+    'disposeOfAsset',
+  ],
+  needs: BEGIN,
+  takenOff: [
+    STAYS,
+    'Months that are not depreciated yet wait, and can be booked once this is back.',
+  ],
+  clock: 'none',
+});
+registerEnginePart({
+  partId: 'northstar.ledger:part.over_time',
+  label: 'Income and costs over time',
+  about: 'Income or a cost that is booked month by month.',
+  acts: ['recognizeOverTime', 'reverseRecognized'],
+  needs: BEGIN,
+  takenOff: [
+    STAYS,
+    'What is still to be spread is not booked any more. It waits, and can be booked once this is back.',
+  ],
+  clock: 'none',
+});
+registerEnginePart({
+  partId: 'northstar.ledger:part.between_own_companies',
+  label: 'Between own companies',
+  about: 'An amount booked in two companies of the same owner at once.',
+  acts: [
+    'chooseBetweenAccounts',
+    'postBetweenCompanies',
+    'reverseBetweenCompanies',
+  ],
+  needs: BEGIN,
+  takenOff: [
+    STAYS,
+    'A step that was posted cannot be turned back here until this is back.',
+  ],
+  clock: 'none',
+});

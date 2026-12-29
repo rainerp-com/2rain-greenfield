@@ -43,7 +43,7 @@ test(
               'SELECT count(*)::int AS n FROM platform.ledger_accounts WHERE account_code=$1 AND company_id=$2',
               [code, COMPANY],
             )
-          ).rows[0] as { n: number };
+          )[0] as { n: number };
 
         await t.test('an account, once for one form', async () => {
           const at = (more = {}) => g.at(LOG, record, put.actionId, more);
@@ -99,7 +99,7 @@ test(
             'SELECT count(*)::int AS n FROM platform.bank_reconciliations WHERE company_id=$1',
             [COMPANY],
           );
-          assert.equal((open.rows[0] as { n: number }).n, 1);
+          assert.equal((open[0] as { n: number }).n, 1);
         });
       },
     );

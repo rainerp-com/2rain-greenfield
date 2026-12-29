@@ -174,9 +174,6 @@ export interface TickedRows {
 
 export interface StepCatalogEntry {
   readonly kind: StepKind;
-  /** BOOKS-PARTS-1: the part of its engine it belongs to, by its ID
-   * (`engine-parts.ts`): a company adds and takes off a part as one. */
-  readonly part?: string;
   /** `engine`: only behind a button of a company's own, never a step. */
   readonly family: StepFamily | 'engine';
   /**
@@ -3520,7 +3517,6 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
  * the page. */
 function companyAct({
   kind,
-  part,
   capabilityId,
   label,
   does,
@@ -3528,77 +3524,74 @@ function companyAct({
   posts,
   undo,
 }: BooksAct): StepCatalogEntry {
-  return {
-    ...engine(kind, ['record', 'figures'], {
-      notAStep: 'a person fills it in and reads what it does to the company',
-      ...(posts && { onlyByYes: 'posts' }),
-      button: {
-        version: 1,
-        on: 'record',
-        label,
-        does,
-        asks: [
-          {
-            id: 'company',
-            label: 'Company',
-            type: 'company',
-            required: true,
-            starts: 'now',
-          },
-          ...asks.map(
-            ({
-              id,
-              label: words,
-              type = 'text' as const,
-              optional,
-              most,
-            }): StepAsk => ({
-              id,
-              label: words,
-              type,
-              required: !optional,
-              starts: 'empty',
-              ...(type === 'text' && { maximumLength: most ?? 200 }),
-              ...(type === 'choice' && { after: 'company' }),
-            }),
-          ),
-        ],
-        anywhere: true,
-        offered: {
-          byDesign: ({ part: rows }) => {
-            const operation = rows('operations').find(
-              ({ lifecycle, effect }) =>
-                lifecycle !== 'retired' &&
-                ((effect as Row | undefined)?.capability as Row | undefined)
-                  ?.targetId === capabilityId,
-            );
-            return operation
-              ? rows('entities')
-                  .filter(({ lifecycle }) => lifecycle !== 'retired')
-                  .map(({ entityId }) => ({
-                    entityId: String(entityId),
-                    operationIds: [String(operation.operationId)],
-                    // A role's tick may open it for one company alone.
-                    needs: 'any' as const,
-                  }))
-              : [];
-          },
+  return engine(kind, ['record', 'figures'], {
+    notAStep: 'a person fills it in and reads what it does to the company',
+    ...(posts && { onlyByYes: 'posts' }),
+    button: {
+      version: 1,
+      on: 'record',
+      label,
+      does,
+      asks: [
+        {
+          id: 'company',
+          label: 'Company',
+          type: 'company',
+          required: true,
+          starts: 'now',
         },
-        company: { ask: 'company' },
-        reads: ['the company, what was filled in and what it comes to'],
-        refusals: {
-          ...BUTTON_REFUSALS,
-          notAllowed: 'You do not have the right to do this in that company.',
-          refused: 'The books refused it. Nothing was done.',
+        ...asks.map(
+          ({
+            id,
+            label: words,
+            type = 'text' as const,
+            optional,
+            most,
+          }): StepAsk => ({
+            id,
+            label: words,
+            type,
+            required: !optional,
+            starts: 'empty',
+            ...(type === 'text' && { maximumLength: most ?? 200 }),
+            ...(type === 'choice' && { after: 'company' }),
+          }),
+        ),
+      ],
+      anywhere: true,
+      offered: {
+        byDesign: ({ part: rows }) => {
+          const operation = rows('operations').find(
+            ({ lifecycle, effect }) =>
+              lifecycle !== 'retired' &&
+              ((effect as Row | undefined)?.capability as Row | undefined)
+                ?.targetId === capabilityId,
+          );
+          return operation
+            ? rows('entities')
+                .filter(({ lifecycle }) => lifecycle !== 'retired')
+                .map(({ entityId }) => ({
+                  entityId: String(entityId),
+                  operationIds: [String(operation.operationId)],
+                  // A role's tick may open it for one company alone.
+                  needs: 'any' as const,
+                }))
+            : [];
         },
-        again: 'A second press of the same form does nothing.',
-        undo,
-        compared: 'underLocks',
-        keys: 'form',
       },
-    }),
-    part: part.partId,
-  };
+      company: { ask: 'company' },
+      reads: ['the company, what was filled in and what it comes to'],
+      refusals: {
+        ...BUTTON_REFUSALS,
+        notAllowed: 'You do not have the right to do this in that company.',
+        refused: 'The books refused it. Nothing was done.',
+      },
+      again: 'A second press of the same form does nothing.',
+      undo,
+      compared: 'underLocks',
+      keys: 'form',
+    },
+  });
 }
 
 function engine(

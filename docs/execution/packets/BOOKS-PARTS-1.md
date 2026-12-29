@@ -2,9 +2,23 @@
 
 Status: DESIGN
 CI tier: pull request
-Branch `packet/BOOKS-PARTS-1` from 450f1bc32 (BATCH-288). Critical: rights, money acts. Read from the code; nothing of this is built or run yet.
+Branch `packet/BOOKS-PARTS-1` from 450f1bc32 (BATCH-288). Critical: rights, money acts. Design read: REVISE at 08ef5b22f4; its seven musts and seven shoulds are in here. Building slice 1.
 
 **RULE ZERO.** Blocks: the button block (`addPopupActionRevision`, `STEP_CATALOG`), lists over a source (`saveListView`), saved designs (`starter.ts`). A company places, words, moves and takes off each in Customize, on its own record types, without us. The hand-made company page of 24 Tasks goes.
+
+## How an engine declares a part (for every later lane)
+`registerEnginePart` in `packages/canonical-model/src/engine-parts.ts`, called once in the engine's own module; `books-acts.ts` has six examples. Nothing else is changed for a new part.
+| Field | What it says |
+|---|---|
+| `partId`, `label`, `about` | `<namespace>:part.<name>`, its name, one whole sentence what it is for |
+| `acts` | kinds of `STEP_CATALOG`, in the order of their buttons. The entry needs a `button`; `anywhere` lets it stand on every type |
+| `lists` | IDs of sources of `engine-sources.ts` with a `ready` list: it is saved as the company's own when the part is added |
+| `pages(design)`, `statements(design)` | surfaces of our own lists in the menu, with their type's pages and acts; queries shown on a record |
+| `needs` | acts of ANOTHER part it cannot begin without; placed with it, named before the yes |
+| `takenOff` | whole sentences: what stays, what waits |
+| `clock` | `none`, or the sentence that says what goes on by the clock |
+
+An act or list is of one part. What no part names is offered as before.
 
 **New rights, logins, SQL functions: none.** One migration (provisional 0408) only puts the new kind on the list that is closed in the real sign-in. If the build needs more, it is listed here first and not taken as given.
 
@@ -13,13 +27,14 @@ Branch `packet/BOOKS-PARTS-1` from 450f1bc32 (BATCH-288). Critical: rights, mone
 ## What is widened
 | Shared thing | Today | Becomes |
 |---|---|---|
-| new `engine-parts.ts` | nothing says what belongs together | a register like `engine-sources.ts`: an engine names a part (ID, label, what it is for, what stays when it goes, what its clock work then does). No block knows one by name |
-| `step-catalog.ts` | 24 books Tasks are not in it | they are entries (`anywhere`, company asked first, starting with that of the page). Every entry may say `part` |
-| `engine-sources.ts`, `engine-facts.ts`, `record-fact.ts` | no part | a declaration may say `part`. The books have no engine fact and no record fact today; the field is there for later ones |
+| new `engine-parts.ts` | nothing says what belongs together | the register above. No block knows a part by name |
+| `step-catalog.ts` | 24 books Tasks are not in it | they are entries (`books-acts.ts`; company asked first, starting with that of the page) |
+| the design | no word for a page of ours that a company did not add | `placedThings`: the pages and statements that are placed, by ID. A design without the key is of before and has everything |
 | button block | 16 in a place; a text of 2,000 characters | 32 in a place; an ask may be a long text (a pasted statement) |
-| new kind `declareEnginePart` {part, page, show} | - | places all of a part on one page, or takes it off. It writes ordinary buttons through `brings`, as BUTTON-ACTS-1 does. One button alone is still `addPopupActionRevision`; one list alone `saveListView` |
+| button block | a button taken off is gone for good | it may come back as its next revision, with the company's words and place |
+| new kind `declareEnginePart` {part, page, show} | - | one press for all of a part on one page: a set of ordinary changes (buttons, ready lists) and this member, which places pages and statements and brings a list back. One button alone is still `addPopupActionRevision`; one list alone `saveListView` |
 
-Why a new kind: a whole part is up to 8 buttons with their contracts. The assistant cannot say that in its first call, and a person should not say yes to eight changes. **It stores no "part is on" mark**: a part is there when one of its buttons, or a list over its source, is there. So nothing can disagree, and there is no switch.
+Why a new kind: a whole part is up to 8 buttons with their contracts. The assistant cannot say that in its first call, and a person should not say yes to eight changes. **Nothing asks whether a part "is there".** Each thing is placed and asked for by itself; the part is only the bundle of one press. A place that is full is a refusal that names what does not fit.
 
 One engine half serves all 24 entries: it reads the company record, takes the review the act has today, and invokes the same operation with the form's key. Operations, SQL, rights and refusals stay as they are.
 
@@ -43,33 +58,39 @@ Cards, currencies and the rest of BOOKS-PLAN.md register a part of their own lat
 - On another record type the form asks which company first, starting with that of the record.
 
 ## How the server knows
-A part's operation is asked at the operation gateway: at the press (`#invoke`), when it is offered (`previewTaskEligibility`) and at a reviewed yes (`prepareIssueConfirmation`). All routes found (page, plain POST, assistant, buttons, automations) end there. It reads the signed release, never the request: **is there an active button, or a Task of an older design, that rests on this operation?** If not, the answer is the one for an operation that is not there. The right is asked after that, unchanged: a part gives nobody a right. The assistant's offer uses the same question, and so do its queries and the role form.
-- The hand-made Sales tax page presses "Put account" by itself. It stays (debt, on the list), and is the one named exception: the server says that press is its own; a request cannot.
-- Checking a release runs these operations to see them refuse. It keeps its own way in, or every company without the part could not go live. To be proven first.
-- SQL does not ask whether a part is placed. This is one wall, not two; a second would need a new function. **Question 1 for the reader.**
+When a release is compiled (`asPlaced`, `placed-things.ts`), whatever is of a part, is not placed, and nothing placed rests on, is RETIRED in it: operations, queries and pages. The design keeps them, so Customize can offer them. **So there is no new wall:** what a release does not have is refused today on every road, by the operation gateway (own right and a role's tick alike), the query gateway, the page reader and the assistant's list, and is not in the menu. It is read from the signed release, never from the request. The right is asked after it, unchanged.
+- Without Books the journal's form, record, lines, Post and the four statements are not there by address either. "Put account" alone brings none of them.
+- A report or list of the company's own over a source keeps what that source rests on.
+- Checking a release finds these operations retired, as any other taken-off one.
+- The hand-made Sales tax page presses "Put account" by itself. Without that act placed it says so in words. No exception.
 
 ## Taking off
-Buttons, menu entry, statements, lists over its sources, search and the assistant's offer go. Entries, matches, assets and plans stay; reports and closing still count them. Added again, all of it is there.
+It is of one page. Its buttons there go; its lists, pages and statements go with the last page that has a button of it. Lists the company made itself over its sources are named and stay, and so do acts that another part still needs. Entries, matches, assets and plans stay; reports and closing still count them. Added again, all of it is there.
 
 | Part | What the person reads before the yes |
 |---|---|
+| Stock | Stock posts on. A stock action that a design change touches is refused until it is set up again, and that needs the part |
 | Bank | An open reconciliation stays open and waits. Nobody can finish or discard it until the part is back |
 | Over time | What still has to be spread is not booked any more, and the months can be closed without it. It is caught up when the part is back |
 | Assets | Months that are not depreciated wait, and are booked one by one when the part is back |
 | Between companies | A step posted here is not turned back from here until the part is back |
-| Books | Closed months stay closed; nobody can open one until the part is back |
+| Books | Closed months stay closed; nobody can open one until the part is back. **By the clock:** a journal with a day to be reversed on is still reversed on it; how many are due is said |
 
-What is open is named where a read of today tells it to this person (the bank's and recognition's own reviews); else the sentence stands without a number. It is a warning, no refusal. No part here works by the clock; one that does must say what happens, or it does not register.
+What is open is named where a read of today tells it to this person (the bank's and recognition's own reviews); else the sentence stands without a number. It is a warning, no refusal.
+
+**What a part needs.** Bank, assets, months, own companies and stock begin with a first day and accounts. Adding one also places "Set books start" and "Put account" where they stand nowhere, and says so before the yes. No journal and no statement comes along.
+
+**A role's tick** ("book the months and prepare the bank") opens the same three acts as today, for the company that is answered.
 
 ## Designs that exist
-Their upgrade must hold exactly their own changes, so nothing is slipped into it. Before it is prepared, the program drafts one ordinary change on the design as it is live: the parts whose Tasks stand on its company page, on that page. A person reads and approves it like any other; then the upgrade carries it. **Until then the design stays on its release, with every button.** This holds too for a company that never changed anything, which today moves on without a question. Up to 32 buttons in a place are needed for this: all 24 stood on one page. No company is live, so this is tested and not yet used.
+Their upgrade is refused in words while a Task of their company page has no button, and Customize offers the filled-in form: the parts whose Tasks stand there, on that page. A person approves it, then the upgrade carries it. **Until then the design stays on its release, with every button.** Today a draft on an older version is refused as long as the upgrade waits (`#assertCurrentBase`); exactly this one change is let through. To be proven before anything is built on it; else two versions, the first with entries and kind, the second without the Tasks. A company's own button on such a Task gets the act's button in the same change. Up to 32 buttons in a place need a reader number of their own.
 
 ## Rest of the questions
 - **Once only, two people:** the form's key is the operation's key, so a form counts once. The ledger's own revisions and locks decide between two people, as today.
 - **Undo:** the acts that undo today are entries of the same part.
 - **A changed design:** a button whose entry changed is idle and says so.
-- **The assistant:** "one bank account and two credit cards, no foreign money" drafts Bank on the company page, says that cards come later, and names nothing else. A person says yes. Its first call must stay under 16,384 bytes: the new line is paid for with shorter ones.
-- **Ready-made sets:** two saved designs beside today's, "Small shop" (Books, Bank) and "Several companies" (Books, Bank, Between own companies). `starter-parts.ts` learns one form, a part on a page. A button the company took off is not offered as missing.
+- **The assistant:** "one bank account and two credit cards, no foreign money" drafts Bank on the company page, says that cards come later, and names nothing else. A person says yes. Its first call must stay under 16,384 bytes: the names of the parts stand in the second step, so a later part costs nothing in the first.
+- **Ready-made sets:** one saved design beside today's, "Small shop" (Books, Bank); "Several companies" follows. `starter-parts.ts` learns one form, a part on a page. A button the company took off is not offered as missing.
 - **Cost on 10,000 records:** none by record. A page reads its own release once for the placed buttons; the time of the company page is measured before and after.
 - **Left out:** cards, new bank sources, lists for assets, months and own companies, other built-in pages (stock, contacts), the Sales tax page.
 
@@ -78,16 +99,12 @@ Their upgrade must hold exactly their own changes, so nothing is slipped into it
 **Controls (rights, once-only):** a press of a part that is not placed; the same through the assistant; a right given by a button; a form sent twice.
 
 **Tests that change.** By imports, about 320 PostgreSQL files can reach these acts; none was run for this count.
+- `placed-things` (unit): each thing by itself. A made-up part with one button and one list is added, renamed, taken off and added again: same name, same place.
 - One helper: a test base that is the shipped one with every part placed by the ordinary change, loaded by the runner as `use-orders-design.ts` is. Files that only call the operations need no edit.
 - About eight shared helpers that click a Task learn the button's form: `companyTask` (`owner-clicks-journey.ts`), `staff-books-form.ts`, `staff-books-start.ts`, `tasks-books-world.ts`, `role-shared-world.ts`, `put-back-clicks.ts`, `supplier-credit-clicks.ts`, `starter-trade.ts`.
 - By hand, because they state what the page is: `ledger-journal-core`, `assert-composed-inventory`, `learn-tour`, `prepaid-costs`, `role-shared-month`, and the files with clicks of their own (bank, assets, own companies, recognition, sales tax).
 - `orders-design` is frozen and keeps its Tasks: it is the older design of the upgrade test.
 **Walkthrough tests:** a company that keeps books adds Books (and what else it uses) as its first step in Customize; the ready set does it in one.
 
-## Questions for the reader (the build goes on with the answer in brackets)
-1. Is one wall at the gateway enough? [yes, no new SQL function]
-2. Does an existing design wait on its release until a person approves its parts? [yes]
-3. Is "Stock in the books" a part of its own, so that a company without stock never sees it? [yes]
-
-## Order of the build
-1. Register, entries, engine half. 2. The kind, by hand and as a draft. 3. The gateway's question. 4. The base without Tasks, the test base, the helpers. 5. Existing designs, sets. 6. Clicks, controls, record.
+## Slices
+1. Register, kind, `placedThings`, lists, a made-up part. 2. The 24 entries, the page without its Tasks. 3. Older designs, the set, the assistant's sentence, the tests that change.
