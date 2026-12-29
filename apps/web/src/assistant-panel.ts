@@ -915,7 +915,7 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     if (document.hidden) return;
     let went = true;
     try {
-      const answer = await wants('chats', { tasks: !root.hidden });
+      const answer = await wants('chats', { tasks: !root.hidden, follows: root.hidden ? undefined : conversation });
       if (round !== polls) return;
       chats = answer.chats;
       if (answer.tasks) { tasks = answer.tasks; showTasks(); }

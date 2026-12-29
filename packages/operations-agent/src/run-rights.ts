@@ -31,7 +31,7 @@ export interface AiLimit {
 export interface AiDeed {
   readonly kinds: readonly ConfirmationClass[];
   readonly recordTypeIds: readonly string[];
-  /** Whether a person is in the talk now. */
+  /** Whether its person is in the talk now (`run-there.ts`). */
   readonly somebodyThere: boolean;
   /** What it moves; `null` when it moves none or the host cannot tell. */
   readonly amount: {

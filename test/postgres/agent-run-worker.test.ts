@@ -20,6 +20,7 @@ import type {
   ModelAdapter,
   RunStore,
 } from '../../packages/operations-agent/src/index.js';
+import { SomebodyThere } from '../../packages/operations-agent/src/run-there.js';
 import {
   RUN_LIMITS,
   runStanding,
@@ -1265,6 +1266,88 @@ test('the worker of the AI on the real gateway', async (t) => {
             JSON.stringify(await wordsOf(runId)),
             /too little money is left in this chat/u,
           );
+        },
+      );
+
+      await t.test(
+        'nobody is in the chat when its page is closed, whoever wrote last',
+        async () => {
+          let time = 0;
+          const there = new SomebodyThere(() => time);
+          const limitId = await limits('manager', (them) =>
+            them.add({
+              ...ASK_BEFORE_ORDERS,
+              when: 'nobodyThere',
+              limitId: randomUUID(),
+            }),
+          );
+          let looks = (): Promise<unknown> => Promise.resolve();
+          /** The work takes an hour; now and then a page asks, or none does. */
+          const slow = (think: typeof answers) => async (what: Seen) => {
+            const next = think(what);
+            if (
+              Array.isArray(next) &&
+              next.some(({ name }) => name === 'erp_plan')
+            )
+              for (let minutes = 0; minutes < 60; minutes += 1) {
+                time += 60_000;
+                await looks();
+              }
+            return next;
+          };
+          /** Has another chat look first, then makes the order itself. */
+          const afterHelper = (what: Seen) =>
+            /^lead (\S+)/mu.test(what.said) || what.said.includes('"text":"job')
+              ? together(what)
+              : /"text":"found (\S+?)"/u.test(what.said)
+                ? answers({
+                    ...what,
+                    said: `order ${/"text":"found (\S+?)"/u.exec(what.said)![1]!}`,
+                  })
+                : answers(what);
+          const app = await process(adapter(slow(afterHelper)), {
+            somebodyThere: there,
+          });
+          const page = app.page();
+          const ends = async (id: string) => {
+            for (const began = performance.now(); ;) {
+              // The list alone: that a page is open somewhere is not enough.
+              const { chats } = await page.get('chats');
+              const { now } = chats!.find((chat) => chat.id === id)!;
+              if (now === 'resting' || now === 'needsYes') return now;
+              assert.ok(performance.now() - began < 20_000, now);
+              await new Promise((done) => setTimeout(done, 20));
+            }
+          };
+          try {
+            for (const [words, name] of [
+              ['order', 'GONE'],
+              ['lead', 'HELPED'],
+            ] as const) {
+              looks = () => Promise.resolve();
+              const closed = await page.get('say', {
+                text: `${words} ${name}`,
+              });
+              assert.equal(await ends(closed.id!), 'needsYes', name);
+              assert.equal(await orders(name), '0 order, 0 lines');
+              const id = randomUUID();
+              looks = () => page.get('chats', { follows: id });
+              await page.get('say', { startId: id, text: `${words} ${name}2` });
+              assert.equal(await ends(id), 'resting', name);
+              assert.equal(await orders(`${name}2`), '1 order, 2 lines');
+              // Somebody else who names this chat is not in it.
+              looks = () => app.page('manager').get('chats', { follows: id });
+              await page.get('say', {
+                conversation: id,
+                text: `order ${name}3`,
+              });
+              assert.equal(await ends(id), 'needsYes', name);
+            }
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+            await limits('manager', (them) => them.lift(limitId));
+          }
         },
       );
 

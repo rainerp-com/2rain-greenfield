@@ -159,6 +159,8 @@ export interface RunHost {
   person(held: HeldRun, keeper: DeedKeeper): Promise<RunPerson>;
   /** The limits of the company, read now. */
   limits(held: HeldRun): Promise<readonly AiLimit[]>;
+  /** Whether its person is in this chat now (`SomebodyThere`). */
+  somebodyThere(runId: string): boolean;
   /** The gateway's receipt of this operation under this key, in any release. */
   receipt(
     held: HeldRun,
@@ -500,6 +502,7 @@ class Work {
 
   async #may(steps: readonly DeedFacts[], size: number): Promise<AiMay> {
     const limits = await this.host.limits(this.hand.held);
+    const somebodyThere = this.host.somebodyThere(this.hand.run.runId);
     const bulk = planConfirmationClasses(
       Array.from({ length: size }, () => 'read' as const),
     ).filter((kind) => kind === 'bulk');
@@ -507,8 +510,7 @@ class Work {
       aiMay(limits, {
         kinds: [kind, ...bulk],
         recordTypeIds,
-        // A talk that only other chats keep going has nobody in it.
-        somebodyThere: this.hand.run.chain === 0,
+        somebodyThere,
         // Not known: a limit above an amount then counts for it.
         amount,
       }),
