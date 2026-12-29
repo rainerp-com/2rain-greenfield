@@ -74,9 +74,12 @@ export interface OpenedFile {
 export async function openedFile(
   bytes: Uint8Array,
   format: FileFormat,
+  /** BANK-LINES-1: a CSV as a sheet of cells: rows above the heading, no heading
+   * at all, or other separators, none of which an import of records takes. */
+  asSheet = false,
 ): Promise<OpenedFile> {
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  if (format === 'csv') {
+  if (format === 'csv' && !asSheet) {
     // As it stands: `sheetRows` unquotes a file that was given back.
     const { headers, rows } = await readImportCsv([bytes], {
       bytes: FILE_ROWS_LIMITS.bytes,
@@ -503,6 +506,7 @@ export type FileRowsAsk =
       readonly open: {
         readonly bytes: Uint8Array;
         readonly format: FileFormat;
+        readonly asSheet?: boolean;
       };
     }
   | { readonly plan: PlanRequest }
@@ -603,8 +607,9 @@ export async function openFileRows(
   format: FileFormat,
   begin: (opened: Omit<OpenedFile, 'rows'>) => Promise<void>,
   keep: (rows: OpenedFile['rows']) => Promise<void>,
+  asSheet = false,
 ): Promise<void> {
-  await inWorker({ open: { bytes, format } }, async (said, say) => {
+  await inWorker({ open: { bytes, format, asSheet } }, async (said, say) => {
     if ('opened' in said) await begin(said.opened);
     else if ('rows' in said) await keep(said.rows);
     else return;

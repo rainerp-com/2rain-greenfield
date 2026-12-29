@@ -13052,7 +13052,7 @@ async function submitStepButton(
    * the one its buttons were offered for. */
   settled: string | null,
 ): Promise<SurfaceRuntimeResponse> {
-  const asked = readStepSubmission(submission);
+  let asked = readStepSubmission(submission);
   const steps = gateways.stepButtons;
   if (!asked || !steps)
     return renderApplicationDiagnostic(400, {
@@ -13068,7 +13068,24 @@ async function submitStepButton(
     company,
     recordId: url.searchParams.get('record'),
   });
-  const answer =
+  // BANK-LINES-1: a file is held first; what goes on is where, never the file.
+  let problem: string | null = null;
+  for (const { ask, name, bytes } of asked.files ?? []) {
+    const held = await steps.hold(view, press, asked.answers, ask, {
+      name,
+      bytes,
+    });
+    if (!held) return missing();
+    if ('problem' in held) {
+      problem = held.problem;
+      asked = { ...asked, step: 'edit' };
+    } else
+      asked = {
+        ...asked,
+        answers: { ...asked.answers, [ask]: held.answer },
+      };
+  }
+  const read =
     asked.step === 'confirm'
       ? await steps.confirm(view, press, asked.answers, asked.yes)
       : await steps.read(
@@ -13078,7 +13095,8 @@ async function submitStepButton(
           asked.step === 'edit',
           asked.yes.requestKey ? asked.yes : undefined,
         );
-  if (!answer) return missing();
+  if (!read) return missing();
+  const answer = problem && read.kind === 'ask' ? { ...read, problem } : read;
   if (answer.kind === 'opens') {
     // SCAN-1: nothing was written: the page itself opens.
     const { record, count } = answer;

@@ -39,6 +39,7 @@ import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { stockDocumentOf } from './stock-document.js';
 import { preparedPresses } from './rate-plans-of.js';
 import { recordGetOf } from './record-fact.js';
+import { BANK_STATEMENTS_SOURCE } from './standing-open-sources.js';
 import { isCompanyEntity } from './role-choices.js';
 import { needTypes } from './buying-needs-types.js';
 import { REMINDER_PARTS, reminderTypes } from './reminder-emails.js';
@@ -103,6 +104,10 @@ export type StepEngineKind =
   | 'ledgerFile'
   | 'turnBack'
   | 'moveMoney'
+  | 'nameStatementAccount'
+  | 'bringInStatement'
+  | 'takeStatementBack'
+  | 'startFromLines'
   | 'writeOff'
   | 'addAiLimit'
   | 'liftAiLimit'
@@ -313,7 +318,14 @@ export type StepAskType =
   /** A minute of the wall clock, `YYYY-MM-DDTHH:MM`. */
   | 'minute'
   | 'yesNo'
-  | 'text';
+  | 'text'
+  /** BANK-LINES-1: a file. The page sends it, it is read off the server's own
+   * thread and its rows are held for a while; the answer is the ID they are held
+   * under and the file's name, never the file. */
+  | 'file'
+  /** Ticks on some of what the engine offers: their IDs, by commas. None is an
+   * answer too. */
+  | 'several';
 export interface StepAsk {
   readonly id: string;
   /** Our words; a company may put its own on the button. */
@@ -1250,6 +1262,176 @@ const COST_REFUSALS = {
   nothing: 'There is nothing to book here now.',
   changed:
     'The cost of this record changed since you looked. Look again, then confirm. Nothing was posted.',
+} as const;
+
+const ask = (
+  id: string,
+  label: string,
+  type: StepAskType,
+  more: Partial<StepAsk> = {},
+): StepAsk => ({ id, label, type, required: false, starts: 'empty', ...more });
+const NEEDED = { required: true } as const;
+const STATEMENT_COMPANY = ask('company', 'Company', 'company', {
+  ...NEEDED,
+  starts: 'now',
+});
+const STATEMENT_ACCOUNT = ask('account', 'Account', 'choice', {
+  ...NEEDED,
+  starts: 'now',
+  after: 'company',
+});
+const STATEMENT_CURRENCY = ask('currency', 'Currency', 'text', {
+  ...NEEDED,
+  starts: 'now',
+  maximumLength: 3,
+});
+const BALANCES = [
+  ask('opening', 'Balance at the start', 'text', { maximumLength: 30 }),
+  ask('closing', 'Balance at the end', 'text', { maximumLength: 30 }),
+] as const;
+const NO_STATEMENTS_HERE =
+  'You do not have the right to bring in statements in that company.';
+const STATEMENT_REFUSALS = {
+  ...BUTTON_REFUSALS,
+  notAllowed: NO_STATEMENTS_HERE,
+  notFound: NO_STATEMENTS_HERE,
+  changed:
+    'Somebody changed the lines of this account since you read this. Read it again. Nothing was done.',
+  refused: 'The books refused it. Nothing was done.',
+} as const;
+const statementEntry = (
+  kind: StepEngineKind,
+  button: Pick<
+    StepButton,
+    'label' | 'does' | 'asks' | 'reads' | 'again' | 'undo'
+  > &
+    Partial<StepButton>,
+): StepCatalogEntry =>
+  engine(kind, ['record', 'figures'], {
+    notAStep:
+      'a person reads which lines are new, and says what nobody can tell',
+    button: {
+      version: 1,
+      on: 'record',
+      offered: { byDesign: statementsAnywhere },
+      // On a row its company is known; anywhere else it is asked.
+      ...(button.on === undefined && {
+        anywhere: true as const,
+        company: { ask: 'company' },
+      }),
+      refusals: STATEMENT_REFUSALS,
+      compared: 'underLocks',
+      keys: 'form',
+      ...button,
+    },
+  });
+/** BANK-LINES-1: statements of any account that a company says has them. */
+const STATEMENT_ENTRIES = {
+  nameStatementAccount: statementEntry('nameStatementAccount', {
+    label: 'Statement lines for an account',
+    does: 'It says that an account has statements, as a bank account or a card has, or that it takes no more of them. Nothing is posted.',
+    asks: [
+      STATEMENT_COMPANY,
+      STATEMENT_ACCOUNT,
+      ask('takes', 'It takes statement lines', 'yesNo', NEEDED),
+    ],
+    reads: ['the accounts of what the company has and owes'],
+    again: 'Saying the same again changes nothing.',
+    undo: 'Say the other answer. Lines that came stay.',
+  }),
+  bringInStatement: statementEntry('bringInStatement', {
+    label: 'Bring in a statement',
+    does: 'It reads a file of a bank or of a card and keeps the lines that are not here yet. Nothing is posted to the books, and the file itself is not kept.',
+    asks: [
+      STATEMENT_COMPANY,
+      STATEMENT_ACCOUNT,
+      STATEMENT_CURRENCY,
+      ask('file', 'Statement (CSV or Excel, up to 4 MB)', 'file', NEEDED),
+      ask('sheet', 'Sheet', 'choice'),
+      ask('columns', 'Choose the columns again', 'yesNo'),
+      ask('day', 'Column of the day', 'choice'),
+      ask('days', 'How days are written', 'choice'),
+      ask('amount', 'Column of the amount, if there is one', 'choice'),
+      ask('sign', 'An amount without a minus is', 'choice'),
+      ask('out', 'Or: column of money out', 'choice'),
+      ask('in', 'And column of money in', 'choice'),
+      ask('numbers', 'How amounts are written', 'choice'),
+      ask('words', 'Column of the words', 'choice'),
+      ask('words2', 'More words', 'choice'),
+      ask('words3', 'Still more words', 'choice'),
+      ask('number', 'Column with the bank’s own number of each line', 'choice'),
+      ...BALANCES,
+      ask('again', 'Lines that look like lines that are here', 'choice'),
+      ask('againBut', 'But the other way round for', 'several'),
+      ask(
+        'changed',
+        'Lines that may be a line here with another day or amount',
+        'choice',
+      ),
+      ask('changedBut', 'The other way round for these of them', 'several'),
+      ask(
+        'missing',
+        'Lines that are here and that this file does not show',
+        'choice',
+      ),
+      ask('missingBut', 'And the other way round for', 'several'),
+    ],
+    reads: [
+      'the lines of the file, and the lines of this account that are here',
+    ],
+    again: 'The same file again brings nothing in twice.',
+    undo: 'Take the statement back, on its row under “Statements and balances”.',
+  }),
+  takeStatementBack: statementEntry('takeStatementBack', {
+    on: { row: BANK_STATEMENTS_SOURCE },
+    label: 'Take a statement back',
+    does: 'It withdraws every line that this statement brought, and puts back what it had replaced. Nothing is posted.',
+    asks: [REASON],
+    offered: {
+      byDesign: ({ part }) => {
+        const operationIds = takesStatements(part('operations'));
+        return operationIds.length
+          ? [
+              {
+                sourceId: BANK_STATEMENTS_SOURCE,
+                operationIds,
+                needs: 'any' as const,
+              },
+            ]
+          : [];
+      },
+    },
+    reads: ['its lines, and which of them something rests on'],
+    again: 'A statement is taken back once.',
+    undo: 'Bring the file in again.',
+  }),
+  startFromLines: statementEntry('startFromLines', {
+    label: 'Start a reconciliation from the lines',
+    does: 'It starts to compare an account with its statement, on the lines that came in for those days. Nothing is posted.',
+    asks: [
+      STATEMENT_COMPANY,
+      STATEMENT_ACCOUNT,
+      STATEMENT_CURRENCY,
+      ask('from', 'First day of the statement', 'day', NEEDED),
+      ask('to', 'Last day of the statement', 'day', NEEDED),
+      ask('opening', 'Balance at the start', 'text', {
+        ...NEEDED,
+        maximumLength: 30,
+      }),
+      ask('closing', 'Balance at the end', 'text', {
+        ...NEEDED,
+        maximumLength: 30,
+      }),
+      ask(
+        'late',
+        'Lines of finished days that came later: which does this statement show?',
+        'several',
+      ),
+    ],
+    reads: ['the lines of those days, and the last reconciliation'],
+    again: 'One is open for an account at a time.',
+    undo: 'Discard the reconciliation. Its lines stay.',
+  }),
 } as const;
 
 export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
@@ -3215,6 +3397,7 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+  ...STATEMENT_ENTRIES,
   // BOOKS-GAPS-1: what is left of an invoice that will never be paid, through the
   // credit note its company made for that and the account it named.
   writeOff: {
@@ -3657,6 +3840,30 @@ export const STEP_CATALOG: Readonly<Record<StepKind, StepCatalogEntry>> = {
       keys: 'derived',
     },
   }),
+};
+
+/** BANK-LINES-1: the operation of the ledger that takes statements in. */
+const takesStatements = (operations: readonly Row[]) =>
+  operations.flatMap(({ lifecycle, effect, operationId }) =>
+    lifecycle !== 'retired' &&
+    ((effect as Row | undefined)?.capability as Row | undefined)?.targetId ===
+      'northstar.ledger:capability.bank_statement'
+      ? [String(operationId)]
+      : [],
+  );
+/** On the page of any record type: the company is asked, starting with that of the
+ * page. A role's tick may open it for one company alone, so its engine asks. */
+const statementsAnywhere = ({ part }: DesignIndex): readonly StepOffer[] => {
+  const operationIds = takesStatements(part('operations'));
+  return operationIds.length
+    ? part('entities')
+        .filter(({ lifecycle }) => lifecycle !== 'retired')
+        .map(({ entityId }) => ({
+          entityId: String(entityId),
+          operationIds,
+          needs: 'any' as const,
+        }))
+    : [];
 };
 
 function engine(

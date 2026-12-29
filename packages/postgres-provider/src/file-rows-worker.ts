@@ -42,6 +42,7 @@ async function hear(ask: FileRowsAsk): Promise<void> {
     const { rows: all, ...opened } = await openedFile(
       ask.open.bytes,
       ask.open.format,
+      ask.open.asSheet,
     );
     going = parts({ opened }, all, (some) => ({ rows: some }));
     goOn();
