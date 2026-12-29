@@ -140,6 +140,14 @@ import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
+import {
+  ownMoneyOf,
+  type OwnMoney,
+} from '../../canonical-model/src/approval-amount.js';
+import {
+  amountLabel,
+  ORDER_TOTAL_LABEL,
+} from '../../customization/src/move-approval-draft.js';
 import { aiLimitEngines } from './ai-limits-action.js';
 import { writeOffEngine } from './write-off-step.js';
 import { moneyMoveEngine } from './money-move-step.js';
@@ -533,10 +541,26 @@ export function composeServingGateways(
       }),
     );
     let queries: CompanyQueryDesign | undefined;
+    const money = new Map<string, readonly NamedOwnMoney[]>();
     return Object.freeze({
       /** CODE-READ-1: walked once for a release, when somebody first asks. */
       companyQueries: () =>
         (queries ??= companyQueryDesign(openAccounts().definition)),
+      /** AI-BASE-1: worked out for a type once, when somebody first asks. */
+      ownMoney: (entityId: string): readonly NamedOwnMoney[] => {
+        const known = money.get(entityId);
+        if (known) return known;
+        const { definition } = openAccounts();
+        const found = ownMoneyOf(definition as never, entityId).map((one) => ({
+          ...one,
+          label:
+            one.amount.kind === 'orderTotal'
+              ? ORDER_TOTAL_LABEL
+              : amountLabel(definition, one.id),
+        }));
+        money.set(entityId, found);
+        return found;
+      },
       operationGateway: new SemanticOperationGateway(
         policy,
         interpreter,
@@ -963,6 +987,9 @@ export function composeServingGateways(
     return page;
   };
   answerCompanyQueriesOf(queryGateway, companyQueries as never);
+  /** AI-BASE-1: the amounts of money of a type that a limit of the AI may go by. */
+  const ownMoney = async (view: RequestRuntimeView) =>
+    (await servingFor(view.release.releaseId)).ownMoney;
   // TIME-CLOCK (A1): the person's own clock. Its own entry point beside the
   // operation gateway, not a skip of the gateway's authorization.
   const timeClock = createTimeClockGateway({
@@ -1254,6 +1281,7 @@ export function composeServingGateways(
               trustedContextForRequestRuntimeView(view),
               companyId,
             ),
+          async (view) => (await servingFor(view.release.releaseId)).ownMoney,
         )
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
@@ -1271,6 +1299,7 @@ export function composeServingGateways(
     workflowAnswers,
     companyCivilDays,
     companyQueries,
+    ownMoney,
     policy,
     timeClock,
     viewer,
@@ -1308,11 +1337,15 @@ export interface ServingRelease {
   readonly releaseRoot: string;
 }
 
+/** AI-BASE-1: with what the pages call it. */
+export type NamedOwnMoney = OwnMoney & { readonly label: string };
+
 interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
   readonly companyQueries: () => CompanyQueryDesign;
+  readonly ownMoney: (entityId: string) => readonly NamedOwnMoney[];
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
   readonly storageTarget: StorageTargetPayloadV1;

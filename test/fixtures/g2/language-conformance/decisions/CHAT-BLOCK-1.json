@@ -6,6 +6,7 @@
   "obligationKinds": [
     "authoredLanguage:$.firstPages[].parts[].show",
     "authoredLanguage:$.ownPages[].parts[].show",
+    "authoredLanguage:$.ownPages[].side",
     "authoredLanguage:$.ownPages[].side.$presence"
   ]
 }

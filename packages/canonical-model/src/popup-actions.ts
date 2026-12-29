@@ -261,7 +261,12 @@ export const placeOf = (on: StepOn): 'record' | 'line' | 'row' | 'list' =>
 export const buttonContract = ({ kind, button }: StepButtonEntry): string => {
   const shape = (ask: StepAsk | StepAskLines): Row =>
     ask.type === 'lines'
-      ? { id: ask.id, type: ask.type, asks: ask.asks.map(shape) }
+      ? {
+          id: ask.id,
+          type: ask.type,
+          ...(ask.optional && { optional: true }),
+          asks: ask.asks.map(shape),
+        }
       : { id: ask.id, type: ask.type, required: ask.required };
   return layoutDigest({
     kind,
@@ -411,12 +416,12 @@ export function stepOptions(
       id: stepAskId(surfaceId, ...path),
       label: ask.label,
       type: ask.type,
-      required: ask.type === 'lines' || ask.required,
+      required: ask.type === 'lines' ? !ask.optional : ask.required,
       automatic: path.length === 1 && FILLED_IN.has(ask.type),
       contractVersion: layoutDigest({
         id: ask.id,
         type: ask.type,
-        required: ask.type === 'lines' || ask.required,
+        required: ask.type === 'lines' ? !ask.optional : ask.required,
       }),
       ...(path.length > 1 ? { within: stepAskId(surfaceId, path[0]!) } : {}),
       ...(ask.type !== 'lines' && ask.maximumLength

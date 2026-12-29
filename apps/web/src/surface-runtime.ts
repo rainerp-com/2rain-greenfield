@@ -16,6 +16,7 @@ import {
   tickPages,
   type TickRunGateway,
 } from './tick-actions.js';
+import type { LimitNames } from '../../../packages/operations-agent/src/limit-words.js';
 import type { AiLimit } from '../../../packages/operations-agent/src/run-rights.js';
 import type { TickFile } from '../../../packages/runtime/src/tick-engine.js';
 import { lateCard } from '../../../packages/canonical-model/src/step-deadline-source.js';
@@ -1421,6 +1422,9 @@ export interface SurfaceRuntimeGateways {
     view: RuntimeViewContract.RequestRuntimeView,
     company: string,
   ) => Promise<readonly AiLimit[]>;
+  readonly aiLimitNames?: (
+    view: RuntimeViewContract.RequestRuntimeView,
+  ) => Promise<LimitNames>;
   /** HAS-NOW-1: who has a record now, and what it still has. */
   readonly whoHas?: (
     view: RuntimeViewContract.RequestRuntimeView,

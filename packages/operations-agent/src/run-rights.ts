@@ -19,6 +19,15 @@ export interface AiLimit {
   readonly kinds: readonly ConfirmationClass[] | 'all';
   /** Which record types; `all` is every one. */
   readonly recordTypeIds: readonly string[] | 'all';
+  /** Only these steps of its one record type, by operation; else every one. */
+  readonly steps?: readonly string[];
+  /**
+   * Every step that this type had when the limit was set. One that is not here
+   * came later, so nobody left it out, and the limit is about it too. Absent
+   * beside `steps`: not known. Then every other step may be such a one, and the
+   * AI asks first.
+   */
+  readonly stepsThen?: readonly string[];
   readonly how: 'ask' | 'never';
   readonly when: 'always' | 'nobodyThere';
   /**
@@ -29,6 +38,11 @@ export interface AiLimit {
     readonly currency: string;
     readonly amount: bigint;
   } | null;
+  /**
+   * The amount or total of its one record type that `above` goes by, where a
+   * step names no amount of its own. It counts once for each record and step.
+   */
+  readonly goesBy?: string;
 }
 
 /** One thing the AI is about to do, as the host reads it from the design. */
@@ -42,6 +56,17 @@ export interface AiDeed {
     readonly currency: string;
     readonly amount: bigint;
   } | null;
+  /** The operations that it is; absent: not known, so it may be any. */
+  readonly steps?: readonly string[];
+  /** Of which type each of them is, in the same order; absent: not known. */
+  readonly stepTypes?: readonly string[];
+  /** The record it is about, where there is one already. */
+  readonly recordId?: string | null;
+  /**
+   * The amounts of that record that limits go by; one that is not here is not
+   * known. `null`: the step names an amount itself, and that one counts.
+   */
+  readonly by?: Readonly<Record<string, AiDeed['amount']>> | null;
 }
 
 /**
@@ -66,17 +91,39 @@ export function deedAmount(
   return { currency, amount: minus ? -size : size };
 }
 
+/** The same the other way round: exact, without the marks for people. */
+export function moneyText({
+  currency,
+  amount,
+}: NonNullable<AiDeed['amount']>): {
+  readonly currency: string;
+  readonly total: string;
+} {
+  const units =
+    CURRENCY_MINOR_UNITS_V0[currency as keyof typeof CURRENCY_MINOR_UNITS_V0];
+  const digits = (amount < 0n ? -amount : amount)
+    .toString()
+    .padStart(units + 1, '0');
+  const at = digits.length - units;
+  return {
+    currency,
+    total: `${amount < 0n ? '-' : ''}${digits.slice(0, at)}${units ? `.${digits.slice(at)}` : ''}`,
+  };
+}
+
 /** The beginning: the AI may do everything. */
 export const NO_LIMITS: readonly AiLimit[] = Object.freeze([]);
 
 type Amount = NonNullable<AiDeed['amount']>;
 
+/** The amount of a deed, and what tells whether it is the same as another. */
+type Moved = Pick<AiDeed, 'amount' | 'steps' | 'stepTypes' | 'recordId' | 'by'>;
+
 /** A deed that was done, or of which nobody knows that it was not. */
-export interface DoneDeed {
+export interface DoneDeed extends Moved {
   /** Empty: not known, so it may be of any. The same for the types. */
   readonly kinds: readonly string[];
   readonly recordTypeIds: readonly string[];
-  readonly amount: AiDeed['amount'];
   /** Whether a yes answered this limit about it. */
   cleared(limitId: string): boolean;
 }
@@ -112,13 +159,18 @@ export function aiMay(
   const asked = Array.isArray(deeds)
     ? (deeds as readonly AiDeed[])
     : [deeds as AiDeed];
-  const hit = limits.flatMap((limit) => {
+  const hit = limits.flatMap((set) => {
     const about = asked.filter(
       (deed) =>
-        isAbout(limit, deed) &&
-        !(limit.when === 'nobodyThere' && deed.somebodyThere),
+        isAbout(set, deed) &&
+        !(set.when === 'nobodyThere' && deed.somebodyThere),
     );
     if (about.length === 0) return [];
+    // Nobody knows whether these steps came later: a person says.
+    const limit: AiLimit =
+      set.steps && !set.stepsThen && !about.some((deed) => isNamed(set, deed))
+        ? { ...set, how: 'ask' }
+        : set;
     const { above, limitId } = limit;
     if (above === null) return [{ limit, sum: [] }];
     const earlier = done.filter(
@@ -127,14 +179,22 @@ export function aiMay(
         // What a company forbids, no yes has answered.
         (limit.how !== 'ask' || !deed.cleared(limitId)),
     );
-    const before = added(above.currency, earlier);
-    const total = added(above.currency, [...earlier, ...about]);
+    const before = added(above.currency, movedBy(limit, earlier));
+    const total = added(above.currency, movedBy(limit, [...earlier, ...about]));
     return total && total.amount <= above.amount
       ? []
       : [
           {
             limit,
-            sum: [{ limitId, above, before, total, now: byCurrency(about) }],
+            sum: [
+              {
+                limitId,
+                above,
+                before,
+                total,
+                now: byCurrency(movedBy(limit, about)),
+              },
+            ],
           },
         ];
   });
@@ -149,34 +209,68 @@ export function aiMay(
   };
 }
 
+/** What a deed moves for a limit: what its step names, else what that goes by. */
+const goingBy = (
+  { goesBy }: Pick<AiLimit, 'goesBy'>,
+  { amount, by }: Pick<Moved, 'amount' | 'by'>,
+): AiDeed['amount'] => (goesBy && by ? (by[goesBy] ?? null) : amount);
+
+const sizeOf = ({ amount }: Amount): bigint => (amount < 0n ? -amount : amount);
+
+/** What these deeds move for a limit. An amount that is read from the record
+ * is the whole of it each time, so the same step on the same record is one. */
+function movedBy(
+  limit: AiLimit,
+  deeds: readonly Moved[],
+): readonly AiDeed['amount'][] {
+  const once = new Map<string, AiDeed['amount']>();
+  const each: AiDeed['amount'][] = [];
+  for (const deed of deeds) {
+    const amount = goingBy(limit, deed);
+    if (!limit.goesBy || !deed.by || !deed.recordId || !deed.steps) {
+      each.push(amount);
+      continue;
+    }
+    const key = JSON.stringify([deed.recordId, ...deed.steps]);
+    const known = once.get(key);
+    // The larger one, and "not known" before any.
+    if (known === undefined || amount === null) once.set(key, amount);
+    else if (known !== null)
+      if (known.currency !== amount.currency) each.push(amount);
+      else if (sizeOf(amount) > sizeOf(known)) once.set(key, amount);
+  }
+  return [...each, ...once.values()];
+}
+
 /** Money out may be written as a minus: its size counts, and nothing is netted. */
 function added(
   currency: string,
-  parts: readonly Pick<AiDeed, 'amount'>[],
+  parts: readonly AiDeed['amount'][],
 ): Amount | null {
   let sum = 0n;
-  for (const { amount } of parts) {
-    if (amount?.currency !== currency) return null;
-    sum += amount.amount < 0n ? -amount.amount : amount.amount;
+  for (const part of parts) {
+    if (part?.currency !== currency) return null;
+    sum += sizeOf(part);
   }
   return { currency, amount: sum };
 }
 
 function byCurrency(
-  parts: readonly Pick<AiDeed, 'amount'>[],
+  parts: readonly AiDeed['amount'][],
 ): readonly Amount[] | null {
-  if (parts.some(({ amount }) => amount === null)) return null;
-  return [...new Set(parts.map(({ amount }) => amount!.currency))].map(
-    (currency) =>
-      added(
-        currency,
-        parts.filter(({ amount }) => amount!.currency === currency),
-      )!,
+  const known = parts.filter((part) => part !== null);
+  if (known.length < parts.length) return null;
+  return [...new Set(known.map(({ currency }) => currency))].map((currency) =>
+    added(
+      currency,
+      known.filter((part) => part.currency === currency),
+    )!,
   );
 }
 
 /** A deed as whoever plans it knows it. */
-export type PlannedFacts = Pick<AiDeed, 'recordTypeIds' | 'amount'> & {
+export type PlannedFacts = Moved & {
+  readonly recordTypeIds: readonly string[];
   readonly kind: ConfirmationClass;
   /** What it is besides, as the design declares it: a move that books. */
   readonly also?: readonly ConfirmationClass[];
@@ -207,13 +301,21 @@ export const planMay = (
   aiMay(
     limits,
     steps.map((step) => ({
+      ...movedOf(step),
       kinds: kindsOf(step, size),
       recordTypeIds: step.recordTypeIds,
       somebodyThere,
-      amount: step.amount,
     })),
     done,
   );
+
+const movedOf = ({ amount, steps, stepTypes, recordId, by }: Moved): Moved => ({
+  amount,
+  ...(steps && { steps }),
+  ...(stepTypes && { stepTypes }),
+  ...(recordId === undefined ? {} : { recordId }),
+  ...(by === undefined ? {} : { by }),
+});
 
 /** Whether any limit needs to know what was done before. */
 export const addsUp = (limits: readonly AiLimit[]): boolean =>
@@ -223,8 +325,9 @@ export const addsUp = (limits: readonly AiLimit[]): boolean =>
 export interface SaidYes {
   /** Whether the card showed the sum of this limit. */
   showed(limitId: string): boolean;
-  /** The amount of this deed on the card; `null`: that it is not known. */
+  /** The amounts of this deed on the card; `null`: that it is not known. */
   readonly amount: AiDeed['amount'];
+  readonly by?: Exclude<AiDeed['by'], undefined>;
 }
 
 /**
@@ -242,13 +345,16 @@ export function deedMay(
 ): AiMay {
   const may = planMay(limits, somebodyThere, [deed], done, size);
   if (may.may !== 'ask' || !yes) return may;
-  const sizeOf = ({ amount }: Amount) => (amount < 0n ? -amount : amount);
-  const asRead =
-    yes.amount === null ||
-    (deed.amount?.currency === yes.amount.currency &&
-      sizeOf(deed.amount) <= sizeOf(yes.amount));
+  const asRead = (limitId: string) => {
+    const limit = limits.find((one) => one.limitId === limitId)!;
+    const [read, now] = [goingBy(limit, yes), goingBy(limit, deed)];
+    return (
+      read === null ||
+      (now?.currency === read.currency && sizeOf(now) <= sizeOf(read))
+    );
+  };
   const open = (may.sums ?? []).filter(
-    ({ limitId }) => !(asRead && yes.showed(limitId)),
+    ({ limitId }) => !(yes.showed(limitId) && asRead(limitId)),
   );
   return open.length === 0
     ? { may: 'do' }
@@ -261,7 +367,30 @@ export const movesOf = (deed: PlannedFacts, size: number): RunMoves => ({
   recordTypeIds: deed.recordTypeIds,
   currency: deed.amount?.currency ?? null,
   amount: deed.amount?.amount.toString() ?? null,
+  steps: deed.steps ?? null,
+  stepTypes: deed.stepTypes ?? null,
+  recordId: deed.recordId ?? null,
+  by: deed.by
+    ? Object.fromEntries(
+        Object.entries(deed.by).map(([id, amount]) => [
+          id,
+          amount && {
+            currency: amount.currency,
+            amount: amount.amount.toString(),
+          },
+        ]),
+      )
+    : null,
 });
+const amountIn = (
+  written: {
+    readonly currency: string | null;
+    readonly amount: string | null;
+  } | null,
+): AiDeed['amount'] =>
+  written?.currency && written.amount !== null
+    ? { currency: written.currency, amount: BigInt(written.amount) }
+    : null;
 
 /**
  * Every deed of these runs that counts: one whose end is not known too, and one
@@ -286,10 +415,18 @@ export function doneIn(
         return {
           kinds: moves?.kinds ?? [],
           recordTypeIds: moves?.recordTypeIds ?? [],
-          amount:
-            moves?.currency && moves.amount !== null
-              ? { currency: moves.currency, amount: BigInt(moves.amount) }
-              : null,
+          amount: amountIn(moves ?? null),
+          ...(moves?.steps && { steps: moves.steps }),
+          ...(moves?.stepTypes && { stepTypes: moves.stepTypes }),
+          recordId: moves?.recordId ?? null,
+          by: moves?.by
+            ? Object.fromEntries(
+                Object.entries(moves.by).map(([id, one]) => [
+                  id,
+                  amountIn(one),
+                ]),
+              )
+            : null,
           cleared: (limitId) =>
             shown?.[limitId] !== undefined ||
             runs.some(
@@ -325,11 +462,31 @@ export function whyNot(may: AiMay): string | null {
       : null;
 }
 
+/** Whether a limit names a step of this deed; one that is not known may be it. */
+const isNamed = ({ steps }: AiLimit, deed: Pick<DoneDeed, 'steps'>): boolean =>
+  !steps || !deed.steps || deed.steps.some((id) => steps.includes(id));
+
+/** Whether a step of this deed, on a type of the limit, came after it was set. */
+const isNewer = (
+  { recordTypeIds, stepsThen }: AiLimit,
+  { steps = [], stepTypes }: Pick<DoneDeed, 'steps' | 'stepTypes'>,
+): boolean =>
+  steps.some((id, at) => {
+    const type = stepTypes?.[at];
+    return (
+      !stepsThen?.includes(id) &&
+      (type === undefined ||
+        recordTypeIds === 'all' ||
+        recordTypeIds.includes(type))
+    );
+  });
+
 /** Whether a limit is about this deed. In doubt it is: somebody set it. */
 function isAbout(
-  { kinds, recordTypeIds }: AiLimit,
-  deed: Pick<DoneDeed, 'kinds' | 'recordTypeIds'>,
+  limit: AiLimit,
+  deed: Pick<DoneDeed, 'kinds' | 'recordTypeIds' | 'steps' | 'stepTypes'>,
 ): boolean {
+  const { kinds, recordTypeIds } = limit;
   return (
     (kinds === 'all' ||
       deed.kinds.length === 0 ||
@@ -337,6 +494,7 @@ function isAbout(
     // A deed whose record types are not known may be about any of them.
     (recordTypeIds === 'all' ||
       deed.recordTypeIds.length === 0 ||
-      deed.recordTypeIds.some((id) => recordTypeIds.includes(id)))
+      deed.recordTypeIds.some((id) => recordTypeIds.includes(id))) &&
+    (isNamed(limit, deed) || isNewer(limit, deed))
   );
 }

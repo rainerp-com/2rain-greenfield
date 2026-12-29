@@ -416,6 +416,8 @@ export interface ComposedApplicationRuntime {
   readonly returnCredit: ReturnType<typeof returnCreditRead>;
   /** COUNT-BOOKS-1: what a posted count or stock document booked. */
   readonly stockDifferences: ReturnType<typeof stockDifferenceRead>;
+  /** AI-BASE-1: the amounts of money of a type, as its release has them. */
+  ownMoney: ReturnType<typeof composeServingGateways>['ownMoney'];
   /** AI-BASE-1: the types that a type of lines is part of, up to the top. */
   partOfTypes(
     view: RequestRuntimeView,
@@ -716,6 +718,7 @@ export async function createComposedApplicationRuntime(
     const {
       companyCivilDays,
       companyQueries,
+      ownMoney,
       operationGateway,
       operationMediation,
       queryGateway,
@@ -978,6 +981,7 @@ export async function createComposedApplicationRuntime(
       queryGateway,
       companyCivilDays,
       companyQueries,
+      ownMoney,
       readSnapshot: <T>(
         work: (finishReads: () => Promise<void>) => Promise<T>,
         snapshotOptions?: { readonly retry?: boolean },

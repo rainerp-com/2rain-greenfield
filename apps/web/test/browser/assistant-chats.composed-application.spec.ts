@@ -493,6 +493,40 @@ test('a chat that needs a yes is seen from everywhere; long lists; the phone and
       await limits.scrollIntoViewIfNeeded();
       await shoot(page, 'limits');
 
+      // On one step of one kind of record, by the amount that the record has.
+      await show();
+      await add.click();
+      const steps = page.locator('select[name="ask:steps.0.step"]');
+      await page
+        .locator('select[name="ask:records"]')
+        .selectOption({ label: 'Purchase order' });
+      await expect(steps.locator('option')).toHaveCount(1);
+      await page
+        .getByRole('button', { name: 'Update the choices below' })
+        .click();
+      await steps.selectOption({ label: 'Place order' });
+      await page.locator('input[name="ask:above"]').fill('5000');
+      await page
+        .locator('select[name="ask:goesBy"]')
+        .selectOption({ label: 'Total with taxes and charges' });
+      await shoot(page, 'limit-on-a-step');
+      await page.getByRole('button', { name: 'Review' }).click();
+      await expect(page.locator('main')).toContainText('What happens');
+      await shoot(page, 'limit-on-a-step-review');
+      await add.click();
+      await expect(page.locator('main')).toContainText(
+        'Asks first before Place order on purchase orders, above 5,000.00 CAD by Total with taxes and charges. This holds now.',
+      );
+      await page.goto(company);
+      const onStep = page.getByRole('row', { name: /Place order/u });
+      await expect(onStep).toContainText('Total with taxes and charges');
+      await onStep.scrollIntoViewIfNeeded();
+      await shoot(page, 'limits-by');
+      await onStep.getByRole('button', { name: LIFT_LIMIT }).click();
+      await page.getByRole('button', { name: LIFT_LIMIT }).click();
+      await expect(page.locator('main')).toContainText('It does not hold');
+      await page.goto(company);
+
       // Who is no owner sees it, and has neither button.
       const buyer = await app.runtime.entry.run(
         { headers: { cookie: 'northstar-demo-actor=buyer' } },

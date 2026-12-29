@@ -57,29 +57,104 @@ export function amountWords({
   return `${whole}${units ? `.${digits.slice(at)}` : ''} ${currency}`;
 }
 
+/** How the design calls what a limit names. */
+export interface LimitNames {
+  type(entityId: string): string;
+  steps(entityId: string, operationIds: readonly string[]): readonly string[];
+  /** The steps it has now that are not among these, by other names. */
+  otherSteps(
+    entityId: string,
+    named: readonly string[],
+    then: readonly string[],
+  ): readonly string[];
+  amount(entityId: string, id: string): string;
+}
+
 export interface LimitWords {
   readonly how: string;
   readonly deeds: string;
   readonly records: string;
   readonly when: string;
   readonly above: string;
+  /** By which amount `above` goes; empty where any amount will do. */
+  readonly by: string;
+  /** All of it in one line, for who hears it or picks it from others. */
+  readonly sentence: string;
 }
-export const limitWords = (
-  { kinds, recordTypeIds, how, when, above }: Omit<AiLimit, 'limitId'>,
-  typeName: (entityId: string) => string,
-): LimitWords => ({
-  how: HOW_WORDS[how],
-  deeds:
-    kinds === 'all'
-      ? ALL_DEEDS
-      : kinds.map((kind) => DEED_WORDS[kind]).join(', '),
-  records:
-    recordTypeIds === 'all'
-      ? ALL_RECORDS
-      : recordTypeIds.map(typeName).join(', '),
-  when: WHEN_WORDS[when],
-  above: above ? `${amountWords(above)} in one chat` : 'Any amount',
-});
+
+const EVERY_AMOUNT = 'Any amount';
+
+/** "Purchase order" as people say several of them within a sentence. */
+function several(label: string): string {
+  const words = label
+    .split(' ')
+    .map((word) => (/^\p{Lu}\p{Ll}*$/u.test(word) ? word.toLowerCase() : word))
+    .join(' ');
+  return /s$/iu.test(words)
+    ? words
+    : /[^aeiou]y$/iu.test(words)
+      ? `${words.slice(0, -1)}ies`
+      : `${words}${/(?:x|z|ch|sh)$/iu.test(words) ? 'es' : 's'}`;
+}
+
+export function limitWords(
+  {
+    kinds,
+    recordTypeIds,
+    how,
+    when,
+    above,
+    steps,
+    stepsThen,
+    goesBy,
+  }: Omit<AiLimit, 'limitId'>,
+  names: LimitNames,
+): LimitWords {
+  const [typeId] = recordTypeIds === 'all' ? [] : recordTypeIds;
+  const named = steps && typeId ? names.steps(typeId, steps) : null;
+  // What the type got after the limit was set is held as well, so it is said.
+  const newer =
+    steps && typeId ? names.otherSteps(typeId, steps, stepsThen ?? []) : [];
+  const also =
+    newer.length === 0
+      ? ''
+      : `. ${
+          stepsThen
+            ? 'New since then, and held as well'
+            : 'It is not known whether these came later, so the AI asks first'
+        }: ${newer.join(', ')}`;
+  const amount = above && goesBy && typeId ? names.amount(typeId, goesBy) : '';
+  const words = {
+    how: HOW_WORDS[how],
+    deeds: named
+      ? `${named.join(', ')}${also}`
+      : kinds === 'all'
+        ? ALL_DEEDS
+        : kinds.map((kind) => DEED_WORDS[kind]).join(', '),
+    records:
+      recordTypeIds === 'all'
+        ? ALL_RECORDS
+        : recordTypeIds.map((id) => names.type(id)).join(', '),
+    when: WHEN_WORDS[when],
+    above: above ? `${amountWords(above)} in one chat` : EVERY_AMOUNT,
+    by: above ? amount || 'What the step itself names or books' : '',
+  };
+  const by = amount ? ` by ${amount}` : '';
+  const sentence =
+    named && typeId
+      ? [
+          `${how === 'ask' ? 'Asks first before' : 'Never does'} ${named.join(' or ')} on ${several(names.type(typeId))}`,
+          ...(when === 'always' ? [] : ['only when nobody is in the chat']),
+          ...(above ? [`above ${amountWords(above)}${by}`] : []),
+        ]
+      : [
+          `${words.how}: ${words.deeds}`,
+          words.records,
+          words.when,
+          ...(above ? [`above ${words.above}${by}`] : []),
+        ];
+  return { ...words, sentence: `${sentence.join(', ')}${also}` };
+}
 
 /** On the card, for each limit with an amount: what the yes then answers. */
 export function sumSentence({ above, before, total, now }: LimitSum): string {
@@ -99,12 +174,3 @@ export function sumSentence({ above, before, total, now }: LimitSum): string {
 /** What no limit with an amount adds together. */
 export const NOT_ADDED =
   'Amounts are added up over one chat and the chats it opens, from one yes to the next. A second chat, a routine that begins a new chat each day, and each job over many records are counted by themselves.';
-
-/** In one line, for who hears it or picks it from others. */
-export const limitSentence = (words: LimitWords): string =>
-  [
-    `${words.how}: ${words.deeds}`,
-    words.records,
-    words.when,
-    ...(words.above === 'Any amount' ? [] : [`above ${words.above}`]),
-  ].join(', ');

@@ -554,6 +554,7 @@ class Work {
   // ------------------------------------------------------------- the deeds
 
   readonly #keeper: DeedKeeper = {
+    limits: () => this.host.limits(this.hand.held),
     may: (steps) => this.#may(steps),
     begin: (deed) => this.#begin(deed),
     ended: (planId, result) => this.#ended(planId, result),
@@ -610,7 +611,7 @@ class Work {
           deed.byPerson
             ? {
                 showed: (limitId) => shown[limitId] !== undefined,
-                amount: deed.shown,
+                ...deed.shown,
               }
             : null,
         ),
