@@ -166,11 +166,37 @@ const createsOf = (def: unknown, entityId: string) =>
 const typeOf = (def: unknown, entityId: string) =>
   rows(def, 'entities').find((e) => e.entityId === entityId);
 
+/** The fields a condition of the design asks about, however deep. */
+const askedAbout = (condition: unknown): readonly string[] =>
+  typeof condition !== 'object' || condition === null
+    ? []
+    : Object.entries(condition).flatMap(([key, value]) =>
+        key === 'field' ? [target(value)] : askedAbout(value),
+      );
+/** Whether a new one can only be made in one state of a field that people see
+ * as any other: an engine then moves it on when it posts, and writes what goes
+ * with it, such as what is paid. The design has no word for which those are. */
+const movedByAnEngine = (
+  def: unknown,
+  entityId: string,
+  design: () => Design,
+): boolean => {
+  const asked = new Set(askedAbout(createsOf(def, entityId)[0]!.precondition));
+  const own = rows(def, 'fields').filter(
+    (field) =>
+      active(field) &&
+      target(field.entity) === entityId &&
+      asked.has(String(field.fieldId)),
+  );
+  return own.some(({ fieldId }) => !design().workedOut.has(String(fieldId)));
+};
+
 /** Null: records of the type can be copied. Otherwise why not, as part of a
  * sentence ("..., because it has no page of its own"). */
 export function recordCopyRefusal(
   def: unknown,
   entityId: string,
+  design: () => Design = () => designOf(def),
 ): string | null {
   if (!active(typeOf(def, entityId))) return 'it is not in use';
   if (
@@ -185,6 +211,8 @@ export function recordCopyRefusal(
   if (createsOf(def, entityId).length !== 1)
     return 'it does not have exactly one ordinary way to add a record';
   if (!canShowChanges(def, entityId)) return 'it has no page of its own';
+  if (movedByAnEngine(def, entityId, design))
+    return 'only its own steps move it on and write on it what was done or paid, which is not for a copy to carry over';
   return null;
 }
 
@@ -293,11 +321,12 @@ export const copyChoices = (
 export function everyCopyChoice(
   def: unknown,
 ): readonly (CopyChoices & { readonly entityId: string })[] {
-  let design: Design | undefined;
+  let walked: Design | undefined;
+  const design = () => (walked ??= designOf(def));
   return rows(def, 'entities').flatMap((entity) => {
     const entityId = String(entity.entityId);
-    return recordCopyRefusal(def, entityId) === null
-      ? [{ entityId, ...choicesIn((design ??= designOf(def)), entityId) }]
+    return recordCopyRefusal(def, entityId, design) === null
+      ? [{ entityId, ...choicesIn(design(), entityId) }]
       : [];
   });
 }
@@ -401,14 +430,12 @@ export interface BoundRecordCopy extends Omit<RecordCopy, 'along'> {
   readonly labels: Readonly<Record<string, string>>;
 }
 export function bindRecordCopies(def: unknown): readonly BoundRecordCopy[] {
-  let design: Design | undefined;
+  let walked: Design | undefined;
+  const design = () => (walked ??= designOf(def));
   return recordCopiesOf(def).flatMap(({ along, ...copy }) => {
     // Nobody can add one any more, or it has no page: the button is idle.
-    if (recordCopyRefusal(def, copy.entityId) !== null) return [];
-    const { kinds, below } = choicesIn(
-      (design ??= designOf(def)),
-      copy.entityId,
-    );
+    if (recordCopyRefusal(def, copy.entityId, design) !== null) return [];
+    const { kinds, below } = choicesIn(design(), copy.entityId);
     const taken = new Set(along);
     const goes = kinds.filter(
       ({ relationId, parts }) =>

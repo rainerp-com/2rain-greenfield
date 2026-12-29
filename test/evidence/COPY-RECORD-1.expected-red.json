@@ -6,8 +6,8 @@
       "name": "copy-price-past-a-right-is-told",
       "claim": "A price the person may not set never goes into a copy without a word: the lines that take the setup’s own are named.",
       "file": "packages/postgres-provider/src/record-copy-action.ts",
-      "original": "        if (copy.starts === 'asTheyWere') notTheirs.push(...less);",
-      "replacement": "        if (copy.starts === 'asTheyWere') notTheirs.push(...less.slice(1));",
+      "original": "    const notTheirs = copy.starts === 'asTheyWere' ? ready.anew : [];",
+      "replacement": "    const notTheirs =\n      copy.starts === 'asTheyWere' ? ready.anew.slice(1) : [];",
       "test": {
         "files": ["test/postgres/record-copy-prices.test.ts"]
       },
@@ -26,10 +26,10 @@
     },
     {
       "name": "copy-todays-prices",
-      "claim": "A copy at today’s prices never keeps the price of the first record without a word.",
+      "claim": "A copy at today’s prices never takes another price than the first record’s without a word.",
       "file": "packages/postgres-provider/src/record-copy-action.ts",
-      "original": "      if (found.status !== 'ready' || copy.starts === 'asTheyWere')",
-      "replacement": "      if (found.status !== 'ready' || copy.starts !== undefined)",
+      "original": "        one.kept === 'ours' && left.has(keyOf(one)) && one.given !== one.ours,",
+      "replacement": "        one.kept === 'ours' &&\n        one.line !== 1 &&\n        left.has(keyOf(one)) &&\n        one.given !== one.ours,",
       "test": {
         "files": ["test/postgres/record-copy-prices.test.ts"]
       },
@@ -45,8 +45,25 @@
       "name": "copy-as-it-was-read",
       "claim": "A copy that would differ from what the person read is never made.",
       "file": "packages/postgres-provider/src/record-copy-action.ts",
-      "original": "        agreed: { copy: copy.id, seen: found.seen, parts },",
-      "replacement": "        agreed: { copy: copy.id },",
+      "original": "        parts: canonicalizeAndHash(parts as never).contentHash,",
+      "replacement": "        parts: canonicalizeAndHash([] as never).contentHash,",
+      "test": {
+        "files": ["test/postgres/record-copy.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-copy.test.ts",
+          "name": "what changes between the look and the yes is read again",
+          "expected": "kind"
+        }
+      ]
+    },
+    {
+      "name": "copy-yes-compared-in-its-write",
+      "claim": "The yes never keeps a record that came out otherwise than the page said, since its review is not made again beforehand.",
+      "file": "packages/postgres-provider/src/record-copy-action.ts",
+      "original": "            (now) => stillAgreed(agreedTo(now.seen, partsNow(now))),",
+      "replacement": "            () => true,",
       "test": {
         "files": ["test/postgres/record-copy.test.ts"]
       },
@@ -111,6 +128,23 @@
           "file": "test/postgres/record-with-lines-totals.test.ts",
           "name": "at least so many lines: a record that brings them is made",
           "expected": "ready"
+        }
+      ]
+    },
+    {
+      "name": "given-record-rights-stand-still",
+      "claim": "The rights read once for all lines of a record never outlive a change of them: that change waits for the press.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "    client.query('SELECT platform.lock_current_policy_epoch($1,$2)', [",
+      "replacement": "    client.query('SELECT $1::uuid, $2::uuid', [",
+      "test": {
+        "files": ["test/postgres/record-with-lines-people.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/record-with-lines-people.test.ts",
+          "name": "the rights of all its lines stand still until it is kept",
+          "expected": "the rights were changed under a press"
         }
       ]
     }

@@ -203,6 +203,44 @@ test('built-in and made-up types alike are offered, lines are not', () => {
   );
 });
 
+test('a type that only its own steps move on is not offered, and says why', () => {
+  const offered = new Set(
+    recordCopyOffers(authoredWith([...types(), copy()])).map(
+      (one) => one.entityId,
+    ),
+  );
+  for (const posted of ['customer_invoice', 'goods_receipt', 'vendor_payment'])
+    assert.ok(!offered.has(`${NS}:entity.${posted}`), posted);
+  assert.match(
+    refused(
+      copy({
+        entity: `${NS}:entity.customer_invoice`,
+        along: [`${NS}:field.customer_invoice_state`],
+      }),
+    ),
+    /cannot be copied, because only its own steps move it on/u,
+  );
+  // By its own create, and not by its name: a made-up type alike.
+  const on = authoredWith([...types(), copy()]);
+  assert.equal(bindRecordCopies(on).length, 1);
+  const make = (on.operations as Json[]).find(
+    (op) => op.operationId === `${NS}:operation.custom_kite_festival_create`,
+  )!;
+  make.precondition = {
+    kind: 'notPredicate',
+    schemaVersion: 'v6',
+    term: {
+      kind: 'fieldComparisonPredicate',
+      schemaVersion: 'v6',
+      operator: 'equals',
+      field: { kind: 'fieldReference', schemaVersion: 'v6', targetId: name },
+      value: { kind: 'textValue', schemaVersion: 'v6', value: 'Posted' },
+    },
+  };
+  assert.equal(copyChoices(on, FESTIVAL), null);
+  assert.deepEqual(bindRecordCopies(on), [], 'its button is idle');
+});
+
 test('a field that is gone falls out, and a type without it is what it was', () => {
   const on = authoredWith([...types(), copy()]);
   const labels = () => bindRecordCopies(on)[0]!;
