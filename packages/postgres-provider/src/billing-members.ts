@@ -246,6 +246,8 @@ export const billsUse = (plan: Pick<AuthoredBillingPlan, 'bindings'>) =>
 
 const NOT_BEGUN_ERROR =
   'Billing requires one identifiable actual engagement in its subject: none has use';
+export const hasNotBegun = (error: unknown): boolean =>
+  error instanceof Error && error.message === NOT_BEGUN_ERROR;
 
 /**
  * Why a line is left out while the others are billed, or null: then whatever
@@ -266,9 +268,5 @@ export function leftOutWhy(
     )
   )
     return error.sentence ?? 'There is nothing to charge for it.';
-  return error instanceof Error &&
-    error.message === NOT_BEGUN_ERROR &&
-    !stillIssued
-    ? NOT_HANDED_OVER
-    : null;
+  return hasNotBegun(error) && !stillIssued ? NOT_HANDED_OVER : null;
 }

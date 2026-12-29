@@ -1,4 +1,6 @@
+import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
+import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
 import {
   canonicalId,
   label,
@@ -52,6 +54,7 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
@@ -99,6 +102,7 @@ import {
   OperationRoleKeySchema,
   ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalLinesSchema,
   ApprovalStepSchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
@@ -482,6 +486,9 @@ const requireApproval = z
     // approves.
     amount: ApprovalAmountSchema.optional(),
     steps: z.array(ApprovalStepSchema).min(1).max(3).optional(),
+    // BILL-CONTROL-1: asked while a line is over a limit, and who lets it
+    // through. Alone, or before the steps by amount.
+    lines: ApprovalLinesSchema.optional(),
     required: z.boolean().optional(),
   })
   .refine(
@@ -492,7 +499,7 @@ const requireApproval = z
   )
   .refine(
     (patch) =>
-      !patch.steps ||
+      (!patch.steps && !patch.lines) ||
       (patch.action !== undefined &&
         patch.required !== false &&
         !patch.approver &&
@@ -500,7 +507,7 @@ const requireApproval = z
         patch.requesterMayDecide !== true),
     {
       message:
-        'an approval by amount is put on one action, names who approves in its steps only, and the person who asks does not decide',
+        'an approval by amount or by its lines is put on one action, names who approves in its steps only, and the person who asks does not decide',
     },
   )
   .refine((patch) => !patch.approver || patch.required !== false, {
@@ -735,6 +742,11 @@ const saveListView = z.strictObject({
   off: z.literal(true).optional(),
   // Columns that are added up under the rows, each currency on its own.
   totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
+  // FIND-AND-NOTICE-1: the view also tells: the person its 'mine' link names is
+  // told these words about each record it keeps, for as long as it keeps it.
+  tells: z.string().trim().min(1).max(NOTICE_WORDS).optional(),
+  // BILL-CONTROL-1: this view is a file for another program: how it writes a day.
+  fileDates: z.enum(LIST_FILE_DATES).optional(),
   written: EngineWrittenSchema.optional(),
 });
 
@@ -1066,6 +1078,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   ClockStartPatch,
   OwnCompanyBillsPatch,
   ResultMarkPatch,
+  FarDatesPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,

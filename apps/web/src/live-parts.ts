@@ -130,6 +130,7 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-error{color:var(--status-blocked-ink)}
 .live-links{display:flex;flex-wrap:wrap;gap:6px 10px}
 .live-links a,.live-plan a{color:var(--accent-text);font-family:var(--f-mono);font-size:12px;text-decoration:none}
+.live-plan li a{font-family:inherit}
 .live-links a:hover,.live-plan a:hover{text-decoration:underline}
 .live-diff{margin:0 0 8px;padding:8px 10px;border-radius:var(--r-md);background:var(--sunk);color:var(--ink);font:400 12px/1.5 var(--f-mono);white-space:pre-wrap}
 .live-did{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0 0;padding:8px 10px;border-radius:var(--r-md);background:var(--status-success-ground);color:var(--status-success-ink)}

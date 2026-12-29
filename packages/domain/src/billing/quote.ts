@@ -26,6 +26,7 @@ import {
   type CalendarPin,
   type Span,
 } from './calendar.js';
+import { calledOffSpans } from '../../../canonical-model/src/called-off.js';
 import {
   capValue,
   daysIn,
@@ -145,7 +146,7 @@ function deriveCoverage(
   });
   const eligible =
     e.basis === 'usageOnly'
-      ? [{ start: anchor, end: through }]
+      ? exclude([{ start: anchor, end: through }], calledOffSpans(e))
       : union(bands.flatMap((b) => b.eligible));
   const active =
     e.basis === 'usageOnly'
@@ -224,6 +225,11 @@ function addParts(
 type Sums = Pick<PricedPart, 'gross' | 'net'>;
 const occurrenceId = (...parts: string[]) => JSON.stringify(parts);
 type Component = BillingPlan['components'][number];
+/** What of these spans lies in one cycle. */
+const inside = (
+  spans: readonly Span[],
+  { start, fullEnd: end }: Pick<Occurrence, 'start' | 'fullEnd'>,
+) => exclude([{ start, end }], exclude([{ start, end }], spans));
 /** B2: a recurring fixed fee declared in advance (calculation v5). */
 export function isAdvanceFee(c: Component): c is Extract<
   Component,
@@ -1169,6 +1175,39 @@ function calculate(
     e.agreedEnd === null || e.agreedEnd === undefined
       ? Number.POSITIVE_INFINITY
       : instant(e.agreedEnd);
+  // CANCELLED-CHARGES-1: the cancelled time that a rule in advance does not
+  // charge: all of it, but what was billed before the cancelling, and the rest
+  // of a cycle that had opened by then where the plan itself states that such a
+  // period is kept. A plan that says nothing has not said so.
+  const off = calledOffSpans(e);
+  const keptAhead: Span[] = [];
+  const meanwhile = (
+    c: Component,
+    cycles: readonly Occurrence[],
+    until = Number.POSITIVE_INFINITY,
+  ): readonly Span[] => {
+    if (!off.length) return off;
+    const states =
+      'timing' in c && c.timing?.earlyEnd === 'keepPaidPeriod'
+        ? cycles.filter(
+            (o) => !off.some((s) => s.start <= o.start && o.start < s.end),
+          )
+        : [];
+    const left = exclude(
+      off,
+      union([
+        ...(e.billedAhead ?? [])
+          .filter(({ componentId }) => componentId === c.id)
+          .map((s) => ({ start: instant(s.start), end: instant(s.end) })),
+        ...states.map((o) => ({
+          start: o.start,
+          end: Math.min(o.fullEnd, until),
+        })),
+      ]),
+    );
+    keptAhead.push(...exclude(off, left));
+    return left;
+  };
   const advanceCoverage = advance.length
     ? union([
         { start: anchor, end: agreedEnd },
@@ -1236,9 +1275,12 @@ function calculate(
           ).bands.map((b) => [
             b.id,
             union([
-              ...(b.eligible[0]
-                ? [{ start: anchor, end: b.eligible[0].start }]
-                : []),
+              ...exclude(
+                b.eligible[0]
+                  ? [{ start: anchor, end: b.eligible[0].start }]
+                  : [],
+                off,
+              ),
               ...b.active,
               ...committed.map((s) => ({
                 start: s.start,
@@ -1258,6 +1300,18 @@ function calculate(
             heldThrough,
           )
       : anchor;
+  /** Cancelled time that no floor of advance time holds. */
+  const notAhead = (c: Component) =>
+    off.length && plan.schedule.kind !== 'onServiceEnd'
+      ? exclude(
+          meanwhile(
+            c,
+            openedOccurrences(calendar, plan.schedule, asOf, serviceEnd),
+            agreedEnd,
+          ),
+          committed,
+        )
+      : off;
   // The time the rent bills, for the meter allowance (ruling 2026-11-28:
   // the allowance follows billed time, including an opened cycle's floor and
   // held time, never beyond it). Arrears time bills its actual coverage.
@@ -1672,8 +1726,16 @@ function calculate(
     // need the agreed quantity of each.
     if (isAdvanceTime(c) && coverage.bands.length !== 1)
       throw new Error('Advance time requires one commercial quantity');
+    // Given back at the end, nothing of it is kept.
+    const without = !inAdvance ? off : used ? [] : notAhead(c);
+    // Cut short by a cancelling, its line ends where its time does.
     const timeThrough = inAdvance
-      ? Math.max(through, advancedThrough)
+      ? Math.max(
+          through,
+          ...exclude([{ start: anchor, end: advancedThrough }], without).map(
+            (s) => s.end,
+          ),
+        )
       : through;
     const timeWindows =
       timeThrough > through ? windowsThrough(timeThrough) : windows;
@@ -1681,7 +1743,10 @@ function calculate(
       const active = used
         ? used.get(band.id)!
         : inAdvance
-          ? union([...band.active, { start: anchor, end: advancedThrough }])
+          ? exclude(
+              union([...band.active, { start: anchor, end: advancedThrough }]),
+              without,
+            )
           : band.active;
       timeRated = true;
       billedTime.push(...active);
@@ -2083,9 +2148,14 @@ function calculate(
         // A fee term binds beside the committed interval too: a cycle that
         // opens after the return but before the held end still owes the term.
         const held = binding ? [binding] : [];
-        const opened = binding
-          ? union([...advanceCoverage, binding])
-          : advanceCoverage;
+        const agreed = exclude(
+          advanceCoverage,
+          meanwhile(
+            c,
+            owed.filter((o) => !o.term),
+          ),
+        );
+        const opened = binding ? union([...agreed, binding]) : agreed;
         const afterReturn = binding
           ? union([...committed, binding])
           : committed;
@@ -2105,7 +2175,11 @@ function calculate(
             occurrenceId('fee', iso(o.fullStart)),
             o.start,
             // A loss ends the period of the line too: nothing of it is ahead.
-            o.term || e.noMinimum ? o.end : o.fullEnd,
+            o.term || e.noMinimum
+              ? o.end
+              : off.length
+                ? Math.max(o.start, ...inside(opened, o).map((x) => x.end))
+                : o.fullEnd,
             decimal(t.values[c.amount]!).times(fraction).times(units),
             [
               {
@@ -2432,6 +2506,12 @@ function calculate(
     resultDigest: digest(result),
     ...(ratedWindows.length && { timeWindows: ratedWindows }),
     ...(ratedShares.length && { timeShares: ratedShares }),
+    ...(keptAhead.length && {
+      keptAhead: union(keptAhead).map((s) => ({
+        start: iso(s.start),
+        end: iso(s.end),
+      })),
+    }),
     ...(thing && { priceSources: sources }),
     ...(pricedAt !== null && { pricedAt: iso(pricedAt) }),
   };

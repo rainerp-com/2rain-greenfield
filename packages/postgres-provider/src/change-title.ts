@@ -63,9 +63,11 @@ function memberTitle(change: Record<string, unknown>): string | undefined {
         ? ': taken off'
         : change.steps
           ? ': who approves, by amount'
-          : change.approver
-            ? ': who approves'
-            : ': now needed')
+          : change.lines
+            ? ': who lets a line through'
+            : change.approver
+              ? ': who approves'
+              : ': now needed')
     );
   }
   // RENTAL-FORMS-1: a price rule is named by its rate plan.

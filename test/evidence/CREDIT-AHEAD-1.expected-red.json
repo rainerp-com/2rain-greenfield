@@ -168,8 +168,8 @@
       "name": "credit-ahead-down-time-once",
       "file": "packages/domain/src/billing/arrears.ts",
       "claim": "Time that was down is given back by the unused time credit alone, never asked for once more by hand.",
-      "original": "isPaused(use) && !hasBillingUnusedTimeCredit(plan)",
-      "replacement": "isPaused(use)",
+      "original": "isBroken(evidence, use) && !hasBillingUnusedTimeCredit(plan)",
+      "replacement": "isBroken(evidence, use)",
       "test": {
         "files": ["test/unit/credit-ahead.test.ts"],
         "namePattern": "^time not charged is given back once, with the time not used, and by no other rule$"

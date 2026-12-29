@@ -326,6 +326,16 @@ export interface EngineSourceDeclaration {
   /** RECORD-PARTS-1: it answers for one record and lists none, so it stands in a
    * part of that record's page and is offered for no list and no report. */
   readonly ofOneRecord?: true;
+  /**
+   * FIND-AND-NOTICE-1: its rows are what the words typed into the list's own
+   * search box find: the engine is given the words, the list does not compare
+   * them again, and without any there is no row. The search on every page leads
+   * to the first list over such a source that this person may open.
+   */
+  readonly answersText?: true;
+  /** FIND-AND-NOTICE-1: its rows call for the person looking, so every page says
+   * how many there are and leads to the first list over it. */
+  readonly calls?: true;
   /** BATCH-284: its engine works the rows out in a step of its own (`prepare`),
    * apart from the snapshot of the block that shows them. A company's query, all
    * of whose reads stand in one snapshot, is not offered it. */
@@ -756,17 +766,21 @@ export const readsWhole = (source: EngineSourceDeclaration): boolean =>
 /** The same of a figure: worked out for every record, not for one page. */
 export const figureReadsWhole = (figure: EngineFigureDeclaration): boolean =>
   figure.speaksOf === 'now' && figure.known === 'every' && !figure.judged;
-/** The sources a report can be over: every one that lists rows. */
+/** What a report adds up is there without anybody typing. */
+const reports = ({ ofOneRecord, answersText }: ProvidedSource) =>
+  !ofOneRecord && !answersText;
+/** The sources a report can be over: every one that lists rows by itself. */
 export const reportable = (
   sources: EngineCatalogue['sources'],
-): readonly ProvidedSource[] =>
-  [...sources.values()].filter(({ ofOneRecord }) => !ofOneRecord);
+): readonly ProvidedSource[] => [...sources.values()].filter(reports);
 /** The sources a list can be over: what is known now. A day or a period is
  * asked by a report; a list asks for none, so its reader would have no answer. */
 export const listable = (
   sources: EngineCatalogue['sources'],
 ): readonly ProvidedSource[] =>
-  reportable(sources).filter(({ speaksOf }) => speaksOf === 'now');
+  [...sources.values()].filter(
+    ({ ofOneRecord, speaksOf }) => !ofOneRecord && speaksOf === 'now',
+  );
 
 /**
  * BOOKS-REPORT-1: the sources of ONE design for a form that names them all: the
@@ -803,7 +817,7 @@ export class EngineSourceIndex {
   of(sourceId: string): ProvidedSource | undefined {
     if (!this.ofCompany(sourceId)) {
       const own = this.#all().get(sourceId);
-      if (own && !own.ofOneRecord) return own;
+      if (own && reports(own)) return own;
     }
     if (!this.#worked.has(sourceId))
       this.#worked.set(sourceId, this.#named(sourceId));

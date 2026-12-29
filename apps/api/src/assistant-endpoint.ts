@@ -1042,10 +1042,11 @@ export function createAssistantEndpoint(
     });
   }
 
-  function askThePerson(
+  async function askThePerson(
     conversation: Conversation,
     plan: PlanForApproval,
   ): Promise<boolean> {
+    const surfaces = await conversationSurfaces(conversation);
     const digest = planDigest(plan, conversation.company.companyId);
     return new Promise<boolean>((resolve) => {
       let settled = false;
@@ -1067,7 +1068,10 @@ export function createAssistantEndpoint(
         decide(false);
         return;
       }
-      const card = planCard(plan, digest, conversation.company.label);
+      const card = planCard(plan, digest, conversation.company.label, {
+        surfaces,
+        companyId: conversation.company.companyId,
+      });
       conversation.pending = { planId: plan.planId, digest, card, decide };
       conversation.emit(card);
     });
@@ -1150,6 +1154,10 @@ export function planCard(
   plan: PlanForApproval,
   digest: string,
   company: string,
+  pages: {
+    readonly surfaces: ReadonlyMap<string, DetailSurface>;
+    readonly companyId: string;
+  },
 ): PanelEvent {
   return {
     type: 'plan',
@@ -1160,16 +1168,22 @@ export function planCard(
     reasons: plan.reasons ?? [],
     // Exactly what the yes covers: the operation, the record it acts on
     // (as the host read it), and every bound input, arguments included.
-    steps: plan.steps.map((step) => ({
-      text: step.operationLabel
-        ? `${step.operationLabel}: ${step.effect}`
-        : `${step.effect.charAt(0).toUpperCase()}${step.effect.slice(1)}`,
-      target: step.targetLabel
-        ? `${step.targetLabel} (${step.target})`
-        : step.target,
-      ...(step.review ? { review: step.review } : {}),
-      inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
-    })),
+    steps: plan.steps.map((step) => {
+      const page = pages.surfaces.get(step.targetEntityId ?? '');
+      return {
+        text: step.operationLabel
+          ? `${step.operationLabel}: ${step.effect}`
+          : `${step.effect.charAt(0).toUpperCase()}${step.effect.slice(1)}`,
+        // By its number and name, with its page to look at; never by its id.
+        target:
+          step.targetText === undefined ? step.targetLabel : step.targetText,
+        ...(page
+          ? { href: recordHref(page, step.target, pages.companyId) }
+          : {}),
+        ...(step.review ? { review: step.review } : {}),
+        inputs: inputRows(step.inputs, step.fieldKinds ?? {}),
+      };
+    }),
   };
 }
 

@@ -1,3 +1,5 @@
+import type { LineOver } from '../../../packages/canonical-model/src/approval-lines.js';
+import { approvedMoveOf } from '../../../packages/runtime/src/approved-move.js';
 import {
   PAGE_ROWS,
   type PageRows,
@@ -60,6 +62,7 @@ import type {
   DescribeStepDraft,
   LineCells,
   LinkedActionReviewLine,
+  UnpaidBill,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { StepDraftLines } from '../../../packages/runtime/src/step-actions.js';
 import {
@@ -158,7 +161,13 @@ import {
   type RowButton,
 } from './page-look.js';
 import { moneyText } from './list-declaration.js';
+import {
+  choiceNames,
+  lineNameJoins,
+  withRecordsApart,
+} from './choice-names.js';
 import { NAME_NOT_SHOWN, nameWithheld } from './withheld-names.js';
+import { workspaceGet } from './workspace-entry.js';
 import {
   DECIMAL_KINDS,
   admitsChoice,
@@ -175,8 +184,12 @@ import {
   timeTotalNote,
   withRunningClocks,
 } from '../../../packages/canonical-model/src/time-totals.js';
+import { asksAtOut } from '../../../packages/canonical-model/src/bills-paid.js';
 import { operationMessageRef } from './gateway-error-codes.js';
-import { lateStockSentence } from '../../../packages/runtime/src/refusal-sentences.js';
+import {
+  lateStockSentence,
+  refusalDetails,
+} from '../../../packages/runtime/src/refusal-sentences.js';
 import { plainRefusalSentence, refusalSentence } from './plain-refusals.js';
 import { refusalWords } from './refusal-words.js';
 import {
@@ -203,8 +216,10 @@ import {
   bookedEntry,
   datesReview,
   keptEnds,
+  withNewEnd,
   type DatesReview,
 } from './booking-dates-review.js';
+import { farDatesSaid, type AskedDate } from './far-dates.js';
 import { earlyHoursNotice } from './booking-early-charge.js';
 import { uncertainFailure } from '../../../packages/runtime/src/uncertain-failure.js';
 import {
@@ -248,6 +263,10 @@ import {
   type StockReview,
   usesBookingValues,
   WHEN_AT,
+  endPassed,
+  NEW_END,
+  NEW_END_OFFSET,
+  newEndAs,
   WHEN_OFFSET,
   momentWords,
   whenWords,
@@ -433,6 +452,7 @@ export {
   displayFieldValue,
   logicalSuffix,
   presentedField,
+  valueInFile,
 } from './field-value-format.js';
 /** TICK-ACT-1: how the pages of ticked rows write a value, a number, a table. */
 export const tickDraw = (view: RequestRuntimeView): TickDraw => ({
@@ -533,6 +553,12 @@ export interface CompositionData {
   lineOf?: LineRecord;
   /** BILL-LINES-STAGE-1: why it is not billed in the stage it is in. */
   billStops?: readonly string[];
+  /** BILL-CONTROL-1: its lines above a limit, by the action that waits. */
+  linesOver?: readonly {
+    readonly action: string;
+    readonly count: number;
+    readonly rows?: readonly LineOver[];
+  }[];
   /** COUNT-BOOKS-1: what this posted count or stock document booked. */
   stockBooked?: readonly string[];
   /** CLOCK-FIX-1: why no clock may start at the stage the record is in. */
@@ -1842,6 +1868,7 @@ export async function loadSurfaceComposition(
         action.steps.some((step) => step.operation.targetId === operationId),
     );
   data.billStops = billStopSentences(view, record, ownerLabel(surface), offers);
+  data.linesOver = await linesOverNow(view, gateways, record, scope);
   const agreed = await agreedPriceStop(
     view,
     gateways.unbilledLines,
@@ -2353,6 +2380,110 @@ export async function loadSurfaceComposition(
       );
   }
   return data;
+}
+
+/* BILL-CONTROL-1: the lines of a record that are above their limit, each with
+ * both figures, wherever they are told: on the record, before the action that
+ * waits for them, and to whoever lets them through. */
+const overFigure = (
+  value: string | null,
+  currency: string | null,
+  none: string,
+  unit?: string | null,
+) =>
+  value === null
+    ? none
+    : `${currency ? `${currency} ` : ''}${overGrouped(value, currency !== null)}${unit ? ` ${unit.replace(/^.*[.:](?=[a-z])/u, '')}` : ''}`;
+
+/** Exact, with thousands; an amount has its cents. */
+function overGrouped(value: string, money: boolean): string {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/u.exec(value);
+  if (!match) return value;
+  const part = (match[3] ?? '').replace(/0+$/u, '');
+  const cents = money ? part.padEnd(2, '0') : part;
+  return `${match[1]!}${match[2]!.replace(/\B(?=(?:\d{3})+$)/gu, ',')}${cents && `.${cents}`}`;
+}
+
+/** Why a line that cannot be compared stands in the list. */
+function overBecause(one: LineOver): string {
+  if (one.value === null) return 'This line has no such figure yet.';
+  if (one.limit === null)
+    return 'It names no such record, or that record has no such figure.';
+  if (one.currency !== one.theirCurrency)
+    return 'The currencies differ, so they are not compared.';
+  if (one.unit === undefined) return '';
+  if (one.unit === null || !one.theirUnit)
+    return 'A unit is missing on one side, so they are not compared.';
+  return one.unit.toLowerCase() !== one.theirUnit.toLowerCase()
+    ? 'Different units, so they are not compared.'
+    : '';
+}
+
+export function linesOverHtml(
+  over: {
+    readonly count: number;
+    readonly rows?: readonly LineOver[] | undefined;
+  },
+  lead: string,
+): string {
+  if (!over.count) return '';
+  if (!over.rows)
+    return `<section data-lines-over><p role="note">${h(lead)} You may not read what these lines are compared with, so the figures are not shown to you: ${String(over.count)}.</p></section>`;
+  return (
+    `<section data-lines-over><p role="note">${h(lead)}</p>` +
+    '<div class="data-table-wrap"><table><thead><tr><th>Line</th><th>What</th><th>Here</th><th>Compared with</th><th>There</th></tr></thead><tbody>' +
+    over.rows
+      .map((one) => {
+        const why = overBecause(one);
+        return (
+          `<tr data-line-over><td>${h(one.line)}</td>` +
+          `<td>${h(one.what)}${one.together ? ' (all lines that name the same record)' : ''}</td>` +
+          `<td>${h(overFigure(one.value, one.currency, 'None', one.unit))}</td>` +
+          `<td>${h(one.against)}${why ? `. ${h(why)}` : ''}</td>` +
+          `<td>${h(overFigure(one.limit, one.theirCurrency, 'None', one.theirUnit))}</td></tr>`
+        );
+      })
+      .join('') +
+    '</tbody></table></div></section>'
+  );
+}
+
+/**
+ * BILL-CONTROL-1: the lines above a limit, for each action of this record that
+ * waits for them where it stands now. Asked by the approval itself, so the page
+ * says what the press will ask. A read that fails says nothing: the press still
+ * asks.
+ */
+async function linesOverNow(
+  view: RequestRuntimeView,
+  gateways: CompositionGateways,
+  record: SemanticRecordDto,
+  company: string | null,
+): Promise<NonNullable<CompositionData['linesOver']>> {
+  const read = gateways.recordApprovals?.linesOver;
+  if (!read) return [];
+  const waits = parsePinnedOperationCatalog(
+    view.projections.operation.payload,
+  ).filter((operation) => {
+    const move =
+      operation.lifecycle === 'active' ? approvedMoveOf(operation) : undefined;
+    return (
+      move?.entityId === record.entityId &&
+      move.approval.lines !== undefined &&
+      record.values[move.stateFieldId] === move.fromStateId
+    );
+  });
+  const found = await Promise.all(
+    waits.map(async ({ operationId, label }) => ({
+      action: label ?? 'This action',
+      over: await read(view, operationId, record.recordId, company).catch(
+        () => undefined,
+      ),
+    })),
+  );
+  return found.flatMap(({ action, over }) =>
+    over?.count ? [{ action, ...over }] : [],
+  );
 }
 
 /**
@@ -3545,6 +3676,24 @@ function linePageHref(
   return `/?${parameters.toString()}`;
 }
 
+/** GOING-OUT-1: the way to each bill that has to be issued or paid first. */
+export function unpaidLinks(
+  view: RequestRuntimeView,
+  bills: readonly UnpaidBill[],
+  company: string | null,
+): string {
+  const items = bills.map(({ entityId, recordId, name, draft }) => {
+    const page = lineRecordPage(view, entityId);
+    const words = `${resourceLabel(view, entityId)} ${name ?? ''}`.trim();
+    return `<li>${
+      page
+        ? `<a href="${h(linePageHref(view, page, recordId, company))}">${h(words)}</a>`
+        : h(words)
+    }: ${draft ? 'issue it, or remove it' : 'it still has to be paid'}</li>`;
+  });
+  return items.length ? `<ul data-unpaid-bills>${items.join('')}</ul>` : '';
+}
+
 /** The field a record of this type is called by on its own page, if any. */
 export function displayFieldOf(
   view: RequestRuntimeView,
@@ -4168,6 +4317,29 @@ export function renderCompositionFields(
   const rest = header ? loud.slice(8) : [];
   return `<section class="panel" data-composition-fields><h2>${h(header ? 'Details' : surface.label)}</h2><dl class="record-fields">${shown.map((card) => card.html).join('')}</dl>${showAllFields(quiet.length)}${rest.length ? `<details class="draft-more composition-more-fields"><summary>More details</summary><dl class="record-fields">${rest.map((card) => card.html).join('')}</dl></details>` : ''}</section>`;
 }
+/**
+ * SMALL-CURES-1 (G): what a yes is about, where the engine draws no review of
+ * its own: the lines that belong to the record, as its page shows them. Empty
+ * for a record without lines, and where a line or a name could not be read.
+ */
+export function renderLinesUnderYes(data: CompositionData): string {
+  return ordered(data.children.map((child) => child.definition))
+    .flatMap((definition) => {
+      const child = data.children.find((one) => one.definition === definition)!;
+      if (!isLineTable(definition) || child.status !== 'ready') return [];
+      const columns = ordered(definition.columns);
+      return [
+        `<h2>${h(definition.label)}</h2>${reviewPairs(
+          columns.map(({ label }) => label),
+          child.rows.map(({ cells }) =>
+            columns.map(({ columnId }) => cells[columnId] ?? '—'),
+          ),
+        )}`,
+      ];
+    })
+    .join('');
+}
+
 export function renderCompositionChildren(
   data: CompositionData,
   surface?: CompiledSurfaceDefinition,
@@ -4389,6 +4561,12 @@ export function renderCompositionActions(
         `<p role="status" class="composition-booking-notice" data-booking-notice="${h(notice.kind)}">${h(notice.sentence)}</p>`,
     )
     .concat(
+      (data.linesOver ?? []).map((one) =>
+        linesOverHtml(
+          one,
+          `“${one.action}” waits until somebody lets these lines through:`,
+        ),
+      ),
       (data.billStops ?? []).map(
         (sentence) => `<p role="status" data-bill-stop>${h(sentence)}</p>`,
       ),
@@ -4623,6 +4801,8 @@ export async function readShownRecord(
   entityId: string,
   recordId: string,
   company: string,
+  /** Links whose record is wanted too. */
+  relationTargets: readonly string[] = [],
 ): Promise<SemanticRecordDto | null> {
   const query = surfaces
     .filter(({ surfaceRole }) => surfaceRole === 'record')
@@ -4645,6 +4825,7 @@ export async function readShownRecord(
       arguments: {
         includeArchived: false,
         recordId,
+        ...(relationTargets.length && { relationTargets }),
         ...(scope && {
           [scope.operand.parameterId]:
             scope.cardinality === 'exactlyOne' ? company : [company],
@@ -5011,6 +5192,8 @@ interface TaskSession {
   when?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: the same for until when it did not work. */
   until?: { readonly at: string; readonly offset: string };
+  /** GOING-OUT-1: the new end a late hand-over asks for, as it was typed. */
+  newEnd?: { readonly at: string; readonly offset: string };
   /** PAUSE-RENT-1: whether an exchange leaves the down time open. */
   keepsPause?: boolean;
   receipt: string | null;
@@ -5915,9 +6098,11 @@ async function submitTaskStage(
               (choice) => choice.recordId === inputs[input.inputId],
             );
             if (!selected) throw new Error('Task reference is unavailable');
-            displayInputs[input.inputId] = text(
-              recordValue(selected, input.labelField!.targetId),
-            );
+            displayInputs[input.inputId] = referenceNames(
+              view,
+              choices,
+              input.labelField!.targetId,
+            ).get(selected.recordId)!;
           }
         }
         renderData = fresh;
@@ -6046,7 +6231,7 @@ async function submitTaskStage(
         .filter(Boolean)
         .join(' · ');
       return renderTask(
-        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup ? `<p>Operation: ${h(popupOperationId(popup.revision)!)} · Record: ${h(renderData.record.recordId)}</p>` : ''}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
+        `<section class="composition-task-resume" data-task-resume hidden><div><strong>${h(taskLabel(session.action, renderData))}</strong><span>Closing dismisses the dialog; it does not cancel submitted work.</span></div><button type="button" data-task-open>${phase === 'result' || phase === 'recovery' ? 'View task outcome' : 'Continue task'}</button><a href="${h(renderData.url)}">Refresh record</a></section><dialog open id="composition-task" class="composition-task-dialog" data-composition-task data-task-fallback="${h(dialogPolicy.fallback)}" data-task-phase="${phase}" aria-labelledby="composition-task-heading"><header class="composition-task-header"><div><p>${h(title)}${context ? ` · ${h(context)}` : ''}</p><h2 id="composition-task-heading" data-task-heading tabindex="-1"${phase === 'entry' ? '' : ' data-task-initial-focus'}>${h(taskLabel(session.action, renderData))}</h2><span class="muted">${phase === 'entry' ? '1 · Enter details' : phase === 'review' ? '2 · Review and confirm' : phase === 'result' ? '3 · Result' : 'Outcome and recovery'}</span></div><button type="button" class="secondary-action" data-task-close hidden aria-label="Close task">×</button></header><div class="composition-task-body">${taskTransportError}${popup && phase === 'entry' ? renderPopupFillButton(view, surface, popup, renderData.record.recordId) : ''}${taskPolicy && phase === 'entry' ? renderTaskSummary(renderData, taskPolicy) : ''}${!taskPolicy && selection ? `<section class="composition-task-context" aria-label="Current selection">${selection}</section>` : ''}${html()}${taskPolicy && selection ? `<details class="composition-task-support"><summary>Supporting details</summary>${selection}</details>` : ''}</div></dialog>`,
         renderData,
         200,
         outcome ? { inline: true, html: outcome() } : undefined,
@@ -6498,8 +6683,7 @@ async function submitTaskStage(
           (operation) =>
             operation.lifecycle === 'active' &&
             ((operation.operationId === taskOperationId &&
-              operation.effect.kind === 'transitionStateEffect' &&
-              operation.effect.approval !== undefined) ||
+              approvedMoveOf(operation) !== undefined) ||
               ('changeApproval' in operation &&
                 operation.changeApproval !== undefined &&
                 (operation.operationId === taskOperationId ||
@@ -6848,6 +7032,7 @@ async function submitTaskStage(
   );
   let whenProblem = '';
   let untilProblem = '';
+  let newEndProblem = '';
   const pauseTask = pauseTaskOf(
     current.action,
     firstStepBooking(view, current.action),
@@ -7177,6 +7362,15 @@ async function submitTaskStage(
     }
     let statedAt: string | null = null;
     let statedUntil: string | null = null;
+    // GOING-OUT-1: its booked end has passed, so the hand-over asks for a new
+    // one; not where it left inside its hours and is only written down now.
+    let laterInterval: string | null = null;
+    const passed = endPassed(
+      view,
+      current.action,
+      current.data.bookings,
+      Date.now(),
+    );
     if (move) {
       const typed = (name: string) => (submission[name] ?? '').trim();
       current.when = { at: typed(WHEN_AT), offset: typed(WHEN_OFFSET) };
@@ -7381,6 +7575,32 @@ async function submitTaskStage(
       ...moveLinesProblems(current.action, collected),
     ])
       if (!fieldErrors.has(inputId)) fieldErrors.set(inputId, problem);
+    const later =
+      passed && newEndAs(surface.composition?.actions ?? [], passed.slotId);
+    if (passed && later) {
+      const typed = (name: string) => (submission[name] ?? '').trim();
+      current.newEnd = { at: typed(NEW_END), offset: typed(NEW_END_OFFSET) };
+      const zone = bookingZone(current.data);
+      const end = resolveWhen(current.newEnd.at, current.newEnd.offset, zone);
+      const was = zone ? momentWords(passed.agreed.end, zone) : '';
+      if (end.kind === 'problem') newEndProblem = end.problem;
+      else if (end.kind === 'value')
+        if (Date.parse(end.instant) <= Date.now())
+          newEndProblem = 'The new end has to be still to come.';
+        else
+          laterInterval = withNewEnd(
+            later.action.inputs.find((i) => i.inputId === later.inputId)!,
+            current.data.bookings,
+            current.newEnd,
+            zone!,
+          );
+      else if (
+        !whenProblem &&
+        (statedAt === null ||
+          Date.parse(statedAt) >= Date.parse(passed.agreed.end))
+      )
+        newEndProblem = `Its booked end was ${was}. Enter until when it is out now.`;
+    }
     const inputs = Object.freeze(collected);
     const referenceLabels: Record<string, string> = { ...inputs };
     if (
@@ -7388,7 +7608,8 @@ async function submitTaskStage(
       rowErrors.size ||
       rowsError ||
       whenProblem ||
-      untilProblem
+      untilProblem ||
+      newEndProblem
     )
       error = 'Complete the required inputs.';
     try {
@@ -7480,9 +7701,11 @@ async function submitTaskStage(
           caution = [notYet, closes, caution].filter(Boolean).join(' ');
         if (!choice) error = 'Choose an available reference.';
         else
-          referenceLabels[input.inputId] = text(
-            recordValue(choice, input.labelField!.targetId),
-          );
+          referenceLabels[input.inputId] = referenceNames(
+            view,
+            choices,
+            input.labelField!.targetId,
+          ).get(choice.recordId)!;
       }
     } catch {
       error = 'Choose an available reference.';
@@ -7630,13 +7853,15 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(exchange.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
-      const reviewedDates = await datesReview(
+      const datesAsked = await datesReview(
         view,
-        current.action,
+        laterInterval && later ? later.action : current.action,
         current.data.bookings,
         current.data.record,
         current.data.scope,
-        inputs,
+        laterInterval && later
+          ? { ...inputs, [later.inputId]: laterInterval }
+          : inputs,
         {
           invoke: (v, request) => gateways.queryGateway.invoke(v, request),
           mayRead: async (queryId) =>
@@ -7652,6 +7877,9 @@ async function submitTaskStage(
             recordApprovalFieldLabels(view).get(fieldId) ?? 'Its own date',
           owner: ownerLabel(surface),
           forDates: gateways.chargesSoFar?.forDates?.bind(null, view),
+          ...(laterInterval && {
+            outAt: statedAt ?? new Date().toISOString(),
+          }),
         },
       ).catch(() => ({
         refusal:
@@ -7661,6 +7889,17 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
+      // GOING-OUT-1: the hand-over carries the new end itself.
+      const reviewedDates =
+        datesAsked && !('refusal' in datesAsked) && laterInterval
+          ? {
+              ...datesAsked,
+              arguments: {
+                ...datesAsked.arguments,
+                interval: JSON.parse(laterInterval) as ImmutableJsonValue,
+              },
+            }
+          : datesAsked;
       const datesFollow =
         reviewedDates &&
         !('refusal' in reviewedDates) &&
@@ -7684,12 +7923,53 @@ async function submitTaskStage(
           () =>
             `<div role="alert" data-task-review-refusal><p>${h(dates.refusal)}</p></div><form class="composition-task-footer" method="post" action="${h(url)}">${hidden}<button class="secondary-action" name="taskStage" value="edit">Edit inputs</button></form>${back}`,
         );
+      // GOING-OUT-1: what the company asks before it goes out: a hand-over that
+      // would be refused gets no yes.
+      const goes = firstStepBooking(view, current.action);
+      const notNow =
+        (goes?.operation === 'start' || goes?.operation === 'swap') &&
+        current.data.scope &&
+        asksAtOut(
+          view.projections.operation.payload,
+          current.data.record.entityId,
+        )
+          ? await gateways.operationGateway.previewGoingOut(
+              view as never,
+              current.action.steps[0]!.operation.targetId,
+              current.data.record.recordId,
+              current.data.scope,
+            )
+          : null;
+      const unpaid = notNow
+        ? unpaidLinks(
+            view,
+            await gateways.operationGateway
+              .previewUnpaid(
+                view as never,
+                current.action.steps[0]!.operation.targetId,
+                current.data.record.recordId,
+                current.data.scope!,
+              )
+              .catch(() => []),
+            current.data.scope,
+          )
+        : '';
+      if (generation !== current.preparation || current.confirmed)
+        return taskDocument(() =>
+          compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
+        );
+      if (notNow)
+        return taskDocument(
+          () =>
+            `<div role="alert" data-task-review-refusal><p>${h(notNow)}</p>${unpaid}</div>${back}`,
+        );
       // RENT-STOPS-1: a press on a booking that moves no stock may move, make or
       // call off a record that follows its stop. One that posts tells it after.
       const pressed = firstStepBooking(view, current.action);
       const followStep = current.action.steps[0];
       const bookingFollow =
         followStep &&
+        !laterInterval &&
         pressed?.bindingVersion === 'booking.fulfilment/v1' &&
         !pressed.stock &&
         pressed.operation !== 'swap'
@@ -7970,7 +8250,58 @@ async function submitTaskStage(
         return taskDocument(() =>
           compositionMessage('COMPOSITION_TASK_UNAVAILABLE', 'alert'),
         );
+      // GOING-OUT-1: a date that is far away is said, whatever asked for it.
+      const farZone =
+        bookingZone(current.data) ?? current.data.companyZone ?? null;
+      const typedDates = (
+        asked: readonly (typeof current.action.inputs)[number][],
+        values: Readonly<Record<string, string>>,
+      ): AskedDate[] =>
+        asked.flatMap((input) => {
+          const value = values[input.inputId];
+          if (!value) return [];
+          if (input.type === 'interval') {
+            const typed = intervalValue(value);
+            return typed
+              ? [
+                  { label: `${input.label}: start`, value: typed.start },
+                  { label: `${input.label}: end`, value: typed.end },
+                ]
+              : [];
+          }
+          return input.type === 'instant' ||
+            ['dateFieldType', 'dateTimeFieldType'].includes(
+              boundInputField(view, current.action, input.inputId)?.kind ?? '',
+            )
+            ? [{ label: input.label, value }]
+            : [];
+        });
+      const wallDay = (instant: string | null) =>
+        instant && momentWords(instant, farZone ?? 'UTC');
+      const farSaid = farDatesSaid(
+        view,
+        current.data.record.entityId,
+        [
+          ...typedDates(current.action.inputs, inputs),
+          ...includedRows.flatMap((rowId) =>
+            typedDates(perRowInputs, preparedRows[rowId] ?? {}),
+          ),
+          ...(move
+            ? [
+                { label: whenLabel(move.operation), value: wallDay(statedAt) },
+                { label: whenLabel('until'), value: wallDay(statedUntil) },
+              ]
+            : []),
+          ...(laterInterval
+            ? [{ label: whenLabel('newEnd'), value: current.newEnd?.at }]
+            : []),
+        ],
+        farZone,
+      );
       const warned = [
+        ...farSaid.map(
+          (sentence) => `<p role="alert" data-far-date>${h(sentence)}</p>`,
+        ),
         ...(looked.length
           ? [
               `<p role="alert" data-move-warning>${h(MOVE_CONDITION_SENTENCES.warned([...new Set(looked)].join(' ')))}</p>`,
@@ -8107,7 +8438,13 @@ async function submitTaskStage(
         ...(stepPreview?.carries && { stepCarries: stepPreview.carries }),
       });
       current.prepared = prepared;
-      if (apply && !earlyNotice && !arriving.length && !shortOfKind)
+      if (
+        apply &&
+        !farSaid.length &&
+        !earlyNotice &&
+        !arriving.length &&
+        !shortOfKind
+      )
         applyPrepared = true;
       else
         return taskDocument(
@@ -8998,7 +9335,12 @@ async function submitTaskStage(
                 handedOverAt: bookingHandedOverAt(failure),
                 states: limit?.words ?? null,
                 stated: Boolean(current.prepared?.when?.instant),
-                because: because === 'not free then' ? null : because,
+                because:
+                  code === 'booking.notPaid'
+                    ? (refusalDetails(failure).why ?? null)
+                    : because === 'not free then'
+                      ? null
+                      : because,
               },
               Date.now(),
             )
@@ -9197,7 +9539,7 @@ async function submitTaskStage(
         const chosen =
           current.inputs[input.inputId] ??
           referenceDefault(input, renderData, choices);
-        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
+        control = `<select name="${h(input.inputId)}"${required}${invalid}><option value="">Select…</option>${referenceOptions(view, choices, input.labelField.targetId, chosen, hold?.resourceInputId === input.inputId ? displayTaken : null)}</select>`;
         // Not known is said, never shown as free.
         if (
           hold?.resourceInputId === input.inputId &&
@@ -9272,6 +9614,22 @@ async function submitTaskStage(
         ...(move.operation === 'swap' && openPause(pausesOf())
           ? [
               `<div class="composition-input"><label class="field">Marked as down<select name="${END_PAUSE}">${END_PAUSE_CHOICES.map(([value, label]) => `<option value="${value}"${(value === 'no') === Boolean(current.keepsPause) ? ' selected' : ''}>${h(label)}</option>`).join('')}</select></label></div>`,
+            ]
+          : []),
+        ...(endPassed(
+          view,
+          current.action,
+          (renderData ?? current.data).bookings,
+          Date.now(),
+        )
+          ? [
+              renderWhenInput(
+                'newEnd',
+                current.newEnd ?? { at: '', offset: '' },
+                bookingZone(current.data),
+                newEndProblem,
+                focus(newEndProblem),
+              ),
             ]
           : []),
         ...(move.operation === 'pause'
@@ -9355,15 +9713,33 @@ async function submitTaskStage(
 /** The records a reference input offers. BOOKING-EDGES-1 (N7): the ones that
  * are not free for the hours shown stand apart, each with its reason; other
  * hours may suit them, so they can be chosen and are checked again. */
+/** SMALL-CURES-1: what each of these is called where one of them is chosen. */
+const referenceNames = (
+  view: RequestRuntimeView,
+  choices: readonly SemanticRecordDto[],
+  labelField: string,
+) =>
+  choiceNames(
+    view,
+    readCompiledSurfaceManifest(view).surfaces,
+    choices,
+    (record) => {
+      const value = recordValue(record, labelField);
+      return value === null ? null : text(value);
+    },
+  );
+
 function referenceOptions(
+  view: RequestRuntimeView,
   choices: readonly SemanticRecordDto[],
   labelField: string,
   chosen: string,
   taken: ReadonlyMap<string, string> | null,
 ): string {
+  const names = referenceNames(view, choices, labelField);
   const option = (record: SemanticRecordDto) => {
     const why = taken?.get(record.recordId);
-    const label = text(recordValue(record, labelField));
+    const label = names.get(record.recordId)!;
     return `<option value="${h(record.recordId)}" ${chosen === record.recordId ? 'selected' : ''}>${h(why ? `${label} (not available: ${why})` : label)}</option>`;
   };
   const free = choices.filter((one) => !taken?.has(one.recordId));
@@ -9389,15 +9765,10 @@ export function keptWords(
   );
 }
 
-/** BOOKING-TIMES-1: one optional time, the zone named under it. */
-export function renderWhenInput(
-  operation: StatableMove['operation'] | 'until',
-  typed: { readonly at: string; readonly offset: string },
-  zone: string | null,
-  problem: string,
-  focus: boolean,
-): string {
-  const label = {
+type AskedTime = StatableMove['operation'] | 'until' | 'newEnd';
+/** What a form calls the time it asks for. */
+const whenLabel = (operation: AskedTime): string =>
+  ({
     start: 'When it was handed over',
     return: 'When it came back',
     swap: 'When they were exchanged',
@@ -9406,17 +9777,31 @@ export function renderWhenInput(
     stop: 'When the charge stops',
     goOn: 'When the charge goes on',
     until: 'Until when it did not work',
+    newEnd: 'Until when it is out now',
     correctStart: 'When it was really handed over',
     correctEnd: 'When it really came back',
     collected: 'When it was collected',
     correctStop: 'When the charge really stopped',
     correctCollected: 'When it was really collected',
-  }[operation];
+  })[operation];
+
+/** BOOKING-TIMES-1: one optional time, the zone named under it. */
+export function renderWhenInput(
+  operation: AskedTime,
+  typed: { readonly at: string; readonly offset: string },
+  zone: string | null,
+  problem: string,
+  focus: boolean,
+): string {
+  const label = whenLabel(operation);
   const corrects = operation.startsWith('correct');
   const until = operation === 'until';
+  const newEnd = operation === 'newEnd';
   const [atName, offsetName] = until
     ? [UNTIL_AT, UNTIL_OFFSET]
-    : [WHEN_AT, WHEN_OFFSET];
+    : newEnd
+      ? [NEW_END, NEW_END_OFFSET]
+      : [WHEN_AT, WHEN_OFFSET];
   const errorId = `${atName}-error`;
   const offsets = repeatedOffsets(typed.at, zone);
   const invalid = problem
@@ -9425,7 +9810,7 @@ export function renderWhenInput(
   const which = offsets.length
     ? `<label class="field">Which ${h(typed.at.slice(11, 16))}?<select name="${offsetName}" required><option value="">Choose the offset</option>${offsets.map((o) => `<option value="${String(o)}"${typed.offset === String(o) ? ' selected' : ''}>${h(offsetLabel(o))}</option>`).join('')}</select></label>`
     : '';
-  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : `${corrects ? 'What is recorded now is filled in; change it.' : operation === 'stop' ? 'Leave this empty if it stops now; it may be a day still to come.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''}${corrects ? '' : ' An earlier time needs a note.'}`}</small></div>`;
+  return `<div class="composition-input" data-task-when-input${problem ? ' data-task-when-refused' : ''}><label class="field">${h(label)}<input type="datetime-local" step="60" name="${atName}" value="${h(typed.at)}"${invalid}></label>${problem ? `<small class="field-error" id="${errorId}">${h(problem)}</small>` : ''}${which}<small class="form-hint">${until ? 'Leave this empty if it still does not work.' : newEnd ? 'Its booked end has passed. The booking moves to this end with the hand-over, or neither happens.' : `${corrects ? 'What is recorded now is filled in; change it.' : operation === 'stop' ? 'Leave this empty if it stops now; it may be a day still to come.' : 'Leave this empty if it happens now.'}${zone ? ` Times are in ${h(zone)}, the business calendar.` : ''}${corrects ? '' : ' An earlier time needs a note.'}`}</small></div>`;
 }
 
 /** T1's control. */
@@ -9485,6 +9870,13 @@ async function referenceChoices(
     throw new Error('Reference input requires a list');
   const records: SemanticRecordDto[] = [];
   let cursor: string | null = null;
+  const relationLabels = await lineNameJoins(
+    view,
+    readCompiledSurfaceManifest(view).surfaces,
+    gateways.queryGateway,
+    input.query.targetId,
+    scope,
+  );
   // Declared eligibility narrows the list before paging, as a draft editor
   // picker's does; an executor that did not apply it cannot echo it.
   const relatedFilter = input.eligibility
@@ -9514,7 +9906,7 @@ async function referenceChoices(
               pageSize: definition.maximumResultCount,
               search: '',
               sort: [],
-              relationLabels: [],
+              relationLabels: relationLabels.map((label) => ({ ...label })),
               ...(relatedFilter ? { relatedFilter } : {}),
             },
           },
@@ -9552,9 +9944,17 @@ async function referenceChoices(
   } while (cursor !== null);
   // A duplicate is never merged into itself (CATALOG-EXTRAS): the record is
   // not offered, so a submitted choice of it is refused as unavailable.
-  return input.excludeRecord
-    ? records.filter((record) => record.recordId !== recordId)
-    : records;
+  return [
+    ...(await withRecordsApart(
+      view,
+      readCompiledSurfaceManifest(view).surfaces,
+      input.excludeRecord
+        ? records.filter((record) => record.recordId !== recordId)
+        : records,
+      (queryId, one) =>
+        workspaceGet(view, gateways.queryGateway, queryId, scope, one),
+    )),
+  ];
 }
 
 /**
@@ -10701,22 +11101,35 @@ export function recordApprovalFacts(
         : '';
   // APPROVE-BY-AMOUNT-1: what is approved, and which of the steps this is.
   const { amountStep } = request;
+  const over = amountStep?.over
+    ? linesOverHtml(
+        { count: amountStep.over.length, rows: amountStep.over },
+        'These lines are above what they may be. A yes lets them through as they are now:',
+      )
+    : amountStep?.overCount
+      ? linesOverHtml(
+          { count: amountStep.overCount },
+          'Lines of this record are above what they may be.',
+        )
+      : '';
   const amount = amountStep
-    ? (amountStep.amount === null
-        ? row(
-            'Amount',
-            request.amountUnread === 'missing'
-              ? 'The amount is missing.'
-              : request.amountUnread
-                ? 'Not shown: it could not be read just now.'
-                : 'Not shown: you may not see it.',
-            ' data-approval-amount-hidden',
-          )
-        : row(
-            'Amount',
-            `${groupedAmount(amountStep.amount)}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
-            ' data-approval-amount',
-          )) +
+    ? (amountStep.amount === undefined
+        ? ''
+        : amountStep.amount === null
+          ? row(
+              'Amount',
+              request.amountUnread === 'missing'
+                ? 'The amount is missing.'
+                : request.amountUnread
+                  ? 'Not shown: it could not be read just now.'
+                  : 'Not shown: you may not see it.',
+              ' data-approval-amount-hidden',
+            )
+          : row(
+              'Amount',
+              `${groupedAmount(amountStep.amount ?? '')}${amountStep.currency ? ` ${amountStep.currency}` : ''}`,
+              ' data-approval-amount',
+            )) +
       (request.amountNow
         ? row(
             'Changed since',
@@ -10731,6 +11144,7 @@ export function recordApprovalFacts(
   return (
     row('Requested by', request.requestedByName ?? request.requestedBy) +
     amount +
+    (over && `<div data-approval-lines-over>${over}</div>`) +
     inputs
   );
 }

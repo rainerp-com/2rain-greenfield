@@ -113,6 +113,10 @@ function slotHoursMember(slotId: string, local: string) {
   };
 }
 
+/** A change, or what a form drafts from the design as it is by then. */
+export type DesignChange =
+  | CustomizationPatch
+  | ((authored: Record<string, unknown>) => CustomizationPatch);
 /** What the design has besides the hires. */
 export interface DesignOptions {
   readonly unitRates?: Pick<PriceRuleChoice, 'schedule' | 'unit' | 'also'>;
@@ -123,7 +127,7 @@ export interface DesignOptions {
   /** CREDIT-AHEAD-1: also a payment, and a credit note with typed lines. */
   readonly payments?: boolean;
   /** BATCH-264: more changes, live with the rules above. */
-  readonly more?: readonly CustomizationPatch[];
+  readonly more?: readonly DesignChange[];
   /** REPEAT-BILL-1: the drafts of these record types are prepared when due. */
   readonly prepared?: readonly string[];
 }
@@ -417,7 +421,8 @@ export function composeHires(
       }) as CustomizationPatch,
     );
   }
-  for (const change of more) add(change);
+  for (const change of more)
+    add(typeof change === 'function' ? change(authored) : change);
   const bindAhead = (type: HireRule) => {
     if (!type.ahead) return;
     add({

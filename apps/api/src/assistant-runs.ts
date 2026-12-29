@@ -235,7 +235,11 @@ export function createAssistantRuns(
           (model.modelId === SONNET_MODEL
             ? SONNET_PRICES
             : ASSISTANT_DEFAULT_PRICES),
-        card: (plan, company) => planCard(plan.shown, plan.digest, company),
+        card: async (plan, company) =>
+          planCard(plan.shown, plan.digest, company, {
+            surfaces: await surfaces(),
+            companyId,
+          }),
         async outcome(answer, planIds) {
           const receipts = session
             .changes()

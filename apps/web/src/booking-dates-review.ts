@@ -112,6 +112,31 @@ export function keptEnds(
   return JSON.stringify(kept);
 }
 
+/** GOING-OUT-1: the booking's own start, to its last digit, and a new end. */
+export function withNewEnd(
+  input: Input,
+  bookings: LiveBookings | undefined,
+  end: { readonly at: string; readonly offset: string },
+  zone: string,
+): string | null {
+  const booked = bookedEntry(input, bookings);
+  if (!booked) return null;
+  const repeated = repeatedOffsets(end.at, zone).length > 0;
+  return keptEnds(
+    input,
+    JSON.stringify({
+      kind: 'time',
+      start: booked.start,
+      end: end.at,
+      ...(booked.startOffset && {
+        startOffsetSeconds: Number(booked.startOffset),
+      }),
+      ...(repeated && { endOffsetSeconds: Number(end.offset) }),
+    }),
+    bookings,
+  );
+}
+
 export interface DatesReview {
   readonly lines: readonly string[];
   /** Added to the step's arguments when it is confirmed. */
@@ -175,6 +200,8 @@ export async function datesReview(
     readonly owner: string;
     readonly forDates:
       ((request: DatesPriceRequest) => Promise<DatesPrice>) | undefined;
+    /** GOING-OUT-1: when it goes out with these dates, after its booked end. */
+    readonly outAt?: string | undefined;
   },
 ): Promise<DatesReview | { readonly refusal: string } | null> {
   const input = action.inputs.find((i) => i.periodOf);
@@ -254,7 +281,13 @@ export async function datesReview(
         slotId,
         dates: [
           { record: {}, booked: isoPeriod(now) },
-          { record: written, booked: isoPeriod(next) },
+          {
+            record: written,
+            booked: isoPeriod(next),
+            ...(ask.outAt && {
+              use: { start: ask.outAt, end: iso(next.end) },
+            }),
+          },
         ],
         billed: true,
         bookingId: live.bookingId,
@@ -282,6 +315,8 @@ interface InTheWay extends Period {
   readonly state: string;
   readonly by: string | null;
 }
+/** The longest time one read of what is free looks at (`booking_availability`). */
+const LOOKED_AT = 400 * 86_400_000;
 /** The other bookings of one unit inside some dates, each by its record's name
  * where this person may read it; null when they may not see, or it is too long
  * to look at in one read. */
@@ -322,6 +357,9 @@ async function inTheWay(
   // What is over cannot be in the way; the engine looks at it by itself.
   const from = Math.max(Date.now(), Date.parse(dates.start));
   if (Date.parse(dates.end) <= from) return [];
+  // GOING-OUT-1: longer than one read looks at. What is in the way in the part
+  // that is read is named; of the rest it is said that nobody looked.
+  const until = Math.min(Date.parse(dates.end), from + LOOKED_AT);
   try {
     const { records } = await ask.invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -336,7 +374,7 @@ async function inTheWay(
         }),
         availability: {
           from: new Date(from).toISOString(),
-          until: iso(dates.end),
+          until: new Date(until).toISOString(),
           taken: true,
         },
       },
@@ -346,6 +384,7 @@ async function inTheWay(
         (t) => t.recordId === unit,
       )?.bookings ?? []
     ).filter((b) => b.by?.recordId !== recordId);
+    if (!others.length && until < Date.parse(dates.end)) return null;
     return await Promise.all(
       others.slice(0, 3).map(async (b) => {
         const read = b.by && pinnedRecordReadQuery(view, b.by.entityId);

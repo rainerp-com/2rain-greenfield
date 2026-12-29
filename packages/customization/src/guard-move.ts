@@ -65,6 +65,15 @@ import {
   creditLimitSentence,
   CreditLimitRequirement,
 } from './credit-limit-draft.js';
+import {
+  billsPaidOffer,
+  type BillsPaidOffer,
+} from '../../canonical-model/src/bills-paid.js';
+import {
+  applyBillsPaid,
+  billsPaidSentence,
+  BillsPaidRequirement,
+} from './bills-paid-draft.js';
 import { settleEditLimits } from './apply/document.js';
 import {
   CountedRequirement,
@@ -185,6 +194,8 @@ export const GuardMovePatch = z.strictObject({
     WhenThen.extend({ kind: z.literal('whenThen') }),
     /** CREDIT-LIMIT-2: the customer stays within the credit limit. */
     CreditLimitRequirement,
+    /** GOING-OUT-1: what its bills owe is paid. */
+    BillsPaidRequirement,
     signedRequirement,
   ]),
   /** BOOKING-EDGES-1: what happens otherwise; absent, the move is refused. */
@@ -363,6 +374,8 @@ export interface GuardMoveTarget extends RecordFactOffers {
   readonly creditLimit?: CreditLimitOffer & {
     readonly stages: readonly string[];
   };
+  /** GOING-OUT-1: a button or a price rule bills a customer from it. */
+  readonly billsPaid?: BillsPaidOffer;
   readonly linkedLifecycles: readonly GuardMoveLink[];
   /** FACTS-OF-DATES-1: what "When …, then …" can ask of the record. */
   readonly facts?: FactOffers;
@@ -512,6 +525,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
     const signatures = moves.length ? signaturesOf(source, entityId) : [];
     const files = moves.length ? filesOf(source, entityId) : [];
     const credit = moves.length ? creditLimitOffer(source, entityId) : null;
+    const billsPaid = moves.length ? billsPaidOffer(source, entityId) : null;
     const facts = moves.length
       ? recordFactOffers(source, entityId, (type) => canStay(source, type))
       : {};
@@ -526,6 +540,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
         clocks ||
         Object.keys(facts).length ||
         credit ||
+        billsPaid ||
         (asked && asksMore(asked)) ||
         files.length ||
         signatures.length)
@@ -564,6 +579,7 @@ export function guardMoveTargets(source: Source): GuardMoveTarget[] {
                   },
                 }
               : {}),
+            ...(billsPaid ? { billsPaid } : {}),
             linkedLifecycles: links,
             ...facts,
             ...(asked && asksMore(asked) ? { facts: asked } : {}),
@@ -730,6 +746,18 @@ export function applyGuardMove(
         'This rule says what it found by itself; leave your own sentence empty.',
       );
     const wrong = applyCreditLimit(source, machine, transition, requires);
+    return wrong ? invalid(wrong) : null;
+  }
+  if (requires.kind === 'billsPaid') {
+    if (otherwise === 'warn')
+      return invalid(
+        `“${String(transition.label)}” waits until the bills are paid. Name another action that lets a ${typeLabel} go unpaid instead of a warning everybody can pass.`,
+      );
+    if (patch.message !== undefined)
+      return invalid(
+        'This rule says what it found by itself; leave your own sentence empty.',
+      );
+    const wrong = applyBillsPaid(source, machine, transition, requires);
     return wrong ? invalid(wrong) : null;
   }
   if (requires.kind !== 'linkedIn') {
@@ -1009,7 +1037,13 @@ function ownCondition(
   requires: Exclude<
     GuardMovePatch['requires'],
     {
-      kind: 'linkedIn' | 'signed' | 'filesGiven' | 'creditLimit' | 'whenThen';
+      kind:
+        | 'linkedIn'
+        | 'signed'
+        | 'filesGiven'
+        | 'creditLimit'
+        | 'billsPaid'
+        | 'whenThen';
     }
   >,
   otherwise: 'refuse' | 'warn',
@@ -1320,6 +1354,8 @@ export function moveConditionSentence(
   const moves = both(actions);
   if (condition.kind === 'creditLimit')
     return creditLimitSentence(source, entityId, actions, condition);
+  if (condition.kind === 'billsPaid')
+    return billsPaidSentence(source, entityId, actions, condition);
   const ends =
     condition.otherwise === 'warn'
       ? 'warns the person, who may still confirm,'

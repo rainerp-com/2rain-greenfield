@@ -13,6 +13,7 @@ import {
   compileCreditLimit,
   creditLimitProblem,
 } from './credit-limit.js';
+import { billsPaidProblem, compileBillsPaid } from './bills-paid.js';
 import { recordReadQuery } from './record-read-query.js';
 import { PROGRESS_REMAINING_CAPABILITY } from './progress-reader.js';
 import { isStartingValue } from './starting-value-schema.js';
@@ -1096,6 +1097,16 @@ export const RECORD_FACTS: { readonly [K in Kind]: RecordFact<K> } = {
         : null;
     },
     reads: (c) => [{ of: c.lineEntityId, queryId: c.readQueryId }],
+  },
+  /** GOING-OUT-1: what the bills of the record owe is paid. */
+  billsPaid: {
+    problem: billsPaidProblem,
+    compile: compileBillsPaid,
+    reads: (c) =>
+      [...c.billReadQueryIds, ...c.heldReadQueryIds].map((queryId) => ({
+        of: queryId,
+        queryId,
+      })),
   },
   /** The customer stays within the credit limit. */
   creditLimit: {

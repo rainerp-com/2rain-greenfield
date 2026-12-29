@@ -1,0 +1,20 @@
+{
+  "packet": "BILL-CONTROL-1",
+  "rationale": {
+    "unobserved": "BILL-CONTROL-1: an approval asked because of a line (`approval.lines`) and a saved view that is a file for another program (`views[].file`) are written only by requireApproval and saveListView for record types an owner built; no coverage sample binds either. test/unit/list-file.test.ts and test/unit/move-approval-form.test.ts declare them; test/postgres/bill-control.test.ts, bill-control-goods.test.ts and bank-file.test.ts issue real documents and write real files by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.approver.kind",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].againstUnitFieldId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].amount.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].percent.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].together",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].together.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].unitFieldId.$presence",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].whenNone",
+    "authoredLanguage:$.stateMachines[].transitions[].approval.lines.checks[].whenNone.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].file.$presence",
+    "authoredLanguage:$.surfaces[].list.views[].file.dates"
+  ]
+}

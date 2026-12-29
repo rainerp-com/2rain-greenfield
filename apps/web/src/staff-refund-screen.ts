@@ -14,6 +14,9 @@ export interface StaffRefundChoice {
   /** DEPOSIT-HOLD-1: hold the credit for a record of this type; absent pays
    * the customer back in cash. */
   readonly heldFor?: string;
+  /** BILL-CONTROL-1: a supplier's payment stands on this account as paid in
+   * advance; absent, the supplier pays it back. */
+  readonly standsOn?: string;
 }
 
 /** DEPOSIT-HOLD-1: a record type money can be held for. */
@@ -27,6 +30,7 @@ export interface StaffRefundCredit {
   readonly credit: string;
   readonly label: string;
   readonly customerLabel: string;
+  readonly supplier?: 'paid' | 'credit';
 }
 
 /** What the provider shows of a refund: names, the credit and cash out. */
@@ -41,6 +45,8 @@ export interface StaffRefundTerms {
   readonly creditRoleId: string;
   readonly heldFor?: string;
   readonly heldForLabel?: string | undefined;
+  readonly supplier?: true;
+  readonly standsOn?: string;
 }
 
 export type StaffRefundSaveOutcome =

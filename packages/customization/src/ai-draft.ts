@@ -1,6 +1,7 @@
 import { showWhenAnswers } from '../../canonical-model/src/layout.js';
 import type { PopupOption } from '../../canonical-model/src/popup-actions.js';
 import { workPlanChoices } from './work-plan-revision.js';
+import { offeredBillsPaid } from './bills-paid-draft.js';
 import { offeredCreditLimit } from './credit-limit-draft.js';
 import { draftedRecordFact, offeredRecordFacts } from './record-fact-draft.js';
 import { draftCustomerLinkFromInput } from './customer-link.js';
@@ -49,6 +50,7 @@ import {
 import { draftSlotPeriod } from './booking-slot-period.js';
 import { draftSlotStock } from './booking-slot-stock.js';
 import { draftSlotCorrections } from './booking-slot-corrections.js';
+import { draftSlotLate } from './booking-slot-late.js';
 import { draftSlotLosses } from './booking-slot-losses.js';
 import { draftSlotDates } from './booking-slot-dates.js';
 import { draftSlotExchange } from './booking-slot-exchange.js';
@@ -380,6 +382,19 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
             : []),
         ]
       : []),
+    ...(targets.supplierMoney?.length
+      ? [
+          'Money paid to a supplier, and supplier credits (changeSet selection supplierMoney; credit is the ID; only one with paidMoney true can stand as paid in advance):',
+          ...targets.supplierMoney.map((choice) =>
+            JSON.stringify({
+              credit: choice.credit,
+              label: choice.label,
+              supplier: choice.customerLabel,
+              paidMoney: choice.supplier === 'paid',
+            }),
+          ),
+        ]
+      : []),
     ...(targets.supplierSettlements?.length
       ? [
           'Supplier record types a bill and payment can be linked to (changeSet selection supplierSettlement; target is the ID):',
@@ -580,12 +595,13 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
               clocks,
               partsBill,
               creditLimit,
+              billsPaid,
               signatures,
               files,
               facts: whenThen,
               ...facts
             }) =>
-              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
+              `- ${entityId} — ${label}${booked ? ` (booked by other records: notBooked and nobodyHas are possible. ${holders ?? ''})` : ''}${stocked ? ' (stock: stockLeaves is possible)' : ''}${parts ? ' (its lines are taken from stock: partsTaken and partsBack are possible)' : ''}${clocks ? ' (people clock in on it: clocksStopped is possible)' : ''}${partsBill ? ' (a button bills what was taken: partsBilled is possible)' : ''}${lineAnswers?.length ? `. Lines with answers ${lineAnswers.map((t) => `${t.relationId} "${t.label}"${t.stays ? ' (stays is possible)' : ''}: yes/no ${t.flags.map((f) => `${f.fieldId} "${f.label}"`).join(', ') || 'none'}; choices ${t.choices.map((c) => `${c.fieldId} "${c.label}" (${c.options.map((o) => o.label).join(', ')})`).join(', ')}`).join('; ')}` : ''}${offeredRecordFacts(facts)}${offeredFacts(whenThen)}${offeredCreditLimit(creditLimit)}${offeredBillsPaid(billsPaid)}. Actions ${moves.map((m) => `${m.operationId} "${m.label}" (to ${m.to})`).join(', ')}. Links ${linkedLifecycles.map((l) => `${l.link} → ${l.targetLabel}: stages ${l.states.map((s) => `${s.stateId} "${s.label}"`).join(', ')}`).join('; ')}${signatures?.length ? `. Signature slots ${signatures.map((s) => `${s.field} "${s.label}" (signed by ${s.signerLabel})`).join(', ')}` : ''}${files?.length ? `. Files fields an action can need a file in (filesGiven is possible) ${files.map((f) => `${f.fieldId} "${f.label}"`).join(', ')}` : ''}`,
           ),
         ]
       : []),
@@ -851,7 +867,7 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
     // STAGE-BILLS-1: what the lines of a live billing button are.
     ...(targets.billRules?.length
       ? [
-          'Live billing buttons whose lines can say what they are (declareDocumentGeneration with kind, the listed label and lineRules: {button, rules}; rules null takes all off, or {marks?: {fieldId: a listed choice, agreed?, extra?, never?: its option IDs, waits?: [{optionId, until: {kind: back} when books, or {kind: linked, relationId and stateIds from waitsFor}}]}, difference?: {expectedFieldId, actualFieldId: two listed costs, percent, words?}, deposit?: {fieldId, relationId?: link, currencyFieldId?: currency} from deposits, upTo?: [{stateId from stages, percent}]}; agreed only where mayTotal; everything left out is taken off):',
+          'Live billing buttons whose lines can say what they are (declareDocumentGeneration with kind, the listed label and lineRules: {button, rules}; rules null takes all off, or {marks?: {fieldId: a listed choice, agreed?, extra?, never?: its option IDs, waits?: [{optionId, until: {kind: back} when books, or {kind: linked, relationId and stateIds from waitsFor}}]}, difference?: {expectedFieldId, actualFieldId: two listed costs, percent, words?, bought?: {relationId: a listed bought link: where nobody typed the actual cost it is what the supplier billed}}, deposit?: {fieldId, relationId?: link, currencyFieldId?: currency} from deposits, upTo?: [{stateId from stages, percent}]}; agreed only where mayTotal; everything left out is taken off):',
           ...targets.billRules.map((t) => JSON.stringify(t)),
         ]
       : []),
@@ -904,6 +920,12 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
       ? [
           'Booking roles whose dates a person could change on the page of the record that books (addBookingSlotTasks with action allowDates or stopDates): the date-and-time fields of that record that can follow (dates), the two that should (suggested), what is allowed today (allowed), and why it cannot be allowed as the app is now (problem):',
           ...targets.bookingSlotDates.map((o) => JSON.stringify(o)),
+        ]
+      : []),
+    ...(targets.bookingSlotLate?.length
+      ? [
+          'Booking roles for a hand-over after the booked end, with a new end (addBookingSlotTasks with action allowLate or stopLate): the dates of the record that change with it (follows), whether it can today (allowed), and why it cannot be allowed as the app is now (problem):',
+          ...targets.bookingSlotLate.map((o) => JSON.stringify(o)),
         ]
       : []),
     ...(targets.bookingSlotCorrections?.length
@@ -1155,7 +1177,24 @@ export function draftingSystemPrompt(targets: CustomizationTargets): string {
           'Moves that need an approval now (requireApproval; to change only who approves, repeat the same entity, action and requesterMayDecide):',
           ...targets.approvedMoves.map(
             (move) =>
-              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+              `- ${move.entityId} "${move.action}" — ${move.label}: approver ${move.byLines ? (move.byAmount ? 'by its lines and by amount' : 'by its lines') : move.byAmount ? 'by amount' : (move.roleKey ?? 'not named (anyone who may approve)')}, requesterMayDecide ${String(move.requesterMayDecide)}`,
+          ),
+        ]
+      : []),
+    ...(targets.comparedLines?.length
+      ? [
+          'Lines an approval may look at (requireApproval lines: relationId, then in each check fieldId, and through with againstFieldId):',
+          ...targets.comparedLines.map(
+            ({
+              entityId,
+              relationId,
+              label,
+              figures,
+              against,
+              units,
+              againstUnits,
+            }) =>
+              `- ${entityId} lines ${relationId} — ${label}: figures ${figures.map((one) => `${one.fieldId} "${one.label}"`).join(', ')}; against ${against.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ')}; texts that may be the unit of a figure ${units.map((one) => `${one.fieldId} "${one.label}"`).join(', ') || 'none'}; units there ${againstUnits.map((one) => `[${one.through.join(' > ')}] ${one.fieldId} "${one.label}"`).join(', ') || 'none'}`,
           ),
         ]
       : []),
@@ -1601,6 +1640,8 @@ export interface DraftingOptions<T> {
    * this author; absent, no refund selection is offered or accepted.
    */
   readonly refundReadable?: readonly StaffLineReference[];
+  /** BILL-CONTROL-1: the same reader's supplier payments and credits too. */
+  readonly supplierMoney?: boolean;
   /**
    * BUILDER-SUPPLIER-SELECTION-1: the record types the signed-in author can
    * read now, filled only by the trusted provider, as for the manual supplier
@@ -1699,6 +1740,7 @@ function withGuidedChoices<T>(
   const {
     customerCreditRefunds: _ignored,
     heldMoneyTargets: _held,
+    supplierMoney: _supplierMoney,
     supplierSettlements: _planted,
     customerReceipts: _receipts,
     creditNotes: _credits,
@@ -1708,6 +1750,7 @@ function withGuidedChoices<T>(
   } = targets;
   void _ignored;
   void _held;
+  void _supplierMoney;
   void _planted;
   void _receipts;
   void _credits;
@@ -1740,18 +1783,25 @@ function withGuidedChoices<T>(
   const { choices } = customerCreditRefundPreview(
     options.definition,
     options.refundReadable,
+    undefined,
+    options.supplierMoney === true,
   );
+  const ours = choices.filter((choice) => choice.supplier);
+  const theirs = choices.filter((choice) => !choice.supplier);
   const heldTargets = heldRecordTargets(
     options.definition,
     options.receiptReadable ?? [],
   );
-  return choices.length
-    ? {
-        ...withSuppliers,
-        customerCreditRefunds: choices,
-        ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
-      }
-    : withSuppliers;
+  return {
+    ...withSuppliers,
+    ...(ours.length ? { supplierMoney: ours } : {}),
+    ...(theirs.length
+      ? {
+          customerCreditRefunds: theirs,
+          ...(heldTargets.length ? { heldMoneyTargets: heldTargets } : {}),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -2015,12 +2065,17 @@ export function kindChoiceSystemPrompt(
   return [
     "You read a business person's request for a change to their ERP and choose which kinds of change will draft it. You do not draft it.",
     `Answer ONLY by calling the ${CHOOSE_CUSTOMIZATION_KINDS_TOOL} tool, exactly once. Never answer in text.`,
-    'List every kind any part of the request needs; listing an extra kind is harmless, missing one is not. If no kind fits, list the closest: the drafting step refuses what cannot be drafted.',
+    'List every kind any part of the request needs; an extra kind is harmless, a missing one is not. If none fits, list the closest: the drafting step refuses what cannot be drafted.',
     'Kinds:',
     ...catalog,
     ...(targets.customerCreditRefunds?.length
       ? [
           'A cash refund of a customer credit, or money received from a customer and held for a record, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
+        ]
+      : []),
+    ...(targets.supplierMoney?.length
+      ? [
+          'Money paid to a supplier in advance, or paid back by a supplier, is drafted as one guided change set: choose declareOpenItem and declareOpenItemApplication for it.',
         ]
       : []),
     ...(targets.supplierSettlements?.length
@@ -2361,6 +2416,7 @@ async function draftWithKinds<T>(
     definition: options.definition,
     consentFloors: new Map(),
     refundReadable: options.refundReadable,
+    supplierMoney: options.supplierMoney,
     supplierReadable: options.supplierReadable,
     receiptReadable: options.receiptReadable,
     linkedDocument,
@@ -2486,6 +2542,8 @@ interface DraftContext {
   readonly consentFloors?: Map<string, number | null>;
   /** BUILDER-REFUND-CHOICE-1: DraftingOptions.refundReadable. */
   readonly refundReadable?: readonly StaffLineReference[] | undefined;
+  /** BILL-CONTROL-1: DraftingOptions.supplierMoney. */
+  readonly supplierMoney?: boolean | undefined;
   /** BUILDER-SUPPLIER-SELECTION-1: DraftingOptions.supplierReadable. */
   readonly supplierReadable?: readonly StaffLineReference[] | undefined;
   /** BANK-RECONCILIATION-1: DraftingOptions.receiptReadable. */
@@ -2519,6 +2577,46 @@ function guardMoveMember(
       action: move.label,
       requires: fact,
       ...otherwise,
+    };
+  }
+  // GOING-OUT-1: its bills are paid.
+  if (req.billsPaid !== undefined) {
+    const { letThrough, ...wanted } = req.billsPaid as {
+      share?: string;
+      held?: string[];
+      atOut?: true;
+      letThrough?: { action: string; reason: string };
+    };
+    const through = target?.moves.find(
+      (m) => m.operationId === letThrough?.action,
+    );
+    if (
+      !target?.billsPaid ||
+      !move ||
+      (letThrough && !through) ||
+      (wanted.atOut && !target.billsPaid.goesOut) ||
+      Object.keys(req).some(
+        (key) =>
+          !['entity', 'kind', 'action', 'billsPaid', 'otherwise'].includes(
+            key,
+          ) && req[key] !== undefined,
+      ) ||
+      req.otherwise === 'warn'
+    )
+      throw new Error(
+        'Choose a listed record type whose bills can be waited for, listed actions, and nothing else to wait for; it refuses, it never warns.',
+      );
+    return {
+      kind: 'guardMove',
+      entity: target.entityId,
+      action: move.label,
+      requires: {
+        kind: 'billsPaid',
+        ...wanted,
+        ...(letThrough && through
+          ? { letThrough: { action: through.label, reason: letThrough.reason } }
+          : {}),
+      },
     };
   }
   // GREEN-TAG-1: conditions on the record's own lines, parts and clocks.
@@ -2979,6 +3077,8 @@ function convertMember(
         ];
       if (setting.action === 'allowLosses' || setting.action === 'stopLosses')
         return [draftSlotLosses(local().bookingSlotLosses ?? [], setting)];
+      if (setting.action === 'allowLate' || setting.action === 'stopLate')
+        return [draftSlotLate(local().bookingSlotLate ?? [], setting)];
       if (setting.action === 'allowDates' || setting.action === 'stopDates')
         return [draftSlotDates(local().bookingSlotDates ?? [], setting)];
       if (
@@ -3548,6 +3648,35 @@ const CHANGE_SET_SELECTION_READERS: Readonly<
     return parsed.status === 'parsed'
       ? { status: 'parsed', patch: parsed.patch, guided: 'customerCreditHold' }
       : invalid('selection: the hold does not parse.');
+  },
+  supplierMoney(selection, context, invalid) {
+    if (
+      !context.definition ||
+      !context.refundReadable ||
+      !context.supplierMoney
+    )
+      return invalid(
+        'selection: no money paid to a supplier can be set up here; draft another change or report unsupported.',
+      );
+    const { kind: _kind, ...request } = selection;
+    void _kind;
+    const authored = canonicalAuthoredProjection(
+      catalogDefinition(context.definition),
+    );
+    const preview = customerCreditRefundPreview(
+      authored,
+      context.refundReadable,
+      request,
+      true,
+    );
+    if (preview.status !== 'preview' || !preview.refund.supplier)
+      return invalid(
+        `selection: ${preview.status === 'invalid' ? preview.reason : 'choose a listed supplier payment, the two names and the prefix.'}`,
+      );
+    const parsed = parseCustomizationPatch(preview.change);
+    return parsed.status === 'parsed'
+      ? { status: 'parsed', patch: parsed.patch, guided: 'supplierMoney' }
+      : invalid('selection: the change does not parse.');
   },
   supplierSettlement(selection, context, invalid) {
     if (!context.definition || !context.supplierReadable)

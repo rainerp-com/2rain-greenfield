@@ -249,6 +249,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_POSTED_VALUE_FROZEN' ||
+      // SMALL-CURES-1: why this one stays as it is, where the engine says it.
+      code === 'MODULE_OPERATION_PRECONDITION_REFUSED' ||
       // APPROVED-AMOUNT-1: the approver, the way back, and the figure only
       // where this person's own read of the record shows it.
       code === 'MODULE_APPROVED_AMOUNT_KEPT')
@@ -291,7 +293,8 @@ export function plainRefusalSentence(error: unknown): string | null {
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_MOVE_APPROVAL_NOT_NEEDED' ||
-      code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN')
+      code === 'MODULE_MOVE_APPROVAL_AMOUNT_UNKNOWN' ||
+      code === 'MODULE_MOVE_APPROVAL_REASON_REQUIRED')
   )
     return message;
   // HIRE-RIGHT-1: a date that is also a booking's, and an archive of what is

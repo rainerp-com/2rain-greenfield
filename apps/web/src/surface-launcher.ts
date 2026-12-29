@@ -31,6 +31,7 @@ import {
   engineColumnsOf,
   engineRowsWritten,
   mayOpenList,
+  mayReadFigures,
   sourceOfList,
   standsForRecord,
 } from './engine-list.js';
@@ -849,7 +850,7 @@ async function countEligible(
         'eligible'
       )
         return false;
-    return true;
+    return await mayReadFigures(view, queryGateway, surface, company);
   } catch {
     return false;
   }

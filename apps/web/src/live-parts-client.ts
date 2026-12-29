@@ -307,7 +307,11 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     const list = card.appendChild(element('ol'));
     event.steps.forEach((step) => {
       const item = list.appendChild(element('li', step.text));
-      if (step.target) item.appendChild(element('div', 'On: ' + step.target, 'live-muted'));
+      if (step.target) {
+        const on = item.appendChild(element('div', 'On: ', 'live-muted'));
+        const name = on.appendChild(element(page(step.href) ? 'a' : 'span', step.target));
+        if (page(step.href)) name.href = page(step.href);
+      }
       if (step.review && step.review.rows.length) {
         // Label and value pairs, as every page that posts shows on a phone: this
         // panel is as narrow on a desktop, and a figure must not be broken.

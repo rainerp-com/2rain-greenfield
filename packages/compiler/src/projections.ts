@@ -1,4 +1,8 @@
 import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import {
+  LIST_FILE_SURFACE_READER,
+  surfacesWriteFiles,
+} from '../../canonical-model/src/list-file.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
@@ -10,6 +14,10 @@ import {
   bindOwnCompanyBills,
   declaresOwnCompanyBills,
 } from '../../canonical-model/src/own-company-bills.js';
+import {
+  declaresFarDates,
+  farDatesIn,
+} from '../../canonical-model/src/far-dates.js';
 import {
   bindChangeHistories,
   bindLinkChangeTypes,
@@ -95,6 +103,7 @@ import {
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
@@ -145,6 +154,10 @@ import {
   readsLinkedRecords,
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
+import {
+  NOTICE_SURFACE_READER,
+  surfacesTell,
+} from '../../canonical-model/src/notice-source.js';
 import {
   hasSource,
   SOURCE_LIST_SURFACE_READER,
@@ -1431,6 +1444,16 @@ export function lowerBaseProjectionPayloads(
       changeHistories: bindChangeHistories(verificationPackageRevision),
     };
   }
+  // GOING-OUT-1: how far ahead a date lies before a form says so.
+  if (declaresFarDates(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      farDates: farDatesIn(verificationPackageRevision),
+    };
+  }
   // LINK-SET-LATER S3: the types whose link may change, with every name what
   // follows from it can need.
   if (declaresLaterLink(verificationPackageRevision)) {
@@ -1612,6 +1635,10 @@ export function lowerBaseProjectionPayloads(
         // STAGE-BILLS-1: a button whose lines say how they are billed.
         generations.some((g) => g.rules !== undefined)
           ? DOCGEN_RULES_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
+        // LAST-RULES-1: a cost that is read from the supplier's bill.
+        generations.some((g) => g.rules?.difference?.bought !== undefined)
+          ? DOCGEN_BOUGHT_SURFACE_READER
           : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
@@ -2256,24 +2283,35 @@ function operationCatalogPayload(
         // so the single state writer never walks the definition.
         effect: withLinkedSteps(
           linkedSteps.get(operation.operationId),
-          approval || args
-            ? {
-                ...(approval
-                  ? { approval }
-                  : { argumentFieldIds: args!.fieldIds }),
-                ...(resolvedEffect(
-                  operation.effect,
-                  packageRevision,
-                  original,
-                ) as object),
+          approval && operation.effect.kind === 'registeredCapabilityEffect'
+            ? // BILL-CONTROL-1: the act of an engine that makes the move itself.
+              {
+                approval,
+                approvedMove: approvals.acts.get(operation.operationId)!,
+                capability: operation.effect.capability,
+                kind: operation.effect.kind,
+                schemaVersion: operation.effect.schemaVersion,
               }
-            : capabilityDeclarations.operations.has(operation.operationId) &&
-                operation.effect.kind === 'registeredCapabilityEffect'
-              ? compiledCapabilityEffect(
-                  operation.effect,
-                  capabilityDeclarations.operations.get(operation.operationId)!,
-                )
-              : resolvedEffect(operation.effect, packageRevision, original),
+            : approval || args
+              ? {
+                  ...(approval
+                    ? { approval }
+                    : { argumentFieldIds: args!.fieldIds }),
+                  ...(resolvedEffect(
+                    operation.effect,
+                    packageRevision,
+                    original,
+                  ) as object),
+                }
+              : capabilityDeclarations.operations.has(operation.operationId) &&
+                  operation.effect.kind === 'registeredCapabilityEffect'
+                ? compiledCapabilityEffect(
+                    operation.effect,
+                    capabilityDeclarations.operations.get(
+                      operation.operationId,
+                    )!,
+                  )
+                : resolvedEffect(operation.effect, packageRevision, original),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
@@ -2794,10 +2832,14 @@ function surfaceManifestPayload(
     surfacesHaveConditions(original.surfaces)
       ? VIEW_CONDITION_SURFACE_READER
       : 0,
+    // BILL-CONTROL-1: likewise a view that is a file.
+    surfacesWriteFiles(original.surfaces) ? LIST_FILE_SURFACE_READER : 0,
     surfacesListSources(original.surfaces) ||
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER
       : 0,
+    // FIND-AND-NOTICE-1: an older reader refuses the view's key.
+    surfacesTell(original.surfaces) ? NOTICE_SURFACE_READER : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -4081,9 +4123,12 @@ function verificationPlanPayload(
   }
   // X30-APPROVAL-BLOCK (X5): every move that needs an approval is witnessed
   // REFUSED without a decision on a fresh record, through the real writer.
-  for (const [operationId, approval] of [
-    ...compiledApprovalBindings(packageRevision).moves,
-  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+  // BILL-CONTROL-1: an engine's act needs books to run at all, so its refusal is
+  // the state writer's, tested on the engine and not witnessed here.
+  const approvalsOf = compiledApprovalBindings(packageRevision);
+  for (const [operationId, approval] of [...approvalsOf.moves]
+    .filter(([operationId]) => !approvalsOf.acts.has(operationId))
+    .sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: approval.deciderResourceId,
       kind: 'moveApprovalRefusal',

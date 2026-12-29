@@ -48,6 +48,10 @@ import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { ComposedApplicationRuntime } from '../../postgres-provider/src/composed-application-runtime.js';
+import {
+  recordLabelFields,
+  recordNumberAndName,
+} from '../../postgres-provider/src/record-labels.js';
 import type {
   ImmutableJsonValue,
   RequestRuntimeView,
@@ -171,8 +175,15 @@ export interface PlanForApproval {
     /** BOOKING-EDGES-1: the owner's warnings before this move. */
     readonly warnings?: readonly string[];
     readonly target: string;
-    /** The target's number or name as the host read it at planning. */
+    /** The target's number and name as the host read them at planning. */
     readonly targetLabel: string | null;
+    /**
+     * The record as a person reads it, never by its id: `null` for one that is
+     * only made. Absent in plans kept before there was one.
+     */
+    readonly targetText?: string | null;
+    /** The type of an existing target, for the link to its page. */
+    readonly targetEntityId?: string;
     readonly confirmation: 'humanRequired' | 'none';
     readonly inputs: Readonly<Record<string, ImmutableJsonValue>>;
   }[];
@@ -390,7 +401,7 @@ interface PlanStep {
    * yes binds them; execution re-reads them and refuses on any drift.
    */
   readonly children?: readonly ChildSnapshot[];
-  /** The existing target's number or name, read by the host at planning. */
+  /** The existing target's number and name, read by the host at planning. */
   readonly targetLabel?: string | null;
   /** For an update of an existing record: the patched fields' values before. */
   readonly prior?: Readonly<Record<string, ImmutableJsonValue>>;
@@ -2609,6 +2620,7 @@ export class OperationsAgentSession {
           ...(step.warnings?.length ? { warnings: step.warnings } : {}),
           target: refText(step.recordId),
           targetLabel: step.targetLabel ?? null,
+          ...targetWords(step),
           confirmation: step.operation.confirmation,
           inputs: {
             ...(step.values ? { values: step.values } : {}),
@@ -2972,7 +2984,7 @@ export class OperationsAgentSession {
             cells.join(' · '),
             ...(preview.notes ?? []),
           ].join(' '),
-          targetLabel: recordLabel(record),
+          targetLabel: numberAndName(view, record),
         },
         check: 'The reviewed lines will be checked again at confirmation.',
       };
@@ -3021,7 +3033,7 @@ export class OperationsAgentSession {
         // Undo pins the revision the agent's write left; otherwise the
         // revision read now.
         pinnedRevision: pins?.get(target) ?? record.revision,
-        targetLabel: recordLabel(record),
+        targetLabel: numberAndName(view, record),
         ...(patch &&
         Object.keys(patch).every((id) => Object.hasOwn(record.values, id))
           ? {
@@ -4044,6 +4056,26 @@ function actionLabel(operation: RegisteredOperationDefinition): string {
   const words = localName(operation.operationId).split('_');
   const verb = words.pop()!;
   return [verb.charAt(0).toUpperCase() + verb.slice(1), ...words].join(' ');
+}
+
+/** Its number and name, as far as this person may see them. */
+const numberAndName = (view: RequestRuntimeView, record: SemanticRecordDto) =>
+  recordNumberAndName(record, recordLabelFields(view, record.entityId));
+
+/** How the card for a yes names the record of a step. */
+function targetWords(step: PlanStep) {
+  if (typeof step.recordId !== 'string')
+    return { targetText: refText(step.recordId) };
+  // A record that is only made has no number yet, and no page.
+  if (effectKind(step.operation) === 'createRecordEffect')
+    return { targetText: null };
+  const kind = step.noun ?? 'record';
+  return {
+    targetText:
+      step.targetLabel ??
+      `${kind.charAt(0).toUpperCase()}${kind.slice(1)} without a name`,
+    targetEntityId: step.entity,
+  };
 }
 
 /** A record's human name: its number, name, SKU or code, when it has one. */

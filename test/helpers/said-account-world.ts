@@ -331,7 +331,11 @@ async function bench(
             values: {
               [field('lines_line_number')]: String(at + 1),
               [field('lines_amount')]: line.amount,
-              [field('lines_item')]: line.role ?? (sold ? REVENUE : EXPENSE),
+              // '': the person chose no kind.
+              [field('lines_item')]:
+                line.role === ''
+                  ? null
+                  : (line.role ?? (sold ? REVENUE : EXPENSE)),
               ...(line.account && {
                 [field('lines_account_number')]: line.account,
               }),

@@ -20,6 +20,10 @@ import {
   STEP_DUE,
   STEP_DUE_SOURCE,
 } from '../../packages/canonical-model/src/step-deadline-source.js';
+import {
+  engineSourceReader,
+  type EngineSourceReader,
+} from '../../packages/postgres-provider/src/engine-source-reads.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import type { RecordPart } from '../../packages/canonical-model/src/index.js';
 import { layoutCommand } from '../../packages/customization/src/index.js';
@@ -204,6 +208,38 @@ test('two jobs: each page tells of its own day alone, as row and as figure', asy
     rows: null,
     figures: [['—', '—']],
   });
+});
+
+test('a part the engine itself could not tell is said as well', async () => {
+  const job = await w.made(
+    JOB,
+    { name: 'Partly', value: '1', promised: '2026-11-30' },
+    { technician: w.ben.worker },
+  );
+  const reader = engineSourceReader('northstar.steps') as {
+    source: NonNullable<EngineSourceReader['source']>;
+  };
+  const { source } = reader;
+  const rows = [
+    {
+      rowId: 'one',
+      values: {
+        [STEP_DUE.record]: `${entity(JOB)} ${job}`,
+        [STEP_DUE.due]: '2026-11-30',
+      },
+    },
+  ];
+  const says = async (more: object) => {
+    reader.source = () => Promise.resolve({ kind: 'rows', rows, ...more });
+    try {
+      return (await told(w.ana, JOB, job)).says;
+    } finally {
+      reader.source = source;
+    }
+  };
+  assert.deepEqual(await says({}), []);
+  for (const more of [{ partly: true }, { unread: ['any'] }])
+    assert.deepEqual(await says(more), ['Not everything is shown to you.']);
 });
 
 test('who may not open the closed days is told that, whether there is a day or not', async () => {

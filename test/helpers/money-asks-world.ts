@@ -421,12 +421,13 @@ export const withMoneyWorld = (
   slug: string,
   run: (world: MoneyWorld) => Promise<void>,
   steps: readonly Step[] = MONEY_STEPS,
+  place?: Parameters<typeof initialOf>[1],
 ) =>
   withEphemeralPostgres(
     slug,
     async ({ connection: c, pool }) => {
       const app = await startComposedApplication({
-        compiledApplication: initialOf(composeSteps(steps)).compiled,
+        compiledApplication: initialOf(composeSteps(steps), place).compiled,
         databaseUrl: `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`,
         port: 0,
         tenantSlug: slug,
