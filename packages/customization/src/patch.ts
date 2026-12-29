@@ -1,3 +1,4 @@
+import { receiptComparisonSchema } from '../../canonical-model/src/receipt-comparison.js';
 import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
 import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
 import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
@@ -576,6 +577,8 @@ const addLinkedStep = z
     whenNothing: z.literal('goOn').optional(),
     /** LOST-UNIT-2: `link` leads to the record this line belongs to. */
     above: z.literal(true).optional(),
+    /** BILL-FIRST-1: it receives, sends back or issues a record that is there. */
+    posts: z.literal(true).optional(),
     remove: z.literal(true).optional(),
     /** GREEN-TAG-1: the step (`operation`) opens this record instead of
      * doing a step on a linked one; `remove` with `operation` takes it off. */
@@ -604,6 +607,7 @@ const addLinkedStep = z
               patch.addLine ??
               patch.undoes ??
               patch.above ??
+              patch.posts ??
               patch.whenNothing) === undefined) &&
           // STEPS-2: a record that a step opens sets no field and posts nothing.
           (patch.setField === undefined || patch.opens === undefined) &&
@@ -1119,12 +1123,7 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
         receiptLink: canonicalId,
       })
       .optional(),
-    receiptComparison: z
-      .strictObject({
-        orderAccountRelationId: canonicalId,
-        orderUnitPriceFieldId: canonicalId,
-      })
-      .optional(),
+    receiptComparison: receiptComparisonSchema(canonicalId).optional(),
     shape: postingShape
       .extend({ ruleId: canonicalId, lineRoleFieldId: canonicalId.nullable() })
       .optional(),

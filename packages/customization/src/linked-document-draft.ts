@@ -10,7 +10,12 @@ import {
   itemFlowsOf,
   bindOpenItems,
   type OpenItemOperationBinding,
+  comparisonKey,
+  deliveryAccounts,
+  loneDeliveries,
+  loneDeliveryPath,
   postedDeliveryPath,
+  type ReceiptComparison,
   receiptOrderFields,
   normalizeApplicationPackage,
 } from '@north-star/canonical-model';
@@ -709,7 +714,8 @@ function linkedDocumentChange(
   }
   const reference = document.reference;
   const entity = recordTypeEntityId(base.package.namespace, label.trim());
-  const priced = document.stock === 'receiveAgainstSupplyWithCost';
+  const alone = document.stock === 'receiveWithCost';
+  const priced = alone || document.stock === 'receiveAgainstSupplyWithCost';
   if (
     priced &&
     (!hasStockCostInputs(base) ||
@@ -717,9 +723,10 @@ function linkedDocumentChange(
       columns.some((column) => slug(column.label.trim()) === 'unit_cost'))
   )
     return null;
-  const againstSupply = priced || document.stock === 'receiveAgainstSupply';
+  const againstSupply =
+    (priced && !alone) || document.stock === 'receiveAgainstSupply';
   const matched = againstSupply || document.stock === 'receiveAgainstLines';
-  const receiving = matched || document.stock === 'receive';
+  const receiving = matched || alone || document.stock === 'receive';
   const entered = document.enteredUnits === true;
   if (
     document.enteredUnits !== undefined &&
@@ -848,7 +855,7 @@ function linkedDocumentChange(
     ],
   };
   if (document.stock === undefined) return change;
-  if (matched || document.stock === 'receive') {
+  if (receiving) {
     // Receiving is its own confirmed document. The contextual parent is
     // navigation only. Every movement names its actual line location.
     if (
@@ -1952,10 +1959,7 @@ export function applicationDocument(
 }
 
 export interface StaffChargeChoice {
-  readonly comparison?: {
-    readonly orderAccountRelationId: string;
-    readonly orderUnitPriceFieldId: string;
-  };
+  readonly comparison?: ReceiptComparison;
   readonly prefix?: string;
   readonly product?: string;
   readonly account: string;
@@ -2023,9 +2027,75 @@ export function staffChargeTargets(
   readable: readonly StaffLineReference[],
 ) {
   const base = authored as V6AuthoredApplicationPackage | null;
-  if (!base?.progressLinks?.some((link) => link.referenceMatch)) return [];
+  if (
+    !base?.operations?.some(
+      (op) => op.documentPosting?.bindingVersion === 'documentStock/v5',
+    )
+  )
+    return [];
   const model = catalogDefinition(authored);
   if (model.languageVersion !== 'v6') return [];
+  const lineQueries = (types: readonly string[]) => {
+    const queries: string[] = [];
+    for (const type of types)
+      for (const kind of ['get', 'list'] as const) {
+        const id = type.replace(':entity.', ':query.') + '_' + kind;
+        if (
+          !model.queries.some(
+            (q) =>
+              q.queryId === id &&
+              q.lifecycle === 'active' &&
+              q.sourceEntity.targetId === type &&
+              q.queryType === kind &&
+              !('readModel' in q),
+          )
+        )
+          return null;
+        queries.push(id);
+      }
+    return queries;
+  };
+  // BILL-FIRST-1: arrivals that count on no order, each compared by itself.
+  const alone = loneDeliveries(model).flatMap((path) => {
+    const lines = path.deliveryLineEntityId;
+    if (
+      !isTenantId(path.deliveryEntityId) ||
+      lines !== mainLinesOf(model, path.deliveryEntityId)
+    )
+      return [];
+    const item = model.relations.find(
+      (r) => r.relationId === path.deliveryItemRelationId,
+    )?.targetEntity.targetId;
+    const visible = distinctStaffReferences(readable);
+    const product = visible.find((r) => r.target === item);
+    const delivery = readable.find((r) => r.target === path.deliveryEntityId);
+    const queries = lineQueries([lines]);
+    if (!delivery || !product || !queries) return [];
+    const label = relationLabels(model);
+    const accounts = deliveryAccounts(model, path.deliveryEntityId).filter(
+      (r) => visible.some((a) => a.target === r.targetEntity.targetId),
+    );
+    return [
+      {
+        target: lines,
+        label: delivery.label,
+        orderLabel: 'No order',
+        orderLine: undefined,
+        comparisons: distinctStaffReferences(
+          accounts.map((r) => ({
+            target: comparisonKey({ arrivalAccountRelationId: r.relationId }),
+            account: r.targetEntity.targetId,
+            label: label(r.relationId),
+          })),
+        ),
+        suppliers: [
+          ...new Set<string>(accounts.map((r) => r.targetEntity.targetId)),
+        ],
+        product: product.target,
+        queries,
+      },
+    ];
+  });
   const candidates = (model.progressLinks ?? []).flatMap((link) => {
     if (!link.referenceMatch) return [];
     const path = postedDeliveryPath(model, link.targetLineType);
@@ -2045,25 +2115,11 @@ export function staffChargeTargets(
     );
     const order = readable.find((r) => r.target === path.orderEntityId);
     const delivery = readable.find((r) => r.target === path.deliveryEntityId);
-    if (!order || !delivery) return [];
-    const queries: string[] = [];
-    for (const type of [path.orderLineEntityId, path.deliveryLineEntityId]) {
-      for (const kind of ['get', 'list'] as const) {
-        const id = type.replace(':entity.', ':query.') + '_' + kind;
-        if (
-          !model.queries.some(
-            (q) =>
-              q.queryId === id &&
-              q.lifecycle === 'active' &&
-              q.sourceEntity.targetId === type &&
-              q.queryType === kind &&
-              !('readModel' in q),
-          )
-        )
-          return [];
-        queries.push(id);
-      }
-    }
+    const queries = lineQueries([
+      path.orderLineEntityId,
+      path.deliveryLineEntityId,
+    ]);
+    if (!order || !delivery || !queries) return [];
     return [
       {
         target: path.deliveryLineEntityId,
@@ -2082,7 +2138,7 @@ export function staffChargeTargets(
     ];
   });
   return distinctStaffReferences(
-    candidates,
+    [...candidates, ...alone],
     (choice) => choice.label + ' · ' + choice.orderLabel,
   );
 }
@@ -2170,13 +2226,18 @@ export function draftChargeRecord(
         target: charge.account,
         required: true,
       },
-      {
-        kind: 'addLink',
-        entity: line,
-        label: chargeColumns.request,
-        target: pick.orderLine,
-        required: true,
-      },
+      // An arrival without an order has no line of one to name.
+      ...(pick.orderLine === undefined
+        ? []
+        : [
+            {
+              kind: 'addLink',
+              entity: line,
+              label: chargeColumns.request,
+              target: pick.orderLine,
+              required: true,
+            },
+          ]),
       {
         kind: 'addLink',
         entity: line,
@@ -2218,17 +2279,24 @@ export function draftReceiptPayable(
   if (!charge) return null;
   const model = catalogDefinition(authored);
   const path = postedDeliveryPath(model, choice.target);
-  if (!path || missingOrderAccount(model, path, choice.account)) return null;
+  const pick = staffChargeTargets(
+    authored,
+    staffLineReferenceTargets(authored),
+  ).find((one) => one.target === choice.target);
+  if (
+    path
+      ? missingOrderAccount(model, path, choice.account)
+      : !loneDeliveryPath(model, choice.target) ||
+        !pick?.suppliers.some((one) => one === choice.account)
+  )
+    return null;
   const comparison = choice.comparison;
   if (
     comparison &&
-    !comparisonChoices(model, path, staffLineReferenceTargets(authored)).some(
+    !pick?.comparisons.some(
       (option) =>
         option.account === choice.account &&
-        option.target ===
-          comparison.orderAccountRelationId +
-            '|' +
-            comparison.orderUnitPriceFieldId,
+        option.target === comparisonKey(comparison),
     )
   )
     return null;
@@ -2239,7 +2307,7 @@ export function draftReceiptPayable(
   const links = charge.patches.filter(
     (m) => m.kind === 'addLink' && m.entity === line,
   );
-  if (!lines || links.length !== 3) return null;
+  if (!lines || links.length !== (path ? 3 : 2)) return null;
   const relation = (label: string) =>
     line.replace(':entity.', ':relation.') + '_' + slug(label);
   const stockLines = {
@@ -2529,7 +2597,11 @@ export function matchesLinkedDocument(
     if (lines?.kind === 'addLineTable') {
       // Rebuild the entire receipt payable from the named choices. No
       // posting mappings or compiled pins are trusted from the proposal.
-      const [, delivery, product, party, item, posting] = rest;
+      // Without an order there is no link to a line of one before them.
+      const [delivery, product, party, item, posting] =
+        rest[3]?.kind === 'declareOpenItem' && rest[3].side === 'debit'
+          ? rest
+          : rest.slice(1);
       if (
         delivery?.kind === 'addLink' &&
         product?.kind === 'addLink' &&
@@ -2674,9 +2746,9 @@ export function matchesLinkedDocument(
     receipt?.kind === 'declareLifecycle' &&
     !!receipt.progress?.referenceMatch;
   const priced =
-    againstSupply &&
-    againstLines &&
-    receipt.receiveStock?.unitCost !== undefined;
+    receipt?.kind === 'declareLifecycle' &&
+    receipt.receiveStock?.unitCost !== undefined &&
+    (againstSupply && againstLines ? true : !receipt.progress);
   const receive =
     againstLines ||
     (stock?.kind === 'addLink' &&
@@ -2818,7 +2890,9 @@ export function matchesLinkedDocument(
                 ? ('receiveAgainstSupplyWithCost' as const)
                 : ('receiveAgainstSupply' as const)
               : ('receiveAgainstLines' as const)
-            : ('receive' as const)
+            : priced
+              ? ('receiveWithCost' as const)
+              : ('receive' as const)
           : stock.kind === 'declareLifecycle' &&
               flow?.kind === 'declareItemFlow'
             ? (combined ?? flow.direction)

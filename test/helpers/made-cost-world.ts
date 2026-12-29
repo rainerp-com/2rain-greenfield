@@ -251,6 +251,8 @@ export async function madeCostWorld(
     assert.deepEqual(await w.reconciled(), [{ difference: '0', first: null }]);
   return {
     ...w,
+    /** What the company's stock books are switched on for. */
+    stockBooks: w.books,
     account,
     accounts,
     clocked,

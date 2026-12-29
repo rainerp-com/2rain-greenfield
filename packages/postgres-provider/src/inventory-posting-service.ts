@@ -127,6 +127,10 @@ import {
 } from '../../canonical-model/src/stock-cost.js';
 import { lockFinishedRecord } from './document-stock-finish.js';
 import { openingItem, stockDifferenceSentence } from './stock-difference.js';
+import {
+  bringsGoodsIn,
+  stockBackDays,
+} from '../../canonical-model/src/far-dates.js';
 import { stockFinishSentence } from '../../canonical-model/src/stock-finish.js';
 import {
   canonicalStockTrackingNumber,
@@ -494,7 +498,9 @@ export interface InventoryPostingRegistrationV1 {
   readonly storageTargetContentHash: string;
   /** WAITING-STOCK-1: what a count reads to know whose hold gives way. */
   readonly operationCatalog?: unknown;
-  /** And, with it, which lines wait for opening stock. */
+  /** And, with it, which lines wait for opening stock; BILL-FIRST-1: and how
+   * many days back this company lets stock be dated. Where a document of the
+   * design posts, its own view of the release says it. */
   readonly surfaceManifest?: unknown;
 }
 
@@ -1336,6 +1342,26 @@ export class PostgresInventoryPostingService {
       registration.documentStock,
     );
     validateRegistration(registration);
+  }
+
+  /** BILL-FIRST-1: how many days back a document may be dated that brings goods
+   * in or sends them back to where they came from. No other posting has a limit
+   * of the company's own: a count, a transfer, a slip and a unit handed over
+   * keep the provisioned one, whatever is said of all. */
+  #daysBack(posting: ParsedPosting): number | undefined {
+    if (isDocumentPosting(posting))
+      return bringsGoodsIn(posting.binding.block)
+        ? stockBackDays(
+            posting.binding.view.projections.surface.payload,
+            posting.binding.header.entityId,
+          )
+        : undefined;
+    return isReceiptPosting(posting)
+      ? stockBackDays(
+          this.registration.surfaceManifest,
+          this.#binding.receipt?.receipt.entityId,
+        )
+      : undefined;
   }
 
   async postDocumentIssue(
@@ -2551,11 +2577,18 @@ export class PostgresInventoryPostingService {
         context.tenantId,
         recordedAt,
       );
-      const configuration = await loadInventoryPostingConfiguration(client, {
+      const provisioned = await loadInventoryPostingConfiguration(client, {
         environmentId: context.environmentId,
         legalEntityId: parsed.legalEntityId,
         tenantId: context.tenantId,
       });
+      // BILL-FIRST-1: the company's own limit of days back, from the release
+      // this posting is pinned to; else the one it was provisioned with.
+      const configuration = {
+        ...provisioned,
+        maximumBackdateDays:
+          this.#daysBack(posting) ?? provisioned.maximumBackdateDays,
+      };
       if (
         configuration.contractReleaseRoot !==
         this.registration.releaseContentHash
@@ -14009,6 +14042,16 @@ const STOCK_BOOKS_REFUSALS: Readonly<Record<string, string>> = {
     'The record this stock was taken for is archived, you may not read it, or its type no longer records costs, so its stock cost cannot be posted. Restore the record or ask for access to it, then try again; the cost is never posted without its record.',
 };
 
+const heldInList = (named: string): string | undefined => {
+  const [, why, through, day] =
+    /^stockAccounting\.heldInList: (\S+)(?: (\S+) (\S+))?$/u.exec(named) ?? [];
+  return why === 'ledgerClosed'
+    ? `The books are closed through ${through!}, so these goods cannot come in on ${day!}. Nothing was done. Ask your bookkeeper to open the period.`
+    : why
+      ? 'The account for stock, or the one for goods received and not billed, is not in use. Nothing was done. Ask your bookkeeper to make it active.'
+      : undefined;
+};
+
 export function translateInventoryPostingError(error: unknown): unknown {
   if (error instanceof InventoryPostingError) return error;
   const code = postgresCode(error);
@@ -14042,19 +14085,21 @@ export function translateInventoryPostingError(error: unknown): unknown {
     return error;
   const booksRefusal =
     code === 'P0001'
-      ? // FREIGHT-COST-1: names the bill and the day its cost counts from.
-        named.startsWith('stockCost.beforeCost: ')
-        ? stockCostSentence(named)
-        : // TAX-IN-COST-1: names how much one of two bills has left.
-          named.startsWith('supplierCredit.returnTwoBills: ')
-          ? supplierCreditRefusal(error)
-          : /^billPrice\.before(?:Bill|Void): /u.test(named)
-            ? billPriceSentence(named)
-            : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
-              (stockFinishSentence(named) ??
-              stockTransferSentence(named) ??
-              stockDifferenceSentence(named) ??
-              STOCK_BOOKS_REFUSALS[named])
+      ? // BILL-FIRST-1: an arrival of a list whose entry could not stand.
+        (heldInList(named) ??
+        // FREIGHT-COST-1: names the bill and the day its cost counts from.
+        (named.startsWith('stockCost.beforeCost: ')
+          ? stockCostSentence(named)
+          : // TAX-IN-COST-1: names how much one of two bills has left.
+            named.startsWith('supplierCredit.returnTwoBills: ')
+            ? supplierCreditRefusal(error)
+            : /^billPrice\.before(?:Bill|Void): /u.test(named)
+              ? billPriceSentence(named)
+              : // MAKE-STOCK-1: the cost of finished goods, in the ledger's words.
+                (stockFinishSentence(named) ??
+                stockTransferSentence(named) ??
+                stockDifferenceSentence(named) ??
+                STOCK_BOOKS_REFUSALS[named])))
       : undefined;
   if (booksRefusal)
     return postingError(

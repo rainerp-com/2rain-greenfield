@@ -74,5 +74,6 @@ export async function readIssuedInvoice(
     },
     ...(documentDate === undefined ? {} : { documentDate }),
     ...(dueDate === undefined ? {} : { dueDate }),
+    ...(tells.supplier && { supplier: true as const }),
   };
 }

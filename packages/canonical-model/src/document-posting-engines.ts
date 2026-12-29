@@ -34,7 +34,12 @@ import {
   DOCUMENT_EMAIL_OPERATION_READER,
   declaresDocumentEmail,
 } from './document-email.js';
-import { declaresFarDates, FAR_DATES_OPERATION_READER } from './far-dates.js';
+import {
+  declaresFarDates,
+  declaresStockBack,
+  FAR_DATES_OPERATION_READER,
+  STOCK_BACK_OPERATION_READER,
+} from './far-dates.js';
 import {
   CHANGE_HISTORY_OPERATION_READER,
   declaresChangeHistory,
@@ -89,8 +94,10 @@ import {
   MOVE_CONDITION_OPERATION_READER,
   OWN_WORK_CONDITION_OPERATION_READER,
   declaresHasLine,
+  declaresNoOther,
   GIVEN_TEXT_OPERATION_READER,
   HAS_LINE_OPERATION_READER,
+  NO_OTHER_OPERATION_READER,
   BILLS_PAID_OPERATION_READER,
   RECORD_FACT_OPERATION_READER,
   CREDIT_LIMIT_OPERATION_READER,
@@ -313,8 +320,10 @@ import {
   declaresStepList,
   LINKED_STEP_FIELD_OPERATION_READER,
   declaresBillStep,
+  declaresGoodsStep,
   declaresPressStep,
   LINKED_STEP_BILL_OPERATION_READER,
+  LINKED_STEP_GOODS_OPERATION_READER,
   LINKED_STEP_PRESS_OPERATION_READER,
   LINKED_STEP_STOCK_OPERATION_READER,
   LINKED_STEP_LIST_OPERATION_READER,
@@ -538,6 +547,8 @@ export function postingOperationReaderFloors(
   // FORM-GAPS-1: a lower runtime would let the action go without its text.
   if (declaresGivenText(revision)) declared.push(GIVEN_TEXT_OPERATION_READER);
   if (declaresHasLine(revision)) declared.push(HAS_LINE_OPERATION_READER);
+  // BILL-FIRST-1: a runtime below rung 285 would let the same paper in twice.
+  if (declaresNoOther(revision)) declared.push(NO_OTHER_OPERATION_READER);
   // GOING-OUT-1: a lower runtime would let a record go that is not paid.
   if (declaresBillsPaid(revision)) declared.push(BILLS_PAID_OPERATION_READER);
   // LOOKUP-KEEP-1: a lower runtime would leave the field empty, or take the
@@ -644,6 +655,10 @@ export function postingOperationReaderFloors(
   // without their keys.
   if (declaresBillStep(design))
     declared.push(LINKED_STEP_BILL_OPERATION_READER);
+  // BILL-FIRST-1: a runtime below rung 284 knows no step that goes on with what
+  // a step made, and none that moves goods.
+  if (declaresGoodsStep(design))
+    declared.push(LINKED_STEP_GOODS_OPERATION_READER);
   // COMPANY-RULES-1: a runtime below rung 208 would run a rule's steps without
   // asking the rule.
   if (declaresCompanyRule(design)) declared.push(COMPANY_RULE_OPERATION_READER);
@@ -827,6 +842,7 @@ export function postingOperationReaderFloors(
     declared.push(CHANGE_HISTORY_OPERATION_READER);
   // GOING-OUT-1: a runtime below this rung would warn after a year only.
   if (declaresFarDates(revision)) declared.push(FAR_DATES_OPERATION_READER);
+  if (declaresStockBack(revision)) declared.push(STOCK_BACK_OPERATION_READER);
   // IMPORT-FILE-1: a runtime below this rung has no page that takes a file.
   if (declaresFileImport(revision)) declared.push(FILE_IMPORT_OPERATION_READER);
   // SCAN-1: a runtime below this rung finds no record by a code.

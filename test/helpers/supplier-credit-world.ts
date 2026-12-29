@@ -280,6 +280,33 @@ export async function prepare(
         COMPANY,
       ),
     );
+  /** BILL-FIRST-1: the review of an action, with what its list does. */
+  const look = (record: string, op: string) =>
+    runtime.entry.run(manager, (view) =>
+      runtime.operationGateway.prepareMoveReview(
+        view,
+        runtime.operationMediation.issueInvocation(view, 'UI'),
+        op,
+        record,
+        COMPANY,
+      ),
+    );
+  type Looked = Awaited<ReturnType<typeof look>>;
+  /** The yes to it; the same key is the same press. */
+  const say = (looked: Looked, op: string, key: string = randomUUID()) =>
+    runtime.entry.run(manager, (view) =>
+      runtime.operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId: op,
+          input: looked.input ?? null,
+          confirmationGrant: looked.grant ?? null,
+          idempotencyKey: key,
+        },
+        runtime.operationMediation.issueInvocation(view, 'UI'),
+      ),
+    );
   type Review = Awaited<ReturnType<typeof review>>;
   const post = (reviewed: Review, op: string, key: string = randomUUID()) =>
     runtime.entry.run(manager, (view) =>
@@ -650,6 +677,8 @@ export async function prepare(
     move,
     review,
     post,
+    look,
+    say,
     confirm,
     voidIt,
     revision,

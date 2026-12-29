@@ -454,6 +454,20 @@ export function actionLineIds(): readonly string[] {
   return attempt ? [...(actionLines.get(attempt)?.keys() ?? [])] : [];
 }
 
+/** BILL-FIRST-1: each record and line that a step of the list made, by the name
+ * it has at every press: a later step makes the next record of it. */
+const madeRecords = new WeakMap<RecordWriterAttempt, Map<string, string>>();
+export function nameMadeInList(recordId: string, name: string): void {
+  const attempt = held.getStore()?.attempt;
+  if (!attempt?.whole) return;
+  const made = madeRecords.get(attempt) ?? new Map<string, string>();
+  if (!made.has(recordId)) madeRecords.set(attempt, made.set(recordId, name));
+}
+export const madeInList = (): ReadonlyMap<string, string> => {
+  const attempt = held.getStore()?.attempt;
+  return (attempt && madeRecords.get(attempt)) ?? new Map();
+};
+
 /** LOST-UNIT-2: the lot or serial number of the one such a line is about. No
  * person chooses it: the step that takes the line from stock takes this one. */
 const actionNumbers = new WeakMap<RecordWriterAttempt, Map<string, string>>();

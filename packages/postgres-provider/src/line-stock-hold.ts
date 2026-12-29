@@ -1458,6 +1458,12 @@ async function linesTaken(
  * when a line got another item or place since its stock was locked, and
  * somebody else has that stock: the list may not wait for it now.
  */
+/** BILL-FIRST-1: whether lines of this type can hold what is bought for them. */
+export const holdsForLines = (catalog: unknown, entityId: string): boolean =>
+  holdingBindings(catalog).some(
+    ({ binding }) => binding.host.lineEntity === entityId,
+  );
+
 export async function itemsTaken(
   client: PoolClient,
   target: StorageTargetPayloadV1,

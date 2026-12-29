@@ -134,6 +134,8 @@ const stockReceipts = [
   'receiveAgainstLines',
   'receiveAgainstSupply',
   'receiveAgainstSupplyWithCost',
+  // BILL-FIRST-1: at its own price, and against no order.
+  'receiveWithCost',
 ] as const;
 export function isStaffStockReceipt(
   value: unknown,

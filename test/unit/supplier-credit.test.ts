@@ -9,6 +9,7 @@ import test from 'node:test';
 
 import {
   bindOpenItems,
+  bindProgress,
   normalizeApplicationPackage,
 } from '../../packages/canonical-model/src/index.js';
 import {
@@ -236,4 +237,23 @@ test('BATCH-258: going to a design without the return is refused in words while 
   );
   assert.match(refused('2')!.message, /2 returns wait .* show them\./u);
   assert.equal(refused('0'), null);
+});
+
+test('BILL-FIRST-1: goods of an order never go back uncounted', () => {
+  const model = normalizeApplicationPackage(
+    supplierCreditDesign('goodsBack').authored,
+  );
+  assert.equal(bindProgress(model).status, 'bound');
+  const uncounted = structuredClone(model) as unknown as {
+    progressLinks: { targetHeaderType: string }[];
+  };
+  const all = uncounted.progressLinks.length;
+  uncounted.progressLinks = uncounted.progressLinks.filter(
+    (link) => !/sent_back|came_again|again/u.test(link.targetHeaderType),
+  );
+  assert.ok(uncounted.progressLinks.length < all);
+  assert.match(
+    JSON.stringify(bindProgress(uncounted as unknown as typeof model)),
+    /count against the order line/u,
+  );
 });

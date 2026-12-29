@@ -9448,6 +9448,8 @@ function linkedStepForms(targets: readonly LinkedStepTarget[]): string {
  * typed beside it.
  */
 const TYPED = 'typed';
+/** BILL-FIRST-1: before the ID of the date a day is copied from. */
+const DAY_OF = 'dayOf:';
 /**
  * STEPS-2 (b), (c): an action that makes a slip or a draft invoice may also
  * take or issue it. Offered only where the action makes it already.
@@ -9457,12 +9459,14 @@ function postForms(targets: readonly LinkedStepTarget[]): string {
     .filter(({ posts }) => posts?.length)
     .map(
       (t) =>
-        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also takes the slip or issues the invoice it makes</legend><p>In the same confirmation, after the step that makes it. The person reads the same figures as before that button and needs the same right; exactly those figures are posted, or nothing of the move happens. Nothing is sent to the customer. An automation cannot press such a move: nothing is posted without a person. It can prepare the record, and a person then confirms.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(
+        `<form method="post"><fieldset class="panel"><legend>A move on ${escapeHtml(t.label)} also goes on with what it makes</legend><p>In the same confirmation, after the step that makes it: it moves the new record, makes the next one of it, takes its slip, receives its goods or issues it. Add the steps in the order a person would press them. Of one that posts, the person reads the same figures as before that button and needs the same right; exactly those figures are posted, or nothing of the move happens. Nothing is sent to the customer. An automation cannot press such a move: nothing is posted without a person. It can prepare the record, and a person then confirms.</p><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="addLinkedStep"><input type="hidden" name="entity" value="${escapeHtml(t.entityId)}"><label>When a person moves <select name="move">${options(
           t.moves
             .filter(({ does }) =>
               does?.some((done) =>
                 t.posts!.some(
-                  (x) => x.madeBy === done.operation && x.link === done.link,
+                  (x) =>
+                    x.madeBy === done.operation &&
+                    x.link === (done.madeBy ? undefined : done.link),
                 ),
               ),
             )
@@ -9470,7 +9474,7 @@ function postForms(targets: readonly LinkedStepTarget[]): string {
               m.action,
               `${m.action} · ${m.from} → ${m.to}, after ${m.does!.map(({ words }) => words).join(', ')}`,
             ]),
-        )}</select></label><label>Also do <select name="step">${options(t.posts!.map((x) => [[x.link ?? '', x.operation, x.madeBy!].join(' '), `${x.operationLabel} on the ${x.targetLabel} that ${x.makerLabel!} makes`]))}</select></label>${t.posts!.some(({ dates }) => dates) ? '<label><input type="checkbox" name="dateIt" value="yes" checked> When it issues an invoice, also set the document date to the day they confirm. A new invoice has no date, and the books need one; leave this out only if somebody always dates the draft by hand first</label>' : ''}<button>Review the step that posts</button></fieldset></form>`,
+        )}</select></label><label>Also do <select name="step">${options(t.posts!.map((x) => [[x.link ?? '', x.operation, x.madeBy!].join(' '), `${x.operationLabel} on the ${x.targetLabel} that ${x.makerLabel!} makes`]))}</select></label>${t.posts!.some(({ dates }) => dates) ? '<label><input type="checkbox" name="dateIt" value="yes" checked> When it issues an invoice, also set the document date to the day they confirm. A new invoice has no date, and the books need one; leave this out only if somebody always dates the draft by hand first</label>' : ''}<button>Review going on with it</button></fieldset></form>`,
     )
     .join('');
 }
@@ -9479,7 +9483,14 @@ function setFieldForms(targets: readonly LinkedStepTarget[]): string {
   return targets
     .map((t) => {
       const choices = (t.sets ?? []).flatMap((x) =>
-        (x.fields ?? []).flatMap((f) => {
+        [
+          ...(x.fields ?? []),
+          // BILL-FIRST-1: a date with a time takes a day of the record only.
+          ...(x.days?.into ?? []).filter(
+            ({ fieldId }) => !x.fields?.some((f) => f.fieldId === fieldId),
+          ),
+        ].flatMap((f) => {
+          const plain = x.fields?.includes(f) ?? false;
           const on = x.makerLabel
             ? `on the ${x.targetLabel} that ${x.makerLabel} makes`
             : x.link
@@ -9497,8 +9508,16 @@ function setFieldForms(targets: readonly LinkedStepTarget[]): string {
               `${f.label} ${words}, ${on}`,
             ] as const;
           return [
-            ...(f.kind === 'date'
+            ...(f.kind === 'date' && plain
               ? [choice('today', 'to the day they confirm')]
+              : []),
+            ...(x.days?.into.some(({ fieldId }) => fieldId === f.fieldId)
+              ? x.days.from.map((day) =>
+                  choice(
+                    `${DAY_OF}${day.fieldId}`,
+                    `to the day in ${day.label} of the ${t.label}`,
+                  ),
+                )
               : []),
             ...(f.kind === 'yesNo'
               ? [choice('yes', 'to yes'), choice('no', 'to no')]
@@ -9506,7 +9525,7 @@ function setFieldForms(targets: readonly LinkedStepTarget[]): string {
             ...(f.options ?? []).map((o) =>
               choice(o.optionId, `to “${o.label}”`),
             ),
-            ...(f.kind === 'date' || f.kind === 'text'
+            ...((f.kind === 'date' && plain) || f.kind === 'text'
               ? [choice(TYPED, 'to what you type below')]
               : []),
           ];
@@ -9532,15 +9551,17 @@ function setFieldSubmission(form: CustomizeScreenSubmission) {
       value:
         value === 'today'
           ? { kind: 'today' }
-          : {
-              kind: 'fixed',
-              value:
-                value === 'yes' || value === 'no'
-                  ? value === 'yes'
-                  : value === TYPED
-                    ? typed
-                    : value,
-            },
+          : value.startsWith(DAY_OF)
+            ? { kind: 'field', fieldId: value.slice(DAY_OF.length) }
+            : {
+                kind: 'fixed',
+                value:
+                  value === 'yes' || value === 'no'
+                    ? value === 'yes'
+                    : value === TYPED
+                      ? typed
+                      : value,
+              },
     },
   };
 }

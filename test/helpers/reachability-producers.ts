@@ -227,6 +227,7 @@ export const reachabilityProducers = [
     'test/unit/task-sections.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/company-code.test.ts',
+    'test/unit/bill-first-chain.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
     'test/unit/part-pairs-1.test.ts',
@@ -408,6 +409,7 @@ export const reachabilityProducers = [
     'test/unit/ready-made-set-sources.test.ts',
     'test/unit/stock-source-own-documents.test.ts',
     'test/unit/gathered-cost.test.ts',
+    'test/unit/same-record.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -528,6 +530,7 @@ export const reachabilityProducers = [
     'test/unit/stored-set-replay.test.ts',
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/work-log-web.test.ts',
+    'test/unit/starter-bill-first.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
     'test/unit/part-pairs-5.test.ts',

@@ -284,7 +284,7 @@ test('two starters stand beside each other, each with its own steps', () => {
   );
   assert.equal(
     [...page.matchAll(/data-starter-state="live"/gu)].length,
-    SHOP.steps.length + COUNTER.steps.length,
+    Object.keys(shop.states()).length + COUNTER.steps.length,
   );
 });
 
@@ -387,6 +387,10 @@ test('drafts that wait do not make the page work the steps out again', () => {
 test('the design after every step is far inside the limit', () => {
   const shop = company(SHOP);
   takeAll(shop);
+  // BILL-FIRST-1: and both other ways of buying.
+  take(shop, SHOP, 'supplier-papers');
+  take(shop, SHOP, 'bill-first', 'no-orders');
+  take(shop, SHOP, 'paper-once');
   const bytes = normalizedBytes(shop.design()).byteLength;
   const limit = STRUCTURAL_LIMITS_V0.maximumNormalizedBytes;
   console.log(

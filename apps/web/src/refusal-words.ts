@@ -225,7 +225,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     assistant: 'settlementRefused spendingIsolation spendingKept',
     bank: 'appendOnly postedLinesBound',
     billClaim:
-      'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired postingRequired reversalMismatch voidIncomplete',
+      'claimInvalid clearingMismatch differenceMismatch entitlementInconsistent freshIssueRequired freshReadRequired reversalMismatch voidIncomplete',
     billing: 'chargeImmutable issuedChargesUnmatched',
     booking:
       'evidenceMismatch historyImmutable invalidAvailabilityAnswer invalidImport releaseNeedsReadCommitted requiresReadCommitted scopeRequired unexpectedModuleWrite',
@@ -608,6 +608,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The bill has no line for goods that arrived. Add one, or use an ordinary bill.',
   'billClaim.liveSettlement':
     'A bill stands for these goods. Void that bill first.',
+  'billClaim.postingRequired':
+    'This press also moves goods that are not on this bill. Issue the bill on its own.',
   'billClaim.quantityExceedsRemaining':
     'A line bills more than arrived and is not billed yet. Lower its quantity.',
   'billClaim.quantityInvalid': 'A line needs a quantity above 0.',
@@ -885,6 +887,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'What this arrival cost cannot be read any more, so it cannot be booked. Ask your bookkeeper to check it.',
   'stockAccounting.deliveredCost':
     'Goods that go straight to the customer leave at exactly what they came at. Read the arrival again and confirm it again.',
+  'stockAccounting.heldInList':
+    'The books cannot take these goods now: their month is closed, or an account for them is missing. Nothing was done. Ask your bookkeeper, then do it again.',
   'stockAccounting.heldReversal':
     'This arrival still waits for the books. Release it first, then take it back.',
   'stockAccounting.liveEntry':

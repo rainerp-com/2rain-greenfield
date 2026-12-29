@@ -1,3 +1,4 @@
+import type { ReceiptComparison } from '../../canonical-model/src/receipt-comparison.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -195,9 +196,7 @@ export function postingRuleId(choice: {
   creditsInvoiceRelationId?: string | undefined;
   spreadCosts?: string | undefined;
   lineAccounts?: true | undefined;
-  receiptComparison?:
-    | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
-    | undefined;
+  receiptComparison?: ReceiptComparison | undefined;
   stockLines?:
     | { itemFieldId: string; quantityFieldId: string; receiptLink: string }
     | undefined;
@@ -219,10 +218,12 @@ export function postingRuleId(choice: {
             ]
           : []),
         ...(choice.receiptComparison
-          ? [
-              choice.receiptComparison.orderAccountRelationId,
-              choice.receiptComparison.orderUnitPriceFieldId,
-            ]
+          ? 'arrivalAccountRelationId' in choice.receiptComparison
+            ? ['arrival', choice.receiptComparison.arrivalAccountRelationId]
+            : [
+                choice.receiptComparison.orderAccountRelationId,
+                choice.receiptComparison.orderUnitPriceFieldId,
+              ]
           : []),
         ...(choice.costObjectLink ? ['costObject', choice.costObjectLink] : []),
         ...(choice.recognizeOverTime

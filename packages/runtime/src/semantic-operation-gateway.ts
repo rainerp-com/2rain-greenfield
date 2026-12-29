@@ -1111,7 +1111,16 @@ export interface SemanticOperationExecutor {
     readonly given: Readonly<Record<string, ImmutableJsonValue>>;
     /** The moment the person read (`PressStepAnswer.moment`). */
     readonly moment?: string;
+    /** BILL-FIRST-1: the record the action is on, when a step made `recordId`. */
+    readonly pressedRecordId?: string;
   }): Promise<PressStepAnswer | null>;
+  /** BILL-FIRST-1: a record that a step posts and that no step made. */
+  standingRecord?(request: {
+    readonly view: IssuedRequestRuntimeView;
+    readonly context: TrustedRequestContext;
+    readonly step: CompiledLinkedStep;
+    readonly recordId: string;
+  }): Promise<StepDraft>;
   /** LOST-SAYS-1: what this very press did when it was carried out before;
    * null when it was not. */
   carriedOut?(request: {
@@ -1668,7 +1677,7 @@ export interface StepPosting {
   readonly posted: readonly {
     /** DELIVER-UNIT-1: a unit handed over with its stock, or taken back; the
      * record is the one whose booking it is. */
-    readonly kind: 'taken' | 'issued' | 'handedOver' | 'returned';
+    readonly kind: 'taken' | 'issued' | 'moved' | 'handedOver' | 'returned';
     readonly entityId: string;
     readonly recordId: string;
   }[];
@@ -6872,7 +6881,14 @@ export class SemanticOperationGateway {
                 view,
                 invocation,
                 { definition, request, step, operation, kind },
-                maker,
+                step.madeBy
+                  ? maker
+                  : await executor!.standingRecord?.({
+                      view,
+                      context,
+                      step,
+                      recordId: told.targetRecordId,
+                    }),
               );
               if (figures && steps.some(({ addLine }) => addLine))
                 refuseUnknownCost(step, figures);
@@ -6920,7 +6936,7 @@ export class SemanticOperationGateway {
               operationId: definition.operationId,
             };
             let own: PressStepAnswer | null | undefined;
-            if (step.acts && step.acts !== 'billTime') {
+            if (step.acts && WORKED_OUT.has(step.acts)) {
               const given =
                 isRecord(request.input) && isRecord(request.input.arguments)
                   ? (request.input.arguments as Record<
@@ -6937,6 +6953,7 @@ export class SemanticOperationGateway {
                   requestKey,
                   press,
                   given,
+                  pressedRecordId: told.targetRecordId,
                   ...(typeof told.value === 'string'
                     ? { moment: told.value }
                     : {}),
@@ -11853,6 +11870,15 @@ const nothingLeft = (error: unknown): boolean =>
       ) ||
       COVERED_SENTENCE.test(error.message) ||
       leftOutOf(error).length > 0);
+/** The steps whose input is worked out when their turn comes (`pressStep`). */
+const WORKED_OUT: ReadonlySet<string> = new Set([
+  'endLost',
+  'collect',
+  'moveBooked',
+  'addLine',
+  'copyDay',
+]);
+
 /** The invoice of the kind a step would have made that the charges of this
  * list stand on already. */
 function chargedBefore(

@@ -284,7 +284,7 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
-  declareFarDates: 'Says when a date is far away',
+  declareFarDates: 'Says how far away a date may be',
   declareFileImport: 'Lets a list take a file of records',
   declareRecordCodes: 'Lets records have codes to scan',
   declareBudget: 'Compares the income statement with a budget',

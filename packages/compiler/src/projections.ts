@@ -20,7 +20,9 @@ import {
 } from '../../canonical-model/src/own-company-bills.js';
 import {
   declaresFarDates,
+  declaresStockBack,
   farDatesIn,
+  stockBackIn,
 } from '../../canonical-model/src/far-dates.js';
 import {
   bindChangeHistories,
@@ -1483,6 +1485,16 @@ export function lowerBaseProjectionPayloads(
     surface.payload = {
       ...(surface.payload as object),
       farDates: farDatesIn(verificationPackageRevision),
+    };
+  }
+  // BILL-FIRST-1: how many days back the stock engine takes a date.
+  if (declaresStockBack(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      stockBack: stockBackIn(verificationPackageRevision),
     };
   }
   // LINK-SET-LATER S3: the types whose link may change, with every name what

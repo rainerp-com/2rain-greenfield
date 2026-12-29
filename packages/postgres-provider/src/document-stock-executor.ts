@@ -1,5 +1,5 @@
 import { goodsMarkColumns } from './result-marks.js';
-import { withManyReads, withTrustedRequestRead } from './request-context.js';
+import { withManyReads } from './request-context.js';
 import {
   agentDelegationOf,
   standingAuthorityOf,
@@ -68,6 +68,7 @@ import {
   insidePress,
   recordWriterAttempt,
   withPressWrite,
+  withRecordRead,
   withRecordWrite,
 } from './record-writer-transaction.js';
 import {
@@ -752,7 +753,9 @@ export class DocumentStockExecutor {
     // LOST-SAYS-1: the moment, as the company's own calendar reads it.
     const effective = companyMomentWords(
       image.effectiveAt,
-      await withTrustedRequestRead(
+      // Inside a confirmed list it reads on the list's own connection: for a
+      // person who signed in, a second one would wait for the list itself.
+      await withRecordRead(
         this.service.pool,
         request.context,
         async (client) =>

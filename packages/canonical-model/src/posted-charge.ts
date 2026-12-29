@@ -84,7 +84,8 @@ export function previewPostedCharge(
   const selected = posting?.receiptComparison;
   if (
     selected &&
-    (orderAccountRelationId !== selected.orderAccountRelationId ||
+    ('arrivalAccountRelationId' in selected ||
+      orderAccountRelationId !== selected.orderAccountRelationId ||
       rule.order.unitPriceFieldId !== selected.orderUnitPriceFieldId)
   )
     return null;

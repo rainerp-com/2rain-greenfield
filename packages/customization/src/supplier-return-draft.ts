@@ -1,5 +1,6 @@
 import {
   COMPANY_ACCESS_INDEX,
+  loneDeliveryPath,
   postedDeliveryPath,
   type V6AuthoredApplicationPackage,
 } from '@north-star/canonical-model';
@@ -67,9 +68,12 @@ export function goodsBackSource(authored: unknown, entityId: string) {
       (receipt.block as { lines: { relation: string } }).lines.relation,
   )?.sourceEntity as { targetId?: string } | undefined;
   const path = line?.targetId ? postedDeliveryPath(model, line.targetId) : null;
-  if (!path)
-    return 'Its lines are not received against the lines of an order, so nothing says which order line opens again.' as const;
-  return { operationId: receipt.operationId, path };
+  // BILL-FIRST-1: an arrival that counts on no order opens no order line again.
+  const alone =
+    !path && line?.targetId ? loneDeliveryPath(model, line.targetId) : null;
+  if (!path && !alone)
+    return 'Its lines are received against the lines of an order, and nothing says which order line opens again.' as const;
+  return { operationId: receipt.operationId, path: (path ?? alone)! };
 }
 
 const of = (entity: string, kind: string, suffix: string) =>
@@ -81,7 +85,8 @@ interface Before {
   readonly linesRelation: string;
   readonly quantity: string;
   readonly unit: string;
-  readonly origin: string;
+  /** The link to the order line; none where the goods came without an order. */
+  readonly origin: string | undefined;
   readonly operation: string;
   readonly state: string;
 }
@@ -92,7 +97,7 @@ function goodsDocument(
   label: string,
   direction: 'out' | 'in',
   before: Before,
-  orderLine: string,
+  orderLine: string | undefined,
   arrivals: string,
 ): { patches: unknown[]; made: Before } {
   const words = GOODS_BACK_WORDS[direction];
@@ -106,7 +111,7 @@ function goodsDocument(
     linesRelation: of(line, 'relation', 'parent'),
     quantity: of(line, 'field', 'quantity'),
     unit: of(line, 'field', 'unit'),
-    origin: of(line, 'relation', 'order_line'),
+    origin: orderLine && of(line, 'relation', 'order_line'),
     operation: of(entity, 'operation', 'action_move_goods'),
     state: of(entity, 'state', slug(words.state)),
   };
@@ -145,7 +150,7 @@ function goodsDocument(
       },
       reference(entity, link, before.entity),
       reference(line, link + ' line', before.line),
-      reference(line, 'Order line', orderLine),
+      ...(orderLine ? [reference(line, 'Order line', orderLine)] : []),
       {
         kind: 'addDateTimeField',
         schemaVersion: 'northstar.date-time-field/v1',
@@ -168,14 +173,19 @@ function goodsDocument(
           { label: 'Mark ready', from: 'Draft', to: 'Ready' },
           { label: 'Reopen', from: 'Ready', to: 'Draft' },
         ],
-        progress: {
-          sourceLink: made.origin,
-          quantity: made.quantity,
-          unit: made.unit,
-          apply: 'Mark ready',
-          undo: 'Reopen',
-          cap: { kind: direction === 'out' ? 'reduce' : 'again', of: arrivals },
-        },
+        ...(made.origin && {
+          progress: {
+            sourceLink: made.origin,
+            quantity: made.quantity,
+            unit: made.unit,
+            apply: 'Mark ready',
+            undo: 'Reopen',
+            cap: {
+              kind: direction === 'out' ? 'reduce' : 'again',
+              of: arrivals,
+            },
+          },
+        }),
         sendStockBack: {
           direction,
           operation: before.operation,
@@ -214,7 +224,9 @@ function goodsDocument(
               },
               { from: before.quantity, to: made.quantity },
               { from: before.unit, to: made.unit },
-              { from: before.origin, to: made.origin },
+              ...(before.origin && made.origin
+                ? [{ from: before.origin, to: made.origin }]
+                : []),
             ],
           },
           repeat: 'eachPress',
@@ -240,6 +252,8 @@ export function draftGoodsBack(
   )
     return null;
   const { path, operationId } = source;
+  const orderLine =
+    'orderLineEntityId' in path ? path.orderLineEntityId : undefined;
   const namespace = base.package.namespace;
   const entity = recordTypeEntityId(namespace, choice.label.trim());
   const again = recordTypeEntityId(namespace, choice.againLabel.trim());
@@ -257,11 +271,11 @@ export function draftGoodsBack(
       linesRelation: path.deliveryParentRelationId,
       quantity: path.deliveryQuantityFieldId,
       unit: path.deliveryUnitFieldId,
-      origin: path.originRelationId,
+      origin: 'originRelationId' in path ? path.originRelationId : undefined,
       operation: operationId,
       state: receipt.block.state.to,
     },
-    path.orderLineEntityId,
+    orderLine,
     path.deliveryEntityId,
   );
   const back = goodsDocument(
@@ -269,7 +283,7 @@ export function draftGoodsBack(
     choice.againLabel.trim(),
     'in',
     out.made,
-    path.orderLineEntityId,
+    orderLine,
     path.deliveryEntityId,
   );
   return { kind: 'changeSet', patches: [...out.patches, ...back.patches] };
