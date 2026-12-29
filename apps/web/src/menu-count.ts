@@ -150,16 +150,16 @@ export const sessionNow = (): string => menuSession.getStore() ?? '';
 
 /**
  * How many menus the whole program counts at once, for all people together,
- * each one number after the other. The real sign-in serves everybody over six
- * connections: a save finds one, and the numbers wait.
+ * each one number after the other. One: with two of them a save beside twenty
+ * people took half as long again (MENU-COUNT-1, record). The numbers wait.
  */
-const MENUS_AT_ONCE = 2;
+const MENUS_AT_ONCE = 1;
 /** The longest one number may take; without it the entry stands alone. */
 const MENU_COUNT_MS = 2_000;
 /** The longest one menu may take, so that a slow one holds up nobody long. */
 const MENU_MS = 6_000;
 /** The longest a menu waits for its turn; then it stays without numbers. */
-const TURN_MS = 30_000;
+const TURN_MS = 60_000;
 /** The longest a number stands back for a press that is being answered. */
 const STAND_BACK_MS = 300;
 

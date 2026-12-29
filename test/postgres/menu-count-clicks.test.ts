@@ -24,6 +24,7 @@ let w: FirstPageWorld;
 let app: Awaited<ReturnType<typeof startComposedApplication>>;
 let clicks: Awaited<ReturnType<typeof clicksOn>>;
 const asked: number[] = [];
+let marked = 0;
 const here = `/?surface=${MACHINES}&northstar.app:parameter.${MACHINE}_list_legal_entity_scope=${COMPANY}`;
 before(async () => {
   w = await firstPageWorld('menu-count-clicks');
@@ -38,7 +39,12 @@ before(async () => {
   });
   clicks = await clicksOn(app.baseUrl);
   clicks.page.on('request', (request) => {
-    if (request.url().includes('menuCounts')) asked.push(1);
+    if (!request.url().includes('menuCounts')) return;
+    asked.push(1);
+    // Asked by the clock, it is no sign that somebody is there: the sign-in
+    // takes a GET without this mark for no activity, and ends when it is due.
+    if (request.method() !== 'GET' || 'x-rain-fragment' in request.headers())
+      marked += 1;
   });
 });
 after(async () => {
@@ -144,6 +150,7 @@ test('it is asked again each minute while the page is in view, never behind it',
   await page.clock.fastForward(61_000);
   await said(MACHINES, '5');
   assert.equal(asked.length, back + 1);
+  assert.equal(marked, 0, 'it keeps a sign-in open that nobody uses');
   // An answer that does not come takes the old number away.
   await page.route('**/*menuCounts*', (route) => route.abort());
   await page.clock.fastForward(61_000);
