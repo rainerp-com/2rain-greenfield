@@ -91,7 +91,7 @@ See "What the program can check". In short: the paper is the contact's own, chec
 
 ### 8. Staff
 - **Today.** `workflow_proposals` holds what is asked of a person; `person_asks` shows it, `person_ask_answer` takes the answer. A question needs a chat that waits for it, ends with that chat, and is erased with it (0407). A message must do none of these.
-- **Proposed.** One more kind of row, `tells`: from whom, to whom, the words, and which chat. It stands in the same list; its only answer is "Read". It holds no chat up. Erasing the chat leaves it, for it belongs to the colleague by then. "Tell the whole warehouse" is one row for each person. Like a question, it first goes past what is kept from that colleague (`ask-figures.ts`). The AI says that nobody gets a signal and Ben sees it when he opens his list.
+- **Proposed.** One more kind of row, `tells`: from whom, to whom, the words, and which chat. It stands in the same list; its only answer is "Read". It holds no chat up. Erasing the chat leaves it, for it belongs to the colleague by then; so the chat stands in the words of the row and not in the field by which a chat keeps its questions. "Tell the whole warehouse" is one row for each person. Like a question, it first goes past what is kept from that colleague (`ask-figures.ts`). The AI says that nobody gets a signal and Ben sees it when he opens his list.
 - **By email to staff: not in these slices.** No address of a colleague exists that they proved or the owner set. MAIL-1 plans it (its cure 4). When it is there, the way "by email" says that it also reaches a person; nothing else changes. Until then the AI says "Ben has no address of his own here; it stands in his list".
 - **Whose words they are.** A message that has a chat reads "The AI, for Ann Reed", never "Ann Reed" alone.
 - **Why not** a question with the answer "done": it lapses, and wakes the AI for nothing. **Why not** the inbox of 0066: it takes only discussions, which no page shows.
@@ -166,10 +166,10 @@ There is none by default: with no row, it sends.
 **New: two functions**
 | Function | Who can use it | In plain words | Why no present one can do it |
 |---|---|---|---|
-| `person_tell` | the pages, for the signed-in person | It puts one message into the list of one colleague of the same company, once for each key; it can never write to a machine, to another company or in somebody else's name. | `agent_run_ask` puts a question of a waiting chat, belongs to the worker, and ends with the chat. |
+| `person_tell` | the pages, for the signed-in person | It puts one message into the list of one colleague of the same company, once for each key; it can never write to a machine, to another company or in somebody else's name. Before that it says who there is to write to, by name, and whether the message of a key went. | `agent_run_ask` puts a question of a waiting chat, belongs to the worker, and ends with the chat. |
 | `mail_ai_yes` (a check) | nobody can call it | It says whether the owner's yes to this mailbox covers the AI; it can never give that yes. | It is asked at two places and should be written once. |
 
-**New: one guard that acts by itself.** `standing_never_a_person` on `told_by`: a message never comes from a machine in a person's name. The function is there since long.
+**New: one guard that acts by itself.** `standing_never_a_person` on `told_by`: a message never comes from a machine in a person's name. The function is there since long; the guard that stands on the questions looks at both.
 
 **Changed: what is there**
 | What | Used by | What is different, in one sentence |

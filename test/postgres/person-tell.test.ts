@@ -309,7 +309,11 @@ test(
                 );
                 assert.match(said, /They get no signal/u);
                 assert.deepEqual(
-                  (await told('The pump')).map(({ id: _id, ...one }) => one),
+                  (await told('The pump')).map(
+                    ({ by, to, words: text, chat, status, about }) => ({
+                      ...{ by, to, words: text, chat, status, about },
+                    }),
+                  ),
                   [
                     {
                       ...{ by: ANA, to: BEN, words: 'The pump is ready.' },

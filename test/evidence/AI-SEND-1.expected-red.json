@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "packet": "AI-SEND-1",
+  "entries": [
+    {
+      "name": "tell-once",
+      "claim": "A message whose answer was lost is never written a second time: it stands under the key of its step.",
+      "file": "db/migrations/0409_person_tells.sql",
+      "original": "      VALUES (tn,en,tell,c,'tells',who,person,",
+      "replacement": "      VALUES (tn,en,gen_random_uuid(),c,'tells',who,person,",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "killed at each moment, one message",
+          "expected": "2 !== 1"
+        }
+      ]
+    },
+    {
+      "name": "tell-number-adds-up",
+      "claim": "What a chat did before counts in a limit with a number, so that ten times one does not slip past it.",
+      "file": "packages/operations-agent/src/run-rights.ts",
+      "original": "      const total = counted([...earlier, ...about]);",
+      "replacement": "      const total = counted(about);",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "ten times one counts as ten",
+          "expected": "it never came"
+        }
+      ]
+    },
+    {
+      "name": "tell-own-company",
+      "claim": "Nobody who does not work in this company today is sent anything.",
+      "file": "db/migrations/0409_person_tells.sql",
+      "original": "    IF person=who OR NOT north_star_internal.person_askable(tn,en,c,person) THEN",
+      "replacement": "    IF person=who THEN",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "nobody of another company, no machine, nobody who left, not oneself",
+          "expected": "gone"
+        }
+      ]
+    },
+    {
+      "name": "tell-own-name",
+      "claim": "A message is from the AI of a person only under the key of a step that this AI has begun in that chat of theirs.",
+      "file": "db/migrations/0409_person_tells.sql",
+      "original": "    IF body->>'chat' IS NOT NULL THEN\n",
+      "replacement": "    IF false THEN\n",
+      "test": {
+        "files": ["test/postgres/person-tell.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/person-tell.test.ts",
+          "name": "in nobody else’s name, and by the AI only what it has begun",
+          "expected": "Missing expected rejection"
+        }
+      ]
+    }
+  ]
+}

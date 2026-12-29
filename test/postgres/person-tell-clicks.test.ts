@@ -48,7 +48,7 @@ test(
       'person-tell-clicks',
       design.chain,
       async (w) => {
-        const { told, barrel, mooring, second, people } = await tellWorld(w);
+        const { told, barrel, second, people } = await tellWorld(w);
         const browser = await chromium.launch({
           ...(existsSync('/opt/pw-browsers/chromium')
             ? { executablePath: '/opt/pw-browsers/chromium' }
@@ -335,7 +335,6 @@ test(
                   { to: people[BEN]!, words: 'x'.repeat(4_001) },
                   /within 4000 characters/u,
                 ],
-                [{ to: people[ANA]!, words: 'x' }, /cannot be sent anything/u],
               ] as const)
                 assert.match(
                   visibleText(
@@ -349,9 +348,33 @@ test(
                 !(await reader.get(design.asks.path(second))).includes('ropes'),
               );
               // What he wrote stands there as words.
-              const whole = await reader.get(list);
+              const [ropes] = await told('ropes');
+              const whole = (await reader.open(list, answer, ropes!.id)).html;
               assert.ok(whole.includes('&lt;b&gt;ropes'));
-              void mooring;
+            },
+          );
+          await t.test(
+            'a record answer that could not have been offered is refused',
+            async () => {
+              const owner = engineHttp(w.app.baseUrl, {
+                cookie: cookie('manager'),
+              });
+              const count = (await told()).length;
+              // Herself, a record, and nobody at all.
+              for (const to of [
+                people[ANA]!,
+                barrel,
+                '00000000-0000-4000-8000-000000000000',
+              ]) {
+                const { html } = await owner.review(
+                  recordPage(BARRELS, barrel),
+                  design.onRecord,
+                  { to, words: 'x' },
+                );
+                assert.match(visibleText(html), /cannot be sent anything/u);
+                assert.ok(!html.includes('data-step-review'));
+              }
+              assert.equal((await told()).length, count);
             },
           );
           assert.deepEqual(faults, []);
