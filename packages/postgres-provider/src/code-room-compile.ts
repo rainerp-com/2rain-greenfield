@@ -5,7 +5,7 @@
  * own code never had a say. Its examples run in rooms of their own, and the
  * caller judges them (`company-code-check.ts`).
  */
-import { say, theQuestion } from './code-room-pipe.mjs';
+import { say, theQuestion } from '@north-star/postgres-provider/code-room-pipe';
 import type { CompanyCodeCompile } from './company-code-place.js';
 say('w');
 const ask = theQuestion() as CompanyCodeCompile;
