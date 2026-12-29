@@ -177,6 +177,7 @@ test('where each totalled column is hidden, no total is asked for', () => {
           now,
           queryId: `${ns}:query.sales_order_list`,
           scopeArguments: {},
+          viewId: list.views[0]!.viewId,
         },
       ) as unknown as { list: { totals?: readonly string[] } }
     ).list;

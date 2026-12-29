@@ -320,6 +320,21 @@
         },
         {
           "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "a role that a price is hidden from is told no cost",
+          "expected": "Buy 80 EA"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "what cannot be counted or is not kept in stock is named",
+          "expected": "VISIT"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "what refuses one list refuses it whole, whatever is typed",
+          "expected": "'80 EA' !== '20 EA'"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
           "name": "an archived plan counts nowhere",
           "expected": "'80 EA' !== '20 EA'"
         },
