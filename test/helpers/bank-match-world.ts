@@ -8,8 +8,12 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg, { type PoolClient } from 'pg';
 
-import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  openCustomizeService,
+  startComposedApplication,
+} from '../../apps/api/src/composition-root.js';
 import { worldOver } from '../agent/agent-world.js';
+
 import { withEphemeralPostgres } from './postgres.js';
 
 const NS = 'northstar.app:';
@@ -239,9 +243,9 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     flow(async (client) => {
       const coming = randomUUID();
       await client.query(
-        `INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,
-             first_day,last_day,whole,lines_came,lines_here,lines_left,principal_id,invocation_id)
-           VALUES ($1,$2,$3,$4,$5,'CAD','file','bank.csv','2026-01-01','2026-12-31',false,$6,0,0,gen_random_uuid(),gen_random_uuid())`,
+        `INSERT INTO platform.bank_imports (tenant_id,environment_id,company_id,import_id,account_id,currency_code,way,file_name,file_sha256,
+             first_day,last_day,whole,lines_came,lines_here,principal_id,invocation_id)
+           VALUES ($1,$2,$3,$4,$5,'CAD','file','bank.csv',repeat(replace(gen_random_uuid()::text,'-',''),2),'2026-01-01','2026-12-31',false,$6,0,gen_random_uuid(),gen_random_uuid())`,
         [tenant, environment, books.id, coming, books.bank, rows.length],
       );
       const made: string[] = [];
@@ -355,6 +359,25 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
   const rule = (client: PoolClient, said: Record<string, unknown>) =>
     client.query(`CREATE OR REPLACE FUNCTION north_star_internal.bank_match_rule(released uuid, company uuid, account uuid) RETURNS jsonb
       LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $f$ SELECT '${JSON.stringify(said)}'::jsonb $f$`);
+  /** A change of the design, drafted, approved and live as in Customize. */
+  const say = async (change: Record<string, unknown>) => {
+    const customize = await openCustomizeService({
+      databaseUrl: url,
+      tenantSlug: slug,
+    });
+    try {
+      const drafted = await customize.service.draft(
+        change as never,
+        'visualBuilder',
+      );
+      assert.ok(drafted.status === 'drafted', JSON.stringify(drafted));
+      await customize.service.approve(drafted.patchId);
+      const live = await customize.service.activate(drafted.patchId);
+      assert.equal(live.status, 'activated', JSON.stringify(live));
+    } finally {
+      await customize.close();
+    }
+  };
   const left = async (client: PoolClient, books: Books, entryId: string) =>
     Number(
       (
@@ -389,6 +412,7 @@ async function worldOf(c: pg.PoolConfig, pool: pg.Pool, owner: pg.Pool) {
     match,
     undo,
     rule,
+    say,
     left,
     written,
     close: async () => {

@@ -362,7 +362,11 @@ test(
             [DAY, 1300],
             [DAY, -1300],
           ]);
-          const paper = { recordId, reasonCode: 'openItem.void', sourceHeaderRevision: 2 };
+          const paper = {
+            recordId,
+            reasonCode: 'openItem.void',
+            sourceHeaderRevision: 2,
+          };
           const part = (lineId: string, entry: string, amount: number) => ({
             lineId,
             entryId: entry,
@@ -418,6 +422,57 @@ test(
           }
         });
       });
+
+      // Last: it changes the release for all.
+      await t.test(
+        'what a company says in Customize is what counts at the match, and no longer once it is taken off',
+        async () => {
+          const entryId = await w.entry(b, DAY, 50000);
+          const [line] = await w.lines(b, [[DAY, 49750]]);
+          const parts = [
+            { lineId: line!, entryId, lineNumber: 1, amount: '500.00' },
+          ];
+          const pressed = () => w.flow((client) => w.match(client, b, parts));
+          assert.match(
+            (await pressed()).outcome,
+            /bank\.partsDoNotAddUp: 2\.50 0\.00/u,
+          );
+          await w.say({
+            kind: 'declareMatching',
+            days: '5',
+            most: '2.50',
+            differenceAccount: '6100',
+          });
+          const done = await pressed();
+          assert.equal(done.outcome, 'admitted');
+          assert.equal(done.made.difference, -250);
+          // Account 1000 says something of its own, and that alone counts there.
+          await w.say({ kind: 'declareMatching', account: '1000', days: '0' });
+          assert.match(
+            (await pressed()).outcome,
+            /bank\.partsDoNotAddUp: 2\.50 0\.00/u,
+          );
+          const late = await w.entry(b, '2026-03-11', 100);
+          const [cent] = await w.lines(b, [[DAY, 100]]);
+          const next = [
+            { lineId: cent!, entryId: late, lineNumber: 1, amount: '1.00' },
+          ];
+          assert.match(
+            (await w.flow((client) => w.match(client, b, next))).outcome,
+            /bank\.entryAfterPeriod/u,
+          );
+          await w.say({ kind: 'declareMatching', account: '1000' });
+          await w.say({ kind: 'declareMatching' });
+          assert.match(
+            (await pressed()).outcome,
+            /bank\.partsDoNotAddUp: 2\.50 0\.00/u,
+          );
+          assert.equal(
+            (await w.flow((client) => w.match(client, b, next))).outcome,
+            'admitted',
+          );
+        },
+      );
     });
   },
 );

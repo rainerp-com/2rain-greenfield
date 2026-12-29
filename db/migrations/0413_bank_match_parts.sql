@@ -288,10 +288,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
         north_star_internal.trusted_environment_id(), $1) AND m.live)
 $$;
 
--- From 0412: a function that only refuses must not be IMMUTABLE. The planner may then work
--- it out beforehand, and it refuses where its branch is never taken.
-ALTER FUNCTION north_star_internal.bank_refuse(text) VOLATILE;
-
 -- What the design of the company says for this account: its own entry, else the one for all.
 -- {account, before, after, difference: {most, account}}; NULL where it says nothing.
 CREATE FUNCTION north_star_internal.bank_match_rule(released uuid, company uuid, account uuid) RETURNS jsonb
@@ -538,7 +534,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO l FROM platform.bank_lines x WHERE (x.tenant_id, x.environment_id, x.company_id, x.line_id) = (t, e, company, (parts#>>'{0,lineId}')::uuid);
   IF NOT FOUND THEN RAISE EXCEPTION 'bank.lineUnavailable'; END IF;
   PERFORM north_star_internal.bank_account(company, l.account_id);
-  PERFORM north_star_internal.bank_account_lock(company, l.account_id);
+  PERFORM north_star_internal.bank_account_lock(company, l.account_id, false);
   SELECT jsonb_agg(p || jsonb_build_object('amount', north_star_internal.bank_minor(north_star_internal.bank_amount(p->'amount', l.currency_code))))
     INTO parts FROM jsonb_array_elements(parts) p;
   IF EXISTS (SELECT FROM jsonb_array_elements(parts) p WHERE (p->>'amount')::bigint = 0)
@@ -558,7 +554,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   SELECT * INTO s FROM platform.bank_match_sets x WHERE (x.tenant_id, x.environment_id, x.company_id, x.match_set)
     = (t, e, company, north_star_internal.bank_uuid(args->'matchSet'));
   IF NOT FOUND THEN RAISE EXCEPTION 'bank.matchUnavailable'; END IF;
-  PERFORM north_star_internal.bank_account_lock(company, s.account_id);
+  PERFORM north_star_internal.bank_account_lock(company, s.account_id, false);
   SELECT * INTO s FROM platform.bank_match_sets x WHERE (x.tenant_id, x.environment_id, x.match_set) = (t, e, s.match_set);
   IF s.undone_at IS NOT NULL THEN RAISE EXCEPTION 'bank.matchUndone'; END IF;
   IF ticked AND (north_star_internal.bank_match_posted(s) OR s.principal_id IS DISTINCT FROM nullif(current_setting('north_star.principal_id', true), '')::uuid) THEN
@@ -611,7 +607,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR EXISTS (SELECT FROM jsonb_array_elements(coalesce(args->'unmatch', '[]')) x
        WHERE jsonb_typeof(x) <> 'number' OR x::text !~ '^[1-9][0-9]{0,8}$') THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
-  PERFORM north_star_internal.bank_account_lock(head.company, x.bank_account_id) FROM platform.bank_reconciliations x
+  PERFORM north_star_internal.bank_account_lock(head.company, x.bank_account_id, false) FROM platform.bank_reconciliations x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.reconciliation_id::text) = (t, e, head.company, args->>'reconciliationId');
   r := north_star_internal.bank_open_reconciliation(head.company, args);
   IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;
@@ -677,7 +673,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
   IF jsonb_typeof(args->'statementLine') IS DISTINCT FROM 'number' OR (args->>'statementLine') !~ '^[1-9][0-9]{0,8}$' THEN
     RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   counter := north_star_internal.bank_uuid(args->'accountId');
-  PERFORM north_star_internal.bank_account_lock(head.company, x.bank_account_id) FROM platform.bank_reconciliations x
+  PERFORM north_star_internal.bank_account_lock(head.company, x.bank_account_id, false) FROM platform.bank_reconciliations x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.reconciliation_id::text) = (t, e, head.company, args->>'reconciliationId');
   r := north_star_internal.bank_open_reconciliation(head.company, args);
   IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationLocked'; END IF;
@@ -745,7 +741,7 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
      OR char_length(coalesce(args->>'reason', '')) > 500 THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   reason := nullif(btrim(coalesce(args->>'reason', '')), '');
   IF reason IS NULL THEN RAISE EXCEPTION 'bank.reasonRequired'; END IF;
-  PERFORM north_star_internal.bank_account_lock(head.company, x.bank_account_id) FROM platform.bank_reconciliations x
+  PERFORM north_star_internal.bank_account_lock(head.company, x.bank_account_id, false) FROM platform.bank_reconciliations x
     WHERE (x.tenant_id, x.environment_id, x.company_id, x.reconciliation_id::text) = (t, e, head.company, args->>'reconciliationId');
   r := north_star_internal.bank_open_reconciliation(head.company, args);
   IF r.state <> 'open' THEN RAISE EXCEPTION 'bank.reconciliationNotOpen'; END IF;
@@ -763,8 +759,9 @@ DECLARE t uuid := north_star_internal.trusted_tenant_id(); e uuid := north_star_
     FROM north_star_internal.bank_matches_with(r) s) q;
   UPDATE platform.bank_reconciliations x SET state = 'discarded', completed_at = NULL, revision = x.revision + 1
     WHERE (x.tenant_id, x.environment_id, x.reconciliation_id) = (t, e, r.reconciliation_id);
-  -- BANK-LINES-1: it lets its lines go. Those that came with it are withdrawn; those that
-  -- came by themselves stay.
+  -- BANK-LINES-1: the order is fixed. What was matched is free (above; never while a fee is
+  -- posted from a line); then it lets its lines go; then those that came with it are
+  -- withdrawn, and those that came by themselves stay.
   UPDATE platform.bank_statement_lines s SET held = false
     WHERE (s.tenant_id, s.environment_id, s.reconciliation_id) = (t, e, r.reconciliation_id) AND s.held;
   PERFORM north_star_internal.bank_withdraw(i.import_id, 'discarded', reason, head.invocation) FROM platform.bank_imports i
