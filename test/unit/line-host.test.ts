@@ -125,6 +125,7 @@ import {
 import { PAPER_CODE_SURFACE_READER } from '../../packages/canonical-model/src/label-paper.js';
 import { SOURCE_CHOICE_SURFACE_READER } from '../../packages/canonical-model/src/source-report-body.js';
 import { TAKEN_LIMIT_OPERATION_READER } from '../../packages/canonical-model/src/formula-validation-bindings.js';
+import { PAPER_GAPS_SURFACE_READER } from '../../packages/canonical-model/src/document-template-schema.js';
 import { RECORD_CODE_OPERATION_READER } from '../../packages/canonical-model/src/record-codes.js';
 import { RECORD_COPY_OPERATION_READER } from '../../packages/canonical-model/src/record-copy.js';
 import {
@@ -561,6 +562,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     NO_OTHER_OPERATION_READER,
     // TOTALS-RULE-1, in the family of operations.
     TAKEN_LIMIT_OPERATION_READER,
+    // PAPERS-GAPS-1, in the family of pages.
+    PAPER_GAPS_SURFACE_READER,
   ].sort((a, b) => a - b);
   const highest = [
     SURFACE_READER_RUNGS,

@@ -578,6 +578,9 @@ export function composeServingGateways(
                       {
                         classification: field.classification,
                         fieldKind: field.fieldType.kind,
+                        ...(field.presence === 'required' && {
+                          required: true as const,
+                        }),
                         ...(field.fieldType.kind === 'moneyFieldType' && {
                           currencyCode: field.fieldType.currencyCode,
                         }),

@@ -100,6 +100,10 @@ import {
   PAPER_CODE_SURFACE_READER,
   printsCodes,
 } from '../../canonical-model/src/label-paper.js';
+import {
+  PAPER_GAPS_SURFACE_READER,
+  usesPaperGaps,
+} from '../../canonical-model/src/document-template-schema.js';
 import { namedDrafts } from '../../canonical-model/src/line-words.js';
 import {
   STOCK_NUMBERS_SURFACE_READER,
@@ -1211,6 +1215,10 @@ export function lowerBaseProjectionPayloads(
               // SCAN-1: nor a code on a paper, nor a label.
               documents.templates?.revisions.some(printsCodes)
                 ? PAPER_CODE_SURFACE_READER
+                : 0,
+              // PAPERS-GAPS-1: nor what to do with an empty field, or an order.
+              documents.templates?.revisions.some(usesPaperGaps)
+                ? PAPER_GAPS_SURFACE_READER
                 : 0,
             ) ||
               (documents.templates

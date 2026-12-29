@@ -23,6 +23,21 @@ const place = field.extend({
     .max(2)
     .optional(),
 });
+// PAPERS-GAPS-1: what a paper does with an empty field. Without it the place
+// is printed with nothing in it; `leaveOut` drops the line, name and all;
+// `stop` makes no paper and names the field.
+const headerField = place.extend({
+  kind: z.literal('field'),
+  empty: z.enum(['leaveOut', 'stop']).optional(),
+});
+const column = place.extend({ empty: z.literal('stop').optional() });
+// PAPERS-GAPS-1: what the lines are sorted by: a field of the line, or of a
+// record it links to. Without it they print in the order of their list.
+const lineOrder = place.extend({
+  direction: z.enum(['ascending', 'descending']),
+});
+/** An older reader would refuse a design with any of these. */
+export const PAPER_GAPS_SURFACE_READER = 292;
 // PAPERS-LINKED-1: a table of records that link here, or stand under one.
 const linkedRows = {
   queryId: id,
@@ -103,14 +118,15 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
           kind: z.literal('text'),
           text: z.string().trim().min(1).max(500),
         }),
-        place.extend({ kind: z.literal('field') }),
+        headerField,
         z.strictObject({
           kind: z.literal('table'),
           label,
           queryId: id,
           parentRelationId: id,
           currencyFieldId: id.nullable(),
-          columns: z.array(place).min(1).max(6),
+          columns: z.array(column).min(1).max(6),
+          order: lineOrder.optional(),
         }),
         // SCAN-1: the code of the record, as a QR code or as bars.
         z.strictObject({
@@ -133,6 +149,17 @@ export const DocumentTemplateRevisionSchema = z.strictObject({
     .max(24),
   pageNumbers: z.boolean(),
 });
+
+export const usesPaperGaps = ({
+  layout,
+}: Pick<z.infer<typeof DocumentTemplateRevisionSchema>, 'layout'>): boolean =>
+  layout.some((block) =>
+    block.kind === 'field'
+      ? block.empty !== undefined
+      : block.kind === 'table' &&
+        (block.order !== undefined ||
+          block.columns.some(({ empty }) => empty !== undefined)),
+  );
 
 export const DocumentTemplatePointerSchema = z.strictObject({
   schemaVersion: z.literal('v6'),
@@ -239,6 +266,7 @@ export function templateFieldIds(revision: DocumentTemplateRevision): string[] {
               : block.kind === 'table'
                 ? [
                     block.currencyFieldId,
+                    ...(block.order ? [block.order.fieldId] : []),
                     ...block.columns.map((column) => column.fieldId),
                   ]
                 : [],

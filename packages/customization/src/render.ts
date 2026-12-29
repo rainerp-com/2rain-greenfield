@@ -2011,19 +2011,37 @@ export function renderReleaseDiff(input: {
       );
       return `“${place.label}” (${place.fieldId}${links.length ? ` of ${links.join('; then ')}` : ''})`;
     };
+    /** PAPERS-GAPS-1: what an empty field does, where the company said. */
+    const whenEmpty = ({
+      label,
+      empty,
+    }: {
+      readonly label: string;
+      readonly empty?: 'leaveOut' | 'stop' | undefined;
+    }) =>
+      empty === 'leaveOut'
+        ? ` The line “${label}” is left out when it is empty.`
+        : empty === 'stop'
+          ? ` No paper is made while “${label}” is empty.`
+          : '';
     for (const block of revision.layout) {
       if (block.kind === 'table') {
         lines.push(
           `Shows table “${block.label}” from ${block.queryId} through ${block.parentRelationId}, using ${block.columns.map(printed).join(', ')}.` +
             (block.currencyFieldId
               ? ` Checks currency using ${block.currencyFieldId}.`
-              : ''),
+              : '') +
+            (block.order
+              ? ` Sorts its lines by ${printed(block.order)}, ${block.order.direction === 'ascending' ? 'lowest or earliest first' : 'highest or latest first'}.`
+              : '') +
+            block.columns.map(whenEmpty).join(''),
         );
       } else if (block.kind === 'field') {
         lines.push(
-          isLinkedPlace(block)
+          (isLinkedPlace(block)
             ? `Shows ${printed(block)}, for ${revision.headerQueryId}.`
-            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`,
+            : `Shows “${block.label}” from ${block.fieldId} through ${revision.headerQueryId}.`) +
+            whenEmpty(block),
         );
       } else if (block.kind === 'worked') {
         lines.push(

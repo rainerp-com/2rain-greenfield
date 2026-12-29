@@ -4089,9 +4089,9 @@ export function documentTemplatePromptLines(
         const layout = revision.layout
           .map((block) =>
             block.kind === 'field'
-              ? `field ${placeToken(block)}`
+              ? `field ${placeToken(block)}${block.empty ? ` (${block.empty} when empty)` : ''}`
               : block.kind === 'table'
-                ? `table ${block.parentRelationId} [${block.columns.map(placeToken).join(', ')}]`
+                ? `table ${block.parentRelationId} [${block.columns.map((column) => `${placeToken(column)}${column.empty ? ' (needed)' : ''}`).join(', ')}]${block.order ? ` by ${placeToken(block.order)} ${block.order.direction}` : ''}`
                 : block.kind === 'worked'
                   ? `worked-out figure ${block.fieldId}`
                   : block.kind === 'linkedTable'

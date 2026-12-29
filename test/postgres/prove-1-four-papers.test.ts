@@ -1,22 +1,21 @@
 // postgres-suite: postgres-854 (estimate 600 s)
 /**
- * PROVE-1, item 3: four papers of one shipment from a company's own templates:
- * pick list, packing slip, bill of lading and a label. The record types are
- * made up; the company makes them by Customize changes, designs each paper by
- * clicking and makes it from the shipment's page. A second company of the same
- * application gets no paper of the first one's shipment.
+ * PROVE-1, item 3, and PAPERS-GAPS-1: four papers of one shipment from a
+ * company's own templates: pick list, packing slip, bill of lading and a
+ * label. The record types are made up; the company makes them by Customize
+ * changes, designs each paper by clicking and makes it from the shipment's
+ * page. A second company of the same application gets no paper of the first
+ * one's shipment.
  *
- * What a template cannot do is asserted here too, as it is today: a label has
- * no label size (LETTER and A4 only) and no barcode; a table of the
- * shipment's own lines prints in line order, so a pick list is not sorted by
- * shelf; a field of the kind "address" is offered for a paper but stops the
- * paper from being made, so the addresses printed here are text fields; and a
- * record with a printed field left empty gets no paper at all.
+ * The carrier has no phone number, the bill of lading goes to an address field,
+ * the pick list is sorted by shelf and the label carries the shipment's code on
+ * a label size. An empty field prints as nothing, its line goes where the
+ * company said so, and a field the company needs stops the paper by name.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { DocumentTemplateRevisionSchema } from '../../packages/canonical-model/src/document-template-schema.js';
+import { documentPdfText } from '../helpers/document-pdf-text.js';
 import {
   COMPANY,
   entity,
@@ -30,6 +29,7 @@ import {
 const HAULER = 'custom_crate_haulers';
 const SHIPMENT = 'custom_crate_shipments';
 const CRATES = `${SHIPMENT}_lines`;
+const BINS = 'custom_crate_bins';
 const TERMS =
   'Freight prepaid. Claims for damage are made in writing within five days.';
 const decimal = (label: string) => ({ label, type: 'decimal', scale: 2 });
@@ -89,6 +89,18 @@ const DESIGN: Json = {
       ],
     },
     {
+      kind: 'addRecordType',
+      label: 'Crate bins',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Aisle', type: 'text' }],
+    },
+    {
+      kind: 'addLink',
+      entity: entity(CRATES),
+      target: entity(BINS),
+      label: 'Bin',
+    },
+    {
       kind: 'addDerivedValue',
       schemaVersion: 'v6',
       entity: entity(CRATES),
@@ -125,6 +137,10 @@ interface Paper {
   readonly fields: readonly string[];
   readonly columns?: readonly string[];
   readonly under?: readonly string[];
+  /** By the place of the field: what it does when it is empty. */
+  readonly whenEmpty?: Readonly<Record<number, 'leaveOut' | 'stop'>>;
+  readonly needed?: readonly number[];
+  readonly sortBy?: string;
 }
 const PAPERS: readonly Paper[] = [
   {
@@ -132,11 +148,13 @@ const PAPERS: readonly Paper[] = [
     heading: 'Pick list',
     fields: [`Number ${get}`],
     columns: ['Shelf', 'Goods', 'Quantity'],
+    needed: [0],
+    sortBy: 'Shelf',
   },
   {
     name: 'Packing slip',
     heading: 'Packing slip',
-    fields: [`Number ${get}`, `Ship to ${get}`],
+    fields: [`Number ${get}`, `Dock ${get}`, `Terms ${get}`],
     columns: ['Goods', 'Quantity'],
   },
   {
@@ -147,25 +165,24 @@ const PAPERS: readonly Paper[] = [
       `Carrier · Name ${get}`,
       `Carrier · Phone ${get}`,
       `Ship from ${get}`,
-      `Ship to ${get}`,
+      `Dock ${get}`,
       `Terms ${get}`,
     ],
+    whenEmpty: { 2: 'leaveOut', 3: 'stop' },
     columns: ['Goods', 'Quantity', 'Weight'],
     under: [`Gross weight, worked out ${get}`],
   },
+  // Sorted by a field of the record each line links to, which is not printed.
   {
-    name: 'Crate label',
-    heading: 'Ship to',
-    fields: [`Ship to ${get}`, `Carrier · Name ${get}`, `Number ${get}`],
-  },
-  // What cannot be printed today: a field of the kind "address".
-  {
-    name: 'Dock slip',
-    heading: 'Dock slip',
-    fields: [`Number ${get}`, `Dock ${get}`],
+    name: 'Aisle walk',
+    heading: 'Aisle walk',
+    fields: [`Number ${get}`],
+    columns: ['Goods'],
+    sortBy: 'Bin · Aisle',
   },
 ];
-const FOUR = PAPERS.slice(0, 4);
+const LABEL = 'Crate label';
+const MADE = PAPERS.map(({ name }) => name);
 const templateId = (name: string) =>
   `${N}template.custom_${name.toLowerCase().replaceAll(' ', '_')}`;
 
@@ -174,7 +191,11 @@ test(
   { timeout: 1_800_000 },
   async (t) => {
     await withProve1World('prove-1-four-papers', async (w) => {
-      await w.save(DESIGN);
+      await w.save(DESIGN, {
+        kind: 'declareRecordCodes',
+        entity: entity(SHIPMENT),
+        codes: 'addAndMake',
+      });
       const second = await w.secondCompany();
       const page = await w.page();
       const main = page.locator('main');
@@ -194,11 +215,19 @@ test(
         await choose('identity', `Number ${get}`);
         for (const [index, label] of paper.fields.entries())
           await choose(`field_${String(index)}`, label);
+        for (const [index, answer] of Object.entries(paper.whenEmpty ?? {}))
+          await form
+            .locator(`select[name="empty_${index}"]`)
+            .selectOption(answer);
         if (paper.columns) {
           await form.locator('summary', { hasText: 'Line table' }).click();
           await form.locator('input[name="tableLabel"]').fill('Crates');
           for (const [index, label] of paper.columns.entries())
             await choose(`column_${String(index)}`, `Crates · ${label}`);
+          for (const index of paper.needed ?? [])
+            await form.locator(`input[name="needed_${String(index)}"]`).check();
+          if (paper.sortBy)
+            await choose('lineOrder', `Crates · ${paper.sortBy}`);
         }
         if (paper.under) {
           await form
@@ -207,14 +236,6 @@ test(
           for (const [index, label] of paper.under.entries())
             await choose(`under_${String(index)}`, label);
         }
-        if (paper.name === 'Crate label')
-          // As it is today: no label size to choose.
-          assert.deepEqual(
-            await form
-              .locator('select[name="pageSize"] option')
-              .allInnerTexts(),
-            ['LETTER', 'A4'],
-          );
         await form
           .getByRole('button', { name: 'Draft template revision' })
           .click({ timeout: 300_000 });
@@ -229,9 +250,40 @@ test(
           .waitFor({ timeout: 300_000 });
       }
 
+      // The label, on a label size, with the shipment's code.
+      await page.goto(
+        `${w.app.baseUrl}/?${new URLSearchParams({ customize: '1', documentTemplate: entity(SHIPMENT) }).toString()}`,
+      );
+      await main.getByRole('link', { name: 'New label with its code' }).click();
+      const labelForm = page.locator(
+        '[data-customize-form="addDocumentTemplateRevision"]',
+      );
+      await labelForm.getByLabel('Name of the label').fill(LABEL);
+      await labelForm
+        .locator('select[name="pageSize"]')
+        .selectOption({ label: '100 x 50 mm' });
+      await labelForm.getByLabel('Heading', { exact: true }).fill('Ship to');
+      for (const [index, label] of [
+        `Dock ${get}`,
+        `Carrier · Name ${get}`,
+        `Number ${get}`,
+      ].entries())
+        await labelForm
+          .locator(`select[name="field_${String(index)}"]`)
+          .selectOption({ label });
+      await labelForm
+        .getByRole('button', { name: 'Draft label' })
+        .click({ timeout: 300_000 });
+      await main
+        .getByRole('button', { name: 'Approve' })
+        .click({ timeout: 300_000 });
+      await main
+        .getByRole('button', { name: 'Activate now' })
+        .click({ timeout: 300_000 });
+      await main.getByText('The change is live').waitFor({ timeout: 300_000 });
+
       const hauler = await w.create(HAULER, {
         name: 'North Freight',
-        phone: '555-0100',
       });
       const shipment = await w.create(
         SHIPMENT,
@@ -239,7 +291,6 @@ test(
           number: 'SH-7001',
           terms: TERMS,
           ship_from: '1 Mill Lane, Norwich',
-          ship_to: '44 Harbour Road, Westport',
           dock: {
             schemaVersion: 'northstar.address-value/v1',
             text: '9 Quay Street, Westport',
@@ -251,7 +302,8 @@ test(
         ['Brass hinges', 'C-09', '12', '0.5'],
         ['Oak boards', 'A-02', '4', '18.25'],
         ['Glue drums', 'B-14', '3', '26'],
-      ].entries())
+      ].entries()) {
+        const bin = await w.create(BINS, { aisle: ['2', '10', '1'][index]! });
         await w.create(
           CRATES,
           {
@@ -261,30 +313,50 @@ test(
             quantity: quantity!,
             unit_weight: weight!,
           },
-          { parent: shipment },
+          { parent: shipment, bin },
         );
+      }
       assert.equal(await w.shown(SHIPMENT, shipment, 'gross_weight'), '157.00');
 
+      await w.app.runtime.entry.run(
+        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        (view) =>
+          w.app.runtime.recordCodes.add(
+            view,
+            COMPANY,
+            { entityId: entity(SHIPMENT), recordId: shipment },
+            'SHIP-7001',
+          ),
+      );
       // Each paper from the shipment's page, by its own button.
       await page.goto(w.urlOf(SHIPMENT, shipment));
       const panel = page.locator('details[data-documents]');
       await panel.locator('summary').click();
       const made: Record<string, string> = {};
-      for (const [index, paper] of FOUR.entries()) {
+      for (const [index, name] of MADE.entries()) {
         await panel
-          .locator(`[data-document-generate="${templateId(paper.name)}"]`)
+          .locator(`[data-document-generate="${templateId(name)}"]`)
           .getByRole('button', { name: 'Generate PDF' })
           .click();
         for (let tries = 0; ; tries += 1) {
           const papers = await w.papers(shipment);
           if (papers.length > index) {
-            made[paper.name] = papers[index]!;
+            made[name] = papers[index]!;
             break;
           }
           assert.ok(tries < 60, await panel.innerText());
           await page.waitForTimeout(1_000);
         }
       }
+      const printed = await panel
+        .locator('a', { hasText: `Print label: ${LABEL}` })
+        .getAttribute('href');
+      const label = await fetch(new URL(printed!, w.app.baseUrl), {
+        headers: { cookie: 'northstar-demo-actor=manager' },
+      });
+      assert.equal(label.status, 200);
+      const sheet = Buffer.from(await label.arrayBuffer());
+      made[LABEL] = documentPdfText(sheet);
       const holds = (name: string, words: readonly string[]) => {
         const text = made[name]!;
         for (const word of words)
@@ -296,7 +368,7 @@ test(
           assert.ok(!text.includes(word), `${name}: no ${word} in:\n${text}`);
       };
 
-      await t.test('pick list: shelf, goods, quantity', () => {
+      await t.test('pick list: sorted by shelf', () => {
         holds('Pick list', [
           'SH-7001',
           'C-09',
@@ -306,68 +378,128 @@ test(
           '12.00',
         ]);
         lacks('Pick list', ['Westport', 'North Freight']);
-        // In the order of the lines, not of the shelves.
         const text = made['Pick list']!;
-        assert.ok(text.indexOf('C-09') < text.indexOf('A-02'), text);
+        const at = ['A-02', 'B-14', 'C-09'].map((shelf) => text.indexOf(shelf));
+        assert.deepEqual(
+          at,
+          [...at].sort((a, b) => a - b),
+          text,
+        );
+        // Each line kept its own goods.
+        assert.ok(
+          text.indexOf('Oak boards') < text.indexOf('Glue drums') &&
+            text.indexOf('Glue drums') < text.indexOf('Brass hinges'),
+          text,
+        );
       });
-      await t.test('packing slip: address, goods, quantity', () => {
-        holds('Packing slip', ['SH-7001', 'Harbour Road', 'Oak boards']);
-        lacks('Packing slip', ['A-02', '157.00', 'Mill Lane']);
+      await t.test('sorted by the aisle of each line’s bin', () => {
+        const text = made['Aisle walk']!;
+        const at = ['Glue drums', 'Brass hinges', 'Oak boards'].map((goods) =>
+          text.indexOf(goods),
+        );
+        assert.ok(at[0]! >= 0, text);
+        assert.deepEqual(
+          at,
+          [...at].sort((a, b) => a - b),
+          text,
+        );
       });
+      await t.test('packing slip: the address on its lines', () => {
+        holds('Packing slip', ['SH-7001', 'Quay Street', 'Oak boards']);
+        lacks('Packing slip', ['A-02', '157.00', 'Mill Lane', 'Street,']);
+      });
+      await t.test('bill of lading: an empty phone number', () => {
+        holds('Bill of lading', [
+          'North Freight',
+          'Mill Lane',
+          'Quay Street',
+          'Glue drums',
+          '73.00',
+          '78.00',
+          '157.00',
+          'Claims for damage',
+        ]);
+        lacks('Bill of lading', ['Phone']);
+      });
+      await t.test('a label on a label size, with its code', () => {
+        holds(LABEL, [
+          'Quay Street',
+          'North',
+          'Freight',
+          'SH-7001',
+          'SHIP-7001',
+        ]);
+        lacks(LABEL, ['Brass hinges']);
+        // 100 x 50 mm in points.
+        assert.match(
+          sheet.toString('latin1'),
+          /\/MediaBox \[0 0 283\.46[0-9]* 141\.73[0-9]*\]/u,
+        );
+      });
+
       await t.test(
-        'bill of lading: carrier, both addresses, weight, terms',
-        () => {
-          holds('Bill of lading', [
-            'North Freight',
-            '555-0100',
-            'Mill Lane',
-            'Harbour Road',
-            'Glue drums',
-            '73.00',
-            '78.00',
-            '157.00',
-            'Claims for damage',
-          ]);
+        'twelve lines print by their number, which also settles ties',
+        async () => {
+          const long = await w.create(
+            SHIPMENT,
+            { number: 'SH-7003', ship_from: '1 Mill Lane' },
+            { carrier: hauler },
+          );
+          // Written in another order than their numbers.
+          const written = [7, 2, 11, 4, 12, 1, 9, 6, 3, 10, 8, 5];
+          const goods = (number: number) =>
+            `Peg ${String(number).padStart(2, '0')}`;
+          for (const number of written)
+            await w.create(
+              CRATES,
+              {
+                line_number: String(number),
+                goods: goods(number),
+                shelf: 'S-01',
+                quantity: '1',
+                unit_weight: '1',
+              },
+              { parent: long },
+            );
+          const numbers = [...written].sort((a, b) => a - b);
+          // No order chosen, and a chosen one where every line ties.
+          for (const [index, name] of ['Packing slip', 'Pick list'].entries()) {
+            const asked = await w.generate(SHIPMENT, long, templateId(name));
+            assert.equal(asked.status, 201, asked.body);
+            const text = (await w.papers(long))[index]!;
+            assert.deepEqual(
+              text.match(/Peg \d\d/gu),
+              numbers.map(goods),
+              `${name}:\n${text}`,
+            );
+          }
         },
       );
-      await t.test('a label on a whole sheet, without a barcode', () => {
-        holds('Crate label', ['Harbour Road', 'North Freight', 'SH-7001']);
-        lacks('Crate label', ['Brass hinges']);
-        const refused = DocumentTemplateRevisionSchema.shape.format.safeParse({
-          locale: 'en-CA',
-          timeZone: 'America/Edmonton',
-          currency: 'CAD',
-          dateStyle: 'medium',
-          numberGrouping: true,
-          pageSize: '4x6',
-        });
-        assert.equal(refused.success, false);
-      });
-
-      await t.test('an address field stops its paper', async () => {
-        const asked = await w.generate(
-          SHIPMENT,
-          shipment,
-          templateId('Dock slip'),
-        );
-        assert.equal(asked.status, 404, asked.body);
-        assert.match(asked.body, /template value or source record/u);
-      });
-
       await t.test('the second company gets no paper of it', async () => {
         for (const type of [SHIPMENT, HAULER])
           assert.deepEqual(await second.rows(type), [], type);
         await assert.rejects(second.world.read(SHIPMENT, shipment));
-        for (const paper of FOUR) {
+        for (const name of MADE) {
           const asked = await w.generate(
             SHIPMENT,
             shipment,
-            templateId(paper.name),
+            templateId(name),
             second.id,
           );
           assert.notEqual(asked.status, 201, asked.body);
         }
-        assert.equal((await w.papers(shipment)).length, FOUR.length);
+        assert.equal((await w.papers(shipment)).length, MADE.length);
+        // Asked for the second company, the same label tells nothing.
+        const theirs = new URL(printed!, w.app.baseUrl);
+        theirs.searchParams.set('company', second.id);
+        const answer = await fetch(theirs, {
+          headers: { cookie: 'northstar-demo-actor=manager' },
+        });
+        assert.notEqual(answer.status, 200);
+        assert.doesNotMatch(
+          await answer.text(),
+          /Quay|North Freight|SHIP-7001/u,
+        );
         // Its own shipment on the same template carries nothing of the first.
         const carrier = await second.create(HAULER, {
           name: 'South Carriage',
@@ -379,7 +511,6 @@ test(
             number: 'SH-9',
             terms: 'Collect.',
             ship_from: '2 Dyke Row',
-            ship_to: '3 Fen Road',
           },
           { carrier },
         );
@@ -403,34 +534,58 @@ test(
         assert.equal(asked.status, 201, asked.body);
         const [paper] = await w.papers(own);
         assert.ok(paper!.includes('South Carriage'), paper);
+        // Its carrier has a phone, so the line is there.
+        assert.ok(paper!.includes('555-0199'), paper);
         for (const word of ['SH-7001', 'North Freight', 'Oak boards', 'Mill'])
           assert.ok(!paper!.includes(word), `${word} in:\n${paper!}`);
       });
 
-      await t.test('a printed field left empty stops the paper', async () => {
-        const bare = await w.create(
-          SHIPMENT,
-          {
-            number: 'SH-7002',
-            ship_from: '1 Mill Lane',
-            ship_to: '44 Harbour Road',
-          },
-          { carrier: hauler },
-        );
-        const asked = await w.generate(
-          SHIPMENT,
-          bare,
-          templateId('Bill of lading'),
-        );
-        assert.equal(asked.status, 404, asked.body);
-        // The same record prints on a paper that shows no empty field.
-        const slip = await w.generate(
-          SHIPMENT,
-          bare,
-          templateId('Packing slip'),
-        );
-        assert.equal(slip.status, 201, slip.body);
-      });
+      await t.test(
+        'an empty field prints as nothing, a needed one stops the paper',
+        async () => {
+          const bare = await w.create(
+            SHIPMENT,
+            { number: 'SH-7002' },
+            { carrier: hauler },
+          );
+          await w.create(
+            CRATES,
+            {
+              line_number: '1',
+              goods: 'Twine',
+              quantity: '1',
+              unit_weight: '2',
+            },
+            { parent: bare },
+          );
+          const made = async (name: string) => {
+            const asked = await w.generate(SHIPMENT, bare, templateId(name));
+            return asked;
+          };
+          // No address and no terms: the slip is made, with its names alone.
+          const slip = await made('Packing slip');
+          assert.equal(slip.status, 201, slip.body);
+          const [text] = await w.papers(bare);
+          for (const word of ['SH-7002', 'Dock:', 'Terms:', 'Twine'])
+            assert.ok(text!.includes(word), `${word} in:\n${text!}`);
+          assert.ok(!text!.includes('null'), text);
+          // The bill of lading needs where it ships from.
+          const bill = await made('Bill of lading');
+          assert.equal(bill.status, 422, bill.body);
+          assert.match(
+            bill.body,
+            /Ship from.{1,12} is needed on this paper and is empty/u,
+          );
+          // The pick list needs a shelf on every line, and names the line.
+          const pick = await made('Pick list');
+          assert.equal(pick.status, 422, pick.body);
+          assert.match(
+            pick.body,
+            /Shelf.{1,12} on line 1 of .{1,12}Crates.{1,12} is needed/u,
+          );
+          assert.equal((await w.papers(bare)).length, 1);
+        },
+      );
       assert.notEqual(second.id, COMPANY);
       assert.deepEqual(w.faults, []);
     });
