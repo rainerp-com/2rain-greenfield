@@ -1272,7 +1272,7 @@ export function fileImportJobs(parts: FileJobParts): {
       const reader = readerOf(view, t);
       const fresh: (Waiting & { readonly id: string })[] = [];
       for (const one of next) {
-        const { links, made } = looked.get(one.ordinal)!;
+        const { links } = looked.get(one.ordinal)!;
         const l = Object.keys(links).length ? { l: links } : {};
         const is = stands.get(one.ordinal)!;
         if ('why' in is) answers.push(wrong(one, is.why));
