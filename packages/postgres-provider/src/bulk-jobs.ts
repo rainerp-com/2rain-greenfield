@@ -62,8 +62,8 @@ import {
   aiMay,
   deedAmount,
   type AiDeed,
+  type AiLimit,
 } from '../../operations-agent/src/run-rights.js';
-import { AgentLimitsOfPerson } from './agent-limits.js';
 import {
   commitRecordWrites,
   recordWriterRequestKey,
@@ -274,6 +274,11 @@ export class BulkJobs {
       operationId: string,
       key: string,
     ) => Promise<{ readonly revision: number | null } | null>,
+    /** The limits that hold for the AI in a company; only to be read. */
+    private readonly limits: (
+      view: RequestRuntimeView,
+      companyId: string,
+    ) => Promise<readonly AiLimit[]>,
   ) {}
 
   #ask<T>(
@@ -778,11 +783,7 @@ export class BulkJobs {
   async #limited(view: RequestRuntimeView, job: BulkJob): Promise<boolean> {
     const { deed } = job;
     if (!deed) return false;
-    const limits = await new AgentLimitsOfPerson(
-      this.pool,
-      trustedContextForRequestRuntimeView(view),
-      job.companyId,
-    ).list();
+    const limits = await this.limits(view, job.companyId);
     const { may } = aiMay(limits, {
       kinds: [...deed.kinds, 'bulk'],
       recordTypeIds: deed.recordTypeIds,

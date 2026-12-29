@@ -149,7 +149,7 @@ export const hidden = (name: string, value: string) =>
 export const heading = (title: string) =>
   `<header class="surface-heading"><div><h1>${h(title)}</h1></div></header>`;
 /** What the button really does, in the platform's words beside the company's. */
-export const really = ({ does, says, effects }: CompiledTickAction) =>
+const really = ({ does, says, effects }: CompiledTickAction) =>
   `<p data-tick-does><strong>${h(does)}.</strong> ${h([...effects, says].join(' '))}</p>`;
 export const panel = (title: string, body: string, role?: 'alert' | 'status') =>
   `<section class="panel" aria-label="${h(title)}"${role ? ` role="${role}"` : ''}><h2>${h(title)}</h2>${body}</section>`;

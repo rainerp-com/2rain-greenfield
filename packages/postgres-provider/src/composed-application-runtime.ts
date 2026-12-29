@@ -908,6 +908,12 @@ export async function createComposedApplicationRuntime(
               }),
             (operationId, key) =>
               deedReceipt(runtimePool!, runtimeContext, operationId, key),
+            (view, companyId) =>
+              new AgentLimitsOfPerson(
+                runtimePool!,
+                trustedContextForRequestRuntimeView(view),
+                companyId,
+              ).list(),
           )
         : null,
       whoHas: whoHasRead(runtimePool, queryGateway),

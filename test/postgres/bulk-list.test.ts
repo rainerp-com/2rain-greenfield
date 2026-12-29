@@ -1,4 +1,4 @@
-// postgres-suite: postgres-819 (estimate 240 s)
+// postgres-suite: postgres-851 (estimate 240 s)
 // BULK-1 by clicking, in a real browser on the running application: a button a
 // company made over the list of its own record type, done to all that match.
 import assert from 'node:assert/strict';
@@ -56,7 +56,7 @@ test('a button of a list, for all that match', async (t) => {
         `${app.baseUrl}/?${new URLSearchParams({
           surface: `${NS}:surface.${BOX}_list`,
           [`${NS}:parameter.${BOX}_list_legal_entity_scope`]: COMPANY,
-          search,
+          q: search,
         }).toString()}`,
       );
     /** The bar comes with the first ticked row. */
@@ -65,6 +65,8 @@ test('a button of a list, for all that match', async (t) => {
       await main.locator('.record-selector__input').first().check();
       await o.press(`Reprice: all ${matching} that match`);
     };
+    // The installation tries out a new type itself; only what comes now counts.
+    const began = new Date();
     try {
       for (let from = 0; from < 60; from += 6)
         await Promise.all(
@@ -86,8 +88,8 @@ test('a button of a list, for all that match', async (t) => {
         await o.press('Read what will happen');
         const read = await text();
         assert.match(read, /59 records of 60 will change/u);
-        assert.match(read, /Price: CAD 100\.00; Day: Jan 31, 2026/u);
-        assert.match(read, /Price: CAD 110\.00; Day: Feb 7, 2026/u);
+        assert.match(read, /Day: Jan 31, 2026; Price: 100\.00 CAD/u);
+        assert.match(read, /Day: Feb 7, 2026; Price: 110\.00 CAD/u);
         assert.match(read, /1 record: A field that the new value/u);
         assert.deepEqual((await boxes()).get('Oak 1'), [100, '2026-01-31', 1]);
         await o.press('Confirm: Reprice, 59 records');
@@ -104,8 +106,8 @@ test('a button of a list, for all that match', async (t) => {
         // A person did it, and the history of each record says so.
         const { rows } = await admin.query<{ channel: string; n: string }>(
           `SELECT i.channel, count(*) AS n FROM platform.trust_action_invocations i
-            WHERE i.action_id = $1 GROUP BY 1`,
-          [`${NS}:operation.${BOX}_update`],
+            WHERE i.action_id = $1 AND i.recorded_at >= $2 GROUP BY 1`,
+          [`${NS}:operation.${BOX}_update`, began],
         );
         assert.deepEqual(rows, [{ channel: 'UI', n: '59' }]);
       });

@@ -1,4 +1,4 @@
-// postgres-suite: postgres-817 (estimate 300 s)
+// postgres-suite: postgres-849 (estimate 300 s)
 // BULK-1: one change to many records, on the real database and the real
 // operation gateway: a type the product ships and types a company made.
 import assert from 'node:assert/strict';
@@ -604,6 +604,7 @@ test('one change to many records', async (t) => {
             runtime.operationMediation,
             (work) => work(),
             () => Promise.reject(new Killed()),
+            () => Promise.resolve([]),
           );
           await assert.rejects(advance(job.jobId, 60_000, ana, engine));
           await pool.end();
@@ -708,7 +709,8 @@ test('one change to many records', async (t) => {
     });
 
     await t.test('pause, go on and stop', async () => {
-      await many(BILL, 160, (index) => ({ name: `Stop ${String(index)}` }));
+      // More than two turns take, however fast the machine is.
+      await many(BILL, 250, (index) => ({ name: `Stop ${String(index)}` }));
       const { job } = await prepare(
         ana,
         describe(BILL, 'Stop ', { [NOTE]: { set: 'x' } }),
@@ -726,7 +728,7 @@ test('one change to many records', async (t) => {
       const key = randomUUID();
       await begin(ana, job.jobId, key);
       const some = await advance(job.jobId, 0);
-      assert.ok(some.done > 0 && some.done < 160, 'one piece');
+      assert.ok(some.done > 0 && some.done < 250, 'one piece');
       assert.equal((await turn('pause')).state, 'paused');
       assert.equal((await advance(job.jobId)).done, some.done);
       // The same yes a second time does not wake it.
@@ -734,7 +736,7 @@ test('one change to many records', async (t) => {
       await assert.rejects(begin(ana, job.jobId), /cannot do that now/u);
       await turn('goOn');
       const more = await advance(job.jobId, 0);
-      assert.ok(more.done > some.done && more.done < 160);
+      assert.ok(more.done > some.done && more.done < 250);
       const end = await turn('stop');
       assert.deepEqual([end.state, end.done], ['stopped', more.done]);
       assert.equal((await turn('goOn')).state, 'stopped', 'a stop is a stop');

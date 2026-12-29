@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "packet": "BULK-1",
+  "entries": [
+    {
+      "name": "bulk-rights-of-the-record-before",
+      "claim": "A right that is taken away in the middle of a piece counts from the next record on: the version of the policy is asked before every record.",
+      "file": "packages/postgres-provider/src/record-writer-transaction.ts",
+      "original": "      if (last && (await version()) === last.epoch) return last;\n",
+      "replacement": "      if (last && (await version())) return last;\n",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "a right that goes between two records of a piece",
+          "expected": "noRight"
+        }
+      ]
+    },
+    {
+      "name": "bulk-limit-after-the-start",
+      "claim": "A limit that a company sets on its AI while a job runs stops the rest of the job.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "    return may === 'never' || (may === 'ask' && !deed.byPerson);\n",
+      "replacement": "    return false;\n",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "a limit set on the AI while it runs",
+          "expected": "limit"
+        }
+      ]
+    },
+    {
+      "name": "bulk-list-of-another-company",
+      "claim": "A job of one company never reads or changes the records of another.",
+      "file": "packages/postgres-provider/src/bulk-jobs.ts",
+      "original": "    if (scope && description.list[scope] !== companyId)\n",
+      "replacement": "    if (scope && !description.list[scope])\n",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "only what this person sees, in this company",
+          "expected": "another company"
+        }
+      ]
+    },
+    {
+      "name": "bulk-sent-is-not-sent-again",
+      "claim": "A record whose operation was sent is not taken by anybody else while its answer may still come.",
+      "file": "db/migrations/0397_bulk_jobs.sql",
+      "original": " OR (r.state='begun' AND r.held_until<clock_timestamp()))",
+      "replacement": " OR r.state='begun')",
+      "test": {
+        "files": ["test/postgres/bulk-jobs.test.ts"],
+        "namePattern": "one change to many records"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/bulk-jobs.test.ts",
+          "name": "one by one: a status, killed before, between and after",
+          "expected": "running"
+        }
+      ]
+    }
+  ]
+}

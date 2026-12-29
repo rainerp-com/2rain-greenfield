@@ -33,7 +33,6 @@ import {
   hidden,
   listed,
   panel,
-  really,
   typed,
   type TickDraw,
   type TickPage,
@@ -324,6 +323,10 @@ async function pages(
   );
 }
 
+/** What the button really does, in the platform's words. */
+const does = ({ does: what, effects }: CompiledTickAction) =>
+  `<p data-tick-does><strong>${h(what)}.</strong> ${h([...effects, 'In every record that the list finds as it stands, also on its other pages.'].join(' '))}</p>`;
+
 function ask(
   host: BulkPageHost,
   action: CompiledTickAction,
@@ -352,7 +355,7 @@ function ask(
     }</div>`;
   });
   return host.shell(
-    `${heading(action.button)}${really(action)}${problems.length ? panel('Read this first', listed(problems.map(h)), 'alert') : ''}<form method="post">${hidden(BULK_ALL, action.button)}${panel('For all records that match', `<div class="form-fields">${fields.join('')}</div>`)}<p>Next you read how many records change, with examples. Nothing is done yet.</p><p><button class="primary-action" type="submit" name="${STEP}" value="review">Read what will happen</button></p></form>${backTo(host)}`,
+    `${heading(action.button)}${does(action)}${problems.length ? panel('Read this first', listed(problems.map(h)), 'alert') : ''}<form method="post">${hidden(BULK_ALL, action.button)}${panel('For all records that match', `<div class="form-fields">${fields.join('')}</div>`)}<p>Next you read how many records change, with examples. Nothing is done yet.</p><p><button class="primary-action" type="submit" name="${STEP}" value="review">Read what will happen</button></p></form>${backTo(host)}`,
     problems.length ? 422 : 200,
   );
 }
@@ -406,7 +409,7 @@ function preview(
       422,
     );
   return host.shell(
-    `${heading(title)}${action ? really(action) : ''}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${records(change)} of ${count(job.total)} will change`)}</h2><p>For example:</p>${host.draw.table(
+    `${heading(title)}${action ? does(action) : ''}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${records(change)} of ${count(job.total)} will change`)}</h2><p>For example:</p>${host.draw.table(
       ['Record', 'Now', 'Then'],
       examples.map((one) => [
         one.label ?? 'A record',
