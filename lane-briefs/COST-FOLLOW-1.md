@@ -10,5 +10,6 @@ WHAT TO BUILD
 3. A test that cannot forget: it walks the step catalog and the change kinds, and is red when one that writes a value into a field is neither on the list nor named as exempt with a reason.
 4. What an invoice or a built-in order shows stays as it is (the rule stands in the comment above `copiesOf`): whoever reads an invoice reads its prices.
 5. A step whose person may not read the source: what is written stays right, and the person reads the field as withheld, with the words of today. No refusal that was not there.
+THE LIST IS YOURS ALONE: put it in packages/canonical-model/src/design-writes.ts, with two questions, copies from a field and fixed values. Lane OUTSIDE-1-DOOR cures only its own narrow points beside you and moves onto your list at its join. First fetch packet/OUTSIDE-1-DOOR: if that lane has already pushed a test that walks every place where a design writes into a field, take it over instead of writing another.
 RULE ZERO: name no record type, document or page in the engine. One control (expected-red) for the added line. Measure `pnpm` speed tests that touch reading (page budget) once: the list is worked out once for each release, as today.
 Then CODE FINAL COST-FOLLOW-1; one independent read follows.
