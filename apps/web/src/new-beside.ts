@@ -562,6 +562,7 @@ export function besideSurface(
       (asks.has(fieldId) || required.includes(fieldId)),
   );
   const { documentEditor: _lines, layouts, ...rest } = surface;
+  void _lines;
   const fieldIds = new Set([...required, ...asks]);
   const relationIds = new Set(
     relations.flatMap(({ relationId, required: must }) =>
@@ -599,9 +600,10 @@ export function besideSurface(
     ...(rest.form?.fields && {
       form: {
         ...rest.form,
-        fields: rest.form.fields.map(
-          ({ disclosure: _more, ...field }) => field,
-        ),
+        fields: rest.form.fields.map(({ disclosure: _more, ...field }) => {
+          void _more;
+          return field;
+        }),
       },
     }),
     beside: {

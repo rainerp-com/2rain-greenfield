@@ -15,19 +15,15 @@ import { startComposedApplication } from '../../apps/api/src/composition-root.js
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
-  AT_DRYING,
   BATCHES,
-  DRYINGS,
   GLAZES,
   N,
   newBesideDesign,
-  SLIPS,
 } from '../helpers/new-beside-design.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
-import { scannerTypes } from '../helpers/scanner-keys.js';
 
 test(
   'what goes wrong loses nothing, and is said',

@@ -98,7 +98,7 @@ test(
             await list.getByRole('button', { name: 'Continue' }).click();
             await loaded();
             return page.locator('form', {
-              has: page.locator('select[name=\"where\"]'),
+              has: page.locator('select[name="where"]'),
             });
           };
 

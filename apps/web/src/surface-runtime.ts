@@ -9733,7 +9733,7 @@ async function submitSurfaceRuntimeIntentInContext(
         : submission.draftSession
           ? /^(?:refresh$|take:)/u.test(submission.draftAction ?? '')
           : selection.selected.surfaceRole === 'form' &&
-            submission.operationId &&
+            boundOperation(binding, submission.operationId) &&
             !submission.paymentAction)
   )
     return renderApplicationDiagnostic(400, {
