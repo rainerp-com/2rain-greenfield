@@ -1,0 +1,220 @@
+import { z } from 'zod';
+import { engineParts } from '../../../canonical-model/src/engine-parts.js';
+import {
+  PopupRevisionSchema,
+  type PopupRevision,
+} from '../../../canonical-model/src/popup-actions.js';
+import {
+  placedActs,
+  placedThingsOf,
+} from '../../../canonical-model/src/placed-things.js';
+import { active, rows } from '../../../canonical-model/src/record-fact.js';
+import { buttonEntry } from '../../../canonical-model/src/step-catalog.js';
+import { applyEnginePart } from '../apply/declare-engine-part.js';
+import {
+  enginePartPages,
+  enginePartPlan,
+  ownListsOver,
+  PartReads,
+} from '../engine-part-plan.js';
+import type { CustomizationTargets } from '../targets.js';
+import { defineChangeKind } from './descriptor.js';
+import { draftId } from './draft-ids.js';
+
+/** A part, a page it can stand on, and whether it would come or go. */
+export interface EnginePartOffer {
+  readonly part: string;
+  readonly page?: string;
+  readonly show: boolean;
+  readonly label: string;
+  readonly about: string;
+  /** Sources whose ready list is made with it. */
+  readonly make: readonly string[];
+}
+
+/** What a person or the assistant says of it. */
+export const EnginePartInput = z.strictObject({
+  kind: z.literal('declareEnginePart'),
+  part: draftId,
+  page: draftId.optional(),
+  show: z.boolean(),
+});
+/** The persisted member: `writes` is ours, written when it is drafted. */
+export const EnginePartPatch = EnginePartInput.extend({
+  writes: z
+    .strictObject({
+      buttons: z.array(PopupRevisionSchema).max(64),
+      lists: z.array(draftId).max(32),
+      things: z.array(draftId).max(64),
+    })
+    .optional(),
+});
+
+type Row = Readonly<Record<string, unknown>>;
+
+export function enginePartOffers(definition: Row): EnginePartOffer[] {
+  const reads = new PartReads(definition);
+  return enginePartPages(reads).flatMap(({ part, page }) =>
+    [true, false].flatMap((show) => {
+      const asked = {
+        part: part.partId,
+        ...(page && { page: page.surfaceId }),
+        show,
+      };
+      const plan = enginePartPlan(definition, asked, reads);
+      return typeof plan === 'string'
+        ? []
+        : [
+            {
+              ...asked,
+              label: `${part.label}${page ? `: ${page.label}` : ''} (${show ? 'add it' : 'take it off'})`,
+              about: part.about,
+              make: plan.make,
+            },
+          ];
+    }),
+  );
+}
+
+const quoted = (all: readonly string[]) =>
+  all.map((one) => `“${one}”`).join(', ');
+const nameOf = (act: string) => buttonEntry(act)?.button.label ?? act;
+
+/** What whoever approves it reads, told from the two designs. */
+export function enginePartSentences(from: Row, to: Row): string[] {
+  const pages = (design: Row, acts: readonly string[]) =>
+    new Map(
+      rows(design, 'surfaces').flatMap((surface) => {
+        const all = ((surface.popupActions ?? []) as PopupRevision[]).flatMap(
+          ({ status, target }) =>
+            status === 'active' &&
+            target.kind === 'engineAction' &&
+            acts.includes(target.action)
+              ? [target.action]
+              : [],
+        );
+        return active(surface) && all.length
+          ? [[String(surface.surfaceId), String(surface.label)] as const]
+          : [];
+      }),
+    );
+  const before = placedActs(from);
+  const after = placedActs(to);
+  return engineParts().flatMap((part) => {
+    const { acts = [], needs = [], label } = part;
+    // One button alone is told by the button itself.
+    const whole = (design: ReadonlySet<string>) =>
+      acts.filter((act) => design.has(act)).length >=
+      Math.min(2, Math.max(1, acts.length));
+    const [was, is] = [pages(from, acts), pages(to, acts)];
+    const come = [...is].filter(([id]) => !was.has(id));
+    const gone = [...was].filter(([id]) => !is.has(id));
+    const shows = (design: Row) => {
+      const placed = placedThingsOf(design) ?? [];
+      return [
+        ...(part.pages?.(design) ?? []),
+        ...(part.statements?.(design) ?? []),
+      ].filter((one) => placed.includes(one)).length;
+    };
+    const along = needs.filter((act) => after.has(act) && !before.has(act));
+    const lines: string[] = [];
+    if (come.length && whole(after))
+      lines.push(
+        `“${label}” is added to ${quoted(come.map(([, page]) => page))}. ${part.about} It gives nobody a right.`,
+      );
+    if (shows(to) > shows(from))
+      lines.push(
+        `“${label}”: its pages and statements are there again, for whoever may read them.`,
+      );
+    if (come.length && along.length)
+      lines.push(
+        `“${label}” cannot begin without ${quoted(along.map(nameOf))}, so ${along.length === 1 ? 'that button comes' : 'those buttons come'} with it.`,
+      );
+    if (gone.length && whole(before))
+      lines.push(
+        `“${label}” is taken off ${quoted(gone.map(([, page]) => page))}.`,
+      );
+    const all = is.size === 0 && was.size > 0 && whole(before);
+    if (all || shows(to) < shows(from)) {
+      lines.push(...part.takenOff.map((one) => `“${label}”: ${one}`));
+      if (part.clock !== 'none')
+        lines.push(`“${label}”: ${part.clock.takenOff}`);
+      const own = ownListsOver(new PartReads(to), part);
+      if (own.length)
+        lines.push(
+          `Lists you made yourself over “${label}” stay: ${quoted(own)}. Take them off by themselves.`,
+        );
+    }
+    return lines;
+  });
+}
+
+/** BOOKS-PARTS-1 descriptor: one schema for the form and the drafter. */
+export const enginePartKind = defineChangeKind({
+  kind: 'declareEnginePart',
+  upgrade: true,
+  refusal: {
+    code: 'CUSTOMIZE_ENGINE_PART_INVALID',
+    repairable: true,
+    rules: [
+      'declareEnginePart names one listed part and one listed page it can stand on (no page for a part without buttons). show true adds it there, show false takes it off. It is refused when nothing would change, and when the page has no room.',
+    ],
+  },
+  writes: (patch, before) => {
+    const { writes: _writes, ...asked } = patch;
+    void _writes;
+    const plan = enginePartPlan(before, asked);
+    return typeof plan === 'string'
+      ? asked
+      : {
+          ...asked,
+          writes: {
+            buttons: [...plan.buttons],
+            lists: [...plan.lists],
+            things: [...plan.things],
+          },
+        };
+  },
+  targets: { key: 'enginePartOffers', offers: enginePartOffers },
+  apply: applyEnginePart,
+  drafter: {
+    input: EnginePartInput,
+    // Its ready lists are ordinary lists of the company, made beside it.
+    toMembers: ({ input, local }) => {
+      const asked = EnginePartInput.parse(input);
+      const targets: CustomizationTargets = local();
+      const offer = targets.enginePartOffers?.find(
+        ({ part, page, show }) =>
+          part === asked.part && page === asked.page && show === asked.show,
+      );
+      return [
+        asked,
+        ...(offer?.make ?? []).flatMap(
+          (sourceId) =>
+            targets.lists.find(({ surfaceId }) => surfaceId === sourceId)
+              ?.ofSource?.ready?.[0]?.patches ?? [],
+        ),
+      ];
+    },
+    guidance:
+      'Use declareEnginePart to put a ready part (books, bank, assets) on a page. Propose the listed parts the request needs, each on one listed page (that of the company, unless they name another), and nothing else. Say in words what they named that no listed part does yet. show false takes a part off a page. For one single button use addPopupActionRevision, for one list saveListView. A part gives nobody a right and posts nothing.',
+    examples: [
+      {
+        kind: 'declareEnginePart',
+        part: 'northstar.ledger:part.bank',
+        page: 'northstar.app:surface.legal_entity_detail',
+        show: true,
+      },
+    ],
+  },
+  builder: {
+    reviewLabel: (label) =>
+      label ? `Part ${label}` : 'Add a part, or take one off',
+    fields: [],
+    offerInput: (offer) => {
+      const { part, page, show } = offer as EnginePartOffer;
+      return { part, ...(page && { page }), show };
+    },
+    offerLabel: (offer) => (offer as EnginePartOffer).label,
+  },
+});

@@ -112,7 +112,7 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     does: 'It sets the first day a company keeps its books here. It cannot move once an entry is recorded.',
     asks: [
       day('date', 'Books start'),
-      day('expectedPrior', 'Books start now (empty the first time)', true),
+      day('expectedPrior', 'Current books start (empty the first time)', true),
     ],
     undo: 'Set another day, as long as nothing is recorded.',
   },
@@ -460,6 +460,22 @@ export const BOOKS_ACTS: readonly BooksAct[] = [
     undo: 'Post the step again: it is reversed once.',
   },
 ];
+/** The operations of a design whose act asks something: their input takes it,
+ * whether or not a Task of a page binds it. */
+export const askedOperations = (design: unknown): readonly string[] => {
+  const asking = new Set(
+    BOOKS_ACTS.flatMap(({ asks, proposed, capabilityId }) =>
+      asks.length && !proposed ? [capabilityId] : [],
+    ),
+  );
+  return rows(design, 'operations').flatMap((operation) =>
+    asking.has(
+      String(target((operation.effect as { capability?: unknown }).capability)),
+    )
+      ? [String(operation.operationId)]
+      : [],
+  );
+};
 export const booksAct = (kind: string): BooksAct | undefined =>
   BOOKS_ACTS.find((one) => one.kind === kind);
 

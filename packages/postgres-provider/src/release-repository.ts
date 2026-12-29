@@ -6,6 +6,8 @@ import {
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { declaresRoleReads } from '../../canonical-model/src/role-reads.js';
 import { ROLE_READS_QUERY_READER } from '../../canonical-model/src/role-reads-schema.js';
+import { asWhole } from '../../compiler/src/unplaced.js';
+import { unplacedThings } from '../../canonical-model/src/placed-things.js';
 import { quantityStorageProblem } from '../../compiler/src/quantity-storage.js';
 import {
   quantityCatalogProblem,
@@ -1153,6 +1155,7 @@ function verifyCompiledRelease(
   // DOCUMENT-POSTING: the operation catalog and storage plan, checked together
   // after every projection is read.
   const documentPostingPayloads = new Map<string, Record<string, unknown>>();
+  const unplaced = unplacedThings(layoutDefinition);
   const sourceTerms = (value: unknown, activeOnly: boolean) => {
     if (!isRecord(value) || !Array.isArray(value.entities)) return [];
     return value.entities.flatMap((e: unknown) =>
@@ -1337,14 +1340,24 @@ function verifyCompiledRelease(
       reference.familyId === PROJECTION_FAMILY_IDS.operationCatalog ||
       reference.familyId === PROJECTION_FAMILY_IDS.queryCatalog ||
       reference.familyId === PROJECTION_FAMILY_IDS.storageTarget
-    )
-      documentPostingPayloads.set(
+    ) {
+      // BOOKS-PARTS-1: what the design did not place has to be retired here;
+      // everything else is compared as the whole design declares it.
+      const compared = asWhole(
         reference.familyId,
         decodeCanonicalObject(
           projectionPayloadBytes[0]!,
           'PROJECTION_CHUNK_NOT_CANONICAL',
         ),
+        unplaced,
       );
+      if (!compared)
+        throw integrity(
+          'UNPLACED_THING_RELEASED',
+          'the release has something of an engine’s part that its design did not place',
+        );
+      documentPostingPayloads.set(reference.familyId, compared);
+    }
     if (
       revision.languageVersion === 'v6' &&
       [

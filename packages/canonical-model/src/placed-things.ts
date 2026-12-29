@@ -128,32 +128,41 @@ export function unplacedThings(design: unknown): ReadonlySet<string> {
           closed.add(String(surface.surfaceId));
     }
   for (const id of kept) closed.delete(id);
+  // What the design itself retired is no question here.
+  for (const [key, idOf] of [
+    ['operations', 'operationId'],
+    ['queries', 'queryId'],
+    ['surfaces', 'surfaceId'],
+  ] as const)
+    for (const one of rows(design, key))
+      if (!active(one)) closed.delete(String(one[idOf]));
   return closed;
 }
 
-const KEYS = {
-  operations: 'operationId',
-  queries: 'queryId',
-  surfaces: 'surfaceId',
-} as const;
-/** The design as its release is compiled: without what was not placed. The very
- * same object where nothing is closed, so every other release keeps its bytes. */
-export function asPlaced<T extends object>(design: T): T {
-  const closed = unplacedThings(design);
-  if (!closed.size) return design;
-  return {
-    ...design,
-    ...Object.fromEntries(
-      Object.entries(KEYS).map(([key, idOf]) => [
-        key,
-        rows(design, key).map((one) =>
-          closed.has(String(one[idOf]))
-            ? { ...one, lifecycle: 'retired' }
-            : one,
-        ),
-      ]),
-    ),
-  };
+/** With them the record types none of whose queries is left, and what those are
+ * made of: nobody tries out a record that nobody can open. */
+export function withTheirRecords(
+  design: unknown,
+  closed: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const open = new Set<string>();
+  const types = new Set<string>();
+  for (const query of rows(design, 'queries').filter(active)) {
+    const typeId = String(target(query.sourceEntity));
+    (closed.has(String(query.queryId)) ? types : open).add(typeId);
+  }
+  for (const typeId of open) types.delete(typeId);
+  const of = (key: string, idOf: string, typeOf: string) =>
+    rows(design, key).flatMap((one) =>
+      types.has(String(target(one[typeOf]))) ? [String(one[idOf])] : [],
+    );
+  return new Set([
+    ...closed,
+    ...types,
+    ...of('fields', 'fieldId', 'entity'),
+    ...of('relations', 'relationId', 'sourceEntity'),
+    ...of('stateMachines', 'machineId', 'entity'),
+  ]);
 }
 
 /** Whether a page or a statement of a part stands in the design. */

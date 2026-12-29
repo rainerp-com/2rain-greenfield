@@ -154,7 +154,10 @@ import { changeHistoryProblem } from '../../canonical-model/src/change-history.j
 import { fileImportStops } from '../../canonical-model/src/file-import.js';
 import { recordCodeProblem } from '../../canonical-model/src/record-codes.js';
 import { companyBudgetProblem } from '../../canonical-model/src/company-budget.js';
-import { asPlaced } from '../../canonical-model/src/placed-things.js';
+import {
+  unplacedThings,
+  withTheirRecords,
+} from '../../canonical-model/src/placed-things.js';
 import { monthlyBooksProblem } from '../../canonical-model/src/monthly-books.js';
 import { ownCompanyBillsProblem } from '../../canonical-model/src/own-company-bills.js';
 import { catalogPricingProblem } from '../../canonical-model/src/catalog-pricing.js';
@@ -200,6 +203,7 @@ import {
   ROLLUP_QUERY_READER,
 } from '../../canonical-model/src/line-totals.js';
 import { lineTotalsOf } from './projections.js';
+import { withoutUnplaced } from './unplaced.js';
 import {
   bindOpenItems,
   declaresOpenItems,
@@ -1227,14 +1231,12 @@ function compileApplicationInternal(
       )
     : null;
   let basePlans: ReturnType<typeof decorateV3ProjectionPlans>;
-  // BOOKS-PARTS-1: what no page has of an engine's parts is not in the release.
-  const placed = asPlaced(packageRevision);
   try {
     basePlans = decorateV3ProjectionPlans(
       lowerBaseProjectionPayloads(
-        projectionDispatchRevision(placed),
+        projectionDispatchRevision(packageRevision),
         isStorageTargetV1(previousStorageTarget) ? previousStorageTarget : null,
-        placed,
+        packageRevision,
         input.profile.compilerSemanticProfileVersion,
         formula.status === 'compiled' ? formula.payload : null,
         displays.fields,
@@ -1243,7 +1245,7 @@ function compileApplicationInternal(
         dateTime?.payload,
         logical?.payload,
       ),
-      placed,
+      packageRevision,
     );
   } catch (error) {
     if (error instanceof AccountLinkDeclarationError)
@@ -1598,14 +1600,16 @@ function compileApplicationInternal(
       return failure(storageConformanceDiagnostics, maximumDiagnostics);
     }
   }
-  const emittedBase = emitScheduledProjections(
-    basePlans,
-    normalizedDefinitionDigest,
-    semanticProfileDigest,
-    orderedDependencies.map((dependency) => dependency.contentDigest),
-    cacheInputDigest,
-    options.projectionSchedule ?? 'canonical',
-  );
+  const emit = (plans: typeof basePlans) =>
+    emitScheduledProjections(
+      plans,
+      normalizedDefinitionDigest,
+      semanticProfileDigest,
+      orderedDependencies.map((dependency) => dependency.contentDigest),
+      cacheInputDigest,
+      options.projectionSchedule ?? 'canonical',
+    );
+  const emittedBase = emit(basePlans);
   const storageProjection = emittedBase.find(
     (entry) => entry.reference.familyId === PROJECTION_FAMILY_IDS.storageTarget,
   );
@@ -1659,16 +1663,31 @@ function compileApplicationInternal(
     );
   }
 
-  const emitted = transition ? [...emittedBase, transition] : emittedBase;
-  const stagedArtifacts = sortArtifacts(flattenArtifacts(emitted));
-  const completenessDiagnostics = verifyCompleteness(packageRevision, emitted);
+  const whole = transition ? [...emittedBase, transition] : emittedBase;
+  const completenessDiagnostics = verifyCompleteness(packageRevision, whole);
   if (completenessDiagnostics.length > 0) {
     return failure(
       completenessDiagnostics,
       maximumDiagnostics,
-      stagedArtifacts,
+      sortArtifacts(flattenArtifacts(whole)),
     );
   }
+  // BOOKS-PARTS-1: the design is checked whole. What it did not place of an
+  // engine's parts is then retired in what is released, as the last thing.
+  const unplaced = unplacedThings(packageRevision);
+  const emitted = unplaced.size
+    ? [
+        ...emit(
+          withoutUnplaced(
+            basePlans,
+            unplaced,
+            withTheirRecords(packageRevision, unplaced),
+          ),
+        ),
+        ...(transition ? [transition] : []),
+      ]
+    : whole;
+  const stagedArtifacts = sortArtifacts(flattenArtifacts(emitted));
 
   const totalStagedBytes = stagedArtifacts.reduce(
     (sum, artifact) => sum + artifact.canonicalBytes.byteLength,

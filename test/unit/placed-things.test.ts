@@ -9,10 +9,7 @@ import {
   engineParts,
   registerEnginePart,
 } from '../../packages/canonical-model/src/engine-parts.js';
-import {
-  asPlaced,
-  unplacedThings,
-} from '../../packages/canonical-model/src/placed-things.js';
+import { unplacedThings } from '../../packages/canonical-model/src/placed-things.js';
 import { buttonEntry } from '../../packages/canonical-model/src/step-catalog.js';
 import { shippedApplication } from '../helpers/design-in-use.js';
 import { placeButtons } from '../helpers/as-saved.js';
@@ -30,9 +27,8 @@ const bare = (placedThings: readonly string[] = []) => {
   return { ...design, placedThings };
 };
 
-test('a design of before the parts is the very same object', () => {
-  const design = shippedApplication();
-  assert.equal(asPlaced(design), design);
+test('a design of before the parts has everything', () => {
+  assert.equal(unplacedThings(shippedApplication()).size, 0);
 });
 
 test('without the books nothing of them is there: buttons, journals, statements', () => {

@@ -2305,6 +2305,8 @@ function draftContext(
       ...(sourceReports &&
         selected.has('addReportRevision') && { sourceReports }),
       ...(selected.has('addPresentationRevision') ? {} : { presentation: [] }),
+      // BOOKS-PARTS-1: every part on every page; only its own kind needs it.
+      ...(selected.has('declareEnginePart') ? {} : { enginePartOffers: [] }),
       // CODE-READ-1: long, and only a query needs it.
       ...(selected.has('saveLogicBlock')
         ? {}
