@@ -653,7 +653,12 @@ export function recordWithLines(
         : {};
       for (const [fieldId, raw] of Object.entries(given.values ?? {})) {
         const field = contract.fields.find((f) => f.fieldId === fieldId);
-        if (system.has(fieldId) || Object.hasOwn(ownValues, fieldId)) {
+        if (
+          system.has(fieldId) ||
+          // BILL-IN-1: a total over the lines is worked out like the others.
+          kind.totals.includes(fieldId) ||
+          Object.hasOwn(ownValues, fieldId)
+        ) {
           if (raw !== null && raw !== '') compared[fieldId] = raw;
           continue;
         }

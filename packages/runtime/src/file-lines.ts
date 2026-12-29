@@ -16,13 +16,16 @@ import { rowName } from './file-proof.js';
 import {
   admitObjects,
   fileNotices,
+  fileReadParts,
   FileReadRefusal,
+  FORM_FILL_LIMITS,
   fillKey,
   fillOutputSchema,
   fillSystemPrompt,
   replyParts,
   type DrawnField,
   type FieldProposal,
+  type FileReaderModel,
   type FileReadInput,
   type FillField,
   type FormFillAnswer,
@@ -258,3 +261,36 @@ export function admitPaper(
 /** The key of a field or link as the reader is told it, for a scripted one. */
 export const paperKey = (part: PaperPart, id: string): string =>
   fillKey(asked(part).findIndex(({ fieldId }) => fieldId === id));
+
+/**
+ * The one road from checked files to an answer, for a person's press and for a
+ * workflow. The reader is asked once; it has no tools and is told no ID.
+ */
+export async function readPaper(
+  target: PaperTarget,
+  files: readonly FileReadInput[],
+  model: FileReaderModel,
+  signal: AbortSignal,
+): Promise<{ readonly reply: string; readonly answer: PaperAnswer }> {
+  const pages = files.reduce((sum, file) => sum + file.pages, 0);
+  if (pages > FORM_FILL_LIMITS.pdfPages)
+    throw new FileReadRefusal(
+      413,
+      `Add at most ${String(FORM_FILL_LIMITS.pdfPages)} PDF pages at a time.`,
+    );
+  const cells = files.some((file) => file.tables);
+  const turn = await model.read({
+    system: paperSystemPrompt(target, { cells }),
+    parts: fileReadParts(files),
+    schema: paperOutputSchema(target, { cells }),
+    signal,
+  });
+  if (turn.stop !== 'end')
+    throw new FileReadRefusal(
+      422,
+      turn.stop === 'refusal'
+        ? 'The assistant declined to read this file.'
+        : 'The assistant could not finish reading. Try fewer files.',
+    );
+  return { reply: turn.text, answer: admitPaper(target, files, turn.text) };
+}
