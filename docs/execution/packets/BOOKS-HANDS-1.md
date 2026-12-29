@@ -20,13 +20,13 @@ Branch `packet/BOOKS-HANDS-1` from `packet/AI-JOIN-1` 24ca2bebca. A company adds
 - A company without an entry, price list or screen that says a currency has none: the assistant asks once.
 
 **2. The account.** `arguments: {"account": "1010 Bank"}`: its number, its name or both. The host finds it among the choices of the review itself, so only an account this person is offered can be meant. None given: refused with every choice by name and how to answer; the assistant asks the person and never picks. Two of the same name: the number is asked for. An account given where nothing is to choose is refused, never dropped in silence. The card names the account. A kept plan (AI-BASE-1) is reviewed again before it runs, with the same account; another posting than was shown does not run.
-- The same way for the two other questions a review puts to a person: whether what a credit takes back is billed again, and which cost ends early.
+- The same way for the other list a review offers: which cost ends early. Whether what a credit takes back whole is billed again stays on its page, as with a void (MONEY-ASKS-1): the page shows the lines that become due, the card does not.
 
 **3. Lists.** One schema for each binding that has a list, in the canonical model beside the binding: the use of money and its taking back. The booking set keeps its own. Any other list or object stays refused.
 - The assistant writes `{"lines": [{"target": id, "amount": "500.00"}]}`. The host mints the number of each line. Every target must be a record it looked up, of the type the binding names. Papers named twice, an amount of nothing or with too many places: refused in words before the card.
 - Before the yes the host reads the money and each paper as this person: same currency, not more than is open on the paper, not more in all than is left of the money. The card shows a row for each: paper by number, open, put on it. The engine decides again under its locks, as for a person.
 
-**4. Words.** The table of refusals moves to the runtime package, unchanged; web and assistant read the same one.
+**4. Words.** The program that opens the session hands it the table of refusals the pages read (`refusal-words.ts`); there is one table.
 
 ## Fixed
 Confirmation, rights and company are asked where they are asked today: `prepareIssueConfirmation`, the ordinary grant at the yes, the gateway's own policy. Issue and use of money stay "needs a yes". The company is always the host's. Once-only: the key of the plan's step, as before; the numbers of the lines are made at the plan, so a repeat is the same press. Nothing opens in the real sign-in. Cost: the two reads of the books and one list for each price list type, once for a session and release, only where the screens name no default or a plan names another code.

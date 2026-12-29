@@ -2,6 +2,7 @@ import { reachWords } from '../../canonical-model/src/source-list.js';
 import { bulkStays } from '../../canonical-model/src/bulk-change.js';
 import { pricedValues } from '../../canonical-model/src/starting-value-schema.js';
 import { unpostedMoveSentence } from '../../canonical-model/src/posting-entrances.js';
+import { openItemListOf } from '../../canonical-model/src/open-item-lists.js';
 import { exactSetArguments } from '../../canonical-model/src/booking-binding-schema.js';
 import {
   isOpenItemIssue,
@@ -94,6 +95,19 @@ import {
   type QueryCatalogEntry,
   warnsBeforeMove,
 } from './catalog.js';
+import {
+  currencyUse,
+  isCurrencyCode,
+  priceListCurrencies,
+} from './known-currencies.js';
+import { moneyUse, MoneyUseRefused, type MoneyUse } from './money-uses.js';
+import {
+  chosenOf,
+  REVIEW_ASKS,
+  reviewQuestion,
+  type ReviewAsk,
+  type ReviewChosen,
+} from './review-asks.js';
 import {
   businessDayAt,
   declaredChoiceDefaults,
@@ -189,6 +203,8 @@ export type AgentRuntime = Pick<
       ComposedApplicationRuntime,
       | 'recordTemplates'
       | 'documentSends'
+      | 'booksCurrencies'
+      | 'moneyAccounts'
       | 'partOfTypes'
       | 'ownMoney'
       | 'bulkJobs'
@@ -438,6 +454,13 @@ export interface OperationsAgentSessionOptions {
    * of one process. Each is for one person, company, policy and release.
    */
   readonly eligibility?: Map<string, Map<string, boolean>>;
+  /**
+   * BOOKS-HANDS-1: a refusal in the words the pages say it with, from the one
+   * table they read; null where it has none.
+   */
+  readonly refusalWords?: (
+    error: unknown,
+  ) => { readonly sentence: string } | null;
   /** Upper bound on one tool result's serialized size, in characters. */
   readonly maximumResultCharacters?: number;
 }
@@ -518,6 +541,13 @@ const BULK_WAIT_MILLISECONDS = 10_000;
 interface PlanStep {
   /** AI-BASE-1: a kept plan has no `grant`: it is a key, made when it is used. */
   readonly issue?: { grant?: string; review: OperationReview };
+  /** BOOKS-HANDS-1: what the review asked and the plan answered by name. */
+  readonly chosen?: ReviewChosen;
+  /** BOOKS-HANDS-1: money put on documents, or taken off, as the card shows it. */
+  readonly uses?: Omit<MoneyUse, 'arguments'> & {
+    /** The type of the lines it writes, which its read-back reads. */
+    readonly line: string;
+  };
   readonly lineFillReview?: string;
   readonly templateRequest?: { key: string; label: string };
   readonly step: number;
@@ -700,7 +730,13 @@ export class OperationsAgentSession {
   readonly #newIdentities = new Set<string>();
   readonly #newTouched = new Set<string>();
   readonly #newCurrencies = new Set<string>();
+  /** BOOKS-HANDS-1: what the company uses, by release and policy version. */
+  readonly #currencies = new Map<string, readonly string[]>();
+  /** The runtime without the note of what was read: of the price lists read for
+   * their currency nothing but the code reaches the assistant. */
+  readonly #bare: AgentRuntime;
   constructor(options: OperationsAgentSessionOptions) {
+    this.#bare = options.runtime;
     // What the host changes in its options later still counts.
     this.#options = Object.create(options, {
       runtime: {
@@ -759,7 +795,7 @@ export class OperationsAgentSession {
                   'sentence' in error &&
                   typeof error.sentence === 'string'
                     ? error.sentence
-                    : error.message
+                    : this.#inWords(error, error.message)
                 }`
               : String(error),
         },
@@ -903,19 +939,31 @@ export class OperationsAgentSession {
       zone: this.#options.businessCalendar?.timeZone ?? null,
       now: (this.#options.clock ?? (() => new Date()))().getTime(),
     });
-    if (!refusal) return bare;
+    if (!refusal) return this.#inWords(error, bare);
     const details = Object.entries(refusal.details)
       .map(([key, value]) => `${key}: ${value}`)
       .join('; ');
     return `${refusal.code}: ${refusal.sentence}${details ? ` (${details})` : ''}`;
   }
 
+  /** BOOKS-HANDS-1: a bare code with what the pages say for it, where they do. */
+  #inWords(error: unknown, bare: string): string {
+    if (error instanceof ToolInputError) return bare;
+    const sentence = this.#options.refusalWords?.(error)?.sentence;
+    return sentence && !bare.includes(sentence) ? `${bare}: ${sentence}` : bare;
+  }
+
   /** Business date, currency and screen defaults, as context reports them. */
-  #facts(view: RequestRuntimeView): Record<string, ImmutableJsonValue> {
+  async #facts(
+    view: RequestRuntimeView,
+  ): Promise<Record<string, ImmutableJsonValue>> {
     const calendar = this.#options.businessCalendar;
     const now = (this.#options.clock ?? (() => new Date()))();
     const today = calendar ? businessDayAt(now, calendar) : null;
     const currency = declaredCurrencyDefault(view);
+    // Where a screen says what it starts with, nothing more is read for it.
+    const known =
+      currency.code === null ? await this.#knownCurrencies(view) : [];
     return {
       today:
         today && calendar
@@ -932,12 +980,9 @@ export class OperationsAgentSession {
               use: "The company's business date is not available to you. Do not guess today's date: use a date the person gives, and otherwise leave an optional date out or ask.",
             },
       currency: {
-        default: currency.code,
-        offered: [...currency.offered],
-        use:
-          currency.code === null
-            ? 'No company default currency is declared. Use a currency the person names or the customer or supplier record you resolved carries; if there is none anywhere, do not invent one.'
-            : 'A customer or supplier record carrying its own default currency takes precedence over default, which applies when it has none or the person names none. Use only a code the person named or one of these.',
+        default: currency.code ?? (known.length === 1 ? known[0]! : null),
+        offered: [...new Set([...currency.offered, ...known])].sort(),
+        use: currencyUse(currency.code, known),
       },
       formDefaults: {
         values: { ...declaredChoiceDefaults(view) },
@@ -968,7 +1013,7 @@ export class OperationsAgentSession {
    */
   turnContext(screen?: AgentScreen | null): Promise<string> {
     return this.#run(async (view) => {
-      const facts = this.#facts(view);
+      const facts = await this.#facts(view);
       const lines = [`Context (JSON): ${JSON.stringify(facts)}`];
       const named = screen ? screenFacts(view, screen) : null;
       if (screen?.page)
@@ -1206,16 +1251,61 @@ export class OperationsAgentSession {
   }
 
   /**
+   * BOOKS-HANDS-1: the currencies this company uses without anybody saying so:
+   * those its books hold and those of its price lists, each read as this
+   * person. Kept for one release; nothing found is looked for again, because
+   * the first entry of a company makes one.
+   */
+  async #knownCurrencies(view: RequestRuntimeView): Promise<readonly string[]> {
+    const key = `${view.release.releaseId}|${view.entryPolicyVersion}`;
+    const kept = this.#currencies.get(key);
+    if (kept) return kept;
+    const { booksCurrencies, queryGateway } = this.#bare;
+    const company = this.#options.companyId;
+    // Who may not read one of them is told nothing by it, and is not refused.
+    const none = (): readonly string[] => [];
+    const found = new Set(
+      (await booksCurrencies?.(view, company).catch(none)) ?? [],
+    );
+    const catalog = pinnedCatalog(view);
+    for (const fieldId of priceListCurrencies(catalog)) {
+      const list = catalog.queries.find(
+        (query) =>
+          query.queryType === 'list' &&
+          !query.readModel &&
+          query.selections.some((one) => one.fieldId === fieldId),
+      );
+      if (!list) continue;
+      const listed = await this.#list(
+        view,
+        list,
+        {},
+        100,
+        catalog,
+        queryGateway,
+      ).catch(() => ({ records: [] as readonly SemanticRecordDto[] }));
+      for (const { values } of listed.records) {
+        const said = values[fieldId];
+        const code = typeof said === 'string' ? currencyCode(said) : null;
+        if (code) found.add(code);
+      }
+    }
+    const known = [...found].filter(isCurrencyCode).sort();
+    if (known.length) this.#currencies.set(key, known);
+    return known;
+  }
+
+  /**
    * The two values the host refuses to take on the model's word (slice 4):
    * a record reference no lookup in this session returned, and a currency
-   * that is neither the company default, a resolved record's, nor named by
+   * that is neither one the company uses, a resolved record's, nor named by
    * the person. It names the value; it says what to do instead.
    */
   async #unsupportedValue(
     view: RequestRuntimeView,
     steps: readonly PlanStep[],
   ): Promise<string | null> {
-    const { code: defaultCurrency, offered } = declaredCurrencyDefault(view);
+    const { code: defaultCurrency } = declaredCurrencyDefault(view);
     for (const step of steps) {
       const where = `step ${step.step} (${localName(step.operation.operationId)})`;
       const refs: [
@@ -1267,14 +1357,17 @@ export class OperationsAgentSession {
               : ISO_CURRENCY.test(value)
                 ? value
                 : null;
-        if (!code || !(field?.enumOptionIds.length || offered.includes(code)))
+        if (!code || !(field?.enumOptionIds.length || isCurrencyCode(code)))
           return `${where}: ${localName(fieldId)} ${JSON.stringify(value)} is not a currency code such as CAD.`;
         if (
-          code !== defaultCurrency &&
-          !this.#recordCurrencies.has(code) &&
-          !this.#requestCurrencies.has(code)
+          code === defaultCurrency ||
+          this.#recordCurrencies.has(code) ||
+          this.#requestCurrencies.has(code)
         )
-          return `${where}: currency ${code} is not the company default${defaultCurrency ? ` (${defaultCurrency})` : ''}, the currency of a record you read, or one the person named in this request. Use one of those, or ask the person.`;
+          continue;
+        const known = await this.#knownCurrencies(view);
+        if (!known.includes(code))
+          return `${where}: currency ${code} is not the company default${defaultCurrency ? ` (${defaultCurrency})` : ''}, one its books or price lists use${known.length ? ` (${known.join(', ')})` : ''}, the currency of a record you read, or one the person named in this request. Use one of those, or ask the person.`;
       }
     }
     return null;
@@ -1298,7 +1391,7 @@ export class OperationsAgentSession {
                 ? plan.planId
                 : `${plan.planId}/${result.step}`,
             recordId: result.recordId,
-            entity: step.entity,
+            entity: step.uses?.line ?? step.entity,
             summary: changeSummary(step, result),
             undone: this.#undone.has(plan.planId),
             undoable: plan.riskClass === 'reversible',
@@ -1893,7 +1986,10 @@ export class OperationsAgentSession {
         step.operation.operationId,
         String(step.recordId),
         this.#options.companyId,
-        ...(isRecord(application) ? [application as never] : []),
+        isRecord(application) ? (application as never) : undefined,
+        step.chosen?.cashAccount,
+        true,
+        step.chosen?.endsRecord,
       );
     if (JSON.stringify(fresh.review) !== JSON.stringify(review))
       throw new ToolInputError(
@@ -1981,7 +2077,7 @@ export class OperationsAgentSession {
           .sort();
         return {
           mode,
-          ...this.#facts(view),
+          ...(await this.#facts(view)),
           actingAs:
             'the signed-in person, with their current permissions, on channel AGENT',
           company: 'one company, supplied by the host',
@@ -2064,19 +2160,38 @@ export class OperationsAgentSession {
         const ids = stringList(input.canonicalIds, 'canonicalIds').slice(0, 5);
         return {
           mode,
-          contracts: ids.map((id) => {
-            const operation = catalog.operation(id);
-            if (operation)
-              return usable.operations.has(operation.operationId)
-                ? operationContract(catalog, operation)
-                : { id, outcome: 'denied' };
-            const query = catalog.query(id);
-            if (query)
-              return usable.queries.has(query.queryId)
-                ? queryContract(catalog, query)
-                : { id, outcome: 'denied' };
-            return { id, outcome: 'not-found' };
-          }),
+          contracts: await Promise.all(
+            ids.map(async (id) => {
+              const operation = catalog.operation(id);
+              if (operation) {
+                if (!usable.operations.has(operation.operationId))
+                  return { id, outcome: 'denied' };
+                // BOOKS-HANDS-1: the accounts its review would offer, by name.
+                const accounts =
+                  'openItem' in operation &&
+                  operation.openItem &&
+                  requiresIssueReview(view, operation.operationId)
+                    ? ((await this.#options.runtime
+                        .moneyAccounts?.(
+                          view,
+                          operation.operationId,
+                          this.#options.companyId,
+                        )
+                        .catch(() => [])) ?? [])
+                    : [];
+                return {
+                  ...operationContract(catalog, operation),
+                  ...(accounts.length > 1 ? { accounts: [...accounts] } : {}),
+                };
+              }
+              const query = catalog.query(id);
+              if (query)
+                return usable.queries.has(query.queryId)
+                  ? queryContract(catalog, query)
+                  : { id, outcome: 'denied' };
+              return { id, outcome: 'not-found' };
+            }),
+          ),
         };
       }
       if (mode === 'resolve') {
@@ -2513,6 +2628,7 @@ export class OperationsAgentSession {
     },
     limit: number,
     catalog: PinnedCatalog = pinnedCatalog(view),
+    gateway: AgentRuntime['queryGateway'] = this.#options.runtime.queryGateway,
   ): Promise<{
     records: readonly SemanticRecordDto[];
     nextCursor: string | null;
@@ -2539,7 +2655,7 @@ export class OperationsAgentSession {
     };
     const invoke = (withProgress: boolean, withSupply: boolean) => {
       const progressArgs = showProgress(withProgress, withSupply);
-      return this.#options.runtime.queryGateway.invoke(view, {
+      return gateway.invoke(view, {
         schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
         queryId: query.queryId,
         arguments: withScope(
@@ -2649,6 +2765,12 @@ export class OperationsAgentSession {
     if (
       'booking' in operation &&
       operation.booking?.bindingVersion === 'booking.exactSet/v1'
+    )
+      return [];
+    // BOOKS-HANDS-1: so are the documents money is put on (`#moneyStep`), which
+    // the engine reads again under its locks.
+    if (
+      openItemListOf('openItem' in operation ? operation.openItem : undefined)
     )
       return [];
     // GREEN-TAG-1: so is a Return's one booking (`#returnStep`).
@@ -2915,6 +3037,13 @@ export class OperationsAgentSession {
       for (const [index, step] of steps.entries())
         if (returnedUnitBooking(step.operation))
           steps[index] = await this.#returnStep(view, catalog, words, step);
+      for (const [index, step] of steps.entries())
+        if (
+          openItemListOf(
+            'openItem' in step.operation ? step.operation.openItem : undefined,
+          )
+        )
+          steps[index] = await this.#moneyStep(view, catalog, words, step);
       // GREEN-TAG-1: the record a step opens is named before the yes.
       for (const [index, step] of steps.entries()) {
         const { opens, operationId } = step.operation;
@@ -2974,26 +3103,27 @@ export class OperationsAgentSession {
           );
           continue;
         }
-        if (
-          typeof step.recordId !== 'string' ||
-          step.pinnedRevision === null ||
-          step.arguments !== undefined
-        )
+        if (typeof step.recordId !== 'string' || step.pinnedRevision === null)
           throw new ToolInputError(
             'Issue needs an existing draft. Its amounts and accounts are read for approval.',
           );
-        const issue =
-          await this.#options.runtime.operationGateway.prepareIssueConfirmation(
-            view,
-            step.operation.operationId,
-            step.recordId,
-            this.#options.companyId,
-          );
+        const { issue, chosen, shown } = await this.#reviewed(
+          view,
+          step.operation.operationId,
+          step.recordId,
+          this.#answers(step.arguments),
+        );
         if (issue.review.input.expectedRevision !== step.pinnedRevision)
           throw new ToolInputError(
             'The draft changed during review. Read it and plan again.',
           );
-        steps[index] = { ...step, issue };
+        const { arguments: _said, ...rest } = step;
+        void _said;
+        steps[index] = {
+          ...rest,
+          issue,
+          ...(Object.keys(shown).length ? { chosen, arguments: shown } : {}),
+        };
       }
       const keeper = this.#options.keeper;
       const { limits } = this.#options;
@@ -3133,10 +3263,14 @@ export class OperationsAgentSession {
               }
             : {}),
           ...(step.bulk ? { review: bulkReview(step.bulk) } : {}),
+          ...(step.uses
+            ? { review: { columns: step.uses.columns, rows: step.uses.rows } }
+            : {}),
           effect:
             (step.bulk && bulkSentence(step.bulk, step.noun ?? 'record')) ??
             step.issue?.review.summary ??
             step.lineFillReview ??
+            step.uses?.sentence ??
             [
               step.returns ??
                 (step.templateRequest
@@ -3312,6 +3446,10 @@ export class OperationsAgentSession {
           `${where}: choose the group members and reviewed hours in this company`,
         );
     } else if (
+      // BOOKS-HANDS-1: a list goes through the schema of the act that has one.
+      !openItemListOf(
+        'openItem' in operation ? operation.openItem : undefined,
+      ) &&
       intent.arguments !== undefined &&
       intent.arguments !== null &&
       (!isRecord(intent.arguments) ||
@@ -3428,7 +3566,12 @@ export class OperationsAgentSession {
           `${where}: required relations missing: ${missing.join(', ')}`,
         );
     }
-    const entity = catalog.operationEntity(operation);
+    // BOOKS-HANDS-1: money put on documents acts on the money; what it writes,
+    // and reads back, is a line of another type.
+    const money = openItemListOf(
+      'openItem' in operation ? operation.openItem : undefined,
+    )?.binding.source.entityId;
+    const entity = money ?? catalog.operationEntity(operation);
     const base = {
       step,
       operation,
@@ -3500,7 +3643,8 @@ export class OperationsAgentSession {
       this.#options.runtime,
       view,
       catalog,
-      operation.readBackQueryId,
+      (money && pinnedRecordReadQuery(view, money)?.queryId) ??
+        operation.readBackQueryId,
       target,
       this.#options.companyId,
       false,
@@ -3790,7 +3934,6 @@ export class OperationsAgentSession {
     const args = step.arguments;
     const source =
       isRecord(args) &&
-      Object.keys(args).length === 1 &&
       typeof args.source === 'string' &&
       uuidPattern.test(args.source)
         ? args.source.toLowerCase()
@@ -3839,14 +3982,18 @@ export class OperationsAgentSession {
       sourceRevision: record.revision,
       applicationId: randomUUID(),
     };
-    const issue =
-      await this.#options.runtime.operationGateway.prepareIssueConfirmation(
-        view,
-        step.operation.operationId,
-        step.recordId,
-        this.#options.companyId,
-        application,
-      );
+    const { source: _source, ...others } = args as Record<
+      string,
+      ImmutableJsonValue
+    >;
+    void _source;
+    const { issue, chosen, shown } = await this.#reviewed(
+      view,
+      step.operation.operationId,
+      step.recordId,
+      this.#answers(others),
+      application,
+    );
     const reviewed = issue.review.input.arguments;
     if (issue.review.input.expectedRevision !== step.pinnedRevision)
       throw new ToolInputError(
@@ -3866,8 +4013,132 @@ export class OperationsAgentSession {
     return {
       ...step,
       issue,
-      arguments: { source },
+      ...(Object.keys(shown).length ? { chosen } : {}),
+      arguments: { source, ...shown },
     };
+  }
+
+  /** BOOKS-HANDS-1: what the plan answers to a review's questions, by name. */
+  #answers(
+    given: ImmutableJsonValue | undefined,
+  ): Partial<Record<ReviewAsk, string>> {
+    if (given === undefined || given === null) return {};
+    const asks: readonly string[] = REVIEW_ASKS;
+    if (
+      !isRecord(given) ||
+      Object.entries(given).some(
+        ([key, value]) =>
+          !asks.includes(key) || typeof value !== 'string' || !value.trim(),
+      )
+    )
+      throw new ToolInputError(
+        'This step reads its amounts and accounts itself. The only arguments it takes are {"account": "<number or name of the cash or bank account>"} where the company has several, and {"ends": "<the cost to end early>"} where it asks for one.',
+      );
+    return given as Partial<Record<ReviewAsk, string>>;
+  }
+
+  /**
+   * BOOKS-HANDS-1: the review of a posting, with what it asks a person to
+   * choose answered by the names in the plan. Without an answer the plan is
+   * refused with every choice in words: the assistant asks, it never picks. An
+   * answer that nothing asked for is refused as well, never dropped.
+   */
+  async #reviewed(
+    view: RequestRuntimeView,
+    operationId: string,
+    recordId: string,
+    answers: Partial<Record<ReviewAsk, string>>,
+    application?: {
+      readonly source: string;
+      readonly sourceRevision: number;
+      readonly applicationId: string;
+    },
+  ) {
+    let chosen: ReviewChosen = {};
+    const shown: Partial<Record<ReviewAsk, string>> = {};
+    for (;;) {
+      try {
+        const issue =
+          await this.#options.runtime.operationGateway.prepareIssueConfirmation(
+            view as never,
+            operationId,
+            recordId,
+            this.#options.companyId,
+            application,
+            chosen.cashAccount,
+            true,
+            chosen.endsRecord,
+          );
+        const idle = REVIEW_ASKS.filter(
+          (ask) => answers[ask] !== undefined && shown[ask] === undefined,
+        );
+        if (idle.length)
+          throw new ToolInputError(
+            `Nothing asks for ${idle.map((ask) => `"${ask}"`).join(' or ')} here: there is nothing to choose. What it books: ${issue.review.summary} Leave the arguments out and plan again, and tell the person where it goes.`,
+          );
+        return { issue, chosen, shown };
+      } catch (error) {
+        const question = reviewQuestion(error);
+        if (!question || chosen[question.key] !== undefined) throw error;
+        const found = chosenOf(question, answers[question.ask]);
+        if ('refused' in found) throw new ToolInputError(found.refused);
+        chosen = { ...chosen, [question.key]: found.choice.id };
+        shown[question.ask] = found.choice.label;
+      }
+    }
+  }
+
+  /** BOOKS-HANDS-1: the documents a step puts money on, or takes it off. */
+  async #moneyStep(
+    view: RequestRuntimeView,
+    catalog: PinnedCatalog,
+    words: BusinessWords,
+    step: PlanStep,
+  ): Promise<PlanStep> {
+    if (typeof step.recordId !== 'string' || step.pinnedRevision === null)
+      throw new ToolInputError(
+        'The money has to be issued before it is put on documents: plan that first, then this.',
+      );
+    const list = openItemListOf(
+      'openItem' in step.operation ? step.operation.openItem : undefined,
+    )!;
+    try {
+      const { arguments: given, ...uses } = await moneyUse(
+        list,
+        {
+          read: async (entityId, recordId, relationId) => {
+            const get = pinnedRecordReadQuery(view, entityId);
+            return get
+              ? readRecord(
+                  this.#options.runtime,
+                  view,
+                  catalog,
+                  get.queryId,
+                  recordId,
+                  this.#options.companyId,
+                  false,
+                  relationId,
+                )
+              : null;
+          },
+          lookedUp: (entityId, recordId) =>
+            this.#hasExactIdentity(view, recordId, entityId),
+          named: (record) => numberAndName(view, record),
+          typeOf: (entityId) => words.typeLabel(entityId) ?? 'record',
+        },
+        step.recordId,
+        step.arguments,
+      );
+      return {
+        ...step,
+        arguments: given,
+        uses: { ...uses, line: list.binding.application.entityId },
+      };
+    } catch (error) {
+      if (error instanceof MoneyUseRefused)
+        throw new ToolInputError(error.message);
+      throw error;
+    }
   }
 
   // ----------------------------------------------------------------- execute
@@ -4291,8 +4562,9 @@ export class OperationsAgentSession {
             result.readBack.recordId,
             result.readBack.revision,
           );
-          this.#touch(step.entity, result.readBack, true);
-          this.#learn(step.entity, [result.readBack]);
+          const read = step.uses?.line ?? step.entity;
+          this.#touch(read, result.readBack, true);
+          this.#learn(read, [result.readBack]);
         }
         results.push({
           step: step.step,
@@ -5427,6 +5699,25 @@ function normalizeValue(
     if (typeof text !== 'string' || !/^-?\d+$/u.test(text.trim()))
       throw new ToolInputError(`${where}: expected an integer`);
     return text.trim();
+  }
+  if (kind === 'dateFieldType') {
+    // BOOKS-HANDS-1: a day is told to the assistant as its midnight too, and
+    // the field takes the day itself.
+    const day =
+      typeof raw === 'string'
+        ? /^(\d{4}-\d{2}-\d{2})(?:T00:00(?::00(?:\.0+)?)?Z)?$/u.exec(
+            raw.trim(),
+          )?.[1]
+        : undefined;
+    if (
+      !day ||
+      Number.isNaN(Date.parse(day)) ||
+      new Date(day).toISOString().slice(0, 10) !== day
+    )
+      throw new ToolInputError(
+        `${where}: expected a day that exists, as YYYY-MM-DD`,
+      );
+    return day;
   }
   if (
     kind === 'enumFieldType' &&

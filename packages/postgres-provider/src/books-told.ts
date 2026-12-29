@@ -1,0 +1,102 @@
+/**
+ * BOOKS-HANDS-1: in which currencies a company keeps its books, as this person
+ * may know it. Nothing is declared for it: the books hold it. First what was
+ * booked on the company's own cash and bank accounts, for who may post a
+ * journal; else the balance sheet, for who may read the books. Both ask that
+ * right themselves; who has neither is told nothing.
+ */
+import type { Pool } from 'pg';
+
+import {
+  trustedContextForRequestRuntimeView,
+  type RequestRuntimeView,
+} from '../../runtime/src/request-runtime-view.js';
+import { JOURNAL_ENGINE } from '../../canonical-model/src/journal-engine.js';
+import {
+  parsePinnedOperationCatalog,
+  type CashAccountChoice,
+} from '../../runtime/src/semantic-operation-gateway.js';
+import { withTrustedRequestRead } from './request-context.js';
+
+interface Told {
+  readonly accounts?: readonly { readonly holds?: readonly string[] }[];
+}
+interface Statement {
+  readonly rows?: readonly { readonly currency_code?: string }[];
+}
+
+export const booksCurrencies =
+  (pool: Pool) =>
+  async (
+    view: RequestRuntimeView,
+    company: string,
+  ): Promise<readonly string[]> => {
+    const posts = parsePinnedOperationCatalog(
+      view.projections.operation.payload,
+    ).filter(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'documentPosting' in op &&
+        op.documentPosting?.engine === JOURNAL_ENGINE,
+    );
+    return withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      async (client) => {
+        const found = new Set<string>();
+        for (const { operationId } of posts) {
+          const { rows } = await client.query<{ told: Told | null }>(
+            "SELECT platform.ledger_own_money($1,$2,$3,'') AS told",
+            [view.release.releaseId, operationId, company],
+          );
+          for (const { holds } of rows[0]?.told?.accounts ?? [])
+            for (const code of holds ?? []) found.add(code);
+        }
+        if (!found.size) {
+          const { rows } = await client.query<{ told: Statement | null }>(
+            "SELECT platform.ledger_statement_page($1,$2,$3,$4,'balance',NULL,NULL,NULL,NULL) AS told",
+            [
+              company,
+              view.release.releaseId,
+              view.pointer.fence,
+              view.entryPolicyVersion,
+            ],
+          );
+          for (const { currency_code: code } of rows[0]?.told?.rows ?? [])
+            if (code) found.add(code);
+        }
+        return [...found].sort();
+      },
+    );
+  };
+
+/**
+ * The cash and bank accounts an Issue of money may name, by number and name:
+ * the same database read its review offers a person, under the same right.
+ */
+export const moneyAccounts =
+  (pool: Pool) =>
+  async (
+    view: RequestRuntimeView,
+    operationId: string,
+    company: string,
+  ): Promise<readonly string[]> => {
+    const { rows } = await withTrustedRequestRead(
+      pool,
+      trustedContextForRequestRuntimeView(view),
+      (client) =>
+        client.query<{
+          choices:
+            | readonly (CashAccountChoice & { readonly roleId?: string })[]
+            | null;
+        }>('SELECT platform.open_item_cash_choices($1,$2,$3) AS choices', [
+          view.release.releaseId,
+          operationId,
+          company,
+        ]),
+    );
+    // With a kind of its own it is an account a line may say, not this one.
+    return (rows[0]?.choices ?? [])
+      .filter(({ roleId }) => roleId === undefined)
+      .map(({ code, label }) => `${code} ${label}`);
+  };

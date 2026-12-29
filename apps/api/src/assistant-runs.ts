@@ -64,6 +64,7 @@ import {
   type AssistantEndpointOptions,
   type RunAction,
 } from './assistant-endpoint.js';
+import { refusalWords } from '../../web/src/refusal-words.js';
 
 export interface AssistantRunsOptions extends Pick<
   AssistantEndpointOptions,
@@ -276,6 +277,7 @@ export function createAssistantRuns(
         ...(options.mintId ? { mintId: options.mintId } : {}),
         // Never asked: with a keeper a plan is done, or waits in the store.
         approve: () => Promise.resolve(false),
+        refusalWords,
         immediateEdits: options.immediateEdits,
         keeper,
         eligibility,

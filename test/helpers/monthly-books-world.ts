@@ -88,9 +88,13 @@ export async function withMonthlyBooks(
   more: Pick<
     ComposedApplicationServerOptions,
     'assistantModel' | 'assistantRunsAtOnce'
-  > = {},
+  > & {
+    /** BOOKS-HANDS-1: a last word on the design before it is compiled. */
+    readonly design?: (authored: Json) => Json;
+  } = {},
 ) {
-  const authored = booksAuthored(chain);
+  const { design = (authored: Json) => authored, ...options } = more;
+  const authored = design(booksAuthored(chain));
   const compiledApplication = rentalApplication(
     authored as never,
     customPermissionBindings(authored),
@@ -104,7 +108,7 @@ export async function withMonthlyBooks(
         databaseUrl,
         port: 0,
         tenantSlug: slug,
-        ...more,
+        ...options,
       });
       try {
         await run({
