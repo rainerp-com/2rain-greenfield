@@ -11,7 +11,13 @@ import {
   type RecordCondition,
 } from '../../../packages/canonical-model/src/record-condition.js';
 import type { ClockedHours } from '../../../packages/canonical-model/src/cost-plan.js';
-import { rateAskArgument } from '../../../packages/canonical-model/src/rate-asks.js';
+import {
+  rateAskArgument,
+  rateAskKey,
+  rateAskValue,
+  rateAskWords,
+  type RateAsk,
+} from '../../../packages/canonical-model/src/rate-asks.js';
 import { inStockAlready } from '../../../packages/canonical-model/src/stock-numbers.js';
 import {
   NOT_SHOWN_FOR_ROLE,
@@ -2713,6 +2719,25 @@ function payRateOperation(view: RequestRuntimeView, entityId: string) {
       op.timeClock.entityId === entityId,
   );
 }
+/** COST-RATE-1: the rate a new one would be as close as, in words. */
+function tiedRate(
+  view: RequestRuntimeView,
+  entityId: string,
+  failure: unknown,
+): { readonly from: string; readonly words: string } | undefined {
+  const { tied } = failure as {
+    tied?: { from: string; matches: Readonly<Record<string, string>> };
+  };
+  const { timeClock } = (payRateOperation(view, entityId) ?? {}) as {
+    readonly timeClock?: { readonly by?: readonly RateAsk[] };
+  };
+  return (
+    tied && {
+      from: tied.from,
+      words: rateAskWords(timeClock?.by, tied.matches),
+    }
+  );
+}
 /**
  * LABOUR-COST-2: the Pay rates list of a record page. The server answers null
  * to anyone who may not read rates, and then the page has no section at all.
@@ -2739,17 +2764,7 @@ async function loadPayRates(
   }
   if (rows === null) return undefined;
   const { timeClock } = operation as {
-    readonly timeClock?: {
-      readonly by?: readonly {
-        readonly fieldId: string;
-        readonly kind: string;
-        readonly label?: string;
-        readonly options?: readonly {
-          readonly id: string;
-          readonly label: string;
-        }[];
-      }[];
-    };
+    readonly timeClock?: { readonly by?: readonly RateAsk[] };
   };
   const task = composition.actions.find((action) =>
     action.steps.some(
@@ -2783,26 +2798,32 @@ async function loadPayRates(
   )
     ? await namesOf(task?.inputs.find(({ type }) => type === 'reference'))
     : new Map<string, string>();
-  // MADE-COST-1: what each rate is for, a choice or a record.
+  // MADE-COST-1: what each rate is for, a value or a record.
   const work = new Map<
     string,
-    { readonly label: string; readonly names: ReadonlyMap<string, string> }
+    {
+      readonly label: string;
+      readonly named: (value: string) => string | undefined;
+    }
   >();
-  for (const fieldId of new Set(
+  for (const key of new Set(
     rows.flatMap(({ matches }) => Object.keys(matches ?? {})),
   )) {
-    const field = timeClock?.by?.find((one) => one.fieldId === fieldId);
+    const field = timeClock?.by?.find((one) => rateAskKey(one) === key);
     const bound = task?.steps[0]?.bindings.find(
       ({ path, value }) =>
-        path[1] === rateAskArgument(fieldId) && value.source === 'input',
+        path[1] === rateAskArgument(key) && value.source === 'input',
     )?.value as { readonly inputId?: string } | undefined;
-    work.set(fieldId, {
-      label: field?.label ?? 'Something no longer asked',
-      names: field?.options
-        ? new Map(field.options.map(({ id, label }) => [id, label]))
+    const names =
+      field && field.kind !== 'link'
+        ? null
         : await namesOf(
             task?.inputs.find(({ inputId }) => inputId === bound?.inputId),
-          ),
+          );
+    work.set(key, {
+      label: field?.label ?? 'Something no longer asked',
+      named: (value) =>
+        names ? names.get(value) : rateAskValue(field!, value),
     });
   }
   return {
@@ -2815,9 +2836,9 @@ async function loadPayRates(
           : (people.get(row.workerRecordId) ?? null)),
       ...(row.matches && {
         about: Object.entries(row.matches)
-          .map(([fieldId, value]) => {
-            const field = work.get(fieldId)!;
-            return `${field.label}: ${field.names.get(value) ?? 'not shown to you'}`;
+          .map(([key, value]) => {
+            const field = work.get(key)!;
+            return `${field.label}: ${field.named(value) ?? 'not shown to you'}`;
           })
           .join(', '),
       }),
@@ -9163,6 +9184,7 @@ async function submitTaskStage(
             })
             .map(({ label }) => `“${label ?? ''}”`),
           approved: (failure as { said?: { by: string; at: string } }).said,
+          tied: tiedRate(view, current.data.record.entityId, failure),
           payRate:
             payRateOperation(view, current.data.record.entityId)
               ?.operationId === current.action.steps[0]?.operation.targetId,

@@ -184,11 +184,13 @@ const setRateBinding = z.strictObject({
   by: z
     .array(
       z.strictObject({
-        /** A choice of the type, or a link from it. */
+        /** COST-RATE-1: a field of the record this link of the type leads to. */
+        through: id.optional(),
+        /** A field of the type, or a link from it. */
         fieldId: id,
-        kind: z.enum(['choice', 'link']),
-        /** Of a link: as its Task calls it. Of a choice: written by the
-         * compiler with its options, never by an author. */
+        kind: z.enum(['choice', 'link', 'tick', 'text', 'number', 'day']),
+        /** Of a link, and of anything one link away: as its Task calls it.
+         * Else written by the compiler, with the options of a choice. */
         label: z.string().min(1).max(200).optional(),
         options: z
           .array(z.strictObject({ id, label: z.string().min(1).max(200) }))
@@ -197,6 +199,9 @@ const setRateBinding = z.strictObject({
         /** Written by the compiler: it leads to a record that stands for a
          * person, so a rate that names one is that person's. */
         person: z.literal(true).optional(),
+        /** Written by the compiler for one link away: the right to read a
+         * record of that type, which whoever adds the rate must hold. */
+        readPermission: id.optional(),
       }),
     )
     .max(3)

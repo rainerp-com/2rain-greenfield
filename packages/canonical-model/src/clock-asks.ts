@@ -66,13 +66,9 @@ export interface ClockAskField {
   readonly kind: ClockAskKind;
 }
 
-/** The fields of a type that can be asked when a clock ends: a text, a choice,
- * or a place for files that takes pictures. None that is filled by itself. */
-export function clockAskFields(
-  definition: unknown,
-  entityId: string,
-): readonly ClockAskField[] {
-  const filled = new Set([
+/** The fields of a design that fill themselves: worked out, or a stage. */
+export const selfFilledFields = (definition: unknown): ReadonlySet<string> =>
+  new Set([
     ...[
       'derivedDecimals',
       'rollups',
@@ -84,6 +80,14 @@ export function clockAskFields(
       return String(state?.fieldId ?? state?.targetId);
     }),
   ]);
+
+/** The fields of a type that can be asked when a clock ends: a text, a choice,
+ * or a place for files that takes pictures. None that is filled by itself. */
+export function clockAskFields(
+  definition: unknown,
+  entityId: string,
+): readonly ClockAskField[] {
+  const filled = selfFilledFields(definition);
   const own = rows(definition, 'fields').flatMap((field): ClockAskField[] => {
     const kind = (field.fieldType as Json | undefined)?.kind;
     return active(field) &&

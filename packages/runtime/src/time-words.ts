@@ -179,6 +179,8 @@ export interface TimeClockSentenceContext {
         readonly zone?: string | null;
       }
     | undefined;
+  /** COST-RATE-1: the rate that is there and would be equally close. */
+  readonly tied?: { readonly from: string; readonly words: string } | undefined;
   /** TIME-RULES-1: whose approved hours of which days are in the way. */
   readonly inWay?:
     | { readonly name: string; readonly from: string; readonly to: string }
@@ -325,7 +327,11 @@ export function timeClockSentence(
     case 'timeClock.ratePersonUnknown':
       return 'The pay rate was not added: that person is no longer there. Choose the person again.';
     case 'timeClock.rateAboutUnknown':
-      return 'The pay rate was not added: something it is for is no longer there, or is not offered here. Open this again and choose from the lists.';
+      return 'The pay rate was not added: something it is for is no longer there, is not offered here, or is not written as its field takes it (a number like 2.5, a day like 2031-05-01). Open this again and choose or type it anew.';
+    case 'timeClock.rateAboutUnread':
+      return 'The pay rate was not added: it would be for something of a linked record, and you may not read records of that kind. Ask somebody who may.';
+    case 'timeClock.rateTied':
+      return `The pay rate was not added: ${context.tied ? `it would be as close as the rate from ${context.tied.from} for ${context.tied.words}` : 'another rate from the same day would be equally close'}. An hour that is both would have two rates. First add a rate that names both, or start one of them on another day.`;
     case 'timeClock.rateRefused':
       return 'The pay rate was not added. Fill in the person, from date, rate per hour and currency, then try again.';
     case 'timeClock.rulesUndeclared':

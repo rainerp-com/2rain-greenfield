@@ -28,7 +28,7 @@ MADE-COST-1 (0406, on main) built most of this brief: a rate names up to three t
 - **The way out:** a rate that says more, of what the two say together, and has begun by that day. It wins for every hour that is both, so the two may then stand beside each other. A rate that is a person's does not count as that way out for two that are nobody's.
 - The same condition on the same day stays what it is: a correction, the last one written counts.
 - Rates written before stand as they are, and are counted as before. Two that become equal later, by a merge of records, also go by the last written; it cannot be known when they are set up.
-- **Two people at once:** the lock is one for the rates of a company and clock, not one for each person. The second one is refused, or is the correction.
+- **Two people at once:** two that are equally close name the same person or both none, and the writer's lock is one for each person and one for none. So the second waits, and is refused or is the correction.
 
 ## 3. In the books
 - A press keeps, for each hour it counted, the rate it used (`cost_hours.rates`, beside the seconds it keeps today). While that hour waits on an account or is in goods, that rate counts for it, whatever was changed since: a rate, a field, a link. Its seconds still follow a correction of the time.
