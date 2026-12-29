@@ -260,6 +260,18 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
   const controls = (part) => [...part.querySelectorAll('input:not([type=hidden]), select, textarea')];
   const changed = (one) => one.type === 'checkbox' || one.type === 'radio' ? one.checked !== one.defaultChecked : one.tagName === 'SELECT' ? [...one.options].some((option) => option.selected !== option.defaultSelected) && one.value !== ([...one.options].find((option) => option.defaultSelected) || one.options[0])?.value : one.value !== one.defaultValue;
   const nameOf = (one) => (one.closest('form')?.className || '') + '|' + one.name + '|' + (one.type === 'checkbox' || one.type === 'radio' ? one.value : '');
+  const rowTyped = (part) => {
+    const row = part.querySelector('form.row-typing');
+    return row && row !== sentRow && [...row.elements].some((one) => one.type !== 'hidden' && one.name && changed(one)) ? row : null;
+  };
+  // Another way to read a list takes the place of a row that is typed in.
+  const mayReplace = async (parts) => {
+    const row = parts.map(rowTyped).find(Boolean);
+    if (!row) return true;
+    if (!(await ask('Discard what you typed?', 'Discard', 'Keep it'))) return false;
+    sentRow = row;
+    return true;
+  };
   const replacePart = (old, next) => {
     if (next.hasAttribute('data-own-failed')) {
       // It keeps what it showed, with a line of its own.
@@ -273,8 +285,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       return;
     }
     // A row somebody is typing in is theirs until it is saved.
-    const row = old.querySelector('form.row-typing');
-    if (row && row !== sentRow && [...row.elements].some((one) => one.type !== 'hidden' && one.name && changed(one))) return;
+    if (rowTyped(old)) return;
     const ticked = new Set(controls(old).filter((one) => one.type === 'checkbox' && one.checked && one.closest('[data-record-id]')).map(nameOf));
     const edits = controls(old).filter((one) => changed(one) && !one.closest('[data-record-id]')).map((one) => [nameOf(one), one.type === 'checkbox' ? one.checked : one.value]);
     const open = [...old.querySelectorAll('details')].map((one) => one.open);
@@ -369,7 +380,9 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     const part = partOf(link);
     if (link.hasAttribute('data-own-reads') && part) {
       event.preventDefault();
-      readAs(part, new URL(link.href).searchParams);
+      // The row's own Cancel has said it already.
+      if (link.hasAttribute('data-form-cancel')) sentRow = rowTyped(part);
+      void mayReplace([part]).then((yes) => { if (yes) readAs(part, new URL(link.href).searchParams); });
     } else if (link.hasAttribute('data-own-open')) {
       event.preventDefault();
       const address = link.getAttribute('data-own-open');
@@ -378,9 +391,14 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
     } else if (link.hasAttribute('data-own-filters')) {
       event.preventDefault();
       // The other lists stay as they are read now; the parts it names change.
-      const next = here();
-      for (const [name, value] of new URLSearchParams(link.getAttribute('data-own-filters'))) if (value) next.searchParams.set(name, value); else next.searchParams.delete(name);
-      void read(true, next);
+      const filters = new URLSearchParams(link.getAttribute('data-own-filters'));
+      const parts = [...page.querySelectorAll('[data-own-list]')].filter((one) => filters.has('at.' + one.getAttribute('data-first-page-part')));
+      void mayReplace(parts).then((yes) => {
+        if (!yes) return;
+        const next = here();
+        for (const [name, value] of filters) if (value) next.searchParams.set(name, value); else next.searchParams.delete(name);
+        void read(true, next);
+      });
     }
   });
   let native = false;
@@ -394,7 +412,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       const given = new URLSearchParams([...new FormData(form, event.submitter)].filter(([, value]) => typeof value === 'string'));
       if (given.get('surface') !== part.getAttribute('data-own-list')) return;
       event.preventDefault();
-      readAs(part, given);
+      void mayReplace([part]).then((yes) => { if (yes) readAs(part, given); });
       return;
     }
     if (to.origin !== location.origin) return;

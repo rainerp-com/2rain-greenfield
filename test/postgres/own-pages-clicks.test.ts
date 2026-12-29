@@ -174,6 +174,16 @@ test('new-record-from-the-page, and a value typed in a row', async () => {
     .click();
   const typed = on.lists().first().locator('tr[data-row-typing]');
   await typed.locator('input[type=date]').fill('2026-12-30');
+  // A tile would take the row away: it is asked about.
+  await on.tile('Rounds, In the yard').click();
+  await page
+    .locator('dialog.own-ask')
+    .getByRole('button', { name: 'Keep it' })
+    .click();
+  assert.equal(
+    await typed.locator('input[type=date]').inputValue(),
+    '2026-12-30',
+  );
   await typed.getByRole('button', { name: /^Save/u }).click();
   await on.lists().first().getByText('Dec 30, 2026').waitFor();
   // The list came back to the page and not into the panel, and no address says

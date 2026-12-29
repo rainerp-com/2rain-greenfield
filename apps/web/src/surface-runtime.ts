@@ -19967,9 +19967,9 @@ async function renderOwnPage(
       return next ? [{ at, next }] : [];
     });
     if (!changed.length) return null;
-    const on = changed.every(
-      ({ at, next }) => at.state.size > 0 && sameState(at.state, next),
-    );
+    const on =
+      changed.some(({ at }) => at.state.size > 0) &&
+      changed.every(({ at, next }) => sameState(at.state, next));
     const says = new URLSearchParams();
     const to = new URLSearchParams(address);
     for (const { at, next } of changed) {
@@ -20018,6 +20018,7 @@ async function renderOwnPage(
               company,
               gateways,
               url.searchParams.get(PLACE_TYPING + key),
+              drawings >= MOST_DRAWINGS_ON_A_PAGE,
             )
           : await shownPart(
               view,
@@ -20213,6 +20214,8 @@ async function listPiece(
   company: string | null,
   gateways: SurfaceRuntimeGateways,
   typing: string | null,
+  /** A page draws so many views; a further one stands as its table. */
+  asTable: boolean,
 ): Promise<(OwnPart & { readonly drawn: boolean }) | 'noCompany' | null> {
   if (!at) return null;
   const { part, surface, list, state } = at;
@@ -20240,6 +20243,7 @@ async function listPiece(
   for (const name of new Set(state.keys())) address.delete(name);
   for (const [name, value] of state) address.append(name, value);
   const asked = new URLSearchParams(address);
+  if (asTable) asked.set(DRAWING, 'table');
   // A row somebody opened to type in, by a press of theirs just now.
   for (const [name, value] of new URLSearchParams(typing ?? ''))
     if (['typing', 'cell', 'saved'].includes(name)) asked.set(name, value);
