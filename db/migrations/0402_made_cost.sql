@@ -442,7 +442,7 @@ LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   design jsonb:=north_star_internal.cost_lines_of(released,finish); way jsonb:=coalesce(north_star_internal.cost_way_on(c,entity,until_day),'{}'); one jsonb; own jsonb; which text;
   parts jsonb; waiting jsonb; later jsonb; taken jsonb; hours jsonb; currencies text[]; cur text; scale smallint:=0; unit numeric:=1; exact jsonb:='{}'; exactly numeric;
-  rows jsonb:='[]'; took numeric; waits numeric; came numeric; spec jsonb; col text; typed numeric; hour_line text; BEGIN
+  rows jsonb:='[]'; took numeric; waits numeric; came numeric; spec jsonb; col text; typed numeric; hour_line text; other text; BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('line',w.line_id,'account',w.account_id,'role',w.role_id,'members',w.members,'waiting',w.waiting_account_id,'currency',w.currency,
       'amount',w.amount,'code',a.account_code,'label',a.label) ORDER BY a.account_code COLLATE "C",w.account_id,w.members::text COLLATE "C"),'[]') INTO waiting
     FROM north_star_internal.cost_waiting(c,entity,record) w JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,c,w.waiting_account_id);
@@ -454,7 +454,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       AND w->>'currency'=s.currency AND w->'members'=s.members),0) AS held FROM stands s)
   SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('account',k.account_id,'role',k.role_id,'code',k.code,'label',k.label,'members',k.members,'currency',k.currency,'waits',k.held,'open',k.net+k.held)
         ORDER BY k.code COLLATE "C",k.members::text COLLATE "C") FROM kept k WHERE k.net<>0 OR k.held<>0),'[]'),
-      coalesce((SELECT jsonb_agg(jsonb_build_object('day',x.day,'currency',x.currency,'amount',x.amount::text) ORDER BY x.day,x.currency) FROM (SELECT n.day,n.currency,sum(n.counted) AS amount
+      coalesce((SELECT jsonb_agg(jsonb_build_object('day',x.day,'currency',x.currency,'scale',(SELECT k.minor_unit FROM platform.ledger_currencies k WHERE k.currency_code=x.currency),'amount',x.amount::text) ORDER BY x.day,x.currency) FROM (SELECT n.day,n.currency,sum(n.counted) AS amount
         FROM named n WHERE n.day>until_day GROUP BY 1,2 HAVING sum(n.counted)<>0) x),'[]') INTO parts,later;
   SELECT array_agg(DISTINCT x ORDER BY x) INTO currencies FROM (SELECT p->>'currency' AS x FROM jsonb_array_elements(parts||waiting||taken) p) y;
   IF cardinality(currencies)>1 THEN RAISE EXCEPTION 'stockFinish.currencies: %',array_to_string(currencies,', '); END IF;
@@ -462,6 +462,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   SELECT d->>'line' INTO hour_line FROM jsonb_array_elements(design) d WHERE d->>'kind'='hours';
   IF cur IS NULL THEN SELECT min(h.currency) INTO cur FROM north_star_internal.cost_hours_of(released,c,entity,record,until_day) h WHERE h.company=c AND h.way ? hour_line; END IF;
   IF cur IS NULL THEN SELECT min(l.value->>'currency') INTO cur FROM jsonb_each(way) l; END IF;
+  -- Nothing but an amount an hour of a choice that was in force on the day of the hours.
+  IF cur IS NULL THEN SELECT min(l.value->>'currency') INTO cur FROM north_star_internal.cost_hours_of(released,c,entity,record,until_day) h CROSS JOIN LATERAL jsonb_each(h.way) l WHERE h.company=c; END IF;
   IF cur IS NOT NULL THEN SELECT minor_unit,power(10::numeric,minor_unit) INTO STRICT scale,unit FROM platform.ledger_currencies WHERE currency_code=cur; END IF;
   IF jsonb_path_exists(design,'$[*] ? (@.kind=="hours" || @.kind=="perHour")') THEN
     WITH h AS MATERIALIZED (SELECT * FROM north_star_internal.cost_hours_of(released,c,entity,record,until_day))
@@ -475,8 +477,12 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
           AND o.block_id=north_star_internal.labour_rate_binding(t,e,released,entity)->>'blockId')),
       jsonb_build_object(coalesce(hour_line,''),coalesce(sum(h.seconds*h.rate) FILTER (WHERE h.company=c AND h.way ? hour_line AND h.currency=cur),0)*unit/3600)
         ||(SELECT coalesce(jsonb_object_agg(d->>'line',(SELECT coalesce(sum(x.seconds*(x.way#>>ARRAY[d->>'line','value'])::numeric),0)*unit/3600 FROM h x
-          WHERE x.company=c AND x.way#>>ARRAY[d->>'line','currency']=cur)),'{}') FROM jsonb_array_elements(design) d WHERE d->>'kind'='perHour')
-      INTO hours,exact FROM h; END IF;
+          WHERE x.company=c AND x.way#>>ARRAY[d->>'line','currency']=cur)),'{}') FROM jsonb_array_elements(design) d WHERE d->>'kind'='perHour'),
+      (SELECT min(x.way#>>ARRAY[d->>'line','currency']) FROM h x CROSS JOIN LATERAL jsonb_array_elements(design) d WHERE x.company=c AND d->>'kind'='perHour'
+        AND (x.way#>>ARRAY[d->>'line','value'])::numeric>0 AND x.way#>>ARRAY[d->>'line','currency']<>cur)
+      INTO hours,exact,other FROM h; END IF;
+  -- As an amount of the record: in another currency it is refused, never counted as nothing.
+  IF other IS NOT NULL THEN RAISE EXCEPTION 'stockFinish.currencies: %',cur||', '||other; END IF;
   exact:=exact||jsonb_build_object('parts',(SELECT coalesce(sum((p->>'open')::numeric),0) FROM jsonb_array_elements(parts) p)
     +(SELECT coalesce(sum((k->>'amount')::numeric),0) FROM jsonb_array_elements(taken) k WHERE k->>'line'='parts'));
   FOR one IN SELECT d FROM jsonb_array_elements(design) WITH ORDINALITY x(d,n) WHERE d->>'kind'='field' ORDER BY n LOOP
@@ -502,7 +508,7 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     SELECT coalesce(sum((w->>'amount')::numeric),0) INTO waits FROM jsonb_array_elements(waiting) w WHERE w->>'line'=which;
     own:=coalesce(way->which,north_star_internal.cost_way_last(c,entity,which,until_day));
     CONTINUE WHEN own IS NULL AND came=0 AND took=0 AND waits=0;
-    rows:=rows||jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('line',which,'kind',one->>'kind','label',coalesce(one->>'label',which),'used',way ? which,
+    rows:=rows||jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('line',which,'kind',one->>'kind','label',coalesce(one->>'label',own->>'label',which),'used',way ? which,
       'account',own->>'account','waitsOn',way#>>ARRAY[which,'waits']))||jsonb_build_object('came',came,'took',took,'waits',waits,'open',greatest(came-took,0),'over',greatest(took-came,0))); END LOOP;
   RETURN jsonb_build_object('way',way,'currency',cur,'scale',scale,'parts',parts,'lines',rows,'waiting',waiting,'later',later,'hours',hours,'hourLine',hour_line,
     'took',(SELECT coalesce(sum((k->>'amount')::numeric),0) FROM jsonb_array_elements(taken) k)); END $$;
@@ -910,7 +916,7 @@ CREATE FUNCTION north_star_internal.cost_wait_plan(released uuid,finish text,c u
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); stock jsonb:=north_star_internal.inventory_stock_plan(t,e,released);
   route jsonb; ord record; kinds uuid[]; left_to numeric; books platform.ledger_companies; now_is jsonb; own jsonb; one jsonb; w jsonb; goal numeric; move numeric; piece numeric; total numeric; role text;
-  newest date; today date; moves jsonb:='[]'; legs jsonb; plan jsonb; m record; BEGIN
+  newest date; today date; moves jsonb:='[]'; legs jsonb; plan jsonb; m record; problem text; BEGIN
   IF act NOT IN ('put','back') OR day IS NULL THEN RAISE EXCEPTION 'ledger.invalidOperation'; END IF;
   SELECT v INTO route FROM jsonb_array_elements(stock#>'{documentStock,operations}') v WHERE v->>'operationId'=finish AND v#>'{block,gathers}' IS NOT NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'stockFinish.unavailable'; END IF;
@@ -922,8 +928,16 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
   IF day>today THEN RAISE EXCEPTION 'stockFinish.afterToday: %',today; END IF;
   SELECT * INTO STRICT books FROM platform.ledger_companies WHERE (tenant_id,environment_id,company_id)=(t,e,c);
   IF books.closed_through IS NOT NULL AND day<=books.closed_through THEN RAISE EXCEPTION 'stockFinish.closed: % %',day,books.closed_through; END IF;
-  now_is:=north_star_internal.cost_now(released,finish,c,entity,record,kinds,day);
   own:=north_star_internal.cost_marks(released,c,entity,record);
+  IF act='put' THEN now_is:=north_star_internal.cost_now(released,finish,c,entity,record,kinds,day);
+  ELSE
+    -- What waits may always go back: by what waits alone. The other figures are told when they can be worked out.
+    <<told>> BEGIN now_is:=north_star_internal.cost_now(released,finish,c,entity,record,kinds,day);
+    EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'stockFinish.%' THEN RAISE; END IF; problem:=SQLERRM; now_is:='{}'; END;
+    SELECT now_is||jsonb_build_object('currency',min(w.currency),'scale',(SELECT k.minor_unit FROM platform.ledger_currencies k WHERE k.currency_code=min(w.currency)),
+        'waiting',coalesce(jsonb_agg(jsonb_build_object('line',w.line_id,'account',w.account_id,'role',w.role_id,'members',w.members,'waiting',w.waiting_account_id,'currency',w.currency,
+          'amount',w.amount) ORDER BY a.account_code COLLATE "C",w.account_id,w.members::text COLLATE "C",w.line_id),'[]')) INTO now_is
+      FROM north_star_internal.cost_waiting(c,entity,record) w JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,c,w.waiting_account_id); END IF;
   IF act='back' THEN
     SELECT coalesce(sum((x->>'amount')::numeric),0) INTO total FROM jsonb_array_elements(now_is->'waiting') x;
     IF total=0 THEN RAISE EXCEPTION 'stockFinish.nothingWaits'; END IF;
@@ -965,8 +979,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
         ||CASE WHEN nullif(x->'members','null') IS NULL THEN '{}'::jsonb ELSE north_star_internal.ledger_dimension_split(x->'members') END
       FROM jsonb_array_elements(moves) WITH ORDINALITY y(x,n) GROUP BY x->'account',x->'role',x->'members' HAVING sum((x->>'move')::numeric)<>0) z;
   plan:=jsonb_build_object('act',act,'company',c,'entity',entity,'record',record,'day',day,'currency',now_is->'currency','scale',now_is->'scale','moves',moves,'legs',coalesce(legs,'[]'),
-    'total',(SELECT coalesce(sum((x->>'move')::numeric),0)::text FROM jsonb_array_elements(moves) x),'told',north_star_internal.cost_told(now_is,north_star_internal.cost_lines_of(released,finish)),
-    'nothingLeft',coalesce(left_to,1)<=0,'counted',jsonb_build_object('line',now_is->'hourLine','entries',now_is#>'{hours,entries}'));
+    'total',(SELECT coalesce(sum((x->>'move')::numeric),0)::text FROM jsonb_array_elements(moves) x),'told',CASE WHEN problem IS NULL THEN north_star_internal.cost_told(now_is,north_star_internal.cost_lines_of(released,finish)) END,
+    'problem',problem,'cancels',moves<>'[]' AND legs IS NULL,'nothingLeft',coalesce(left_to,1)<=0,'counted',jsonb_build_object('line',now_is->'hourLine','entries',now_is#>'{hours,entries}'));
   RETURN plan||jsonb_build_object('digest',encode(sha256(convert_to(plan::text,'UTF8')),'hex')); END $$;
 
 CREATE FUNCTION platform.cost_wait_review(released uuid,operation text,record uuid,act text,day date,much text) RETURNS jsonb
@@ -1085,7 +1099,8 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     IF one ? 'waits' AND NOT coalesce(north_star_internal.cost_account_fits(h.company,(one->>'waits')::uuid,true),false) THEN RAISE EXCEPTION 'stockFinish.waitingAccount: %',coalesce(own->>'label','parts'); END IF;
     IF (own->>'kind' IN ('perHour','percent'))<>(one ? 'value') OR (own->>'kind' IN ('perHour','field'))<>(one ? 'currency') OR coalesce(one->>'value','0') !~ '^[0-9]{1,9}([.][0-9]{1,4})?$'
       OR (one ? 'currency' AND NOT EXISTS (SELECT FROM platform.ledger_currencies k WHERE k.currency_code=one->>'currency')) THEN RAISE EXCEPTION 'stockFinish.wayValue: %',coalesce(own->>'label','parts'); END IF;
-    lines:=lines||jsonb_build_array(one); END LOOP;
+    -- Its name stays with the choice: a line that leaves the design is still called what it was.
+    lines:=lines||jsonb_build_array(one||CASE WHEN own ? 'label' THEN jsonb_build_object('label',own->'label') ELSE '{}' END); END LOOP;
   INSERT INTO platform.cost_ways VALUES(t,e,h.company,h.entity,coalesce(last.version,0)+1,day,lines,nullif(current_setting('north_star.principal_id',true),'')::uuid,h.invocation,clock_timestamp());
   RETURN jsonb_build_object('invocationId',h.invocation,'policyVersion',h.policy,'revision',h.revision,'changes',jsonb_build_array(
     jsonb_build_object('fact','costWays','old',last.from_day,'new',day::text||' '||lines::text))); END $$;
@@ -1106,7 +1121,8 @@ REVOKE ALL ON FUNCTION north_star_internal.stock_finish_plan_of_parts(uuid,text,
 GRANT EXECUTE ON FUNCTION platform.cost_ways_read(uuid,text,uuid),platform.cost_ways_apply(uuid,uuid,bigint,text,uuid,text,text,jsonb),
   platform.cost_wait_review(uuid,text,uuid,text,date,text),platform.cost_wait_apply(uuid,uuid,bigint,text,uuid,text,text,jsonb) TO north_star_runtime;
 
--- 0352 whole; a record is not archived, merged away or undone while a cost of it waits on an account.
+-- 0352 whole; a record is not archived, merged away or undone while a cost of it waits on an account. An asset that was
+-- withdrawn, as by the exact way back into stock, no longer keeps its record from a merge.
 CREATE OR REPLACE FUNCTION north_star_internal.require_record_archivable(entity text,record uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')::jsonb; busy jsonb; BEGIN
@@ -1217,7 +1233,7 @@ DECLARE names jsonb:=nullif(current_setting('north_star.merging_names',true),'')
       AND record::text IN (b.selector->>'recordId',b.selector->>'itemId',b.selector->>'groupId',b.selector->>'customerId'))
     THEN RAISE EXCEPTION 'merge.agreedPrices'; END IF;
   IF EXISTS (SELECT FROM platform.fixed_assets f WHERE (f.tenant_id,f.environment_id,f.entity_id,f.record_id)=
-      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND f.disposed_on IS NULL)
+      (north_star_internal.trusted_tenant_id(),north_star_internal.trusted_environment_id(),entity,record) AND f.disposed_on IS NULL AND f.withdrawn_at IS NULL)
     THEN RAISE EXCEPTION 'merge.fixedAsset'; END IF;
   IF EXISTS (SELECT FROM north_star_internal.record_holds_among(ARRAY[record]) h WHERE (h.entity_id,h.record_id)=(entity,record))
     THEN RAISE EXCEPTION 'merge.held'; END IF; END $$;
@@ -1346,7 +1362,7 @@ LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); entity text:=m->>'entity'; record uuid:=(m->>'record')::uuid;
   act text:=m->>'act'; u record; c uuid; books platform.ledger_companies; day date; s platform.fixed_asset_account_settings; was platform.own_equipment_moves; a platform.fixed_assets;
   accounts jsonb; account uuid; ready date; life integer; residual bigint; cur text; digits smallint; minor bigint; wear bigint:=0; k integer; posted integer; later integer;
-  tx uuid:=gen_random_uuid(); line uuid:=gen_random_uuid(); found text; pool record; kind text; answer jsonb; BEGIN
+  tx uuid:=gen_random_uuid(); line uuid:=gen_random_uuid(); found text; pool record; kind text; answer jsonb; stock jsonb; goes_as uuid; BEGIN
   u:=north_star_internal.own_equipment_unit(released,entity,record); c:=u.company;
   IF NOT EXISTS (SELECT FROM platform.stock_accounting_companies x WHERE (x.tenant_id,x.environment_id,x.company_id)=(t,e,c)) THEN RAISE EXCEPTION 'ownEquipment.notInBooks'; END IF;
   SELECT * INTO was FROM platform.own_equipment_moves x WHERE (x.tenant_id,x.environment_id,x.entity_id,x.record_id,x.kind)=(t,e,entity,record,'become')
@@ -1408,13 +1424,18 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
     IF posted<>greatest(least(k-1,a.life_months),0) THEN RAISE EXCEPTION 'ownEquipment.wearDue: %',to_char(date_trunc('month',day)-interval '1 day','YYYY-MM'); END IF;
     minor:=a.cost-wear;
     IF minor<=0 THEN RAISE EXCEPTION 'ownEquipment.zero'; END IF;
-    -- Exactly what it was, or a real change back: a cost that came to these goods since took its share without this piece.
-    kind:=CASE WHEN wear=0 AND NOT EXISTS (SELECT FROM platform.stock_cost_shares h JOIN platform.stock_cost_additions g USING (tenant_id,environment_id,company_id,addition_id)
+    -- The piece comes in where its record says it is, and as the item that its own was merged into.
+    IF u.place IS NULL THEN RAISE EXCEPTION 'ownEquipment.noPlace'; END IF;
+    stock:=north_star_internal.inventory_stock_plan(t,e,released);
+    goes_as:=coalesce(north_star_internal.inventory_merged_into(t,e,stock,(SELECT split_part(f->>'entityId',':',1)||':entity.item' FROM jsonb_array_elements(stock->'entities') f WHERE f ? 'factStorage'),was.item_id),was.item_id);
+    -- Exactly what it was, or a real change back: it is kept elsewhere now, its item is another one, or a cost that came to these
+    -- goods since took its share without this piece.
+    kind:=CASE WHEN wear=0 AND u.place=was.place_id AND goes_as=was.item_id AND NOT EXISTS (SELECT FROM platform.stock_cost_shares h JOIN platform.stock_cost_additions g USING (tenant_id,environment_id,company_id,addition_id)
         WHERE (h.tenant_id,h.environment_id,h.company_id,h.item_id)=(t,e,c,was.item_id) AND g.recorded_at>=was.effective_at) THEN 'mirror' ELSE 'back' END;
     SELECT minor_unit INTO STRICT digits FROM platform.ledger_currencies WHERE currency_code=cur;
     account:=a.asset_account_id;
-    SELECT * INTO pool FROM north_star_internal.stock_cost_pool(c,was.item_id);
-    answer:=jsonb_strip_nulls(jsonb_build_object('item',was.item_id,'place',CASE kind WHEN 'mirror' THEN was.place_id ELSE coalesce(u.place,was.place_id) END,'unit',was.unit,'number',was.own_number,
+    SELECT * INTO pool FROM north_star_internal.stock_cost_pool(c,goes_as);
+    answer:=jsonb_strip_nulls(jsonb_build_object('item',goes_as,'place',u.place,'unit',was.unit,'number',was.own_number,
       'account',account,'was',was.move_id,'asset',a.asset_id,'cost',a.cost::text,'assetNumber',(SELECT n.asset_number FROM platform.fixed_asset_numbers n
         WHERE (n.tenant_id,n.environment_id,n.company_id,n.asset_id)=(t,e,c,a.asset_id)),'pieces',trim_scale(pool.units+1)::text,'each',round((pool.minor+minor)/(pool.units+1))::text)); END IF;
   answer:=answer||jsonb_build_object('kind',kind,'company',c,'revision',u.revision,'day',day,'currency',cur,'scale',digits,'amount',minor::text,'wear',wear::text,
@@ -1829,6 +1850,34 @@ DECLARE fact record; link jsonb; away uuid[]; parts text[]; BEGIN
       AND u.archived_at IS NULL',link->>'out',link->>'tab',link->>'item'); END LOOP;
   RETURN QUERY EXECUTE 'SELECT x.place,sum(x.piece),sum(x.unit),bool_or(x.outs),sum(x.moved) FROM ('||array_to_string(parts,' UNION ALL ')||') x(place,piece,unit,outs,moved)
     WHERE x.place IS NOT NULL GROUP BY 1' USING t,e,c,of_item,own,away,r; END $$;
+
+-- 0346 whole; own equipment has no piece that could rest at its place: that changes by itself. While it is out or booked it
+-- stays, as before.
+CREATE OR REPLACE FUNCTION north_star_internal.unit_place_rests(place_link text,c uuid,of_unit uuid,goes uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
+  r uuid; u record; here record; there record; live record; BEGIN
+  SELECT p.release_id INTO STRICT r FROM platform.active_release_pointers p WHERE (p.tenant_id,p.environment_id)=(t,e);
+  u:=north_star_internal.unit_place_now(t,e,r,c,place_link,of_unit);
+  IF u.entity IS NULL THEN RETURN NULL; END IF;
+  IF goes=u.out_place THEN RETURN 'ownOut'; END IF;
+  -- An empty place has nothing resting on it; the new one is asked all the same.
+  IF u.place IS NOT NULL THEN
+    SELECT bool_or(f.state='inUse') AS away,bool_or(f.state='confirmed' AND upper(f.occupied_interval)>north_star_internal.booking_now()
+        OR f.state='hold' AND f.deadline>north_star_internal.booking_now()) AS booked INTO live
+      FROM platform.booking_resources d JOIN platform.booking_commitments f ON f.resource_key=d.resource_key
+      WHERE (d.tenant_id,d.environment_id,d.entity_id,d.record_id)=(t,e,u.entity,of_unit);
+    IF live.away THEN RETURN 'out'; END IF;
+    IF live.booked THEN RETURN 'booked'; END IF; END IF;
+  IF north_star_internal.own_equipment_stands(u.entity,of_unit) THEN RETURN NULL; END IF;
+  IF u.item IS NULL OR NOT EXISTS (SELECT FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,NULL) s WHERE s.moves>0) THEN RETURN NULL; END IF;
+  IF u.own='' THEN RETURN 'number'; END IF;
+  SELECT s.pieces,s.units INTO here FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,u.own) s WHERE s.place=u.place;
+  SELECT s.pieces,s.units INTO there FROM north_star_internal.unit_place_counts(t,e,r,c,u.item,u.own) s WHERE s.place=goes;
+  -- This unit is one of those that name the old place: with fewer pieces than units, one has left.
+  IF u.place IS NOT NULL AND here.pieces>=here.units THEN RETURN 'stockHere'; END IF;
+  IF goes IS NOT NULL AND coalesce(there.pieces,0)<coalesce(there.units,0)+1 THEN RETURN 'stockNotThere'; END IF;
+  RETURN NULL; END $$;
 
 -- 0352 whole; own equipment needs none of the pieces that lie there, and takes none from the others (T3).
 CREATE OR REPLACE FUNCTION north_star_internal.booking_kind_unstocked(t uuid,e uuid,keys uuid[],stopped uuid[],coming uuid[],at_item uuid,at_place uuid,back numeric,numbers jsonb)

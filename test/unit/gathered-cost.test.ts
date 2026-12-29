@@ -186,7 +186,11 @@ test('every refusal of the ledger has its words, and what is left out is named',
         otherCompany: 10800,
         running: 1,
       },
-      later: [{ day: '2026-06-02', currency: 'CAD', amount: '12000' }],
+      later: [
+        { day: '2026-06-02', currency: 'CAD', scale: 2, amount: '12000' },
+        // Another currency has decimals of its own.
+        { day: '2026-06-03', currency: 'JPY', scale: 0, amount: '5000' },
+      ],
     },
     { currency: 'CAD', scale: 2 },
   );
@@ -201,6 +205,7 @@ test('every refusal of the ledger has its words, and what is left out is named',
     /3\.00 hours belong to another company/u,
     /One clock still runs/u,
     /CAD 120\.00 of 2026-06-02 is not in this figure/u,
+    /JPY 5000 of 2026-06-03 is not in this figure/u,
   ])
     assert.match(all, one);
 });
@@ -271,4 +276,21 @@ test('declareCostLines: the builder form and the AI drafter propose the same mem
     JSON.stringify(result).slice(0, 400),
   );
   assert.deepEqual(result.patch, built);
+});
+
+test('the company gives its hours a name of its own, and changes it', () => {
+  const lineOf = (design: Json) =>
+    gatheredLinesOf(design, entity(JOB)).find(({ kind }) => kind === 'hours');
+  assert.equal(lineOf(after)?.label, 'Hours');
+  const named = applied(after, { ...COST_LINES, hoursLabel: 'Shop time' });
+  assert.equal(named.status, 'applied', named.message);
+  assert.deepEqual(lineOf(named.authored), {
+    ...lineOf(after),
+    label: 'Shop time',
+  });
+  const alone: Json = { ...COST_LINES, hoursLabel: 'Shop time' };
+  delete alone.hours;
+  const refused = applied(after, alone);
+  assert.equal(refused.status, 'refused');
+  assert.match(refused.message!, /goes with the hours/u);
 });

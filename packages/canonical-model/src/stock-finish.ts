@@ -141,6 +141,8 @@ export interface CostTold {
   readonly later: readonly {
     readonly day: string;
     readonly currency: string;
+    /** Of its own currency, which need not be that of the record. */
+    readonly scale: number;
     readonly amount: string;
   }[];
 }
@@ -182,8 +184,8 @@ export function costTold(
         ]
       : []),
     ...later.map(
-      ({ day, currency, amount }) =>
-        `${finishMoney(amount, { currency, scale: plan.scale })} of ${day} is not in this figure.`,
+      ({ day, currency, scale, amount }) =>
+        `${finishMoney(amount, { currency, scale })} of ${day} is not in this figure.`,
     ),
   ];
 }
@@ -340,6 +342,8 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
   partsUnnamed:
     'Parts were taken for this record without recording their cost on it, so what these goods cost would be too low. Let the lines record part costs, put those parts back and take them again, then finish.',
   nothingNew: 'There is nothing new to put on its account.',
+  cancels:
+    'There is nothing to post here: the changes of its costs cancel each other on the same accounts. A finish still asks for each cost to be right. Press “Take waiting cost back” for all of it, then put the cost so far on its account again.',
   stillWaits:
     'Some of its cost waits on an account while it is being made. Take that back on its page first.',
   nothingWaits: 'Nothing of this record waits, so nothing can go back.',

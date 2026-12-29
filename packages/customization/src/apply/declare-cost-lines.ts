@@ -17,6 +17,7 @@ import { copyEngineButtons } from './engine-buttons.js';
 import { type Json, type Outcome, list, localOf, refusal } from './shared.js';
 
 type Patch = Extract<SingleCustomizationPatch, { kind: 'declareCostLines' }>;
+/** What the hours are called while a company gives them no name. */
 export const HOURS_LABEL = 'Hours';
 const active = (row: Json) => row.lifecycle !== 'retired';
 const target = (value: unknown) =>
@@ -52,9 +53,17 @@ function linesOf(authored: Json, patch: Patch): GatheredLine[] | string {
   const line = (suffix: string) => at(patch.entity, 'cost_line', suffix);
   const numbers = costFields(authored, patch.entity);
   const own = { hours: line('hours'), perHour: line('per_hour') };
+  if (patch.hoursLabel && !patch.hours)
+    return 'A name for the hours goes with the hours. Say that they go into the cost, or leave their name empty.';
   const lines: GatheredLine[] = [
     ...(patch.hours
-      ? [{ line: own.hours, label: HOURS_LABEL, kind: 'hours' as const }]
+      ? [
+          {
+            line: own.hours,
+            label: patch.hoursLabel ?? HOURS_LABEL,
+            kind: 'hours' as const,
+          },
+        ]
       : []),
     ...(patch.perHour
       ? [

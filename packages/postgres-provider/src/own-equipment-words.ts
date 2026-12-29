@@ -48,3 +48,31 @@ export function ownEquipmentSentence(message: string): string | undefined {
     return `It becomes equipment today, so it is ready on ${detail!} or later.`;
   return SENTENCES[code];
 }
+
+/** What the stock itself refuses for a person to put right, by its code;
+ * undefined for a fault, which stays one. */
+const STOCK: Readonly<Record<string, string>> = {
+  INVENTORY_ITEM_INACTIVE:
+    'The item this record stands for is archived. Restore it first.',
+  INVENTORY_ITEM_MERGED:
+    'The item this record stands for was merged into another one. Name that item on this record first.',
+  INVENTORY_LOCATION_INACTIVE:
+    'The place this record names is archived. Restore it, or name another place on this record first.',
+  INVENTORY_LEGAL_ENTITY_INACTIVE: 'This company is not active.',
+  INVENTORY_PERIOD_CLOSED:
+    'Stock is closed for today in this company. Reopen the stock period first.',
+  INVENTORY_ADJUSTMENT_APPROVAL_REQUIRED:
+    'This company wants an approval for a stock adjustment of this size, which cannot be asked for from here.',
+  INVENTORY_TRACKING_NUMBER_REQUIRED:
+    'Its item is followed by number, and this record has none. Fill it in first.',
+  INVENTORY_TRACKING_NUMBER_NOT_TRACKED:
+    'Its item is no longer followed by number, and this piece left stock with one. Follow the item by number again first.',
+  INVENTORY_TRACKING_NUMBER_INVALID:
+    'A lot or serial number has 1 to 80 visible characters.',
+  INVENTORY_TRACKING_UNIT_DUPLICATE:
+    'A piece with this number is in stock already.',
+  INVENTORY_TRACKING_SWITCH_OFF:
+    'This company does not follow lots and serial numbers. The owner turns that on in the settings first.',
+};
+export const ownEquipmentStockSentence = (code: string): string | undefined =>
+  STOCK[code];

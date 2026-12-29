@@ -10,13 +10,16 @@ import type { Pool, PoolConfig } from 'pg';
 import type { LayoutDefinition } from '../../packages/canonical-model/src/layout.js';
 import { allPopupOptions } from '../../packages/canonical-model/src/popup-actions.js';
 import {
+  draftSlotStock,
   draftStockedBooking,
+  slotStockTargets,
   type CustomizationPatch,
 } from '../../packages/customization/src/index.js';
 import {
   popupCommand,
   popupOptionId,
 } from '../../packages/customization/src/popup-revision.js';
+import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { engineGateway } from './engine-press.js';
 import { finishBase, finishChange, finishWorld } from './finish-world.js';
@@ -41,7 +44,23 @@ export function ownEquipmentDesign() {
     outLink: 'Out at',
   });
   assert.ok(booking);
-  let design: Json = changed(making, booking as CustomizationPatch);
+  // The company lets the place of a unit change on a saved record.
+  const [role] = slotStockTargets(changed(making, booking));
+  let design: Json = changed(making, {
+    kind: 'changeSet',
+    patches: [
+      ...(booking as unknown as { patches: readonly CustomizationPatch[] })
+        .patches,
+      ...draftSlotStock([role!], {
+        action: 'linkStock',
+        slotId: role!.slotId,
+        item: `${ns}relation.${UNIT}_stock_item`,
+        location: `${ns}relation.${UNIT}_available_at`,
+        outLocation: `${ns}relation.${UNIT}_out_at`,
+        placeChanges: true,
+      }),
+    ],
+  });
   const put = (kind: Act) => {
     const option = allPopupOptions(design as unknown as LayoutDefinition).find(
       (one) =>
@@ -218,9 +237,49 @@ export async function ownEquipmentWorld(
     role: 'equipment',
     values: {},
   });
+  /** "Kept at" of a saved unit, changed as its page does. */
+  const keptAt = async (unit: string, target: string) => {
+    const operationId = `${ns}operation.${UNIT}_available_at_change_place`;
+    const input = {
+      recordId: unit,
+      expectedRevision: (await w.world.read(UNIT, unit)).revision,
+      target,
+    };
+    const { entry, operationGateway, operationMediation } = w.runtime;
+    const done = await entry.run(w.manager, (view) =>
+      operationGateway.invoke(
+        view,
+        {
+          schemaVersion: SEMANTIC_OPERATION_REQUEST_VERSION,
+          operationId,
+          input,
+          idempotencyKey: randomUUID(),
+          confirmationGrant: operationMediation.issueConfirmationGrant(
+            view,
+            operationId,
+            input,
+          ),
+        },
+        operationMediation.issueInvocation(view, 'UI', COMPANY),
+      ),
+    );
+    assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+  };
+  /** Pieces and units the program counts at each place, by the place. */
+  const counted = async (item: string, number: string | null) =>
+    w.scoped(async (db, release) => {
+      const { rows } = await db.query<{ place: string; counts: string }>(
+        `SELECT place::text,trim_scale(pieces)::text||' for '||units::text AS counts
+           FROM north_star_internal.unit_place_counts($1,$2,$3,$4,$5,$6) WHERE pieces<>0 OR units<>0`,
+        [tenant, environment, release, company, item, number],
+      );
+      return Object.fromEntries(rows.map((r) => [r.place, r.counts]));
+    });
   return {
     ...w,
     u,
+    keptAt,
+    counted,
     read,
     agreed,
     register,

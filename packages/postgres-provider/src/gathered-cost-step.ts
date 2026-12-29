@@ -49,6 +49,8 @@ interface WayLine {
   readonly currency?: string;
   readonly accountName?: string | null;
   readonly waitsName?: string | null;
+  /** What it was called when it was chosen. */
+  readonly label?: string;
 }
 interface Ways {
   readonly revision: number;
@@ -84,7 +86,11 @@ interface WaitPlan {
   readonly scale: number;
   readonly total: string;
   readonly nothingLeft: boolean;
-  readonly told: CostTold;
+  /** Null, with the reason, while the other figures cannot be worked out. */
+  readonly told: CostTold | null;
+  readonly problem: string | null;
+  /** Its costs changed, and on the accounts nothing did. */
+  readonly cancels: boolean;
   readonly rows: readonly {
     readonly code: string;
     readonly label: string;
@@ -262,7 +268,9 @@ export function gatheredCostEngines(options: {
         ...design,
       ];
       const labelOf = (id: string) =>
-        named.find(({ line }) => line === id)?.label ?? 'A cost taken off';
+        named.find(({ line }) => line === id)?.label ??
+        now?.lines.find(({ line }) => line === id)?.label ??
+        'A cost taken off';
       const account = (id: string | undefined) => {
         const found = accounts.find((one) => one.id === id);
         return found ? `${found.code} ${found.label}` : '';
@@ -293,8 +301,11 @@ export function gatheredCostEngines(options: {
       });
       if (!filled) {
         // What is chosen now, else every line, with no account named for anybody.
+        // One that left the design is told above, and cannot be chosen again.
         const lines: readonly WayLine[] =
-          now?.lines ?? named.map(({ line }) => ({ line }));
+          now?.lines.filter(({ line }) =>
+            named.some((one) => one.line === line),
+          ) ?? named.map(({ line }) => ({ line }));
         return {
           kind: 'ask',
           parts: [
@@ -358,7 +369,12 @@ export function gatheredCostEngines(options: {
       const chosen: WayLine[] = [];
       for (const one of linesOf(answers)) {
         const own = named.find(({ line }) => line === one.line);
-        if (!own || chosen.some(({ line }) => line === own.line))
+        if (!own)
+          return refused(
+            'line',
+            `“${labelOf(one.line ?? '')}” is no longer a cost of this record type. Take its line off.`,
+          );
+        if (chosen.some(({ line }) => line === own.line))
           return refused('line');
         const amount = one.value?.replace(',', '.');
         const wants = own.kind === 'perHour' || own.kind === 'percent';
@@ -488,13 +504,19 @@ export function gatheredCostEngines(options: {
         } catch (error) {
           return whyNot(error);
         }
+        // Why the rest cannot be told stops nothing that goes back.
+        const told = plan.told
+          ? costTold(plan.told, plan)
+          : [stockFinishSentence(plan.problem ?? '') ?? ''].filter(Boolean);
         // What goods carry too much is named here too: nothing takes it back.
         if (!plan.rows.length)
           return refused(
             'nothing',
             [
-              'There is nothing new to put on its account.',
-              ...costTold(plan.told, plan),
+              stockFinishSentence(
+                `stockFinish.${plan.cancels ? 'cancels' : 'nothingNew'}`,
+              )!,
+              ...told,
             ].join(' '),
           );
         const money = (minor: string) => finishMoney(minor, plan);
@@ -549,7 +571,12 @@ export function gatheredCostEngines(options: {
                       'Nothing is left to finish here, so nothing is added and what still waits goes back.',
                     ]
                   : []),
-                ...costTold(plan.told, plan),
+                ...(act === 'back' && typed
+                  ? [
+                      'A part is taken from what waits as a whole, not from one bill. Putting the cost so far on its account again sets each cost right.',
+                    ]
+                  : []),
+                ...told,
               ],
             },
           ],

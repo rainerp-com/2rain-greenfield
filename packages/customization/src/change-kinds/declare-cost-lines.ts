@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
 import type { GatheredLine } from '../../../canonical-model/src/gathered-cost.js';
-import { applyCostLines, costLineHosts } from '../apply/declare-cost-lines.js';
+import {
+  applyCostLines,
+  costLineHosts,
+  HOURS_LABEL,
+} from '../apply/declare-cost-lines.js';
 import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
@@ -25,6 +29,8 @@ export const CostLinesPatch = z.strictObject({
   kind: z.literal('declareCostLines'),
   entity: draftId,
   hours: z.literal('yes').optional(),
+  /** What the company calls those hours; without it, "Hours". */
+  hoursLabel: name.optional(),
   /** What an amount for each hour is called, for example overhead. */
   perHour: name.optional(),
   percent: name.optional(),
@@ -52,7 +58,7 @@ export const costLinesKind = defineChangeKind({
     code: 'CUSTOMIZE_COST_LINES_INVALID',
     repairable: true,
     rules: [
-      'declareCostLines names a listed record type and states every cost beside parts and bills that goes into what it makes; what is left out is taken off, and it is refused when it changes nothing or names none. hours and perHour only where the type is listed with hours true. percent and percentOf stand together. fields takes the listed numbers.',
+      'declareCostLines names a listed record type and states every cost beside parts and bills that goes into what it makes; what is left out is taken off, and it is refused when it changes nothing or names none. hours and perHour only where the type is listed with hours true. hoursLabel only with hours. percent and percentOf stand together. fields takes the listed numbers.',
     ],
   },
   replayEntity: (patch) => patch.entity,
@@ -69,7 +75,7 @@ export const costLinesKind = defineChangeKind({
   drafter: {
     input: CostLinesPatch.omit({ buttons: true }),
     guidance:
-      'Use declareCostLines when what a record type makes should cost more than its parts and bills: "our own hours belong in the cost of what we build", "add 15 an hour for the shop", "add 10 % for small material", "add the amount in this field". hours "yes" takes the hours clocked on the record at the cost rate of their work; rates that name a person never go into the books, so rates for work must be allowed first (declareLabourCost with forWork). perHour is the name of an amount for each of those hours, percent the name of a percentage and percentOf what it is taken of. fields are numbers of the record, which a formula or a calculation of the company may fill. It names no account and no amount: on a record’s page somebody who sets the company’s stock accounts then chooses, from a day on, which line this company uses, the account each one leaves, how much an hour or how many percent, and an account the cost waits on while something is being made. Until then nothing changes. It gives nobody a right and posts nothing.',
+      'Use declareCostLines when what a record type makes should cost more than its parts and bills: "our own hours belong in the cost of what we build", "add 15 an hour for the shop", "add 10 % for small material", "add the amount in this field". hours "yes" takes the hours clocked on the record at the cost rate of their work; rates that name a person never go into the books, so rates for work must be allowed first (declareLabourCost with forWork). hoursLabel is what the company calls those hours, when it has its own word for them. perHour is the name of an amount for each of those hours, percent the name of a percentage and percentOf what it is taken of. fields are numbers of the record, which a formula or a calculation of the company may fill. It names no account and no amount: on a record’s page somebody who sets the company’s stock accounts then chooses, from a day on, which line this company uses, the account each one leaves, how much an hour or how many percent, and an account the cost waits on while something is being made. Until then nothing changes. It gives nobody a right and posts nothing.',
     examples: [
       {
         kind: 'declareCostLines',
@@ -92,6 +98,18 @@ export const costLinesKind = defineChangeKind({
         control: 'select',
         options: () => [{ value: 'yes', label: 'Yes' }],
         now: (offer) => (lineOf(offer, 'hours') ? 'yes' : ''),
+        shown: (offer) => of(offer).hours,
+      },
+      {
+        name: 'hoursLabel',
+        label:
+          'What do you call those hours, for example Shop time? Left empty: Hours.',
+        control: 'text',
+        maxLength: 60,
+        now: (offer) => {
+          const label = lineOf(offer, 'hours')?.label ?? '';
+          return label === HOURS_LABEL ? '' : label;
+        },
         shown: (offer) => of(offer).hours,
       },
       {

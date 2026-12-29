@@ -53,7 +53,10 @@ import type {
   StepRefused,
   StepThing,
 } from './step-engines.js';
-import { ownEquipmentSentence } from './own-equipment-words.js';
+import {
+  ownEquipmentSentence,
+  ownEquipmentStockSentence,
+} from './own-equipment-words.js';
 import type { TrustedActorEnvelopeIssuer } from './trust/trusted-actor-envelope.js';
 
 type Act = 'become' | 'back';
@@ -187,6 +190,8 @@ export function ownEquipmentEngines(options: {
         )
       )
         return no('refused', posting.message.slice(posting.code.length + 2));
+      const stock = ownEquipmentStockSentence(posting.code);
+      if (stock) return no('refused', stock);
     }
     throw error;
   };

@@ -747,8 +747,8 @@
       "name": "merge-asset-in-the-books",
       "claim": "A record that is a fixed asset still in the books is not merged away. The mutant asks for disposed ones.",
       "file": "db/migrations/0402_made_cost.sql",
-      "original": "AND f.disposed_on IS NULL)\n",
-      "replacement": "AND f.disposed_on IS NOT NULL)\n",
+      "original": "AND f.disposed_on IS NULL AND f.withdrawn_at IS NULL)\n",
+      "replacement": "AND f.disposed_on IS NOT NULL AND f.withdrawn_at IS NULL)\n",
       "test": {
         "files": ["test/postgres/merge-records.test.ts"]
       },
