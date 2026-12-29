@@ -39,6 +39,12 @@ import { outsideViewSentences } from '../../packages/customization/src/outside-v
 import { STAFF_KINDS_AFTER_OWN_REVIEW } from '../../packages/postgres-provider/src/staff-review-kinds.js';
 import { pageManifest } from '../helpers/first-page-fixture.js';
 import {
+  clockedJobs,
+  COST_LINES,
+  madeCostDesign,
+  SETUP,
+} from '../helpers/made-cost-designs.js';
+import {
   ESTIMATE,
   JOB,
   MACHINE,
@@ -1234,6 +1240,100 @@ test('a cost that a step puts on a line is offered neither there nor in a total 
     // Nor after the step is off, and what put it there is said.
     assert.ok(!offeredAfter(off, on, off).includes(id), id);
     assert.equal(once(off, on, off).find((one) => one.id === id)?.by, what);
+  }
+});
+
+test('a number that goes into the cost of what is made is offered neither itself, nor copied on, nor after that is off', () => {
+  // The company names which number of its record goes into that cost.
+  const [before, after] = [clockedJobs(), madeCostDesign()] as Json[];
+  assert.ok(offeredIn(before!).includes(SETUP));
+  assert.ok(!offeredIn(after!).includes(SETUP), 'the cost line is offered');
+  // What is copied from it tells it as well.
+  const number = offeredIn(after!).find((id) => id.endsWith('_unit_rate'))!;
+  assert.equal(typeof number, 'string');
+  const copied = {
+    ...after,
+    lineFills: [
+      { label: 'Pass on', amounts: [{ from: SETUP, to: number }] },
+      ...((after!.lineFills ?? []) as Json[]),
+    ],
+  };
+  assert.ok(!offeredIn(copied).includes(number));
+  // Its records keep what was put there while it counted.
+  const off = customization.applyCustomizationPatches(after!, [
+    { ...COST_LINES, fields: [] } as never,
+  ]) as { status: string; authored: Json };
+  assert.equal(off.status, 'applied', JSON.stringify(off).slice(0, 300));
+  assert.ok(offeredAfter(off.authored).includes(SETUP));
+  assert.ok(!offeredAfter(off.authored, after, off.authored).includes(SETUP));
+  assert.equal(
+    once(off.authored, after, off.authored).find(({ id }) => id === SETUP)?.by,
+    'the cost line “Setup cost”',
+  );
+  // An operation that is retired counts nothing.
+  const retired = {
+    ...after,
+    operations: (after!.operations as Json[]).map((one) =>
+      (one.documentPosting as Json | undefined)?.gathers
+        ? { ...one, lifecycle: 'retired' }
+        : one,
+    ),
+  };
+  assert.ok(offeredIn(retired).includes(SETUP));
+});
+
+test('a number that goes into the cost of what is made is kept from lines, links, totals and pictures alike', () => {
+  const plain = made(usedMachine, {
+    kind: 'changeSet',
+    patches: documentFieldMembers(entity(MACHINE), 'Site picture', {
+      maxCount: 1,
+      accepted: 'images',
+    }),
+  });
+  // A design whose read gives a total that is worked out when it is read.
+  const TOTAL = field(`${JOB}_hours_done`);
+  for (const query of plain.queries as Json[])
+    if (query.queryId === `northstar.app:query.${JOB}_get`)
+      (query.selections as Json[]).push({ field: { targetId: TOTAL } });
+  const PICTURE = outsideTypes(plain).find(
+    (t) => t.entityId === entity(MACHINE),
+  )!.pictures[0]!.id;
+  const counts = (fieldId: string, more: Json = {}): Json => ({
+    ...plain,
+    operations: [
+      ...(plain.operations as Json[]),
+      {
+        documentPosting: {
+          gathers: { lines: [{ kind: 'field', fieldId, label: 'Setup' }] },
+        },
+      },
+    ],
+    ...more,
+  });
+  const offered = (design: Json, former?: ReturnType<typeof lived>) =>
+    outsideTypes(design, former).flatMap((t) => [
+      ...t.pictures.map(({ id }) => id),
+      ...[t, ...t.lines].flatMap((one) =>
+        [...one.fields, ...one.linked].map(({ id }) => id),
+      ),
+    ]);
+  for (const [what, id, design] of [
+    ['a line', HOURS, counts(HOURS)],
+    ['a total of it', TOTAL, counts(HOURS)],
+    ['a link of the record', through(MACHINE_OF_JOB, REMARK), counts(REMARK)],
+    ['a link of a line', through(MACHINE_OF_TASK, REMARK), counts(REMARK)],
+    [
+      'a picture',
+      PICTURE,
+      counts(REMARK, {
+        ownCompanyBills: [{ copies: [{ from: REMARK, to: PICTURE }] }],
+      }),
+    ],
+  ] as const) {
+    assert.ok(offered(plain).includes(id), `${what} is offered without it`);
+    assert.ok(!offered(design).includes(id), what);
+    // Nor after it counts no more.
+    assert.ok(!offered(plain, lived(plain, design)).includes(id), what);
   }
 });
 

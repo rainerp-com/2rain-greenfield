@@ -228,6 +228,7 @@ export const reachabilityProducers = [
     'test/unit/task-sections.test.ts',
     'test/unit/verification-sentence-ports.test.ts',
     'test/unit/company-code.test.ts',
+    'test/unit/bill-first-chain.test.ts',
     'test/unit/outside-page-stored.test.ts',
   ]),
   nodeProducer('unit-4', 'unit', 'test:unit:core:4', [
@@ -349,6 +350,7 @@ export const reachabilityProducers = [
     'test/unit/tax-proofs.test.ts',
     'test/unit/web-surface-hex-literal-ratchet.test.ts',
     'test/unit/picture.test.ts',
+    'test/unit/rate-asks.test.ts',
     'test/unit/outside-view-customize.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
@@ -411,7 +413,8 @@ export const reachabilityProducers = [
     'test/unit/own-page-drawn.test.ts',
     'test/unit/ready-made-set-sources.test.ts',
     'test/unit/stock-source-own-documents.test.ts',
-    'test/unit/pressed-words.test.ts',
+    'test/unit/gathered-cost.test.ts',
+    'test/unit/same-record.test.ts',
   ]),
   nodeProducer('unit-7', 'unit', 'test:unit:core:7', [
     'test/unit/part-pairs-9.test.ts',
@@ -472,7 +475,8 @@ export const reachabilityProducers = [
     'test/unit/time-clock-web.test.ts',
     'test/unit/withheld-list-names.test.ts',
     'test/unit/brought-buttons-saved.test.ts',
-    'test/unit/small-picture.test.ts',
+    'test/unit/tax-in-cost.test.ts',
+    'test/unit/pressed-words.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',
@@ -532,6 +536,7 @@ export const reachabilityProducers = [
     'test/unit/stored-set-replay.test.ts',
     'test/unit/ui-gaps-1.test.ts',
     'test/unit/work-log-web.test.ts',
+    'test/unit/starter-bill-first.test.ts',
     'test/unit/outside-page.test.ts',
   ]),
   nodeProducer('unit-9', 'unit', 'test:unit:core:9', [
@@ -593,6 +598,7 @@ export const reachabilityProducers = [
     'test/unit/supplier-tax-design.test.ts',
     'test/unit/unit-exchange-page.test.ts',
     'test/unit/work-plan-read.test.ts',
+    'test/unit/small-picture.test.ts',
   ]),
   nodeProducer('unit-10', 'unit', 'test:unit:core:10', [
     'test/unit/part-pairs-7.test.ts',

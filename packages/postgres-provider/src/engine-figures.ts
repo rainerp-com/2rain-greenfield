@@ -160,6 +160,8 @@ export async function engineTotals(
   plan: EngineFigurePlan | null,
   totals: readonly string[] | undefined,
   statement: {
+    /** What stands ahead of it, with its `WITH`; empty where nothing does. */
+    readonly ahead: string;
     readonly from: string;
     readonly where: string;
     readonly values: readonly unknown[];
@@ -170,7 +172,7 @@ export async function engineTotals(
   for (const fieldId of totals) {
     const { sql, unit } = plan!.value(fieldId)!;
     const { rows } = await client.query<{ in: string | null; value: string }>(
-      `SELECT ${unit ?? 'NULL::text'} AS "in", trim_scale(sum(${sql}))::text AS value
+      `${statement.ahead}SELECT ${unit ?? 'NULL::text'} AS "in", trim_scale(sum(${sql}))::text AS value
          ${statement.from} WHERE ${statement.where} AND ${sql} IS NOT NULL GROUP BY 1 ORDER BY 1`,
       [...statement.values],
     );

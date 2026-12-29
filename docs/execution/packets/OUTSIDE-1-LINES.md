@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: pull request
 
-## FOR THE OWNER, one sentence each, checked against migration `0407_outside_lines.sql`
+## FOR THE OWNER, one sentence each, checked against migration `0410_outside_lines.sql`
 - **Rights: no login, role or person gets one more.** No new login, role, table or function that a login may run. The five new functions below run only inside the ones that were there.
 - `outside_held` asks whether whoever opened the pages still has one right in this company; for a kind that all companies share, a role in one company alone is not enough.
 - `outside_reads_beside` works out, once for each design, where lines and linked records are kept. `outside_kept` and `outside_place_beside` take out what does not go out now.

@@ -34,8 +34,6 @@ const NAMED: Readonly<Record<string, (detail: string) => string>> =
       `Two taxes on this document are called “${name}”, so a printed figure cannot be told apart. Leave that tax out of “Tax as printed”. ${NOTHING}`,
     'tax.printedNotBorne': (name) =>
       `No line of this document bears “${name}”, but “Tax as printed” has an amount for it. Correct the tax code of a line, or the figure. ${NOTHING}`,
-    'billClaim.taxNotClaimed': (name) =>
-      `“${name}” is not claimed back in full, and this bill is for goods that were received. What such tax does to the cost of the goods is a question for your accountant, so this bill waits. ${NOTHING}`,
   });
 
 const overLimit = (detail: string) => {

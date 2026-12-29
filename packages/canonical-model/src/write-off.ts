@@ -1,5 +1,5 @@
 import type { OpenItemTypeBinding } from './open-item.js';
-import { WRITTEN_OFF_ROLE } from './record-members.js';
+import { WRITTEN_OFF_ROLES } from './record-members.js';
 import type { DesignIndex, StepOffer } from './step-catalog.js';
 
 /**
@@ -7,11 +7,13 @@ import type { DesignIndex, StepOffer } from './step-catalog.js';
  * off what will never be paid. It is an ordinary credit note a company makes in
  * Customize and names the account of; nothing else marks it. A credit that takes
  * back income, and money received, are none.
+ * MADE-COST-1: whatever kind of cost it is.
  */
 /** It goes there alone (`declareOpenItemPosting`); were there more beside it,
  * the stricter rules would still hold. */
 const costs = (roles: unknown): boolean =>
-  Array.isArray(roles) && roles.includes(WRITTEN_OFF_ROLE);
+  Array.isArray(roles) &&
+  WRITTEN_OFF_ROLES.some((role) => roles.includes(role));
 
 /** Whether a credit role a company picks writes off what a customer owes. */
 export const writesOffRole = (

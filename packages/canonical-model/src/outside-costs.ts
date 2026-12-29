@@ -3,6 +3,7 @@ import {
   designWrites,
   type FieldCopy,
 } from './design-writes.js';
+import { costLineFields } from './gathered-cost.js';
 import { standardCostFieldIds } from './item-costs.js';
 import {
   fieldLabels,
@@ -16,10 +17,11 @@ import {
 } from './starting-value-schema.js';
 
 /**
- * OUTSIDE-1: which fields tell what an item costs to buy: in one design, and
- * in all the releases a company had live before it. A value stays in its field
- * when the rule, button, step, fill, exchange or bill that wrote it is taken
- * off, so what once held a cost is known by walking those releases in order.
+ * OUTSIDE-1: which fields tell what an item costs to buy, or what goes into the
+ * cost of what is made: in one design, and in all the releases a company had
+ * live before it. A value stays in its field when the rule, button, step, fill,
+ * exchange or bill that wrote it is taken off, so what once held a cost is known
+ * by walking those releases in order.
  *
  * What nobody can know this way: a cost that a person typed, that stands in a
  * text, or that a company's own code wrote: a calculation or a rule beside a
@@ -40,6 +42,8 @@ export const NO_FORMER_COSTS: FormerCosts = new Map();
 /** What the question reads of a design, and nothing else of it. */
 export interface CostParts {
   readonly entities: readonly Row[];
+  /** The numbers that go into the cost of what a record makes (MADE-COST-1). */
+  readonly costLines: ReturnType<typeof costLineFields>;
   readonly fields: readonly Row[];
   readonly calculatedDisplayFields: readonly Row[];
   readonly derivedDecimals: readonly Row[];
@@ -97,6 +101,7 @@ export function fillsOf(
 export function costPartsOf(def: unknown): CostParts {
   return {
     entities: rows(def, 'entities').map(({ entityId }) => ({ entityId })),
+    costLines: costLineFields(def),
     fields: rows(def, 'fields')
       .filter(({ tellsFieldId }) => typeof tellsFieldId === 'string')
       .map(({ fieldId, tellsFieldId }) => ({ fieldId, tellsFieldId })),
@@ -111,6 +116,11 @@ export function costPartsOf(def: unknown): CostParts {
 
 const standardCosts = ({ entities }: CostParts): readonly string[] =>
   entities.flatMap(({ entityId }) => standardCostFieldIds(String(entityId)));
+/** What the design itself says is a cost: every other one follows from these. */
+const saidToCost = (parts: CostParts): readonly string[] => [
+  ...standardCosts(parts),
+  ...parts.costLines.map(({ fieldId }) => fieldId),
+];
 const markedUp = (parts: CostParts) =>
   startsOf(parts).filter(
     ({ bands, percent }) => bands !== undefined || percent !== undefined,
@@ -141,15 +151,16 @@ function toldBy(
 }
 
 /**
- * What an item costs to buy, and every value that tells it. A price made
- * of a cost and a mark-up, from a table or one percentage for all, is what a
- * customer pays, so it may be shown; the mark-up beside it may not, for the two
- * together tell the cost, and neither may what says where the price came from.
+ * What an item costs to buy or to make, and every value that tells it. A price
+ * made of a cost and a mark-up, from a table or one percentage for all, is what
+ * a customer pays, so it may be shown; the mark-up beside it may not, for the
+ * two together tell the cost, and neither may what says where the price came
+ * from.
  */
 export function costsAndWhatTellsThem(def: unknown): ReadonlySet<string> {
   const parts = costPartsOf(def);
   return toldBy(parts, [
-    ...standardCosts(parts),
+    ...saidToCost(parts),
     ...markedUp(parts).flatMap(markUpFields),
   ]);
 }
@@ -161,11 +172,13 @@ export function costsAndWhatTellsThem(def: unknown): ReadonlySet<string> {
  */
 export function costsAfter(parts: CostParts, before: FormerCosts): FormerCosts {
   const own = new Set(standardCosts(parts));
-  const told = toldBy(parts, [...own, ...before.keys()]);
+  const told = toldBy(parts, [...saidToCost(parts), ...before.keys()]);
   if (told.size === before.size) return before;
   const labels = fieldLabels(parts);
   const by = (id: string): string => {
     if (own.has(id)) return 'the item itself';
+    const line = parts.costLines.find(({ fieldId }) => fieldId === id);
+    if (line) return `the cost line “${line.label}”`;
     const copy = parts.copies.find(
       ({ from, to }) => to === id && told.has(from),
     );

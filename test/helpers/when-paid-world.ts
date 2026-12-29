@@ -537,6 +537,7 @@ const CHART = [
   ['1100', 'receivable'],
   ['1200', 'inventory_asset'],
   ['1300', 'tax_recoverable'],
+  ['1410', 'other_current_asset'],
   ['1400', 'prepaid_expense'],
   ['1500', 'fixed_asset'],
   ['1550', 'accumulated_depreciation'],
@@ -560,6 +561,8 @@ const CHART = [
 ] as const;
 /** The account goods wait on between their arrival and their bill. */
 export const CLEARING = '2250';
+/** Hours and the like wait here before they go into goods (MADE-COST-1). */
+export const BEING_BUILT = '1410';
 
 /** Another company beside `on`, with books and a chart of its own, that keeps
  * its stock in the books. */

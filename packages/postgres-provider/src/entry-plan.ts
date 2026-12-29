@@ -32,6 +32,7 @@ import type { PoolClient } from 'pg';
 import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 
 import {
+  billsItsArrival,
   issuePlanned,
   postsItsRecord,
   type CompiledLinkedStep,
@@ -99,7 +100,18 @@ export function listEntries(
       operation && 'openItem' in operation ? operation.openItem : undefined;
     if (isOpenItemIssue(binding)) {
       if (!binding.item.posting) continue;
-      if (!issuePlanned(binding.item)) return null;
+      // BILL-FIRST-1: a supplier's bill beside the arrival it clears, which
+      // this list makes; the database reads which one it is (0407).
+      if (
+        !issuePlanned(
+          binding.item,
+          billsItsArrival(
+            steps.map((step) => step.compiled),
+            compiled,
+          ),
+        )
+      )
+        return null;
       series.push(binding.item.number.sequenceId);
     } else if (
       operation &&

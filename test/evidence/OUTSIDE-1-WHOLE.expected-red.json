@@ -5,7 +5,7 @@
     {
       "name": "outside-whole-picture-of-another-customer",
       "claim": "A customer gets no picture of a record of another customer.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "    IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, bare, NULL, one, false, whose) #> '{records,0}' IS NULL THEN RETURN NULL; END IF;\n    SELECT c.copy INTO answer FROM north_star_internal.outside_copies(d.tenant_id, d.environment_id, d.company_id, place, picture, ARRAY[one]) c;\n    -- The record can go to somebody else between these two, and get a new picture.\n    IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, bare, NULL, one, false, whose) #> '{records,0}' IS NULL THEN RETURN NULL; END IF;\n",
       "replacement": "    SELECT c.copy INTO answer FROM north_star_internal.outside_copies(d.tenant_id, d.environment_id, d.company_id, place, picture, ARRAY[one]) c;\n",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "outside-whole-picture-record-asked-again",
       "claim": "A record that goes to another customer while its picture is read gives none.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "    -- The record can go to somebody else between these two, and get a new picture.\n    IF north_star_internal.outside_read(d.tenant_id, d.environment_id, d.company_id, bare, NULL, one, false, whose) #> '{records,0}' IS NULL THEN RETURN NULL; END IF;\n",
       "replacement": "",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "outside-whole-picture-session-asked-again",
       "claim": "A session that ends while a picture is read gives none.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\nCREATE FUNCTION platform.customer_picture(",
       "replacement": " THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\nCREATE FUNCTION platform.customer_picture(",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "outside-whole-copies-by-customer",
       "claim": "The worker reads no picture of a customer for whom nobody is let in.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format(' AND r.%I = ANY($7)', place #>> '{customer,by}')",
       "replacement": "''",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "outside-whole-copies-by-company",
       "claim": "Somebody let in at another company makes no copy here.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "(a.tenant_id, a.environment_id, a.company_id, a.customer_type) = (d.tenant_id, d.environment_id, d.company_id, $2)",
       "replacement": "(a.tenant_id, a.environment_id, a.customer_type) = (d.tenant_id, d.environment_id, $2)",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-whole-copies-end-with-the-access",
       "claim": "A small copy goes when nobody has access any more.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "     AND a.ended_at IS NULL AND a.restore_generation",
       "replacement": "     AND a.restore_generation",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "outside-whole-copies-restore-number",
       "claim": "An access of another restore number makes no copy.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": " AND a.restore_generation = r.restore_generation\n$$;",
       "replacement": "\n$$$$;",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "outside-whole-worker-changed-alone",
       "claim": "The condition of the worker is not changed without that of the reader.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = ANY($7)', place #>> '{customer,by}') END;",
       "replacement": "format(' AND r.%I IS NOT FALSE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = ANY($7)', place #>> '{customer,by}') END;",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "outside-whole-reader-changed-alone",
       "claim": "The condition of the reader is not changed without that of the worker.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "format(' AND r.%I IS NOT FALSE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "outside-whole-originals-of-who-was-let-in",
       "claim": "The clean-up login reads no original of a customer nobody let in, whatever place it hands in.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records,\n        CASE WHEN d.audience <> 'everyone' THEN north_star_internal.outside_customers_in(d, x.value #>> '{place,customer,type}') END)) o",
       "replacement": "records) o",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "outside-whole-address-in-words",
       "claim": "An owner reads in the terms that a field is an address, and who can read it.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "a.value ? 'isAddress' AND $2 IN",
       "replacement": "false AND $2 IN",
       "test": {

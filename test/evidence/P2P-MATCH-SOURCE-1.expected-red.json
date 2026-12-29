@@ -5,9 +5,9 @@
     {
       "name": "posted-source-tenant",
       "claim": "Reject the wrong tenant before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
-      "original": "a.tenant_id=north_star_internal.trusted_tenant_id()",
-      "replacement": "true",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "a.tenant_id=north_star_internal.trusted_tenant_id()\n",
+      "replacement": "true\n",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
@@ -23,9 +23,9 @@
     {
       "name": "posted-source-environment",
       "claim": "Reject the wrong environment before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
-      "original": "a.environment_id=north_star_internal.trusted_environment_id()",
-      "replacement": "true",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "a.environment_id=north_star_internal.trusted_environment_id()\n      AND a.company_id",
+      "replacement": "true\n      AND a.company_id",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
@@ -41,9 +41,9 @@
     {
       "name": "posted-source-company",
       "claim": "Reject the wrong company before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
-      "original": "a.company_id=p_company",
-      "replacement": "true",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "a.company_id=p_company\n",
+      "replacement": "true\n",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
@@ -59,7 +59,7 @@
     {
       "name": "posted-source-measure",
       "claim": "Reject the wrong measure before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "a.measure_id=p_measure",
       "replacement": "true",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "posted-source-link",
       "claim": "Reject the wrong link before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "a.link_id=p_link",
       "replacement": "true",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "posted-source-delivery",
       "claim": "Reject the wrong delivery before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "a.target_header_id=p_delivery",
       "replacement": "true",
       "test": {
@@ -113,9 +113,9 @@
     {
       "name": "posted-source-delivery-line",
       "claim": "Reject the wrong delivery line before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
-      "original": "a.target_line_id=p_line",
-      "replacement": "true",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "a.target_line_id=p_line\n",
+      "replacement": "true\n",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
@@ -131,7 +131,7 @@
     {
       "name": "posted-source-order",
       "claim": "Reject the wrong order before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "a.source_parent_id=p_order",
       "replacement": "true",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "posted-source-order-line",
       "claim": "Reject the wrong order line before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "a.source_line_id=p_order_line",
       "replacement": "true",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "posted-source-delivery-entity",
       "claim": "Reject the wrong delivery entity before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "m.source_entity_id=p_delivery_entity",
       "replacement": "true",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "posted-source-delivery-line-entity",
       "claim": "Reject the wrong delivery line entity before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "m.source_line_entity_id=p_line_entity",
       "replacement": "true",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "posted-source-order-entity",
       "claim": "Reject the wrong order entity before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "m.cost_object_entity_id=p_order_entity",
       "replacement": "true",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "posted-source-item",
       "claim": "Reject the wrong item before returning any posted cost.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "m.item_id=p_item",
       "replacement": "true",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "posted-source-retired",
       "claim": "A retirement closes the source even before its mirror journal.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "WHERE (retired.tenant_id,retired.environment_id,retired.company_id,retired.movement_id)=",
       "replacement": "WHERE false AND (retired.tenant_id,retired.environment_id,retired.company_id,retired.movement_id)=",
       "test": {
@@ -257,9 +257,9 @@
     {
       "name": "posted-source-undo",
       "claim": "Ignore allocations undone before the final confirmation.",
-      "file": "db/migrations/0171_match_posted_source.sql",
-      "original": "WHERE undo.compensates=a.allocation_id",
-      "replacement": "WHERE false AND undo.compensates=a.allocation_id",
+      "file": "db/migrations/0407_bill_first.sql",
+      "original": "\n        WHERE undo.compensates=a.allocation_id",
+      "replacement": "\n        WHERE false AND undo.compensates=a.allocation_id",
       "test": {
         "files": ["test/postgres/staff-booked-inflow.test.ts"],
         "namePattern": "a signed-in owner publishes the first accounting receipt and staff book its inventory and clearing once"
@@ -275,7 +275,7 @@
     {
       "name": "posted-source-unique",
       "claim": "Refuse ambiguous allocations before filtering on an order.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "WHERE a.origins=1",
       "replacement": "WHERE a.origins>=1",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "posted-source-allocated",
       "claim": "The allocation and movement quantities agree.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "m.quantity_delta=a.quantity",
       "replacement": "true",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "posted-source-unit",
       "claim": "The allocation and movement units agree.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "m.base_unit_id=a.unit_id",
       "replacement": "true",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "posted-source-quantity",
       "claim": "An entitlement cannot silently change the posted quantity.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "r.base_unit_id,r.quantity)=",
       "replacement": "r.base_unit_id,m.quantity_delta)=",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "posted-source-credit",
       "claim": "The ledger credit must equal the stored amount.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "l.amount=r.amount_minor",
       "replacement": "true",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "posted-source-basis",
       "claim": "Stored movement costs must still match the reviewed basis.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "north_star_internal.inventory_cost_matches(g,m)",
       "replacement": "true",
       "test": {
@@ -419,7 +419,7 @@
     {
       "name": "posted-source-price",
       "claim": "Use the reviewed unit cost only if it still equals the frozen rational price.",
-      "file": "db/migrations/0171_match_posted_source.sql",
+      "file": "db/migrations/0407_bill_first.sql",
       "original": "      AND CASE WHEN line->>'unitCost' ~ '^[0-9]{1,24}([.][0-9]{1,18})?$'\n        THEN (k.unit_cost->>'n')::numeric=(line->>'unitCost')::numeric*(k.unit_cost->>'d')::numeric\n        ELSE false END",
       "replacement": "      AND line->>'unitCost' IS NOT NULL",
       "test": {

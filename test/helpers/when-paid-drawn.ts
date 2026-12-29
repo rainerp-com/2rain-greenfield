@@ -4,6 +4,7 @@
  * goods, spread lines and journals between them. The same in every run.
  */
 import {
+  BEING_BUILT,
   booksOf,
   CLEARING,
   CREDIT,
@@ -526,6 +527,56 @@ function journal(
       [w('goods', '5000', -x), w('moved', '6000', -y)],
       engine('stock.finishUndone'),
     ],
+    // MADE-COST-1: hours that wait as an asset, and go into goods with parts.
+    [
+      l([BEING_BUILT, -x], ['6000', x]),
+      [],
+      [w('moved', '6000', x)],
+      engine('stock.costWaits'),
+    ],
+    [
+      l([BEING_BUILT, -x - y], ['6000', x], ['5000', y]),
+      [],
+      [w('moved', '6000', x), w('goods', '5000', y)],
+      engine('stock.costWaits'),
+    ],
+    [
+      l(['6000', -x], [BEING_BUILT, x]),
+      [],
+      [w('moved', '6000', -x)],
+      engine('stock.costWaitsBack'),
+    ],
+    [
+      l(['1200', -x - y - 7], [BEING_BUILT, x], ['5000', y], ['6000', 7]),
+      [],
+      [w('goods', '5000', y), w('moved', '6000', 7)],
+      engine('stock.finished'),
+    ],
+    [
+      l([BEING_BUILT, -x], ['6000', -y], ['1200', x + y]),
+      [],
+      [w('moved', '6000', -y)],
+      engine('stock.finishUndone'),
+    ],
+    // A piece of stock that becomes own equipment, and comes back.
+    [
+      l(['1500', -x], ['1200', x]),
+      [w('goods', '1200', x)],
+      [],
+      engine('stock.ownUse'),
+    ],
+    [
+      l(['1200', -x], ['1500', x]),
+      [w('goods', '1200', -x)],
+      [],
+      engine('stock.ownUseMirror'),
+    ],
+    [
+      l(['1200', -x], ['1550', -y], ['1500', x + y]),
+      [w('goods', '1200', -x)],
+      [],
+      engine('stock.fromOwnUse'),
+    ],
     [
       l(['1200', -x], ['1010', x]),
       [r('goods', '1200', -x)],
@@ -659,6 +710,7 @@ function closeAll(b: ReturnType<typeof booksOf>) {
       );
   };
   close(CLEARING, '1200', 'stock.receipt');
+  close(BEING_BUILT, '1200', 'stock.finished');
   close('1200', '5000', 'stock.shipment');
   close('2200', '1010', null);
   close('1400', '6010', null);

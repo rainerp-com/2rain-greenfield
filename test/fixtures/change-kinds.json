@@ -4899,5 +4899,26 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareCostLines": {
+    "change": {
+      "kind": "declareCostLines",
+      "entity": "northstar.app:entity.custom_jobs",
+      "hours": "yes",
+      "perHour": "Overhead",
+      "percent": "Small material",
+      "percentOf": ["parts"],
+      "fields": ["northstar.app:field.custom_jobs_setup_cost"]
+    },
+    "writes": {
+      "ids": [
+        "northstar.app:operation.custom_jobs_cost_choose",
+        "northstar.app:operation.custom_jobs_cost_wait",
+        "northstar.ledger:capability.ledger_gathered_cost_choose",
+        "northstar.ledger:capability.ledger_gathered_cost_wait"
+      ],
+      "types": {},
+      "versions": ["gatheredCost/v1"]
+    }
   }
 }

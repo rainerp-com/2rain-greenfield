@@ -5,7 +5,7 @@
     {
       "name": "outside-customer-whose-record",
       "claim": "A customer reads no record that names another customer.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format(' AND r.%I = $7', place #>> '{customer,by}')",
       "replacement": "''",
       "test": {
@@ -23,7 +23,7 @@
     {
       "name": "outside-customer-linked-from-a-record",
       "claim": "A linked record of another customer is not shown beside a record.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "CASE WHEN o.link->'whose' IS NULL THEN ''",
       "replacement": "CASE WHEN o.link->'whose' IS NULL OR NOT o.line THEN ''",
       "test": {
@@ -41,7 +41,7 @@
     {
       "name": "outside-customer-linked-from-a-line",
       "claim": "A linked record of another customer is not shown on a line.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "CASE WHEN o.link->'whose' IS NULL THEN ''",
       "replacement": "CASE WHEN o.link->'whose' IS NULL OR o.line THEN ''",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "outside-customer-each-link-fits",
       "claim": "Of several links to a customer each that is filled must name this one.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "string_agg(format(' AND coalesce(%I.%I = $7, true)', o.link->>'by', n), '')",
       "replacement": "' AND (' || string_agg(format('%I.%I = $7', o.link->>'by', n), ' OR ') || ')'",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "outside-customer-one-link-is-filled",
       "claim": "A linked record that could name a customer and names none is not shown.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "|| format(' AND num_nonnulls(%s) > 0', string_agg(format('%I.%I', o.link->>'by', n), ', '))",
       "replacement": "",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-customer-another-customer-itself",
       "claim": "A link to another customer does not tell who that is.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format(' AND %I.%I = $7', o.link->>'by', o.link->>'id')",
       "replacement": "''",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "outside-customer-line-of-another",
       "claim": "A customer reads no line that names another customer.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format('(l.%1$I IS NULL OR l.%1$I = $7)', n)",
       "replacement": "'true'",
       "test": {
@@ -131,7 +131,7 @@
     {
       "name": "outside-customer-access-at-each-read",
       "claim": "An access that was taken back opens nothing at the next read.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "     AND a.ended_at IS NULL\n",
       "replacement": "",
       "test": {
@@ -149,7 +149,7 @@
     {
       "name": "outside-customer-end-is-stored",
       "claim": "What ends an access is written down with that commit, so coming back gives nothing back.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "IF customer IS DISTINCT FROM a.customer_id THEN",
       "replacement": "IF false THEN",
       "test": {
@@ -167,7 +167,7 @@
     {
       "name": "outside-customer-session-ended",
       "claim": "A session that was ended opens nothing.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "     AND s.ended_at IS NULL\n     AND clock",
       "replacement": "     AND clock",
       "test": {
@@ -185,7 +185,7 @@
     {
       "name": "outside-customer-session-run-out",
       "claim": "A session has run out thirty days after the last visit.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "     AND clock_timestamp() < s.last_visit + interval '30 days'\n",
       "replacement": "",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "outside-customer-its-passkey",
       "claim": "A passkey that was taken back or replaced ends the sessions made with it.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "     AND c.generation = k.generation\n",
       "replacement": "",
       "test": {
@@ -221,7 +221,7 @@
     {
       "name": "outside-customer-restore-number-of-the-access",
       "claim": "A passkey or an access of before a restore begins no session.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "     AND r.restore_generation = ALL (ARRAY[k.restore_generation, a.restore_generation])\n",
       "replacement": "",
       "test": {
@@ -239,7 +239,7 @@
     {
       "name": "outside-customer-restore-number-of-the-session",
       "claim": "A session of another restore number opens nothing.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "     AND s.restore_generation = (SELECT r.restore_generation FROM platform.contact_realms r WHERE (r.tenant_id, r.environment_id) = (s.tenant_id, s.environment_id))\n",
       "replacement": "",
       "test": {
@@ -257,7 +257,7 @@
     {
       "name": "outside-customer-company-of-the-records",
       "claim": "A customer of two companies reads of each only its own records.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format(' AND r.%I = $3', place->>'company') END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "replacement": "'' END\n    || CASE WHEN place->>'only' IS NULL THEN '' ELSE format(' AND r.%I IS TRUE', place->>'only') END\n    || CASE WHEN place->>'state' IS NULL THEN '' ELSE format(' AND r.%I = ANY($4)', place->>'state') END\n    || CASE WHEN place->'customer' IS NULL THEN '' ELSE format(' AND r.%I = $7', place #>> '{customer,by}') END;",
       "test": {
@@ -275,7 +275,7 @@
     {
       "name": "outside-customer-company-of-the-door",
       "claim": "A session for one company opens nothing at the door of another.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "    OR a.company_id IS DISTINCT FROM d.company_id\n",
       "replacement": "",
       "test": {
@@ -293,7 +293,7 @@
     {
       "name": "outside-customer-company-of-the-customer",
       "claim": "Nobody is let in to one company for a customer of another.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "format('AND r.%I = $4', kept->>'company')",
       "replacement": "''",
       "test": {
@@ -311,7 +311,7 @@
     {
       "name": "outside-customer-tenant-of-the-door",
       "claim": "A session of one tenant opens nothing at the door of another.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "(a.tenant_id, a.environment_id) IS DISTINCT FROM (d.tenant_id, d.environment_id)\n    OR a.company_id IS DISTINCT FROM d.company_id",
       "replacement": "false",
       "test": {
@@ -329,7 +329,7 @@
     {
       "name": "outside-customer-asked-after-the-read",
       "claim": "What ends while a customer reads gives nothing.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "\n    OR (for_audience <> 'everyone' AND north_star_internal.outside_customer(session, d, place->'customer') IS DISTINCT FROM whose) THEN RETURN NULL; END IF;\n  RETURN answer; END $$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
       "replacement": " THEN RETURN NULL; END IF;\n  RETURN answer; END $$$$;\n-- What a customer may ask: a page of one view, one record with its lines, and",
       "test": {
@@ -347,7 +347,7 @@
     {
       "name": "outside-customer-no-door-without-a-customer",
       "claim": "A door for customers shows nothing where it is not said whose records they are.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "\n    OR (place->'customer' IS NULL) <> (whose IS NULL) THEN RETURN NULL; END IF;",
       "replacement": " THEN RETURN NULL; END IF;",
       "test": {
@@ -365,7 +365,7 @@
     {
       "name": "outside-customer-closed-list",
       "claim": "The login for customers may run its two functions and nothing else.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "platform.customer_picture(uuid, bytea, text, uuid, text) TO north_star_customer;",
       "replacement": "platform.customer_picture(uuid, bytea, text, uuid, text), platform.customer_session_start(text) TO north_star_customer;",
       "test": {
@@ -383,7 +383,7 @@
     {
       "name": "outside-customer-sessions-of-customers-end",
       "claim": "The job ends sessions of customers that stand open too long.",
-      "file": "db/migrations/0409_outside_customer.sql",
+      "file": "db/migrations/0412_outside_customer.sql",
       "original": "IN ('north_star_visitor', 'north_star_customer')",
       "replacement": "IN ('north_star_visitor')",
       "test": {

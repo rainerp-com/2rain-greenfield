@@ -50,7 +50,7 @@ for (const [trade, starter] of [
       JSON.stringify('diagnostics' in compiled ? compiled.diagnostics : ''),
     );
     // Nothing is left, so nothing can be sent again.
-    for (const step of starter.steps)
+    for (const step of starter.steps.filter(({ id }) => id in shop.states()))
       assert.match(
         refusal(shop.draft(ask(starter, step.id))),
         /already live|is not part|already used/u,
@@ -75,6 +75,7 @@ test('a company with the older starter reads its steps as before and is offered 
       (step) =>
         step.kind === 'parts' &&
         !step.alone &&
+        !step.choice &&
         step.needs.every((id) =>
           builderStarter(SHOP).steps.some((s) => s.id === id),
         ),

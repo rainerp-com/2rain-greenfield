@@ -1,3 +1,4 @@
+import type { ReceiptComparison } from '../../canonical-model/src/receipt-comparison.js';
 import {
   limitWords,
   lineLimitOffers,
@@ -441,9 +442,7 @@ export interface DiffDefinition extends LayoutDefinition {
     | readonly {
         id: string;
         openItemEntityId: string;
-        receiptComparison?:
-          | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
-          | undefined;
+        receiptComparison?: ReceiptComparison | undefined;
         counterRole: {
           defaultRoleId: string;
           allowedRoleIds: readonly string[];
@@ -1420,11 +1419,13 @@ export function renderReleaseDiff(input: {
       if (rule.receiptComparison) {
         const comparison = rule.receiptComparison;
         lines.push(
-          'Compare the original request using supplier link "' +
-            label(comparison.orderAccountRelationId) +
-            '" and unit price "' +
-            fieldLabel(to, comparison.orderUnitPriceFieldId) +
-            '". This comparison does not approve a match.',
+          'arrivalAccountRelationId' in comparison
+            ? `${entityLabel(to, rule.openItemEntityId)} is compared with its arrival alone, by the arrival's supplier link "${label(comparison.arrivalAccountRelationId)}": supplier, product, unit and currency have to be the arrival's, and the price the goods came in at stands in for an ordered one. There is no order to compare with.`
+            : 'Compare the original request using supplier link "' +
+                label(comparison.orderAccountRelationId) +
+                '" and unit price "' +
+                fieldLabel(to, comparison.orderUnitPriceFieldId) +
+                '". This comparison does not approve a match.',
         );
       }
       lines.push(
@@ -4939,7 +4940,10 @@ function finishChangeSentence(to: DiffDefinition, operation: Json): string {
     'entityId',
     (bill?.stockCost as Json | undefined)?.entityId,
   );
-  return `On "${document}", a person confirms "${String(operation.label)}" to put what one "${record}" made into stock at what it cost: parts taken from stock for it, less what was put back, and supplier bill lines that name it. Nothing else counts, and hours of own staff are not in it. The page shows the amount first; the yes holds for that amount only. When some are finished and others are not, they take a share by "${label('fields', 'fieldId', gathers.quantity)}", and the last take the rest. Confirmation debits inventory and credits the cost of sales and expense accounts the cost stands on; no new account, no bill. It asks for two rights: this one, and "Add ${costs} costs to stock". With stock accounting, an administrator must enable it once; without it, and in closed books, it is refused.`;
+  const lines = ((gathers.lines as Json[] | undefined) ?? []).map(
+    (one) => `"${String(one.label)}"`,
+  );
+  return `On "${document}", a person confirms "${String(operation.label)}" to put what one "${record}" made into stock at what it cost: parts taken from stock for it, less what was put back, and supplier bill lines that name it. ${lines.length ? `Where the company chose so, ${lines.join(', ')} too, each from the account it names.` : 'Nothing else counts, and hours of own staff are not in it.'} The page shows the amount first; the yes holds for that amount only. When some are finished and others are not, they take a share by "${label('fields', 'fieldId', gathers.quantity)}", and the last take the rest. Confirmation debits inventory and credits the cost of sales and expense accounts the cost stands on; no new account, no bill. It asks for two rights: this one, and "Add ${costs} costs to stock". With stock accounting, an administrator must enable it once; without it, and in closed books, it is refused.`;
 }
 
 function lineStockDraftOf(

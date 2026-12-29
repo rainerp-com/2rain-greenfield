@@ -389,6 +389,9 @@ test('MAKE-STOCK-1: every refusal of the ledger has its words', () => {
   const codes = new Set(
     [...sql.matchAll(/stockFinish\.([A-Za-z]+)/gu)].map((m) => m[1]!),
   );
+  // TAX-IN-COST-1 took this refusal out: no live function raises it.
+  assert.ok(codes.delete('taxed'));
+  assert.equal(stockFinishSentence('stockFinish.taxed'), null);
   assert.ok(codes.size > 15, String(codes.size));
   for (const code of codes)
     assert.ok(

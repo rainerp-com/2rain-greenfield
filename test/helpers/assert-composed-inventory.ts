@@ -26,13 +26,12 @@ const COMPANY_SCOPED = new Set([
   'stock_count',
   'stock_count_line',
 ]);
-/** Line tables shown inside the document that owns them. */
+/** Line tables shown inside the document that owns them; stock holds too. */
 const LINE_OWNERS: Readonly<Record<string, string>> = {
   inventory_transaction_line: 'inventory_transaction',
-  stock_count_line: 'stock_count',
-  // BUILT-IN-OUT-1: the holds are the Stock module's, beside its documents.
   reservation: 'inventory_transaction',
   reservation_balance: 'inventory_transaction',
+  stock_count_line: 'stock_count',
 };
 /**
  * Stock documents (INVENTORY-PARITY) and stock counts (STOCK-COUNTS): each an

@@ -22,6 +22,8 @@ export function twoSessions(pool: Pool) {
       table: string,
       first: () => Promise<unknown>,
       second: () => Promise<unknown>,
+      /** While both wait. */
+      meanwhile?: () => Promise<unknown>,
     ) => {
       const blocker = await pool.connect();
       const both: Promise<unknown>[] = [];
@@ -33,6 +35,7 @@ export function twoSessions(pool: Pool) {
         await waits(1);
         both.push(second());
         queued = await waits(2);
+        await meanwhile?.();
         await blocker.query('COMMIT');
       } catch (error) {
         await blocker.query('ROLLBACK').catch(() => undefined);

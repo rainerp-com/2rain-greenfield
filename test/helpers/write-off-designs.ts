@@ -53,9 +53,12 @@ export const takenBack = (chain: readonly Json[]) =>
     creditRole: 'northstar.ledger:role.revenue',
   });
 /** “Written off”: every such credit says which account it is. */
-export const neverPaid = (chain: readonly Json[]) =>
+export const neverPaid = (
+  chain: readonly Json[],
+  creditRole = 'northstar.openitem:credit.written_off',
+) =>
   settled(chain, 'Never paid', {
     applicationLabel: 'Never paid use',
     prefix: 'NP',
-    creditRole: 'northstar.openitem:credit.written_off',
+    creditRole,
   });

@@ -137,6 +137,8 @@ const OWN_PARTS: ReadonlySet<string> = new Set([
   'stateMachines',
   // FIRST-PAGE-1: Late asks whose the record is, in its SQL.
   'stepDeadlines',
+  // BILL-FIRST-1: how many days back stock is dated; it reads no record.
+  'stockBack',
   'storageMappings',
   'surfaces',
 ]);
@@ -214,6 +216,7 @@ export const ACTION_KEYS: Readonly<
   stagedChangeWriter: reaches,
   stockBinding: reaches,
   stockCost: reaches,
+  gatheredCost: reaches,
   structure: reaches,
   tier: plainKeys,
   // Both start with the person's own read of the record.

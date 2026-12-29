@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: pull request
 
-## FOR THE OWNER, one sentence each, checked against migration `0405_outside_door.sql`
+## FOR THE OWNER, one sentence each, checked against migration `0408_outside_door.sql`
 - Rights of roles: none are added, none are wider.
 - Tables: no login may read or write any of the three new tables.
 - The passkey kind `openOutside`: an owner opens the pages of one company for one group of people, everyone or its customers.

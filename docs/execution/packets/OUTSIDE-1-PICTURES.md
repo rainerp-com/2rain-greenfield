@@ -3,7 +3,7 @@
 Status: BUILT
 CI tier: pull request
 
-## FOR THE OWNER, one sentence each, checked against migration `0408_outside_pictures.sql`
+## FOR THE OWNER, one sentence each, checked against migration `0411_outside_pictures.sql`
 - New table `outside_pictures`: the small copies, each by the picture it was made of, or why there is none; no login may read or write it.
 - The visitor's login (no password, no process uses it) may run `outside_picture`: the small copy of one picture that an open page shows.
 - `outside_records` and `outside_record` now say beside a record which of its pictures are there to be asked for, by the words over it and a name without words.

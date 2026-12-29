@@ -1,6 +1,6 @@
 # OUTSIDE-1-JOIN — the outside pages, the door, the visitor, the price of time and the company's own pages, joined
 
-Status: BUILT
+Status: BUILDING
 CI tier: pull request
 Branch `packet/OUTSIDE-1-JOIN` from `packet/PAGES-1` 0f71c9a626; it becomes batch 289. Critical: money, outside access, company separation. **Everything for outsiders stays closed:**
 no password, process, page or address, and the installer's word `outsideDoor` is stored for no company, also not in a seed or the demo.
@@ -39,11 +39,10 @@ No shipped record type has a link to a customer, and none is an order, slip, inv
 and `mark-up` take away exist on the frozen design they run on. `outside-visitor`, `outside-preview`, `outside-former-costs`, `own-pages*`, `first-page*`, `engine-figures`, `price-of-time*` and the unit tests of the pages ask types made in the test, or the item. The assistant's cases (`build-eval-cases`) for old orders are BUILT-IN-OUT-1's to replace.
 
 ## Numbers
-Migrations stay `0405_outside_door`, `0406_outside_visitor`. Batch 288 holds 0405 to 0407, so ours become **0408 and 0409**; both the tool and the runner of the migrations refuse a gap, so not before 288 is merged. The one command then:
-`node scripts/regen-shared.mjs --after-merge origin/packet/BATCH-288`. Tried in a copy with its three migrations: it renames both files and every place that names them, which are `OUTSIDE-1.expected-red.json`, `OUTSIDE-1-VISITOR.expected-red.json` and the records of the door, the visitor and this one.
+Migrations are `0408_outside_door` and `0409_outside_visitor`, after 0405 to 0407 of batch 288, renamed by `node scripts/regen-shared.mjs --after-merge` with the evidence files and records that name them; their text did not change.
 Page reader 300 stays. CLASSIFIED and tables are counted by the tool.
 
-## FOR THE OWNER: every new login, role, function, right and job of the whole, checked against 0405 and 0406
+## FOR THE OWNER: every new login, role, function, right and job of the whole, checked against 0408 and 0409
 PAGES-1, the price, COST-FOLLOW-1 and BUILT-IN-OUT-1 bring none, and no migration. Batches 286 and 287, and what BUILT-IN-OUT-1 changes for the owner, have their own lists and ask their own yes.
 - **Login** `north_star_visitor`: no password, no table, no group; at most 6 connections and 64 MB of temporary files. No process uses it. It may run `outside_records` and `outside_record`.
 - **Role** `north_star_outside_reader`: cannot sign in; owns the one function that reads (`outside_read`), with one right to read and one policy on each record table.

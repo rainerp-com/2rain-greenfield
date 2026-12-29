@@ -1,0 +1,21 @@
+{
+  "packet": "MADE-COST-1",
+  "rationale": {
+    "unobserved": "MADE-COST-1: the costs a finish gathers beside parts and bills (`gathers.lines`), the two operations that choose and move them (`gatheredCost`) and what a pay rate may be for (`timeClock.by`) are written only by declareCostLines and declareLabourCost for record types an owner built; no coverage sample binds any. test/unit/gathered-cost.test.ts and test/unit/rate-asks.test.ts declare all of them; test/postgres/made-cost.test.ts, made-cost-corrections.test.ts and rate-asks.test.ts act by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.operations[].documentPosting.gathers.lines.$presence",
+    "authoredLanguage:$.operations[].documentPosting.gathers.lines[].kind",
+    "authoredLanguage:$.operations[].gatheredCost.$presence",
+    "authoredLanguage:$.operations[].gatheredCost.act",
+    "authoredLanguage:$.operations[].gatheredCost.bindingVersion",
+    "authoredLanguage:$.operations[].timeClock.by.$presence",
+    "authoredLanguage:$.operations[].timeClock.by[].kind",
+    "authoredLanguage:$.operations[].timeClock.by[].label.$presence",
+    "authoredLanguage:$.operations[].timeClock.by[].options.$presence",
+    "authoredLanguage:$.operations[].timeClock.by[].person",
+    "authoredLanguage:$.operations[].timeClock.by[].person.$presence",
+    "loweredStorage:$.documentStock.operations[].block.gathers.lines.$presence",
+    "loweredStorage:$.documentStock.operations[].block.gathers.lines[].kind"
+  ]
+}

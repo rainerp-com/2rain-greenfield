@@ -823,6 +823,13 @@ function normalizeParsed(
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),
+    // BILL-FIRST-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.stockBack && {
+        stockBack: [...authored.stockBack].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
     // IMPORT-FILE-1: emitted only when declared.
     ...(authored.languageVersion === 'v6' &&
       authored.fileImports && {

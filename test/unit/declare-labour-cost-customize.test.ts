@@ -239,6 +239,8 @@ test('declareLabourCost: the builder form and the AI drafter propose the same me
     kind: 'declareLabourCost',
     entity: repairOrderId,
     worker: PARTY,
+    // MADE-COST-1: nothing ticked, so every rate names a person, as before.
+    by: [],
   });
   const [built] = customization.changeKindMembers(
     labourCostKind,

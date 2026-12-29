@@ -271,7 +271,7 @@ test('only the look of the worker and its snapshot may delete a small copy of a 
     'DELETE FROM platform.document_versions;',
   ].join('\n');
   const approved = [
-    'db/migrations/0408_outside_pictures.sql',
+    'db/migrations/0411_outside_pictures.sql',
     'db/schema.snapshot.json',
   ];
   const elsewhere = 'db/migrations/0206_other.sql';
