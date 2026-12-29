@@ -1,0 +1,46 @@
+# BATCH-288 — the accounting batch: what goods cost, the paper that comes first, faster lists, one count once
+
+Status: BUILDING (all pieces are in; the gates in the lane are running)
+CI tier: pull request
+Branch `packet/BATCH-288` from `packet/BUILT-IN-OUT-1`; its BUILT head `2db8f127c` is merged, and batch 287 at `1144b0554` with it. Integrator lane: no new feature. Critical: money, stock, rights, migrations. It lands after batch 287 and BUILT-IN-OUT-1 (PR 382). **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** Each piece widens what exists (its own record says how); the join adds no page, block, button or right.
+
+## For the owner: what each piece means
+| Piece, taken at | Migration | In plain words |
+|---|---|---|
+| TAX-IN-COST-1 `fd2e6a3ea5` | 0405 | Sales tax on a supplier's bill that you cannot claim back becomes part of what the goods cost. |
+| MADE-COST-1 `f8624e8a5` | 0406 | What you make costs its hours and overhead too; an unfinished job can stand as an asset; a piece from stock can become your own equipment and go back. |
+| LIST-SPEED-1 `607ee39dba`, ENTRY-SPEED-1 `2c71015dbe` | none | Long lists with worked-out figures open in a fraction of a second, and opening one no longer reads all of it. |
+| Two cures of REPORT-TWO-1 (`3c41781a8`, `077239b74`) | none | A report over clocked time was offered and then stopped; it answers now, and says how far back it goes. |
+| BILL-FIRST-1 `977c38b4e` | 0407 | A supplier's bill that comes before anything else is entered once, and one press books the order, the goods and the bill; the same paper is never taken twice. |
+| COUNT-ORDER-1 `0789f6b881` (ordered on 29 December) | none | Two counts of one shelf never take the same missing piece off twice. |
+
+**New functions and rights.** The owner's yes of 28 December 2026 covers all that is opened to a login. MADE-COST-1's seven, each asks the person's rights again: `cost_ways_read` tells how a company gathers a cost; `cost_ways_apply` writes a new dated choice of it; `cost_wait_review` tells what an unfinished job would put on its account; `cost_wait_apply` books that, once; `own_equipment_review` tells what a piece costs that becomes equipment, or comes back; `own_equipment_apply` books that; `own_equipment_stands` says yes or no, is it own equipment now. The tax that is not claimed (TAX-IN-COST-1) opens no function to anybody.
+**Two older functions allow slightly more, nobody new may press anything:** `unit_place_rests` lets the place of own equipment change without a piece of stock lying there; `require_record_archivable` lets a record be merged once its asset was withdrawn.
+**NOT approved yet:** nothing opens a right without a yes. To know: BILL-FIRST-1 adds one column, `bill_clearing_claims.movements` (which arrivals a bill clears, IDs only), and a bill may be booked in the same press as its goods.
+
+## The join, by meaning
+- **The check of stock against the books** (`stock_books_reconcile_movements`, 0406) holds both clauses: a cent of rounding on the last goods (TAX) and own equipment (MADE). One test with both in one company: `batch-288-check`.
+- **Tax not claimed on a job's bill:** MADE-COST-1 refused such a job in two places of its own (`stock_finish_plan`, `cost_wait_plan`), as before the owner's yes. Both are out. Proved: 172.50 waits, goes into goods, out and back; and 3.36 for goods a job took before their bill comes with the next press.
+- **Income and costs when paid (batch 287) with MADE-COST-1.** Five new ways to post had no answer, and wages that wait would have counted twice when goods count when paid for. Now they are left out there and are "Costs moved into stock" when goods count when sold; a piece that becomes equipment leaves the goods on its day and comes back into them. `ledger_cash_parts` is stated again for it in 0406: 0404's text and two lines. Worked out by hand in `when-paid-cases`, and among its drawn cases.
+- **BILL-FIRST-1 with OWN-NAMES-1:** another person's paper is named through the one shared place, or not at all; its own copy of that question is gone. `automation-read` is no file of this tree any more, so nothing had to go on the list for it. Reader 285 was taken twice: MADE-COST-1 keeps 285 and 286, BILL-FIRST-1 has 287 to 289.
+- **`own-equipment-step.ts` and `gathered-cost-step.ts`** are on the list of those who may mint a yes (`link-set-later`): each spends it at the person's own press, over the amounts they read.
+- **Names:** three files of the pieces named the engine that ships goods only to read a table or a quantity. `exact-quantity.ts` holds that under a general name, as batch 285 did with `record-table.ts`.
+
+### Functions that two pieces state in full: the last text, compared with each piece's own
+| Function, its last text | Pieces | What differs from each |
+|---|---|---|
+| `bill_issue_exact_review`, 0407 | TAX, BILL | BILL's, less the refusal of a part of an arrival on a taxed bill (TAX) |
+| `open_item_post_claimed`, 0407 | TAX, BILL | TAX's, with BILL's column `movements` |
+| `staff_member_closed_part`, 0407 | batch 286, BILL | both lists of closed parts |
+| `stock_books_reconcile_movements`, 0406 | TAX, MADE | TAX's, with MADE's two lines |
+| `stock_finish_plan`, `ledger_mark_copied`, 0406 | TAX, MADE | TAX's text goes on under another name, MADE's stands before it |
+| `ledger_cash_parts`, 0406 | batch 287, the join | 0404's, with the two lines above |
+
+### What rested on a built-in record
+`tax-in-cost-rights` and `made-cost-corrections`: who may not see what goods cost is asked by the right to the company's own arrivals. `figure-lists` runs on the application as it ships; what it asks of the retired orders and their own list went to `figure-lists-orders` on the frozen design, because only that design has them (459 to 460 names in the list, this is the one). `bill-first-waiting` takes the starter in the order the shipped application asks for.
+
+## By hand, all in ONE company of its own types (`batch-288-one-company`)
+A supplier's bill of 10 at 12.00 comes first, 4.20 of its tax cannot be claimed: stock 124.20. Eight go into two frames with two hours at 40.00: 179.36 waits, then stands in stock at 89.68 each. One is sold for 200.00, one of the ten goes back. Left: stock 102.10, the books balance, the stock check is quiet, supplier and customer are at nothing. When paid: 8.22 of profit when goods count once paid for, 110.32 when they count once sold, as in the books; nothing is left unexplained.
+
+@@MEASURED@@
+@@GATES@@

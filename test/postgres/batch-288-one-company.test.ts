@@ -37,6 +37,7 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+import { instantOf } from '../helpers/supplier-credit-world.js';
 import {
   supplierTaxes,
   TAX_A,
@@ -232,7 +233,7 @@ test(
             async () => {
               const first = await paper(filter, 'A-AND-HALF');
               await w.move(R.paper, first, 'check');
-              await quiet({});
+              assert.deepEqual(await stand(), {}, 'a paper alone books');
               // One press, one yes: the goods of the day they came, and the bill.
               await press(R.paper, first, 'book_it');
               [arrival, bill] = [await newest(D.arrival), await newest(D.bill)];
@@ -316,7 +317,7 @@ test(
             await w.posted(operation(`${JOB_INVOICE}_action_issue`), invoice);
             const back = await made(
               D.sent,
-              { name: 'Back', sent_back_at: w.now(0) },
+              { name: 'Back', sent_back_at: instantOf(new Date()) },
               { arrival },
             );
             const line = await made(

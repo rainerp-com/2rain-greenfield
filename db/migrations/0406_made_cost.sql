@@ -1955,11 +1955,13 @@ DECLARE link jsonb; moves record; found_units uuid[]; gone uuid[]:='{}'; BEGIN
 
 -- The check as TAX-IN-COST-1 states it, whole (its clause for the rounding of the last goods stands here too); and a piece
 -- that became equipment, or came back, is held to its own row: its cost and its wear.
+-- Nothing is compiled for it: from about a hundred returns on that took eight seconds, for a tenth of a second of work.
 CREATE OR REPLACE FUNCTION north_star_internal.stock_books_reconcile_movements(c uuid)
  RETURNS TABLE(currency_code text, fact_minor bigint, asset_minor bigint, held_minor bigint, entitlement_minor bigint, clearing_minor bigint, first_movement uuid, difference bigint)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'pg_temp'
+ SET jit TO 'off'
 AS $function$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id(); BEGIN
   RETURN QUERY WITH

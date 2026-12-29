@@ -34,8 +34,10 @@ export const UNIT = 'custom_equipment';
 type Act = 'becomeEquipment' | 'backToStock';
 
 /** The design, and what its two buttons are called in it. */
-export function ownEquipmentDesign() {
-  const base = finishBase();
+export function ownEquipmentDesign(
+  more: (design: Json) => Json = (one) => one,
+) {
+  const base = more(finishBase());
   const making = changed(base, finishChange(base));
   const booking = draftStockedBooking(making, 'Visit', {
     record: 'Equipment',
@@ -96,8 +98,10 @@ export async function ownEquipmentWorld(
   slug: string,
   connection: PoolConfig,
   pool: Pool,
+  /** What else the company set up before. */
+  more?: (design: Json) => Json,
 ) {
-  const { design, buttons } = ownEquipmentDesign();
+  const { design, buttons } = ownEquipmentDesign(more);
   const w = await finishWorld(slug, connection, pool, design);
   const [tenant, environment, company] = w.scope as [string, string, string];
   const scope = { tenantId: tenant, environmentId: environment };
