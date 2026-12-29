@@ -48,6 +48,7 @@ import { popupOperationId } from '../../canonical-model/src/popup-actions.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { ComposedApplicationRuntime } from '../../postgres-provider/src/composed-application-runtime.js';
+import { postingRuleWriteOf } from '../../postgres-provider/src/posting-rule-step.js';
 import {
   recordLabelFields,
   recordNumberAndName,
@@ -206,6 +207,8 @@ export interface PlanForApproval {
 /** AI-BASE-1: what the limits of a company are asked about one step. */
 export interface DeedFacts {
   readonly kind: ConfirmationClass;
+  /** What the design says that it is besides (`run-rights.ts`). */
+  readonly also: readonly ConfirmationClass[];
   /** Its own type, and for a line the types it is part of, up to the top. */
   readonly recordTypeIds: readonly string[];
   /** What it moves, where the operation declares an amount; else `null`. */
@@ -1434,14 +1437,25 @@ export class OperationsAgentSession {
     return results;
   }
 
-  #factsOf(step: PlanStep, partOf: PartOfTypes): DeedFacts {
-    const money = step.issue?.review.money ?? step.amount;
+  #factsOf(
+    view: RequestRuntimeView,
+    step: PlanStep,
+    partOf: PartOfTypes,
+  ): DeedFacts {
     const types = [
       step.entity,
       ...(step.opening ? [step.opening.entityId] : []),
     ];
     return {
-      amount: deedAmount(money?.currency, money?.total),
+      amount: amountOf(step),
+      also: [step.operation.operationId, ...(step.opening?.moves ?? [])].some(
+        (id) => {
+          const operation = pinnedCatalog(view).operation(id);
+          return operation !== undefined && movesMoney(view, operation);
+        },
+      )
+        ? ['moneyMoving']
+        : [],
       kind: confirmationClassOf(step.operation, step.risk),
       recordTypeIds: [
         ...new Set(types.flatMap((type) => [type, ...partOf(type)])),
@@ -1462,7 +1476,7 @@ export class OperationsAgentSession {
       step,
       recordId,
     );
-    return this.#factsOf({ ...step, ...now }, await this.#partOf(view));
+    return this.#factsOf(view, { ...step, ...now }, await this.#partOf(view));
   }
 
   /** Which types a type of lines is part of, as the release has it. */
@@ -1484,11 +1498,7 @@ export class OperationsAgentSession {
     { operation }: PlanStep,
     recordId: StepRef,
   ): Promise<Pick<PlanStep, 'amount'>> {
-    const { effect } = operation;
-    const declared =
-      effect.kind === 'transitionStateEffect'
-        ? effect.approval?.amount
-        : undefined;
+    const declared = declaredAmountOf(operation);
     if (!declared || typeof recordId !== 'string') return {};
     const record = await readRecord(
       this.#options.runtime,
@@ -2621,7 +2631,7 @@ export class OperationsAgentSession {
           : 'needsYes';
       // Asked of the company's limits, not of the model. The person's own Undo
       // is theirs to press.
-      const facts = steps.map((step) => this.#factsOf(step, partOf));
+      const facts = steps.map((step) => this.#factsOf(view, step, partOf));
       const may = personsUndo
         ? null
         : keeper
@@ -3655,7 +3665,7 @@ export class OperationsAgentSession {
             keeper || limits
               ? await this.#factsNow(view, step, recordId)
               : null;
-          const shown = this.#factsOf(step, () => []).amount;
+          const shown = amountOf(step);
           if (limits && !keeper && !this.#undoPlans.has(planId)) {
             // A limit that came since the plan was made counts too. A yes of
             // the person answers one that asks, never one that forbids.
@@ -4313,6 +4323,44 @@ function executionReport(
         ? 'call erp_verify with this operationSessionId before reporting success'
         : 'earlier steps that succeeded stay committed; report exactly what happened',
   };
+}
+
+/** What the operation says that its approval goes by. */
+const declaredAmountOf = ({ effect }: RegisteredOperationDefinition) =>
+  'approval' in effect ? effect.approval?.amount : undefined;
+
+const amountOf = ({ issue, amount }: PlanStep): AiDeed['amount'] => {
+  const money = issue?.review.money ?? amount;
+  return deedAmount(money?.currency, money?.total);
+};
+
+/**
+ * Whether a deed is about money by what its design declares, beside its tier: it
+ * names an amount for its approval, whatever that is now, or it is the step on
+ * which a posting rule books or takes back.
+ */
+function movesMoney(
+  view: RequestRuntimeView,
+  operation: RegisteredOperationDefinition,
+): boolean {
+  if (declaredAmountOf(operation)) return true;
+  const { effect } = operation;
+  const moves =
+    effect.kind === 'transitionStateEffect'
+      ? [[effect.entity.targetId, effect.transition.targetId] as const]
+      : effect.kind === 'registeredCapabilityEffect'
+        ? (effect.moves ?? []).map(
+            ({ entityId, transitionId }) => [entityId, transitionId] as const,
+          )
+        : [];
+  return moves.some(([entityId, transitionId]) => {
+    const write = postingRuleWriteOf(
+      view.projections.query.payload,
+      entityId,
+      transitionId,
+    );
+    return write === 'post' || write === 'reverse';
+  });
 }
 
 async function readRecord(

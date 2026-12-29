@@ -7,6 +7,18 @@ Slices 1, 2 and 3 are built, 28 December 2026. In the local demo the assistant's
 
 **RULE ZERO. Which blocks make this, and can a company build the same without us?** The list of limits and its two buttons: yes, from the general part and button. The chat panel: no, it is drawn for itself under the owner's exception of 17 November for the demo, not widened here; a lane of its own turns it into blocks.
 
+## The second read, 29 December 2026
+
+Read at `056a7c1d44`: REVISE, two faults (`reviews/AI-BASE-1-code-2.md` on `claude/review-AI-BASE-1-code-2`). B1, B2, B3 and the sum are right.
+
+| Point | Now | Test |
+|---|---|---|
+| **F1** "Money, stock and postings" did not hold for a step that posts to the books | A deed is also of that kind when its operation names an amount for its approval (whatever the amount is now, or if nobody can read it), or is the post or reverse step of a posting rule. An added kind (`also`, through `kindsOf`): a limit on "Adding and changing" holds for the same step as before, and one limit counts a deed once. The same for the steps of a record that a step opens beside itself | `agent-limits-amount`, "a step that books by a posting rule is about money", "a move that names an amount is about money, under and over"; both red without it |
+| **F2** the card said "not known" of an amount that is known | Three sentences: it is in another currency; what was done before is not known; this one is not known | `agent-run-rights`, "the card says what is known of the amount, and what is not" |
+| The form | "A step that posts nothing, moves no stock and has no amount set for its approval, such as placing an order, is 'Adding and changing records'." | `ai-limits-button` |
+
+**An order and its invoice in one chat both count.** An order released at 3,000.00 and its invoice of 3,000.00 are 6,000.00 for a limit on money: each is a deed of its own.
+
 ## The cures of the review, 28 December 2026
 
 Read at `8415f85a69`: REVISE (`reviews/AI-BASE-1-code.md` on `claude/review-AI-BASE-1-code`). Each cure has a test that was red without it.
@@ -26,7 +38,6 @@ Read at `8415f85a69`: REVISE (`reviews/AI-BASE-1-code.md` on `claude/review-AI-B
 
 **Filed:**
 - **The next step for the sum: for each person, company and day.** Until then a second chat, a routine that starts a new chat each day, and each bulk job are counted by themselves. The form and the review of a limit say so.
-- **A move from one stage to the next is of the kind "Adding and changing", also when it declares an amount.** A limit "Money, stock and postings, above 5,000" is not asked about releasing an order; "Everything it does" and "Adding and changing" are. Whether such a move should count as money is for the owner.
 - A limit with an amount on "Adding and changing" or "Everything" asks for every change that has no amount, such as a new line.
 - "Is there" does not reach to other chats: a chat that another one opened has somebody in it only when a page shows that one.
 - The assistant in a terminal (`agent-cli`, for developers) asks about every plan and does not read the limits.

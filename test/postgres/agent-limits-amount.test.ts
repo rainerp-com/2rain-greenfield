@@ -42,6 +42,9 @@ type Row = Record<string, unknown>;
 const TYPE = 'custom_errand';
 const ERRAND = `${NS}:entity.${TYPE}`;
 const LINE = `${NS}:entity.${TYPE}_lines`;
+/** A second type, whose step books by a posting rule and names no amount. */
+const CLAIM_TYPE = 'custom_claim';
+const CLAIM = `${NS}:entity.${CLAIM_TYPE}`;
 const op = (local: string) => `${NS}:operation.${local}`;
 const f = (local: string) => `${NS}:field.${local}`;
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -101,6 +104,54 @@ function errands() {
         // So high that only the limits of the AI are asked here.
         steps: [{ above: '1000000.00', approver: { kind: 'owner' } }],
       },
+      {
+        kind: 'addRecordType',
+        label: 'Claim',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text' },
+          { label: 'Currency', type: 'currency', required: true },
+          { label: 'Day', type: 'date', required: true },
+          {
+            label: 'Amount',
+            type: 'money',
+            currency: { kind: 'stored', fieldLabel: 'Currency' },
+            required: true,
+          },
+        ],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: CLAIM,
+        initial: 'Draft',
+        states: [{ label: 'Draft' }, { label: 'Settled' }, { label: 'Parked' }],
+        transitions: [
+          { label: 'Settle', from: 'Draft', to: 'Settled' },
+          { label: 'Take back', from: 'Settled', to: 'Draft' },
+          { label: 'Park', from: 'Draft', to: 'Parked' },
+        ],
+      },
+      {
+        kind: 'addPostingRule',
+        schemaVersion: 'v6',
+        entity: CLAIM,
+        postStep: `${NS}:transition.${CLAIM_TYPE}_settle`,
+        reverseStep: `${NS}:transition.${CLAIM_TYPE}_take_back`,
+        dateField: f(`${CLAIM_TYPE}_day`),
+        currencyField: f(`${CLAIM_TYPE}_currency`),
+        legs: (
+          [
+            ['spent', 'debit', 'expense'],
+            ['owed', 'credit', 'accrued_liability'],
+          ] as const
+        ).map(([legId, side, role]) => ({
+          legId,
+          side,
+          roleId: `northstar.ledger:role.${role}`,
+          scope: 'header',
+          amount: { kind: 'field', fieldId: f(`${CLAIM_TYPE}_amount`) },
+        })),
+      },
     ].map((patch) => {
       const parsed = parseCustomizationPatch(patch);
       assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
@@ -121,7 +172,7 @@ const YES = 'Your company wants to be asked above 5,000.00 CAD in one chat.';
 interface Job {
   /** Another chat that this one opens first, and waits for. */
   readonly open?: Job;
-  /** Of a line: "line" and its id. */
+  /** Of a line: "line" and its id; of a claim: "claim" and its id. */
   readonly look?: readonly string[];
   readonly plans: readonly (readonly object[])[];
 }
@@ -172,8 +223,8 @@ const model: ModelAdapter = {
           ? look.map((which) => ({
               name: 'erp_query',
               input: {
-                queryId: `${NS}:query.${TYPE}${which.startsWith('line ') ? '_lines' : ''}_get`,
-                arguments: { recordId: which.replace('line ', '') },
+                queryId: `${NS}:query.${which.startsWith('claim ') ? CLAIM_TYPE : TYPE}${which.startsWith('line ') ? '_lines' : ''}_get`,
+                arguments: { recordId: which.replace(/^\w+ /u, '') },
               },
             }))
           : plans
@@ -225,6 +276,10 @@ const takeAway = (target: string, type = `${TYPE}_lines`) => ({
 });
 const agree = (target: string) => ({
   operationId: op(`${TYPE}_action_agree`),
+  target,
+});
+const step = (target: string, local: string) => ({
+  operationId: op(`${CLAIM_TYPE}_action_${local}`),
   target,
 });
 test('a limit above an amount, on a type that a company made', async (t) => {
@@ -477,6 +532,81 @@ test('a limit above an amount, on a type that a company made', async (t) => {
               );
               assert.equal(await agreed(recordId), !over);
             }
+          });
+        },
+      );
+
+      const claim = async (amount: string) =>
+        (
+          await world.create(CLAIM_TYPE, {
+            name: 'Made up',
+            currency: 'CAD',
+            day: '2026-12-01',
+            amount,
+          })
+        ).recordId;
+      const MONEY = { kinds: ['moneyMoving'] } as const;
+
+      await t.test(
+        'a step that books by a posting rule is about money',
+        async () => {
+          const on = { recordTypeIds: [CLAIM] };
+          const recordId = await claim('12');
+          const settle = {
+            look: [`claim ${recordId}`],
+            plans: [[step(recordId, 'settle')]],
+          };
+          await limited(
+            { ...MONEY, ...on, how: 'never', above: null },
+            async () => {
+              const { answer: text } = await ask(settle);
+              assert.match(text, /^Your company does not let the AI do this/u);
+              assert.deepEqual(deeds, []);
+              // A step that books nothing is no such deed.
+              const other = await claim('12');
+              const parked = await ask({
+                look: [`claim ${other}`],
+                plans: [[step(other, 'park')]],
+              });
+              assert.match(parked.answer, /; succeeded$/u);
+            },
+          );
+          // It is a change besides, so a limit on changes holds as before.
+          for (const kinds of [['createUpdate'], ['moneyMoving']] as const)
+            await limited({ ...on, kinds, above: null }, async () => {
+              const { asks, runId, answer: text } = await ask(settle);
+              assert.equal(asks, true, text);
+              assert.deepEqual(deeds, []);
+              await answer(runId, false);
+            });
+        },
+      );
+
+      await t.test(
+        'a move that names an amount is about money, under and over',
+        async () => {
+          await limited(MONEY, async () => {
+            for (const [amount, over] of [
+              ['5000', false],
+              ['5000.01', true],
+            ] as const) {
+              const { recordId } = await errand(amount);
+              const { asks, answer: text } = await ask({
+                look: [recordId],
+                plans: [[agree(recordId)]],
+              });
+              assert.equal(asks, over, text);
+              assert.equal(await agreed(recordId), !over);
+            }
+          });
+          // Also when nobody can tell the amount: what counts is that it names one.
+          await limited({ ...MONEY, how: 'never', above: null }, async () => {
+            const { recordId } = await errand();
+            const { answer: text } = await ask({
+              look: [recordId],
+              plans: [[agree(recordId)]],
+            });
+            assert.match(text, /^Your company does not let the AI do this/u);
           });
         },
       );
