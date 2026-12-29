@@ -49,3 +49,13 @@ THE SECOND READ OF THE DESIGN: ACCEPT at 3ccebbb163 (21:00Z). `git show origin/c
 The owner is being asked for the seven functions now. Until a note FOR THE LANE says the owner said yes: write no grant and no function of the list; parts 3 and 5 go on.
 
 FROM THE READ OF CASH-BASIS-1 (accepted at 7e301c0d0; it lands before you): your finish keeps the reason `stock.finished` and adds a line on "Being built". `when-paid-ways` goes red only on a NEW reason, so it would stay green while 247.00 of wages counts as 494.00 "when paid". Your waiting accounts must count as waiting in its `whole`, like the clearing account, and your cases A to E must join its drawn test. Do this when CASH-BASIS-1 is under you; until then it stands as open in your record.
+
+THE READ OF THE CODE: REVISE at 2b49a8710 (29 December, 01:15Z). Full text: `git show origin/claude/review-MADE-COST-1-code`. T1 to T7, the locks, the rights and the arithmetic are right. Cure, each red first:
+- F1 an amount an hour in another currency is refused (`stockFinish.currencies`), never counted as 0.
+- F2 what waits may ALWAYS go back: `back` works from `cost_waiting` alone.
+- F3 own equipment may change its place: both parts of the cure together; pieces and units agree at both yards after it.
+- Take along: 1 (merged item, archived place: words), 2 (two corrections that cancel: say the way out), 4 (withdrawn assets do not stop a merge), 5, 6, 7 ("Hours" can be named by the company), 8 all four kinds of missing tests, two sessions at once among them, 3 one word in the review text, 10 the papers: put the accepted design back beside the record.
+- 9: run the twelve new controls with the runner; the 66 older ones run on GitHub after the join.
+- Take migration 0420 by the scripts (0402 is batch 286's, 0403 the cash basis').
+- "Joining the three lanes" in the review: copy its lists into your record under "The join"; you join after CASH-BASIS-1.
+Then push CODE FINAL AGAIN MADE-COST-1; the same reader reads only the difference.
