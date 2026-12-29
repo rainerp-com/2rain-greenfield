@@ -200,6 +200,8 @@ import {
 import { outsidePagesOf } from '../../../packages/canonical-model/src/outside-page.js';
 import {
   formerCostsShown,
+  ID_TEXT_LEFT_OUT,
+  LOOKS_LIKE_ID,
   outsideRecordParts,
   placeOf,
   type OutsideRecordPart,
@@ -19641,6 +19643,12 @@ export async function renderOutsidePreview(
       kept = true;
       return { label, text: 'Not shown to you' };
     }
+    if (
+      typeof value === 'string' &&
+      LOOKS_LIKE_ID.test(value) &&
+      presentedField(view, fieldId)?.kind === 'textFieldType'
+    )
+      return { label, text: ID_TEXT_LEFT_OUT };
     return {
       label,
       text:

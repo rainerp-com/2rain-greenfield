@@ -56,6 +56,16 @@ export const outsideViewsOf = (def: unknown) =>
 export const declaresOutsideViews = (def: unknown): boolean =>
   outsideViewsOf(def).length > 0;
 
+/** A text that is nothing but an ID of a record or of a design tells people
+ * outside no name, so their reader leaves it out (migration `outside_visitor`
+ * holds the same rule), and with it one that a person typed like that. */
+export const LOOKS_LIKE_ID =
+  /^(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*)$/u;
+const LIKE_THIS = 'looks like an internal ID, such as “shop.north:gate”';
+/** Where a company chooses what is shown, and beside such a value. */
+export const ID_TEXTS_LEFT_OUT = `A text that ${LIKE_THIS}, is left out for people outside.`;
+export const ID_TEXT_LEFT_OUT = `Left out for people outside: it ${LIKE_THIS}`;
+
 export interface OutsideChoice {
   readonly id: string;
   readonly label: string;

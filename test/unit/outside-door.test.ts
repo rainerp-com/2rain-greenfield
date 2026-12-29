@@ -26,7 +26,14 @@ import {
   SIZE,
   type Json,
 } from '../helpers/outside-door-world.js';
-import { entity, field, MACHINE } from '../helpers/role-reads-fixture.js';
+import {
+  entity,
+  field,
+  JOB,
+  MACHINE,
+  relation,
+  TASK,
+} from '../helpers/role-reads-fixture.js';
 
 const note = (change?: (of: Json) => void) =>
   outsideNoteOf(design(change), new Map());
@@ -288,6 +295,180 @@ test('a field is another when what the design fills it with is another', () => {
   assert.equal(both(one, two), both(two, one));
 });
 
+/** The view of the machines, with the job each was last used on and one kind of
+ * lines beside it: of the jobs, for the test has no other lines. */
+const lined = (change?: (of: Json, line: Json) => void) => (of: Json) => {
+  const view = (of.outsideViews as Json[]).find(
+    ({ title }) => title === 'Your jobs',
+  )!;
+  view.audience = { kind: 'everyone' };
+  const lines = (view.parts as Json[]).find(({ kind }) => kind === 'lines')!;
+  lines.parts = [
+    { kind: 'field', fieldId: field(`${TASK}_what`) },
+    { kind: 'field', fieldId: field(`${TASK}_rate`) },
+  ];
+  (view.parts as Json[]).splice(1, 0, {
+    kind: 'linked',
+    relationId: relation(`${JOB}_machine`),
+    fieldId: NAME,
+  });
+  (of.outsidePages as Json[]).find(
+    ({ title }) => title === 'Our machines',
+  )!.parts = [{ kind: 'records', viewId: view.viewId, as: 'cards' }];
+  change?.(of, lines);
+};
+
+test('each field of the lines and of a linked record is an item, with the rights it rests on', () => {
+  const items = Object.values(note(lined()).everyone);
+  const by = (label: string) => items.find((one) => one.label === label)!;
+  const right = (local: string, all?: 'all') => [
+    `northstar.app:permission.${local}_read`,
+    entity(local),
+    ...(all ? [all] : []),
+  ];
+  const view = items.find(({ kind }) => kind === 'view')!;
+  const lines = by('Tasks');
+  // The record has an amount of its own, so the pages rest on the price lists.
+  assert.deepEqual(view.needs?.[0], right(JOB));
+  assert.doesNotMatch(JSON.stringify(view.needs), /_lines_|machines/u);
+  assert.deepEqual(lines.asks, [right(TASK)]);
+  assert.deepEqual(
+    [lines.kind, lines.type, lines.entityId],
+    ['lines', 'Tasks', entity(TASK)],
+  );
+  const machine = by('Machine · Name');
+  assert.deepEqual(
+    [machine.kind, machine.type, machine.asks],
+    ['linked', 'Machines', [right(JOB), right(MACHINE)]],
+  );
+  // An amount on a line, found by its type: the price lists, all three.
+  assert.equal(by('Rate').amount, true);
+  assert.deepEqual(
+    by('Rate').asks,
+    ['price_list', 'price_list_entry', 'price_list_assignment'].map((one) =>
+      right(one),
+    ),
+  );
+  assert.deepEqual(
+    [by('What').amount, by('What').asks],
+    [undefined, undefined],
+  );
+  // None of a customer's page says its type, so none goes out yet.
+  const theirs = Object.values(before.customer).filter(
+    ({ kind }) => kind === 'lines' || kind === 'linked',
+  );
+  assert.ok(theirs.length > 0);
+  assert.ok(theirs.every(({ entityId }) => entityId === undefined));
+});
+
+test('an item of the lines is another when people would read it differently', () => {
+  const start = note(lined()).everyone;
+  const differs = (change: (of: Json, line: Json) => void) => {
+    const now = note(lined(change)).everyone;
+    return [...new Set([...Object.keys(start), ...Object.keys(now)])]
+      .filter((key) => start[key]?.digest !== now[key]?.digest)
+      .map((key) => (now[key] ?? start[key])!)
+      .map(({ kind, label }) => `${kind} ${label}`)
+      .sort();
+  };
+  const row = (of: Json, section: string, key: string, id: string) =>
+    (of[section] as Json[]).find((one) => one[key] === id)!;
+  assert.deepEqual(
+    differs(() => undefined),
+    [],
+  );
+  for (const [what, change, items] of [
+    [
+      'a field less',
+      (_of: Json, line: Json) => {
+        line.parts = (line.parts as Json[]).slice(0, 1);
+      },
+      ['field Rate'],
+    ],
+    [
+      'another name of a linked field',
+      (of: Json) => {
+        row(of, 'fields', 'fieldId', NAME).label = 'Called';
+      },
+      ['linked Machine · Called'],
+    ],
+    [
+      'another name of the kind of lines',
+      (of: Json) => {
+        row(of, 'entities', 'entityId', entity(TASK)).label = 'Work';
+      },
+      ['lines Work'],
+    ],
+    [
+      'another number to order by',
+      (of: Json) => {
+        for (const query of of.queries as Json[])
+          if (String(query.queryId).endsWith(`${TASK}_list`))
+            query.selections = (query.selections as Json[]).filter(
+              (one) => !JSON.stringify(one).includes('_line_number'),
+            );
+      },
+      ['lines Tasks'],
+    ],
+    [
+      'what a design fills a field of a line with',
+      (of: Json) => {
+        of.documentGenerations = [
+          {
+            target: {
+              lines: { map: [{ from: NAME, to: field(`${TASK}_what`) }] },
+            },
+          },
+        ];
+      },
+      ['field What'],
+    ],
+  ] as const)
+    assert.deepEqual(differs(change), items, what);
+});
+
+/**
+ * For the join with `packet/COST-FOLLOW-1`: its one list of what a design
+ * writes (`design-writes.ts`) follows these too, and `outside-costs.ts` moves
+ * onto it there. Take `todo` off then: each must be an item of its own.
+ */
+test(
+  'a field of a line is another when a bill, a step or a count of the design writes into it',
+  { todo: 'for the join: design-writes.ts of packet/COST-FOLLOW-1' },
+  () => {
+    const what = field(`${TASK}_what`);
+    const digest = (change?: (of: Json) => void) =>
+      Object.values(note(lined((of) => change?.(of))).everyone).find(
+        ({ fieldId }) => fieldId === what,
+      )!.digest;
+    const button = (target: Json) => (of: Json) => {
+      of.documentGenerations = [{ label: 'Bill', target }];
+    };
+    for (const [how, change] of Object.entries({
+      describeFieldId: button({ kind: 'bill', describeFieldId: what }),
+      'describeFieldId of its lines': button({
+        documentEntityId: entity(JOB),
+        lines: { describeFieldId: what },
+      }),
+      stampFieldIds: button({ stampFieldIds: [what] }),
+      shortfall: button({
+        lines: { shortfall: { toFieldId: what, neededFieldId: NAME } },
+      }),
+      'the number of a line a step adds': (of: Json) => {
+        (of.stateMachines as Json[]).push({
+          transitions: [
+            {
+              label: 'Add',
+              linkedSteps: [{ addLine: { numberFieldId: what } }],
+            },
+          ],
+        });
+      },
+    }))
+      assert.notEqual(digest(change), digest(), how);
+  },
+);
+
 test('a right that is not known and a part nobody named make no note', () => {
   const [, right] = Object.values(before.everyone)
     .find(({ kind }) => kind === 'view')!
@@ -456,6 +637,11 @@ test('the preview says whether the pages are open, why not, and what can be pres
     outsideDoorWords(shown({ leftOut: elsewhere as never }), 'everyone')
       .said[1]!,
     /pages for customers that are not open: Your account/u,
+  );
+  const unread = [{ item: 'x', label: 'Tasks', why: 'right' }];
+  assert.match(
+    outsideDoorWords(shown({ leftOut: unread as never }), 'everyone').said[1]!,
+    /^Left out, for whoever opened these pages may not read it now: Tasks\.$/u,
   );
   for (const dark of ['checking', 'word', 'restored'] as const) {
     const words = outsideDoorWords(shown({ dark }), 'customer');

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ID_TEXTS_LEFT_OUT,
   MAX_OUTSIDE_LINE_FIELDS,
   MAX_OUTSIDE_PARTS,
   MAX_OUTSIDE_STAGES,
@@ -157,8 +158,9 @@ const now = (offer: unknown) => (offer as OutsideViewOffer).now;
 const byWhat = (all: NonNullable<OutsideViewOffer['once']>) =>
   all.map(({ label, by }) => `“${label}” (by ${by})`).join(', ');
 /** What is not offered for its past, first what goes out all the same; the
- * amounts that go out now, and those that can be chosen beside them. */
-const offerNote = (offer: unknown): string | undefined => {
+ * amounts that go out now, and those that can be chosen beside them; and which
+ * text of a chosen field, of a line or of a linked record stays in. */
+const offerNote = (offer: unknown): string => {
   const { fields, lines, now, once = [] } = offer as OutsideViewOffer;
   const amounts = [...fields, ...lines].filter(({ amount }) => amount);
   const chosen = new Set([...(now?.fields ?? []), ...(now?.lines ?? [])]);
@@ -168,20 +170,19 @@ const offerNote = (offer: unknown): string | undefined => {
   const [standing, kept] = [true, false].map((is) =>
     once.filter(({ id }) => chosen.has(id) === is),
   );
-  return (
-    [
-      standing!.length &&
-        `This view shows what once held what an item costs, or a value made of it: ${byWhat(standing!)}. It is left out below: save this form to take it off.`,
-      kept!.length &&
-        `Not offered, for records may still hold what an item costs, or a value made of it: ${byWhat(kept!)}. Make a new field for what you want to show.`,
-      out!.length &&
-        `Amounts that go out: ${quoted(out!)}. Check that none of them is a cost.`,
-      more!.length &&
-        `Amounts you can choose: ${quoted(more!)}. What you choose goes out: choose none that is a cost.`,
-    ]
-      .filter(Boolean)
-      .join(' ') || undefined
-  );
+  return [
+    standing!.length &&
+      `This view shows what once held what an item costs, or a value made of it: ${byWhat(standing!)}. It is left out below: save this form to take it off.`,
+    kept!.length &&
+      `Not offered, for records may still hold what an item costs, or a value made of it: ${byWhat(kept!)}. Make a new field for what you want to show.`,
+    out!.length &&
+      `Amounts that go out: ${quoted(out!)}. Check that none of them is a cost.`,
+    more!.length &&
+      `Amounts you can choose: ${quoted(more!)}. What you choose goes out: choose none that is a cost.`,
+    ID_TEXTS_LEFT_OUT,
+  ]
+    .filter(Boolean)
+    .join(' ');
 };
 
 export const outsideViewKind = defineChangeKind({

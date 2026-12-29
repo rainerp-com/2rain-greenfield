@@ -912,6 +912,12 @@ test('the approver and the form name every amount that goes out, by its type', (
     page(plain, undefined),
     /<p>Amounts you can choose: [^<]*“Sell price”[^<]*choose none that is a cost/u,
   );
+  // Where fields are chosen it says which text of them stays in.
+  for (const form of [page(chosen, 'What we rent'), page(plain, undefined)])
+    assert.match(
+      form,
+      /A text that looks like an internal ID, such as “shop\.north:gate”, is left out for people outside\./u,
+    );
   // And the assistant is told to say it.
   assert.match(
     outsideViewKind.drafter.guidance,

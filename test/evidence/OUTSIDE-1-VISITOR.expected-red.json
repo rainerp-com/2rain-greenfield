@@ -41,7 +41,7 @@
     {
       "name": "outside-visitor-company-in-the-condition",
       "claim": "A visitor never reads the record of another company than the door’s.",
-      "file": "db/migrations/0396_outside_visitor.sql",
+      "file": "db/migrations/0397_outside_lines.sql",
       "original": "format(' AND r.%I = $3', place->>'company')",
       "replacement": "''",
       "test": {
@@ -59,7 +59,7 @@
     {
       "name": "outside-visitor-archived",
       "claim": "An archived or merged record is not shown.",
-      "file": "db/migrations/0396_outside_visitor.sql",
+      "file": "db/migrations/0397_outside_lines.sql",
       "original": " AND r.%I IS NULL', place->>'table', place->>'archived')",
       "replacement": " AND (true OR r.%I IS NULL)', place->>'table', place->>'archived')",
       "test": {
@@ -77,7 +77,7 @@
     {
       "name": "outside-visitor-yes",
       "claim": "A record that does not say yes is not shown.",
-      "file": "db/migrations/0396_outside_visitor.sql",
+      "file": "db/migrations/0397_outside_lines.sql",
       "original": "format(' AND r.%I IS TRUE', place->>'only')",
       "replacement": "''",
       "test": {
@@ -95,7 +95,7 @@
     {
       "name": "outside-visitor-stage",
       "claim": "A record in a stage that was not signed is not shown.",
-      "file": "db/migrations/0396_outside_visitor.sql",
+      "file": "db/migrations/0397_outside_lines.sql",
       "original": "format(' AND r.%I = ANY($4)', place->>'state')",
       "replacement": "''",
       "test": {
@@ -113,7 +113,7 @@
     {
       "name": "outside-visitor-field-in-what-goes-out",
       "claim": "A field that waits for a yes is not read.",
-      "file": "db/migrations/0396_outside_visitor.sql",
+      "file": "db/migrations/0397_outside_lines.sql",
       "original": "WITH ORDINALITY f WHERE goes ? (f.value->>'item')))",
       "replacement": "WITH ORDINALITY f WHERE true))",
       "test": {

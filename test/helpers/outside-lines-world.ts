@@ -52,7 +52,8 @@ const link = (of: string, label: string, to: string) => ({
   target: entity(to),
   required: false,
 });
-export const lineShop = shopWith(
+/** All that is changed on the shipped application for it. */
+export const CHANGES_OF_LINES: Parameters<typeof shopWith> = [
   ...ALL,
   link(TASK, 'Used machine', MACHINE),
   link(TASK, 'Place', PLACE),
@@ -103,7 +104,8 @@ export const lineShop = shopWith(
     title: 'Our work',
     parts: [`cards ${viewIdOf(now, DONE_WORK)}`],
   }),
-);
+];
+export const lineShop = shopWith(...CHANGES_OF_LINES);
 export const VIEW = viewIdOf(lineShop.design, DONE_WORK);
 export const DONE = jobStage(lineShop.design, 'Done');
 export const OPEN = jobStage(lineShop.design, 'Open');

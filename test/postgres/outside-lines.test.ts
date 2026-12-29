@@ -326,6 +326,35 @@ linesTest(
   },
 );
 
+for (const [where, local, id, label] of [
+  ['a line', TASK, WHAT, 'What'],
+  ['a linked record', MACHINE, NAME, 'Used machine · Name'],
+] as const)
+  linesTest(
+    `a text on ${where} that looks like an internal ID is left out`,
+    async (w) => {
+      const door = await w.open();
+      const machine = await w.add(MACHINE, { [NAME]: 'Digger' });
+      const job = await w.job();
+      const line = await w.task(job, 'Dig', { [USED]: machine });
+      const at = local === TASK ? line : machine;
+      const seen = async (text: string) => {
+        await w.set(local, at, `"${column(local, id)}"='${text}'`);
+        const { fields } = (await w.one(door, job))!.lines!.lines[0]!;
+        return fields.find((one) => one.label === label);
+      };
+      // No value and no word that something was left out.
+      for (const like of ['shop.north:gate', randomUUID(), machine])
+        assert.equal(await seen(like), undefined, like);
+      for (const text of ['shop north: gate', 'Gate 7'])
+        assert.deepEqual(await seen(text), {
+          kind: 'text',
+          label,
+          value: text,
+        });
+    },
+  );
+
 linesTest(
   'a kind that all companies share is shown by the pages of each',
   async (w) => {
