@@ -150,8 +150,8 @@
       "name": "outside-pictures-copies-are-taken-away",
       "claim": "A copy that nobody may see any more is deleted.",
       "file": "db/migrations/0397_outside_pictures.sql",
-      "original": "DELETE FROM platform.outside_pictures p WHERE NOT EXISTS",
-      "replacement": "DELETE FROM platform.outside_pictures p WHERE false AND NOT EXISTS",
+      "original": "    IF NOT keeps AND NOT shows THEN\n",
+      "replacement": "    keeps := true;\n    IF NOT keeps AND NOT shows THEN\n",
       "test": {
         "files": ["test/postgres/outside-pictures.test.ts"],
         "namePattern": "^(?:a record that is archived, merged, not shown any more or out of its stage gives none, and its copy goes)$"
@@ -215,6 +215,132 @@
           "file": "test/unit/small-picture.test.ts",
           "name": "the points alone go along: no place, device, time, comment, profile or preview",
           "expected": "MadeUp Phone 7 went along"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-keep-asks-the-original",
+      "claim": "Only the very picture that a door shows now can be kept.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "\n      WHERE w.original = $4) THEN RETURN false;",
+      "replacement": "\n      ) THEN RETURN false;",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:no login reads or writes the copies itself, and the worker can keep only what is due)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "no login reads or writes the copies itself, and the worker can keep only what is due",
+          "expected": "another original"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-keep-asks-the-record",
+      "claim": "No copy is kept of a record that the door does not show.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "outside_picture_places(d), $3, ARRAY[$2]) w",
+      "replacement": "outside_picture_places(d), $3, ARRAY(SELECT v.record_id FROM platform.document_versions v WHERE v.tenant_id = d.tenant_id)) w",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:no login reads or writes the copies itself, and the worker can keep only what is due)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "no login reads or writes the copies itself, and the worker can keep only what is due",
+          "expected": "XX"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-place-shows-nothing-more",
+      "claim": "A place that is handed in gives no picture that no door shows.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records)) o",
+      "replacement": "records) o",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:whatever place is handed in, only pictures that a door shows are given)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "whatever place is handed in, only pictures that a door shows are given",
+          "expected": "XX"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-ceiling-of-files",
+      "claim": "One look reads 500 files at most.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "AND v.record_id > coalesce(after, none) ORDER BY v.record_id LIMIT at_most);",
+      "replacement": "AND v.record_id > coalesce(after, none) ORDER BY v.record_id);",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:a look has a ceiling, a small door does not wait behind a big one, and every copy is come to)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "a look has a ceiling, a small door does not wait behind a big one, and every copy is come to",
+          "expected": "files of one look"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-ceiling-of-copies",
+      "claim": "One look goes through 500 copies at most.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "ORDER BY p.record_id LIMIT at_most);",
+      "replacement": "ORDER BY p.record_id);",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:a look has a ceiling, a small door does not wait behind a big one, and every copy is come to)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "a look has a ceiling, a small door does not wait behind a big one, and every copy is come to",
+          "expected": "copies of one look"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-one-door-set-aside",
+      "claim": "A door that cannot be asked does not hold up the others.",
+      "file": "db/migrations/0397_outside_pictures.sql",
+      "original": "  EXCEPTION WHEN OTHERS THEN failed := SQLSTATE; on_field",
+      "replacement": "  EXCEPTION WHEN division_by_zero THEN failed := SQLSTATE; on_field",
+      "test": {
+        "files": ["test/postgres/outside-pictures.test.ts"],
+        "namePattern": "^(?:a door that cannot be asked is told once by its number, wherever it stands, and the others have their pictures)$"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/outside-pictures.test.ts",
+          "name": "a door that cannot be asked is told once by its number, wherever it stands, and the others have their pictures",
+          "expected": "nsm_not_there"
+        }
+      ]
+    },
+    {
+      "name": "outside-pictures-rest-after-a-look",
+      "claim": "After each look the loop rests ten times as long as it took.",
+      "file": "apps/api/src/staff-sweeps.ts",
+      "original": "        took * OUTSIDE_PICTURES_REST,\n",
+      "replacement": "        0,\n",
+      "test": {
+        "files": ["test/unit/staff-services.test.ts"],
+        "namePattern": "^(?:after each look for small copies the loop rests ten times as long as it took, and never under five seconds with nothing to do)$"
+      },
+      "kills": [
+        {
+          "file": "test/unit/staff-services.test.ts",
+          "name": "after each look for small copies the loop rests ten times as long as it took, and never under five seconds with nothing to do",
+          "expected": "9000"
         }
       ]
     }

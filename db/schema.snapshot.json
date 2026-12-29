@@ -105392,6 +105392,25 @@
     },
     {
       "schema": "platform",
+      "relation": "outside_doors",
+      "name": "outside_doors_with_copies",
+      "owner": "postgres",
+      "access_method": "btree",
+      "definition": "CREATE INDEX outside_doors_with_copies ON platform.outside_doors USING btree (door_id) WHERE (state = ANY (ARRAY['live'::text, 'prepared'::text]))",
+      "is_unique": false,
+      "is_primary": false,
+      "is_exclusion": false,
+      "is_immediate": true,
+      "is_clustered": false,
+      "is_valid": true,
+      "is_ready": true,
+      "is_live": true,
+      "is_replica_identity": false,
+      "expressions": null,
+      "predicate": "state = ANY (ARRAY['live'::text, 'prepared'::text])"
+    },
+    {
+      "schema": "platform",
       "relation": "outside_notes",
       "name": "outside_notes_pkey",
       "owner": "postgres",
@@ -158724,6 +158743,25 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "outside_picture_door",
+      "identity_arguments": "d platform.outside_doors",
+      "kind": "f",
+      "language": "sql",
+      "owner": "postgres",
+      "result_type": "boolean",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.outside_picture_door(d platform.outside_doors)\n RETURNS boolean\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT d.audience = 'everyone' AND (d.state = 'live' OR d.state = 'prepared' AND d.prepared_at > clock_timestamp() - interval '1 hour')\n$function$\n",
+      "security_definer": false,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
       "name": "outside_picture_marks",
       "identity_arguments": "t uuid, e uuid, company uuid, place jsonb, answer jsonb",
       "kind": "f",
@@ -158736,6 +158774,25 @@
       "strict": false,
       "returns_set": false,
       "volatility": "s",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 0,
+      "configuration": ["search_path=pg_catalog, pg_temp"]
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "outside_picture_places",
+      "identity_arguments": "d platform.outside_doors",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "jsonb",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.outside_picture_places(d platform.outside_doors)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE goes jsonb; kept jsonb; storage jsonb; BEGIN\n  PERFORM set_config('north_star.tenant_id', d.tenant_id::text, true), set_config('north_star.environment_id', d.environment_id::text, true);\n  IF d.state = 'live' THEN\n    goes := north_star_internal.outside_out(d);\n    IF goes IS NULL AND north_star_internal.outside_dark(d) = 'checking' THEN RETURN NULL; END IF;\n    SELECT x.reads INTO kept FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);\n  ELSE\n    storage := platform.document_storage(d.tenant_id, d.environment_id);\n    goes := CASE WHEN north_star_internal.outside_word(d.tenant_id, d.environment_id) AND north_star_internal.outside_holder_lapse(d) IS NULL\n      AND EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)\n        = (d.tenant_id, d.environment_id, d.release_id, d.fence))\n      AND north_star_internal.outside_company_live(north_star_internal.outside_company(storage), d.tenant_id, d.environment_id, d.company_id, false) THEN d.signed END;\n    kept := CASE WHEN goes IS NOT NULL THEN north_star_internal.outside_reads(goes, storage) END; END IF;\n  IF goes IS NULL OR kept IS NULL THEN RETURN '[]'; END IF;\n  RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('place', p.place, 'picture', f.value) ORDER BY k, f.ordinality), '[]')\n    FROM jsonb_object_keys(kept) k CROSS JOIN LATERAL (SELECT north_star_internal.outside_place(goes, kept, k) AS place OFFSET 0) p\n      CROSS JOIN LATERAL jsonb_array_elements(p.place->'pictures') WITH ORDINALITY f WHERE p.place IS NOT NULL); END $function$\n",
+      "security_definer": false,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": false,
+      "volatility": "v",
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
@@ -158763,25 +158820,21 @@
     {
       "schema": "north_star_internal",
       "name": "outside_pictures_wanted",
-      "identity_arguments": "",
+      "identity_arguments": "d platform.outside_doors, places jsonb, field text, records uuid[]",
       "kind": "f",
-      "language": "plpgsql",
+      "language": "sql",
       "owner": "postgres",
-      "result_type": "TABLE(t uuid, e uuid, c uuid, scope text, r uuid, f text, digest text)",
-      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.outside_pictures_wanted()\n RETURNS TABLE(t uuid, e uuid, c uuid, scope text, r uuid, f text, digest text)\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET \"north_star.tenant_id\" TO ''\n SET \"north_star.environment_id\" TO ''\nAS $function$\nDECLARE d platform.outside_doors; goes jsonb; kept jsonb; place jsonb; picture jsonb; storage jsonb; shown uuid[]; BEGIN\n  FOR d IN SELECT * FROM platform.outside_doors x WHERE x.audience = 'everyone'\n      AND (x.state = 'live' OR x.state = 'prepared' AND x.prepared_at > clock_timestamp() - interval '1 hour') ORDER BY x.door_id LOOP\n    PERFORM set_config('north_star.tenant_id', d.tenant_id::text, true), set_config('north_star.environment_id', d.environment_id::text, true);\n    t := d.tenant_id; e := d.environment_id; c := d.company_id; r := NULL; f := NULL; digest := NULL;\n    IF d.state = 'live' THEN\n      goes := north_star_internal.outside_out(d);\n      IF goes IS NULL AND north_star_internal.outside_dark(d) = 'checking' THEN RETURN NEXT; END IF;\n      SELECT x.reads INTO kept FROM platform.outside_plans x WHERE (x.tenant_id, x.environment_id, x.door_id) = (d.tenant_id, d.environment_id, d.door_id);\n    ELSE\n      storage := platform.document_storage(d.tenant_id, d.environment_id);\n      goes := CASE WHEN north_star_internal.outside_word(d.tenant_id, d.environment_id) AND north_star_internal.outside_holder_lapse(d) IS NULL\n        AND EXISTS (SELECT FROM platform.active_release_pointers a WHERE (a.tenant_id, a.environment_id, a.release_id, a.fence)\n          = (d.tenant_id, d.environment_id, d.release_id, d.fence))\n        AND north_star_internal.outside_company_live(north_star_internal.outside_company(storage), d.tenant_id, d.environment_id, d.company_id, false) THEN d.signed END;\n      kept := CASE WHEN goes IS NOT NULL THEN north_star_internal.outside_reads(goes, storage) END; END IF;\n    CONTINUE WHEN goes IS NULL OR kept IS NULL;\n    FOR place IN SELECT p.place FROM jsonb_object_keys(kept) k CROSS JOIN LATERAL (SELECT north_star_internal.outside_place(goes, kept, k) AS place) p\n        WHERE p.place IS NOT NULL LOOP\n      FOR picture IN SELECT p FROM jsonb_array_elements(place->'pictures') p LOOP\n        scope := CASE WHEN place->>'company' IS NULL THEN 'shared' ELSE c::text END;\n        shown := north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, place, ARRAY(SELECT DISTINCT v.record_id\n          FROM platform.document_versions v WHERE (v.tenant_id, v.environment_id, v.entity_id, v.owner_scope, v.field_id)\n            = (d.tenant_id, d.environment_id, place->>'entity', scope, picture->>'field')));\n        f := picture->>'field';\n        FOR r, digest IN SELECT o.record, o.original FROM north_star_internal.outside_originals(\n            d.tenant_id, d.environment_id, d.company_id, place, picture, shown) o LOOP RETURN NEXT; END LOOP; END LOOP; END LOOP; END LOOP; END $function$\n",
+      "result_type": "TABLE(record uuid, original text)",
+      "definition": "CREATE OR REPLACE FUNCTION north_star_internal.outside_pictures_wanted(d platform.outside_doors, places jsonb, field text, records uuid[])\n RETURNS TABLE(record uuid, original text)\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  SELECT DISTINCT o.record, o.original FROM jsonb_array_elements(places) x\n    CROSS JOIN LATERAL north_star_internal.outside_originals(d.tenant_id, d.environment_id, d.company_id, x.value->'place', x.value->'picture',\n      north_star_internal.outside_which(d.tenant_id, d.environment_id, d.company_id, x.value->'place', records)) o\n   WHERE x.value #>> '{picture,field}' = field\n$function$\n",
       "security_definer": false,
       "leakproof": false,
       "strict": false,
       "returns_set": true,
-      "volatility": "v",
+      "volatility": "s",
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 1000,
-      "configuration": [
-        "north_star.environment_id=",
-        "north_star.tenant_id=",
-        "search_path=pg_catalog, pg_temp"
-      ]
+      "configuration": ["search_path=pg_catalog, pg_temp"]
     },
     {
       "schema": "north_star_internal",
@@ -178244,12 +178297,12 @@
     {
       "schema": "platform",
       "name": "outside_picture_due",
-      "identity_arguments": "",
+      "identity_arguments": "of_door uuid, of_field text, after uuid",
       "kind": "f",
-      "language": "sql",
+      "language": "plpgsql",
       "owner": "postgres",
-      "result_type": "TABLE(tenant uuid, environment uuid, company uuid, record uuid, field text, original text, bytes bytea)",
-      "definition": "CREATE OR REPLACE FUNCTION platform.outside_picture_due()\n RETURNS TABLE(tenant uuid, environment uuid, company uuid, record uuid, field text, original text, bytes bytea)\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  WITH w AS MATERIALIZED (SELECT DISTINCT * FROM north_star_internal.outside_pictures_wanted()),\n  gone AS (DELETE FROM platform.outside_pictures p WHERE NOT EXISTS (SELECT FROM w WHERE (w.t, w.e, w.c) = (p.tenant_id, p.environment_id, p.company_id)\n    AND (w.r IS NULL OR (w.r, w.f, w.digest) = (p.record_id, p.field_id, p.original))))\n  SELECT w.t, w.e, w.c, w.r, w.f, w.digest, b.bytes FROM w JOIN platform.document_blobs b\n      ON (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (w.t, w.e, w.scope, w.digest)\n   WHERE NOT EXISTS (SELECT FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id, p.field_id, p.original)\n      = (w.t, w.e, w.c, w.r, w.f, w.digest))\n   ORDER BY random() LIMIT 1\n$function$\n",
+      "result_type": "TABLE(door uuid, on_field text, on_after uuid, next_door uuid, failed text, record uuid, field text, original text, bytes bytea)",
+      "definition": "CREATE OR REPLACE FUNCTION platform.outside_picture_due(of_door uuid, of_field text, after uuid)\n RETURNS TABLE(door uuid, on_field text, on_after uuid, next_door uuid, failed text, record uuid, field text, original text, bytes bytea)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET lock_timeout TO '1s'\n SET \"north_star.tenant_id\" TO ''\n SET \"north_star.environment_id\" TO ''\nAS $function$\nDECLARE at_most constant integer := 500; none constant uuid := '00000000-0000-0000-0000-000000000000';\n  d platform.outside_doors; places jsonb; entity text; scope text; stretch uuid[]; found_ones uuid[]; originals text[]; files bytea[]; BEGIN\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id >= coalesce(of_door, none) AND x.state IN ('live','prepared')\n    AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1;\n  IF NOT FOUND THEN SELECT * INTO d FROM platform.outside_doors x WHERE x.state IN ('live','prepared')\n    AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1; END IF;\n  IF NOT FOUND THEN RETURN; END IF;\n  door := d.door_id;\n  next_door := coalesce((SELECT x.door_id FROM platform.outside_doors x WHERE x.door_id > d.door_id AND x.state IN ('live','prepared')\n      AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1),\n    (SELECT x.door_id FROM platform.outside_doors x WHERE x.state IN ('live','prepared') AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1));\n  -- A place in another door is none in this one.\n  IF door IS DISTINCT FROM of_door THEN of_field := NULL; after := NULL; END IF; BEGIN\n    places := north_star_internal.outside_picture_places(d);\n    SELECT x.value #>> '{picture,field}', x.value #>> '{place,entity}', CASE WHEN x.value #>> '{place,company}' IS NULL THEN 'shared' ELSE d.company_id::text END\n      INTO field, entity, scope FROM jsonb_array_elements(places) x\n      ORDER BY x.value #>> '{picture,field}' >= coalesce(of_field, '') DESC, x.value #>> '{picture,field}' LIMIT 1;\n    IF field IS NOT NULL THEN\n      IF field IS DISTINCT FROM of_field THEN after := NULL; END IF;\n      stretch := ARRAY(SELECT v.record_id FROM platform.document_versions v WHERE (v.tenant_id, v.environment_id, v.entity_id)\n        = (d.tenant_id, d.environment_id, entity) AND v.record_id > coalesce(after, none) ORDER BY v.record_id LIMIT at_most);\n      IF cardinality(stretch) = at_most THEN on_field := field; on_after := stretch[at_most];\n      ELSE on_field := (SELECT min(x.value #>> '{picture,field}') FROM jsonb_array_elements(places) x WHERE x.value #>> '{picture,field}' > field); END IF;\n      -- First those with a file whose copy is not there: the others cost no more.\n      stretch := ARRAY(SELECT DISTINCT v.record_id FROM platform.document_versions v\n        WHERE (v.tenant_id, v.environment_id, v.entity_id, v.owner_scope, v.field_id) = (d.tenant_id, d.environment_id, entity, scope, outside_picture_due.field)\n          AND v.record_id = ANY(stretch) AND NOT EXISTS (SELECT FROM platform.outside_pictures p\n            WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id, p.field_id, p.original)\n              = (v.tenant_id, v.environment_id, d.company_id, v.record_id, v.field_id, v.digest)));\n      -- At most ten, and of more than one no more than 20 MB together; any of\n      -- them, so that none can stand before the others.\n      IF stretch <> '{}' THEN\n        SELECT array_agg(m.record), array_agg(m.original), array_agg(b.bytes) INTO found_ones, originals, files\n          FROM (SELECT o.*, sum(o.byte_length) OVER (ORDER BY o.n) AS together FROM (\n              SELECT w.record, w.original, f.byte_length, row_number() OVER (ORDER BY random()) AS n\n                FROM north_star_internal.outside_pictures_wanted(d, places, outside_picture_due.field, stretch) w\n                JOIN platform.document_blobs f ON (f.tenant_id, f.environment_id, f.owner_scope, f.digest) = (d.tenant_id, d.environment_id, scope, w.original)\n               WHERE NOT EXISTS (SELECT FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id, p.field_id, p.original)\n                 = (d.tenant_id, d.environment_id, d.company_id, w.record, outside_picture_due.field, w.original))) o) m\n          JOIN platform.document_blobs b ON (b.tenant_id, b.environment_id, b.owner_scope, b.digest) = (d.tenant_id, d.environment_id, scope, m.original)\n         WHERE m.n = 1 OR m.n <= 10 AND m.together <= 20971520; END IF; END IF;\n  EXCEPTION WHEN OTHERS THEN failed := SQLSTATE; on_field := of_field; on_after := after; found_ones := NULL; END;\n  IF found_ones IS NULL THEN field := NULL; RETURN NEXT; RETURN; END IF;\n  FOR record, original, bytes IN SELECT * FROM unnest(found_ones, originals, files) LOOP RETURN NEXT; END LOOP; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -178258,17 +178311,46 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 1000,
-      "configuration": ["search_path=pg_catalog, pg_temp"]
+      "configuration": [
+        "lock_timeout=1s",
+        "north_star.environment_id=",
+        "north_star.tenant_id=",
+        "search_path=pg_catalog, pg_temp"
+      ]
+    },
+    {
+      "schema": "platform",
+      "name": "outside_picture_gone",
+      "identity_arguments": "of_tenant uuid, of_environment uuid, of_company uuid, after uuid",
+      "kind": "f",
+      "language": "plpgsql",
+      "owner": "postgres",
+      "result_type": "TABLE(tenant uuid, environment uuid, company uuid, on_after uuid, gone integer, doors uuid[], door uuid, failed text)",
+      "definition": "CREATE OR REPLACE FUNCTION platform.outside_picture_gone(of_tenant uuid, of_environment uuid, of_company uuid, after uuid)\n RETURNS TABLE(tenant uuid, environment uuid, company uuid, on_after uuid, gone integer, doors uuid[], door uuid, failed text)\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET lock_timeout TO '1s'\n SET \"north_star.tenant_id\" TO ''\n SET \"north_star.environment_id\" TO ''\nAS $function$\nDECLARE at_most constant integer := 500; d platform.outside_doors; places jsonb; one text; taken uuid[]; keeps boolean := false; shows boolean := false;\n  records uuid[] := '{}'; fields text[] := '{}'; originals text[] := '{}'; more_records uuid[]; more_originals text[]; BEGIN\n  SELECT p.tenant_id, p.environment_id, p.company_id INTO tenant, environment, company FROM platform.outside_pictures p\n    WHERE (p.tenant_id, p.environment_id, p.company_id, p.record_id) > (of_tenant, of_environment, of_company, after)\n    ORDER BY p.tenant_id, p.environment_id, p.company_id, p.record_id LIMIT 1;\n  IF NOT FOUND THEN SELECT p.tenant_id, p.environment_id, p.company_id INTO tenant, environment, company FROM platform.outside_pictures p\n    ORDER BY p.tenant_id, p.environment_id, p.company_id, p.record_id LIMIT 1; after := NULL; END IF;\n  IF NOT FOUND THEN RETURN; END IF;\n  IF (tenant, environment, company) IS DISTINCT FROM (of_tenant, of_environment, of_company) THEN after := NULL; END IF;\n  taken := ARRAY(SELECT p.record_id FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)\n    AND p.record_id > coalesce(after, '00000000-0000-0000-0000-000000000000') ORDER BY p.record_id LIMIT at_most);\n  -- After its last one comes the next company.\n  on_after := CASE WHEN cardinality(taken) = at_most THEN taken[at_most] ELSE 'ffffffff-ffff-ffff-ffff-ffffffffffff' END;\n  gone := 0; doors := '{}'; BEGIN\n    FOR d IN SELECT * FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id) = (tenant, environment, company)\n        AND x.state IN ('live','prepared') AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LOOP\n      door := d.door_id; doors := doors || door;\n      places := north_star_internal.outside_picture_places(d);\n      IF places IS NULL THEN keeps := true; CONTINUE; END IF;\n      FOR one IN SELECT DISTINCT p.field_id FROM platform.outside_pictures p WHERE (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)\n          AND p.record_id = ANY(taken) AND places @> jsonb_build_array(jsonb_build_object('picture', jsonb_build_object('field', p.field_id))) LOOP\n        shows := true;\n        SELECT coalesce(array_agg(w.record), '{}'), coalesce(array_agg(w.original), '{}') INTO more_records, more_originals\n          FROM north_star_internal.outside_pictures_wanted(d, places, one, taken) w;\n        records := records || more_records; originals := originals || more_originals;\n        fields := fields || array_fill(one, ARRAY[cardinality(more_records)]); END LOOP; END LOOP;\n    door := NULL;\n    IF NOT keeps AND NOT shows THEN\n      DELETE FROM platform.outside_pictures p WHERE p.record_id = ANY(taken) AND (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company);\n    ELSIF NOT keeps THEN\n      DELETE FROM platform.outside_pictures p WHERE p.record_id = ANY(taken) AND (p.tenant_id, p.environment_id, p.company_id) = (tenant, environment, company)\n        AND NOT EXISTS (SELECT FROM unnest(records, fields, originals) w(record, field, original)\n          WHERE (w.record, w.field, w.original) = (p.record_id, p.field_id, p.original)); END IF;\n    IF NOT keeps THEN GET DIAGNOSTICS gone = ROW_COUNT; END IF;\n  EXCEPTION WHEN OTHERS THEN failed := SQLSTATE; gone := 0; END;\n  RETURN NEXT; END $function$\n",
+      "security_definer": true,
+      "leakproof": false,
+      "strict": false,
+      "returns_set": true,
+      "volatility": "v",
+      "parallel_safety": "u",
+      "cost": 100,
+      "estimated_rows": 1000,
+      "configuration": [
+        "lock_timeout=1s",
+        "north_star.environment_id=",
+        "north_star.tenant_id=",
+        "search_path=pg_catalog, pg_temp"
+      ]
     },
     {
       "schema": "platform",
       "name": "outside_picture_keep",
-      "identity_arguments": "tenant uuid, environment uuid, company uuid, record uuid, field text, original text, small bytea, reason text",
+      "identity_arguments": "of_door uuid, record uuid, field text, original text, small bytea, reason text",
       "kind": "f",
-      "language": "sql",
+      "language": "plpgsql",
       "owner": "postgres",
       "result_type": "boolean",
-      "definition": "CREATE OR REPLACE FUNCTION platform.outside_picture_keep(tenant uuid, environment uuid, company uuid, record uuid, field text, original text, small bytea, reason text)\n RETURNS boolean\n LANGUAGE sql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\n  WITH kept AS (INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, copy, why)\n    SELECT DISTINCT w.t, w.e, w.c, w.r, w.f, w.digest, $7, $8 FROM north_star_internal.outside_pictures_wanted() w\n     WHERE (w.t, w.e, w.c, w.r, w.f, w.digest) = ($1, $2, $3, $4, $5, $6)\n    ON CONFLICT DO NOTHING RETURNING 1)\n  SELECT EXISTS (SELECT FROM kept)\n$function$\n",
+      "definition": "CREATE OR REPLACE FUNCTION platform.outside_picture_keep(of_door uuid, record uuid, field text, original text, small bytea, reason text)\n RETURNS boolean\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\n SET lock_timeout TO '1s'\n SET \"north_star.tenant_id\" TO ''\n SET \"north_star.environment_id\" TO ''\nAS $function$\nDECLARE d platform.outside_doors; BEGIN\n  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id = of_door AND north_star_internal.outside_picture_door(x);\n  IF NOT FOUND THEN RETURN false; END IF; BEGIN\n    IF NOT EXISTS (SELECT FROM north_star_internal.outside_pictures_wanted(d, north_star_internal.outside_picture_places(d), $3, ARRAY[$2]) w\n      WHERE w.original = $4) THEN RETURN false; END IF;\n  EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outside.failed %', SQLSTATE USING ERRCODE = SQLSTATE; END;\n  INSERT INTO platform.outside_pictures (tenant_id, environment_id, company_id, record_id, field_id, original, copy, why)\n    VALUES (d.tenant_id, d.environment_id, d.company_id, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING;\n  RETURN FOUND; END $function$\n",
       "security_definer": true,
       "leakproof": false,
       "strict": false,
@@ -178277,7 +178359,12 @@
       "parallel_safety": "u",
       "cost": 100,
       "estimated_rows": 0,
-      "configuration": ["search_path=pg_catalog, pg_temp"]
+      "configuration": [
+        "lock_timeout=1s",
+        "north_star.environment_id=",
+        "north_star.tenant_id=",
+        "search_path=pg_catalog, pg_temp"
+      ]
     },
     {
       "schema": "platform",
@@ -191945,8 +192032,26 @@
     },
     {
       "schema": "north_star_internal",
+      "name": "outside_picture_door",
+      "identity_arguments": "d platform.outside_doors",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
       "name": "outside_picture_marks",
       "identity_arguments": "t uuid, e uuid, company uuid, place jsonb, answer jsonb",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "north_star_internal",
+      "name": "outside_picture_places",
+      "identity_arguments": "d platform.outside_doors",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -191964,7 +192069,7 @@
     {
       "schema": "north_star_internal",
       "name": "outside_pictures_wanted",
-      "identity_arguments": "",
+      "identity_arguments": "d platform.outside_doors, places jsonb, field text, records uuid[]",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -205383,7 +205488,7 @@
     {
       "schema": "platform",
       "name": "outside_picture_due",
-      "identity_arguments": "",
+      "identity_arguments": "of_door uuid, of_field text, after uuid",
       "grantor": "postgres",
       "grantee": "north_star_workflow_worker",
       "privilege_type": "EXECUTE",
@@ -205392,7 +205497,25 @@
     {
       "schema": "platform",
       "name": "outside_picture_due",
-      "identity_arguments": "",
+      "identity_arguments": "of_door uuid, of_field text, after uuid",
+      "grantor": "postgres",
+      "grantee": "postgres",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "outside_picture_gone",
+      "identity_arguments": "of_tenant uuid, of_environment uuid, of_company uuid, after uuid",
+      "grantor": "postgres",
+      "grantee": "north_star_workflow_worker",
+      "privilege_type": "EXECUTE",
+      "is_grantable": false
+    },
+    {
+      "schema": "platform",
+      "name": "outside_picture_gone",
+      "identity_arguments": "of_tenant uuid, of_environment uuid, of_company uuid, after uuid",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",
@@ -205401,7 +205524,7 @@
     {
       "schema": "platform",
       "name": "outside_picture_keep",
-      "identity_arguments": "tenant uuid, environment uuid, company uuid, record uuid, field text, original text, small bytea, reason text",
+      "identity_arguments": "of_door uuid, record uuid, field text, original text, small bytea, reason text",
       "grantor": "postgres",
       "grantee": "north_star_workflow_worker",
       "privilege_type": "EXECUTE",
@@ -205410,7 +205533,7 @@
     {
       "schema": "platform",
       "name": "outside_picture_keep",
-      "identity_arguments": "tenant uuid, environment uuid, company uuid, record uuid, field text, original text, small bytea, reason text",
+      "identity_arguments": "of_door uuid, record uuid, field text, original text, small bytea, reason text",
       "grantor": "postgres",
       "grantee": "postgres",
       "privilege_type": "EXECUTE",

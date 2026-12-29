@@ -221,6 +221,8 @@ CREATE FUNCTION north_star_internal.outside_picture_door(d platform.outside_door
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT d.audience = 'everyone' AND (d.state = 'live' OR d.state = 'prepared' AND d.prepared_at > clock_timestamp() - interval '1 hour')
 $$;
+-- By this the next of them is found, however many are closed.
+CREATE INDEX outside_doors_with_copies ON platform.outside_doors (door_id) WHERE state IN ('live','prepared');
 -- The pictures this door shows, each with its view, as [{place, picture}]; none
 -- where nothing goes out. Null: dark only until its new design is checked, so
 -- its company keeps the copies it has. From here on the connection reads as the
@@ -266,13 +268,15 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 SET north_star.tenant_id = '' SET north_star.environment_id = '' AS $$
 DECLARE at_most constant integer := 500; none constant uuid := '00000000-0000-0000-0000-000000000000';
   d platform.outside_doors; places jsonb; entity text; scope text; stretch uuid[]; found_ones uuid[]; originals text[]; files bytea[]; BEGIN
-  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id >= coalesce(of_door, none) AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1;
-  IF NOT FOUND THEN SELECT * INTO d FROM platform.outside_doors x WHERE north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1; END IF;
+  SELECT * INTO d FROM platform.outside_doors x WHERE x.door_id >= coalesce(of_door, none) AND x.state IN ('live','prepared')
+    AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1;
+  IF NOT FOUND THEN SELECT * INTO d FROM platform.outside_doors x WHERE x.state IN ('live','prepared')
+    AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1; END IF;
   IF NOT FOUND THEN RETURN; END IF;
   door := d.door_id;
-  next_door := coalesce((SELECT x.door_id FROM platform.outside_doors x WHERE x.door_id > d.door_id AND north_star_internal.outside_picture_door(x)
-      ORDER BY x.door_id LIMIT 1),
-    (SELECT x.door_id FROM platform.outside_doors x WHERE north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1));
+  next_door := coalesce((SELECT x.door_id FROM platform.outside_doors x WHERE x.door_id > d.door_id AND x.state IN ('live','prepared')
+      AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1),
+    (SELECT x.door_id FROM platform.outside_doors x WHERE x.state IN ('live','prepared') AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LIMIT 1));
   -- A place in another door is none in this one.
   IF door IS DISTINCT FROM of_door THEN of_field := NULL; after := NULL; END IF; BEGIN
     places := north_star_internal.outside_picture_places(d);
@@ -346,7 +350,7 @@ DECLARE at_most constant integer := 500; d platform.outside_doors; places jsonb;
   on_after := CASE WHEN cardinality(taken) = at_most THEN taken[at_most] ELSE 'ffffffff-ffff-ffff-ffff-ffffffffffff' END;
   gone := 0; doors := '{}'; BEGIN
     FOR d IN SELECT * FROM platform.outside_doors x WHERE (x.tenant_id, x.environment_id, x.company_id) = (tenant, environment, company)
-        AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LOOP
+        AND x.state IN ('live','prepared') AND north_star_internal.outside_picture_door(x) ORDER BY x.door_id LOOP
       door := d.door_id; doors := doors || door;
       places := north_star_internal.outside_picture_places(d);
       IF places IS NULL THEN keeps := true; CONTINUE; END IF;

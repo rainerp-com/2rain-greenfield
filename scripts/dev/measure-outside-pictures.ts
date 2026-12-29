@@ -99,6 +99,15 @@ export async function seed(
       at,
     );
   }
+  // And 20,000 doors that were closed.
+  const guard = 'TRIGGER outside_door_only_ends';
+  await pool.query(`ALTER TABLE platform.outside_doors DISABLE ${guard}`);
+  await pool.query(
+    `INSERT INTO platform.outside_doors SELECT (jsonb_populate_record(NULL::platform.outside_doors, to_jsonb(d)
+         || jsonb_build_object('door_id', gen_random_uuid(), 'state', 'ended', 'stopped_at', now(), 'stop_reason', 'right'))).*
+       FROM (SELECT * FROM platform.outside_doors LIMIT 1) d, generate_series(1, 20000)`,
+  );
+  await pool.query(`ALTER TABLE platform.outside_doors ENABLE ${guard}`);
   await pool.query('VACUUM ANALYZE');
   return { one, two, doors };
 }
