@@ -139,10 +139,23 @@ test(
           const open = async () => {
             const html = await post(actualUrl, button);
             assert.match(html, /<dialog open[^>]*data-task-fallback="page"/u);
-            assert.ok(html.includes(record.recordId));
-            // SMALL-CURES-1: a person reads no code of the action there.
-            assert.doesNotMatch(html, /<p>Operation: /u);
-            const token = /name="taskToken" value="([^"]+)"/u.exec(html)?.[1];
+            // The press carries the record, the button and its token; the name
+            // the program gives the operation is told to nobody (SMALL-CURES-1).
+            const form = /<form class="composition-inputs"[^]*?<\/form>/u.exec(
+              html,
+            )?.[0];
+            assert.ok(form, 'the Task has no form');
+            assert.match(
+              form,
+              new RegExp(`^[^>]*action="[^"]*record=${record.recordId}&`, 'u'),
+            );
+            assert.ok(
+              form.includes(
+                `name="compositionAction" value="${revision.actionId}"`,
+              ),
+            );
+            assert.ok(!html.includes(operation), 'the page names an operation');
+            const token = /name="taskToken" value="([^"]+)"/u.exec(form)?.[1];
             assert.ok(token);
             return { ...button, taskToken: token };
           };
