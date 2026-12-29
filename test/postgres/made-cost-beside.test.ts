@@ -5,6 +5,7 @@
  *
  * | case                                      | then                            | waits  |
  * | F1: 12 hours, overhead 15.00 USD an hour  | refused, on a job in CAD        |   0.00 |
+ * | B1: 4.50 h at 15.25 USD, then 2 h in CAD  | 653.17 + 30.50; 4.50 h are named | 683.67 |
  * | F2: 500.00 waits, a bill of 80.00 USD     | the 500.00 goes back            |   0.00 |
  * | 20.00 setup and 30.00 overhead wait       | 30.00 and 20.00: back, put again |  50.00 |
  */
@@ -273,6 +274,69 @@ test(
                 await waits(),
                 '0.00',
                 'a cent waits and is in goods',
+              );
+              await nothingApart();
+            },
+          );
+          // Last: it chooses from later days than the cases above.
+          await t.test(
+            'B1: the amount an hour is put right from today: older hours in USD are left out and named, and the job is finished',
+            async () => {
+              const { id, item } = await job('1');
+              const older = companyDay(-5);
+              const left = new RegExp(
+                `“Overhead” leaves out 4\\.50 hours of ${older}: an older amount in USD counts for that day`,
+                'u',
+              );
+              await w.choose(
+                id,
+                [PARTS, overhead('USD', '15.25')],
+                companyDay(-14),
+              );
+              await w.outside(id, '653.17');
+              await w.clocked(id, 270, { work: 'welding', day: older });
+              assert.match(
+                await waitText('costsWait', id),
+                /more than one currency \(CAD, USD\)/u,
+              );
+              await assert.rejects(
+                w.finish(id, item, '1'),
+                /more than one currency \(CAD, USD\)/u,
+              );
+              // Taken out from today on: the older hours are named all the same.
+              await w.choose(id, [PARTS], companyDay());
+              assert.match(
+                await waitText('costsWait', id),
+                left,
+                'older hours are left out unsaid',
+              );
+              await w.choose(
+                id,
+                [PARTS, overhead('CAD', '15.25')],
+                companyDay(),
+              );
+              await w.clocked(id, 120, { work: 'welding' });
+              const before = [await cents('6000'), await cents('6190')];
+              const text = await waitText('costsWait', id);
+              assert.match(text, /CAD 683\.67/u);
+              assert.match(text, left, 'older hours are left out unsaid');
+              await w.put(id);
+              assert.equal(await waits(), '683.67');
+              const { id: finish, summary } = await w.finish(id, item, '1');
+              assert.match(summary, /at CAD 683\.67/u);
+              assert.match(summary, left);
+              assert.deepEqual(await w.held(item), ['1', '683.67']);
+              assert.equal(await waits(), '0.00');
+              await nothingApart();
+              await w.takeOut(await w.undone(finish, '1'));
+              assert.deepEqual(await w.held(item), ['0', '0.00']);
+              assert.equal(await waits(), '683.67');
+              await w.back(id);
+              assert.equal(await waits(), '0.00');
+              assert.deepEqual(
+                [await cents('6000'), await cents('6190')],
+                before,
+                'what waited is not back where it came from',
               );
               await nothingApart();
             },

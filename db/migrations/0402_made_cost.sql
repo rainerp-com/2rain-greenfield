@@ -414,12 +414,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 
 -- The hours clocked on a record up to a day, each with the cost rate of its work and the choice in force on its own day.
 CREATE FUNCTION north_star_internal.cost_hours_of(released uuid,c uuid,entity text,record uuid,day date)
-RETURNS TABLE(entry uuid,seconds bigint,company uuid,rate numeric,currency text,way jsonb)
+RETURNS TABLE(entry uuid,seconds bigint,company uuid,rate numeric,currency text,way jsonb,on_day date)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   WITH at AS MATERIALIZED (SELECT north_star_internal.trusted_tenant_id() AS t,north_star_internal.trusted_environment_id() AS e),
   it AS MATERIALIZED (SELECT t,e,b.block,north_star_internal.labour_rate_facts(t,e,released,b.block,entity,record) AS facts FROM at
     CROSS JOIN LATERAL (SELECT north_star_internal.labour_rate_binding(t,e,released,entity)->>'blockId' AS block) b WHERE b.block IS NOT NULL)
-  SELECT v.entry_id,v.seconds,v.company_id,r.rate,r.currency,north_star_internal.cost_way_on(c,entity,v.work_day) FROM it
+  SELECT v.entry_id,v.seconds,v.company_id,r.rate,r.currency,north_star_internal.cost_way_on(c,entity,v.work_day),v.work_day FROM it
     JOIN platform.time_entry_heads h ON (h.tenant_id,h.environment_id,h.entity_id,h.record_id,h.block_id)=(it.t,it.e,entity,record,it.block)
     JOIN platform.time_entry_revisions v ON (v.tenant_id,v.environment_id,v.entry_id,v.revision)=(h.tenant_id,h.environment_id,h.entry_id,h.revision)
     LEFT JOIN LATERAL north_star_internal.labour_rate_for_hour(it.t,it.e,it.block,v.company_id,v.worker_entity_id,v.worker_record_id,v.work_day,
@@ -436,13 +436,14 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 -- What each line of a record comes to up to a day, what waits and what goods took. It only reads.
 --   parts: a row for each account and mark; `open` is what stands there and what waits of it
 --   lines: a row for each other line; `came` is exact until its end and rounded once
---   hours: what was counted and what was left out, in seconds
+--   hours: what was counted and what was left out, in seconds; `older` has the hours, by day, whose own choice is an
+--     amount an hour in another currency than the cost
 CREATE FUNCTION north_star_internal.cost_now(released uuid,finish text,c uuid,entity text,record uuid,made uuid[],until_day date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_internal.trusted_environment_id();
   design jsonb:=north_star_internal.cost_lines_of(released,finish); way jsonb:=coalesce(north_star_internal.cost_way_on(c,entity,until_day),'{}'); one jsonb; own jsonb; which text;
   parts jsonb; waiting jsonb; later jsonb; taken jsonb; hours jsonb; currencies text[]; cur text; scale smallint:=0; unit numeric:=1; exact jsonb:='{}'; exactly numeric;
-  rows jsonb:='[]'; took numeric; waits numeric; came numeric; spec jsonb; col text; typed numeric; hour_line text; other text; BEGIN
+  rows jsonb:='[]'; took numeric; waits numeric; came numeric; spec jsonb; col text; typed numeric; hour_line text; other text; older jsonb; BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('line',w.line_id,'account',w.account_id,'role',w.role_id,'members',w.members,'waiting',w.waiting_account_id,'currency',w.currency,
       'amount',w.amount,'code',a.account_code,'label',a.label) ORDER BY a.account_code COLLATE "C",w.account_id,w.members::text COLLATE "C"),'[]') INTO waiting
     FROM north_star_internal.cost_waiting(c,entity,record) w JOIN platform.ledger_accounts a ON (a.tenant_id,a.environment_id,a.company_id,a.account_id)=(t,e,c,w.waiting_account_id);
@@ -478,10 +479,14 @@ DECLARE t uuid:=north_star_internal.trusted_tenant_id(); e uuid:=north_star_inte
       jsonb_build_object(coalesce(hour_line,''),coalesce(sum(h.seconds*h.rate) FILTER (WHERE h.company=c AND h.way ? hour_line AND h.currency=cur),0)*unit/3600)
         ||(SELECT coalesce(jsonb_object_agg(d->>'line',(SELECT coalesce(sum(x.seconds*(x.way#>>ARRAY[d->>'line','value'])::numeric),0)*unit/3600 FROM h x
           WHERE x.company=c AND x.way#>>ARRAY[d->>'line','currency']=cur)),'{}') FROM jsonb_array_elements(design) d WHERE d->>'kind'='perHour'),
-      (SELECT min(x.way#>>ARRAY[d->>'line','currency']) FROM h x CROSS JOIN LATERAL jsonb_array_elements(design) d WHERE x.company=c AND d->>'kind'='perHour'
-        AND (x.way#>>ARRAY[d->>'line','value'])::numeric>0 AND x.way#>>ARRAY[d->>'line','currency']<>cur)
-      INTO hours,exact,other FROM h; END IF;
-  -- As an amount of the record: in another currency it is refused, never counted as nothing.
+      (SELECT coalesce(jsonb_agg(to_jsonb(o) ORDER BY o.day,o.label,o.line),'[]') FROM (SELECT d->>'line' AS line,d->>'label' AS label,x.on_day AS day,x.way#>>ARRAY[d->>'line','currency'] AS currency,sum(x.seconds) AS seconds
+        FROM h x CROSS JOIN LATERAL jsonb_array_elements(design) d WHERE x.company=c AND d->>'kind'='perHour'
+          AND (x.way#>>ARRAY[d->>'line','value'])::numeric>0 AND x.way#>>ARRAY[d->>'line','currency']<>cur GROUP BY 1,2,3,4) o)
+      INTO hours,exact,older FROM h;
+    hours:=hours||jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n),'[]') FROM jsonb_array_elements(older) WITH ORDINALITY y(o,n)));
+    -- As an amount of the record: refused in another currency while the choice in force on this day has it. Under an
+    -- older choice nobody can change it any more: those hours are left out and named, never dropped unsaid.
+    SELECT min(way#>>ARRAY[o->>'line','currency']) INTO other FROM jsonb_array_elements(older) o WHERE way#>>ARRAY[o->>'line','currency']<>cur; END IF;
   IF other IS NOT NULL THEN RAISE EXCEPTION 'stockFinish.currencies: %',cur||', '||other; END IF;
   exact:=exact||jsonb_build_object('parts',(SELECT coalesce(sum((p->>'open')::numeric),0) FROM jsonb_array_elements(parts) p)
     +(SELECT coalesce(sum((k->>'amount')::numeric),0) FROM jsonb_array_elements(taken) k WHERE k->>'line'='parts'));

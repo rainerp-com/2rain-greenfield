@@ -135,6 +135,13 @@ export interface CostTold {
     readonly otherCurrency: number;
     readonly currencies: readonly string[];
     readonly otherCompany: number;
+    /** Left out of an amount an hour: their day has an older choice in another currency. */
+    readonly older: readonly {
+      readonly label: string;
+      readonly day: string;
+      readonly currency: string;
+      readonly seconds: number;
+    }[];
     readonly running: number;
   } | null;
   /** Dated after the day, so in no figure. */
@@ -173,6 +180,14 @@ export function costTold(
           `${inHours(hours.otherCurrency)} hours have a cost rate in ${hours.currencies.join(', ')} and are left out.`,
         ]
       : []),
+    ...[
+      ...Map.groupBy(hours?.older ?? [], (one) =>
+        JSON.stringify([one.label, one.currency]),
+      ).values(),
+    ].map(
+      (days) =>
+        `“${days[0]!.label}” leaves out ${days.map(({ day, seconds }) => `${inHours(seconds)} hours of ${day}`).join(', ')}: an older amount in ${days[0]!.currency} counts for ${days.length === 1 ? 'that day' : 'those days'}.`,
+    ),
     ...(hours && hours.otherCompany > 0
       ? [
           `${inHours(hours.otherCompany)} hours belong to another company and are left out.`,

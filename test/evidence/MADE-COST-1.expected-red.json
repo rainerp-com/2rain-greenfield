@@ -229,6 +229,23 @@
       ]
     },
     {
+      "name": "mc-older-hours-are-named",
+      "claim": "Hours whose day has an older amount an hour in another currency are left out only with a word: day, hours and why stand in the review before the yes.",
+      "file": "db/migrations/0402_made_cost.sql",
+      "original": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n),'[]')",
+      "replacement": "jsonb_build_object('older',(SELECT coalesce(jsonb_agg(o-'line' ORDER BY n) FILTER (WHERE false),'[]')",
+      "test": {
+        "files": ["test/postgres/made-cost-beside.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/made-cost-beside.test.ts",
+          "name": "B1: the amount an hour is put right from today: older hours in USD are left out and named, and the job is finished",
+          "expected": "older hours are left out unsaid"
+        }
+      ]
+    },
+    {
       "name": "mc-what-waits-goes-back",
       "claim": "What waits goes back whatever else the record cost: no asset stays that nobody can give back.",
       "file": "db/migrations/0402_made_cost.sql",
