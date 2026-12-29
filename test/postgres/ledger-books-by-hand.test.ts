@@ -9,6 +9,7 @@ import { AuthenticatedRequestEntryAdapter } from '../../packages/runtime/src/req
 import { rehearseRecordWrites } from '../../packages/postgres-provider/src/record-writer-transaction.js';
 import { SEMANTIC_OPERATION_REQUEST_VERSION } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { withoutTheMember } from '../helpers/member-login.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,

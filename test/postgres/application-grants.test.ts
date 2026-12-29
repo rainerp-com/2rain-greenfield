@@ -10,6 +10,7 @@ import {
   loadMigrations,
   runMigrations,
 } from '../../packages/postgres-provider/src/migrations.js';
+import { withoutTheMember } from '../helpers/member-login.js';
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const allowlist = 'test/postgres/application-grants.tsv';
@@ -96,10 +97,13 @@ async function checkApplicationGrants(
     }
   }
 
-  const unexpected = rows.filter(({ entry }) => !allowed.delete(entry));
+  const unexpected = withoutTheMember(
+    rows.map(({ entry }) => entry),
+    '\t',
+  ).filter((entry) => !allowed.delete(entry));
   if (unexpected.length > 0) {
     assert.fail(
-      `Unexpected application privileges. Use a SECURITY DEFINER function instead:\n${unexpected.map(({ entry }) => entry).join('\n')}`,
+      `Unexpected application privileges. Use a SECURITY DEFINER function instead:\n${unexpected.join('\n')}`,
     );
   }
   assert.deepEqual(
