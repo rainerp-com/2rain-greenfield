@@ -70,9 +70,11 @@ test('what our own writer writes is read back whole', () => {
     [['Übersicht 12.pdf', 'application/pdf', '%PDF-made-up', null]],
   );
   assert.deepEqual(
-    [read.notes, read.answers, read.checkFailed],
-    [[], [], false],
+    [read.notes, read.answers, read.check, read.automatic, read.writtenAt],
+    [[], [], 'none', false, '2027-01-05T09:08:07.000Z'],
   );
+  assert.equal(read.messageId, `<${id}@harbour.example>`);
+  assert.match(read.files[0]!.digest, /^[0-9a-f]{64}$/u);
 });
 
 test('no subject, no sender, several senders: said, never guessed', () => {
@@ -264,42 +266,48 @@ test('it answers one of ours only by our own ID', () => {
   assert.deepEqual(none.answers, []);
 });
 
-test('a failed check of the receiving service is seen, a passed one proves nothing', () => {
-  const failed = (...fields: string[]) =>
-    message(
+test('only the topmost check line counts, and it says whose it is', () => {
+  const check = (...fields: string[]) => {
+    const read = message(
       ['', 'x'],
       [
         ...fields.map((value) => `Authentication-Results: ${value}`),
         'From: a@one.example',
       ],
-    ).checkFailed;
-  assert.equal(
-    failed('mx.own.example; dmarc=fail header.from=one.example'),
-    true,
+    );
+    return [read.check, read.checkBy];
+  };
+  const own = 'mx.own.example';
+  assert.deepEqual(check(`${own}; dmarc=fail header.from=x`), ['failed', own]);
+  assert.deepEqual(
+    check('spf=fail (sender IP is 1.2.3.4) smtp.mailfrom=x; dkim=none'),
+    ['failed', null],
   );
+  assert.deepEqual(check(`${own}; spf=softfail; dkim=pass`), ['passed', own]);
+  assert.deepEqual(check(`${own}; spf=neutral; dkim=none`), ['none', own]);
+  // The sender's own line below the true one does not undo it, nor a comment.
+  assert.deepEqual(check(`${own}; dmarc=fail`, `${own}; dmarc=pass`), [
+    'failed',
+    own,
+  ]);
+  assert.deepEqual(check(`${own}; dmarc=fail (dmarc=pass)`), ['failed', own]);
+  assert.deepEqual(check(), ['none', null]);
+});
+
+test('mail a machine wrote, or that came back, is marked', () => {
+  const automatic = (head: string) =>
+    message(['', 'x'], [head, 'From: a@one.example']).automatic;
+  assert.equal(automatic('Auto-Submitted: auto-replied'), true);
+  assert.equal(automatic('Return-Path: < >'), true);
+  assert.equal(automatic('Auto-Submitted: no'), false);
+  assert.equal(automatic('Return-Path: <a@one.example>'), false);
+  const dated = (date: string) =>
+    message(['', 'x'], [`Date: ${date}`]).writtenAt;
   assert.equal(
-    failed(
-      'spf=fail (sender IP is 1.2.3.4) smtp.mailfrom=x; dkim=none; dmarc=none',
-    ),
-    true,
+    dated('Tue, 5 Jan 2027 09:08:07 +0100 (CET)'),
+    '2027-01-05T08:08:07.000Z',
   );
-  assert.equal(failed('mx.own.example; spf=softfail; dkim=pass'), false);
-  assert.equal(
-    failed('mx.own.example; spf=fail; dkim=pass; dmarc=pass'),
-    false,
-  );
-  // The sender's own line below the true one does not undo it, nor does a comment.
-  assert.equal(
-    failed('mx.own.example; dmarc=fail', 'mx.own.example; dmarc=pass'),
-    true,
-  );
-  assert.equal(failed('mx.own.example; dmarc=fail (dmarc=pass)'), true);
-  // An older service on the way is not ours.
-  assert.equal(
-    failed('mx.own.example; dmarc=pass', 'mx.other.example; dmarc=fail'),
-    false,
-  );
-  assert.equal(failed(), false);
+  assert.equal(dated('yesterday'), null);
 });
 
 test('a long text is cut, and it says so', () => {

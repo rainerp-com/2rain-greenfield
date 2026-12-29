@@ -2,13 +2,14 @@
 // byte of it was written by a stranger. It runs in a process of its own
 // (packages/postgres-provider/src/mail-parts-worker.mjs) that has no network, no
 // keys and no environment, and is bounded in memory and time; so this file uses
-// nothing but Node's Buffer and TextDecoder and imports no other part of ours.
+// nothing but Node's Buffer, TextDecoder and SHA-256 and imports no other part of ours.
 //
 // Nothing of a message is run, drawn or fetched: HTML is read for its words
 // alone, and an address in it stays the text it is. Whatever cannot be read is
 // said in `notes`; a broken message gives less, never an error. Each loop goes
 // over its input once for each level.
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { TextDecoder } from 'node:util';
 
 export const MAIL_PART_LIMITS = Object.freeze({
@@ -267,36 +268,56 @@ function mailboxOf(value, notes) {
   return { address: addresses[0], name: name || null };
 }
 
-/** Whether the receiving service says that a check of the sender failed. Its
- * field stands on top; those of the same name further down are its own too, and
- * a sender who writes one more can only make it worse for themselves. */
-function checkFailed(fields) {
-  const said = all(fields, 'authentication-results').map((value) => {
-    let depth = 0;
-    let text = '';
-    for (const sign of value.slice(0, 10_000).toLowerCase())
-      if (sign === '(') depth += 1;
-      else if (sign === ')') depth = Math.max(0, depth - 1);
-      else if (depth === 0) text += sign;
-    const first = text.split(';')[0].trim();
-    return { by: first.includes('=') ? '' : first.split(/\s/u)[0], text };
-  });
-  return said
-    .filter(({ by }) => by === said[0].by)
-    .some(({ text }) => {
-      const results = (method) =>
-        [...text.matchAll(/(?:^|[;\s])(dmarc|spf|dkim)\s*=\s*([a-z]+)/gu)]
-          .filter((found) => found[1] === method)
-          .map((found) => found[2]);
-      const dmarc = results('dmarc');
-      if (dmarc.includes('fail')) return true;
-      if (dmarc.includes('pass')) return false;
-      const others = [...results('spf'), ...results('dkim')];
-      return (
-        !others.includes('pass') &&
-        others.some((one) => one === 'fail' || one === 'softfail')
-      );
-    });
+/** What the topmost check line says of the sender, and whose line it says it is.
+ * Everything below it may be the sender's own, and so may this one where the
+ * receiving service writes none: a "passed" counts only for whoever knows the
+ * name their service signs with. */
+function checkOf(fields) {
+  const top = all(fields, 'authentication-results')[0];
+  if (top === undefined) return { check: 'none', checkBy: null };
+  let depth = 0;
+  let text = '';
+  for (const sign of top.slice(0, 10_000).toLowerCase())
+    if (sign === '(') depth += 1;
+    else if (sign === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0) text += sign;
+  const first = text.split(';')[0].trim().split(/\s/u)[0];
+  const checkBy = /^[a-z0-9._-]{1,253}$/u.test(first) ? first : null;
+  const results = (method) =>
+    [...text.matchAll(/(?:^|[;\s])(dmarc|spf|dkim)\s*=\s*([a-z]+)/gu)]
+      .filter((found) => found[1] === method)
+      .map((found) => found[2]);
+  const dmarc = results('dmarc');
+  const others = [...results('spf'), ...results('dkim')];
+  const check = dmarc.includes('fail')
+    ? 'failed'
+    : dmarc.includes('pass') || others.includes('pass')
+      ? 'passed'
+      : others.some((one) => one === 'fail' || one === 'softfail')
+        ? 'failed'
+        : 'none';
+  return { check, checkBy };
+}
+
+/** An answer a machine wrote, or mail that came back (RFC 3834, RFC 5321). */
+const isAutomatic = (fields) =>
+  all(fields, 'auto-submitted').some(
+    (value) => !/^no\b/iu.test(value) && value !== '',
+  ) ||
+  all(fields, 'return-path')[0]?.replaceAll(/\s/gu, '') === '<>' ||
+  all(fields, 'precedence').some((value) => /^auto_reply\b/iu.test(value));
+
+/** The moment its own Date names, or null. */
+function writtenAt(fields) {
+  const said = (all(fields, 'date')[0] ?? '').slice(0, 100);
+  const at = /^(?:[A-Za-z]{3},? )?\d{1,2} [A-Za-z]{3} \d{4} [\d:]{5,8} /u.test(
+    said,
+  )
+    ? Date.parse(said.replace(/\(.*$/u, ''))
+    : Number.NaN;
+  return Number.isFinite(at) && at > 0 && at < 4e12
+    ? new Date(at).toISOString()
+    : null;
 }
 
 /** Our own IDs: 32 signs of 0-9 and a-f before the @. The nearest first. */
@@ -489,6 +510,7 @@ function bodyOf(message, limits, notes) {
       name,
       type,
       size,
+      digest: createHash('sha256').update(bytes, 'latin1').digest('hex'),
       bytes: why ? null : Buffer.from(bytes, 'latin1').toString('base64'),
       why,
     });
@@ -603,6 +625,9 @@ export function readMailParts(
     files,
     moreFiles,
     answers: answersOf(fields),
-    checkFailed: checkFailed(fields),
+    ...checkOf(fields),
+    automatic: isAutomatic(fields),
+    writtenAt: writtenAt(fields),
+    messageId: line(all(fields, 'message-id')[0] ?? '', 1_000) || null,
   };
 }

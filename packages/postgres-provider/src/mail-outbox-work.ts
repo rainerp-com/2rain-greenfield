@@ -50,6 +50,9 @@ import {
 import type { ScheduledWorker } from './worker-scheduler.js';
 
 export const MAIL_WORKER_LOGIN = 'north_star_mail_worker';
+/** MAIL-2: the login of the process that reads mailboxes, and sends nothing. */
+export const MAIL_READER_LOGIN = 'north_star_mail_reader';
+type MailLogin = typeof MAIL_WORKER_LOGIN | typeof MAIL_READER_LOGIN;
 /** The file with the key that seals mailboxes' passwords, and nothing else. */
 export const MAIL_KEK_FILE_VARIABLE = 'NORTH_STAR_MAIL_KEK_FILE';
 export const MAILBOX_PASSWORD_SLOT = 'password';
@@ -76,6 +79,7 @@ export async function withMailTransaction<T>(
   pool: Pool,
   scope: Pick<Scope, 'tenant_id' | 'environment_id'> | null,
   run: (client: PoolClient) => Promise<T>,
+  login: MailLogin = MAIL_WORKER_LOGIN,
 ): Promise<T> {
   const client = await pool.connect();
   let broken: Error | undefined;
@@ -84,7 +88,7 @@ export async function withMailTransaction<T>(
     const { rows } = await client.query<{ own: boolean }>(
       `SELECT session_user = $1 AND current_user = session_user AND NOT (rolsuper OR rolbypassrls) AS own
          FROM pg_roles WHERE rolname = current_user`,
-      [MAIL_WORKER_LOGIN],
+      [login],
     );
     if (!rows[0]?.own) throw new Error('mail worker login refused');
     if (scope)
@@ -106,7 +110,10 @@ export async function withMailTransaction<T>(
 }
 
 /** The keys as this login may read them; writing them is not its business. */
-export const mailKeyStore = (pool: Pool): SecretSlotStore => ({
+export const mailKeyStore = (
+  pool: Pool,
+  login: MailLogin = MAIL_WORKER_LOGIN,
+): SecretSlotStore => ({
   read: (ref: SecretSlotRef) =>
     withMailTransaction(
       pool,
@@ -134,6 +141,7 @@ export const mailKeyStore = (pool: Pool): SecretSlotStore => ({
             } satisfies SealedSecret)
           : null;
       },
+      login,
     ),
   latestVersion: () =>
     Promise.reject(new ConnectorSecretError('connector.secretsNotConfigured')),
@@ -206,7 +214,7 @@ const answerOf = (said: MailServerAnswer): Answer => ({
 
 /** The kind of an error by fixed words, never its text: that could quote the
  * address, a word of the email or the password. */
-const errorKind = (error: unknown): string => {
+export const mailErrorKind = (error: unknown): string => {
   const said = (value: unknown) =>
     typeof value === 'string' && /^[\w.]{1,64}$/u.test(value)
       ? value
@@ -355,7 +363,7 @@ export function registerMailOutboxWork(options: MailOutboxOptions) {
         good.set(id, clocks.wall() + Math.max(0, answer.seconds - 60) * 1000);
         return 'ready';
       } catch (error) {
-        report(`MAIL_KEY_NOT_RENEWED ${errorKind(error)}\n`);
+        report(`MAIL_KEY_NOT_RENEWED ${mailErrorKind(error)}\n`);
         // Nothing of the email was handed over: it waits.
         return 'notReached';
       }
@@ -430,7 +438,7 @@ export function registerMailOutboxWork(options: MailOutboxOptions) {
         }
       } catch (error) {
         report(
-          `MAIL_SIGN_IN_FAILED sign_in=${one.sign_in_id} ${errorKind(error)}\n`,
+          `MAIL_SIGN_IN_FAILED sign_in=${one.sign_in_id} ${mailErrorKind(error)}\n`,
         );
         became = 'notReached';
       }
@@ -565,7 +573,7 @@ export function registerMailOutboxWork(options: MailOutboxOptions) {
       } catch (error) {
         // It may have gone: said as unknown when its time is over.
         report(
-          `MAIL_NO_ANSWER email=${next.messageId} ${error instanceof MailUnknownError ? 'code=unknown' : errorKind(error)}\n`,
+          `MAIL_NO_ANSWER email=${next.messageId} ${error instanceof MailUnknownError ? 'code=unknown' : mailErrorKind(error)}\n`,
         );
         return true;
       }

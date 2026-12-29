@@ -11,13 +11,14 @@ export interface MailPartLimits {
 export const MAIL_PART_LIMITS: MailPartLimits;
 
 /** Why a file of a message was not kept. */
-export type MailFileLeftOut =
-  'tooLarge' | 'tooMany' | 'inText' | 'kind' | 'check';
+export type MailFileLeftOut = 'tooLarge' | 'tooMany' | 'inText';
 export interface MailFilePart {
   /** As the message names it, without a path; empty where it names none. */
   readonly name: string;
   readonly type: string;
   readonly size: number;
+  /** SHA-256 of its bytes, also of one that was left out. */
+  readonly digest: string;
   /** In base64; null: left out, and why. */
   readonly bytes: string | null;
   readonly why: MailFileLeftOut | null;
@@ -37,8 +38,15 @@ export interface MailParts {
   readonly moreFiles: number;
   /** IDs of ours it says it answers, the nearest first. */
   readonly answers: readonly string[];
-  /** The receiving service reports that a check of the sender failed. */
-  readonly checkFailed: boolean;
+  /** What the topmost check line says of the sender; `none`: nothing. */
+  readonly check: 'failed' | 'passed' | 'none';
+  /** The name that line is signed with. A sender can write such a line too. */
+  readonly checkBy: string | null;
+  /** A machine's answer, or mail that came back. */
+  readonly automatic: boolean;
+  /** The moment its own Date names, in UTC. */
+  readonly writtenAt: string | null;
+  readonly messageId: string | null;
 }
 /** `headOnly`: only the head of the message was fetched. */
 export function readMailParts(
