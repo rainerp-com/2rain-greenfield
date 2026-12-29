@@ -1,14 +1,14 @@
 # DEMAND-1 — What is likely to come, beside what is ordered: expected need in the one buying plan
 
-Status: CODE FINAL (slice 1 of 3, to be read alone; slices 2 and 3 follow on this branch)
+Status: CODE FINAL (all three slices; slice 1 alone stands at 2c0bd9cc7)
 CI tier: pull request
 Branch `packet/DEMAND-1` from `packet/BATCH-286` 95b47e2644, with `packet/BUY-ENOUGH-1` 0195f3f0f2. Critical by content: quantities on orders.
-**GRANTS: none. No migration (0480 stays free), no new right or role.** Closed: the new kind of change `declareExpectedNeed` stands on "waits for a review of its own". One new act, `keepExpected`. Page reader 293 and suites 859 to 861, provisional.
+**GRANTS: none. No migration (0480 stays free), no new right or role.** Closed: the new kind of change `declareExpectedNeed` stands on "waits for a review of its own". Three new acts over ticked rows: `keepExpected`, `takeSpare`, `takeOver`. Page readers 293 and 294 and suites 859 to 863, provisional.
 
-**RULE ZERO.** Which blocks make this, and can a company build the same in Customize without us? A record type of its own for the numbers, any list of its own as the past, one change that says which field is which, two lists over an engine's source, a button over ticked rows, and "What to order" and "Plan for made parts" as they are. Yes. Proof on types no code names: "Kiln outlook" and "Kiln firings".
+**RULE ZERO.** Which blocks make this, and can a company build the same in Customize without us? A record type of its own for the numbers, any list of its own as the past, one change that says which field is which, two lists over an engine's source, a button over ticked rows, and "What to order" and "Plan for made parts" as they are. Yes. Proof on types no code names: "Kiln outlook", "Kiln firings", "Kiln dreams".
 **Why a new kind**: the choices belong to the numbers' own type and work for things that are no items; "Orders from the buying list" would lose them when it is named again.
 **Done when**: `test/postgres/expected-need.test.ts`: 25 there, 10 in week 2, 10 expected a week, 14 ordered for week 2, three weeks to arrive: 9 short, order now, 7 rods for them.
-**The design was read at 94f2636db3; its seven rulings are built word for word** (1 to 6 here, 7 with slice 3: until then no link to a plan is offered). Reader's file: `reviews/DEMAND-1-design.md` on `claude/review-DEMAND-1-design`.
+**The design was read at 94f2636db3; its seven rulings are built word for word** . Reader's file: `reviews/DEMAND-1-design.md` on `claude/review-DEMAND-1-design`.
 
 ## What a company sets up
 "Expected need" on a record type of its own: its link to the thing, a day, a number with decimals, a text for how it was made; optional low, high, a reason, a last day. Where the past is read: any list with a link to the same kind of thing, a number and a day, less the stages that do not count. Each week or month, how many ahead (at most a year). **Which orders the numbers stand for**, less their drafts and cancelled stages; and whether they stand for what customers order or for everything that goes out.
@@ -24,6 +24,16 @@ Then the lists "What is likely to come" (a row for each thing, with "Keep as exp
 - **Further ahead** (ruling 4): numbers beyond a thing's own delivery time only hand needs to its parts, each taking what lies within its own time. The sum says where the numbers end, and what below has no delivery days.
 - Without the change every figure, page and draft is as before.
 
+## Was it right (slice 2)
+"Was it right": a row for each number whose week or month is over, at most a year back: expected, came, the miss, made by (worked out, a person, the assistant), with a view for each. The number that counted when that time began is judged, worked out again from the stored records of its writes; one kept, changed or archived afterwards is not. "Came" is what was really ordered, or the past itself where no orders are named. "How far off": a row for each thing, and "Most short": the most that came beyond the numbers in as many weeks in a row as goods are on the way. "Take as spare amount" writes it into the company's own spare field, after a person read what stands there; at least four weeks must be over.
+By hand: 10 expected; 12, 8, 15, 14 came: wrong by 3.25; two weeks on the way: 5 + 4 = 9 spare.
+
+## What if (slice 3)
+A record type of the company's own for plans, and a link to it on the numbers. A number with that link counts in that plan alone, above the real ones. "What if" shows each item twice: what is ordered now, by when and for how much, and with the plan, with the totals. It has no order button. "Take it over" shows each real number that is replaced and whose it was; one yes makes the plan's numbers real, once, and archives the plan. Throwing it away is the ordinary archiving; brought back, it counts again.
+The link is set when a number is made and never changes, and "Expected need" cannot be set up again without it, not even after it was taken off (ruling 7). A plan can be archived while its numbers name it: the change sets that up itself, and the approver reads it.
+By hand: 10 a week now, 40 with the plan, a week to arrive, 2.00 each: 20 for 40.00, 80 for 160.00, 60 and 120.00 more.
+By talking to the assistant: a plan and its numbers are ordinary records, so it drafts them like any other and a person confirms; it states no stock, order or total itself.
+
 ## Rights
 The lists of what is likely rest on all of the past and all of the numbers; "What to order" and the plan on the numbers and the orders that eat, not on the past. Of a part only, or with a counted field hidden, nothing is told and it says so; that comes before "Too little history". The approver reads what the lists will rest on and who loses them.
 
@@ -38,12 +48,15 @@ The lists of what is likely rest on all of the past and all of the numbers; "Wha
 
 ## Gates
 - PostgreSQL, 17 files each whole and green on the final program: `expected-need` 8 steps, `-real` 6, `-many` 2; and, for the engine that was widened, `buy-enough` 9 (`-again` 9, `-units` 2, `-many` 2), `buying-orders` 6 (`-clicks`, `-counting` 11, `-safety` 10), `line-prices-buying` 4, `made-plan` 5 (`-clicks`, `-edges` 9, `-yard` 4), `cost-plan` 10. In `-real` every list is read without one right, each in turn.
-- Unit and architecture: 72 of the 76 files that name what was touched, green after their cures; `part-pairs` (the new kind with every other part, both ways round: none refuses it); `customization-upgrade` 149, `change-kind-descriptors` 274. Red as before, in tests that ask a real Docker: `repository-hygiene` 10. Not run: `test-lock-observability` (over 500 seconds here), `part-pairs-1` to `-10` (the pairs that worked before).
+- Unit and architecture: 74 of the 76 files that name what was touched, green after their cures at slice 1; 34 of them again on the final program; `part-pairs` (the new kind with every other part, both ways round: none refuses it); `customization-upgrade` 149, `change-kind-descriptors` 274. Red as before, in tests that ask a real Docker: `repository-hygiene` 10. Not run: `test-lock-observability` (over 500 seconds here), `part-pairs-1` to `-10` (the pairs that worked before).
 - Types, both halves; eslint and prettier on touched files; `regen-shared --check`; `check-expected-red.sh`; no job of `ci.yml` twice: clean.
-- 13 controls (`DEMAND-1.expected-red.json`), all seen red. By the runner, red and restored: the seven in unit tests, `en-text-says-whose`, and of BUY-ENOUGH-1 `be-late-never-comes`, `be-use-and-promises-added`, `be-slowest-day-for-all` (re-pointed). By hand in a copy of the tree, red for the declared reason: `en-person-overwritten`, `en-kept-twice`, `en-old-order-eats-each-week`, `en-another-company`, `en-finished-order-forgotten`. Re-pointed and not run: `be-jobs-not-seen`.
+- 16 controls (`DEMAND-1.expected-red.json`), all seen red. By the runner, red and restored: the seven in unit tests, `en-text-says-whose`, and of BUY-ENOUGH-1 `be-late-never-comes`, `be-use-and-promises-added`, `be-slowest-day-for-all` (re-pointed). By hand in a copy of the tree, red for the declared reason: `en-person-overwritten`, `en-kept-twice`, `en-old-order-eats-each-week` (again after slice 2 moved its line), `en-another-company`, `en-finished-order-forgotten`, and of slices 2 and 3 `en-judged-afterwards`, `en-tried-is-ordered`, `en-link-forgotten`. Re-pointed and not run: `be-jobs-not-seen`.
 - Merging the two branches: suites 850 to 853 and reader 291 of BUY-ENOUGH-1 were taken in batch 286; they are 855 to 858 and 292 here.
 
 ## Limits, filed
+- At most 20 plans are looked at side by side at once, and one plan is taken over at a press.
+- "What if" gives an amount only for what is bought and has a price; what is made has none, its bought parts have theirs.
+- Of numbers the assistant made none was judged in a database test, only by hand in a unit test.
 - Small point 7 of the read, numbers side by side for each customer, is not built: a calculated number is of the thing as a whole, so adding a customer's to it would count twice. The newest counts and both are named.
 - One press keeps at most 500 records; more is refused in words. For thousands of things a file import of the numbers is quicker.
 - Orders whose record type begins to promise lines after this was set up are added to the expected numbers until they are named in it; the approver of this change reads which are.

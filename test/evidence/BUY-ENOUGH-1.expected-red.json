@@ -168,8 +168,8 @@
       "name": "be-jobs-not-seen",
       "claim": "What is being made counts on the list of what to order as in the plan (silent harm: bought beside what is made).",
       "file": "packages/postgres-provider/src/buying-needs.ts",
-      "original": "const page = madePage(\n        items,\n        facts.facts,\n        plan,\n        plans,\n        counts,\n        await orders.real(view, company, units),\n      );",
-      "replacement": "const page = madePage(\n        items,\n        facts.facts,\n        planning || 'refused' in plan ? plan : { ...plan, makes: [] },\n        plans,\n        counts,\n        await orders.real(view, company, units),\n      );",
+      "original": "madePage(items, known, plan, plans, counts, real);",
+      "replacement": "madePage(items, known, planning || 'refused' in plan ? plan : { ...plan, makes: [] }, plans, counts, real);",
       "test": {
         "files": ["test/postgres/buy-enough-again.test.ts"]
       },
