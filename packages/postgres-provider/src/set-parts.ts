@@ -249,6 +249,9 @@ async function readLists(
   const line = storage.entity(structure.lineEntity);
   const text = (column: string | undefined) =>
     column === undefined ? 'NULL::text' : `${column}::text`;
+  // A list and its lines are those of the record's company, never another's.
+  const ofCompany = (alias: string, type: typeof list) =>
+    `${alias}.${storage.company(type)} = $1::uuid`;
   const heads = await client.query<{
     id: string;
     name: string | null;
@@ -261,7 +264,7 @@ async function readLists(
             ${text(structure.batch && `s.${storage.column(list, structure.batch)}`)} AS batch,
             ${structure.isDefault ? `COALESCE(s.${storage.column(list, structure.isDefault)}, false)` : 'NULL::boolean'} AS marked
        FROM ${storage.table(list)} s
-      WHERE ${HERE('s')} AND s.${storage.company(list)} = $1::uuid
+      WHERE ${HERE('s')} AND ${ofCompany('s', list)}
         AND s.${storage.archived(list)} IS NULL
         AND (s.${storage.id(list)} = ANY($2::uuid[])${structure.makes ? ` OR s.${storage.relation(list, structure.makes)} = ANY($3::uuid[])` : ' OR ($3::uuid[] IS NULL)'})
       ORDER BY 1 LIMIT ${String(STRUCTURE_MAXIMUM_ROWS + 1)}`,
@@ -282,7 +285,7 @@ async function readLists(
             l.${storage.column(line, structure.quantity)}::text AS quantity,
             ${structure.explode ? `l.${storage.column(line, structure.explode)}` : 'NULL::boolean'} AS inside
        FROM ${storage.table(line)} l
-      WHERE ${HERE('l')} AND l.${storage.company(line)} = $1::uuid
+      WHERE ${HERE('l')} AND ${ofCompany('l', line)}
         AND l.${storage.archived(line)} IS NULL
         AND l.${storage.relation(line, structure.lines)} = ANY($2::uuid[])
       ORDER BY l.${storage.column(line, numberFieldOf(structure.lineEntity))}, l.${storage.id(line)}

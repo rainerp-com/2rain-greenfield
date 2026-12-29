@@ -89,8 +89,8 @@
       "name": "sets-company-lists",
       "claim": "Company separation: the list that makes an item is read in the company of the record. Without the predicate a second company that sells the same item gets the parts of the first.",
       "file": "packages/postgres-provider/src/set-parts.ts",
-      "original": "      WHERE ${HERE('s')} AND s.${storage.company(list)} = $1::uuid",
-      "replacement": "      WHERE ${HERE('s')} AND $1::uuid IS NOT NULL",
+      "original": "    `${alias}.${storage.company(type)} = $1::uuid`;\n",
+      "replacement": "    `$1::uuid IS NOT NULL AND ${alias}.${storage.company(type)} IS NOT NULL`;\n",
       "test": {
         "files": ["test/postgres/line-stock-sets-shelf.test.ts"]
       },

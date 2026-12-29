@@ -47,6 +47,7 @@ import {
 import {
   LINES_FOLLOW_OPERATION_READER,
   LINE_COST_OPERATION_READER,
+  LINE_STOCK_SETS_OPERATION_READER,
 } from '../../packages/canonical-model/src/line-stock.js';
 import {
   TIMELINE_DETAIL_SURFACE_READER,
@@ -496,6 +497,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     FILE_IMPORT_OPERATION_READER,
     // SCAN-1.
     RECORD_CODE_OPERATION_READER,
+    // SETS-1, in the family of operations.
+    LINE_STOCK_SETS_OPERATION_READER,
     // SCAN-1, a code on a paper and labels, in the family of pages.
     PAPER_CODE_SURFACE_READER,
     // ROLE-SHARED-1, in the family of operations.
