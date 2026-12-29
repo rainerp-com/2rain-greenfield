@@ -159,7 +159,12 @@ test(
             await link
               .locator('select[name="target"]')
               .selectOption(entity(BATCHES));
-            await link.locator('input[name="newBeside"]').check();
+            const tick = link.locator('input[name="newBeside"]');
+            assert.match(
+              await tick.locator('xpath=..').innerText(),
+              /at every link to that record type/u,
+            );
+            await tick.check();
             assert.match(
               await live('Draft link'),
               /People who may add “Batches” can do so from other forms/u,

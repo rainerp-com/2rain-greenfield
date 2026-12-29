@@ -11,7 +11,7 @@ The old order editor has a pop-up of its own (`reference.create`), written by ha
 ## 1. In Customize (`declareNewBeside`, a new kind)
 "Add from other forms", one entry for a linked type: `entity`; `where` (everywhere, chosen links, nowhere); `asks`, the fields asked beside the required ones; `at`, the links where it is offered (left out: at every link that leads to the type, also one that is made later). By hand and by the assistant's draft, the same change. It is a statement about a type, read by all forms; no form is changed by it.
 
-**Default: off, also for a type a company adds itself. Advice to the owner: keep it so.** Rule Zero says that a company's screens change only when it adds something, and a list that must stay short (units, places) gets doubles when everybody can add from everywhere. It is one press per type, and one tick where a link is added ("People who may add such a record can do so right beside the link"). The ready-made set does not switch it on.
+**Default: off, also for a type a company adds itself. Advice to the owner: keep it so.** Rule Zero says that a company's screens change only when it adds something, and a list that must stay short (units, places) gets doubles when everybody can add from everywhere. It is one press per type, and one tick where a link is added ("People who may add such a record can do so right beside it, at every link to that record type"). The ready-made set does not switch it on.
 
 ## 2. Who sees it
 Asked for each type once per page: may this person create it in the company of this form, and read it (else they could not choose what they made). Who may not reads the page as it is today. The small form and its Save ask again, by the ordinary path. The company is the one in the address of the form; a form that asks for the company itself shows no "+ New". A role's tick ("may add, for its own company") has its own form and does not count here.
@@ -34,7 +34,7 @@ A company's approval stands on an action of the type, never on making the record
 
 ## 6. Refusals, in words
 - Turned off meanwhile, or the link is gone: "“Kettles” can no longer be added from this form. Nothing was saved."
-- No right any more: the words of the type's own page.
+- No right any more: the words of the type's own page. Without a script both have "Back to your form", which holds what was typed.
 - Saved, but this person may not read it: "It was saved, but you may not see it, so it was not chosen."
 - The first form's link holds something else by then (another window): the link takes what was chosen last, as when choosing by hand.
 - In Customize: a type nobody can add on a page of its own; a field its form does not have; a link that leads elsewhere; a change that changes nothing.
@@ -49,7 +49,7 @@ A field or link that is retired drops out of the small form; a type that is reti
 - Stored: one key `newBeside` in the design, carried in the surface manifest behind a reader rung. A design without it keeps its bytes. **No migration, table or grant.**
 - One header changes: a page asked for as a small form may stand in a frame of our own site (`frame-ancestors 'self'`); every other page stays `'none'`.
 - On the list "waits for a review of its own" (`STAFF_KINDS_AFTER_OWN_REVIEW`): closed in the real sign-in.
-- Cost: one question about a right per linked type and page; no records are read. 10,000 records: the same.
+- Cost: for each page with a form two questions about rights (add, read) for each type that is switched on, and one more for each link that takes only marked records; no records are read. 10,000 records: the same.
 
 ## 10. Left out
 - "+ New" inside a small form: one form over another is the most a person can follow.

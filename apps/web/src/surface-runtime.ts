@@ -923,6 +923,7 @@ import {
   BESIDE_KEPT,
   BESIDE_NEW,
   BESIDE_USE,
+  besideCancel,
   besideEligibility,
   besideLeft,
   besideMade,
@@ -940,6 +941,7 @@ import {
   loadBeside,
   readBesideKept,
   readBesideNew,
+  withBesideWay,
 } from './new-beside.js';
 import {
   askSameName,
@@ -2216,6 +2218,7 @@ export async function renderSurfaceRuntimeWithData(
         besideKept,
       ),
     ),
+    besideKept,
   );
 }
 /** NEW-BESIDE-1: whatever a small form answers stands without a menu. */
@@ -2223,6 +2226,8 @@ const asBeside = (
   view: RuntimeViewContract.RequestRuntimeView,
   requestUrl: string,
   answer: SurfaceRuntimeResponse,
+  /** The first form, where it was carried along. */
+  kept: string | null = null,
 ): SurfaceRuntimeResponse => ({
   ...answer,
   ...(declaresNewBeside(view.projections.surface.payload) && {
@@ -2230,10 +2235,26 @@ const asBeside = (
   }),
   ...(!answer.besideReturned &&
     isBeside(new URL(requestUrl, 'http://surface-runtime.local')) && {
-      html: besidePage(answer.html),
+      html: besidePage(
+        withBesideWay(
+          answer.html,
+          new URL(requestUrl, 'http://surface-runtime.local'),
+          kept,
+        ),
+      ),
       besideForm: true as const,
     }),
 });
+
+/** The field the records of a type are called by. */
+const calledBy =
+  (
+    view: RuntimeViewContract.RequestRuntimeView,
+    surfaces: readonly CompiledSurfaceDefinition[],
+  ) =>
+  (entityId: string): string | null =>
+    pickerListSurfaceFor(view, surfaces, entityId)?.binding.displayFieldId ??
+    null;
 
 /** NEW-BESIDE-1: the type's own form as the small one, where the address asks
  * for that; the page that says why not, where it cannot be. */
@@ -2277,9 +2298,7 @@ async function withBeside(
         !again.sameName,
       ),
       surfaces,
-      nameFieldId:
-        pickerListSurfaceFor(view, surfaces, entityId)?.binding
-          .displayFieldId ?? null,
+      nameFieldId: calledBy(view, surfaces)(entityId),
     });
   return small
     ? { ...selection, selected: small }
@@ -2874,6 +2893,7 @@ async function renderSurfaceRuntimeWithDataInContext(
       selection.surfaces,
       gateways,
       legalEntitySelection.length === 1 ? legalEntitySelection[0]! : null,
+      calledBy(view, selection.surfaces),
     );
   // Which papers were not sent is told by a list of the company's own now.
   if (
@@ -9517,7 +9537,13 @@ async function submitSurfaceRuntimeFragmentInContext(
   )
     return fallback;
   try {
-    await loadBeside(view, selection.surfaces, gateways, scope[0] ?? null);
+    await loadBeside(
+      view,
+      selection.surfaces,
+      gateways,
+      scope[0] ?? null,
+      calledBy(view, selection.surfaces),
+    );
     const editor = await documentEditor(
       view,
       selection.selected,
@@ -9574,6 +9600,7 @@ export async function submitSurfaceRuntimeIntent(
         link,
       ),
     ),
+    (sameOrigin && submission[BESIDE_KEPT]) || null,
   );
 }
 /** Task stages whose request writes (BATCH-249D). */
@@ -9622,7 +9649,7 @@ async function submitSurfaceRuntimeIntentInContext(
         ...first,
         html: besideSaid(
           first.html,
-          'This form is too long to add a record from here. Save it first.',
+          `This form is too long to add a record from here. Save it first.${besideLeft(asked.kept)}`,
         ),
       };
     }
@@ -9638,6 +9665,39 @@ async function submitSurfaceRuntimeIntentInContext(
       besideReturned: true,
     };
   }
+  /** The first form of a small one, as it was sent. */
+  const firstForm = async (
+    recordId: string | null,
+    said: string,
+  ): Promise<SurfaceRuntimeResponse> => {
+    const kept = sameOrigin ? readBesideKept(submission) : null;
+    if (!kept)
+      return renderApplicationDiagnostic(400, {
+        code: 'UNTRUSTED_CONTEXT_REJECTED',
+      });
+    const first = await submitSurfaceRuntimeIntentInContext(
+      view,
+      kept.url,
+      besideSentAgain(kept, recordId),
+      gateways,
+      'page',
+      sameOrigin,
+    );
+    const back = asBeside(view, kept.url, first);
+    return {
+      ...back,
+      html: besideSaid(back.html, `${said}${besideLeft(kept)}`.trim()),
+      besideReturned: true,
+    };
+  };
+  // It comes back before anything is asked of the small one, which may not be
+  // there for this person any more.
+  if (
+    Object.hasOwn(submission, BESIDE_CANCEL) &&
+    submission[BESIDE_KEPT] !== undefined &&
+    isBeside(new URL(requestUrl, 'http://surface-runtime.local'))
+  )
+    return firstForm(null, '');
   const chosen = selectSurface(view, requestUrl);
   if ('statusCode' in chosen) return chosen;
   const shown = await withoutBookedDates(
@@ -9745,7 +9805,13 @@ async function submitSurfaceRuntimeIntentInContext(
       new URL(requestUrl, 'http://surface-runtime.local'),
     )[0] ?? null;
   if (!beside)
-    await loadBeside(view, selection.surfaces, gateways, besideCompany);
+    await loadBeside(
+      view,
+      selection.surfaces,
+      gateways,
+      besideCompany,
+      calledBy(view, selection.surfaces),
+    );
   /** NEW-BESIDE-1: what the small form ended with. The first form comes back
    * where it was carried along; else the page around the frame reads it. */
   const besideDone = async (
@@ -9753,27 +9819,7 @@ async function submitSurfaceRuntimeIntentInContext(
     label: string,
     said: string,
   ): Promise<SurfaceRuntimeResponse> => {
-    if (submission[BESIDE_KEPT] !== undefined) {
-      const kept = sameOrigin ? readBesideKept(submission) : null;
-      if (!kept)
-        return renderApplicationDiagnostic(400, {
-          code: 'UNTRUSTED_CONTEXT_REJECTED',
-        });
-      const first = await submitSurfaceRuntimeIntentInContext(
-        view,
-        kept.url,
-        besideSentAgain(kept, recordId),
-        gateways,
-        'page',
-        sameOrigin,
-      );
-      const back = asBeside(view, kept.url, first);
-      return {
-        ...back,
-        html: besideSaid(back.html, `${said}${besideLeft(kept)}`.trim()),
-        besideReturned: true,
-      };
-    }
+    if (submission[BESIDE_KEPT] !== undefined) return firstForm(recordId, said);
     const page = selection.surfaces.find(
       (surface) =>
         surface.surfaceRole === 'record' &&
@@ -9840,7 +9886,10 @@ async function submitSurfaceRuntimeIntentInContext(
           html: plainRefusalPage(
             'Not chosen',
             'This record is not there for you any more. Nothing was chosen and nothing was saved.',
-            backHere(requestUrl),
+            // The first form has a way back of its own.
+            submission[BESIDE_KEPT] === undefined
+              ? backHere(requestUrl)
+              : undefined,
           ),
         };
   }
@@ -19159,6 +19208,21 @@ async function farDatesTyped(
 }
 
 /** What a save says before it is done, with everything typed kept. */
+/** NEW-BESIDE-1: Cancel on a question a small form asks before it saves is its
+ * own Cancel; on every other page it is what stands there. */
+const cancelHere = (
+  requestUrl: string,
+  submission: SurfaceRuntimeSubmission,
+  other: string,
+): string =>
+  isBeside(new URL(requestUrl, 'http://surface-runtime.local'))
+    ? besideCancel(
+        { kept: submission[BESIDE_KEPT] ?? null },
+        sentFrom(requestUrl, submission),
+        '',
+      )
+    : other;
+
 function renderReadFirst(
   label: string,
   submission: SurfaceRuntimeSubmission,
@@ -19176,6 +19240,11 @@ function renderReadFirst(
     'http://surface-runtime.local',
   );
   const action = escapeHtml(pathname + search);
+  const cancel = cancelHere(
+    requestUrl,
+    submission,
+    `<a class="secondary-action" href="${escapeHtml(sentFrom(requestUrl, submission))}">Cancel</a>`,
+  );
   const kept = Object.entries(submission)
     .filter(([key]) => key !== asked.asks)
     .map(
@@ -19185,7 +19254,7 @@ function renderReadFirst(
     .join('');
   return {
     statusCode: 200,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="${asked.step}"><h1>Confirm ${escapeHtml(label)}</h1>${asked.again ? `<p role="alert">${escapeHtml(asked.again)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${asked.body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button><a class="secondary-action" href="${escapeHtml(sentFrom(requestUrl, submission))}">Cancel</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="${asked.step}"><h1>Confirm ${escapeHtml(label)}</h1>${asked.again ? `<p role="alert">${escapeHtml(asked.again)}</p>` : ''}<p>Nothing is saved yet.</p><form method="post" action="${action}">${kept}${asked.body}<button class="primary-action" type="submit">Confirm ${escapeHtml(label)}</button>${cancel}</form></main></body></html>`,
   };
 }
 
@@ -19231,7 +19300,7 @@ function renderConfirmationTransition(
     ? `${changed ? '<p role="alert">The issue details changed. Review the updated figures and confirm again.</p>' : ''}<p>${escapeHtml(review.summary)}</p>${review.rows.length ? reviewPairs(review.columns, review.rows) : ''}${drafts}`
     : '';
   return Object.freeze({
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button><a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a></form></main></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Confirm ${escapeHtml(operation.label)} · 2rain</title><link rel="stylesheet" href="${FONT_STYLESHEET_HREF}"><link rel="stylesheet" href="${SURFACE_STYLESHEET.href}"></head><body class="standalone"><main class="standalone__card" data-confirmation-step="preview"><p class="eyebrow">${escapeHtml(entityLabel(surface))}</p><h1>Confirm ${escapeHtml(operation.label)}</h1><p>Check the details, then confirm.</p>${warning ? `<p role="alert" data-held-money>${escapeHtml(warning)}</p>` : ''}${reviewHtml}${!review && operation.capabilityId ? `<section data-predicted-effects="registered-capability">${lines ? `<p>This is what you confirm:</p>${lines}` : ''}<p>The record is checked once more, then “${escapeHtml(operation.label)}” is done. Nothing has been done yet.</p></section>` : ''}<form method="post" action="${escapeHtml(action)}">${preserved}<input type="hidden" name="confirmationGrant" value="${escapeHtml(grant)}">${fields}<button class="primary-action" type="submit">Confirm ${escapeHtml(operation.label)}</button>${cancelHere(requestUrl, submission, `<a class="secondary-action" href="${escapeHtml(action)}">${review || warning ? 'Back to record' : 'Cancel'}</a>`)}</form></main></body></html>`,
     statusCode: 200,
   });
 }

@@ -9,6 +9,14 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  besideButton,
+  besideOffer,
+  besideSurface,
+  loadBeside,
+  readBesideNew,
+} from '../../apps/web/src/new-beside.js';
+import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import { normalizeApplicationPackage } from '../../packages/canonical-model/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
@@ -40,6 +48,8 @@ const DESIGN = newBesideDesign([
     fields: [
       { label: 'Name', type: 'text', required: true },
       { label: 'Power', type: 'text' },
+      { label: 'First fired', type: 'date' },
+      { label: 'Mark', type: 'text' },
     ],
   },
   // A rule that needs a field the company did not tick for the small form.
@@ -83,8 +93,28 @@ const DESIGN = newBesideDesign([
     where: 'chosen',
     at: [link(BATCHES, 'glaze'), link(`${SLIPS}_lines`, 'glaze')],
   }),
-  beside({ entity: entity(KILNS), asks: [] }),
+  beside({
+    entity: entity(KILNS),
+    asks: [`${N}field.${KILNS}_first_fired`],
+  }),
   beside({ entity: entity(SLIPS), asks: [] }),
+  // Nobody holds this role; the mark of a kiln is kept from it.
+  (authored: { permissions: readonly { permissionId: string }[] }) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'helper',
+      label: 'Helper',
+      applicationPermissions: authored.permissions
+        .map(({ permissionId }) => permissionId)
+        .filter((id) => id.includes(':permission.custom_')),
+    },
+  }),
+  {
+    kind: 'declareRoleReads',
+    roleKey: 'helper',
+    entity: entity(KILNS),
+    hiddenFields: [`${N}field.${KILNS}_mark`],
+  },
 ]);
 
 const plain = (html: string) =>
@@ -382,6 +412,180 @@ test('who may add one, in which company, and at which link', async (t) => {
           },
         );
 
+        /** Presses "+ New" on a form without a script: the small form as it is
+         * sent, and where to, with the first form carried along. */
+        const carried = async (
+          of: string,
+          at: string,
+          typed: Record<string, string>,
+        ) => {
+          const first = await get(address(of));
+          const opens = [
+            ...first.html.matchAll(/name="besideNew" value="([^"]*)"/gu),
+          ]
+            .map(([, one]) => plain(one!))
+            .find((one) => one.includes(encodeURIComponent(at)));
+          assert.ok(opens, 'no such “+ New”');
+          const press = { ...sent(first.html), ...typed, besideNew: opens };
+          const { html } = await post(address(of), press);
+          const [, action] =
+            /<form id="surface-record-form" method="post" action="([^"]*)"/u.exec(
+              html,
+            ) ?? [];
+          return { press, to: plain(action ?? ''), form: sent(html) };
+        };
+        /** Presses the way back a page shows, as a browser would. */
+        const wayBack = async (html: string) => {
+          const form = [
+            ...html.matchAll(
+              /<form [^>]*?action="([^"]*)"[^>]*>([^]*?)<\/form>/gu,
+            ),
+          ].find(
+            ([whole]) =>
+              whole.includes('name="besideCancel"') ||
+              // The small form's own Cancel stands above it.
+              (whole.includes('id="surface-record-form"') &&
+                /form="surface-record-form"[^>]*name="besideCancel"/u.test(
+                  html,
+                )),
+          );
+          assert.ok(form, 'no way back');
+          const fields = Object.fromEntries(
+            [
+              ...form[2]!.matchAll(
+                /<input type="hidden" name="([^"]*)" value="([^"]*)"/gu,
+              ),
+            ].map(([, name, value]) => [plain(name!), plain(value!)]),
+          );
+          return post(plain(form[1]!), { ...fields, besideCancel: 'yes' });
+        };
+
+        await t.test(
+          'a date far away: Cancel leads back to the first form with what was typed',
+          async () => {
+            const { to, form } = await carried(DRYINGS, link(DRYINGS, 'kiln'), {
+              [NAME(DRYINGS)]: 'Slow drying',
+            });
+            const asked = await post(to, {
+              ...form,
+              [NAME(KILNS)]: 'Far kiln',
+              [`value:${N}field.${KILNS}_power`]: 'Wood',
+              [`empty:${N}field.${KILNS}_power`]: 'nothing',
+              [`value:${N}field.${KILNS}_first_fired`]: '2098-05-01',
+            });
+            assert.match(asked.html, /data-confirmation-step="farDates"/u);
+            const back = await wayBack(asked.html);
+            assert.equal(back.status, 200);
+            assert.equal(sent(back.html)[NAME(DRYINGS)], 'Slow drying');
+            assert.ok(!(await names(KILNS)).includes('Far kiln'));
+            assert.deepEqual(await names(DRYINGS), []);
+          },
+        );
+
+        await t.test(
+          'no longer offered at that link: the way back holds what was typed',
+          async () => {
+            const { press, to, form } = await carried(
+              BATCHES,
+              link(BATCHES, 'glaze'),
+              { [NAME(BATCHES)]: 'Kept batch' },
+            );
+            const elsewhere = (text: string) =>
+              text.replace(
+                encodeURIComponent(link(BATCHES, 'glaze')),
+                encodeURIComponent(link(DRYINGS, 'glaze')),
+              );
+            const stopped = [
+              // When the small form is saved, and when it is opened.
+              await post(elsewhere(to), {
+                ...form,
+                [NAME(GLAZES)]: 'Too late',
+              }),
+              await post(address(BATCHES), {
+                ...press,
+                besideNew: elsewhere(press.besideNew),
+              }),
+            ];
+            for (const { status, html } of stopped) {
+              assert.equal(status, 422);
+              assert.match(html, /can no longer be added from this form/u);
+              const back = await wayBack(html);
+              assert.equal(back.status, 200);
+              assert.equal(sent(back.html)[NAME(BATCHES)], 'Kept batch');
+            }
+            assert.ok(!(await names(GLAZES)).includes('Too late'));
+            assert.deepEqual(await names(BATCHES), []);
+          },
+        );
+
+        await t.test(
+          'search words never go into a name that is private, nor into an address',
+          async () => {
+            // Customize does not hide a name from a role today, only another
+            // field: a type that would be called by that one shows the rule.
+            for (const [name, words] of [
+              [`${N}field.${KILNS}_name`, 'Cobalt'],
+              [`${N}field.${KILNS}_mark`, undefined],
+            ] as const)
+              await app.runtime.entry.run({ headers }, async (view) => {
+                const { surfaces } = readCompiledSurfaceManifest(view);
+                const may = () => Promise.resolve('eligible' as const);
+                await loadBeside(
+                  view,
+                  surfaces,
+                  {
+                    operationGateway: { previewTaskEligibility: may },
+                    queryGateway: { previewEligibility: may },
+                  },
+                  COMPANY,
+                  () => name,
+                );
+                const offer = besideOffer(
+                  view,
+                  entity(KILNS),
+                  link(DRYINGS, 'kiln'),
+                );
+                assert.ok(offer);
+                const button = besideButton(offer, 'box', {
+                  chosen: {},
+                  cancelled: {},
+                  search: 'find',
+                });
+                assert.equal(
+                  button.includes('data-beside-search='),
+                  words !== undefined,
+                );
+                const [, opens] = /name="besideNew" value="([^"]*)"/u.exec(
+                  button,
+                )!;
+                const { href } = readBesideNew(
+                  { besideNew: plain(opens!), find: 'Cobalt' },
+                  address(DRYINGS),
+                )!;
+                assert.equal(href.includes('Cobalt'), words !== undefined);
+                // Nor when somebody writes such an address by hand.
+                const url = new URL(href, app.baseUrl);
+                url.searchParams.set('besideName', 'Cobalt');
+                const small = besideSurface(
+                  view,
+                  surfaces.find(
+                    ({ surfaceId }) =>
+                      surfaceId === `${N}surface.${KILNS}_form`,
+                  )!,
+                  url,
+                  {
+                    also: new Set([name]),
+                    kept: null,
+                    whole: false,
+                    surfaces,
+                    nameFieldId: name,
+                  },
+                );
+                assert.equal(small!.beside!.starts[name], words);
+              });
+          },
+        );
+
         await t.test('the second company sees and gets nothing', async () => {
           const at = small(GLAZES, link(BATCHES, 'glaze'), second);
           await (await opening(at)).save({ [NAME(GLAZES)]: 'Their glaze' });
@@ -422,12 +626,26 @@ test('who may add one, in which company, and at which link', async (t) => {
               small(GLAZES, link(BATCHES, 'glaze')),
             );
             const form = { [NAME(GLAZES)]: 'Past the right' };
+            const first = await carried(BATCHES, link(BATCHES, 'glaze'), {
+              [NAME(BATCHES)]: 'Still typed',
+            });
             await people({ company: null, without: [`${GLAZES}_create`] });
             const page = await get(address(BATCHES));
             assert.equal(page.status, 200);
             assert.deepEqual(offers(page.html), []);
             assert.deepEqual(offers((await get(address(SLIPS))).html), []);
             assert.equal((await save(form)).status, 403);
+            // Taken away meanwhile: at Save and at the press itself the page
+            // leads back to the first form, and the new one is not made.
+            for (const refused of [
+              await post(first.to, { ...first.form, ...form }),
+              await post(address(BATCHES), first.press),
+            ]) {
+              const back = await wayBack(refused.html);
+              assert.equal(back.status, 200);
+              assert.equal(sent(back.html)[NAME(BATCHES)], 'Still typed');
+              assert.deepEqual(offers(back.html), []);
+            }
             assert.deepEqual(await names(GLAZES), before);
 
             // Who may add one and see none could not choose it: not offered,

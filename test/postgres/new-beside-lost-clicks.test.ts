@@ -16,6 +16,9 @@ import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import {
   BATCHES,
+  beside,
+  DRYINGS,
+  entity,
   GLAZES,
   N,
   newBesideDesign,
@@ -24,6 +27,30 @@ import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
 } from '../helpers/postgres.js';
+
+const RACKS = 'custom_racks';
+const DESIGN = newBesideDesign([
+  beside(),
+  {
+    kind: 'addRecordType',
+    label: 'Racks',
+    companyOwnership: 'entityOwned',
+    fields: [
+      { label: 'Name', type: 'text', required: true },
+      { label: 'Empty from', type: 'date' },
+    ],
+  },
+  {
+    kind: 'addLink',
+    entity: entity(DRYINGS),
+    target: entity(RACKS),
+    label: 'Rack',
+  },
+  beside({
+    entity: entity(RACKS),
+    asks: [`${N}field.${RACKS}_empty_from`],
+  }),
+]);
 
 test(
   'what goes wrong loses nothing, and is said',
@@ -34,7 +61,7 @@ test(
       async ({ connection: c }) => {
         const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
         const app = await startComposedApplication({
-          compiledApplication: installableRelease(newBesideDesign()),
+          compiledApplication: installableRelease(DESIGN),
           databaseUrl,
           port: 0,
           tenantSlug: 'new-beside-lost',
@@ -171,6 +198,32 @@ test(
               await page.unroute(isSmall);
             },
           );
+
+          for (const javaScriptEnabled of [true, false])
+            await t.test(
+              `Cancel on a date that is far away, ${javaScriptEnabled ? 'with' : 'without'} a script: back on the first form`,
+              async () => {
+                const on = await opened({ javaScriptEnabled });
+                await form(on, DRYINGS);
+                await on.getByLabel(/^Name/u).fill('Long drying');
+                const add = on.locator('[data-beside-for$="_rack"]');
+                await add.click();
+                const there = javaScriptEnabled ? small(on) : on;
+                await there.getByLabel(/^Name/u).fill('Far rack');
+                await there.getByLabel(/^Empty from/u).fill('2098-05-01');
+                await there
+                  .getByRole('button', { name: 'Save', exact: true })
+                  .last()
+                  .click();
+                await there.locator('[data-far-date]').waitFor();
+                await there.locator('[data-beside-cancel]').click();
+                if (javaScriptEnabled) await gone(on);
+                await kept(on, 'Long drying');
+                assert.equal(await add.count(), 1);
+                assert.deepEqual(await names(RACKS), []);
+                await on.context().close();
+              },
+            );
 
           await t.test(
             'without a script: Back and Save again makes one, and a small form has no small form',

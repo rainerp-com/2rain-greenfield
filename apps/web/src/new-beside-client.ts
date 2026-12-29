@@ -68,7 +68,8 @@ export const NEW_BESIDE_CLIENT_SCRIPT = String.raw`
     if (open || button.disabled) return;
     const field = button.closest('[data-reference-field]');
     const search = field ? field.querySelector('[data-reference-search]') : button.dataset.besideSearch && button.form?.elements.namedItem(button.dataset.besideSearch);
-    const typed = search && search.value !== (search.getAttribute('data-selected-label') ?? '') ? search.value.trim().slice(0, 240) : '';
+    // Without that mark the words are private, and stay where they are.
+    const typed = button.dataset.besideSearch && search && search.value !== (search.getAttribute('data-selected-label') ?? '') ? search.value.trim().slice(0, 240) : '';
     const name = button.textContent.replace(/^\+\s*/, '');
     const dialog = document.createElement('dialog');
     const frame = document.createElement('iframe');
@@ -160,7 +161,7 @@ export const NEW_BESIDE_CLIENT_SCRIPT = String.raw`
       if (leaving) return close();
       told.textContent = '';
       warned = false;
-      typedThere = !!page.querySelector('[data-form-validation-refusal], [data-beside-already]');
+      typedThere = !!page.querySelector('[data-form-validation-refusal], [data-beside-already], [data-confirmation-step]');
       page.addEventListener('input', () => { typedThere = true; });
       page.addEventListener('submit', (event) => {
         if (event.defaultPrevented || event.target.method !== 'post') return;

@@ -370,7 +370,9 @@ export function stepPage(
         answer.asks
           .flatMap((one) => (one.type === 'lines' ? one.lines.flat() : [one]))
           .flatMap((one) =>
-            one.private ? [[ANSWER + one.id, one.label] as const] : [],
+            one.private
+              ? [ANSWER, SEARCH].map((at) => [at + one.id, one.label] as const)
+              : [],
           ),
       );
       const beside = problem && problemAt && shownIds.has(problemAt);
@@ -400,7 +402,7 @@ export function stepPage(
             ].join(' '),
             wrong,
           }),
-          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, leaves }) : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
+          under: `${ask.of ? besideButton(page.beside?.(ask.of.entityId, ask.of.linkId) ?? null, ANSWER + ask.id, { chosen: { [ANSWER + ask.id]: BESIDE_CHOSEN, stepStage: 'edit' }, cancelled: { stepStage: 'edit' }, search: SEARCH + ask.id, quiet: ask.private === true, leaves }) : ''}${says.length ? askHint(says.join(' '), `${id}-hint`) : ''}${filled ? fromLinkMark(`${id}-link`) : ''}${wrong ? askError(problem!, `${id}-error`) : ''}`,
         };
       };
       const drawnAsk = (ask: StepAskShown) =>
