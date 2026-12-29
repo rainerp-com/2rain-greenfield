@@ -86,6 +86,8 @@ export interface TalkWords {
   readonly news: SessionNews;
   /** What the chat is called; the newest one counts. */
   readonly title: string;
+  /** By the person: all that was said before is erased. */
+  readonly erased: true;
   /** By the worker: written to another chat, which reads these same words. */
   readonly told: {
     readonly text: string;
@@ -495,6 +497,9 @@ export class RunTalk {
       case 'title':
         this.title = String(word.body);
         break;
+      case 'erased':
+        this.#forget();
+        break;
       case 'told': {
         const { text, to, toRunId, as } = word.body;
         if (as === 'answer') this.reported = true;
@@ -581,6 +586,29 @@ export class RunTalk {
   /** Up to where what was said has been given to the model. */
   get givenUpTo(): number {
     return this.#upTo;
+  }
+
+  /** Erased while it was in memory here: as if nothing had been said. */
+  #forget(): void {
+    this.#entries.length = 0;
+    this.#system = null;
+    this.#heard = [];
+    this.#words.length = 0;
+    this.open = [];
+    this.plans.clear();
+    this.deeds.clear();
+    this.#news.length = 0;
+    this.shown.length = 0;
+    this.since.clear();
+    this.undone.length = 0;
+    this.waiting.clear();
+    this.asks.clear();
+    this.askTold.clear();
+    this.askDoubts.clear();
+    Object.assign(this, {
+      ...{ request: '', company: '', title: '', openedBy: '' },
+      ...{ calls: 0, reported: false, answered: true },
+    });
   }
 
   /** The conversation as it is kept, for the one who shortens it. */

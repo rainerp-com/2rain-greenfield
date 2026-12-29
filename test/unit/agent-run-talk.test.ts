@@ -433,4 +433,16 @@ test('ASK-PERSON-1: after a summary an answer still says who gave it, and is not
     },
   ])!;
   assert.deepEqual([old.asks.size, old.askTold.size], [0, 0]);
+
+  // Its person erases the chat: of whom was asked what, nothing is left, also
+  // where the talk is still in memory. What is kept from whom is told anew.
+  talk.take([{ seq: 7, what: 'erased', body: true }]);
+  assert.deepEqual(
+    [talk.asks.size, talk.askTold.size, talk.askDoubts.size],
+    [0, 0, 0],
+  );
+  assert.doesNotMatch(
+    talk.neverSummed(4_000) + JSON.stringify(talk.saved()),
+    /Ben Cole|How many|Pay them/u,
+  );
 });

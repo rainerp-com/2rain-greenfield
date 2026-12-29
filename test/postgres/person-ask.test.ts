@@ -161,9 +161,12 @@ function think(conversation: readonly ConversationEntry[]): Asked[] | string {
   return `asked: ${results.slice(look ? 1 : 0).join(' ')}`;
 }
 let made = 0;
+/** All that the model was given the last time. */
+let read = '';
 const adapter: ModelAdapter = {
   modelId: 'made-up',
   next({ conversation }) {
+    read = JSON.stringify(conversation);
     const said = think(conversation);
     return Promise.resolve({
       text: typeof said === 'string' ? said : '',
@@ -336,7 +339,8 @@ test(
         const answersOf = async (actor: Actor, runId: string) =>
           (await runsOf(actor, (runs) => runs.words(runId, 0, 1000))).flatMap(
             ({ what, body }) =>
-              what === 'card' && (body as { type: string }).type === 'answer'
+              what === 'card' &&
+              (body as { type: string } | null)?.type === 'answer'
                 ? [(body as { text: string }).text]
                 : [],
           );
@@ -816,6 +820,49 @@ test(
               await close();
             }
           });
+
+          await t.test(
+            'a chat is erased between two words: its questions too, and it goes on',
+            async () => {
+              const app = process();
+              try {
+                const runId = await begin(
+                  'buyer',
+                  `ask ${JSON.stringify([{ ...COUNT, answer: 'text' }])}`,
+                );
+                await until('buyer', runId, waits);
+                const erase = () =>
+                  runsOf('buyer', (runs) => runs.erase(runId));
+                // While somebody is asked, it has to be stopped first.
+                await assert.rejects(erase(), /agent\.stopFirst/u);
+                const [ask] = await rows(runId);
+                const seven = 'seven on the left';
+                await answer('manager', ask!, { how: 'answer', value: seven });
+                await until('buyer', runId, rests);
+                assert.ok(
+                  read.includes(COUNT.question) && read.includes(seven),
+                );
+                await erase();
+                assert.deepEqual((await rows(runId))[0]!.answer, {});
+                await runsOf('buyer', (runs) =>
+                  runs.add(runId, [
+                    { event: { kind: 'said' }, words: say('are you there?') },
+                  ]),
+                );
+                await until(
+                  'buyer',
+                  runId,
+                  async (run) =>
+                    rests(run) &&
+                    (await answersOf('buyer', runId)).at(-1) === 'heard',
+                );
+                for (const word of [COUNT.question, seven, BEN])
+                  assert.ok(!read.includes(word), word);
+              } finally {
+                await app.close();
+              }
+            },
+          );
 
           await t.test(
             'an answer that waits is heard before anything else, and once',

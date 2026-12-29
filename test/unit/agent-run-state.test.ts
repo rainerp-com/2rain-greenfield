@@ -738,11 +738,27 @@ test('ASK-PERSON-1: somebody else is asked: it may rest, and their answer wakes 
       {
         kind: 'waits',
         waitId: 'y1',
-        for: { kind: 'yes', plan: 'P', deeds: 1 },
+        for: {
+          kind: 'yes',
+          plan: 'P',
+          deeds: 1,
+          clears: { limit: { r: 2 } },
+        },
         until: null,
       },
     ],
     rests,
   );
   assert.equal(runStanding(both).now, 'needsYes');
+  // Beside each other: an answer given in time clears no sum, and takes back
+  // none that a yes has answered.
+  const given = answer({ at: 5_000, givenAt: 999 });
+  const yesTo: Loose = {
+    kind: 'answered',
+    waitId: 'y1',
+    answer: 'yes',
+    plan: 'P',
+  };
+  assert.deepEqual(play([given], both).cleared, {});
+  assert.deepEqual(play([yesTo, given], both).cleared, { limit: { r: 2 } });
 });

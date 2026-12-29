@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import { createAssistantRuns } from '../../apps/api/src/assistant-runs.js';
 import { readCompiledRelease } from '../../apps/web/scripts/compiled-release-files.js';
 import {
@@ -15,12 +16,15 @@ import {
 } from '../../packages/customization/src/apply.js';
 import { parseCustomizationPatch } from '../../packages/customization/src/patch.js';
 import { firstPartyImmediateEdits } from '../../packages/domain/src/app/immediate-edits.js';
-import type {
-  ConversationEntry,
-  ModelAdapter,
+import {
+  OperationsAgentSession,
+  type ConfirmationSettings,
+  type ConversationEntry,
+  type ModelAdapter,
 } from '../../packages/operations-agent/src/index.js';
 import type { AiLimit } from '../../packages/operations-agent/src/run-rights.js';
 import { runStanding } from '../../packages/operations-agent/src/run-state.js';
+import { AI_APPROVED_BY_PERSON_ARGUMENT } from '../../packages/postgres-provider/src/ai-employees.js';
 import {
   rolePool,
   type ComposedApplicationRuntime,
@@ -31,12 +35,16 @@ import {
   NS,
   withAgentWorlds,
 } from '../agent/agent-world.js';
+import { COMPANY_PAGE } from '../helpers/not-an-owner.js';
 import { nextPlatformRelease } from '../helpers/application-before-stock-count-workflow.js';
 
 type Row = Record<string, unknown>;
 const TYPE = 'custom_errand';
 const ERRAND = `${NS}:entity.${TYPE}`;
 const LINE = `${NS}:entity.${TYPE}_lines`;
+/** A second type, whose step books by a posting rule and names no amount. */
+const CLAIM_TYPE = 'custom_claim';
+const CLAIM = `${NS}:entity.${CLAIM_TYPE}`;
 const op = (local: string) => `${NS}:operation.${local}`;
 const f = (local: string) => `${NS}:field.${local}`;
 const manager = { headers: { cookie: 'northstar-demo-actor=manager' } };
@@ -96,6 +104,54 @@ function errands() {
         // So high that only the limits of the AI are asked here.
         steps: [{ above: '1000000.00', approver: { kind: 'owner' } }],
       },
+      {
+        kind: 'addRecordType',
+        label: 'Claim',
+        companyOwnership: 'entityOwned',
+        fields: [
+          { label: 'Name', type: 'text' },
+          { label: 'Currency', type: 'currency', required: true },
+          { label: 'Day', type: 'date', required: true },
+          {
+            label: 'Amount',
+            type: 'money',
+            currency: { kind: 'stored', fieldLabel: 'Currency' },
+            required: true,
+          },
+        ],
+      },
+      {
+        kind: 'declareLifecycle',
+        entity: CLAIM,
+        initial: 'Draft',
+        states: [{ label: 'Draft' }, { label: 'Settled' }, { label: 'Parked' }],
+        transitions: [
+          { label: 'Settle', from: 'Draft', to: 'Settled' },
+          { label: 'Take back', from: 'Settled', to: 'Draft' },
+          { label: 'Park', from: 'Draft', to: 'Parked' },
+        ],
+      },
+      {
+        kind: 'addPostingRule',
+        schemaVersion: 'v6',
+        entity: CLAIM,
+        postStep: `${NS}:transition.${CLAIM_TYPE}_settle`,
+        reverseStep: `${NS}:transition.${CLAIM_TYPE}_take_back`,
+        dateField: f(`${CLAIM_TYPE}_day`),
+        currencyField: f(`${CLAIM_TYPE}_currency`),
+        legs: (
+          [
+            ['spent', 'debit', 'expense'],
+            ['owed', 'credit', 'accrued_liability'],
+          ] as const
+        ).map(([legId, side, role]) => ({
+          legId,
+          side,
+          roleId: `northstar.ledger:role.${role}`,
+          scope: 'header',
+          amount: { kind: 'field', fieldId: f(`${CLAIM_TYPE}_amount`) },
+        })),
+      },
     ].map((patch) => {
       const parsed = parseCustomizationPatch(patch);
       assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
@@ -111,11 +167,27 @@ function errands() {
   );
 }
 
+const YES = 'Your company wants to be asked above 5,000.00 CAD in one chat.';
+
 interface Job {
-  /** Of a line: "line" and its id. */
+  /** Another chat that this one opens first, and waits for. */
+  readonly open?: Job;
+  /** Of a line: "line" and its id; of a claim: "claim" and its id. */
   readonly look?: readonly string[];
   readonly plans: readonly (readonly object[])[];
 }
+/** Without a letter that is written differently inside another text. */
+const asText = (job: Job) =>
+  `JOB ${Buffer.from(JSON.stringify(job)).toString('hex')} END`;
+const SPENT = {
+  stop: 'end' as const,
+  usage: {
+    inputTokens: 100,
+    outputTokens: 10,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  },
+};
 /** Looks the records up, makes one plan after the other, says how each went. */
 const model: ModelAdapter = {
   modelId: 'made-up',
@@ -125,25 +197,40 @@ const model: ModelAdapter = {
       ConversationEntry,
       { role: 'user' }
     >;
-    const { look = [], plans } = JSON.parse(
-      /JOB (.*)$/mu.exec(text)![1]!,
-    ) as Job;
+    const asked = /JOB ([0-9a-f]+) END/u.exec(text);
+    // The chat that it opened has answered.
+    if (!asked)
+      return Promise.resolve({ ...SPENT, text: 'heard', toolCalls: [] });
+    const {
+      open,
+      look = [],
+      plans,
+    } = JSON.parse(Buffer.from(asked[1]!, 'hex').toString()) as Job;
     const results = conversation
       .slice(last)
-      .flatMap((entry) => (entry.role === 'tool' ? entry.results : []));
+      .flatMap((entry) => (entry.role === 'tool' ? entry.results : []))
+      .slice(open ? 1 : 0);
+    const opened = conversation.at(-1)!.role === 'tool';
     const calls =
-      results.length < look.length
-        ? look.map((which) => ({
-            name: 'erp_query',
-            input: {
-              queryId: `${NS}:query.${TYPE}${which.startsWith('line ') ? '_lines' : ''}_get`,
-              arguments: { recordId: which.replace('line ', '') },
+      open && !opened
+        ? [
+            {
+              name: 'chat_open',
+              input: { name: 'Beside', request: asText(open) },
             },
-          }))
-        : plans
-            .slice(results.length - look.length)
-            .slice(0, 1)
-            .map((intents) => ({ name: 'erp_plan', input: { intents } }));
+          ]
+        : results.length < look.length
+          ? look.map((which) => ({
+              name: 'erp_query',
+              input: {
+                queryId: `${NS}:query.${which.startsWith('claim ') ? CLAIM_TYPE : TYPE}${which.startsWith('line ') ? '_lines' : ''}_get`,
+                arguments: { recordId: which.replace(/^\w+ /u, '') },
+              },
+            }))
+          : plans
+              .slice(results.length - look.length)
+              .slice(0, 1)
+              .map((intents) => ({ name: 'erp_plan', input: { intents } }));
     return Promise.resolve({
       text:
         calls.length > 0
@@ -154,12 +241,7 @@ const model: ModelAdapter = {
               .join(' | '),
       toolCalls: calls.map((call) => ({ ...call, id: randomUUID() })),
       stop: calls.length > 0 ? ('tools' as const) : ('end' as const),
-      usage: {
-        inputTokens: 100,
-        outputTokens: 10,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-      },
+      usage: SPENT.usage,
     });
   },
 };
@@ -194,6 +276,10 @@ const takeAway = (target: string, type = `${TYPE}_lines`) => ({
 });
 const agree = (target: string) => ({
   operationId: op(`${TYPE}_action_agree`),
+  target,
+});
+const step = (target: string, local: string) => ({
+  operationId: op(`${CLAIM_TYPE}_action_${local}`),
   target,
 });
 test('a limit above an amount, on a type that a company made', async (t) => {
@@ -283,7 +369,7 @@ test('a limit above an amount, on a type that a company made', async (t) => {
       for (const began = performance.now(); ;) {
         const { run } = await mine((person) => person.open(runId));
         const { now } = runStanding(run);
-        if (now === 'resting' || now === 'needsYes') {
+        if (['resting', 'done', 'needsYes'].includes(now)) {
           const cards = (await mine((person) => person.words(runId, 0, 1000)))
             .filter(({ what }) => what === 'card')
             .map(({ body }) => body as Row);
@@ -309,7 +395,7 @@ test('a limit above an amount, on a type that a company made', async (t) => {
         {
           what: 'said',
           body: {
-            text: `JOB ${JSON.stringify(job)}`,
+            text: asText(job),
             screen: null,
             company: 'Foothills Supply',
           },
@@ -447,6 +533,377 @@ test('a limit above an amount, on a type that a company made', async (t) => {
               assert.equal(await agreed(recordId), !over);
             }
           });
+        },
+      );
+
+      const claim = async (amount: string) =>
+        (
+          await world.create(CLAIM_TYPE, {
+            name: 'Made up',
+            currency: 'CAD',
+            day: '2026-12-01',
+            amount,
+          })
+        ).recordId;
+      const MONEY = { kinds: ['moneyMoving'] } as const;
+
+      await t.test(
+        'a step that books by a posting rule is about money',
+        async () => {
+          const on = { recordTypeIds: [CLAIM] };
+          const recordId = await claim('12');
+          const settle = {
+            look: [`claim ${recordId}`],
+            plans: [[step(recordId, 'settle')]],
+          };
+          await limited(
+            { ...MONEY, ...on, how: 'never', above: null },
+            async () => {
+              const { answer: text } = await ask(settle);
+              assert.match(text, /^Your company does not let the AI do this/u);
+              assert.deepEqual(deeds, []);
+              // A step that books nothing is no such deed.
+              const other = await claim('12');
+              const parked = await ask({
+                look: [`claim ${other}`],
+                plans: [[step(other, 'park')]],
+              });
+              assert.match(parked.answer, /; succeeded$/u);
+            },
+          );
+          // It is a change besides, so a limit on changes holds as before.
+          for (const kinds of [['createUpdate'], ['moneyMoving']] as const)
+            await limited({ ...on, kinds, above: null }, async () => {
+              const { asks, runId, answer: text } = await ask(settle);
+              assert.equal(asks, true, text);
+              assert.deepEqual(deeds, []);
+              await answer(runId, false);
+            });
+        },
+      );
+
+      await t.test(
+        'a move that names an amount is about money, under and over',
+        async () => {
+          await limited(MONEY, async () => {
+            for (const [amount, over] of [
+              ['5000', false],
+              ['5000.01', true],
+            ] as const) {
+              const { recordId } = await errand(amount);
+              const { asks, answer: text } = await ask({
+                look: [recordId],
+                plans: [[agree(recordId)]],
+              });
+              assert.equal(asks, over, text);
+              assert.equal(await agreed(recordId), !over);
+            }
+          });
+          // Also when nobody can tell the amount: what counts is that it names one.
+          await limited({ ...MONEY, how: 'never', above: null }, async () => {
+            const { recordId } = await errand();
+            const { answer: text } = await ask({
+              look: [recordId],
+              plans: [[agree(recordId)]],
+            });
+            assert.match(text, /^Your company does not let the AI do this/u);
+          });
+        },
+      );
+
+      const agreeAll = (...records: readonly string[]) => ({
+        look: records,
+        plans: records.map((recordId) => [agree(recordId)]),
+      });
+      const errands = async (...amounts: string[]) => {
+        const made: string[] = [];
+        for (const amount of amounts)
+          made.push((await errand(amount)).recordId);
+        return made;
+      };
+      const reasons = (card: Row | undefined) =>
+        (card?.reasons as string[] | undefined) ?? [];
+
+      await t.test('amounts are added up over one chat', async () => {
+        await limited(MOVES, async () => {
+          const [a, b, c, d, e] = (await errands(
+            '2000',
+            '-2000',
+            '1000.01',
+            '5000',
+            '0.01',
+          )) as [string, string, string, string, string];
+          // What goes out counts as much as what comes in.
+          const first = await ask(agreeAll(a, b));
+          assert.equal(first.asks, false, first.answer);
+          const third = await ask(agreeAll(c), first.runId);
+          assert.equal(third.asks, true, 'nobody was asked about 5,000.01');
+          assert.deepEqual(reasons(third.card), [
+            'Your company wants a person to say yes to this.',
+            `${YES} With the 4,000.00 CAD that this chat and those it opened did since your last yes to this, it comes to 5,000.01 CAD.`,
+          ]);
+          assert.match(
+            (await answer(first.runId, true)).answer,
+            /; succeeded$/u,
+          );
+          // The yes has answered what was on its card: it begins again.
+          const fourth = await ask(agreeAll(d), first.runId);
+          assert.equal(fourth.asks, false, fourth.answer);
+          const fifth = await ask(agreeAll(e), first.runId);
+          assert.equal(fifth.asks, true, 'nobody was asked about 5,000.01');
+          assert.match(
+            reasons(fifth.card)[1]!,
+            /With the 5,000\.00 CAD .* comes to 5,000\.01 CAD/u,
+          );
+          // Another chat is counted by itself, as the page of limits says.
+          assert.equal((await ask(agreeAll(e))).asks, false);
+        });
+      });
+
+      await t.test('and over one plan', async () => {
+        await limited(MOVES, async () => {
+          const [a, b] = (await errands('3000', '2000.01')) as [string, string];
+          const together = { look: [a, b], plans: [[agree(a), agree(b)]] };
+          const { asks, card, runId } = await ask(together);
+          assert.equal(asks, true, 'nobody was asked about 5,000.01');
+          assert.equal(reasons(card)[1], `${YES} This comes to 5,000.01 CAD.`);
+          assert.deepEqual(deeds, []);
+          assert.match(
+            (await answer(runId, true)).answer,
+            /; succeeded; succeeded$/u,
+          );
+        });
+      });
+
+      await t.test('a yes answers only what its card showed', async () => {
+        await limited(MOVES, async () => {
+          const [a, b, c, other] = (await errands(
+            '4900',
+            '200',
+            '6000',
+            '1',
+          )) as [string, string, string, string];
+          const { runId } = await ask(agreeAll(a));
+          // Asked for something else, with no word of the sum.
+          await limited({ kinds: ['deleteRetire'], above: null }, async () => {
+            const asked = await ask(
+              { look: [other], plans: [[takeAway(other, TYPE)]] },
+              runId,
+            );
+            assert.equal(asked.asks, true);
+            assert.equal(reasons(asked.card).length, 1);
+            await answer(runId, true);
+          });
+          const after = await ask(agreeAll(b), runId);
+          assert.equal(after.asks, true, 'a yes to something else cleared it');
+          await answer(runId, true);
+          // More than was on the card is another thing.
+          const more = await ask(agreeAll(c), runId);
+          assert.equal(more.asks, true);
+          assert.equal(
+            reasons(more.card)[1],
+            `${YES} This comes to 6,000.00 CAD.`,
+          );
+          await add(c, '1000', '2');
+          assert.match(
+            (await answer(runId, true)).answer,
+            /; not-run Your company now wants a person to say yes/u,
+          );
+          assert.equal(await agreed(c), false);
+        });
+      });
+
+      await t.test(
+        'what is forbidden above an amount, no yes adds to',
+        async () => {
+          await limited({ ...MOVES, how: 'never' }, async () => {
+            const [a, b, c] = (await errands('4000', '1000', '0.01')) as [
+              string,
+              string,
+              string,
+            ];
+            await limited({ ...MOVES, above: null }, async () => {
+              const { runId } = await ask({
+                look: [a, b],
+                plans: [[agree(a), agree(b)]],
+              });
+              assert.match((await answer(runId, true)).answer, /; succeeded$/u);
+              assert.match(
+                (await ask(agreeAll(c), runId)).answer,
+                /^Your company does not let the AI do this/u,
+              );
+            });
+          });
+        },
+      );
+
+      await t.test('a chat and those it opens are one sum', async () => {
+        await limited(MOVES, async () => {
+          const [a, b] = (await errands('3000', '2000.01')) as [string, string];
+          // The other chat is at work while this one goes on.
+          const { runId } = await ask({ open: agreeAll(b), ...agreeAll(a) });
+          const [helper] = (await mine((person) => person.open(runId))).run
+            .helpers;
+          // Whichever came second asks, or was stopped right before its deed.
+          for (const chat of [helper!.runId, runId])
+            if ((await until(chat)).asks) await answer(chat, false);
+          const [isA, isB] = [await agreed(a), await agreed(b)];
+          assert.notEqual(isA, isB, 'two chats did 5,000.01 together');
+          await until(runId);
+          const { asks, card } = await ask(agreeAll(isA ? b : a), runId);
+          assert.equal(asks, true, 'nobody was asked about 5,000.01');
+          assert.match(
+            reasons(card)[1]!,
+            isA ? /With the 3,000\.00 CAD/u : /With the 2,000\.01 CAD/u,
+          );
+          // The yes here holds for what the other chat did, too.
+          await answer(runId, true);
+          const [c] = (await errands('5000')) as [string];
+          await until(runId);
+          assert.equal((await ask(agreeAll(c), runId)).asks, false);
+        });
+      });
+
+      await t.test(
+        'a record that was put away while its plan waits: the yes is refused in words',
+        async () => {
+          const { recordId: a } = await errand();
+          await limited({ ...MOVES, above: null }, async () => {
+            const { runId } = await ask(agreeAll(a));
+            // As a merge of two records does with the one that goes.
+            const { revision } = await world.read(TYPE, a);
+            await world.invoke(`${TYPE}_archive`, {
+              recordId: a,
+              expectedRevision: revision,
+            });
+            const { answer: text } = await answer(runId, true);
+            assert.match(
+              text,
+              /^approved by the person; (?:failed|not-run) \w.+/u,
+            );
+          });
+        },
+      );
+
+      await t.test('an AI employee adds up in its chat too', async () => {
+        const { aiEmployees } = runtime;
+        const rae = await aiEmployees.create(manager, 'Rae');
+        await aiEmployees.assignRole(
+          manager,
+          rae,
+          'local-demo-full-release',
+          null,
+        );
+        const employee = await aiEmployees.open(manager, rae, COMPANY);
+        const cards: (readonly string[])[] = [];
+        const session = new OperationsAgentSession({
+          runtime: { ...runtime, entry: employee.entry },
+          personHeaders: manager.headers,
+          companyId: COMPANY,
+          businessCalendar: BUSINESS_CALENDAR,
+          immediateEdits: firstPartyImmediateEdits(),
+          aiEmployee: {
+            confirmation: () =>
+              Promise.resolve(
+                new Proxy({}, { get: () => 'run' }) as ConfirmationSettings,
+              ),
+            approvedArgument: AI_APPROVED_BY_PERSON_ARGUMENT,
+          },
+          limits: {
+            read: () =>
+              runtime.entry.run(manager, (view) =>
+                runtime.agentRuns!.limitsOf(view, COMPANY).list(),
+              ),
+            somebodyThere: () => true,
+          },
+          approve: ({ reasons: why = [] }) => {
+            cards.push(why);
+            return Promise.resolve(true);
+          },
+        });
+        const does = async (recordId: string) => {
+          await session.call('erp_query', {
+            queryId: `${NS}:query.${TYPE}_get`,
+            arguments: { recordId },
+          });
+          const { content } = await session.call('erp_plan', {
+            intents: [agree(recordId)],
+          });
+          const { planId } = content as { planId: string };
+          await session.call('erp_execute', {
+            planId,
+            executionIdempotencyKey: randomUUID(),
+          });
+          assert.equal(await agreed(recordId), true, JSON.stringify(content));
+          return cards.length;
+        };
+        await limited(MOVES, async () => {
+          const [a, b, c, d] = (await errands(
+            '3000',
+            '2000.01',
+            '5000',
+            '1',
+          )) as [string, string, string, string];
+          assert.equal(await does(a), 0);
+          assert.equal(await does(b), 1, 'nobody was asked about 5,000.01');
+          assert.match(cards[0]![1]!, /comes to 5,000\.01 CAD/u);
+          assert.equal(await does(c), 1);
+          assert.equal(await does(d), 2, 'nobody was asked about 5,001.00');
+        });
+      });
+
+      await t.test(
+        'the server hands the limits to a chat with an AI employee',
+        async () => {
+          const { aiEmployees } = runtime;
+          const rae = await aiEmployees.create(manager, 'Ray');
+          await aiEmployees.assignRole(
+            manager,
+            rae,
+            'local-demo-full-release',
+            null,
+          );
+          const app = await startComposedApplication({
+            compiledApplication: release,
+            databaseUrl: world.databaseUrl,
+            tenantSlug: world.tenantSlug,
+            port: 0,
+            assistantModel: () => Promise.resolve(model),
+          });
+          try {
+            const { recordId } = await errand('1');
+            const page = `?${new URLSearchParams({ surface: COMPANY_PAGE, record: COMPANY }).toString()}`;
+            const asks = async () => {
+              const response = await fetch(
+                new URL('/?assistant=ask', app.baseUrl),
+                {
+                  method: 'POST',
+                  headers: {
+                    ...manager.headers,
+                    'content-type': 'application/json',
+                    'x-northstar-assistant': '1',
+                    origin: new URL(app.baseUrl).origin,
+                  },
+                  body: JSON.stringify({
+                    text: asText(agreeAll(recordId)),
+                    page,
+                    screen: null,
+                    employee: rae,
+                  }),
+                },
+              );
+              return response.text();
+            };
+            await limited({ how: 'never', above: null }, async () => {
+              assert.match(
+                await asks(),
+                /"text":"Your company does not let the AI do this/u,
+              );
+            });
+            assert.match(await asks(), /runs at once: the owner's setting/u);
+          } finally {
+            await app.close();
+          }
         },
       );
 

@@ -101,6 +101,10 @@ test(
             '>Purchase order<',
           ])
             assert.ok(form.html.includes(word), word);
+          assert.match(
+            visibleText(form.html),
+            /A step that posts nothing, moves no stock and has no amount set for its approval, such as placing an order, is “Adding and changing records”\./u,
+          );
           for (const [wrong, says] of [
             [{ above: '10', currency: '' }, /with its currency/u],
             [{ deeds: 'signForBusiness' }, /Choose what the limit is about/u],
@@ -111,7 +115,12 @@ test(
           }
           const review = await owner.review(ORDERS);
           const words = visibleText(review.html);
-          assert.match(words, /Only above\s*5,000\.00 CAD/u);
+          assert.match(words, /Only above\s*5,000\.00 CAD in one chat/u);
+          // What is not added together is said before the yes.
+          assert.match(
+            words,
+            /A second chat, a routine that begins a new chat each day, and each job over many records are counted by themselves/u,
+          );
           assert.match(words, /for the AI of everybody in this company/u);
           const done = await owner.yes(review.html);
           assert.match(visibleText(done.html), /This holds now\./u);

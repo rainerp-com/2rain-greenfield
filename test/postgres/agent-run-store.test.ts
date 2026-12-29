@@ -296,6 +296,27 @@ test('the runs of the AI in the database', async (t) => {
                 /agent\.notYours/u,
                 kind,
               );
+            // Nor label what it writes itself as the person's.
+            const labelled = (what: string) =>
+              raw(working, place, APPEND, [
+                runId,
+                null,
+                3,
+                JSON.stringify([
+                  {
+                    kind: 'spent',
+                    at: Date.now() - 5,
+                    data: { amount: 0, fence: 1 },
+                    contents: [
+                      { what: 'card', body: {} },
+                      { what, body: {} },
+                    ],
+                  },
+                ]),
+                HEAD,
+              ]);
+            for (const what of ['said', 'undo', 'erased'])
+              await assert.rejects(labelled(what), /agent\.notYours/u, what);
             const fresh = randomUUID();
             for (const leadId of [null, runId])
               await assert.rejects(
@@ -881,6 +902,41 @@ test('the runs of the AI in the database', async (t) => {
             const open = await begin(mine);
             await assert.rejects(mine.erase(open), /agent\.stopFirst/u);
             await finish((await by.claim())!, by);
+            // Between two words it rests: then it can be erased, and goes on.
+            // Not while a chat that it opened is at work.
+            const rests = await begin(mine, 'Rests');
+            let resting: HeldRun = (await by.claim())!;
+            const beside = randomUUID();
+            resting = await by.beginHelper(
+              resting,
+              { runId: beside, limit: 10, mayWrite: false },
+              words('Help'),
+            );
+            await by.add(resting, [
+              { event: { kind: 'read', count: 1 } },
+              { event: { kind: 'slept', until: 'word' } },
+              { event: { kind: 'released' } },
+            ]);
+            await assert.rejects(mine.erase(rests), /agent\.stopFirst/u);
+            await by.add((await by.claim())!, [
+              { event: { kind: 'ended', end: 'done' } },
+            ]);
+            await by.add((await by.claim())!, [
+              { event: { kind: 'slept', until: 'word' } },
+              { event: { kind: 'released' } },
+            ]);
+            assert.equal(await mine.erase(rests), 3);
+            assert.deepEqual(
+              (await mine.words(rests)).flatMap((w) =>
+                w.erased ? [] : [[w.what, w.body]],
+              ),
+              [['erased', true]],
+            );
+            assert.equal(await by.claim(), null, 'it wants a worker');
+            await mine.add(rests, [
+              { event: { kind: 'said' }, words: words('Go on') },
+            ]);
+            await finish((await by.claim())!, by);
             const before = (await mine.open(a)).run;
             // Its title and its words; what it wrote to B, twice; the title
             // of its helper and what that one had to do.
@@ -970,6 +1026,100 @@ test('the runs of the AI in the database', async (t) => {
             );
             assert.deepEqual((await open()).run, other.run);
             await finish(held, by);
+          },
+        );
+
+        await t.test(
+          'of a chat and those it opened, one at a time asks what all did',
+          async () => {
+            const mine = await as(ann);
+            const by = worker();
+            const lead = await begin(mine);
+            let held: HeldRun = (await by.claim())!;
+            assert.equal(held.run.runId, lead);
+            const helpers = [randomUUID(), randomUUID()];
+            for (const runId of helpers)
+              held = await by.beginHelper(
+                held,
+                { runId, limit: 100, mayWrite: true },
+                words('Help'),
+              );
+            await by.add(held, [
+              { event: { kind: 'read', count: 1 } },
+              { event: { kind: 'released' } },
+            ]);
+            const others = [
+              (await by.claim([lead]))!,
+              (await by.claim([lead]))!,
+            ];
+            assert.deepEqual(
+              others.map(({ run }) => run.runId).sort(),
+              helpers.sort(),
+            );
+            // Somebody else has the lead for a moment, and both wait for it.
+            const client = await pool.connect();
+            const seen: number[] = [];
+            let written = 0;
+            let both: Promise<number>[] = [];
+            try {
+              await client.query('BEGIN');
+              await client.query(
+                'SELECT 1 FROM platform.agent_runs WHERE run_id=$1 FOR UPDATE',
+                [lead],
+              );
+              both = others.map((one) =>
+                by
+                  .addTogether(
+                    one,
+                    [
+                      {
+                        event: {
+                          kind: 'stepBegan',
+                          no: 1,
+                          tool: 'pay',
+                          input: 'x',
+                          writes: true,
+                          yes: null,
+                          moves: null,
+                        },
+                      },
+                    ],
+                    (runs) => {
+                      assert.equal(runs.length, 3);
+                      seen.push(runs.flatMap(({ steps }) => steps).length);
+                      return true;
+                    },
+                  )
+                  .then(() => (written += 1)),
+              );
+              await new Promise((done) => setTimeout(done, 300));
+              assert.equal(written, 0, 'one did not wait for the lead');
+            } finally {
+              await client.query('COMMIT');
+              client.release();
+            }
+            await Promise.all(both);
+            // The second one sees what the first one began.
+            assert.deepEqual(seen.sort(), [0, 1]);
+            // Refused: nothing is written.
+            const third = await by.heard(others[0]!);
+            assert.equal(
+              await by.addTogether(
+                third,
+                [{ event: { kind: 'spent', amount: 1 } }],
+                () => false,
+              ),
+              null,
+            );
+            assert.equal((await by.heard(third)).seq, third.seq);
+            for (const one of others)
+              await finish(
+                await by.add(await by.heard(one), [
+                  { event: { kind: 'stepEnded', no: 1, how: 'done' } },
+                ]),
+                by,
+              );
+            await finish((await by.claim())!, by);
           },
         );
 

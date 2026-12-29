@@ -62,6 +62,9 @@ CREATE TABLE platform.agent_run_contents (
   FOREIGN KEY (tenant_id,environment_id,run_id,seq) REFERENCES platform.agent_run_events(tenant_id,environment_id,run_id,seq)
 );
 
+-- What each chat is called, for the list of them, without a look through all the words of every one.
+CREATE INDEX agent_run_titles ON platform.agent_run_contents(tenant_id,environment_id,run_id,seq DESC,part DESC) WHERE what='title' AND body IS NOT NULL;
+
 CREATE TABLE platform.agent_messages (
   tenant_id uuid NOT NULL, environment_id uuid NOT NULL,
   from_run_id uuid NOT NULL, from_seq integer NOT NULL, to_run_id uuid NOT NULL, to_seq integer NOT NULL,
@@ -240,6 +243,9 @@ DECLARE tn uuid:=north_star_internal.trusted_tenant_id(); en uuid:=north_star_in
           'waits','waitDropped','slept','told','linesAdded','lineEnded','helperBegan','ended') END)
       THEN RAISE EXCEPTION 'agent.notYours' USING ERRCODE='42501'; END IF;
     IF moment IS NULL OR moment<prior OR moment>greatest(prior,north_star_internal.agent_clock()) THEN RAISE EXCEPTION 'agent.clock' USING ERRCODE='22023'; END IF;
+    -- Nor may the AI label its own words as the person's: what they said, took back or erased.
+    IF NOT person AND EXISTS(SELECT FROM jsonb_array_elements(coalesce(one->'contents','[]')) y(x) WHERE x->>'what' IN ('said','undo','erased'))
+      THEN RAISE EXCEPTION 'agent.notYours' USING ERRCODE='42501'; END IF;
     prior:=moment;
     INSERT INTO platform.agent_run_events(tenant_id,environment_id,run_id,seq,kind,data,at,by_person) VALUES(tn,en,run,n,k,one->'data',moment,person);
     INSERT INTO platform.agent_run_contents(tenant_id,environment_id,run_id,seq,part,what,body)
@@ -320,12 +326,15 @@ DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,c,false); BE
           WHERE (m.tenant_id,m.environment_id,m.to_run_id)=(h.tenant_id,h.environment_id,h.run_id) AND m.to_seq>after) u
       ORDER BY u.seq,u.part LIMIT least(greatest(most,1),1000)) w),'[]'); END $$;
 
--- The person erases the words of a run that has ended, and of its helpers. What happened, and when, stays.
+-- The person erases the words of a run that has ended or rests between two words, and of its helpers, which must have
+-- ended. Nothing works on it then and nothing waits. What happened, and when, stays.
 CREATE FUNCTION platform.agent_run_erase(run uuid,c uuid) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE h platform.agent_runs:=north_star_internal.agent_run_of(run,c,true); erased integer; BEGIN
   IF session_user<>'north_star_runtime' OR h.run_id IS NULL THEN RAISE EXCEPTION 'agent.unavailable' USING ERRCODE='42501'; END IF;
-  IF h.status NOT IN ('done','stopped','failed') THEN RAISE EXCEPTION 'agent.stopFirst' USING ERRCODE='55000'; END IF;
+  IF NOT (h.status IN ('done','stopped','failed') OR (h.status='open' AND h.standing->>'now'='resting'))
+    OR EXISTS(SELECT FROM platform.agent_runs r WHERE (r.tenant_id,r.environment_id,r.lead_run_id)=(h.tenant_id,h.environment_id,h.run_id)
+      AND r.status NOT IN ('done','stopped','failed')) THEN RAISE EXCEPTION 'agent.stopFirst' USING ERRCODE='55000'; END IF;
   UPDATE platform.agent_run_contents x SET body=NULL,erased_at=clock_timestamp() FROM platform.agent_runs r
     WHERE (r.tenant_id,r.environment_id)=(h.tenant_id,h.environment_id) AND (r.run_id=h.run_id OR r.lead_run_id=h.run_id)
       AND (x.tenant_id,x.environment_id,x.run_id)=(r.tenant_id,r.environment_id,r.run_id) AND x.body IS NOT NULL;

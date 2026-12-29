@@ -9,15 +9,23 @@ import {
 } from '../../packages/canonical-model/src/step-catalog.js';
 import { ASK_TOOLS } from '../../packages/operations-agent/src/run-asks.js';
 import { CHAT_TOOLS } from '../../packages/operations-agent/src/run-chats.js';
+import { sumSentence } from '../../packages/operations-agent/src/limit-words.js';
 import { OPERATIONS_AGENT_TOOLS } from '../../packages/operations-agent/src/tools.js';
 import { CONFIRMATION_CLASSES } from '../../packages/operations-agent/src/risk.js';
 import {
   aiMay,
   deedAmount,
+  doneIn,
   NO_LIMITS,
   type AiDeed,
   type AiLimit,
+  type DoneDeed,
 } from '../../packages/operations-agent/src/run-rights.js';
+import {
+  foldRun,
+  type RunEvent,
+  type RunMoves,
+} from '../../packages/operations-agent/src/run-state.js';
 
 const deed = (over: Partial<AiDeed> = {}): AiDeed => ({
   kinds: ['moneyMoving'],
@@ -217,4 +225,133 @@ test('ASK-PERSON-1: no tool, step, rule or company code gives an answer for a pe
     [proposable, ticked, onRow, workflowMayPrepare],
     [undefined, undefined, undefined, undefined],
   );
+});
+
+test('a sum: what is not known, or in another currency, asks; each size counts', () => {
+  const above = limit({ above: { currency: 'CAD', amount: 500_000n } });
+  const cad = (amount: bigint | null, currency = 'CAD') =>
+    amount === null ? null : { currency, amount };
+  const done = (
+    amount: ReturnType<typeof cad>,
+    more: Partial<DoneDeed> = {},
+  ): DoneDeed => ({
+    kinds: ['moneyMoving'],
+    recordTypeIds: [],
+    amount,
+    cleared: () => false,
+    ...more,
+  });
+  const says = (before: DoneDeed[], now = cad(100_000n), one = above) =>
+    aiMay([one], deed({ amount: now }), before).may;
+  assert.equal(says([done(cad(400_000n))]), 'do');
+  assert.equal(says([done(cad(400_001n))]), 'ask');
+  assert.equal(says([done(cad(-400_001n))]), 'ask');
+  assert.equal(says([done(null)]), 'ask');
+  assert.equal(says([done(cad(1n, 'USD'))]), 'ask');
+  assert.equal(says([done(cad(400_001n), { cleared: () => true })]), 'do');
+  // Of another kind, it is not in this sum; of an unknown one, it is.
+  assert.equal(says([done(cad(400_001n), { kinds: ['createUpdate'] })]), 'do');
+  assert.equal(says([done(cad(400_001n), { kinds: [] })]), 'ask');
+  const never = { ...above, how: 'never' } as const;
+  assert.equal(
+    says([done(cad(400_001n), { cleared: () => true })], undefined, never),
+    'never',
+  );
+});
+
+test('the card says what is known of the amount, and what is not', () => {
+  const above = [limit({ above: { currency: 'CAD', amount: 500_000n } })];
+  const wants =
+    'Your company wants to be asked above 5,000.00 CAD in one chat. ';
+  const card = (
+    now: readonly AiDeed['amount'][],
+    before: readonly AiDeed['amount'][] = [],
+  ) => {
+    const answer = aiMay(
+      above,
+      now.map((amount) => deed({ amount })),
+      before.map((amount) => ({
+        kinds: [],
+        recordTypeIds: [],
+        amount,
+        cleared: () => false,
+      })),
+    );
+    assert.ok(answer.may === 'ask');
+    const said = sumSentence(answer.sums![0]!);
+    assert.ok(said.startsWith(wants), said);
+    return said.slice(wants.length);
+  };
+  const cad = (amount: bigint) => ({ currency: 'CAD', amount });
+  const usd = (amount: bigint) => ({ currency: 'USD', amount });
+  // In another currency: known, and it stands there.
+  assert.equal(
+    card([usd(800_000n)]),
+    'This is 8,000.00 USD, which cannot be compared with that.',
+  );
+  assert.equal(
+    card([cad(-100n), usd(800_000n), cad(200n)], [null]),
+    'This is 3.00 CAD and 8,000.00 USD, which cannot be compared with that.',
+  );
+  // An earlier one without an amount: this one is known.
+  for (const earlier of [null, usd(1n)])
+    assert.equal(
+      card([cad(120_000n)], [earlier]),
+      'How much was done before is not known in CAD; this one is 1,200.00 CAD.',
+    );
+  // Only then: nobody knows this one.
+  assert.equal(
+    card([null, cad(1n)]),
+    'How much this comes to is not known before it is done. Your yes covers it, whatever it is.',
+  );
+});
+
+test('every deed counts of which nobody knows that it was not done', () => {
+  const runId = 'r';
+  const events: RunEvent[] = [
+    { kind: 'began', runId, leadId: null, limit: null, mayWrite: true, at: 1 },
+    { kind: 'taken', workerId: 'w', at: 1 },
+  ];
+  const step = (no: number, moves?: RunMoves | null) =>
+    ({
+      kind: 'stepBegan',
+      no,
+      tool: 'pay',
+      input: String(no),
+      writes: true,
+      yes: null,
+      fence: 1,
+      at: 1,
+      ...(moves === undefined ? {} : { moves }),
+    }) as const;
+  const moves = (amount: string): RunMoves => ({
+    kinds: ['moneyMoving'],
+    recordTypeIds: [],
+    currency: 'CAD',
+    amount,
+  });
+  const ends = (no: number, how: 'done' | 'refused') =>
+    ({ kind: 'stepEnded', no, how, fence: 1, at: 1 }) as const;
+  const run = foldRun([
+    ...events,
+    step(1, moves('1')),
+    ends(1, 'done'),
+    step(2, moves('20')),
+    ends(2, 'refused'),
+    // The person's own Undo.
+    step(3, null),
+    ends(3, 'done'),
+    // Written down before there were sums.
+    step(4),
+    ends(4, 'done'),
+    step(5, moves('300')),
+    { kind: 'lookedUp', no: 5, found: 'unknown', fence: 1, at: 1 },
+    { kind: 'settled', no: 5, at: 1 },
+    step(6, moves('4000')),
+  ])!;
+  assert.deepEqual(
+    doneIn([run]).map(({ amount }) => amount?.amount ?? null),
+    [1n, null, 300n, 4000n],
+  );
+  assert.equal(doneIn([run], { runId, no: 6 }).length, 3);
 });
