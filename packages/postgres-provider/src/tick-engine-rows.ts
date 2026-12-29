@@ -153,7 +153,12 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
           starts: seen.starts,
           ...(seen.choices && { choices: seen.choices }),
           ...((seen.hints ?? seen.closed) && {
-            facts: [...(seen.hints ?? []), ...Object.values(seen.closed ?? {})],
+            facts: [
+              ...(seen.hints ?? []).map((one) =>
+                typeof one === 'string' ? one : one.says,
+              ),
+              ...Object.values(seen.closed ?? {}),
+            ],
           }),
         }
       : { starts: {} };

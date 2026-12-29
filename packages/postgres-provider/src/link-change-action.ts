@@ -747,10 +747,15 @@ export function changeLinkEngine(options: {
           }),
         hints: [
           ...(offered.length >= MOST_CHOICES - 1
-            ? ['There are more. Search to find another one.']
+            ? [
+                {
+                  ask: 'to',
+                  says: 'There are more. Search to find another one.',
+                },
+              ]
             : []),
           ...(relation && !offered.length
-            ? ['No other one that you may choose matches.']
+            ? [{ ask: 'to', says: 'No other one that you may choose matches.' }]
             : []),
         ],
         problem,

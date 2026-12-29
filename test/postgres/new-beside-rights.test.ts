@@ -91,7 +91,7 @@ test('who may add one, in which company, and at which link', async (t) => {
       });
       try {
         const world = worldOver(app.runtime, String(c.database), databaseUrl);
-        const second = randomUUID();
+        const second: string = randomUUID();
         const company = await world.invoke('legal_entity_create', {
           recordId: second,
           relations: {},
@@ -111,9 +111,9 @@ test('who may add one, in which company, and at which link', async (t) => {
           second,
         );
         const headers = { cookie: 'northstar-demo-actor=manager' };
-        const address = (of: string, at = COMPANY) =>
+        const address = (of: string, at: string = COMPANY) =>
           `/?surface=${N}surface.${of}_form&${N}parameter.${of}_get_legal_entity_scope=${at}`;
-        const small = (of: string, at: string, inCompany = COMPANY) =>
+        const small = (of: string, at: string, inCompany: string = COMPANY) =>
           `${address(of, inCompany)}&beside=${at}`;
         const get = async (path: string) => {
           const answer = await fetch(new URL(path, app.baseUrl), { headers });
