@@ -323,7 +323,10 @@ export async function customerWorld(
     ).rows[0]!.id;
   const account = async (
     contact: string,
-    { company = w.west, local = HOUSE } = {},
+    {
+      company = w.west,
+      local = HOUSE,
+    }: { readonly company?: string; readonly local?: string } = {},
   ): Promise<Person> => {
     const { rows } = await admin.query<{ id: string }>(
       `INSERT INTO platform.contact_accounts(tenant_id,environment_id,company_id,contact_type,contact_id,user_handle)

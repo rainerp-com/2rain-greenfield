@@ -467,9 +467,9 @@ customerTest(
       assert.ok(await a.sees());
       await w.written(HOUSE, a.house, how);
       assert.equal(await a.sees(), false);
-      assert.equal(await w.access(a.access), 'archived');
       await w.written(HOUSE, a.house, 'archived_at=NULL');
       assert.equal(await a.sees(), false, 'it came back');
+      assert.equal(await w.access(a.access), 'archived');
       assert.equal(await w.begin(a.credential), null);
       // Another customer notices nothing.
       assert.equal(await w.access(other.access), null);
