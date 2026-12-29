@@ -47,3 +47,12 @@ THE READ OF THE CODE: REVISE at 47d8c5d0d (29 December, 01:55Z). Full text: `git
 - Take along 4 and 5 stay as the record has them. Say in the record what the review writes about 2.02 and 2.52.
 NOT YOURS: the join notes in the review; the orchestrator keeps them for the batch.
 Then CODE FINAL AGAIN TAX-IN-COST-1 with only the gates of what you touched; the same reader reads only the difference.
+
+
+## YOUR STOP, 29 December: right to stop. RULING: cure the check exactly, do not loosen it
+1. `unshared_receipts` in `stock_books_reconcile_movements` accepts a line gone whole that gave back a cent more or less ONLY when all of this holds, worked out from the stored rows and not from what the return says: after that return the item stands at 0 units AND at exactly 0.00 in that currency; the difference is what stock held at that moment beside the line's share; one line of the item took it; at most one cent for each movement since the arrival, and at most 0.05 over the whole return. Take the numbers from `stock_return_last`'s own rule (one place that says it, asked by both, if the function can be shared without a grant). Anything else is named as today.
+2. Tests: your case every time (1 at 10.00, 3 at 10.01, 1 used, 3 back at 30.02) is clean; "two lines of one arrival" with BOTH orders of the IDs, so no chance is left in that file; and four wrong books that must still be named: a cent off while units are left, a cent off while value is left, two lines that each took a cent, 0.06.
+3. The 18 controls on 0384 follow their text; both live-body tests name it; one new control: the condition "0.00 left" taken away.
+4. In your record for the join: MADE-COST-1 (f8624e8a5, its 0402) states the same function again; write the ONE joined text of that clause, ready to paste.
+5. Run `tax-in-cost-back` ten times on fresh databases; say the count.
+Push CODE FINAL AGAIN TAX-IN-COST-1; its reader reads that change alone, because it touches a check of the books.
