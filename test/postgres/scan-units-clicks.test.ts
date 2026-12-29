@@ -165,7 +165,7 @@ test(
               await scan('LABEL-7', /D-7: line 1, How many 1, added/u);
               assert.match(
                 await page.locator('[data-scan-did]').innerText(),
-                /no box for the number D-7, so it is kept nowhere/u,
+                /no box for the number D-7, so it is not saved with them/u,
               );
               await scan('LABEL-7', /D-7 is on this list already, on line 1/u);
               assert.deepEqual(await lines('_how_many'), [['1']]);
@@ -193,13 +193,25 @@ test(
               const { recordId } = await w.world.create(BASKETS, {
                 name: 'Garden basket',
               });
-              await page.goto(
-                `${w.origin}/?surface=${ns}surface.${BASKETS}_detail&record=${recordId}&${ns}parameter.${BASKETS}_get_legal_entity_scope=${COMPANY}`,
-              );
+              const detail = `${w.origin}/?surface=${ns}surface.${BASKETS}_detail&record=${recordId}&${ns}parameter.${BASKETS}_get_legal_entity_scope=${COMPANY}`;
+              await page.goto(detail);
               await scan('LABEL-7', /D-7: line 1, How many 1/u);
               assert.match(page.url(), /count=/u);
               await scan('LABEL-7', /D-7 is on this list already/u);
               assert.deepEqual(await lines('_how_many'), [['1']]);
+              // Saved and opened again, it is still that one unit.
+              await page
+                .getByRole('button', { name: /^Save/u })
+                .first()
+                .click();
+              await page.waitForURL((url) => !url.search.includes('count='));
+              await page.goto(detail);
+              await scan('LABEL-7', /D-7 is on this list already, on line 1/u);
+              assert.deepEqual(await lines('_how_many'), [['1']]);
+              await scan('LABEL-8', /D-8: line 1, How many 2/u);
+              // What was not saved is not on it.
+              await page.goto(detail);
+              await scan('LABEL-8', /D-8: line 1, How many 2/u);
             },
           );
 

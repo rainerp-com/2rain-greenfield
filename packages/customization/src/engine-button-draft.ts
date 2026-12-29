@@ -137,15 +137,13 @@ export function withEngineButtons(
         ),
       ),
     );
-    // One on every page is there once, whichever page keeps it; one that was
-    // taken off stays off.
+    // One on every page is brought once: a company that has it, moved it or took
+    // it off does not get it back with another type.
     const everywhere = new Set(
       (live as LayoutDefinition).surfaces.flatMap((surface) =>
         ((surface.popupActions ?? []) as readonly PopupRevision[]).flatMap(
-          ({ target, place }) =>
-            target.kind === 'engineAction' && place === 'everyPage'
-              ? [target.action]
-              : [],
+          ({ target }) =>
+            target.kind === 'engineAction' ? [target.action] : [],
         ),
       ),
     );
@@ -260,7 +258,8 @@ export function engineButtonsProblem(
   }
   return scanStartsProblem(members, definition);
 }
-/** SCAN-1: a scan starts one button. Asked of the pages this change touches. */
+/** SCAN-1: a scan starts one button, and every page has an act once. Asked of
+ * what this change touches. */
 function scanStartsProblem(
   members: readonly SingleCustomizationPatch[],
   { surfaces }: LayoutDefinition,
@@ -272,6 +271,26 @@ function scanStartsProblem(
         : [],
     ),
   );
+  const all = surfaces.flatMap(
+    (surface) => (surface.popupActions ?? []) as PopupRevision[],
+  );
+  for (const member of members) {
+    if (member.kind !== 'addPopupActionRevision') continue;
+    const other =
+      member.status === 'active' &&
+      member.place === 'everyPage' &&
+      all.find(
+        ({ actionId, status, place, target }) =>
+          actionId !== member.actionId &&
+          status === 'active' &&
+          place === 'everyPage' &&
+          target.kind === 'engineAction' &&
+          member.target.kind === 'engineAction' &&
+          target.action === member.target.action,
+      );
+    if (other)
+      return `“${other.label.text}” does the same and stands on every page already, so a second one would not show. Change that button, or let this one stand somewhere else.`;
+  }
   for (const surface of surfaces) {
     if (!touched.has(String(surface.surfaceId))) continue;
     const twice = sameScanStart(

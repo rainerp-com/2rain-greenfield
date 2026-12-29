@@ -253,6 +253,21 @@ type Buffer = {
   extras: { keys: string; then: 'save' | 'saveThen' } | null;
 };
 const buffers = new Map<string, Buffer>();
+/** SCAN-1: the units a scan counted on a saved line that has no box for their
+ * numbers, by the line: opened again, by whomever, the same unit is still on it.
+ * As long as this server runs, and of the last lines alone: no table holds it. */
+const scannedOnLines = new Map<string, readonly string[]>();
+const MOST_SCANNED_LINES = 10_000;
+const scannedLine = (view: RequestRuntimeView, lineId: string) =>
+  `${view.tenantId} ${view.environmentId} ${lineId}`;
+function rememberScanned(view: RequestRuntimeView, line: DraftRow): void {
+  if (!line.scannedUnits) return;
+  const key = scannedLine(view, line.id);
+  scannedOnLines.delete(key);
+  if (line.scannedUnits.length) scannedOnLines.set(key, [...line.scannedUnits]);
+  if (scannedOnLines.size > MOST_SCANNED_LINES)
+    scannedOnLines.delete(scannedOnLines.keys().next().value!);
+}
 /** NUMBERS-MANY-1: most lines one document gets from lists of numbers. */
 const MAXIMUM_NUMBERED_LINES = 200;
 const LIST_NUMBERS = 'numbers:';
@@ -864,6 +879,8 @@ async function editorResponse(
         )
       ).map((value) => {
         const line = row(value);
+        const scanned = scannedOnLines.get(scannedLine(view, value.recordId));
+        if (scanned) line.scannedUnits = [...scanned];
         if (!lineItem) return line;
         const item =
           value.relationLabels?.[lineItem.relationId]?.recordId ?? null;
@@ -2824,7 +2841,7 @@ async function editorResponse(
       ...(one && !place && { unit: scannedNumber! }),
     };
     buffer.notice = scanNote(
-      `${name}: line ${number()}${box ? `, ${label(box)} ${String(line.values[box] ?? '')}` : ''}${has ? '' : ', added'}.${scannedNumber && !place ? ` The lines have no box for the number ${scannedNumber}, so it is kept nowhere.` : ''}`,
+      `${name}: line ${number()}${box ? `, ${label(box)} ${String(line.values[box] ?? '')}` : ''}${has ? '' : ', added'}.${scannedNumber && !place ? ` The lines have no box for the number ${scannedNumber}, so it is not saved with them.` : ''}`,
       UNDO_SCAN,
     );
   };
@@ -4391,6 +4408,7 @@ async function editorResponse(
                     break;
                   }
                   step.row.record = result.readBack;
+                  rememberScanned(view, step.row);
                   if (step.item !== undefined) step.row.item = step.item;
                   delete step.row.enteredValues;
                   if (step.row === buffer.header) {

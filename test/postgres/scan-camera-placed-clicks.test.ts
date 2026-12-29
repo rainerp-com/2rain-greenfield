@@ -6,10 +6,12 @@
  * page of its own and takes it off.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { startComposedApplication } from '../../apps/api/src/composition-root.js';
 import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import { COMPANY, worldOver } from '../agent/agent-world.js';
 import { installableRelease } from '../helpers/combined-business.js';
 import { clicksOn } from '../helpers/happened-world.js';
 import {
@@ -68,6 +70,27 @@ test(
               await loaded();
             }
             return review;
+          };
+          const recordId = randomUUID();
+          const made = await worldOver(
+            app.runtime,
+            String(c.database),
+            databaseUrl,
+          ).invoke(`${KETTLES}_create`, {
+            recordId,
+            legalEntityId: COMPANY,
+            values: { [`${N}field.${KETTLES}_name`]: 'Red kettle' },
+            relations: {},
+          });
+          assert.equal(made.outcome, 'succeeded', JSON.stringify(made));
+          /** The page of one kettle, with its menu open. */
+          const kettle = async () => {
+            await page.goto(
+              `${app.baseUrl}/?surface=${N}surface.${KETTLES}_detail&record=${recordId}&${N}parameter.${KETTLES}_get_legal_entity_scope=${COMPANY}`,
+            );
+            await page.locator('main details').evaluateAll((all) => {
+              for (const one of all) (one as HTMLDetailsElement).open = true;
+            });
           };
           const list = (of: string) =>
             page.goto(`${app.baseUrl}/?surface=${N}surface.${of}_list`);
@@ -149,6 +172,8 @@ test(
             await publish('Draft button');
             await list(KETTLES);
             assert.equal(await opener('Read a tag').count(), 0);
+            await kettle();
+            assert.equal(await opener('Read a tag').count(), 1);
             await edit('Read a tag');
             await publish('Draft retirement');
             await page.goto(`${app.baseUrl}/?customize`);
@@ -158,6 +183,8 @@ test(
                 .count(),
               0,
             );
+            await kettle();
+            assert.equal(await opener('Read a tag').count(), 0);
           });
         } finally {
           await close();

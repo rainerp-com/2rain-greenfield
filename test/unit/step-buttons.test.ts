@@ -1648,8 +1648,15 @@ test('a button of a window stands on a page, on a list or on every page, and onc
   assert.deepEqual(everywhere(on), [['Read a tag', '/scan-camera']]);
   assert.deepEqual(everywhere(on, false), []);
   // A second one, kept on another page, is the same window: it shows once.
-  const twice = applied(on, make(on, list, { everyPage: true }));
+  // Customize says so and drafts none.
+  const second = make(on, list, { everyPage: true });
+  const twice = applied(on, second);
   assert.equal(everywhere(twice).length, 1);
+  assert.match(
+    engineButtonsProblem(second as never, twice)!,
+    /“Read a tag” does the same and stands on every page already/u,
+  );
+  assert.equal(engineButtonsProblem(all as never, on), null);
   // Moved to its page, or taken off, it leaves every page.
   const moving = {
     actionId: all.actionId,
@@ -1707,6 +1714,25 @@ test('the camera brings its button to every page once, and never again', () => {
     camera: 'on',
   });
   assert.deepEqual(brought(on, item), []);
+  // Nor when it was moved to its own page, or taken off.
+  const { place: _place, ...stands } = button!;
+  void _place;
+  for (const changed of [
+    { ...stands, revisionId: randomUUID(), predecessor: button!.revisionId },
+    {
+      ...button!,
+      revisionId: randomUUID(),
+      predecessor: button!.revisionId,
+      status: 'retired',
+    },
+  ])
+    assert.deepEqual(
+      brought(
+        applied(on, { kind: 'addPopupActionRevision', ...changed }),
+        item,
+      ),
+      [],
+    );
 });
 
 test('a button stands where its act can, and nowhere else', () => {
