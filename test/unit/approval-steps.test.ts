@@ -47,7 +47,13 @@ import {
   REMARKED,
   role,
   THREE,
+  TRIAL,
 } from '../helpers/approval-steps-design.js';
+import {
+  approvalArgumentsDigest,
+  approvalStepBinding,
+  stepImage,
+} from '../../packages/postgres-provider/src/move-approval.js';
 
 const released = JSON.parse(
   readFileSync('apps/web/release/app.authored.json', 'utf8'),
@@ -124,7 +130,129 @@ test('a step can be asked by the record’s fields, its links, what they name an
   assert.equal(offered.get(TOTAL)?.kind, 'money');
   assert.equal(offered.get(relation('custom_kiln_order_grower'))?.kind, 'link');
   assert.equal(offered.get(field('custom_kiln_order_delivery'))?.kind, 'day');
-  assert.ok([...offered.values()].some(({ label }) => label === 'Status'));
+});
+
+test('the stage of a linked record can be asked of, the record’s own cannot', () => {
+  const linked = {
+    kind: 'addLink',
+    entity: KILN,
+    label: 'Trial',
+    target: TRIAL,
+  };
+  const of = design(linked);
+  const labels = approvalStepValues(of, KILN).map(({ label }) => label);
+  assert.ok(labels.includes('Trial (Glaze trial): Status'));
+  assert.ok(
+    !labels.includes('Status'),
+    'an action starts from one stage, so its own stage asks nothing',
+  );
+  const passed = isCondition(
+    {
+      kind: 'path',
+      schemaVersion: 'v6',
+      relationIds: [relation('custom_kiln_order_trial')],
+      fieldId: `${NS}:derived_state_field.machine.custom_glaze_trial`,
+    },
+    'equal',
+    {
+      kind: 'literal',
+      schemaVersion: 'v6',
+      scalar: {
+        kind: 'text',
+        value: `${NS}:state.custom_glaze_trial_passed`,
+      },
+    },
+  );
+  assert.equal(
+    bound(design(linked, inOrder([{ approver: OWNER, when: passed }]))).problem,
+    null,
+  );
+  const own = {
+    ...passed,
+    left: {
+      kind: 'field',
+      schemaVersion: 'v6',
+      fieldId: `${NS}:derived_state_field.machine.custom_kiln_order`,
+      select: 'value',
+    },
+  };
+  for (const when of [
+    own,
+    { kind: 'all', schemaVersion: 'v6', terms: [REMARKED, own] },
+  ])
+    assert.match(
+      bound(design(inOrder([{ approver: OWNER, when }]))).problem?.rule ?? '',
+      /cannot go by the record’s own Status: an action starts from one stage/u,
+    );
+});
+
+/** Worked out by the code of before the steps: a request or a yes that is
+ * stored already must go on being the one it was. */
+test('an older approval keeps its bytes and its digest', () => {
+  const approver = { kind: 'role', roleKey: 'lead' } as const;
+  const decides = { deciderPermissionId: 'p' };
+  const over = [
+    {
+      lineId: 'l',
+      line: '1 Pot',
+      what: 'Price',
+      value: '12',
+      against: 'Agreed',
+      limit: '10',
+      currency: 'CAD',
+      theirCurrency: 'CAD',
+    },
+  ];
+  const input = {
+    recordId: 'r',
+    expectedRevision: 3,
+    arguments: { note: 'x' },
+  };
+  const image = { digest: 'the image of the record', company: null };
+  for (const [approval, at, step, bytes, digest] of [
+    [
+      {
+        ...decides,
+        amount: {},
+        steps: [
+          { above: '500.00', approver: OWNER },
+          { above: '999.99', approver },
+        ],
+      },
+      { amount: '1200.50', currency: 'CAD' },
+      2,
+      '{"step":2,"of":2,"amount":"1200.50","currency":"CAD"}',
+      '942921e0fa0b88036927904c53e59ffb597e3df2a32dc44369b28e780171448a',
+    ],
+    [
+      { ...decides, steps: [{ lines: true as const, approver: OWNER }] },
+      { amount: null, currency: null, over },
+      1,
+      '{"step":1,"of":1,"over":[{"lineId":"l","line":"1 Pot","what":"Price","value":"12","against":"Agreed","limit":"10","currency":"CAD","theirCurrency":"CAD"}]}',
+      '573b8542b80c7905c619a9b702a0a5a8bf15051a434cd5d229645fcd302cc74d',
+    ],
+    [
+      decides,
+      undefined,
+      1,
+      undefined,
+      'c1645bd0d58c4862730a96bace41ac3b32c8c2d3a1dcedb17249205ea36fa0c3',
+    ],
+  ] as const) {
+    const stored = approvalStepBinding(approval, at, step, step);
+    assert.equal(JSON.stringify(stored), bytes);
+    assert.equal(
+      approvalArgumentsDigest('move', input, undefined, [], stored),
+      digest,
+    );
+    assert.equal(
+      stepImage(approval, at, step, image, KILN, 'r', {
+        release: { releaseId: 'one' },
+        pointer: { fence: '1' },
+      } as never),
+      image.digest,
+    );
+  }
 });
 
 test('the middle step is left out up to its limit and asked one cent above it', () => {

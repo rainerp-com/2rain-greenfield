@@ -4,9 +4,9 @@
  * condition is always asked. Steps follow each other in rounds; those of one
  * round are asked at the same time.
  *
- * What a condition can be asked of: the record's own fields and stage, its
- * links, the fields of the record a link names, and the totals an approval may
- * go by (`approval-amount.ts`). Never a figure of other records: it changes
+ * What a condition can be asked of: the record's own fields, its links, the
+ * fields and the stage of the record a link names, and the totals an approval may
+ * go by (`approval-amount.ts`). Never the record's own stage, nor a figure of other records: it changes
  * without a change of the record, after somebody said yes.
  *
  * What cannot be told is no answer, and it asks. Only a condition that plainly
@@ -35,7 +35,7 @@ import {
 import type { ValidationScalar } from './formula-validation.js';
 import { oneLinksOf } from './linked-record-facts.js';
 import { listConditionValues } from './list-conditions.js';
-import { recordGetOf, rows } from './record-fact.js';
+import { recordGetOf, rows, stateFieldIdOf } from './record-fact.js';
 
 export * from './approval-steps-schema.js';
 
@@ -47,9 +47,27 @@ interface Offered {
   readonly from: CompiledKnown['from'];
 }
 
+const OWN_STAGE =
+  'A step cannot go by the record’s own Status: an action starts from one stage, so the answer would always be the same. To ask only when a record comes from one stage, put the approval on the action that starts there.';
 const TAXED = 'Total with taxes and charges';
 const operand = (fieldId: string) =>
   ({ kind: 'field', schemaVersion: 'v6', fieldId, select: 'value' }) as const;
+
+/** The record's own stage. An action starts from one stage, so a step that goes
+ * by it would be asked always or never, and the action itself changes it. */
+const ownStageIds = (design: Design, entityId: string): ReadonlySet<string> =>
+  new Set(
+    rows(design, 'stateMachines').flatMap((machine) =>
+      (machine.entity as { targetId?: unknown } | undefined)?.targetId ===
+      entityId
+        ? [
+            stateFieldIdOf(machine),
+            // As the list of values names it.
+            String(machine.machineId).replace(':', ':derived_state_field.'),
+          ]
+        : [],
+    ),
+  );
 
 /** Everything a step of this record type can be asked by, and where it stands. */
 function offered(design: Design, entityId: string): readonly Offered[] {
@@ -108,11 +126,12 @@ function offered(design: Design, entityId: string): readonly Offered[] {
     },
   );
   // A total is no column of the record, and what the books write when a
-  // document is issued is not there before that.
+  // document is issued is not there before that; nor is its own stage a question.
   const item = rows(design, 'openItems').find(
     (one) => one.entityId === entityId,
   );
   const away = new Set([
+    ...ownStageIds(design, entityId),
     ...totals.map(({ value }) => operandKey(value.operand)),
     ...[...rows(design, 'rollups'), ...rows(design, 'derivedTotals')].map(
       (one) => String(one.fieldId),
@@ -215,6 +234,7 @@ export function compiledStepsInOrder(
   const byKey = new Map(
     offer.map((one) => [operandKey(one.value.operand), one]),
   );
+  const stages = ownStageIds(design as Design, entityId);
   const used = new Map<string, CompiledKnown>();
   const steps: CompiledApprovalStep[] = [];
   let round = 0;
@@ -241,6 +261,12 @@ export function compiledStepsInOrder(
       return {
         rule: `${rowLabel} belongs to every company, so a yes on it is always for the whole record as it is. Leave “this yes stays” off.`,
       };
+    if (
+      conditionReads(when).some(
+        (read) => read.kind === 'field' && stages.has(read.fieldId),
+      )
+    )
+      return { rule: OWN_STAGE };
     const problem = conditionProblem(when, values, { rowLabel, ofCompany });
     if (problem) return { rule: problem };
     const reads = [...new Set(conditionReads(when).map(operandKey))].sort();
