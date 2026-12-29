@@ -18,6 +18,8 @@ export interface Counted {
   readonly item: string;
   readonly physical: string;
   readonly number?: string;
+  /** The item's own base unit, when that is not a piece. */
+  readonly unit?: string;
 }
 export type Step = {
   readonly operation: string;
@@ -64,6 +66,7 @@ const GUESSED = {
 export async function countBooks(
   w: Pick<World, 'world' | 'runtime' | 'manager' | 'ns' | 'location' | 'pool'>,
   p: Pick<Parts, 'scoped' | 'account' | 'agrees'>,
+  company: string = COMPANY,
 ) {
   const { world, runtime, manager, ns, pool } = w;
   await openStockDifferences(pool);
@@ -113,7 +116,7 @@ export async function countBooks(
         {
           line_number: String(index + 1),
           item_id: line.item,
-          unit_id: 'EA',
+          unit_id: line.unit ?? 'EA',
           physical_quantity: line.physical,
           expected_quantity: '0',
           counted_quantity: '0',
@@ -187,6 +190,7 @@ export async function countBooks(
       location?: string;
       /** What a person got wrong: the place stands on the other side. */
       otherSide?: true;
+      unit?: string;
       /** The line's own id: what orders the lines of one document. */
       id?: string;
     }[],
@@ -220,7 +224,7 @@ export async function countBooks(
             : 'to_location_id']: line.location ?? w.location,
           line_number: String(index + 1),
           quantity: line.quantity,
-          unit_id: 'EA',
+          unit_id: line.unit ?? 'EA',
           ...(line.number === undefined
             ? {}
             : { tracking_number: line.number }),
@@ -245,7 +249,7 @@ export async function countBooks(
         {
           recordId: step.recordId,
           expectedRevision: step.expectedRevision,
-          company: COMPANY,
+          company,
           ...(answers && { answers }),
         },
       ),

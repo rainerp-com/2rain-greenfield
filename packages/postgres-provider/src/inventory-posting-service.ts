@@ -96,6 +96,11 @@ import {
 } from './line-stock-hold.js';
 import { closeReturnedLines, planReturnClosing } from './line-stock-owed.js';
 import { createHash, randomUUID } from 'node:crypto';
+import {
+  countedLaterError,
+  settledLater,
+  type PostedCounts,
+} from './later-count.js';
 import { mergedAway } from './record-merge-lock.js';
 import { MERGED_CARRY, mergedInto } from './record-merge-state.js';
 import { planCarry, stockInBooks } from './record-merge-carry.js';
@@ -1009,28 +1014,22 @@ interface PostingStorageBinding {
   // runtime coverage ledger can be checked against the same registry that
   // construction proved complete (posting-kernel-admission).
   writerVerifiers: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The same, for whoever asks which posted count came later. */
+  counts: PostedCounts;
   stockCount: EntityBinding;
   stockCountActorColumn: string;
-  stockCountCountedAtColumn: string;
   stockCountInitialKind: string;
   stockCountCorrectionKind: string;
-  stockCountKindColumn: string;
-  stockCountLocationColumn: string;
-  stockCountPostedState: string;
   stockCountReasonCodeColumn: string;
   stockCountReasonNarrativeColumn: string;
   stockCountRecordedAtColumn: string;
   stockCountRelationToTransactionColumn: string;
   stockCountReviewedState: string;
-  stockCountReversalKind: string;
-  stockCountStateColumn: string;
   stockCountSupersedesColumn: string;
   stockCountLine: EntityBinding;
   stockCountLineCountedColumn: string;
   stockCountLineExpectedColumn: string;
-  stockCountLineItemColumn: string;
   stockCountLineLineNumberColumn: string;
-  stockCountLineRelationToSessionColumn: string;
   stockCountLineRelationToTransactionLineColumn: string;
   stockCountLineReversalColumn: string;
   stockCountLineUnitColumn: string;
@@ -2743,6 +2742,14 @@ export class PostgresInventoryPostingService {
           context,
           posting,
         );
+        // COUNT-ORDER-1: read under the same stock locks, so of two counts of
+        // one stock posted at once the second one sees the first.
+        await assertNoLaterCount(
+          client,
+          this.#binding.counts,
+          context,
+          posting,
+        );
         // STOCK-COUNTS. A count's expected is the ledger at its location as of
         // its own instant, read under the stock locks taken at BEGIN, so the
         // posted variance leaves on-hand at what was counted.
@@ -4364,6 +4371,16 @@ function resolvePostingStorage(
   );
   const stockCountKind = requiredField(stockCount, 'stock_count_kind');
   const stockCountState = requiredField(stockCount, 'stock_count_state');
+  const countedAt = requiredField(stockCount, 'stock_count_counted_at').name;
+  const countRecordedAt = requiredField(
+    stockCount,
+    'stock_count_recorded_at',
+  ).name;
+  const countSupersedes = requiredRelationColumn(
+    target,
+    stockCountEntity,
+    'stock_count',
+  );
   // PUR-2a. Every declared family is resolved against the compiled storage
   // target before the service exists. A family naming an entity, a relation or
   // an enum option the active release does not carry throws here.
@@ -4644,21 +4661,45 @@ function resolvePostingStorage(
       transactionLine,
       'inventory_transaction_line_unit_id',
     ).name,
+    counts: Object.freeze({
+      entityId: stockCount.entityId,
+      itemEntityId: item.entityId,
+      placeEntityId: location.entityId,
+      countedAtFieldId: stockCountEntity.columns.find(
+        ({ physicalName }) => physicalName === countedAt,
+      )!.canonicalFieldId,
+      table: stockCount.tableName,
+      id: stockCount.recordIdColumn,
+      company: stockCount.legalEntityColumn!,
+      archived: stockCount.archiveColumn,
+      countedAt,
+      recordedAt: countRecordedAt,
+      kind: stockCountKind.name,
+      place: requiredField(stockCount, 'stock_count_location_id').name,
+      state: stockCountState.name,
+      supersedes: countSupersedes,
+      posted: requiredEnumOption(stockCountState, 'posted'),
+      takenBack: requiredEnumOption(stockCountKind, 'reversal'),
+      line: Object.freeze({
+        table: stockCountLine.tableName,
+        company: stockCountLine.legalEntityColumn!,
+        archived: stockCountLine.archiveColumn,
+        count: requiredRelationColumn(
+          target,
+          stockCountLineEntity,
+          'stock_count',
+        ),
+        item: requiredField(stockCountLine, 'stock_count_line_item_id').name,
+        number:
+          stockCountLine.fields.get('stock_count_line_tracking_number')?.name ??
+          null,
+      }),
+    }),
     stockCount,
     stockCountActorColumn: requiredField(stockCount, 'stock_count_actor_id')
       .name,
-    stockCountCountedAtColumn: requiredField(
-      stockCount,
-      'stock_count_counted_at',
-    ).name,
     stockCountCorrectionKind: requiredEnumOption(stockCountKind, 'correction'),
     stockCountInitialKind: requiredEnumOption(stockCountKind, 'initial'),
-    stockCountKindColumn: stockCountKind.name,
-    stockCountLocationColumn: requiredField(
-      stockCount,
-      'stock_count_location_id',
-    ).name,
-    stockCountPostedState: requiredEnumOption(stockCountState, 'posted'),
     stockCountReasonCodeColumn: requiredField(
       stockCount,
       'stock_count_reason_code',
@@ -4667,23 +4708,14 @@ function resolvePostingStorage(
       stockCount,
       'stock_count_reason_narrative',
     ).name,
-    stockCountRecordedAtColumn: requiredField(
-      stockCount,
-      'stock_count_recorded_at',
-    ).name,
+    stockCountRecordedAtColumn: countRecordedAt,
     stockCountRelationToTransactionColumn: requiredRelationColumn(
       target,
       stockCountEntity,
       'inventory_transaction',
     ),
     stockCountReviewedState: requiredEnumOption(stockCountState, 'reviewed'),
-    stockCountReversalKind: requiredEnumOption(stockCountKind, 'reversal'),
-    stockCountStateColumn: stockCountState.name,
-    stockCountSupersedesColumn: requiredRelationColumn(
-      target,
-      stockCountEntity,
-      'stock_count',
-    ),
+    stockCountSupersedesColumn: countSupersedes,
     stockCountLine,
     stockCountLineCountedColumn: requiredField(
       stockCountLine,
@@ -4693,19 +4725,10 @@ function resolvePostingStorage(
       stockCountLine,
       'stock_count_line_expected_quantity',
     ).name,
-    stockCountLineItemColumn: requiredField(
-      stockCountLine,
-      'stock_count_line_item_id',
-    ).name,
     stockCountLineLineNumberColumn: requiredField(
       stockCountLine,
       'stock_count_line_line_number',
     ).name,
-    stockCountLineRelationToSessionColumn: requiredRelationColumn(
-      target,
-      stockCountLineEntity,
-      'stock_count',
-    ),
     stockCountLineRelationToTransactionLineColumn: requiredRelationColumn(
       target,
       stockCountLineEntity,
@@ -9915,7 +9938,7 @@ async function writeCompanionLineIdentities(
         WHERE tenant_id = $1 AND environment_id = $2
           AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
           AND ${quoted(binding.stockCountLine.recordIdColumn)} = $4
-          AND ${quoted(binding.stockCountLineRelationToSessionColumn)} = $6
+          AND ${quoted(binding.counts.line.count)} = $6
           AND ${quoted(binding.stockCountLineRelationToTransactionLineColumn)} IS NULL
           AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL
         RETURNING ${quoted(binding.stockCountLine.revisionColumn)}::integer AS revision`,
@@ -9980,9 +10003,9 @@ async function assertCompanionIdentitiesPersisted(
             source.${quoted(binding.stockCount.legalEntityColumn!)}::text AS "sourceLegalEntityId",
             source.${quoted(binding.stockCountRelationToTransactionColumn)}::text AS "companionId",
             source.${quoted(binding.stockCount.revisionColumn)}::integer AS "sourceRevision",
-            source.${quoted(binding.stockCountStateColumn)} AS "sourceState",
+            source.${quoted(binding.counts.state)} AS "sourceState",
             source.${quoted(binding.stockCountActorColumn)} AS "sourceActorId",
-            to_char(source.${quoted(binding.stockCountRecordedAtColumn)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sourceRecordedAt",
+            to_char(source.${quoted(binding.counts.recordedAt)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sourceRecordedAt",
             ${exactRowSql('source')} AS "sourcePersistedRow",
             to_jsonb(companion) AS "companionPersistedRow",
             companion.tenant_id::text AS "companionTenantId",
@@ -10066,8 +10089,8 @@ async function assertCompanionIdentitiesPersisted(
         derived,
       ),
       verified(
-        binding.stockCountStateColumn,
-        String(row.sourceState) === binding.stockCountPostedState,
+        binding.counts.state,
+        String(row.sourceState) === binding.counts.posted,
         transitioned,
       ),
       verified(
@@ -10090,9 +10113,9 @@ async function assertCompanionIdentitiesPersisted(
           binding.stockCount.legalEntityColumn!,
           binding.stockCount.recordIdColumn,
           binding.stockCount.archiveColumn,
-          binding.stockCountKindColumn,
-          binding.stockCountLocationColumn,
-          binding.stockCountCountedAtColumn,
+          binding.counts.kind,
+          binding.counts.place,
+          binding.counts.countedAt,
           binding.stockCountReasonCodeColumn,
           binding.stockCountReasonNarrativeColumn,
           binding.stockCountSupersedesColumn,
@@ -10251,7 +10274,7 @@ async function assertCompanionIdentitiesPersisted(
         AND companion.${quoted(binding.transactionLine.recordIdColumn)} = source.${quoted(binding.stockCountLineRelationToTransactionLineColumn)}
       WHERE source.tenant_id = $1 AND source.environment_id = $2
         AND source.${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
-        AND source.${quoted(binding.stockCountLineRelationToSessionColumn)} = $4
+        AND source.${quoted(binding.counts.line.count)} = $4
         AND source.${quoted(binding.stockCountLine.archiveColumn)} IS NULL
         AND companion.${quoted(binding.transactionLine.archiveColumn)} IS NULL`,
     [
@@ -10325,8 +10348,8 @@ async function assertCompanionIdentitiesPersisted(
             binding.stockCountLine.legalEntityColumn!,
             binding.stockCountLine.recordIdColumn,
             binding.stockCountLine.archiveColumn,
-            binding.stockCountLineRelationToSessionColumn,
-            binding.stockCountLineItemColumn,
+            binding.counts.line.count,
+            binding.counts.line.item,
             binding.stockCountLineLineNumberColumn,
             binding.stockCountLineExpectedColumn,
             binding.stockCountLineCountedColumn,
@@ -10769,7 +10792,7 @@ function stockCountKindFromStorage(
 ): InventoryStockCountKindV1 {
   if (value === binding.stockCountInitialKind) return 'initial';
   if (value === binding.stockCountCorrectionKind) return 'correction';
-  if (value === binding.stockCountReversalKind) return 'reversal';
+  if (value === binding.counts.takenBack) return 'reversal';
   throw postingError(
     'INVENTORY_COUNT_EVIDENCE_CONFLICT',
     `stock count returned unsupported kind ${value}`,
@@ -10786,7 +10809,7 @@ function stockCountKindToStorage(
     case 'correction':
       return binding.stockCountCorrectionKind;
     case 'reversal':
-      return binding.stockCountReversalKind;
+      return binding.counts.takenBack;
   }
 }
 
@@ -10798,10 +10821,10 @@ async function lockAndAssertStockCountEvidence(
 ): Promise<StockCountEvidenceCapture> {
   const { command } = posting;
   const session = await client.query<Record<string, unknown>>(
-    `SELECT source.${quoted(binding.stockCountStateColumn)} AS state,
-            source.${quoted(binding.stockCountKindColumn)} AS kind,
-            source.${quoted(binding.stockCountLocationColumn)}::text AS "locationId",
-            to_char(source.${quoted(binding.stockCountCountedAtColumn)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "countedAt",
+    `SELECT source.${quoted(binding.counts.state)} AS state,
+            source.${quoted(binding.counts.kind)} AS kind,
+            source.${quoted(binding.counts.place)}::text AS "locationId",
+            to_char(source.${quoted(binding.counts.countedAt)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "countedAt",
             source.${quoted(binding.stockCountReasonCodeColumn)} AS "reasonCode",
             source.${quoted(binding.stockCountReasonNarrativeColumn)} AS "reasonNarrative",
             source.${quoted(binding.stockCountSupersedesColumn)}::text AS "supersedesStockCountId",
@@ -10824,10 +10847,7 @@ async function lockAndAssertStockCountEvidence(
   const row = session.rows[0];
   const state = row?.state;
   // COUNT-BOOKS-1: its own request would have been answered from its receipt.
-  if (
-    command.countedAt !== undefined &&
-    state === binding.stockCountPostedState
-  )
+  if (command.countedAt !== undefined && state === binding.counts.posted)
     throw alreadyPosted();
   // PUR-2a. The companion identity is a POST-TIME OUTPUT, so a reviewed count
   // must not already name one: the kernel writes it at post time, so a reviewed
@@ -10841,7 +10861,7 @@ async function lockAndAssertStockCountEvidence(
   if (
     session.rows.length !== 1 ||
     (state !== binding.stockCountReviewedState &&
-      state !== binding.stockCountPostedState) ||
+      state !== binding.counts.posted) ||
     stockCountKindFromStorage(binding, String(row!.kind)) !== command.kind ||
     String(row!.locationId).toLowerCase() !== command.locationId ||
     String(row!.countedAt) !== (command.countedAt ?? command.effectiveAt) ||
@@ -10881,7 +10901,7 @@ async function lockAndAssertStockCountEvidence(
 
   const lines = await client.query<Record<string, unknown>>(
     `SELECT source.${quoted(binding.stockCountLine.recordIdColumn)}::text AS "stockCountLineId",
-            source.${quoted(binding.stockCountLineItemColumn)}::text AS "itemId",
+            source.${quoted(binding.counts.line.item)}::text AS "itemId",
             source.${quoted(binding.stockCountLineLineNumberColumn)}::text AS "sourceLine",
             source.${quoted(binding.stockCountLineExpectedColumn)}::text AS "expectedQuantity",
             source.${quoted(binding.stockCountLineCountedColumn)}::text AS "countedQuantity",
@@ -10894,7 +10914,7 @@ async function lockAndAssertStockCountEvidence(
        FROM ${table(binding, binding.stockCountLine)} AS source
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
-        AND ${quoted(binding.stockCountLineRelationToSessionColumn)} = $4
+        AND ${quoted(binding.counts.line.count)} = $4
         AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL
       ORDER BY source.${quoted(binding.stockCountLine.recordIdColumn)}
       FOR NO KEY UPDATE`,
@@ -10997,8 +11017,8 @@ async function assertStockCountCompensationAvailable(
   const { command } = posting;
   if (command.kind === 'initial') return;
   const prior = await client.query<Record<string, unknown>>(
-    `SELECT ${quoted(binding.stockCountStateColumn)} AS state,
-            ${quoted(binding.stockCountLocationColumn)}::text AS "locationId"
+    `SELECT ${quoted(binding.counts.state)} AS state,
+            ${quoted(binding.counts.place)}::text AS "locationId"
        FROM ${table(binding, binding.stockCount)}
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.stockCount.legalEntityColumn!)} = $3
@@ -11014,7 +11034,7 @@ async function assertStockCountCompensationAvailable(
   );
   if (
     prior.rows.length !== 1 ||
-    prior.rows[0]!.state !== binding.stockCountPostedState ||
+    prior.rows[0]!.state !== binding.counts.posted ||
     String(prior.rows[0]!.locationId).toLowerCase() !== command.locationId
   ) {
     throw postingError(
@@ -11030,7 +11050,7 @@ async function assertStockCountCompensationAvailable(
         AND ${quoted(binding.stockCount.legalEntityColumn!)} = $3
         AND ${quoted(binding.stockCountSupersedesColumn)} = $4
         AND ${quoted(binding.stockCount.recordIdColumn)} <> $5
-        AND ${quoted(binding.stockCountStateColumn)} = $6
+        AND ${quoted(binding.counts.state)} = $6
         AND ${quoted(binding.stockCount.archiveColumn)} IS NULL
       LIMIT 1
       FOR NO KEY UPDATE`,
@@ -11040,7 +11060,7 @@ async function assertStockCountCompensationAvailable(
       command.legalEntityId,
       command.supersedesStockCountId,
       command.stockCountId,
-      binding.stockCountPostedState,
+      binding.counts.posted,
     ],
   );
   if (alreadyCompensated.rows[0]?.present) {
@@ -11067,7 +11087,7 @@ async function assertStockCountCompensationAvailable(
         WHERE movement.tenant_id = $1 AND movement.environment_id = $2
           AND movement.${quoted(binding.movement.legalEntityColumn!)} = $3
           AND movement.${quoted(binding.movement.recordIdColumn)} = $4
-          AND count_line.${quoted(binding.stockCountLineRelationToSessionColumn)} = $5
+          AND count_line.${quoted(binding.counts.line.count)} = $5
           AND count_line.${quoted(binding.stockCountLine.archiveColumn)} IS NULL`,
       [
         context.tenantId,
@@ -11094,6 +11114,46 @@ async function assertStockCountCompensationAvailable(
     }
     assertSameNumberBack(binding, priorLine!, line);
   }
+}
+
+const postedCounts = new WeakMap<StorageTargetPayloadV1, PostedCounts>();
+
+/** COUNT-ORDER-1: where this engine keeps the counts it posts, for whoever asks
+ * which of them came later. */
+export function postedCountsOf(target: StorageTargetPayloadV1): PostedCounts {
+  const found =
+    postedCounts.get(target) ?? resolvePostingStorage(target).counts;
+  postedCounts.set(target, found);
+  return found;
+}
+
+/**
+ * COUNT-ORDER-1. A count whose stock was counted again later, by a count that
+ * is posted and stands, books no difference: the later one has seen it already.
+ * Outside the books the ledger check below cannot tell, because it adds up only
+ * what is dated up to this count's own moment.
+ */
+async function assertNoLaterCount(
+  client: PoolClient,
+  counts: PostedCounts,
+  context: TrustedRequestContext,
+  posting: Extract<ParsedPosting, { postingRole: 'correction' | 'count' }>,
+): Promise<void> {
+  const { command } = posting;
+  const takesBack = command.kind === 'reversal';
+  const found = await settledLater(client, counts, context, {
+    company: command.legalEntityId,
+    locationId: command.locationId,
+    countedAt: command.countedAt ?? command.effectiveAt,
+    takesBack: takesBack ? command.supersedesStockCountId : null,
+    lines: command.lines.map((line) => ({
+      line: line.sourceLine,
+      itemId: line.itemId,
+      trackingNumber: trackingNumberOf(line),
+      difference: line.varianceQuantity,
+    })),
+  });
+  if (found.length) throw countedLaterError(found, takesBack);
 }
 
 /**
@@ -11220,10 +11280,8 @@ function countLineNumberSql(
   binding: PostingStorageBinding,
   alias: string,
 ): string {
-  const field = binding.stockCountLine.fields.get(
-    'stock_count_line_tracking_number',
-  );
-  return field ? `${alias}.${quoted(field.name)}` : 'NULL::text';
+  const { number } = binding.counts.line;
+  return number === null ? 'NULL::text' : `${alias}.${quoted(number)}`;
 }
 
 function stockCountEvidenceDigestSql(
@@ -11242,7 +11300,7 @@ function stockCountEvidenceDigestSql(
                  WHERE count_line.tenant_id = ${tenantParameter}
                    AND count_line.environment_id = ${environmentParameter}
                    AND count_line.${quoted(binding.stockCountLine.legalEntityColumn!)} = ${legalEntityParameter}
-                   AND count_line.${quoted(binding.stockCountLineRelationToSessionColumn)} = ${stockCountParameter}
+                   AND count_line.${quoted(binding.counts.line.count)} = ${stockCountParameter}
                    AND count_line.${quoted(binding.stockCountLine.archiveColumn)} IS NULL
               ), '[]'::jsonb)
             )::text)
@@ -11272,7 +11330,7 @@ async function transitionStockCountToPosted(
   // is producing.
   const result = await client.query<{ revision: number }>(
     `UPDATE ${table(binding, binding.stockCount)}
-        SET ${quoted(binding.stockCountStateColumn)} = $5,
+        SET ${quoted(binding.counts.state)} = $5,
             ${quoted(binding.stockCountRecordedAtColumn)} = $6::timestamptz,
             ${quoted(binding.stockCountActorColumn)} = $7,
             ${quoted(binding.stockCountRelationToTransactionColumn)} = $11::uuid,
@@ -11280,9 +11338,9 @@ async function transitionStockCountToPosted(
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.stockCount.legalEntityColumn!)} = $3
         AND ${quoted(binding.stockCount.recordIdColumn)} = $4
-        AND ${quoted(binding.stockCountStateColumn)} = $8
-        AND ${quoted(binding.stockCountKindColumn)} = $9
-        AND ${quoted(binding.stockCountLocationColumn)} = $10
+        AND ${quoted(binding.counts.state)} = $8
+        AND ${quoted(binding.counts.kind)} = $9
+        AND ${quoted(binding.counts.place)} = $10
         AND ${quoted(binding.stockCountRelationToTransactionColumn)} IS NULL
         AND ${quoted(binding.stockCountSupersedesColumn)} IS NOT DISTINCT FROM $12::uuid
         AND ${quoted(binding.stockCount.revisionColumn)} = $13
@@ -11294,7 +11352,7 @@ async function transitionStockCountToPosted(
       context.environmentId,
       command.legalEntityId,
       command.stockCountId,
-      binding.stockCountPostedState,
+      binding.counts.posted,
       recordedAt,
       actorEnvelope.actor.executionPrincipal.principalId,
       binding.stockCountReviewedState,
@@ -11329,22 +11387,22 @@ async function readBackStockCountEvidence(
 ): Promise<PostedStockCountEvidenceV1> {
   const { command } = posting;
   const session = await client.query<Record<string, unknown>>(
-    `SELECT ${quoted(binding.stockCountKindColumn)} AS kind,
-            ${quoted(binding.stockCountLocationColumn)}::text AS "locationId",
+    `SELECT ${quoted(binding.counts.kind)} AS kind,
+            ${quoted(binding.counts.place)}::text AS "locationId",
             ${quoted(binding.stockCountSupersedesColumn)}::text AS "supersedesStockCountId",
             (SELECT relation.relname FROM pg_catalog.pg_class AS relation WHERE relation.oid = session.tableoid) AS "observedRelation"
        FROM ${table(binding, binding.stockCount)} AS session
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.stockCount.legalEntityColumn!)} = $3
         AND ${quoted(binding.stockCount.recordIdColumn)} = $4
-        AND ${quoted(binding.stockCountStateColumn)} = $5
+        AND ${quoted(binding.counts.state)} = $5
         AND ${quoted(binding.stockCount.archiveColumn)} IS NULL`,
     [
       context.tenantId,
       context.environmentId,
       command.legalEntityId,
       command.stockCountId,
-      binding.stockCountPostedState,
+      binding.counts.posted,
     ],
   );
   if (session.rows.length !== 1) {
@@ -11359,7 +11417,7 @@ async function readBackStockCountEvidence(
   );
   const lines = await client.query<Record<string, unknown>>(
     `SELECT ${quoted(binding.stockCountLine.recordIdColumn)}::text AS "stockCountLineId",
-            ${quoted(binding.stockCountLineItemColumn)}::text AS "itemId",
+            ${quoted(binding.counts.line.item)}::text AS "itemId",
             ${quoted(binding.stockCountLineLineNumberColumn)}::text AS "sourceLine",
             ${quoted(binding.stockCountLineExpectedColumn)}::text AS "expectedQuantity",
             ${quoted(binding.stockCountLineCountedColumn)}::text AS "countedQuantity",
@@ -11371,7 +11429,7 @@ async function readBackStockCountEvidence(
        FROM ${table(binding, binding.stockCountLine)} AS line
       WHERE tenant_id = $1 AND environment_id = $2
         AND ${quoted(binding.stockCountLine.legalEntityColumn!)} = $3
-        AND ${quoted(binding.stockCountLineRelationToSessionColumn)} = $4
+        AND ${quoted(binding.counts.line.count)} = $4
         AND ${quoted(binding.stockCountLine.archiveColumn)} IS NULL
       ORDER BY ${quoted(binding.stockCountLineLineNumberColumn)}`,
     [

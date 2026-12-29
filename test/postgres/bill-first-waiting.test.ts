@@ -28,10 +28,11 @@ const press = id('operation', `${PAPER}_action_book_it`);
 function design(): Json {
   const shop = company(STARTER);
   for (const steps of [
-    ['purchase-orders', 'sales-orders'],
-    ['goods-receipts', 'hold-stock'],
-    ['supplier-bills'],
-    ['supplier-papers'],
+    ['purchase-orders'],
+    // What takes goods at cost waits for what brings them in at one.
+    ['goods-receipts'],
+    ['sales-orders', 'supplier-bills'],
+    ['hold-stock', 'supplier-papers'],
     ['bill-first'],
   ]) {
     const set = shop.draft(
