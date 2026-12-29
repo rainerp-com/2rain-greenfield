@@ -200,10 +200,22 @@ export async function judgeFigures(
   const doubted: string[] = [];
   for (const figure of open) {
     const at = given.filter(({ value }) => isValue(figure, value));
-    // What they may see in any place, they may be told.
-    if (at.some(({ fieldId }) => fieldId !== null && of(fieldId).see === 'yes'))
-      continue;
     const from = at.find(({ fieldId }) => fieldId !== null && kept(fieldId));
+    // What they may see in any place, they may be told. A count is no reason to
+    // tell a wage: what is written as money and stands in a field kept from
+    // them has to be, exactly, money that they may see.
+    if (
+      at.some(
+        ({ fieldId, value }) =>
+          fieldId !== null &&
+          of(fieldId).see === 'yes' &&
+          (!from ||
+            !figure.priced ||
+            (isMoneyField(fieldId, of(fieldId).label) &&
+              isValue({ ...figure, round: false }, value))),
+      )
+    )
+      continue;
     if (from)
       refused.push({
         shown: figure.shown,

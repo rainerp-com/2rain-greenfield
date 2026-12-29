@@ -21,12 +21,14 @@ const COST = `${F}wobble_unit_cost`;
 const COUNT = `${F}wobble_count`;
 const SECRET = `${F}wobble_grade`;
 const PRICE = `${F}wobble_list_price`;
+const STOCK = `${F}wobble_on_hand`;
 const seen: Record<string, SeenField> = {
   [RATE]: { see: 'closed', label: 'Pay rate' },
   [COST]: { see: 'closed', label: 'Unit cost' },
   [COUNT]: { see: 'closed', label: 'Pieces' },
   [SECRET]: { see: 'hidden', label: 'Grade' },
   [PRICE]: { see: 'yes', label: 'List price' },
+  [STOCK]: { see: 'yes', label: 'On hand' },
 };
 const read = {
   callId: 'c',
@@ -91,6 +93,34 @@ test('a copied amount does not, however it is written', async () => {
     ['Is it 7315?', 'Grade'],
   ] as const)
     assert.equal(await judge(question), `refused: ${label}`, question);
+});
+
+test('a number of another kind does not excuse it; the same price does', async () => {
+  const beside = (values: Readonly<Record<string, string>>) => ({
+    given: [
+      read,
+      { content: JSON.stringify({ records: [{ values }] }) },
+    ] as unknown[],
+  });
+  // Bob is paid 41.75, and somewhere there are 42 pieces that they may see.
+  const pieces = beside({ [STOCK]: '42' });
+  for (const question of ['Bob gets 42 an hour. Is that right?', 'Is $42 ok?'])
+    assert.equal(await judge(question, pieces), 'refused: Pay rate', question);
+  const priced = beside({ [PRICE]: '42.00' });
+  assert.equal(await judge('Is 42 CAD on the label?', priced), 'goes');
+  // A price near it is another price.
+  assert.equal(
+    await judge('Is 42 CAD on the label?', beside({ [PRICE]: '42.10' })),
+    'refused: Pay rate',
+  );
+  // As a count it is one, also where a cost is the same.
+  assert.equal(
+    await judge(
+      'There should be 1,250 pieces. Is that so?',
+      beside({ [STOCK]: '1250', [COST]: '1250.00' }),
+    ),
+    'goes',
+  );
 });
 
 test('an amount worked out from what they may not see is asked about once', async () => {
