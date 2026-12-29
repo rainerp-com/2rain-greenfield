@@ -1,6 +1,6 @@
 # START-1 — workflows that start by the clock, tell when they fail and go on, and can be read as a picture
 
-Status: BUILDING (design read: REVISE at 6adb50f58; rights read: REVISE at 569d63557, its eight corrections are in; part A is being finished)
+Status: BUILT
 CI tier: pull request
 Branch `packet/START-1` from `packet/BATCH-286` d13877511. Critical: rights, company separation, once only. Migration 0404 (provisional), reader 292 (provisional).
 
