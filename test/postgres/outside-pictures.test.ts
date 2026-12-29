@@ -946,10 +946,11 @@ pictureTest(
       [w.scope.tenantId, PICTURES.machine.fieldId],
     );
     assert.equal(looks[0]!.on_after, at[0]!.record, 'files of one look');
-    // The small one has its picture while the big one has hundreds to go.
+    // The small one has its picture while the big one has hundreds to go: two
+    // doors in turn, one field before this one and 1,201 files of all companies.
     const doors = new Set<string>();
     const look = outsidePictureLooks(w.cleaner, async () => ({ why: 'kind' }));
-    for (let n = 0; n < 6; n += 1) await look();
+    for (let n = 0; n < 2 * 4; n += 1) await look();
     assert.ok((await w.kept()).length < 100);
     assert.ok((await w.kept()).some(({ record }) => record === id));
     for (let door: string | null = null, n = 0; n < 2; n += 1) {
