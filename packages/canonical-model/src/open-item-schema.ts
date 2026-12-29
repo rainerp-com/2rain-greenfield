@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { receiptComparisonSchema } from './receipt-comparison.js';
 
 import { COST_HOLDING_ROLES } from './recognition.js';
 import { dueTermsSchema, type DueTerms } from './due-terms.js';
@@ -331,12 +332,7 @@ export function openItemSchemas(canonicalId: z.ZodType<string>) {
           counterRole: postingCounterRole(canonicalId),
           // Optional comparison inputs in the verified definition only.
           // These roles never authorize issue or change journal routing.
-          receiptComparison: z
-            .strictObject({
-              orderAccountRelationId: canonicalId,
-              orderUnitPriceFieldId: canonicalId,
-            })
-            .optional(),
+          receiptComparison: receiptComparisonSchema(canonicalId).optional(),
         }),
       )
       .min(1)

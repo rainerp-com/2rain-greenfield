@@ -154,7 +154,7 @@ import {
   costedTwiceWords,
   type CostedTwice,
 } from './ordered-for-cost.js';
-import { readRecordLabels } from './record-labels.js';
+import { readRecordLabels, UNOPENABLE_RECORD } from './record-labels.js';
 import {
   resultMarkColumns,
   resultMarkNames,
@@ -193,6 +193,7 @@ import {
 } from './supplied-line-words.js';
 import {
   priceDifferenceSummary,
+  taxInCostSentence,
   type PriceDifference,
 } from './bill-price-words.js';
 import {
@@ -335,6 +336,9 @@ const CREDIT_REFUSALS: Readonly<Record<string, string>> = {
   // BILL-PRICE-1: a part of that bill is in stock or in cost of sales, on no line of it.
   creditOtherPrice:
     'This bill was issued at another price than its goods came in at, and the difference is in stock and in cost of sales. So its lines cannot be taken back one by one. Send the goods back to the supplier and credit what was sent back, or enter a credit note for an amount that names no line of the bill.',
+  // TAX-IN-COST-1: the same of a bill at the price its goods came in at.
+  creditTaxInCost:
+    'Tax on this bill is not claimed back, so it is part of what its goods cost and stands in stock and in cost of sales. So its lines cannot be taken back one by one. Send the goods back to the supplier and credit what was sent back, or enter a credit note for an amount that names no line of the bill.',
   creditInvoiceAccounts:
     'The invoice was booked on more than one account, or on another account than its lines use now, so the books do not say where each line goes back to. Correct it with a journal entry instead.',
   // SALES-TAX-T3A: a release from before tax was turned on, put back.
@@ -3117,6 +3121,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                 returnedGoods?: CreditedGoods;
                 /** BILL-PRICE-1: where a bill's other price goes. */
                 priceDifference?: PriceDifference;
+                /** TAX-IN-COST-1: tax not claimed back, part of the goods' cost. */
+                taxInCost?: string;
                 /** SALES-TAX-T7A: each tax typed as printed, and ours. */
                 printedTax?: readonly {
                   name: string;
@@ -3146,6 +3152,11 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
                   amount: string;
                   /** JOB-PROFITABILITY-2: the record a line names. */
                   costObject?: { entityId: string; recordId: string };
+                  /** TAX-IN-COST-1: a record this person cannot open. */
+                  recordClosed?: true;
+                  /** All this bill adds to its goods, in one row: the person
+                   * may not read what they cost, nor where they are. */
+                  goodsOfTheBill?: true;
                   /** SHOP-RESULT-1A: the shop, department or place. */
                   dimensions?: readonly ResultMark[];
                 }[];
@@ -3230,6 +3241,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
               printed === computed
                 ? ` ${name} is ${currency} ${printed}, as printed.`
                 : ` ${name} is ${currency} ${printed} as printed; our own figure is ${computed}.`;
+          if (plan.taxInCost !== undefined)
+            detail += ` ${taxInCostSentence(plan.taxInCost, currency, plan.minorUnit)}`;
           // DEFERRED-REVENUE-1: the frozen schedule the digest covers.
           const role = binding.item.posting?.counterRole.recognition as
             { readonly holdingRoleId?: string } | undefined;
@@ -3260,16 +3273,20 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
             })),
           };
           rows = plan.legs.map((leg) => {
-            if (!leg.label || !leg.code)
+            if (!leg.label || (!leg.code && !leg.goodsOfTheBill))
               return refused('ledger.accountUnavailable');
             const amount = decimal(BigInt(leg.amount), plan.minorUnit);
             return [
-              leg.code + ' ' + leg.label,
+              (leg.code + ' ' + leg.label).trim(),
               leg.roleId.split('.').at(-1)!.replaceAll('_', ' '),
               leg.taxName ??
                 billLineWords(draft.named, leg.qualifier) ??
                 leg.qualifier ??
-                (leg.costObject ? 'Record ' + leg.costObject.recordId : ''),
+                (leg.costObject
+                  ? 'Record ' + leg.costObject.recordId
+                  : leg.recordClosed
+                    ? UNOPENABLE_RECORD
+                    : ''),
               leg.side === 'D' ? amount : '',
               leg.side === 'C' ? amount : '',
             ];

@@ -100,6 +100,8 @@ const PLAIN: Readonly<Record<string, string>> = Object.freeze({
   'fixedAsset.journalReadDenied':
     'You need permission to read the journal to see the purchase line.',
   'fixedAsset.withdrawn': 'That asset was taken back (withdrawn).',
+  'fixedAsset.fromStock':
+    'This asset came out of stock. Press “Back into stock” on the unit.',
   'fixedAsset.depreciationLive':
     'That asset has depreciation posted. Reverse its months first (newest first), then take it back.',
   'fixedAsset.periodSkipped':

@@ -500,7 +500,8 @@ export function createSourceListReader(options: {
         const reader = engineSourceReader(may.source.provider);
         // Counted beside the rows, on a connection of its own.
         const { untold, elsewhere } = may.source;
-        const besides = untold || elsewhere ? may.beside() : null;
+        const besides =
+          (untold || elsewhere) && !request.rowsAlone ? may.beside() : null;
         besides?.catch(() => undefined);
         try {
           const text = may.source.answersText ? query.search.trim() : undefined;

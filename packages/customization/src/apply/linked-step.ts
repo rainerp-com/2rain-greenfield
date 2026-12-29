@@ -18,6 +18,7 @@ import {
   stepTargetOf,
   LINKED_STEP_LIMIT,
 } from '../../../canonical-model/src/linked-step.js';
+import { stepPosts } from '../../../canonical-model/src/step-catalog.js';
 import { followBilledStage } from '../charge-stages.js';
 import type { SingleCustomizationPatch } from '../patch.js';
 import { unsupported } from '../patch.js';
@@ -94,7 +95,13 @@ const pressParts = (patch: Patch): Json =>
       (part) => (patch[part] === undefined ? [] : [[part, patch[part]]]),
     ),
   );
-const PRESSED = new Set(['endLost', 'moveBooked', 'addLine', 'takeBack']);
+const PRESSED = new Set([
+  'endLost',
+  'moveBooked',
+  'addLine',
+  'takeBack',
+  'moveMade',
+]);
 
 /** STEPS-2 (a): the field a stored step sets; two of them share one Edit. */
 const setFieldOf = (step: Json): unknown =>
@@ -227,9 +234,7 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
   const maker = patch.madeBy
     ? already.find(
         (step) =>
-          step.operationId === patch.madeBy &&
-          step.relationId === patch.link &&
-          !step.madeBy,
+          step.operationId === patch.madeBy && step.relationId === patch.link,
       )
     : undefined;
   if (patch.madeBy && !maker)
@@ -274,13 +279,26 @@ export function addLinkedStep(authored: Json, patch: Patch): Outcome | null {
                   )?.targetId,
                 )
               : patch.entity,
-        pressParts(patch),
+        {
+          ...pressParts(patch),
+          ...(maker ? { madeBy: String(maker.stepId) } : {}),
+          ...(patch.setField ? { setField: patch.setField } : {}),
+        },
       )
     : null;
   if ((!patch.link && !act) || !patch.operation)
     return refusal(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       'A linked step names a link and an operation.',
+    );
+  // BILL-FIRST-1: said in the change itself, as `above` is.
+  if (
+    (!maker && stepPosts(act?.kind) && act?.kind !== 'takeStock') !==
+    (patch.posts === true)
+  )
+    return refusal(
+      'CUSTOMIZE_TARGET_NOT_FOUND',
+      'A step that posts a record which is there already says so, and no other step does.',
     );
   // LINKED-STEP-MOVE (note §2): an operation that is a lifecycle move on the
   // linked type makes a move step; its id is the move's step id plus `.move`,

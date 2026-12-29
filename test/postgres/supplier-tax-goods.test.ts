@@ -2,7 +2,7 @@
 /**
  * SALES-TAX-T7A on PostgreSQL: a bill for goods that were received, with tax
  * claimed in full. The goods keep their cost, the tax stands apart, a void
- * gives back exactly. Tax that is not claimed is refused in words. Every rate
+ * gives back exactly. Tax that is not claimed goes into the goods. Every rate
  * is invented (helpers/supplier-tax-world).
  */
 import assert from 'node:assert/strict';
@@ -114,21 +114,47 @@ test(
         );
 
         await t.test(
-          'tax that is not claimed in full waits for the accountant',
+          'tax that is not claimed in full goes into the goods',
           async () => {
-            for (const [code, name] of [
-              ['BOTH', 'Tax B'],
-              ['ONLY-H', 'Tax H'],
-              ['ONLY-N', 'Tax N'],
+            // TAX-IN-COST-1, on a design that never chose another price.
+            for (const [code, claimed, cost] of [
+              ['BOTH', 500, 200],
+              ['ONLY-H', 250, 250],
+              ['ONLY-N', 0, 500],
             ] as const) {
               const lot = await bought('10', '5');
               const bill = await draft(lot, '10', '5', '50', code);
-              assert.equal(
-                await refused(w.review(bill, op.issueBill)),
-                `“${name}” is not claimed back in full, and this bill is for goods that were received. What such tax does to the cost of the goods is a question for your accountant, so this bill waits. Nothing was issued.`,
+              const legs = {
+                accrued_liability: 5000,
+                inventory_asset: cost,
+                payable: -(5000 + claimed + cost),
+                ...(claimed && { tax_recoverable: claimed }),
+              };
+              assert.deepEqual(
+                await moved(() => w.confirm(bill, op.issueBill)),
+                legs,
+                code,
               );
-              assert.deepEqual(await taxes.entries(bill), []);
+              await w.agree(code);
+              assert.deepEqual(
+                await moved(() => w.voidIt(T.bill, bill)),
+                Object.fromEntries(
+                  Object.entries(legs).map(([k, v]) => [k, -v]),
+                ),
+              );
+              await w.agree(`${code}, void`);
             }
+            // A part of an arrival still wants the design's choice.
+            const lot = await bought('10', '5');
+            assert.equal(
+              await refused(
+                w.review(
+                  await draft(lot, '6', '5', '30', 'BOTH'),
+                  op.issueBill,
+                ),
+              ),
+              'openItemPost.stockLineExpense: northstar.ledger:role.expense',
+            );
           },
         );
       },

@@ -324,6 +324,8 @@ export function timeClockSentence(
       return 'The pay rate was not added: the currency is not one this system keeps books in. Use its three capital letters, for example CAD.';
     case 'timeClock.ratePersonUnknown':
       return 'The pay rate was not added: that person is no longer there. Choose the person again.';
+    case 'timeClock.rateAboutUnknown':
+      return 'The pay rate was not added: something it is for is no longer there, or is not offered here. Open this again and choose from the lists.';
     case 'timeClock.rateRefused':
       return 'The pay rate was not added. Fill in the person, from date, rate per hour and currency, then try again.';
     case 'timeClock.rulesUndeclared':

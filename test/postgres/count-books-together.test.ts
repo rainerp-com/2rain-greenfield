@@ -168,7 +168,14 @@ test(
             counts.map((count, i) => c.confirm(count, shown[i]!)),
           );
           assert.equal(fulfilled(pressed), 1, reasons(pressed).join('\n'));
-          assert.match(reasons(pressed)[0]!, /Press Return to counting/u);
+          // Chance says who is first. After the first count the later one has to
+          // count again; after the later one the first is put away (COUNT-ORDER-1).
+          assert.match(
+            reasons(pressed)[0]!,
+            pressed[0]!.status === 'fulfilled'
+              ? /Press Return to counting/u
+              : /counted again later[\s\S]*Nothing was posted/u,
+          );
           await p.agrees('after two counts at once');
         });
 

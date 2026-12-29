@@ -1,3 +1,4 @@
+import type { ReceiptComparison } from '../../canonical-model/src/receipt-comparison.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -5,6 +6,7 @@ import {
   HELD_MONEY_ROLE,
   PRICE_DIFFERENCE_ROLE,
 } from '@north-star/canonical-model';
+import { WRITTEN_OFF_ROLES } from '../../canonical-model/src/record-members.js';
 import { isTenantId, localOf } from './apply/shared.js';
 
 const role = <T extends string>(name: T) =>
@@ -67,7 +69,7 @@ export const writtenOffRoles = (shape: PostingShape): readonly string[] =>
   shape.direction === 'receivable' &&
   shape.side === 'credit' &&
   shape.lineEntityId !== null
-    ? [role('other_expense')]
+    ? [...WRITTEN_OFF_ROLES]
     : [];
 /** Why a credit note that writes off and sales tax do not go together. */
 export const WRITE_OFF_WITHOUT_TAX =
@@ -194,9 +196,7 @@ export function postingRuleId(choice: {
   creditsInvoiceRelationId?: string | undefined;
   spreadCosts?: string | undefined;
   lineAccounts?: true | undefined;
-  receiptComparison?:
-    | { orderAccountRelationId: string; orderUnitPriceFieldId: string }
-    | undefined;
+  receiptComparison?: ReceiptComparison | undefined;
   stockLines?:
     | { itemFieldId: string; quantityFieldId: string; receiptLink: string }
     | undefined;
@@ -218,10 +218,12 @@ export function postingRuleId(choice: {
             ]
           : []),
         ...(choice.receiptComparison
-          ? [
-              choice.receiptComparison.orderAccountRelationId,
-              choice.receiptComparison.orderUnitPriceFieldId,
-            ]
+          ? 'arrivalAccountRelationId' in choice.receiptComparison
+            ? ['arrival', choice.receiptComparison.arrivalAccountRelationId]
+            : [
+                choice.receiptComparison.orderAccountRelationId,
+                choice.receiptComparison.orderUnitPriceFieldId,
+              ]
           : []),
         ...(choice.costObjectLink ? ['costObject', choice.costObjectLink] : []),
         ...(choice.recognizeOverTime
