@@ -227,6 +227,8 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
         // Somebody holds the maker, so the press stops at its last line.
         const hold = await w.f.pool.connect();
         const change = await w.f.pool.connect();
+        let press: ReturnType<typeof w.make> | undefined;
+        let over = false;
         try {
           await hold.query('BEGIN');
           await hold.query(
@@ -234,8 +236,11 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
               WHERE record_id = $1 FOR UPDATE`,
             [maker.recordId],
           );
-          const press = w.make(request, seen.seen, 'buyer');
+          press = w.make(request, seen.seen, 'buyer');
+          const ended = () => void (over = true);
+          press.then(ended, ended);
           for (let waits = false; !waits;) {
+            assert.ok(!over, 'the press never came to the line that is held');
             const { rows: found } = await change.query<{ waits: boolean }>(
               `SELECT count(*) > 0 AS waits FROM pg_catalog.pg_stat_activity
                 WHERE datname = current_database() AND wait_event_type = 'Lock'`,
@@ -267,6 +272,8 @@ test('a record with its lines: companies, rights, again, and five hundred', asyn
           await change.query('ROLLBACK');
           hold.release();
           change.release();
+          // Whatever went wrong here, the next test finds nothing under way.
+          await press?.catch(() => undefined);
         }
       },
     );
