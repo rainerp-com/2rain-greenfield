@@ -41,6 +41,11 @@
           "file": "test/unit/enough.test.ts",
           "name": "each figure of the sum adds up to what is missing on that day",
           "expected": "'7'"
+        },
+        {
+          "file": "test/unit/enough.test.ts",
+          "name": "what is being made in time counts, and the sum names what it is made on",
+          "expected": "'0' !== '18'"
         }
       ]
     },
@@ -225,7 +230,7 @@
         {
           "file": "test/unit/enough-customize.test.ts",
           "name": "who may not read what it rests on, or only their own of it, is told so and gets no smaller number",
-          "expected": "undefined"
+          "expected": "request runtime view must be issued"
         }
       ]
     }
