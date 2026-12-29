@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "packet": "COUNT-ORDER-1",
+  "entries": [
+    {
+      "name": "count-order-unchecked",
+      "claim": "A count books no difference when a later count of the same stock is posted and stands. The mutant asks nobody, and the same piece leaves twice.",
+      "file": "packages/postgres-provider/src/inventory-posting-service.ts",
+      "original": "        await assertNoLaterCount(\n          client,\n          this.registration.storageTarget,\n          context,\n          posting,\n        );\n",
+      "replacement": "        // control: the later-count check is not called\n",
+      "test": {
+        "files": ["test/postgres/inventory-stock-count.test.ts"],
+        "namePattern": "stock-count order: a count behind"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-stock-count.test.ts",
+          "name": "stock-count order: a count behind a later posted one is refused and posts nothing",
+          "expected": "without the later-count check the same piece leaves twice"
+        }
+      ]
+    },
+    {
+      "name": "count-order-wrong-way",
+      "claim": "A later count is one that was counted after this one. The mutant looks for counts made before it, so the later one is never seen.",
+      "file": "packages/postgres-provider/src/later-count.ts",
+      "original": "        AND c.${c.countedAt} > $6::timestamptz\n",
+      "replacement": "        AND c.${c.countedAt} < $6::timestamptz\n",
+      "test": {
+        "files": ["test/postgres/inventory-stock-count.test.ts"],
+        "namePattern": "stock-count order: a count behind"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/inventory-stock-count.test.ts",
+          "name": "stock-count order: a count behind a later posted one is refused and posts nothing",
+          "expected": "without the later-count check the same piece leaves twice"
+        }
+      ]
+    },
+    {
+      "name": "count-order-taken-back-stands",
+      "claim": "A later count that was taken back does not stand, so the earlier one may post. The mutant lets it stand for ever.",
+      "file": "packages/postgres-provider/src/later-count.ts",
+      "original": "             AND back.${c.supersedes} = c.${c.countId}\n",
+      "replacement": "             AND back.${c.supersedes} = c.${c.countId} AND false\n",
+      "test": {
+        "files": ["test/postgres/count-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-order.test.ts",
+          "name": "a later count that was taken back does not stand",
+          "expected": "INVENTORY_COUNTED_LATER"
+        },
+        {
+          "file": "test/postgres/count-order.test.ts",
+          "name": "a count is not taken back under a later one",
+          "expected": "INVENTORY_COUNTED_LATER: This count cannot be taken back alone"
+        },
+        {
+          "file": "test/postgres/count-order.test.ts",
+          "name": "written down late: the yes says the place was counted since",
+          "expected": "kind: 'preview'"
+        }
+      ]
+    },
+    {
+      "name": "count-order-under-a-later",
+      "claim": "A count is not taken back while a later one stands that has it in its figures. The mutant never asks for it, and stock is 20 where 19 were counted.",
+      "file": "packages/postgres-provider/src/later-count.ts",
+      "original": "    if (since === undefined) return [];\n",
+      "replacement": "    return [];\n",
+      "test": {
+        "files": ["test/postgres/count-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-order.test.ts",
+          "name": "a count is not taken back under a later one",
+          "expected": "'posted'"
+        }
+      ]
+    },
+    {
+      "name": "count-order-other-lot",
+      "claim": "A later count speaks for its own place, product and number alone. The mutant leaves the number out, so one lot is refused for another.",
+      "file": "packages/postgres-provider/src/later-count.ts",
+      "original": "    canonicalNumber(trackingNumber) ?? '',\n",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/count-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-order.test.ts",
+          "name": "lots: the same lot once, another lot beside it",
+          "expected": "INVENTORY_COUNTED_LATER"
+        }
+      ]
+    },
+    {
+      "name": "count-order-unread-told",
+      "claim": "Which count it was and when is told only to a person who may read counts. The mutant tells the moment to everybody.",
+      "file": "packages/postgres-provider/src/later-count.ts",
+      "original": "      return (\n        count && {\n          name: count.name,\n          moment: count.at === null ? null : companyMomentWords(count.at, zone),\n        }\n      );\n",
+      "replacement": "      const { later } = stocks.find((one) => one.later.countId === countId)!;\n      return {\n        name: count?.name ?? 'one',\n        moment: companyMomentWords(later.countedAt, zone),\n      };\n",
+      "test": {
+        "files": ["test/postgres/count-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-order.test.ts",
+          "name": "written down late: the yes says the place was counted since",
+          "expected": "The input was expected to not match the regular expression"
+        }
+      ]
+    },
+    {
+      "name": "count-order-other-company",
+      "claim": "A count of another company says nothing about this one's shelf. The mutant asks for the later counts of every company.",
+      "file": "packages/postgres-provider/src/later-count.ts",
+      "original": "        AND l.${c.lineCompany} = $3\n",
+      "replacement": "        AND $3::uuid IS NOT NULL\n",
+      "test": {
+        "files": ["test/postgres/count-order.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/count-order.test.ts",
+          "name": "another company is another shelf",
+          "expected": "INVENTORY_COUNTED_LATER"
+        }
+      ]
+    }
+  ]
+}
