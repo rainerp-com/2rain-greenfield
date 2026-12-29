@@ -50,6 +50,7 @@ const lorry = {
 let run: string;
 let drops: Record<'a' | 'b' | 'c', string>;
 let digger: string;
+let madeUp: string;
 
 test('a run of three: times, what is on board, and the latest leaving', async () => {
   const truck = await w.make('Runs things', { name: 'Blue lorry', ...lorry });
@@ -285,6 +286,7 @@ test('a made-up type, by its lines: none is not known, and not 0', async () => {
     /“By its lines” when it leaves: 11\.5, 1\.5 more than the 10 there may be\./u,
   );
   assert.equal((await why()).holds, 'northstar.routes:holds.no');
+  madeUp = flim;
 });
 
 const leave = (trade: typeof HAULAGE, id: string, who = w.ana) =>
@@ -398,6 +400,27 @@ test('who may not read one part of it is told nothing by it', async () => {
     KEPT.vehicle,
     (id) => may(id) && !id.includes(`custom_${local('Runs things')}`),
   );
+});
+
+test('who may not read the lines is told no sum of them', async () => {
+  const lines = local('Zorbs lines');
+  const without = (id: string) => may(id) && !id.includes(`custom_${lines}`);
+  const words = '11.5, 1.5 more than the 10 there may be';
+  // The list, and the refusal of the action, for who may read them ...
+  await w.holdsOnly(w.ben, { key: 'reads-all', may });
+  const [seen] = (await w.rows(MADE_UP, w.ben)).rows;
+  assert.ok(String(seen!.load_why).includes(words));
+  assert.ok((await leave(MADE_UP, madeUp, w.ben)).includes(words));
+  // ... and for who may not.
+  await w.holdsOnly(w.ben, { key: 'no-lines', may: without });
+  const list = await w.said(w.rows(MADE_UP, w.ben));
+  assert.match(list, /^current policy denied query \S+zorbs_list for/u);
+  assert.equal(
+    await leave(MADE_UP, madeUp, w.ben),
+    'Flum is not possible now. F waits for something you cannot see. Nothing was changed.',
+  );
+  // Another plan without lines is told as ever.
+  assert.equal(await w.said(w.rows(REPAIRS, w.ben)), 'succeeded');
 });
 
 test('with any one list away: the same, or nothing', async () => {

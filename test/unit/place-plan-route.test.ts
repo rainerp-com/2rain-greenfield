@@ -10,6 +10,7 @@ import type {
   BoundLimit,
   BoundPlacePlan,
 } from '../../packages/canonical-model/src/place-plan.js';
+import { momentWords } from '../../packages/postgres-provider/src/place-plan-read.js';
 import {
   minutesWords,
   planTrip,
@@ -85,9 +86,16 @@ const plan = (more: Partial<BoundPlacePlan> = {}): BoundPlacePlan => ({
   listQueryId: 'calls',
   tripListQueryId: 'rounds',
   names: Object.fromEntries(
-    ['turn', 'where', 'opens', 'shuts', 'takes', 'what', 'sets off'].map(
-      (one) => [one, one],
-    ),
+    [
+      'turn',
+      'where',
+      'opens',
+      'shuts',
+      'takes',
+      'what',
+      'sets off',
+      'home by',
+    ].map((one) => [one, one]),
   ),
   loadQueryIds: [],
   ...more,
@@ -372,6 +380,128 @@ test('what is empty is not known, and never zero', () => {
   assert.equal(
     tripHolds(of(deck, tenThousand, [call('a', { weight: '-5' })])),
     'notKnown',
+  );
+});
+
+/** Every time that is told of a trip and its stops. */
+const told = (found: ReturnType<typeof planTrip>) =>
+  Object.fromEntries(
+    [
+      ['the trip leaves', found.leaves],
+      ['latest', found.latest],
+      ['back', found.back],
+      ...found.stops.flatMap((stop) =>
+        (['arrives', 'begins', 'leaves', 'waits', 'late'] as const).map(
+          (key) => [`${stop.id} ${key}`, stop[key]] as const,
+        ),
+      ),
+    ].filter(([, value]) => value !== null),
+  );
+
+test('where a time is not known, no time is told', () => {
+  // The first of two: all that comes after it would be told too early.
+  const two = (more: object = {}) => [
+    call('a', { order: 1, minutes: '30', until: AT('12:00'), ...more }),
+    call('b', { order: 2, place: east(20), until: AT('13:00') }),
+  ];
+  const whole = of(deck, tenThousand, two());
+  assert.equal(Object.keys(told(whole)).length, 13);
+  for (const [why, r, c] of [
+    ['empty minutes', {}, { minutes: null }],
+    ['minutes below zero', {}, { minutes: '-5' }],
+    ['empty leaving', { leaves: null }, {}],
+    ['empty leaving, no windows', { leaves: null, back: null }, {}],
+    ['no pin where it starts', { start: null }, {}],
+    ['no pin of a stop', {}, { place: null }],
+    ['an empty order number', {}, { order: null }],
+    ['two equal order numbers', {}, { order: 2 }],
+  ] as const) {
+    const calls = two(c).map((one) =>
+      why.endsWith('no windows') ? { ...one, until: null } : one,
+    );
+    const found = of(deck, { ...tenThousand, ...r }, calls);
+    assert.equal(tripHolds(found), 'notKnown', why);
+    assert.deepEqual(told(found), {}, why);
+  }
+  // Both numbers empty: nor is it known what is before what, or on board.
+  const none = of(deck, tenThousand, [
+    call('a', { order: null, what: 'fetch', weight: '6000' }),
+    call('b', { order: null, weight: '6000' }),
+  ]);
+  assert.deepEqual(told(none), {});
+  assert.deepEqual(
+    none.stops.map(({ drives, metres, onBoard }) => [drives, metres, onBoard]),
+    Array(2).fill([null, null, 'Weight: not known of 10,000']),
+  );
+  // Collected first it is too much, brought first it is not: nobody says so.
+  assert.equal(tripHolds(none), 'notKnown');
+});
+
+test('a load that is not known: no latest leaving', () => {
+  const window = { until: AT('12:00') };
+  assert.notEqual(of(deck, tenThousand, [call('a', window)]).latest, null);
+  for (const [p, c] of [
+    [deck, { what: '' }],
+    [deck, { weight: null }],
+    [
+      plan({
+        carriers: [carrier('deck', { when: { fieldId: 'on' } })],
+        limits: deck.limits,
+      }),
+      {},
+    ],
+  ] as const) {
+    const found = of(p, tenThousand, [call('a', { ...window, ...c })]);
+    assert.equal(tripHolds(found), 'notKnown');
+    assert.equal(found.latest, null);
+    assert.notEqual(found.stops[0]!.arrives, null);
+  }
+});
+
+test('over midnight, and over the change of clocks', () => {
+  const say = (p: PlanTripRow, calls: PlanStopRow[]) =>
+    planTrip(plan(), p, calls, momentWords('America/New_York', p.leaves));
+  // 23:30 in New York, half an hour there: 00:00, done 00:45 the next day.
+  const night = round({
+    leaves: Date.parse('2027-01-06T04:30:00Z') / 1000,
+    back: null,
+  });
+  const late = say(night, [
+    call('a', {
+      place: east(50),
+      minutes: '45',
+      until: Date.parse('2027-01-06T05:30:00Z') / 1000,
+    }),
+  ]);
+  assert.deepEqual(words(late), [
+    '“home by” is empty: when it is back is not checked.',
+    'It is done at 00:45 on 6 January, 15 minutes too late.',
+  ]);
+  // 14 March 2027: after 01:59 comes 03:00. One hour of driving from 01:30
+  // is one hour, and the clock on the wall says 03:30.
+  const spring = round({
+    leaves: Date.parse('2027-03-14T06:30:00Z') / 1000,
+    back: null,
+  });
+  const until = (iso: string) => [
+    call('a', { place: east(100), until: Date.parse(iso) / 1000 }),
+  ];
+  const good = say(spring, until('2027-03-14T07:30:00Z'));
+  assert.equal(tripHolds(good), 'yes');
+  assert.equal(good.stops[0]!.arrives! - good.leaves!, 3_600);
+  assert.equal(good.latest, spring.leaves);
+  assert.match(
+    words(say(spring, until('2027-03-14T07:00:00Z'))).join(' '),
+    /It is done at 03:30, 30 minutes too late\./u,
+  );
+  // 7 November 2027: 01:30 comes twice, an hour apart.
+  const autumn = round({
+    leaves: Date.parse('2027-11-07T05:30:00Z') / 1000,
+    back: null,
+  });
+  assert.match(
+    words(say(autumn, until('2027-11-07T06:15:00Z'))).join(' '),
+    /It is done at 01:30, 15 minutes too late\./u,
   );
 });
 

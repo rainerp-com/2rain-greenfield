@@ -19,6 +19,11 @@ None new: no function, login, role, permission or table. Migration 0404 (provisi
 - **Must 1:** the whole plan rests on every list and field it is worked out from. Who misses one gets no list and no figure; a refused action says "waits for something you cannot see". Judged for each person (`planTold`), also where a role hides one field.
 - **Shoulds 1 and 2** are in. **Should 3** cannot come up: the platform keeps no type with an address to a person's own records. Should 4 is in the page of slice 2, Should 5 in slice 3.
 
+## The read of the code (REVISE at d7b9f30c64), answered
+- **Must 1:** the list of the lines stands in what a plan rests on, with every total of lines. Who may not read them gets no list, no figure, and no reason in a refusal.
+- **Must 2:** where minutes, leaving, a pin or the order is not known, no arrival, beginning, leaving, wait, late, way back or latest is told; nor, without an order, a drive or a sum on board. Every column is tested for it.
+- **Shoulds:** no latest leaving while something of the load is not known; tests over midnight and over both changes of clocks; the limit of 5,000 is said below; a control takes the lines' list away.
+
 ## Done when
 | | |
 |---|---|
@@ -29,20 +34,20 @@ None new: no function, login, role, permission or table. Migration 0404 (provisi
 | Somebody changes a stop at the moment of leaving | the same: nobody waits, it is said, nothing changes |
 
 ## Controls (rights only; `test/evidence/ROUTES-3.expected-red.json`)
-`rt-every-part-its-right`, `rt-refusal-says-no-part`, `rt-fields-judged-for-the-person`, `rt-closed-in-sign-in`. No bookings are made in this slice. 22 older controls that quote the list of closed parts point at 0404 now; none dropped.
-All four red for the declared reason and restored.
+`rt-every-part-its-right`, `rt-lines-their-own-list`, `rt-refusal-says-no-part`, `rt-fields-judged-for-the-person`, `rt-closed-in-sign-in`. No bookings are made in this slice. 22 older controls that quote the list of closed parts point at 0404 now; none dropped.
+All five red for the declared reason and restored.
 
 ## Measured
 Arithmetic for 1,000 trips of five stops with two limits: 0.13 s. One page of 4,953 stops, database and all, on this machine beside other work: 0.68 s.
-More than 5,000 stops of the last days are refused in words; the list goes back 7 days, up to 366.
+**More than 5,000 stops in one read: the whole list is refused in words, and nothing of it is told.** 200 trips of 60 stops are 12,000. The list reads from some days back (7, up to 366) and everything planned ahead. A company with more takes a shorter period in the list, which helps with what is past; it cannot leave out what lies ahead, so whoever plans more than 5,000 stops ahead has no such list, only the two columns beside each trip and the rule on the action. 60 stops a trip were not measured.
 
 ## Gates
 Node 22.24 and PostgreSQL 16 in the sandbox; pins that need Node 22.22.2 were not looked at here.
 - Types (both halves), ESLint and Prettier on every changed file, `regen-shared --check`, expected-red validate (8,703 entries), language-coverage preflight: clean.
-- Unit: `place-plan-route` 13, `declare-place-plan-customize` 7, `customization-upgrade` 150, `change-kind-descriptors` 280, `customization-ai-draft-gates` 11, `customization-two-stage-draft` 9 (the assistant's first call stays under 16,384 bytes), `staff-review-kinds` 12, `ai-builder-parity` 51, `part-pairs` 116 and `part-pairs-1` 188, `guard-move-customize`, `record-facts`, `role-reads`, `link-start`, `source-lists`, `record-parts` and 12 near files: all pass.
+- Unit: `place-plan-route` 16, `declare-place-plan-customize` 7, `customization-upgrade` 150, `change-kind-descriptors` 280, `customization-ai-draft-gates` 11, `customization-two-stage-draft` 9 (the assistant's first call stays under 16,384 bytes), `staff-review-kinds` 12, `ai-builder-parity` 51, `part-pairs` 116 and `part-pairs-1` 188, `guard-move-customize`, `record-facts`, `role-reads`, `link-start`, `source-lists`, `record-parts` and 12 near files: all pass.
 - `part-pairs-generate`: both new parts with every other part of Customize, in both orders: none is refused. `part-pairs-2` to `10` were not run again; the generator had just compiled the same sets.
 - Architecture: 22 files. Four tests need a real Docker (`docker ps`) and fail here for that alone: `dependency-boundaries` 17, 18, 19 and `repository-hygiene` 10. 
-- PostgreSQL: `place-plan` 11, `step-late` 10, `record-facts-linked` 6, `staff-open-kinds` 1, `guard-move` 7, `source-lists` 12, `migrations` 10: all pass.
+- PostgreSQL: `place-plan` 12, `step-late` 10, `record-facts-linked` 6, `staff-open-kinds` 1, `guard-move` 7, `source-lists` 12, `migrations` 10: all pass.
 - Schema snapshot: made again on a `C.UTF-8` cluster; one function differs, by the new line.
 - Not run: the full suites, a real browser, a real model call, `part-pairs-2` to `10`.
 

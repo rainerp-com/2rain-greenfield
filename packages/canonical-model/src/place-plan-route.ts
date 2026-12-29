@@ -212,16 +212,21 @@ export function planTrip(
   }
 
   // The order: a number for each, and no two alike.
+  let ordered = true;
   stops.forEach((stop, at) => {
     const { gaps } = of.get(stop.id)!.times;
-    if (stop.order === null) gaps.push(`${name(plan.orderFieldId)} is empty.`);
-    else if (
+    if (stop.order === null) {
+      gaps.push(`${name(plan.orderFieldId)} is empty.`);
+      ordered = false;
+    } else if (
       stops[at - 1]?.order === stop.order ||
       stops[at + 1]?.order === stop.order
-    )
+    ) {
       gaps.push(
         `${name(plan.orderFieldId)} ${String(stop.order)} stands on two of them, so which goes first is not known.`,
       );
+      ordered = false;
+    }
   });
   if (trip.leaves === null)
     own.times.gaps.push(
@@ -261,7 +266,7 @@ export function planTrip(
   // What stands on what.
   const withLoads = plan.limits.length > 0 && plan.carriers.length > 0;
   /** Something stands there that is not counted: then no sum is told. */
-  let partly = false;
+  let partly = !ordered;
   const loads = new Map<string, RouteLoad>();
   const on = new Map<string, RouteLoad[]>();
   const off = new Map<string, string[]>();
@@ -427,8 +432,9 @@ export function planTrip(
       `“${plan.limits[Number(n)]!.label}” is not checked: nobody gave the most.`,
     );
 
-  // The times of a route that fails: as early as it can be everywhere.
+  // The checker was given 0 for what is empty: no time of that is ever told.
   const known =
+    ordered &&
     trip.leaves !== null &&
     !early &&
     trip.start !== null &&
@@ -450,7 +456,8 @@ export function planTrip(
       stops: route.stops.map(as),
       early: true,
     }).times;
-  const times = checked.times ?? (known ? (eased(free) ?? eased(bare)) : null);
+  // A route that fails: as early as it can be everywhere.
+  const times = known ? (checked.times ?? eased(free) ?? eased(bare)) : null;
   const at = new Map(times?.stops.map((one) => [one.stopId, one]));
   const lates = new Map<string, number>();
   for (const stop of stops) {
@@ -487,8 +494,11 @@ export function planTrip(
     load: own.load,
     stops: stops.map((stop, index): PlannedStop => {
       const place = routeStops[index]!.placeId;
+      // Without an order nobody knows which one is before it.
       const way =
-        before !== null && place !== null ? travel(before, place) : null;
+        ordered && before !== null && place !== null
+          ? travel(before, place)
+          : null;
       before = place;
       const one = at.get(stop.id);
       const sums = loaded.get(stop.id)?.sums;
@@ -525,8 +535,15 @@ export function planTrip(
         .join('; ') || null
     );
   }
-  /** Nothing that ever closes: then there is no latest. */
+  /** Nothing that ever closes: then there is no latest. Nor while something of
+   * the load is not known: moving it aside takes minutes nobody counted. */
   function latestOf(): number | null {
+    if (
+      !known ||
+      own.load.gaps.length ||
+      [...of.values()].some(({ load }) => load.gaps.length)
+    )
+      return null;
     const latest = checked.times?.latest ?? null;
     return latest !== null && latest < NEVER / 2 ? latest : null;
   }
@@ -554,8 +571,15 @@ export function planTrip(
     };
   }
   /** Times are told from the lateness itself, and what is missing stands on
-   * its stop already; the rest is said here. */
+   * its stop already; the rest is said here. What only one order makes fail is
+   * not said while there is none. */
   function say(problem: RouteProblem, as: 'fails' | 'notes') {
+    if (
+      !ordered &&
+      (problem.kind === 'inTheWay' ||
+        (problem.kind === 'over' && problem.loadId === null))
+    )
+      return;
     switch (problem.kind) {
       case 'over': {
         const n = Number(problem.limitId);

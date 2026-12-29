@@ -19,6 +19,7 @@ import {
   type Json,
 } from './record-fact.js';
 import { companyListOf, titlesOf } from './company-lists.js';
+import { aggregateReadQuery } from './filtered-aggregates.js';
 
 export * from './place-plan-schema.js';
 
@@ -32,6 +33,9 @@ export interface BoundNumber extends PlanNumber {
   readonly total?: {
     readonly relationId: string;
     readonly lineEntityId: string;
+    /** The list the total itself is shown under: who may not read it is told
+     * no sum of its lines. */
+    readonly lineQueryId: string;
     /** Absent: how many lines there are. */
     readonly fieldId?: string;
   };
@@ -124,6 +128,12 @@ export const isPlaceField = (def: unknown, fieldId: string): boolean =>
 export const isMomentField = (def: unknown, fieldId: string): boolean =>
   rows(def, 'dateTimeFields').some((one) => one.fieldId === fieldId);
 
+/** What a list without a filter says. */
+const TRUE = {
+  kind: 'booleanPredicate',
+  schemaVersion: 'v6',
+  value: true,
+};
 /** A total that can be added up here, null for one that cannot, and undefined
  * for a number that a record keeps itself. */
 export function planTotalOf(
@@ -153,9 +163,24 @@ export function planTotalOf(
     (of !== undefined && planTotalOf(def, of) !== undefined)
   )
     return null;
+  const lineEntityId = target(link.sourceEntity);
+  // A design that Customize still writes leaves out what every list has.
+  const list = aggregateReadQuery(
+    {
+      queries: rows(def, 'queries').map((one) => ({
+        lifecycle: 'active',
+        filter: TRUE,
+        ...one,
+      })),
+    } as unknown as Parameters<typeof aggregateReadQuery>[0],
+    lineEntityId,
+    of === undefined ? [] : [of],
+  );
+  if ('status' in list) return null;
   return {
     relationId: String(link.relationId),
-    lineEntityId: target(link.sourceEntity),
+    lineEntityId,
+    lineQueryId: list.queryId,
     ...(total.operator === 'sum' && of !== undefined && { fieldId: of }),
   };
 }
@@ -433,7 +458,12 @@ export function planRests(plan: BoundPlacePlan): EngineRests {
   const first = (all: readonly BoundNumber[]) =>
     all.flatMap(({ path }) => path.slice(0, 1));
   const lists = [
-    ...new Set([plan.listQueryId, plan.tripListQueryId, ...plan.loadQueryIds]),
+    ...new Set([
+      plan.listQueryId,
+      plan.tripListQueryId,
+      ...plan.loadQueryIds,
+      ...numbers.flatMap((one) => one.total?.lineQueryId ?? []),
+    ]),
   ];
   return {
     queryIds: lists,
