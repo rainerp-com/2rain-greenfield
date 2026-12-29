@@ -143,6 +143,11 @@
           "file": "test/postgres/file-jobs-names.test.ts",
           "name": "a maker that a colleague added meanwhile is used, and stays",
           "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/file-jobs-names.test.ts",
+          "name": "a maker that another file made does not hold up taking this one back",
+          "expected": "was added by a file before"
         }
       ]
     },
@@ -178,6 +183,11 @@
         {
           "file": "test/postgres/bulk-rest.test.ts",
           "name": "one by one: in the order of the day that it is booked by",
+          "expected": "Expected values to be strictly deep-equal"
+        },
+        {
+          "file": "test/postgres/bulk-rest.test.ts",
+          "name": "a job of somebody who left the company waits, and its days run",
           "expected": "Expected values to be strictly deep-equal"
         }
       ]
