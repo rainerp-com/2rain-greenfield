@@ -580,7 +580,7 @@ export const DRAFTER_KINDS = {
   },
   addDerivedValue: {
     input: member('addDerivedValue'),
-    guidance: `${SPOKEN_FORMULA_GUIDANCE} ${DERIVED_VALUE_DRAFTER_GUIDANCE}`,
+    guidance: `${DERIVED_VALUE_DRAFTER_GUIDANCE} ${SPOKEN_FORMULA_GUIDANCE}`,
   },
   // BOM-3a: lines can contain another list of the same record type.
   declareStructure: {

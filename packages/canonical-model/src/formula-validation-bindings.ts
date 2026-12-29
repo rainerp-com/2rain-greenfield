@@ -3,7 +3,6 @@ import { resolveValidationPath } from './formula-validation-path.js';
 import { canonicalize } from './canonicalize.js';
 import {
   VALIDATION_POSITION_PROFILE,
-  type ValidationOperand,
   type RuleOperand,
   type RulePredicate,
   type ValidationPredicate,
