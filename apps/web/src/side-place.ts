@@ -22,6 +22,8 @@ export interface LiveDoor {
   readonly name: string;
   /** The sources it answers for, each with the form the catalogue gives it. */
   readonly forms: ReadonlyMap<string, SourceForm>;
+  /** It answers for every other source that has a form. */
+  readonly everyOther?: true;
   handle(
     request: IncomingMessage,
     response: ServerResponse,
@@ -44,12 +46,15 @@ export const doorNamed = (
 
 /** One source as it is served to the person of one request. */
 export type LiveServed = NonNullable<RecordPartAnswer['live']>;
+export interface LiveSources {
+  /** How a source is served, if it is. `form`: what the release declares of it,
+   * for a source no door names. */
+  of(source: string, form?: SourceForm): LiveServed | undefined;
+}
 /** Every source the doors of this person serve. Without a list of talks there
  * is one talk alone, so what stands beside it is not served. */
-export const servedBy = (
-  doors: readonly LiveDoor[],
-): ReadonlyMap<string, LiveServed> =>
-  new Map(
+export const servedBy = (doors: readonly LiveDoor[]): LiveSources => {
+  const served = new Map(
     doors.flatMap(({ name, forms, kept = false, notice }) => {
       const standing = [...forms.values()].find(
         (one) => one.kind === 'standing',
@@ -73,6 +78,22 @@ export const servedBy = (
         );
     }),
   );
+  const other = doors.find(({ everyOther }) => everyOther);
+  return {
+    of: (source, form) =>
+      served.get(source) ??
+      (other && form && !doors.some(({ forms }) => forms.has(source))
+        ? {
+            form,
+            door: other.name,
+            many: false,
+            fixed: true,
+            ...(form.kind === 'standing' &&
+              form.called && { called: form.called }),
+          }
+        : undefined),
+  };
+};
 
 const STYLES = `
 .side-toggle{display:inline-flex;align-items:center;gap:6px;height:32px;min-height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--ink);font:500 13px/1 var(--f-ui);cursor:pointer}
@@ -130,7 +151,7 @@ const SHELL_ACCOUNT = '<details class="shell-account">';
 export interface SidePlace {
   readonly place: SidePlaceParts;
   /** What is served to this person. A part of anything else is not there. */
-  readonly served: ReadonlyMap<string, LiveServed>;
+  readonly served: LiveSources;
 }
 
 const toggle = (
@@ -143,7 +164,7 @@ const toggle = (
 /** The parts of the place that are served, all of one door: that of the first. */
 const partsOf = ({ place, served }: SidePlace) => {
   const parts = place.parts.flatMap(({ source, title }) => {
-    const one = served.get(source);
+    const one = served.of(source);
     return one ? [{ ...one, source, title }] : [];
   });
   return parts.filter(({ door }) => door === parts[0]!.door);

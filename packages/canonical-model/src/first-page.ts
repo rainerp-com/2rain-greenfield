@@ -301,16 +301,19 @@ export function firstPageProblem(
         subject: page.roleKey,
         rule: `Nobody has the role “${page.roleKey}” any more. Take its first page off first.`,
       };
-    const gone = page.parts.find((one) => !known.has(firstPagePartKey(one)));
+    // What an engine gives is idle once it is gone, as in a part of a record
+    // page: it is not there, and stops no other change.
+    const gone = page.parts.find(
+      (one): one is Exclude<FirstPagePart, { kind: 'known' }> =>
+        one.kind !== 'known' && !known.has(firstPagePartKey(one)),
+    );
     if (gone)
       return {
         subject: page.roleKey,
         rule:
           gone.kind === 'late'
             ? `The first page of “${role}” shows what is late, and no stage would have a day it must be done by. Take Late off that page first.`
-            : gone.kind === 'known'
-              ? `The first page of “${role}” shows something the system would no longer tell. Take that part off the page first.`
-              : `The first page of “${role}” shows ${names.get(gone.surface) ? `“${names.get(gone.surface)!}”` : 'a part'} in a way that would no longer be there. Take that part off the page first.`,
+            : `The first page of “${role}” shows ${names.get(gone.surface) ? `“${names.get(gone.surface)!}”` : 'a part'} in a way that would no longer be there. Take that part off the page first.`,
       };
   }
   return null;

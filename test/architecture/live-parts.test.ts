@@ -1,0 +1,104 @@
+/**
+ * CHAT-BLOCK-1: the blocks for a talk, for what runs and for tasks know no
+ * engine, and what is done there at the press changes no record. Read from the
+ * source; nothing is run.
+ */
+import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { LIVE_PARTS_SCRIPT } from '../../apps/web/src/live-parts-client.js';
+import {
+  ACT_CATALOGUE,
+  engineProviderKeys,
+  FORM_ACTS,
+  STEP_CATALOG,
+} from '../../packages/canonical-model/src/index.js';
+
+const BLOCKS = [
+  'apps/web/src/live-parts.ts',
+  'apps/web/src/live-parts-client.ts',
+  'apps/web/src/live-door.ts',
+  'apps/web/src/side-place.ts',
+  'packages/canonical-model/src/source-forms.ts',
+  'packages/canonical-model/src/form-acts.ts',
+  'packages/postgres-provider/src/form-act-engines.ts',
+];
+const read = (path: string) => readFileSync(path, 'utf8');
+/** Without what is written for people who read the code. */
+const code = (path: string) =>
+  read(path)
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, '')
+    .replaceAll(/(?<![:'"])\/\/[^\n]*/gu, '');
+
+test('no block names an engine, by its key, by its file or by what it is about', () => {
+  const engines = engineProviderKeys();
+  assert.ok(engines.includes('northstar.aichats'));
+  for (const path of BLOCKS) {
+    const text = code(path);
+    for (const key of engines)
+      assert.ok(!text.includes(key), `${path} names ${key}`);
+    assert.doesNotMatch(
+      text,
+      /assistant|employee|\bai\b|ai-chats|agent|work-?log|workflow|northstar\.app/iu,
+      path,
+    );
+    assert.doesNotMatch(text, /from '[^']*-source(?:-read)?\.js'/u, path);
+  }
+});
+
+test('one catalogue in two files: no act stands in both, each says what it does and refuses in words', () => {
+  assert.equal(ACT_CATALOGUE.reviewed, STEP_CATALOG);
+  assert.equal(ACT_CATALOGUE.atOnce, FORM_ACTS);
+  for (const [kind, act] of Object.entries(FORM_ACTS)) {
+    assert.ok(!Object.hasOwn(STEP_CATALOG, kind), `${kind} stands in both`);
+    assert.ok(act.does && act.again && act.refusals.gone, kind);
+    assert.ok(['talk', 'list'].includes(act.changes), kind);
+  }
+});
+
+test('no act that is done at the press can change a record', () => {
+  // What a half is handed has no way to an operation.
+  const engines = code('packages/postgres-provider/src/form-act-engines.ts');
+  assert.doesNotMatch(engines, /[Oo]peration|mediation|confirmation|gateway/u);
+  // Nor does the door reach one, or a file that registers such a half.
+  const halves = [
+    'apps/web/src/live-door.ts',
+    ...globSync('{apps,packages}/*/src/**/*.ts').filter(
+      (path) =>
+        !path.endsWith('form-act-engines.ts') &&
+        read(path).includes('registerFormActs('),
+    ),
+  ];
+  for (const path of halves)
+    assert.doesNotMatch(
+      code(path),
+      /operationGateway|semantic-operation-gateway|commitConfirmedSteps|issueConfirmation|stepEngines/u,
+      path,
+    );
+});
+
+test('words are text and nothing else, and reading again is no activity', () => {
+  assert.doesNotMatch(
+    LIVE_PARTS_SCRIPT,
+    /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|srcdoc|DOMParser/u,
+  );
+  // Every address a link gets went through the one look at it.
+  for (const [, given] of LIVE_PARTS_SCRIPT.matchAll(/\.href = ([^;]+);/gu))
+    assert.match(given!, /^(?:page\(|'\/\?customize')/u);
+  assert.doesNotMatch(LIVE_PARTS_SCRIPT, /location\.(?:href|assign|replace)/u);
+  // A sign-in lives on by a page a person opens and by a press on a form, which
+  // carry these marks (`pilot-composition-root.ts`). A talk sends neither.
+  const activity = read('apps/api/src/pilot-composition-root.ts');
+  assert.match(activity, /foreground:[\s\S]{0,200}sec-fetch-user/u);
+  assert.match(activity, /foreground:[\s\S]{0,300}x-rain-fragment/u);
+  assert.doesNotMatch(LIVE_PARTS_SCRIPT, /x-rain-fragment|sec-fetch-user/u);
+});
+
+test('the hand-drawn panel and its exception are gone', () => {
+  assert.deepEqual(globSync('apps/web/src/*assistant-panel*'), []);
+  assert.doesNotMatch(
+    read('.agents/skills/ux-grammar/SKILL.md'),
+    /assistant-panel/u,
+  );
+});

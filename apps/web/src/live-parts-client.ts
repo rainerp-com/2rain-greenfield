@@ -33,7 +33,9 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const door = root.dataset.liveDoor;
   // Many talks that are kept, side by side. Without it there is one talk, that
   // lives as long as the server remembers it.
-  const KEPT = root.hasAttribute('data-live-many');
+  /** One talk, that of the page: of its record, or of the person. */
+  const FIXED = root.hasAttribute('data-live-fixed');
+  const KEPT = FIXED || root.hasAttribute('data-live-many');
   const ONE = root.dataset.liveOne || 'talk';
   const MANY = root.dataset.liveSeveral || 'talks';
   const element = (tag, text, cls) => {
@@ -44,7 +46,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   };
   const spares = {};
   const spare = (name) => {
-    const node = element(name === 'who' ? 'select' : name.endsWith('form') ? 'form' : 'div');
+    const node = element(name === 'who' ? 'select' : name === 'find' ? 'input' : name.endsWith('form') ? 'form' : 'div');
     if (name.endsWith('form')) {
       const field = node.appendChild(element(name === 'form' ? 'textarea' : 'input'));
       field.name = name === 'name-form' ? 'name' : 'title';
@@ -58,6 +60,15 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       if (at) return at;
     }
     return (spares[name] ??= spare(name));
+  };
+  /** The source of a part of this kind here, for the door. */
+  const sourceOf = (...kinds) => {
+    for (const kind of kinds)
+      for (const one of holders) {
+        const at = one.querySelector('[data-live-part=' + kind + ']');
+        if (at) return at.dataset.liveSource;
+      }
+    return undefined;
   };
   /** Whether a company put this one here. */
   const has = (kind) => holders.some((one) => one.querySelector('[data-live-part=' + kind + ']'));
@@ -78,7 +89,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     spend.hidden = amount <= 0;
     spend.textContent = amount <= 0 ? '' : amount < 0.01 ? 'This conversation has used less than USD 0.01.' : 'This conversation has used USD ' + amount.toFixed(2) + '.';
   };
-  const key = 'live-' + door + (DOCK ? '' : '-page');
+  const key = 'live-' + door + (DOCK ? '' : '-' + root.dataset.liveWith);
   const read = (suffix) => {
     try { return sessionStorage.getItem(key + suffix); } catch { return null; }
   };
@@ -93,7 +104,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const kept = () => KEPT && !who;
   /** Where the number of the talk on the screen is remembered. */
   const slot = () => (kept() ? '-chat' : '');
-  let conversation = read(slot());
+  let conversation = FIXED ? 'page' : read(slot());
   let running = false;
   let pending = null;
   let started = 0;
@@ -140,7 +151,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const post = (action, body, signal) => fetch('/?' + door + '=' + action, {
     method: 'POST',
     headers: { ...(csrf ? { 'x-erp-csrf': csrf } : {}), 'content-type': 'application/json', ['x-northstar-' + door]: '1' },
-    body: JSON.stringify({ screen: { surfaceId: new URLSearchParams(location.search).get('surface') }, ...body, page: location.search }),
+    body: JSON.stringify({ source: action === 'list' ? sourceOf('standing', 'ticks', 'talk') : action === 'tick' ? sourceOf('ticks') : action === 'stop' || action === 'stopAll' ? sourceOf('standing', 'talk') : sourceOf('talk'), screen: screenNow() || { surfaceId: null }, ...body, page: root.dataset.livePage || location.search }),
     keepalive: action === 'ask' || action === 'say',
     signal,
   });
@@ -153,10 +164,11 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
    * nothing is shown that was read before. */
   const closed = (status) => status === 401 || status === 403 || status === 404;
   const gone = () => {
+    // First what was read, whatever else may fail.
+    clear();
     chats = [];
     tasks = [];
     if (KEPT) { showList(); showTasks(); }
-    clear();
     showTalk();
   };
   /** Only a page of our own; words can name no other. */
@@ -405,7 +417,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   const other = (event) => {
     const box = log.appendChild(element('section', null, 'live-other'));
     box.setAttribute('data-live-other', '');
-    box.appendChild(element('p', [event.who, event.at].filter(Boolean).join(' · '), 'live-muted'));
+    box.appendChild(element('p', [event.who, Date.parse(event.at) ? new Date(event.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''].filter(Boolean).join(' · '), 'live-muted'));
     box.appendChild(element('div', event.text, 'live-words'));
   };
   const display = (event) => {
@@ -611,7 +623,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   /** The open chat, live for as long as something is done in it. */
   const follow = async (missing = 0) => {
     const owner = conversation;
-    if (!owner || !kept() || document.hidden) return;
+    if (!owner || !kept() || document.hidden || (FIXED && !has('talk'))) return;
     const version = generation;
     watching?.abort();
     const mineOnly = watching = new AbortController();
@@ -636,8 +648,14 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     // Of another person or company, or not begun yet.
     // The next page can be faster than the word that begins a chat.
     if (!there && missing < 4) { setTimeout(() => { if (version === generation && !watching) follow(missing + 1); }, 500); return; }
-    if (!there && !sending.length) { conversation = null; remember('-chat', null); clear(); showTalk(); }
-    poll();
+    if (!there && !sending.length) { if (!FIXED) { conversation = null; remember('-chat', null); } clear(); showTalk(); }
+    if (FIXED) again(); else poll();
+  };
+  /** The door of such a talk holds nothing open: it is asked again. */
+  let later = null;
+  const again = () => {
+    clearTimeout(later);
+    later = document.hidden ? null : setTimeout(() => { if (!watching) follow(); }, 5000);
   };
   const take = (event) => {
     if (event.type === 'again') {
@@ -646,7 +664,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     } else if (event.type === 'entry') {
       shown += 1;
       const { entry } = event;
-      if (entry.type === 'said') {
+      if (entry.type === 'said' || entry.type === 'other') {
         const at = sending.findIndex((one) => one.text === entry.text);
         if (at >= 0) sending.splice(at, 1)[0].node.remove();
       }
@@ -672,6 +690,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (!KEPT) return;
     root.toggleAttribute('data-live-one', !kept());
     if (!kept()) return;
+    if (FIXED) { part('empty').hidden = shown > 0 || sending.length > 0; return; }
     const listed = chats.find((one) => one.id === conversation);
     const now = state || listed;
     part('name').textContent = !conversation ? 'New ' + ONE : listed?.name || state?.name || 'New ' + ONE;
@@ -808,7 +827,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
         for (const one of folded ? all.slice(0, SHORT) : all) {
           const row = list.appendChild(element('li'));
           row.setAttribute('data-chat', one.id);
-          const open = keyed(row.appendChild(button(null, 'live-chat', () => openChat(one.id))), one.id);
+          // Without a talk of its own a row is only read.
+          const open = keyed(row.appendChild(FIXED ? element('div', null, 'live-row') : button(null, 'live-chat', () => openChat(one.id))), one.id);
           open.appendChild(element('span', one.name, 'live-chat-name'));
           const by = one.leadId && nameNow(one.leadId);
           open.appendChild(element('span', one.says + ' · ' + ago(one.lastAt) + (by ? ' · opened by ' + by : ''), 'live-muted'));
@@ -828,7 +848,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     const needs = chats.filter(({ group }) => group === 'needsYou').length;
     const works = chats.filter(({ group }) => group === 'working').length;
     part('stop-all').hidden = needs + works === 0;
-    for (const badge of [toggle.querySelector('[data-live-badge]'), part('needs')]) {
+    // On a page there is no button in the top bar, and so no number on it.
+    for (const badge of [toggle.querySelector('[data-live-badge]'), part('needs')].filter(Boolean)) {
       badge.hidden = needs === 0;
       badge.textContent = needs === 0 ? '' : String(needs);
       badge.setAttribute('aria-label', needs === 1 ? '1 ' + ONE + ' needs you' : needs + ' ' + MANY + ' need you');
@@ -927,14 +948,16 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   let polls = 0;
   /** What the list shows; then again after a while. */
   const poll = async () => {
-    if (!KEPT) return;
+    if (!KEPT || (FIXED && !has('standing') && !has('ticks'))) return;
     clearTimeout(polling);
     polling = null;
     const round = ++polls;
     if (document.hidden) return;
-    let went = true;
-    try {
-      const answer = await wants('list', { ticks: !root.hidden && has('ticks') });
+    // Only the asking may fail: a fault in the showing is not a lost connection.
+    let answer = null;
+    try { answer = await wants('list', { ticks: !root.hidden && has('ticks'), ticksSource: sourceOf('ticks') }); } catch { /* It asks again. */ }
+    const went = answer !== null;
+    if (went) {
       if (round !== polls) return;
       chats = answer.rows;
       if (answer.ticks) { tasks = answer.ticks; showTasks(); }
@@ -942,7 +965,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
       const own = chats.find((one) => one.id === conversation);
       // Something happened in the open chat while nobody was looking.
       if (own && kept() && !watching && state && !root.hidden && (own.now === 'working' || own.now === 'stopping' || own.lastAt > state.lastAt)) follow();
-    } catch { went = false; }
+    }
     if (round !== polls) return;
     const alive = chats.some(({ group }) => group === 'needsYou' || group === 'working');
     if (!root.hidden || alive) polling = setTimeout(poll, !went ? 5000 : root.hidden ? 15000 : 2500);
@@ -989,7 +1012,7 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
     if (KEPT) { poll(); if (!watching) follow(); }
   };
   const load = () => {
-    conversation = read(slot());
+    conversation = FIXED ? 'page' : read(slot());
     if (kept()) { input.value = read(draftOf(conversation)) || ''; showTalk(); }
     else if (conversation) restore(conversation, generation);
     wake();
@@ -1144,10 +1167,10 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
 
   const side = document.querySelector('[data-side-place]');
   if (side) place(side, [side], document.querySelector('[data-side-toggle]'));
-  // What stands on the page itself, by its door.
+  // What stands on the page itself, by its door and what belongs together.
   const doors = new Map();
   for (const one of document.querySelectorAll('[data-live-holder]'))
-    doors.set(one.dataset.liveDoor, [...(doors.get(one.dataset.liveDoor) || []), one]);
+    doors.set(one.dataset.liveDoor + ' ' + one.dataset.liveWith, [...(doors.get(one.dataset.liveDoor + ' ' + one.dataset.liveWith) || []), one]);
   for (const holders of doors.values()) place(holders.find((one) => one.dataset.liveHolder === 'talk') || holders[0], holders, null);
 })();`;
 

@@ -194,6 +194,8 @@ export interface RecordPartAnswer {
     readonly form: SourceForm;
     readonly door: string;
     readonly many: boolean;
+    /** One talk, that of the page: of its record, or of the person. */
+    readonly fixed?: true;
     readonly called?: readonly [string, string];
     readonly notice?: string | undefined;
   };

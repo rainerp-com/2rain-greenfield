@@ -148,6 +148,8 @@ export type FirstPageShown =
       readonly label: string;
       readonly source: string;
       readonly live: NonNullable<RecordPartAnswer['live']>;
+      /** The company this page is open in. */
+      readonly company: string;
     };
 
 /** One family of sentences for what a number or its rows do not say. */

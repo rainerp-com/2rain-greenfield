@@ -86,6 +86,7 @@ import './ready-to-bill-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
+import './work-log-source-read.js';
 import './repeat-months-read.js';
 import { figuresOfRecord } from './engine-figure-read.js';
 import { createSourceListReader } from './engine-source-list.js';

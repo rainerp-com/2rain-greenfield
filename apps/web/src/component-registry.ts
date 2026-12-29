@@ -6268,7 +6268,12 @@ export function firstPageBody(
         return [
           'panel',
           `<section class="panel" data-first-page-part="${escapeHtml(part.key)}" aria-label="${escapeHtml(part.label)}"><h2>${escapeHtml(part.label)}</h2>${renderLivePart(
-            { ...part.live, source: part.source, title: part.label },
+            {
+              ...part.live,
+              source: part.source,
+              title: part.label,
+              page: `?company=${part.company}`,
+            },
             `live-${part.key}`.replaceAll(/[^a-z0-9-]/giu, '-'),
           )}</section>`,
         ];

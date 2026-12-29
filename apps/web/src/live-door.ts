@@ -1,0 +1,361 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import type { EngineRow } from '../../../packages/postgres-provider/src/engine-source-reads.js';
+import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
+import type {
+  FormActAsk,
+  FormActs,
+} from '../../../packages/postgres-provider/src/form-act-engines.js';
+import type { ProvidedSource } from '../../../packages/canonical-model/src/engine-sources.js';
+import {
+  FORM_ACTS,
+  type FormActKind,
+} from '../../../packages/canonical-model/src/form-acts.js';
+import type { SourceForm } from '../../../packages/canonical-model/src/source-forms.js';
+import type {
+  AuthenticatedRequestRuntimeEntryAdapter,
+  RequestRuntimeView,
+} from '../../../packages/runtime/src/request-runtime-view.js';
+import type { SemanticQueryGateway } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import type { LiveDoor } from './side-place.js';
+
+/**
+ * CHAT-BLOCK-1: the general door. Any source of the catalogue that has a form is
+ * live through it, without a line of its own: its rows are asked of the source's
+ * reader with the rights of whoever looks, at every request, and an act is done
+ * by the half its engine registered (`form-act-engines.ts`). It names no source.
+ *
+ * It holds nothing open: a page that looks asks again after a while. An engine
+ * whose news cannot wait brings a door of its own, with the same answers.
+ */
+export const LIVE_DOOR = 'live';
+/** The newest of a talk or a list; a page says that there is more. */
+const MOST = 200;
+
+export interface LiveDoorOptions {
+  readonly entry: Pick<AuthenticatedRequestRuntimeEntryAdapter, 'run'>;
+  readonly rowsOfRecord: SourceRowsOfRecord;
+  readonly queryGateway: SemanticQueryGateway;
+  readonly formActs: FormActs;
+  readonly sameOrigin: (request: IncomingMessage) => boolean;
+  /** The company of the page, proved for this person now. */
+  readonly company: (
+    view: RequestRuntimeView,
+    page: { readonly surfaceId: string | null; readonly search: string },
+  ) => Promise<{ readonly companyId: string } | null>;
+  /** The type whose records a page shows. */
+  readonly typeOf: (
+    view: RequestRuntimeView,
+    surfaceId: string,
+  ) => string | undefined;
+}
+
+type Body = Readonly<Record<string, unknown>>;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
+const text = (value: unknown, most: number): string | undefined =>
+  typeof value === 'string' && value.length <= most ? value : undefined;
+
+async function readBody(request: IncomingMessage): Promise<Body> {
+  if (
+    !String(request.headers['content-type'] ?? '').startsWith(
+      'application/json',
+    )
+  )
+    return {};
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.from(chunk as Buffer);
+    bytes += buffer.byteLength;
+    if (bytes > 32 * 1024) return {};
+    chunks.push(buffer);
+  }
+  try {
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return typeof parsed === 'object' && parsed !== null
+      ? (parsed as Body)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What a page asks for, as the act it is; `watch` and `list` only read. */
+function actOf(what: string, body: Body): [FormActKind, FormActAsk] | null {
+  const rowId = text(body.task ?? body.conversation, 200);
+  const row = rowId === undefined ? {} : { rowId };
+  switch (what) {
+    case 'say':
+      return ['say', { text: text(body.text, 4_000)?.trim() ?? '' }];
+    case 'decide':
+      return [
+        'answer',
+        {
+          ...(text(body.planId, 200) && { rowId: text(body.planId, 200)! }),
+          yes: body.approve === true,
+          digest: text(body.digest, 200) ?? '',
+        },
+      ];
+    case 'stop':
+      return ['stop', row];
+    case 'stopAll':
+      return ['stopAll', {}];
+    case 'tick':
+      switch (body.do) {
+        case 'add':
+          return ['add', { text: text(body.title, 200)?.trim() ?? '' }];
+        case 'done':
+        case 'reopen':
+          return ['tick', { ...row, done: body.do === 'done' }];
+        case 'drop':
+          return ['drop', row];
+        case 'move':
+          return [
+            'reorder',
+            { ...row, before: text(body.before, 200) ?? null },
+          ];
+        default:
+          return null;
+      }
+    default:
+      return null;
+  }
+}
+
+interface LiveRow {
+  readonly rowId: string;
+  readonly values: EngineRow;
+}
+const at = (row: LiveRow, ref: { readonly columnId: string } | undefined) =>
+  (ref && row.values[ref.columnId]) ?? '';
+
+/** One entry of a talk as every door tells it. Who said it stands with it, so
+ * nobody's words are taken for those of the person who looks. */
+const entryOf = (
+  form: Extract<SourceForm, { kind: 'talk' }>,
+  row: LiveRow,
+): Readonly<Record<string, unknown>> =>
+  at(row, form.entry) === 'mine'
+    ? { type: 'said', text: at(row, form.words) }
+    : {
+        type: 'other',
+        who: at(row, form.by),
+        at: at(row, form.when),
+        text: at(row, form.words),
+      };
+
+export function createLiveDoor(options: LiveDoorOptions): LiveDoor {
+  const json = (response: ServerResponse, status: number, body?: unknown) => {
+    response.statusCode = status;
+    response.setHeader('cache-control', 'no-store');
+    if (body !== undefined)
+      response.setHeader('content-type', 'application/json; charset=utf-8');
+    response.end(body === undefined ? undefined : JSON.stringify(body));
+    return true;
+  };
+
+  return {
+    name: LIVE_DOOR,
+    forms: new Map(),
+    everyOther: true,
+    async handle(request, response, url) {
+      const what = url.searchParams.get(LIVE_DOOR) ?? '';
+      if (
+        request.method !== 'POST' ||
+        request.headers[`x-northstar-${LIVE_DOOR}`] !== '1' ||
+        !options.sameOrigin(request)
+      )
+        return json(response, 403);
+      const body = await readBody(request);
+      const answer = await options.entry
+        .run({ headers: request.headers }, (view) => work(view, what, body))
+        .catch((error: unknown) => {
+          if (
+            (error as { name?: string }).name === 'AuthenticationRequiredError'
+          )
+            return { status: 401 };
+          throw error;
+        });
+      if ('lines' in answer) {
+        response.setHeader(
+          'content-type',
+          'application/x-ndjson; charset=utf-8',
+        );
+        response.setHeader('cache-control', 'no-store');
+        response.end(
+          answer.lines.map((one) => `${JSON.stringify(one)}\n`).join(''),
+        );
+        return true;
+      }
+      return json(
+        response,
+        answer.status,
+        'body' in answer ? answer.body : undefined,
+      );
+    },
+  };
+
+  async function work(
+    view: RequestRuntimeView,
+    what: string,
+    body: Body,
+  ): Promise<
+    | { readonly status: number; readonly body?: unknown }
+    | { readonly lines: readonly unknown[] }
+  > {
+    const known = (id: unknown): ProvidedSource | undefined =>
+      (view.engines?.sources ?? []).find(
+        (one) => one.sourceId === id && one.form,
+      );
+    // A source that no page of the design shows any more is served to nobody.
+    const source = known(body.source);
+    if (!source) return { status: 404 };
+    const screen = body.screen as
+      | { readonly surfaceId?: unknown; readonly recordId?: unknown }
+      | null
+      | undefined;
+    const surfaceId = text(screen?.surfaceId, 512) ?? null;
+    const recordId = text(screen?.recordId, 64);
+    const company = await options.company(view, {
+      surfaceId,
+      search: text(body.page, 2_000) ?? '',
+    });
+    if (!company) return { status: 404 };
+    const entityId = surfaceId ? options.typeOf(view, surfaceId) : undefined;
+    // What is about the person alone needs no record; anything else has one.
+    const record =
+      source.rows === 'mine'
+        ? null
+        : entityId && recordId && UUID.test(recordId)
+          ? { entityId, recordId }
+          : undefined;
+    if (record === undefined) return { status: 404 };
+    const rowsOf = ({ sourceId }: ProvidedSource) =>
+      options.rowsOfRecord(view, {
+        sourceId,
+        company: company.companyId,
+        ...record,
+        most: MOST,
+      });
+    const read = await rowsOf(source);
+    // A right that is missing, or ended while the page was open.
+    if (!read) return { status: 404 };
+    const form = source.form!;
+    if (what === 'watch')
+      return form.kind === 'talk'
+        ? { lines: talkLines(form, read.rows, body) }
+        : { status: 404 };
+    if (what === 'list') {
+      const ticks = body.ticks === true ? known(body.ticksSource) : undefined;
+      const beside =
+        ticks && ticks !== source ? (await rowsOf(ticks))?.rows : read.rows;
+      return {
+        status: 200,
+        body: {
+          rows: form.kind === 'standing' ? standingRows(form, read.rows) : [],
+          ...(ticks?.form?.kind === 'ticks' && {
+            ticks: tickRows(ticks.form, beside ?? []),
+          }),
+        },
+      };
+    }
+    const asked = actOf(what, body);
+    if (!asked) return { status: 404 };
+    const [act, ask] = asked;
+    const refused = (reason: string) => ({
+      status: 409,
+      body: {
+        text:
+          (FORM_ACTS[act].refusals as Readonly<Record<string, string>>)[
+            reason
+          ] ?? FORM_ACTS[act].refusals.gone,
+      },
+    });
+    const half = (form.takes as readonly string[]).includes(act)
+      ? options.formActs(source.provider, act)
+      : undefined;
+    if (!half) return { status: 404 };
+    if (ask.text === '') return refused('nothing');
+    // A row is acted on only by who was given it: by the source's own reader.
+    if (
+      ask.rowId !== undefined &&
+      !read.rows.some(({ rowId }) => rowId === ask.rowId)
+    )
+      return refused('gone');
+    const no = await half(
+      {
+        view,
+        company: company.companyId,
+        sourceId: source.sourceId,
+        record,
+      },
+      ask,
+    );
+    if (no) return refused(no.refused);
+    if (what === 'say') return { status: 200, body: { id: 'page' } };
+    if (what !== 'tick') return { status: 204 };
+    const now = await rowsOf(source);
+    return form.kind === 'ticks'
+      ? { status: 200, body: { ticks: tickRows(form, now?.rows ?? []) } }
+      : { status: 204 };
+  }
+
+  function talkLines(
+    form: Extract<SourceForm, { kind: 'talk' }>,
+    rows: readonly LiveRow[],
+    { after }: Body,
+  ): readonly unknown[] {
+    const had =
+      typeof after === 'number' && Number.isSafeInteger(after) && after >= 0
+        ? after
+        : 0;
+    // Fewer than the page has: it is about something older. All again.
+    const again = had > rows.length;
+    const last = rows.at(-1);
+    return [
+      ...(again ? [{ type: 'again' }] : []),
+      ...rows
+        .slice(again ? 0 : had)
+        .map((row) => ({ type: 'entry', entry: entryOf(form, row) })),
+      {
+        type: 'state',
+        group: 'resting',
+        says: '',
+        now: 'resting',
+        rests: true,
+        step: null,
+        pending: null,
+        did: null,
+        leadId: null,
+        lastAt: (last && Date.parse(at(last, form.when))) || 0,
+      },
+    ];
+  }
+}
+
+const standingRows = (
+  form: Extract<SourceForm, { kind: 'standing' }>,
+  rows: readonly LiveRow[],
+) =>
+  rows.map((row) => ({
+    id: row.rowId,
+    leadId: null,
+    name: at(row, form.name),
+    group: at(row, form.group),
+    says: at(row, form.says),
+    now: at(row, form.group),
+    lastAt: Date.parse(at(row, form.since)) || 0,
+  }));
+const tickRows = (
+  form: Extract<SourceForm, { kind: 'ticks' }>,
+  rows: readonly LiveRow[],
+) =>
+  rows.map((row) => ({
+    taskId: row.rowId,
+    title: at(row, form.title),
+    state: at(row, form.state),
+    note: at(row, form.note) || null,
+    waitsFor: [],
+    stuck: false,
+    runId: null,
+  }));

@@ -53,7 +53,7 @@ import {
   type StepButtonGateway,
 } from './step-button.js';
 import { isSourceForm } from '../../../packages/canonical-model/src/source-forms.js';
-import type { LiveServed } from './side-place.js';
+import type { LiveSources } from './side-place.js';
 import type { TaxReasons } from '../../../packages/canonical-model/src/tax-answer-words.js';
 import { MOVE_TIMELINE, proposedDates } from './timeline-chart.js';
 import {
@@ -1405,7 +1405,7 @@ export interface SurfaceRuntimeGateways {
   /** BOOKS-MONTH-1: the cash flow statement of one company. */
   /** CHAT-BLOCK-1: the sources whose rows are live for the person of this
    * request, each with its door. What is not in it has no part on a page. */
-  readonly live?: () => Promise<ReadonlyMap<string, LiveServed>>;
+  readonly live?: () => Promise<LiveSources>;
   /** AI-BASE-1: the limits of one company's AI; only where chats are kept. */
   readonly aiLimits?: (
     view: RuntimeViewContract.RequestRuntimeView,
@@ -2073,7 +2073,11 @@ async function readKnownParts(
   );
   const served = formed.size ? await gateways.live?.() : undefined;
   const live = [...formed].flatMap((source): RecordPartAnswer[] => {
-    const one = served?.get(source);
+    const one = served?.of(
+      source,
+      at.view.engines?.sources.find(({ sourceId }) => sourceId === source)
+        ?.form,
+    );
     return one ? [{ source, columns: [], rows: [], say: [], live: one }] : [];
   });
   return { known: [...engines, ...entries, ...live], shows };
@@ -19355,17 +19359,17 @@ async function shownPart(
 ): Promise<FirstPageShown | 'noCompany' | null> {
   const key = firstPagePartKey(stored);
   if (stored.kind === 'known') {
-    const live = (await gateways.live?.())?.get(stored.source);
-    if (!live || live.form.kind !== stored.show) return null;
-    if (!company) return 'noCompany';
-    const { label } =
+    const { label, form } =
       view.engines?.sources.find(
         ({ sourceId }) => sourceId === stored.source,
       ) ?? {};
+    const live = (await gateways.live?.())?.of(stored.source, form);
+    if (!live || live.form.kind !== stored.show) return null;
+    if (!company) return 'noCompany';
     // The source is gone from the design: nothing says what this would be.
     return label === undefined
       ? null
-      : { kind: 'known', key, label, source: stored.source, live };
+      : { kind: 'known', key, label, source: stored.source, live, company };
   }
   const part = stored.kind === 'late' ? lateCard(surfaces) : stored;
   if (!part) return null;
@@ -21584,6 +21588,14 @@ export async function assistantCompany(
     : undefined;
   const landing = landingSurface(manifest.navigation, manifest.surfaces);
   if (page.surfaceId && !own) return null;
+  // A role's page says its company itself.
+  const named = own ? null : url().searchParams.get('company');
+  if (named) {
+    const found = (await openAccountsCompanies(view, queryGateway)).find(
+      ({ recordId }) => recordId === named,
+    );
+    return found ? { companyId: found.recordId, label: found.label } : null;
+  }
   if (own) {
     const query = registeredSemanticQueryFromPinnedView(
       view,

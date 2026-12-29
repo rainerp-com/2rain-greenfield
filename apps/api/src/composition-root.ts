@@ -53,6 +53,7 @@ import {
 } from '@north-star/postgres-provider/workflow-worker';
 import {
   assistantCompany,
+  liveDoorOver,
   createSurfaceRuntimeServer,
   mapDisplayOrigins,
 } from '@north-star/web/app-server';
@@ -484,7 +485,7 @@ export async function startComposedApplication(
         selectedDemoActor: localDemoActor,
         requestWork: createRequestWorkProbe(),
         ...(runtime.documents ? { documents: runtime.documents } : {}),
-        ...(assistant ? { live: [assistant] } : {}),
+        live: [...(assistant ? [assistant] : []), liveDoorOver(runtime)],
         ...(options.formFill
           ? { formFill: formFillEndpoint(runtime, options.formFill) }
           : {}),

@@ -57,7 +57,7 @@ export const FORM_ACTS = {
       changed: 'This was answered already, or it changed. Look at it again.',
     },
   ),
-  takeBack: entry(
+  undoLast: entry(
     'talk',
     'The person asks that the last thing done here is undone, by the undo of the gateway.',
     'It is undone once.',
@@ -89,7 +89,7 @@ export const FORM_ACTS = {
     over: 'This was already over, or was opened again. Look at the list.',
   }),
   drop: entry('ticks', 'It is not to be done any more.', 'It is dropped once.'),
-  move: entry(
+  reorder: entry(
     'ticks',
     'It stands before another one.',
     'It stands where it was put last.',

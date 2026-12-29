@@ -1,0 +1,456 @@
+// postgres-suite: postgres-900 (estimate 240 s)
+/**
+ * CHAT-BLOCK-1 in Chromium, on a record type and an engine that no line of the
+ * program names (`live-parts-fixture.ts`). By clicking in Customize the owner
+ * puts the harbour radio on a mooring's page as a talk, and takes it off again.
+ * A role's page holds a person's pumps, their errands and their chats with the
+ * AI. Ana and Ben open the same pages: each has their own, and the radio has the
+ * calls of both, each with who made it. A second company has none of it. Ben's
+ * right ends while his page is open: the next reading shows nothing.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import test from 'node:test';
+
+import { chromium, type Locator, type Page } from '@playwright/test';
+
+import { startComposedApplication } from '../../apps/api/src/composition-root.js';
+import {
+  AI_CHATS_SOURCE,
+  AI_TALK_SOURCE,
+} from '../../packages/canonical-model/src/ai-chats-source.js';
+import type { CustomizationPatch } from '../../packages/customization/src/index.js';
+import type { ModelAdapter } from '../../packages/operations-agent/src/index.js';
+import { trustedContextForRequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
+import { COMPANY, worldOver, type DemoActor } from '../agent/agent-world.js';
+import { installableRelease } from '../helpers/combined-business.js';
+import {
+  callers,
+  ERRANDS,
+  MOORINGS,
+  PUMPS,
+  RADIO,
+  said as calls,
+} from '../helpers/live-parts-fixture.js';
+import {
+  LINEAGE_INSTALL_VOLUME,
+  withEphemeralPostgres,
+} from '../helpers/postgres.js';
+
+const N = 'northstar.app:';
+const ROLE = 'harbour';
+/** What a person types is never markup, wherever it is shown. */
+const NASTY =
+  '<img src=x onerror="document.title=1"> [go](javascript:1) </script>';
+
+/** The made-up model says back what it heard. */
+const echo: ModelAdapter = {
+  modelId: 'made-up',
+  next({ conversation, onText }) {
+    const last = conversation.findLast(({ role }) => role === 'user')!;
+    const heard = (last.role === 'user' ? last.text : '')
+      .split('\n\nContext (JSON)')[0]!
+      .split('\n\n')
+      .at(-1)!;
+    onText?.(`Heard: ${heard}`);
+    return Promise.resolve({
+      text: `Heard: ${heard}`,
+      toolCalls: [],
+      stop: 'end' as const,
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
+    });
+  },
+};
+
+function harbour(): CustomizationPatch[] {
+  const chain: unknown[] = [
+    {
+      kind: 'addRecordType',
+      label: 'Moorings',
+      companyOwnership: 'entityOwned',
+      fields: [{ label: 'Name', type: 'text', required: true }],
+    },
+    {
+      kind: 'saveStaffRole',
+      role: {
+        roleKey: ROLE,
+        label: 'Harbour',
+        applicationPermissions: [`${N}permission.${MOORINGS}_read`],
+      },
+    },
+    {
+      kind: 'declareFirstPage',
+      roleKey: ROLE,
+      parts: [
+        `known ${PUMPS} as standing`,
+        `known ${AI_CHATS_SOURCE} as standing`,
+        `known ${AI_TALK_SOURCE} as talk`,
+        `known ${ERRANDS} as ticks`,
+      ],
+    },
+  ];
+  return chain as CustomizationPatch[];
+}
+
+test(
+  'a talk, what runs and tasks on pages of a company nobody named, each person with their own',
+  { timeout: 900_000 },
+  async (t) => {
+    await withEphemeralPostgres(
+      'live-parts',
+      async ({ connection: c, pool }) => {
+        const databaseUrl = `postgresql://${String(c.user)}@${String(c.host)}:${String(c.port)}/${String(c.database)}`;
+        const app = await startComposedApplication({
+          compiledApplication: installableRelease(harbour()),
+          databaseUrl,
+          port: 0,
+          tenantSlug: 'live-parts',
+          assistantModel: () => Promise.resolve(echo),
+        });
+        const world = worldOver(app.runtime, String(c.database), databaseUrl);
+        const browser = await chromium.launch({
+          ...(existsSync('/opt/pw-browsers/chromium')
+            ? { executablePath: '/opt/pw-browsers/chromium' }
+            : existsSync('/usr/bin/google-chrome')
+              ? { channel: 'chrome' }
+              : {}),
+        });
+        try {
+          const { tenantId, environmentId } = app.runtime.identity;
+          const who = (actor: DemoActor) =>
+            app.runtime.entry.run(
+              { headers: { cookie: `northstar-demo-actor=${actor}` } },
+              (view) =>
+                Promise.resolve(
+                  trustedContextForRequestRuntimeView(view).principalId,
+                ),
+            );
+          const ana = await who('manager');
+          const ben = await who('buyer');
+          callers.set(ana, 'Ana');
+          callers.set(ben, 'Ben');
+          // Both have the role whose page this is, beside what they may do.
+          const role = randomUUID();
+          await pool.query(
+            `INSERT INTO platform.current_policy_roles(tenant_id,environment_id,role_id,role_key)
+             VALUES ($1,$2,$3::uuid,'staff-business:' || $4 || ':' || $3::text)`,
+            [tenantId, environmentId, role, ROLE],
+          );
+          for (const person of [ana, ben])
+            await pool.query(
+              `INSERT INTO platform.current_policy_memberships(tenant_id,environment_id,membership_id,principal_id,role_id,legal_entity_id)
+               VALUES ($1,$2,gen_random_uuid(),$3,$4,NULL)`,
+              [tenantId, environmentId, person, role],
+            );
+          const made = async (local: string, input: object) => {
+            const recordId = randomUUID();
+            const done = await world.invoke(`${local}_create`, {
+              recordId,
+              relations: {},
+              ...input,
+            } as never);
+            assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+            return recordId;
+          };
+          const second = await made('legal_entity', {
+            values: {
+              [`${N}field.legal_entity_name`]: 'Second company',
+              [`${N}field.legal_entity_code`]: 'LIVB',
+              [`${N}field.legal_entity_is_default`]: false,
+              [`${N}field.legal_entity_status`]: `${N}option.legal_entity_status_active`,
+            },
+          });
+          const mooring = (name: string, legalEntityId: string = COMPANY) =>
+            made(MOORINGS, {
+              legalEntityId,
+              values: { [`${N}field.${MOORINGS}_name`]: name },
+            });
+          const north = await mooring('North 4');
+          const south = await mooring('South 1');
+          const abroad = await mooring('Abroad 9', second);
+
+          const faults: string[] = [];
+          const as = async (actor: DemoActor) => {
+            const context = await browser.newContext();
+            await context.addCookies([
+              { name: 'northstar-demo-actor', value: actor, url: app.baseUrl },
+            ]);
+            const page = await context.newPage();
+            // A fault of the script is a fault, also where nobody sees it.
+            page.on('pageerror', (error) => faults.push(error.message));
+            page.setDefaultTimeout(20_000);
+            return page;
+          };
+          const [hers, his] = [await as('manager'), await as('buyer')];
+          const open = (page: Page, id: string, company: string = COMPANY) =>
+            page.goto(
+              `${app.baseUrl}/?surface=${N}surface.${MOORINGS}_detail&record=${id}&${N}parameter.${MOORINGS}_get_legal_entity_scope=${company}`,
+            );
+          const home = (page: Page, company: string = COMPANY) =>
+            page.goto(`${app.baseUrl}/?home=${ROLE}&company=${company}`);
+          const part = (page: Page, name: string) =>
+            page.locator('main').getByRole('region', { name, exact: true });
+          const has = async (one: Locator, words: RegExp) => {
+            await one
+              .filter({ hasText: words })
+              .waitFor()
+              .catch(async () => {
+                assert.fail(`no ${String(words)}: ${await one.innerText()}`);
+              });
+          };
+          const arrange = async () => {
+            await hers.goto(`${app.baseUrl}/?customize`);
+            const choose = hers.locator('#customize-layout-page');
+            await choose.evaluate((element) => {
+              for (let up: Element | null = element; up; up = up.parentElement)
+                if (up instanceof HTMLDetailsElement) up.open = true;
+            });
+            await choose.selectOption(`${N}surface.${MOORINGS}_detail/detail`);
+            await hers.getByRole('button', { name: 'Choose page' }).click();
+            await hers.waitForLoadState('load');
+          };
+          const publish = async (press: Locator) => {
+            await press.click({ timeout: 180_000 });
+            await hers.waitForLoadState('load', { timeout: 180_000 });
+            for (const step of ['Approve', 'Activate now'] as const) {
+              const button = hers
+                .getByRole('button', { name: step, exact: true })
+                .first();
+              await button.waitFor().catch(async () => {
+                assert.fail(
+                  `no ${step}: ${(await hers.locator('main').innerText()).slice(0, 1500)}`,
+                );
+              });
+              await button.click({ timeout: 180_000 });
+              await hers.waitForLoadState('load', { timeout: 180_000 });
+            }
+          };
+
+          await t.test(
+            'by clicking: the radio stands on a mooring’s page as a talk',
+            async () => {
+              await open(hers, north);
+              assert.equal(
+                await part(hers, 'Radio of this mooring').count(),
+                0,
+              );
+              await arrange();
+              const offer = hers.locator('[data-part-add] > details').filter({
+                has: hers.locator('> summary', { hasText: /^Harbour radio$/u }),
+              });
+              await offer.locator('> summary').click();
+              await offer
+                .locator('input[name="label"]')
+                .fill('Radio of this mooring');
+              // It is offered as what it is.
+              assert.equal(
+                await offer.locator('select[name="entry:0:show"]').inputValue(),
+                'talk',
+              );
+              await publish(
+                offer.getByRole('button', { name: 'Add to this page' }),
+              );
+              await open(hers, north);
+              await has(
+                part(hers, 'Radio of this mooring'),
+                /Nothing was said yet/u,
+              );
+            },
+          );
+
+          await t.test(
+            'two people on one mooring: the words of both, each with who said it, as text',
+            async () => {
+              await open(his, north);
+              const radio = part(hers, 'Radio of this mooring');
+              await radio.getByLabel('Call the harbour').fill(NASTY);
+              await radio.getByRole('button', { name: 'Send' }).click();
+              await has(radio.locator('[data-live-other]'), /Ana/u);
+              const there = part(his, 'Radio of this mooring');
+              // His page asks again by itself.
+              await has(there.locator('[data-live-other]'), /Ana/u);
+              assert.equal(
+                await there.locator('.live-words').innerText(),
+                NASTY,
+              );
+              assert.equal(await there.locator('img, script, a').count(), 0);
+              await there.getByLabel('Call the harbour').fill('Heard you');
+              await there.getByLabel('Call the harbour').press('Enter');
+              await has(
+                there.locator('[data-live-other]').nth(1),
+                /Ben[\s\S]*Heard you/u,
+              );
+              assert.equal(await there.locator('[data-live-said]').count(), 0);
+              await open(his, south);
+              await has(
+                part(his, 'Radio of this mooring'),
+                /Nothing was said yet/u,
+              );
+              assert.equal(calls.length, 2);
+            },
+          );
+
+          await t.test(
+            'a page of a role: pumps with Stop, errands to tick, each person their own',
+            async () => {
+              await home(hers);
+              await home(his);
+              const pumps = (page: Page) => part(page, 'My pumps');
+              const errands = (page: Page) => part(page, 'My errands');
+              await has(pumps(hers), /Working[\s\S]*North pump[\s\S]*Pumping/u);
+              await pumps(hers)
+                .getByRole('button', { name: 'Stop North pump' })
+                .click();
+              await has(pumps(hers), /Done[\s\S]*North pump[\s\S]*Stopped/u);
+              await errands(hers).getByLabel('New task').fill('Buy rope');
+              await errands(hers).getByLabel('New task').press('Enter');
+              await errands(hers)
+                .getByRole('checkbox', { name: 'Buy rope' })
+                .click();
+              await has(errands(hers), /Over \(1\)/u);
+              await his.reload();
+              await has(pumps(his), /Working[\s\S]*North pump[\s\S]*Pumping/u);
+              await has(errands(his), /Nothing is open/u);
+            },
+          );
+
+          let secret = '';
+          await t.test(
+            'chats of the AI on a page both open: everybody sees only their own',
+            async () => {
+              const list = (page: Page) => part(page, 'My chats with the AI');
+              const talk = (page: Page) => part(page, 'A chat with the AI');
+              await talk(hers)
+                .getByLabel('Ask the assistant')
+                .fill('The secret of Ana');
+              await talk(hers).getByRole('button', { name: 'Send' }).click();
+              await has(talk(hers), /Heard: The secret of Ana/u);
+              await has(list(hers), /Resting[\s\S]*The secret of Ana/u);
+              secret = (await list(hers)
+                .locator('[data-chat]')
+                .first()
+                .getAttribute('data-chat'))!;
+              await his.reload();
+              await has(list(his), /No chats yet/u);
+              assert.doesNotMatch(await his.content(), /secret/u);
+              // Her number in his hands is a talk that is not there.
+              const asked = await his.evaluate(
+                async ([id, search]) =>
+                  Promise.all(
+                    ['watch', 'rename', 'stop', 'decide', 'undo'].map(
+                      async (what) => {
+                        const answer = await fetch('/?assistant=' + what, {
+                          method: 'POST',
+                          headers: {
+                            'content-type': 'application/json',
+                            'x-northstar-assistant': '1',
+                          },
+                          body: JSON.stringify({
+                            conversation: id,
+                            name: 'Mine now',
+                            page: search,
+                            screen: null,
+                          }),
+                        });
+                        return [what, answer.status, await answer.text()];
+                      },
+                    ),
+                  ),
+                [secret, `?home=${ROLE}&company=${COMPANY}`] as const,
+              );
+              for (const [what, , words] of asked)
+                assert.doesNotMatch(String(words), /secret|Ana/u, String(what));
+              assert.equal(asked[0]![1], 204);
+              await hers.reload();
+              await has(list(hers), /The secret of Ana/u);
+              await has(talk(hers), /Heard: The secret of Ana/u);
+            },
+          );
+
+          await t.test('a second company sees none of it', async () => {
+            await open(hers, abroad, second);
+            await has(
+              part(hers, 'Radio of this mooring'),
+              /Nothing was said yet/u,
+            );
+            await home(hers, second);
+            await has(part(hers, 'My chats with the AI'), /No chats yet/u);
+            await has(part(hers, 'My pumps'), /Working[\s\S]*North pump/u);
+            await has(part(hers, 'My errands'), /Nothing is open/u);
+            assert.doesNotMatch(await hers.content(), /secret|Buy rope/u);
+          });
+
+          await t.test(
+            'a right that ends while the page is open: the next reading shows nothing',
+            async () => {
+              await open(his, north);
+              const radio = part(his, 'Radio of this mooring');
+              await has(radio, /Heard you/u);
+              const { rowCount } = await pool.query(
+                `UPDATE platform.current_policy_permission_grants g SET revoked_at=statement_timestamp()
+                   FROM platform.current_policy_memberships m
+                  WHERE (m.tenant_id,m.environment_id,m.role_id)=(g.tenant_id,g.environment_id,g.role_id)
+                    AND (m.tenant_id,m.environment_id,m.principal_id)=($1,$2,$3)
+                    AND g.resource_id=$4 AND g.revoked_at IS NULL`,
+                [tenantId, environmentId, ben, `${N}entity.${MOORINGS}`],
+              );
+              assert.ok(rowCount, 'Ben held no right to moorings before');
+              await radio
+                .locator('[data-live-other]')
+                .first()
+                .waitFor({ state: 'detached' });
+              assert.doesNotMatch(await radio.innerText(), /Heard you|Ana/u);
+            },
+          );
+
+          await t.test('by clicking: it is taken off again', async () => {
+            await arrange();
+            await publish(
+              hers
+                .locator('[data-layout-part]', {
+                  has: hers.locator('h2', { hasText: 'Radio of this mooring' }),
+                })
+                .getByRole('button', { name: 'Take off this page' }),
+            );
+            await open(hers, north);
+            assert.equal(await part(hers, 'Radio of this mooring').count(), 0);
+            // The door serves no source that no page shows.
+            const status = await hers.evaluate(
+              async ([source, search]) =>
+                (
+                  await fetch('/?live=watch', {
+                    method: 'POST',
+                    headers: {
+                      'content-type': 'application/json',
+                      'x-northstar-live': '1',
+                    },
+                    body: JSON.stringify({
+                      source,
+                      page: search,
+                      screen: {
+                        surfaceId: new URLSearchParams(search).get('surface'),
+                        recordId: new URLSearchParams(search).get('record'),
+                      },
+                    }),
+                  })
+                ).status,
+              [RADIO, new URL(hers.url()).search] as const,
+            );
+            assert.equal(status, 404);
+            assert.deepEqual(faults, []);
+          });
+        } finally {
+          await browser.close();
+          await app.close();
+        }
+      },
+      LINEAGE_INSTALL_VOLUME,
+    );
+  },
+);

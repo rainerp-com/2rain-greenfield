@@ -23,26 +23,35 @@ export interface LivePart {
   /** Many talks that are kept, side by side; else one, for as long as the
    * server remembers it. */
   readonly many: boolean;
+  /** One talk, that of the page itself: it has no name and no list. */
+  readonly fixed?: true;
+  /** What the page says of itself, where its address does not. */
+  readonly page?: string;
   /** What one row is called, and several. */
   readonly called?: readonly [string, string];
 }
 
-const TALK = ({ form, title, many, called }: LivePart, id: string): string => {
+const TALK = (
+  { source, form, title, many, fixed, called }: LivePart,
+  id: string,
+): string => {
   if (form.kind !== 'talk') return '';
   const [one] = called ?? ['talk'];
   const { box, takes } = form;
   const label = box?.label ?? 'Write a message';
   const named = many
     ? `<div class="live-named" data-live-named><h3 data-live-name>New ${h(one)}</h3>${takes.includes('name') ? '<button type="button" data-live-rename hidden>Rename</button>' : ''}</div><form class="live-naming" data-live-name-form hidden><label class="visually-hidden" for="${id}-name">Name of this ${h(one)}</label><input id="${id}-name" name="name" maxlength="120" autocomplete="off"><button type="submit">Save</button><button type="button" data-live-name-cancel>Cancel</button></form><p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
-    : '';
+    : fixed
+      ? `<p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
+      : '';
   const say = takes.includes('say')
     ? `<form data-live-form><label class="visually-hidden" for="${id}-input">${h(label)}</label><textarea id="${id}-input" name="text" rows="2" placeholder="${h(box?.hint ?? label)}"></textarea><button type="submit">Send</button></form>`
-    : '<p class="live-over live-muted">This can be read here, not written in.</p>';
-  return `<div class="live-talk" data-live-part="talk">${named}<div class="live-log" data-live-log aria-live="polite" tabindex="0" aria-label="${h(title)}"></div><div class="live-status" data-live-status role="status" hidden><span data-live-step>Working</span><span data-live-elapsed>0 s</span><button type="button" data-live-stop hidden>Stop</button></div>${many ? '<p class="live-over live-muted" data-live-over hidden></p>' : ''}${say}<p class="live-muted live-spend" data-live-spend hidden></p></div>`;
+    : '<p class="live-over live-muted" data-live-only-read>This can be read here, not written in.</p>';
+  return `<div class="live-talk" data-live-part="talk" data-live-source="${h(source)}">${named}<div class="live-log" data-live-log aria-live="polite" tabindex="0" aria-label="${h(title)}"></div><div class="live-status" data-live-status role="status" hidden><span data-live-step>Working</span><span data-live-elapsed>0 s</span><button type="button" data-live-stop hidden>Stop</button></div>${many ? '<p class="live-over live-muted" data-live-over hidden></p>' : ''}${say}<p class="live-muted live-spend" data-live-spend hidden></p></div>`;
 };
 
 const STANDING = (
-  { form, title, called }: LivePart,
+  { source, form, title, called }: LivePart,
   id: string,
   heading: boolean,
 ): string => {
@@ -51,11 +60,11 @@ const STANDING = (
   const all = form.takes.includes('stopAll')
     ? '<button type="button" data-live-stop-all hidden>Stop all</button>'
     : '';
-  return `<nav id="${id}-chats" class="live-side live-chats" data-live-part="standing" data-live-chats aria-label="${h(title)}"><header>${heading ? `<h3>${h(title)}</h3>` : '<h3></h3>'}${all}</header><input type="search" data-live-find aria-label="Find a ${h(one)}" placeholder="Find a ${h(one)}" hidden><div class="live-rows" data-live-rows><p class="live-muted">Loading</p></div></nav>`;
+  return `<nav id="${id}-chats" class="live-side live-chats" data-live-part="standing" data-live-source="${h(source)}" data-live-chats aria-label="${h(title)}"><header>${heading ? `<h3>${h(title)}</h3>` : '<h3></h3>'}${all}</header><input type="search" data-live-find aria-label="Find a ${h(one)}" placeholder="Find a ${h(one)}" hidden><div class="live-rows" data-live-rows><p class="live-muted">Loading</p></div></nav>`;
 };
 
 const TICKS = (
-  { form, title }: LivePart,
+  { source, form, title }: LivePart,
   id: string,
   heading: boolean,
 ): string => {
@@ -63,7 +72,9 @@ const TICKS = (
   const add = form.takes.includes('add')
     ? `<form data-live-task-form><label class="visually-hidden" for="${id}-task">New task</label><input id="${id}-task" name="title" maxlength="200" autocomplete="off" placeholder="Add a task"><button type="submit">Add</button></form>`
     : '';
-  return `<section id="${id}-tasks" class="live-side live-tasks" data-live-part="ticks" data-live-tasks aria-label="${h(title)}">${heading ? `<header><h3>${h(title)}</h3></header>` : ''}${add}<p class="live-error" data-live-task-error role="alert" hidden></p><div class="live-rows" data-live-task-rows></div></section>`;
+  // On a page it stands in a region of that name already.
+  const tag = heading ? 'section' : 'div';
+  return `<${tag} id="${id}-tasks" class="live-side live-tasks" data-live-part="ticks" data-live-source="${h(source)}" data-live-tasks${heading ? ` aria-label="${h(title)}"` : ''}>${heading ? `<header><h3>${h(title)}</h3></header>` : ''}${add}<p class="live-error" data-live-task-error role="alert" hidden></p><div class="live-rows" data-live-task-rows></div></${tag}>`;
 };
 
 /** A part by its form alone, inside a place that has its own heading or not. */
@@ -82,13 +93,14 @@ export const livePartInner = (
 export const liveDoorMarks = ({
   door,
   many,
+  fixed,
   called,
-}: Pick<LivePart, 'door' | 'many' | 'called'>): string =>
-  ` data-live-door="${h(door)}"${many ? ' data-live-many' : ''}${called ? ` data-live-one="${h(called[0])}" data-live-several="${h(called[1])}"` : ''}`;
+}: Pick<LivePart, 'door' | 'many' | 'fixed' | 'called'>): string =>
+  ` data-live-door="${h(door)}"${many ? ' data-live-many' : ''}${fixed ? ' data-live-fixed' : ''}${called ? ` data-live-one="${h(called[0])}" data-live-several="${h(called[1])}"` : ''}`;
 
 /** A part of a page, under the title the company gave it. */
 export function renderLivePart(part: LivePart, id: string): string {
-  return `<div class="live-scope live-on-page" data-live-holder="${part.form.kind}"${liveDoorMarks(part)}>${livePartInner(part, id, false)}</div>`;
+  return `<div class="live-scope live-on-page" data-live-holder="${part.form.kind}" data-live-with="${h(part.form.kind === 'standing' ? (part.form.opens ?? part.source) : part.source)}"${part.page ? ` data-live-page="${h(part.page)}"` : ''}${liveDoorMarks(part)}>${livePartInner(part, id, false)}</div>`;
 }
 
 export const showsLive = (show: string): boolean => isSourceForm(show);
@@ -182,6 +194,7 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-other{padding:8px 12px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink-2)}
 .live-other p{margin:0 0 4px}
 .live-words{white-space:pre-wrap}
+.live-row{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;padding:6px 8px}
 .live-on-page{display:flex;flex-direction:column;min-width:0;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink);font:400 13px/1.45 var(--f-ui)}
 .live-on-page .live-side{display:flex}
 .live-on-page .live-log{min-height:120px;max-height:min(60vh,560px)}

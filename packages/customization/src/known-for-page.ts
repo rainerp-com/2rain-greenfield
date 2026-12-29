@@ -61,6 +61,7 @@ export function knownForPages(
           ...(source.ways && { ways: source.ways }),
           ...(source.stays && { stays: source.stays }),
           ...(source.form && { form: source.form.kind }),
+          ...(standsAnywhere(source) && { formOnly: true as const }),
         })),
         ...own(typeId),
       ],

@@ -6550,7 +6550,9 @@ function partFields(
     }<label>Heading inside the part <input name="${name}:heading" maxlength="240" value="${escapeHtml(one.heading ?? '')}"></label> <label>Shown as <select name="${name}:show">${Object.entries(
       PART_SHOWS,
     )
-      .filter(([value]) => !isSourceForm(value) || value === source.form)
+      .filter(([value]) =>
+        isSourceForm(value) ? value === source.form : !source.formOnly,
+      )
       .map(
         ([value, label]) =>
           `<option value="${value}"${value === one.show ? ' selected' : ''}>${label}</option>`,

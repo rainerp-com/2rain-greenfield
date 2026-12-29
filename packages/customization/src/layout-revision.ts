@@ -247,6 +247,8 @@ export interface KnownForPage {
     readonly stays?: string;
     /** CHAT-BLOCK-1: the form its rows have, if any. */
     readonly form?: SourceFormKind;
+    /** It is about whoever looks and no record, so it is shown by its form. */
+    readonly formOnly?: true;
   }[];
   /** What the condition of a part can be asked of. */
   readonly values: readonly ConditionValue[];
@@ -953,8 +955,10 @@ function placed(
       ways.some(({ wayId }) => !found.ways?.some((one) => one.wayId === wayId))
     )
       throw new Error(`Choose ways on that ${found.label} has.`);
-    if (isSourceForm(show) && show !== found.form)
-      throw new Error(`“${found.label}” cannot be shown ${FORM_WORDS[show]}.`);
+    if (isSourceForm(show) ? show !== found.form : found.formOnly === true)
+      throw new Error(
+        `“${found.label}” ${isSourceForm(show) ? `cannot be shown ${FORM_WORDS[show]}` : `is only shown ${FORM_WORDS[found.form!]}`}.`,
+      );
   }
   const problem =
     asked.when &&
@@ -1259,7 +1263,7 @@ export function knownPartLines(target: LayoutTarget): string[] {
     ),
     ...known.sources.map(
       (one) =>
-        `may show ${one.sourceId}${one.form ? ` (also as ${one.form})` : ''} "${one.label}" [${one.columns.map((c) => `${c.columnId} ${c.label}`).join(', ')}]${one.ways ? ` ways [${one.ways.map((w) => `${w.wayId} ${w.label}`).join(', ')}]` : ''}`,
+        `may show ${one.sourceId}${one.form ? ` (${one.formOnly ? 'only' : 'also'} as ${one.form})` : ''} "${one.label}" [${one.columns.map((c) => `${c.columnId} ${c.label}`).join(', ')}]${one.ways ? ` ways [${one.ways.map((w) => `${w.wayId} ${w.label}`).join(', ')}]` : ''}`,
     ),
     // A field's kind is said with it; only a choice needs its answers.
     ...(known.values.length

@@ -227,6 +227,8 @@ export * from './engine-facts.js';
 export * from './engine-sources.js';
 export * from './source-forms.js';
 export * from './form-acts.js';
+export * from './act-catalogue.js';
+export * from './work-log-source.js';
 export * from './page-entries.js';
 export * from './record-parts.js';
 export * from './record-part-defaults.js';

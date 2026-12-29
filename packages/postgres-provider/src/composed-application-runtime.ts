@@ -1,3 +1,4 @@
+import { formActsOver, type FormActs } from './form-act-engines.js';
 import type { SourceRowsOfRecord } from './engine-source-list.js';
 import type { FiguresOfRecord } from './engine-figure-read.js';
 import { randomBytes } from 'node:crypto';
@@ -390,6 +391,9 @@ export interface ComposedApplicationRuntime {
   /** RECORD-PARTS-1: what engines work out about one record. */
   readonly figuresOfRecord: FiguresOfRecord;
   readonly rowsOfRecord: SourceRowsOfRecord;
+  /** CHAT-BLOCK-1: the acts on a talk or a list of things to do, by the source's
+   * provider. */
+  readonly formActs: FormActs;
   /** The same halves, for whoever runs an act over many things. */
   readonly engines: StepEngines;
   /** WORK-LOG: the viewer's display name. */
@@ -829,6 +833,7 @@ export async function createComposedApplicationRuntime(
       stepButtons,
       figuresOfRecord,
       rowsOfRecord,
+      formActs: formActsOver(runtimePool),
       taskInputReview: composedTaskInputReview(
         stockSetupTaskInputReview(runtimePool),
         bankCompletionTaskInputReview(runtimePool),

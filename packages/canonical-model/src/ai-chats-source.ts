@@ -14,7 +14,8 @@ import {
  * CHAT-BLOCK-1: the chats of the AI as others may list and show them: what each
  * person's chats do now, what was said in one, and the tasks they share. Rows
  * are the person's OWN (`rows: 'mine'`): whose page or design it is changes
- * nothing about that.
+ * nothing about that. They are live, so they are read through their own door
+ * (`assistant-endpoint.ts`), which takes the person from the session.
  */
 const P = 'northstar.aichats';
 export const AI_CHATS_PROVIDER = P;
@@ -68,7 +69,7 @@ export const AI_CHAT_FORMS: ReadonlyMap<string, SourceForm> = new Map<
         empty:
           'Write what you want done. It goes on when you close this, or open another chat beside it.',
       },
-      takes: ['say', 'answer', 'takeBack', 'name'],
+      takes: ['say', 'answer', 'undoLast', 'name'],
     },
   ],
   [
@@ -78,7 +79,7 @@ export const AI_CHAT_FORMS: ReadonlyMap<string, SourceForm> = new Map<
       title: { columnId: AI_CHATS.title },
       state: { columnId: AI_CHATS.state },
       note: { columnId: AI_CHATS.note },
-      takes: ['add', 'tick', 'drop', 'move'],
+      takes: ['add', 'tick', 'drop', 'reorder'],
     },
   ],
 ]);
@@ -115,11 +116,15 @@ registerEngineSourceProvider({
       | 'speaksOf'
       | 'parts'
       | 'limits'
+      | 'ofOneRecord'
     > => ({
       sourceId,
       label,
       rows: 'mine',
       judged: true,
+      // A list takes its company from the query of a list, and a person's own
+      // chats have none: they stand in a part of a page and in no list.
+      ofOneRecord: true,
       companies: 'one',
       speaksOf: 'now',
       parts: [
@@ -187,7 +192,6 @@ registerEngineSourceProvider({
           },
         ],
         narrowedBy: [AI_CHATS.chat],
-        ofOneRecord: true,
         order: [{ columnId: AI_CHATS.when, direction: 'ascending' }],
         form: AI_CHAT_FORMS.get(AI_TALK_SOURCE)!,
       },
