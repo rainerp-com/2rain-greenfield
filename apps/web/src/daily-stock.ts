@@ -412,7 +412,6 @@ async function expiryPage(
     if (problem === null) return { kind: 'go', to: lotExpiryHref(company) };
   } else if (form && itemId) {
     const { act } = form;
-    const at = { company, itemId, lot: form.lot ?? '' };
     if (act === 'on' || act === 'off')
       problem = await gateway.setPart(view, {
         company,
@@ -420,26 +419,6 @@ async function expiryPage(
         itemId,
         on: act === 'on',
       });
-    else if (act === 'date')
-      problem =
-        form.expires && !realDay(form.expires)
-          ? 'That is not a day a lot can expire on. Nothing was changed.'
-          : await gateway.setDate(view, {
-              ...at,
-              expires: form.expires || null,
-              reason: form.reason ?? '',
-            });
-    else if (act === 'allow')
-      problem = !/^\d{1,18}(?:\.\d{1,9})?$/u.test(form.quantity ?? '')
-        ? 'Enter how many, as a number above zero. Nothing was changed.'
-        : !realDay(form.shown ?? '')
-          ? 'This lot has another date now, or it is not expired. Nothing was changed. Look at it again.'
-          : await gateway.allow(view, {
-              ...at,
-              expires: form.shown!,
-              quantity: form.quantity!,
-              reason: form.reason ?? '',
-            });
     else return { kind: 'absent' };
     if (problem === null)
       return { kind: 'go', to: lotExpiryHref(company, itemId) };

@@ -1,3 +1,26 @@
+import { TIME_SOURCES } from '../../../packages/canonical-model/src/time-source.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_UNTOLD,
+} from '../../../packages/canonical-model/src/approval-source.js';
+import {
+  APPROVAL_OUTCOMES,
+  approvalLabel,
+  changeRefusal,
+} from '../../../packages/runtime/src/approval-card.js';
+import {
+  approvalFormOffered,
+  waitsForReader,
+  type RecordApprovalRequest,
+} from '../../../packages/runtime/src/record-approvals.js';
+import { parsePinnedOperationCatalog } from '../../../packages/runtime/src/semantic-operation-gateway.js';
+import { companyCodeRefused } from '../../../packages/canonical-model/src/company-code.js';
+import {
+  answerFrame,
+  asksFromOurFrame,
+  DRAWING,
+  DRAWING_DRAFT,
+} from './drawings.js';
 import {
   isStaffFieldType,
   isStaffLineValueType,
@@ -9,6 +32,7 @@ import {
   type StaffLineReference,
   type StaffInvoiceReceipt,
 } from '../../../packages/canonical-model/src/record-members.js';
+import { PAID_AHEAD_ROLES } from '../../../packages/canonical-model/src/recognition.js';
 import {
   STOCK_NUMBER_ITEM_PARAMETER,
   STOCK_NUMBER_PARAMETER,
@@ -52,10 +76,9 @@ import {
 import { RequestRuntimeViewRefusalError } from '@north-star/runtime/request-runtime-view';
 import { trustedContextForRequestRuntimeView } from '@north-star/runtime/request-runtime-view';
 import {
-  renderLinkChange,
-  renderRecordMerge,
   returnShown,
   withLandingNotice,
+  openAccountsCompanies,
   withMergedNotice,
   withTaskCookieToken,
   withTimeClockIndicator,
@@ -69,8 +92,6 @@ import {
 } from './daily-stock.js';
 import { TAX_REPORT_PARAMETER } from './tax-report.js';
 import { TAX_PARAMETER } from './tax-settings.js';
-import { LINK_CHANGE_PARAMETER } from './link-change.js';
-import { RECORD_MERGE_PARAMETER } from './record-merge.js';
 import type {
   AuthenticatedRequestRuntimeEntryAdapter,
   RequestRuntimeView,
@@ -116,13 +137,8 @@ import {
   renderStaffNames,
   renderStaffReviewWithdrawn,
   type CustomizeScreenService,
+  type QueryTrial,
 } from './customize-screen.js';
-import {
-  loadWorkflowApprovals,
-  workflowStepReadState,
-  WORKFLOW_APPROVALS_HREF,
-  type WorkflowApprovalsService,
-} from './workflow-approvals.js';
 
 import {
   FRAGMENT_REQUEST_HEADER,
@@ -137,16 +153,13 @@ import {
   loadShellMenu,
   renderMyResult,
   renderOpenAccounts,
-  renderMyTime,
-  clockInNamed,
-  recordApprovalWarnings,
   renderStockNumberPage,
-  renderRecordApprovals,
+  renderListAddress,
   renderGuideTourBanner,
   renderRoleGuidePage,
-  renderWorkflowApprovals,
   withLocalDemoIdentity,
   withStaffSession,
+  drawingDraftAddress,
   renderSurfaceRuntimeWithData,
   mapFragment,
   isRecordImportSurface,
@@ -211,7 +224,6 @@ export interface SurfaceRuntimeServerOptions {
   /** FILL-FROM-FILE-2: absent, no form draws the button. */
   readonly formFill?: FormFillEndpoint;
   readonly documents?: DocumentGateway;
-  readonly workflowApprovals?: WorkflowApprovalsService;
   /** LEARN-1 S1: the role guide's inputs; absent, `/?guide` is not served. */
   readonly roleGuide?: RoleGuideSource;
 }
@@ -311,6 +323,29 @@ async function withTourOnPage<T extends SurfaceRuntimeResponse>(
 /** Each measured response's `Server-Timing` value, read as it is written. */
 const serverTimings = new WeakMap<ServerResponse, () => string>();
 
+/**
+ * CODE-READ-1: a query that is still being written, answered for the person at
+ * the form in their main company, by the ordinary run. Nothing keeps the rows.
+ */
+const queryTrial =
+  (
+    view: RequestRuntimeView,
+    gateways: SurfaceRuntimeGateways,
+    queries: NonNullable<SurfaceRuntimeGateways['companyQueries']>,
+  ): QueryTrial =>
+  async (block) => {
+    const asked = await queries(view);
+    const plan = asked.planned(block);
+    const companies = await openAccountsCompanies(view, gateways.queryGateway);
+    const at = companies.find(({ main }) => main) ?? companies[0];
+    return {
+      company: at?.label ?? '',
+      answer: at
+        ? await asked.ask({ plan, company: at.recordId })
+        : companyCodeRefused('notShown'),
+    };
+  };
+
 /** HTTP composition owns transport only; the issued view owns definition. */
 export function createSurfaceRuntimeServer(
   entry: AuthenticatedRequestRuntimeEntryAdapter,
@@ -325,6 +360,21 @@ export function createSurfaceRuntimeServer(
   ) => Promise<CustomizeScreenService | null>,
   options: SurfaceRuntimeServerOptions = {},
 ): Server {
+  const offersList: SurfaceRuntimeGateways['offersList'] = async (
+    view,
+    sourceId,
+  ) => {
+    const service = await customize?.(view);
+    const targets = await service?.targets(
+      trustedContextForRequestRuntimeView(view),
+    );
+    return (targets?.lists ?? []).some(
+      ({ surfaceId, ofSource }) =>
+        surfaceId === sourceId &&
+        ofSource?.isNew === true &&
+        ofSource.ready !== undefined,
+    );
+  };
   const tourMemory: GuideTourMemory = { tasks: new Map() };
   const documents =
     options.documents &&
@@ -442,7 +492,7 @@ export function createSurfaceRuntimeServer(
       const page = () =>
         handleRequest(
           entry,
-          gateways,
+          gateways && { ...gateways, offersList },
           request,
           response,
           demoActors,
@@ -450,7 +500,6 @@ export function createSurfaceRuntimeServer(
           options.readSnapshot,
           gateways ? options.assistant : undefined,
           documents,
-          options.workflowApprovals,
           options.selectedDemoActor,
           origins,
           frames,
@@ -485,7 +534,6 @@ async function handleRequest(
   readSnapshot?: SurfaceRuntimeServerOptions['readSnapshot'],
   assistant?: AssistantMount,
   documents?: ReturnType<typeof mountDocumentHttp>,
-  workflowApprovals?: WorkflowApprovalsService,
   selectedDemoActor?: (cookie: string | undefined) => 'buyer' | 'manager',
   origins?: ReturnType<typeof mapDisplayOrigins>,
   frames: Readonly<Record<string, MapFrameDocument>> = {},
@@ -1633,79 +1681,6 @@ async function handleRequest(
       );
       return;
     }
-    // MERGE-RECORDS-1: choose, preview and confirm; a POST is the confirmation.
-    if (
-      gateways?.recordMerges &&
-      url.searchParams.has(RECORD_MERGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.mergeToken ||
-          !submission.mergeDigest ||
-          !submission.mergeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderRecordMerge(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
-    // LINK-SET-LATER S3: choose, read what changes and say yes (the POST).
-    if (
-      gateways?.linkChanges &&
-      url.searchParams.has(LINK_CHANGE_PARAMETER) &&
-      !submission?.localDemoActAs
-    ) {
-      if (
-        submission &&
-        (!sameOriginRequest(request) ||
-          !submission.linkChangeToken ||
-          !submission.linkChangeDigest ||
-          !submission.linkChangeRevision ||
-          !submission.linkChangeKey)
-      ) {
-        writeHtml(
-          response,
-          renderApplicationDiagnostic(400, {
-            code: 'UNTRUSTED_CONTEXT_REJECTED',
-          }),
-        );
-        return;
-      }
-      const page = await entry.run({ headers: request.headers }, (view) =>
-        renderLinkChange(view, url, gateways, submission),
-      );
-      writeHtml(
-        response,
-        withLocalDemoIdentity(
-          page,
-          demoActors,
-          (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
-            'buyer',
-          url.pathname + url.search,
-        ),
-      );
-      return;
-    }
     // SALES-TAX-T8: reads only; its print and its spreadsheet too.
     if (
       gateways?.taxReport &&
@@ -1798,6 +1773,11 @@ async function handleRequest(
           const id = submission?.approvalId;
           const decision = submission?.decision;
           const reason = submission?.reason?.trim();
+          const asked =
+            submission &&
+            (await approvalGateway.worklist(view)).find(
+              ({ approvalId }) => approvalId === id,
+            );
           const outcome = !submission
             ? null
             : id &&
@@ -1805,46 +1785,76 @@ async function handleRequest(
                 (decision === 'APPROVED' || decision === 'DECLINED') &&
                 reason &&
                 reason.length <= 1000
-              ? await approvalGateway
-                  .decide(view, id, decision, reason)
-                  .catch((error: unknown) => {
-                    if (
-                      error instanceof Error &&
-                      (error.name === 'ModuleRuntimeInterpreterError' ||
-                        error.name === 'InventoryPostingError') &&
-                      'code' in error &&
-                      error.code === 'RECEIPT_QUANTITY_OUT_OF_BOUNDS' &&
-                      'details' in error &&
-                      error.details &&
-                      typeof error.details === 'object' &&
-                      'receivedBefore' in error.details &&
-                      typeof error.details.receivedBefore === 'string'
-                    )
-                      return { receivedQuantity: error.details.receivedBefore };
-                    throw error;
-                  })
-              : 'invalid';
-          const waiting = await approvalGateway.worklist(view);
+              ? // Nobody answers a request they may not read.
+                asked?.valuesHidden
+                ? APPROVAL_OUTCOMES.notDecidable
+                : await approvalGateway
+                    .decide(view, id, decision, reason)
+                    .then((answer) => APPROVAL_OUTCOMES[answer])
+                    .catch((error: unknown) => {
+                      const said = changeRefusal(error);
+                      if (said === null) throw error;
+                      return said;
+                    })
+              : 'Choose a decision and enter a reason of up to 1,000 characters.';
           await loadShellMenu(view, gateways);
-          return renderRecordApprovals(
+          const operations = parsePinnedOperationCatalog(
+            view.projections.operation.payload,
+          );
+          const after = (one: RecordApprovalRequest) =>
+            approvalFormOffered(one)
+              ? ''
+              : one.viewerMayDecide
+                ? ` (an earlier yes no longer counts${one.companyId === null ? '' : '; it is given again from the list'})`
+                : ' (nobody can answer it now; the record says why)';
+          return renderListAddress(
             view,
-            await nameRecordApprovals(view, gateways, waiting),
-            outcome,
-            await gateways.recordMerges?.landing(
-              view as never,
-              waiting
-                .filter((one) => !one.valuesHidden)
-                .map((one) => ({
-                  entityId: one.recordType,
-                  recordId: one.recordId,
-                  company: one.companyId,
-                })),
-            ),
-            await recordApprovalWarnings(
-              view,
-              waiting,
-              gateways.operationGateway,
-            ),
+            gateways,
+            APPROVAL_SOURCES.waiting,
+            {
+              title: 'Approvals',
+              none: 'No requests are waiting for your decision.',
+              named: 'These wait for you. Open one to read and answer it:',
+              instead: 'A request is read and answered on its record.',
+              untold: APPROVALS_UNTOLD,
+            },
+            {
+              ...(outcome !== null && {
+                done: {
+                  sentence: outcome,
+                  from:
+                    asked && !asked.valuesHidden
+                      ? {
+                          entityId: asked.recordType,
+                          recordId: asked.recordId,
+                          company: asked.companyId,
+                        }
+                      : undefined,
+                },
+              }),
+              beside: async (told) => {
+                const waiting = await approvalGateway.worklist(view, told);
+                return {
+                  kept: waiting.flatMap((one) =>
+                    one.valuesHidden && approvalFormOffered(one)
+                      ? [one.companyId]
+                      : [],
+                  ),
+                  waits: waiting
+                    .filter(
+                      (one) =>
+                        !one.valuesHidden &&
+                        waitsForReader(one, view.principalId),
+                    )
+                    .map((one) => ({
+                      label: `${approvalLabel(operations, one)}${one.companyName ? `, ${one.companyName}` : ''}, asked by ${one.requestedByName ?? 'somebody'}${after(one)}`,
+                      entityId: one.recordType,
+                      recordId: one.recordId,
+                      company: one.companyId,
+                    })),
+                };
+              },
+            },
           );
         },
       );
@@ -1860,10 +1870,10 @@ async function handleRequest(
       );
       return;
     }
-    // TIME-NOTES-1: the viewer's own entries, read as their Time lists read them.
+    // My time is a list of the company's own over the clocked time.
     if (
       request.method === 'GET' &&
-      gateways?.timeClock?.myTime &&
+      gateways?.timeClock &&
       url.searchParams.has('myTime')
     ) {
       const clock = gateways.timeClock;
@@ -1871,10 +1881,10 @@ async function handleRequest(
         { headers: request.headers },
         async (view) => {
           await loadShellMenu(view, gateways);
-          return renderMyTime(
-            view,
-            await clock.myTime!(view as never).catch(() => null),
-          );
+          return renderListAddress(view, gateways, TIME_SOURCES.entries, {
+            title: 'My time',
+            instead: 'The time on a record stands on its own page.',
+          });
         },
       );
       writeHtml(
@@ -1890,7 +1900,6 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
       );
       return;
@@ -1923,62 +1932,7 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
-      );
-      return;
-    }
-    if (
-      workflowApprovals &&
-      url.searchParams.has('approvals') &&
-      !(submission && Object.hasOwn(submission, 'localDemoActAs'))
-    ) {
-      if (submission && !sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      const result = await entry.run(
-        { headers: request.headers },
-        async (view) => {
-          if (gateways) await loadShellMenu(view, gateways);
-          return renderWorkflowApprovals(
-            view,
-            await loadWorkflowApprovals(
-              trustedContextForRequestRuntimeView(view),
-              workflowApprovals,
-              submission,
-              gateways?.queryGateway &&
-                ((plan) =>
-                  workflowStepReadState(view, gateways.queryGateway, plan)),
-              async (plan) => {
-                const read = await gateways?.recordApprovals?.readStep?.(
-                  view,
-                  plan,
-                );
-                return read === undefined
-                  ? plan
-                  : read && {
-                      ...plan,
-                      ...(read.withheldFieldIds
-                        ? { ...read, summary: '' }
-                        : {}),
-                    };
-              },
-            ),
-          );
-        },
-      );
-      const page = withLocalDemoIdentity(
-        result,
-        demoActors,
-        (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
-        WORKFLOW_APPROVALS_HREF,
-      );
-      writeHtml(
-        response,
-        assistant
-          ? withAssistantPanel(page, WORKFLOW_APPROVALS_HREF, assistant)
-          : page,
       );
       return;
     }
@@ -2086,7 +2040,6 @@ async function handleRequest(
           demoActors,
           (demoActors && selectedDemoActor?.(request.headers.cookie)) ||
             'buyer',
-          workflowApprovals && WORKFLOW_APPROVALS_HREF,
         ),
       );
       return;
@@ -2120,6 +2073,8 @@ async function handleRequest(
                   submission,
                   SURFACE_STYLESHEET.href,
                   trustedContextForRequestRuntimeView(view),
+                  gateways?.companyQueries &&
+                    queryTrial(view, gateways, gateways.companyQueries),
                 ),
               )
             : renderCustomizeUnavailable(SURFACE_STYLESHEET.href);
@@ -2135,11 +2090,7 @@ async function handleRequest(
       writeHtml(
         response,
         assistant
-          ? withAssistantPanel(
-              customizePage,
-              workflowApprovals && WORKFLOW_APPROVALS_HREF,
-              assistant,
-            )
+          ? withAssistantPanel(customizePage, assistant)
           : customizePage,
       );
       return;
@@ -2162,43 +2113,20 @@ async function handleRequest(
           entryId: submission.entryId ?? '',
           entryRevision: Number(submission.entryRevision),
           ...(submission.jobToo === 'yes' && { jobToo: true }),
+          ...(submission.breakOnly === 'yes' && { breakOnly: true }),
         }),
       );
       // The outcome travels in a short-lived cookie this post sets, never in
       // the link, so a crafted URL cannot make the page say a clock stopped.
       response.appendHeader(
         'set-cookie',
-        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
+        `${TIME_CLOCK_OUTCOME_COOKIE}=${'refused' in outcome ? outcome.refused : submission.breakOnly === 'yes' ? 'breakEnded' : 'clockedOut'}; Path=/; Max-Age=30; HttpOnly; SameSite=Strict`,
       );
       writeHtml(response, {
         statusCode: 303,
         html: '',
         location: timeClockReturnTo(submission.returnTo),
       });
-      return;
-    }
-    // CLOCKS-1: a person says what they do on this record and clocks in on it.
-    if (
-      gateways &&
-      url.searchParams.get('timeClock') === 'named' &&
-      submission &&
-      !Object.hasOwn(submission, 'localDemoActAs')
-    ) {
-      if (!sameOriginRequest(request)) {
-        writeHtml(response, { statusCode: 403, html: '' });
-        return;
-      }
-      writeHtml(
-        response,
-        await entry.run({ headers: request.headers }, (view) =>
-          clockInNamed(
-            view,
-            gateways,
-            submission,
-            timeClockReturnTo(submission.returnTo),
-          ),
-        ),
-      );
       return;
     }
     if (
@@ -2237,6 +2165,35 @@ async function handleRequest(
       });
       return;
     }
+    // CODE-SCREEN-1: a draft's drawing is looked at by whoever may open
+    // Customize, on the list it is of, with the rows they may see.
+    const draftId = url.searchParams.get(DRAWING_DRAFT);
+    const draftGateway = gateways?.drawings;
+    if (draftId !== null && request.method === 'GET') {
+      // Its address, or null where it is none, or not theirs to look at.
+      const address =
+        gateways && draftGateway && customize
+          ? await entry.run({ headers: request.headers }, async (view) => {
+              const draft = (await customize(view))
+                ? await draftGateway.ofDraft(view, draftId)
+                : null;
+              return (
+                draft && drawingDraftAddress(view, gateways, draft, draftId)
+              );
+            })
+          : null;
+      if (address === null) {
+        writeHtml(
+          response,
+          renderApplicationDiagnostic(404, { code: 'ROUTE_NOT_FOUND' }),
+        );
+        return;
+      }
+      if (!url.searchParams.has('surface')) {
+        writeHtml(response, { statusCode: 303, html: '', location: address });
+        return;
+      }
+    }
     // Only a user-activated document navigation or the owned same-origin Map
     // form can issue a handle. Programmatic reads still get the linked stops.
     const pageGateways = gateways && {
@@ -2249,6 +2206,46 @@ async function handleRequest(
     };
     // LEARN-1 S2 review item 8: the page's own view, for its tour banner.
     let pageView: RequestRuntimeView | undefined;
+    // CODE-SCREEN-1: the drawing of a view, asked by our own page for its
+    // frame. Whoever else asks at this address gets the list, and no program
+    // runs. A place is taken before a connection, and the reading is closed
+    // before the program runs.
+    const drawings = pageGateways?.drawings;
+    if (
+      drawings &&
+      readSnapshot &&
+      url.pathname === '/' &&
+      url.searchParams.get(DRAWING) === 'frame' &&
+      asksFromOurFrame(request.method, request.headers)
+    ) {
+      const answer = await answerFrame(drawings, {
+        place: () =>
+          entry.run({ headers: request.headers }, (view) =>
+            drawings.place(view),
+          ),
+        read: async () =>
+          (
+            await readSnapshot((finishReads) =>
+              entry.run({ headers: request.headers }, (view) =>
+                renderSurfaceRuntimeWithData(
+                  view,
+                  url.href,
+                  pageGateways,
+                  null,
+                  { finishReads, drawing: true },
+                ),
+              ),
+            )
+          ).drawing,
+        url,
+      });
+      response.setHeader('content-security-policy', answer.policy);
+      response.setHeader('referrer-policy', 'no-referrer');
+      response.setHeader('content-type', 'text/html; charset=utf-8');
+      response.statusCode = answer.statusCode;
+      response.end(answer.html);
+      return;
+    }
     const rendered = pageGateways
       ? submission
         ? taskStep(submission)
@@ -2321,7 +2318,6 @@ async function handleRequest(
         : result,
       demoActors,
       (demoActors && selectedDemoActor?.(request.headers.cookie)) || 'buyer',
-      workflowApprovals && WORKFLOW_APPROVALS_HREF,
     );
     if (origins && request.headers.host === origins.app.host && page.mapPage) {
       response.setHeader(
@@ -2331,6 +2327,11 @@ async function handleRequest(
           origins.maps.origin,
       );
     }
+    if (page.holdsDrawing)
+      response.setHeader(
+        'content-security-policy',
+        `${String(response.getHeader('content-security-policy'))}; frame-src 'self'`,
+      );
     const toured =
       roleGuide && request.method === 'GET' && page.statusCode === 200
         ? await withTourOnPage(
@@ -2347,11 +2348,7 @@ async function handleRequest(
       assistant &&
         (!assistant.offered ||
           (await assistant.offered(request.headers.cookie)))
-        ? withAssistantPanel(
-            toured,
-            workflowApprovals && WORKFLOW_APPROVALS_HREF,
-            assistant,
-          )
+        ? withAssistantPanel(toured, assistant)
         : toured,
     );
   } catch (error) {
@@ -2923,7 +2920,10 @@ function previewRefund(form: Readonly<Record<string, string>>) {
   const applicationLabel = form.previewRefundApplication;
   const prefix = form.previewRefundPrefix;
   // DEPOSIT-HOLD-1: empty or absent pays the customer back in cash.
-  const heldFor = form.previewRefundHeldFor;
+  // BILL-CONTROL-1: or, for a payment to a supplier, the account it stands on.
+  const said = form.previewRefundHeldFor;
+  const standsOn = PAID_AHEAD_ROLES.find((role) => role === said);
+  const heldFor = standsOn ? '' : said;
   if (
     credit === undefined &&
     applicationLabel === undefined &&
@@ -2949,6 +2949,7 @@ function previewRefund(form: Readonly<Record<string, string>>) {
     applicationLabel: applicationLabel.trim(),
     prefix,
     ...(heldFor ? { heldFor } : {}),
+    ...(standsOn ? { standsOn } : {}),
   };
 }
 
@@ -3375,7 +3376,7 @@ function writeHtml(
       : gzipSync(result.html, { level: 6 }),
   );
 }
-import { assistantCompany, nameRecordApprovals } from './surface-runtime.js';
+import { assistantCompany } from './surface-runtime.js';
 export { assistantCompany, type AssistantCompany } from './surface-runtime.js';
 export type { FormFillEndpoint } from './form-fill.js';
 

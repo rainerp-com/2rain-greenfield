@@ -12,12 +12,7 @@ import {
   rolePool,
   trustedContext,
 } from '../../packages/postgres-provider/src/composed-application-runtime.js';
-import { PostgresWorkflowWorker } from '../../packages/postgres-provider/src/workflow-worker.js';
-import {
-  loadWorkflowApprovals,
-  workflowStepReadState,
-} from '../../apps/web/src/workflow-approvals.js';
-import { renderWorkflowApprovals } from '../../apps/web/src/surface-runtime.js';
+import { workflowStepReadState } from '../../packages/postgres-provider/src/workflow-asked.js';
 import { workflowAutomationPrincipal } from '../../packages/postgres-provider/src/workflow-admission.js';
 import { compileWorkflowBody } from '../../packages/postgres-provider/src/workflow-compile.js';
 import { PostgresWorkflowConsumer } from '../../packages/postgres-provider/src/workflow-consumer.js';
@@ -27,7 +22,15 @@ import { storeWorkflowBundle } from '../../packages/postgres-provider/src/workfl
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import { withTrustedRequestTransaction } from '../../packages/postgres-provider/src/request-context.js';
 import { INVENTORY_WRITE_INVARIANTS } from '../../packages/postgres-provider/src/inventory-write-invariants.js';
+import {
+  WORKFLOW_COLUMN,
+  WORKFLOW_ELSEWHERE,
+  WORKFLOW_OPEN_SOURCE,
+} from '../../packages/canonical-model/src/workflow-sources.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { engineGateway } from '../helpers/engine-press.js';
+import { oneListAway } from '../helpers/one-list-away.js';
+import { readSourceView } from '../helpers/source-lists.js';
 import {
   LINEAGE_INSTALL_VOLUME,
   withEphemeralPostgres,
@@ -267,6 +270,13 @@ test(
               },
             ],
           );
+          // SOURCES-MORE-1: the same plans as rows of a list the company makes.
+          const offered = (await service.targets()).lists.find(
+            ({ surfaceId }) => surfaceId === WORKFLOW_OPEN_SOURCE,
+          )?.ofSource?.ready?.[0];
+          assert.ok(offered, 'Customize offers no list of waiting plans');
+          await activate({ kind: 'changeSet', patches: offered.patches });
+
           // Links a record with the trigger's ID through a relation whose
           // target is ANOTHER type: refused even though the ID matches.
           await declare(
@@ -418,6 +428,56 @@ test(
               [waiting],
             )
           ).rows[0]!;
+          const planned = async (company: string) =>
+            (
+              await readSourceView(
+                runtime.queryGateway,
+                await gateways.loadView(operator),
+                `${NS}:surface.custom_proposed_by_a_workflow_list`,
+                'Waiting for an answer',
+                company,
+              )
+            ).rows.map(({ rowId, recordId, values, text }) => [
+              rowId,
+              recordId,
+              text[WORKFLOW_COLUMN.says],
+              values[WORKFLOW_COLUMN.workflow],
+            ]);
+          // It stands on the record that started it.
+          assert.deepEqual(await planned(otherCompany), [
+            [`${waiting}.0`, south, 'Create a follow-up', 'follow-up-approval'],
+          ]);
+          assert.deepEqual(await planned(COMPANY), []);
+          // The list of the company where nothing waits says that one waits
+          // elsewhere, and no word more; where it waits, nothing is left out.
+          const beside = async (company: string) => {
+            let untold: string | undefined;
+            await readSourceView(
+              {
+                invoke: async (...asked) => {
+                  const answer = await runtime.queryGateway.invoke(...asked);
+                  untold = answer.listCoverage?.untold;
+                  return answer;
+                },
+              },
+              await gateways.loadView(operator),
+              `${NS}:surface.custom_proposed_by_a_workflow_list`,
+              'Waiting for an answer',
+              company,
+            );
+            return untold;
+          };
+          assert.equal(await beside(COMPANY), `1 ${WORKFLOW_ELSEWHERE.one}.`);
+          assert.equal(await beside(otherCompany), undefined);
+          const { asked } = await oneListAway({
+            admin: pool,
+            gateway: runtime.queryGateway,
+            run: async (work) => work(await gateways.loadView(operator)),
+            company: otherCompany,
+            // Told and answered only by who may read all of it; below: `withheld`.
+            emptied: [WORKFLOW_COLUMN.says],
+          });
+          assert.deepEqual(asked, [WORKFLOW_OPEN_SOURCE]);
           const worklist = (runId = waiting) =>
             withTrustedRequestTransaction(
               runtimePool,
@@ -472,11 +532,19 @@ test(
             // approver who may not read the record the step writes sees the
             // step, not its exact inputs, and cannot approve it; holding the
             // read again, both come back.
-            const worker = new PostgresWorkflowWorker(
-              workerPool,
-              runtimePool,
-              INVENTORY_WRITE_INVARIANTS,
-            );
+            const step = `${waiting}.0`;
+            const stepWrites = {
+              operationId: followCreate,
+              companyId: otherCompany,
+              input: { recordId: waiting },
+            };
+            const asOperator = async <T>(
+              act: (
+                answers: typeof runtime.workflowAnswers,
+                view: Awaited<ReturnType<typeof gateways.loadView>>,
+              ) => Promise<T>,
+            ) =>
+              act(runtime.workflowAnswers, await gateways.loadView(operator));
             const followRead = local('permission.custom_follow_up_read');
             const readGrant = (revoke: boolean) =>
               pool.query(
@@ -495,76 +563,44 @@ test(
                 ],
               );
             const listed = async () =>
-              (await worker.worklist(operator)).approvals.find(
-                (entry) => entry.runId === waiting,
-              );
+              (
+                await asOperator((answers, view) => answers.open(view))
+              ).rows.find(({ proposalId }) => proposalId === step);
             assert.ok((await readGrant(true)).rowCount! > 0);
             try {
               const hiddenStep = await listed();
               assert.ok(hiddenStep, 'the step left the worklist');
+              // BATCH-250A fix (review M2-b, M2-d, ruling): the list asks the
+              // same read gateway as the record page, hides what the step says
+              // and its inputs where it refuses, and refuses the yes.
               assert.equal(
-                hiddenStep.input,
+                hiddenStep.says,
                 null,
-                'an approver who may not read the record saw the workflow step inputs',
-              );
-              assert.equal(
-                await worker.decide(
-                  operator,
-                  {
-                    runId: waiting,
-                    cursor: 0,
-                    fence: plan.fence,
-                    digest: plan.plan_digest,
-                  },
-                  'APPROVED',
-                ),
-                false,
-                'an approver who may not read the record approved the workflow step',
-              );
-              // BATCH-250A fix (review M2-b, M2-d, ruling): the approval page
-              // asks the same read gateway as the record page and hides the
-              // summary and the inputs where it refuses; Approve is refused
-              // before the worker is asked.
-              const summary = hiddenStep.summary;
-              const page = await loadWorkflowApprovals(
-                operator,
-                worker,
-                {
-                  action: 'approve',
-                  runId: waiting,
-                  cursor: '0',
-                  fence: plan.fence,
-                  digest: plan.plan_digest,
-                },
-                async (entry) =>
-                  workflowStepReadState(
-                    await gateways.loadView(operator),
-                    runtime.queryGateway,
-                    entry,
-                  ),
-              );
-              assert.equal(page.message?.code, 'WORKFLOW_APPROVAL_REFUSED');
-              const shown = page.worklist.approvals.find(
-                (entry) => entry.runId === waiting,
-              )!;
-              assert.equal(shown.readRefused, 'policy');
-              assert.equal(
-                shown.summary,
-                '',
                 'an approver who may not read the record saw the workflow step summary',
               );
-              const html = renderWorkflowApprovals(
-                await gateways.loadView(operator),
-                page,
-              ).html;
-              assert.match(html, /A step on a record you may not read/u);
-              if (summary) assert.ok(!html.includes(summary));
-              assert.doesNotMatch(html, /value="approve"/u);
+              const read = await asOperator((answers, view) =>
+                answers.read(view, step),
+              );
+              assert.equal(
+                read?.status,
+                'withheld',
+                'an approver who may not read the record saw the workflow step inputs',
+              );
+              assert.doesNotMatch(JSON.stringify(read), /Call back/u);
+              assert.equal(
+                (
+                  await asOperator((answers, view) =>
+                    answers.yes(view, step, plan.plan_digest),
+                  )
+                )?.status,
+                'withheld',
+                'an approver who may not read the record approved the workflow step',
+              );
               assert.equal(
                 await workflowStepReadState(
                   await gateways.loadView(operator),
                   runtime.queryGateway,
-                  hiddenStep,
+                  stepWrites,
                 ),
                 'policy',
                 'the read gateway let an approver who may not read the record read it',
@@ -572,12 +608,12 @@ test(
             } finally {
               await readGrant(false);
             }
-            assert.notEqual((await listed())?.input, null);
+            assert.notEqual((await listed())?.says, null);
             assert.equal(
               await workflowStepReadState(
                 await gateways.loadView(operator),
                 runtime.queryGateway,
-                (await listed())!,
+                stepWrites,
               ),
               'read',
               'the read gateway refused an approver who may read the record',
@@ -602,14 +638,49 @@ test(
               )
             ).rows[0]!;
             await membership(COMPANY);
+            // SOURCES-MORE-1: answered beside its row in the company's list.
+            const press = engineGateway(runtime);
+            const own = await gateways.loadView(operator);
+            const at = async (does: string) => ({
+              surfaceId: `${NS}:surface.custom_proposed_by_a_workflow_list`,
+              actionId: (
+                await runtime.stepButtons.offered(own, {
+                  surfaceId: `${NS}:surface.custom_proposed_by_a_workflow_list`,
+                  company: COMPANY,
+                  recordId: null,
+                })
+              ).find(({ label }) => label === does)!.actionId,
+              company: COMPANY,
+              recordId: null,
+              rowId: `${declined}.0`,
+            });
+            const approving = await press.read(own, await at('Say yes'), null);
+            assert.ok(approving?.kind === 'review', JSON.stringify(approving));
+            const told = JSON.stringify(approving.parts);
+            assert.match(told, /Create a follow-up/u);
+            assert.match(told, /Call back/u);
+            const back = await at('Say no');
+            const reason = { reason: 'Not this week.' };
+            const seen = await press.read(own, back, reason);
+            assert.ok(seen?.kind === 'review', JSON.stringify(seen));
+            const key = randomUUID();
+            const no = await press.agree(own, back, reason, seen, key);
+            assert.equal(no?.kind, 'done', JSON.stringify(no));
+            const again = await press.agree(own, back, reason, seen, key);
+            assert.ok(
+              again?.kind === 'done' &&
+                /Nothing was done a second time/u.test(again.says.join(' ')),
+              JSON.stringify(again),
+            );
             assert.equal(
               await decide(
                 declined,
                 northPlan.fence,
                 northPlan.plan_digest,
-                'DECLINED',
+                'APPROVED',
               ),
-              true,
+              false,
+              'the plan was still open',
             );
             await membership(null);
             assert.equal(await settle(declined), 'COMPLETED');

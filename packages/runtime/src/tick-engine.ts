@@ -15,6 +15,9 @@ export interface TickedRow {
   /** The record type: a list over an engine's source holds several. */
   readonly entityId: string;
   readonly recordId: string;
+  /** SOURCES-MORE-1: the row of an engine's source that was ticked. The act is on
+   * it; the record is what it stands for. */
+  readonly rowId?: string;
   readonly revision: number;
   /** Rows with the same turn go in the order they are given; once one of them is
    * not done, those after it wait. */

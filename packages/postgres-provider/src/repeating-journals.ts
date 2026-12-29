@@ -58,7 +58,7 @@ import { moduleRead } from './stock-numbers-read.js';
 
 const JOURNAL = 'northstar.ledger:capability.general_ledger';
 
-interface Shape {
+export interface JournalShape {
   readonly entityId: string;
   readonly lineEntityId: string;
   readonly relationId: string;
@@ -83,12 +83,13 @@ interface Shape {
   readonly create: string;
   readonly createLine: string;
 }
+type Shape = JournalShape;
 
-/** The release's journal draft, when the company added the part to it. */
-function shapeOf(
+/** The release's journal draft: how one is written, line by line. */
+export function journalShapeOf(
   view: RequestRuntimeView,
   target: StorageTargetPayloadV1,
-): Shape | null {
+): JournalShape | null {
   const catalog = parsePinnedOperationCatalog(
     view.projections.operation.payload,
   );
@@ -122,13 +123,7 @@ function shapeOf(
     )?.operationId;
   const create = createOf(entityId);
   const createLine = createOf(relation.sourceEntityId);
-  return create &&
-    createLine &&
-    hasMonthlyBook(
-      view.projections.surface.payload,
-      'repeatingJournal',
-      entityId,
-    )
+  return create && createLine
     ? {
         entityId,
         lineEntityId: relation.sourceEntityId,
@@ -140,6 +135,21 @@ function shapeOf(
         create,
         createLine,
       }
+    : null;
+}
+/** The same, when the company added the part to it. */
+function shapeOf(
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+): Shape | null {
+  const shape = journalShapeOf(view, target);
+  return shape &&
+    hasMonthlyBook(
+      view.projections.surface.payload,
+      'repeatingJournal',
+      shape.entityId,
+    )
+    ? shape
     : null;
 }
 

@@ -488,6 +488,12 @@ function normalizeParsed(
             grants: {
               operations: sortedStrings(workflow.grants.operations),
               queries: sortedStrings(workflow.grants.queries),
+              ...(workflow.grants.proposes && {
+                proposes: sortedStrings(workflow.grants.proposes),
+              }),
+              ...(workflow.grants.reads && {
+                reads: sortedStrings(workflow.grants.reads),
+              }),
             },
           }))
           .sort((left, right) =>
@@ -782,6 +788,13 @@ function normalizeParsed(
     ...(authored.languageVersion === 'v6' &&
       authored.changeHistories && {
         changeHistories: [...authored.changeHistories].sort((left, right) =>
+          compareCodeUnits(left.entityId, right.entityId),
+        ),
+      }),
+    // GOING-OUT-1: the same.
+    ...(authored.languageVersion === 'v6' &&
+      authored.farDates && {
+        farDates: [...authored.farDates].sort((left, right) =>
           compareCodeUnits(left.entityId, right.entityId),
         ),
       }),

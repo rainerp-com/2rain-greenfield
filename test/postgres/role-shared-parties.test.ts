@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
+import { CONTACT_PRESS_LIST } from '../../packages/canonical-model/src/role-choices.js';
 import {
   field,
   NORA,
@@ -409,55 +410,84 @@ test('a role adds customers and suppliers for its own company', async (t) => {
       async () => {
         const ask = (
           operation: string,
-          fields: readonly string[],
+          values: Readonly<Record<string, string>>,
           options: {
             readonly record?: string;
             readonly party?: string;
-            readonly kind?: string;
             readonly company?: string;
           } = {},
         ) =>
           w.trusted(
             (client) =>
               client.query(
-                'SELECT platform.role_party_press($1,$2,$3,$4,$5,$6)',
+                'SELECT platform.role_shared_press($1,$2,$3,$4,$5)',
                 [
                   options.company ?? north,
                   `${NS}operation.${operation}`,
                   options.record ?? randomUUID(),
-                  options.party ?? null,
-                  fields.map(field),
-                  options.kind ?? null,
+                  JSON.stringify(
+                    Object.fromEntries(
+                      Object.entries(values).map(([name, value]) => [
+                        field(name),
+                        value,
+                      ]),
+                    ),
+                  ),
+                  JSON.stringify(
+                    options.party
+                      ? {
+                          [`${NS}relation.${operation.replace('_create', '')}_party`]:
+                            options.party,
+                        }
+                      : {},
+                  ),
                 ],
               ),
             w.priyaId,
           );
-        await ask('party_create', ['party_number', 'party_name']);
+        const { rows: lists } = await w.pool.query<{ list: unknown }>(
+          'SELECT north_star_internal.role_press_list() AS list',
+        );
+        assert.deepEqual(lists[0]!.list, CONTACT_PRESS_LIST);
+        await ask('party_create', { party_number: 'C-1', party_name: 'A' });
         await assert.rejects(
-          ask('party_create', ['party_name'], { company: south }),
+          ask('party_create', { party_name: 'A' }, { company: south }),
           /rolePress\.denied/u,
         );
         for (const operation of ['party_archive', 'item_create'])
-          await assert.rejects(ask(operation, []), /rolePress\.denied/u);
+          await assert.rejects(ask(operation, {}), /rolePress\.denied/u);
         for (const [operation, name] of [
           ['party_create', 'party_credit_limit'],
           ['party_update', 'party_credit_hold'],
           ['party_update', 'party_number'],
           ['party_create', 'custom_bank_account'],
+          ['party_create', 'party_default_salesperson_party_id'],
+          ['party_update', 'party_default_ship_to_address_id'],
         ] as const)
-          await assert.rejects(ask(operation, [name]), /rolePress\.field/u);
-        await assert.rejects(
-          ask('party_role_create', ['party_role_kind'], {
-            party: ruben,
-            kind: `${NS}option.worker`,
-          }),
-          /rolePress\.kind/u,
-        );
+          await assert.rejects(
+            ask(operation, { [name]: 'x' }),
+            /rolePress\.field/u,
+          );
+        for (const values of [
+          { party_role_kind: `${NS}option.worker` },
+          { party_role_kind: `${NS}option.salesperson` },
+          {
+            party_role_kind: `${NS}option.customer`,
+            party_role_status: `${NS}option.inactive`,
+          },
+          {},
+        ])
+          await assert.rejects(
+            ask('party_role_create', values, { party: ruben }),
+            /rolePress\.kind/u,
+          );
         // An address on a contact the other company uses is a correction too.
         await assert.rejects(
-          ask('party_address_create', ['party_address_street'], {
-            party: ruben,
-          }),
+          ask(
+            'party_address_create',
+            { party_address_street: '1 Hill' },
+            { party: ruben },
+          ),
           /rolePress\.usedElsewhere/u,
         );
         // Two at once: the other company's first order for her contact is being
@@ -475,9 +505,11 @@ test('a role adds customers and suppliers for its own company', async (t) => {
             `SELECT pg_advisory_xact_lock_shared(hashtextextended('northstar.record.merge:'||$1::text||':'||$2::text||':'||$3::text,0))`,
             [...w.scope, shared.recordId],
           );
-          const correcting = ask('party_update', ['party_name'], {
-            record: shared.recordId,
-          }).then(
+          const correcting = ask(
+            'party_update',
+            { party_name: 'B' },
+            { record: shared.recordId },
+          ).then(
             () => 'done',
             (error: Error) => error.message,
           );
@@ -491,9 +523,25 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         } finally {
           other.release();
         }
+        // The other company says it is one of our own companies: its use too.
+        const partner = party('C-305', 'Named As Partner');
+        await w.press(PRIYA, 'party_create', partner, { tick: north });
+        const partnerNow = () =>
+          ask(
+            'party_update',
+            { party_name: 'B' },
+            { record: partner.recordId },
+          );
+        await partnerNow();
+        await w.pool.query(
+          `INSERT INTO platform.intercompany_parties (tenant_id,environment_id,company_id,counterparty_company_id,side,party_entity_id,party_record_id,named_by,named_request)
+             VALUES ($1,$2,$3,$4,'customer','northstar.app:entity.party',$5,gen_random_uuid(),gen_random_uuid())`,
+          [...w.scope, south, north, partner.recordId],
+        );
+        await assert.rejects(partnerNow(), /rolePress\.usedElsewhere/u);
         await order(south, shared.recordId);
         await assert.rejects(
-          ask('party_update', ['party_name'], { record: shared.recordId }),
+          ask('party_update', { party_name: 'B' }, { record: shared.recordId }),
           /rolePress\.usedElsewhere/u,
         );
       },
@@ -528,17 +576,35 @@ test('a role adds customers and suppliers for its own company', async (t) => {
           w
             .trusted(async (client) => {
               await client.query(
-                `CREATE OR REPLACE FUNCTION platform.document_app(t uuid,e uuid,release_key uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS
-                  $$ SELECT '{"documentEmails":[{"addressFieldId":"northstar.app:field.party_contact_summary"}]}'::jsonb $$`,
+                'ALTER FUNCTION platform.document_app(uuid,uuid,uuid) RENAME TO document_app_was',
               );
               await client.query(
-                "SELECT platform.role_party_press($1,'northstar.app:operation.party_create',gen_random_uuid(),NULL,$2,NULL)",
-                [north, [field('party_name'), field('party_contact_summary')]],
+                `CREATE FUNCTION platform.document_app(t uuid,e uuid,release_key uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS
+                  $$ SELECT platform.document_app_was(t,e,release_key)||'{"documentEmails":[{"addressFieldId":"northstar.app:field.party_contact_summary"}]}'::jsonb $$`,
               );
-              await client.query(
-                "SELECT platform.role_party_press($1,'northstar.app:operation.party_update',$2,NULL,$3,NULL)",
-                [north, mailed.recordId, fields.map(field)],
-              );
+              const write = (
+                operation: string,
+                record: string,
+                names: readonly string[],
+              ) =>
+                client.query(
+                  "SELECT platform.role_shared_press($1,$2,$3,$4,'{}')",
+                  [
+                    north,
+                    `${NS}operation.${operation}`,
+                    record,
+                    JSON.stringify(
+                      Object.fromEntries(
+                        names.map((name) => [field(name), 'x']),
+                      ),
+                    ),
+                  ],
+                );
+              await write('party_create', randomUUID(), [
+                'party_name',
+                'party_contact_summary',
+              ]);
+              await write('party_update', mailed.recordId, fields);
               throw new Error('allowed');
             }, w.priyaId)
             .catch((error: Error) => error.message);
@@ -546,6 +612,117 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         assert.equal(
           await inDesign(['party_contact_summary']),
           'rolePress.email',
+        );
+      },
+    );
+
+    await t.test(
+      'a shared type the code never names goes by the same wall, once it is listed',
+      async () => {
+        const insurer = async () => {
+          const recordId = randomUUID();
+          await w.ok('custom_account_create', {
+            recordId,
+            values: { [field('custom_account_name')]: 'Harbour Insurance' },
+            relations: {},
+          });
+          return recordId;
+        };
+        const billed = (company: string, account: string) =>
+          w.ok('custom_fee_note_create', {
+            recordId: randomUUID(),
+            legalEntityId: company,
+            values: {
+              [field('custom_fee_note_name')]: 'Insurance',
+              [field('custom_fee_note_currency')]: 'CAD',
+              [field('custom_fee_note_document_date')]: '2026-01-02',
+            },
+            relations: { [`${NS}relation.custom_fee_note_account`]: account },
+          });
+        /** The list with one type more, or one field more, for one question. */
+        const ask = (
+          more: Readonly<Record<string, unknown>>,
+          operation: string,
+          record: string,
+          name: string,
+        ) =>
+          w
+            .trusted(async (client) => {
+              await client.query(
+                'ALTER FUNCTION north_star_internal.role_press_list() RENAME TO role_press_list_was',
+              );
+              await client.query(
+                `CREATE FUNCTION north_star_internal.role_press_list() RETURNS jsonb LANGUAGE sql AS
+                   $$ SELECT north_star_internal.role_press_list_was()||'${JSON.stringify(more)}'::jsonb $$`,
+              );
+              await client.query(
+                "SELECT platform.role_shared_press($1,$2,$3,$4,'{}')",
+                [
+                  north,
+                  `${NS}operation.${operation}`,
+                  record,
+                  JSON.stringify({ [field(name)]: 'x' }),
+                ],
+              );
+              throw new Error('done');
+            }, w.priyaId)
+            .catch((error: Error) => error.message);
+        const may = { custom_account_name: true };
+        const listed = { custom_account: { create: may, update: may } };
+        const name = 'custom_account_name';
+        const one = await insurer();
+        const [adds, changes] = [
+          'custom_account_create',
+          'custom_account_update',
+        ] as const;
+        assert.equal(
+          await ask({}, adds, randomUUID(), name),
+          'rolePress.denied',
+        );
+        assert.equal(await ask(listed, adds, randomUUID(), name), 'done');
+        assert.equal(
+          await ask(listed, adds, randomUUID(), 'custom_account_note'),
+          'rolePress.field',
+        );
+        // Added by the owner and used by nobody yet; then by this company.
+        assert.equal(
+          await ask(listed, changes, one, name),
+          'rolePress.usedElsewhere',
+        );
+        await billed(north, one);
+        assert.equal(await ask(listed, changes, one, name), 'done');
+        await billed(south, one);
+        assert.equal(
+          await ask(listed, changes, one, name),
+          'rolePress.usedElsewhere',
+        );
+        // What a field means is refused though somebody lists it.
+        for (const local of [
+          'party_credit_limit',
+          'party_default_salesperson_party_id',
+        ])
+          assert.equal(
+            await ask(
+              { party: { create: { [local]: true } } },
+              'party_create',
+              randomUUID(),
+              local,
+            ),
+            'rolePress.field',
+          );
+        assert.equal(
+          await ask(
+            {
+              party_role: {
+                within: 'party_role_party',
+                create: { party_role_kind: true },
+              },
+            },
+            'party_role_create',
+            randomUUID(),
+            'party_role_status',
+          ),
+          'rolePress.field',
         );
       },
     );
@@ -605,12 +782,12 @@ test('a role adds customers and suppliers for its own company', async (t) => {
         w.trusted(
           (client) =>
             client.query(
-              'SELECT platform.role_party_press($1,$2,$3,NULL,$4,NULL)',
+              "SELECT platform.role_shared_press($1,$2,$3,$4,'{}')",
               [
                 north,
                 `${NS}operation.party_create`,
                 randomUUID(),
-                [field('party_name')],
+                JSON.stringify({ [field('party_name')]: 'A' }),
               ],
             ),
           w.priyaId,

@@ -1,3 +1,4 @@
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import {
   CanonicalIdSchema,
   HELD_MONEY_ROLE,
@@ -101,6 +102,9 @@ export const DeclareOpenItemSchema = z.strictObject({
    * record, does not.
    */
   sending: z.enum(['marked', 'notMarked']).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 
 export const DeclareOpenItemApplicationSchema = z.strictObject({
@@ -535,8 +539,20 @@ export function applyDeclareOpenItemApplication(
   // customer back. Every credit applied to it must already have posted, or
   // the refund would pay out a credit the books never recorded. Checked at
   // each application, so a later change or a replay cannot append one.
+  // BILL-CONTROL-1: nor may a supplier's payment that never posted be paid back
+  // or stand as paid ahead: a type that is issued with a payment used on it.
   const postings = rows(authored, 'openItemPostings');
-  const cashRefund = postings.some(
+  const funded =
+    target.direction === 'payable' &&
+    rows(authored, 'openItemApplications').some(
+      (one) =>
+        one.targetIssue !== undefined &&
+        targetOf(
+          relations.find((r) => r.relationId === one.targetRelationId)
+            ?.targetEntity,
+        ) === target.entityId,
+    );
+  const customerRefund = postings.some(
     (rule) =>
       rule.openItemEntityId === target.entityId &&
       target.direction === 'receivable' &&
@@ -549,10 +565,14 @@ export function applyDeclareOpenItemApplication(
       ),
   );
   if (
-    cashRefund &&
+    (customerRefund ||
+      (funded &&
+        postings.some((rule) => rule.openItemEntityId === target.entityId))) &&
     !postings.some((rule) => rule.openItemEntityId === source.entityId)
   )
-    return 'A refund or a hold draws only on a customer credit that has posted.';
+    return funded
+      ? 'Money paid ahead or paid back draws only on a payment to the supplier that has posted.'
+      : 'A refund or a hold draws only on a customer credit that has posted.';
   const other = relations.find(
     (relation) =>
       targetOf(relation.sourceEntity) === patch.entity &&

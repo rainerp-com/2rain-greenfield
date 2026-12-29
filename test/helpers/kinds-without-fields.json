@@ -29,6 +29,8 @@
   "declareBudget",
   "declareBuyingOrders",
   "declareChangeHistory",
+  "declareClockAsks",
+  "declareFarDates",
   "declareClockStages",
   "declareClockStart",
   "declareCompanyLook",

@@ -186,6 +186,7 @@ const digestOf = (
               id,
               row?.entityId ?? null,
               row?.revision ?? null,
+              ...(row?.rowId === undefined ? [] : [row.rowId]),
               sorted(row?.answers ?? {}),
               follows.get(id) ?? null,
             ];
@@ -589,6 +590,17 @@ export function tickRun(
         continue;
       }
       const ids = await operationIds(view, action, entityId);
+      // Its engine alone says who may.
+      if (ids?.length === 0) {
+        if (
+          await engineRow(action)!.may(
+            { view, company },
+            { entityId, recordId: null },
+          )
+        )
+          allowed.add(entityId);
+        continue;
+      }
       if (
         ids !== null &&
         (await operations.previewTaskEligibility(
@@ -609,7 +621,7 @@ export function tickRun(
   /** Rows this person may do something about. The others are not told of. */
   const own = async (
     { view, company, action }: Pick<TickRequest, 'view' | 'company' | 'action'>,
-    rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
+    rows: readonly Pick<TickedRow, 'entityId' | 'recordId' | 'rowId'>[],
   ): Promise<ReadonlySet<string>> => {
     const allowed = await mayOn(view, company, action);
     const found = new Set<string>();
@@ -621,11 +633,11 @@ export function tickRun(
         ? half.mine({ view, company, action }, types)
         : new Set();
     }
-    for (const { entityId, recordId } of rows)
+    for (const row of rows) {
+      const { entityId, recordId } = row;
       if (
         allowed.has(entityId) &&
-        (!engine ||
-          (await engine.may({ view, company }, { entityId, recordId }))) &&
+        (!engine || (await engine.may({ view, company }, row))) &&
         (await operations.mayTouchRecord(
           view as OperationView,
           entityId,
@@ -633,6 +645,7 @@ export function tickRun(
         ))
       )
         found.add(recordId);
+    }
     return found;
   };
   const admitted = async (request: TickRequest) => {
@@ -1021,7 +1034,7 @@ export function tickRun(
       view: RequestRuntimeView,
       company: string | null,
       action: CompiledTickAction,
-      rows: readonly Pick<TickedRow, 'entityId' | 'recordId'>[],
+      rows: readonly Pick<TickedRow, 'entityId' | 'recordId' | 'rowId'>[],
     ): Promise<ReadonlyMap<string, TickStart | TickRefused>> => {
       const found = new Map<string, TickStart | TickRefused>();
       if (!action.asks.some(({ own }) => own)) return found;

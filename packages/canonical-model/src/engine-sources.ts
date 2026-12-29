@@ -90,6 +90,9 @@ export type EngineValue =
 export interface EngineOption {
   readonly optionId: string;
   readonly label: string;
+  /** It is said of the person looking alone ("Waits for you"): a view that asks
+   * for it says whom it is about, as a link that names them does. */
+  readonly ofViewer?: true;
 }
 /** Another column of the same row. For a figure, its companion value. */
 export interface EngineColumnRef {
@@ -143,6 +146,60 @@ export const wholeLists = (queryIds: readonly string[]): EngineRests => ({
   wholeQueryIds: queryIds,
   fieldIds: [],
 });
+
+/** BATCH-284: every member of what several things rest on, as one. A member that
+ * is added to `EngineRests` and not here does not compile: one left out would
+ * tell somebody what they may not read. */
+export function restsTogether(all: readonly EngineRests[]): EngineRests {
+  const every = <T>(of: (rests: EngineRests) => readonly T[] | undefined) =>
+    [
+      ...new Map(
+        all
+          .flatMap((rests) => of(rests) ?? [])
+          .map((one) => [JSON.stringify(one), one] as const),
+      ),
+    ]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([, one]) => one);
+  const { queryIds, fieldIds, ...rest } = {
+    queryIds: every((one) => one.queryIds),
+    fieldIds: every((one) => one.fieldIds),
+    wholeQueryIds: every((one) => one.wholeQueryIds),
+    readQueryIds: every((one) => one.readQueryIds),
+    links: every((one) => one.links),
+    nameFieldIds: every((one) => one.nameFieldIds),
+    names: every((one) => one.names),
+    operationIds: every((one) => one.operationIds),
+    permissionIds: every((one) => one.permissionIds),
+  } satisfies { readonly [K in keyof Required<EngineRests>]: EngineRests[K] };
+  return {
+    queryIds,
+    fieldIds,
+    ...Object.fromEntries(
+      Object.entries(rest).filter(([, ids]) => ids.length > 0),
+    ),
+  };
+}
+/** By every member, the lists it names; held to all of them as above. */
+const LISTS_OF = {
+  queryIds: (rests) => rests.queryIds,
+  wholeQueryIds: (rests) => rests.wholeQueryIds ?? [],
+  readQueryIds: (rests) => rests.readQueryIds ?? [],
+  names: (rests) => (rests.names ?? []).map(({ queryId }) => queryId),
+  links: (rests) => (rests.links ?? []).map(({ queryId }) => queryId),
+  fieldIds: () => [],
+  nameFieldIds: () => [],
+  operationIds: () => [],
+  permissionIds: () => [],
+} satisfies {
+  readonly [K in keyof Required<EngineRests>]: (
+    rests: EngineRests,
+  ) => readonly string[];
+};
+/** Every list of which something is told: opened, read through or named. */
+export const listsTold = (rests: EngineRests): readonly string[] => [
+  ...new Set(Object.values(LISTS_OF).flatMap((of) => of(rests))),
+];
 
 /** One value beside each record of a type. */
 export interface EngineFigureDeclaration {
@@ -206,12 +263,13 @@ export interface ReadySourceList {
     readonly totals?: readonly string[];
   }[];
   /** TICK-ACT-1: its buttons, by the kind of act in `step-catalog.ts`: over its
-   * ticked rows, or above the list where the act is on the whole of it. One whose
+   * ticked rows, or above the list where the act is on the whole of it and
+   * beside each row where it is on a row. One whose
    * act the design does not have is left out. */
   readonly buttons?: readonly {
     readonly label: string;
     readonly does: string;
-    /** Of ticked rows; without it the button stands above the list. */
+    /** Of ticked rows; without it the button stands where its act is. */
     readonly together?: 'all' | 'each';
     /** Fields the person fills in once for all rows, or in each. */
     readonly asksOnce?: readonly string[];
@@ -219,12 +277,27 @@ export interface ReadySourceList {
   }[];
 }
 
+/** The sentence of `untold` or `elsewhere`; none where there is nothing to say. */
+export const untoldWords = (
+  { one, many }: NonNullable<EngineSourceDeclaration['untold']>,
+  count: number,
+): string | null =>
+  count === 0 ? null : `${String(count)} ${count === 1 ? one : many}.`;
+
 /** Rows of an engine's own. */
 export interface EngineSourceDeclaration {
   readonly sourceId: string;
   readonly label: string;
   /** What ONE row is, as a sentence ("One line of a posted entry."). */
   readonly row: string;
+  /** SOURCES-MORE-1: rows this person may act on, but not see, because they may
+   * not open what the row stands for. The list says how many, in these words,
+   * and nothing else of them; whoever reads the source counts them. */
+  readonly untold?: { readonly one: string; readonly many: string };
+  /** What is this person's and no row of the list in its company: on a record
+   * every company shares, or in another company. The list says how many, in
+   * these words, which also say where they are named. */
+  readonly elsewhere?: { readonly one: string; readonly many: string };
   /** TICK-ACT-1: how its figures come about and what they leave out, for whoever
    * reads a list over it. */
   readonly explains?: string;
@@ -254,6 +327,17 @@ export interface EngineSourceDeclaration {
   /** The time it speaks of: now, as at the end of a day, or over a period (an
    * opening figure is then a column of its own). */
   readonly speaksOf: 'now' | 'day' | 'period';
+  /**
+   * Rows that grow for good: those of the last `days` days by the day (or the
+   * moment) in `column`, today with them, are its rows. A list says another
+   * number, up to `most`, and every list, file and card says how far back it
+   * goes. The engine is given it as `period`; without this it has no end.
+   */
+  readonly reaches?: {
+    readonly column: EngineColumnRef;
+    readonly days: number;
+    readonly most: number;
+  };
   /** Whether one read may be of several companies. What is taken out between
    * them cannot come from one-company reads added up. */
   readonly companies: 'one' | 'several';
@@ -268,6 +352,20 @@ export interface EngineSourceDeclaration {
   /** RECORD-PARTS-1: it answers for one record and lists none, so it stands in a
    * part of that record's page and is offered for no list and no report. */
   readonly ofOneRecord?: true;
+  /**
+   * FIND-AND-NOTICE-1: its rows are what the words typed into the list's own
+   * search box find: the engine is given the words, the list does not compare
+   * them again, and without any there is no row. The search on every page leads
+   * to the first list over such a source that this person may open.
+   */
+  readonly answersText?: true;
+  /** FIND-AND-NOTICE-1: its rows call for the person looking, so every page says
+   * how many there are and leads to the first list over it. */
+  readonly calls?: true;
+  /** BATCH-284: its engine works the rows out in a step of its own (`prepare`),
+   * apart from the snapshot of the block that shows them. A company's query, all
+   * of whose reads stand in one snapshot, is not offered it. */
+  readonly ownStep?: true;
   /** The columns one read can be narrowed by: its record, party or account. */
   readonly narrowedBy?: readonly string[];
   /**
@@ -318,6 +416,9 @@ export interface EngineLimits {
   /** The most rows a page may have that shows it, where each costs a read. */
   readonly page?: number;
 }
+
+/** Ten years: the furthest any source goes back. */
+export const MOST_DAYS_BACK = 3_660;
 
 /** A row an act stands on. The version changes whenever the row does: a yes
  * compares it with what was shown. */
@@ -503,6 +604,17 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
     return 'has turns by a column it does not have';
   if (order.some(({ columnId }) => kindOf(columnId) === undefined))
     return 'is ordered by a column it does not have';
+  const { reaches } = source;
+  if (
+    reaches &&
+    (!['date', 'instant'].includes(String(kindOf(reaches.column.columnId))) ||
+      !Number.isSafeInteger(reaches.days) ||
+      !Number.isSafeInteger(reaches.most) ||
+      reaches.days < 1 ||
+      reaches.days > reaches.most ||
+      reaches.most > MOST_DAYS_BACK)
+  )
+    return 'reaches back by no day, or by no number of days';
   if (
     [
       ...(source.narrowedBy ?? []),
@@ -640,17 +752,34 @@ export function sourcesByRecordType({
   }
   return byType;
 }
-/** The sources a report can be over: every one that lists rows. */
+/** Whether a company's own code can be handed ALL rows of a source: known now,
+ * the same for whoever may read them all, as far back as they go, and read on
+ * the snapshot of the other reads. A program would take a part for the whole. */
+export const readsWhole = (source: EngineSourceDeclaration): boolean =>
+  source.speaksOf === 'now' &&
+  source.rows !== 'mine' &&
+  !source.judged &&
+  !source.reaches &&
+  !source.ofOneRecord &&
+  !source.ownStep;
+/** The same of a figure: worked out for every record, not for one page. */
+export const figureReadsWhole = (figure: EngineFigureDeclaration): boolean =>
+  figure.speaksOf === 'now' && figure.known === 'every' && !figure.judged;
+/** What a report adds up is there without anybody typing. */
+const reports = ({ ofOneRecord, answersText }: ProvidedSource) =>
+  !ofOneRecord && !answersText;
+/** The sources a report can be over: every one that lists rows by itself. */
 export const reportable = (
   sources: EngineCatalogue['sources'],
-): readonly ProvidedSource[] =>
-  [...sources.values()].filter(({ ofOneRecord }) => !ofOneRecord);
+): readonly ProvidedSource[] => [...sources.values()].filter(reports);
 /** The sources a list can be over: what is known now. A day or a period is
  * asked by a report; a list asks for none, so its reader would have no answer. */
 export const listable = (
   sources: EngineCatalogue['sources'],
 ): readonly ProvidedSource[] =>
-  reportable(sources).filter(({ speaksOf }) => speaksOf === 'now');
+  [...sources.values()].filter(
+    ({ ofOneRecord, speaksOf }) => !ofOneRecord && speaksOf === 'now',
+  );
 
 /**
  * BOOKS-REPORT-1: the sources of ONE design for a form that names them all: the
@@ -687,7 +816,7 @@ export class EngineSourceIndex {
   of(sourceId: string): ProvidedSource | undefined {
     if (!this.ofCompany(sourceId)) {
       const own = this.#all().get(sourceId);
-      if (own && !own.ofOneRecord) return own;
+      if (own && reports(own)) return own;
     }
     if (!this.#worked.has(sourceId))
       this.#worked.set(sourceId, this.#named(sourceId));

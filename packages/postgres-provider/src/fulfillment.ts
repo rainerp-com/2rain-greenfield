@@ -1,3 +1,4 @@
+import { quotedIdentifier, recordTable } from './record-table.js';
 import {
   bindStockLineFields,
   stockLineColumn,
@@ -396,14 +397,9 @@ export function fulfillmentBinding(
   };
 }
 
-export const fulfillmentTable = (entity: Entity): string =>
-  `north_star_module.${quoteFulfillmentIdentifier(entity.physicalTableName)}`;
+export const fulfillmentTable = recordTable;
 
-export function quoteFulfillmentIdentifier(value: string): string {
-  if (!/^[a-z][a-z0-9_]{0,62}$/u.test(value))
-    throw new Error('Invalid storage identifier');
-  return `"${value}"`;
-}
+export const quoteFulfillmentIdentifier = quotedIdentifier;
 
 export function fulfillmentLineColumn(
   binding: FulfillmentBinding,

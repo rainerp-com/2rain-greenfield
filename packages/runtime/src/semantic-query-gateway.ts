@@ -263,6 +263,9 @@ export type PartsFor =
     };
 
 export interface SemanticRecordDto {
+  /** SOURCES-MORE-1: a row that an engine gives, as it was shown: an act on it
+   * sends this back (`EngineRowRef`), and another one is asked again. */
+  readonly rowVersion?: string;
   /**
    * SHARED-NAMES-1: only the name and what identifies the record are here.
    * Every other field the query names is absent, not empty.
@@ -801,6 +804,11 @@ const SOURCE_LIST_PAGE = 100;
 /** The most rows of an engine one file holds. */
 export const SOURCE_LIST_EXPORT = 10_000;
 /** SMART-LIST-1: reads a list over the rows of an engine. */
+/** How many rows call for the person; not whole: there are at least so many. */
+export interface SourceCount {
+  readonly count: number;
+  readonly whole: boolean;
+}
 export interface SourceListReader {
   /** Whether the person may do each of these acts, for what rests on an act. */
   readonly mayDo?: RestsAsker['mayDo'];
@@ -835,6 +843,19 @@ export interface SourceListReader {
     sourceId: string,
     company: string,
   ): Promise<ReadonlySet<string> | null>;
+  /** Whether any of it is theirs: it stops at the first part that is. */
+  opens(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<boolean>;
+  /** Null: not known within the time. */
+  count(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+    withinMs: number,
+  ): Promise<SourceCount | null>;
 }
 
 /** Sole application read ingress for the request-pinned semantic contract. */
@@ -2057,6 +2078,30 @@ export class SemanticQueryGateway {
     );
   }
 
+  /** Whether any row of an engine can be theirs, for a menu. */
+  async previewSourceOpens(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    return (await this.#sources?.opens(view, sourceId, company)) ?? false;
+  }
+
+  /** How many rows of an engine there are for this person, without them. Each
+   * part is counted by a read of its own, under current policy. */
+  async countSource(
+    view: IssuedRequestRuntimeView,
+    sourceId: string,
+    company: string,
+    withinMs: number,
+  ): Promise<SourceCount | null> {
+    assertRequestRuntimeView(view);
+    return (
+      (await this.#sources?.count(view, sourceId, company, withinMs)) ?? null
+    );
+  }
+
   /** Of the figures these IDs name, those that are kept from the person or are
    * not there. A page leaves out what would show or go by one of them. */
   async previewFigures(
@@ -3117,6 +3162,96 @@ export class SemanticQueryGateway {
       : fields;
   }
 
+  /**
+   * SMALL-CURES-1: whether this person may read everything the figures of a
+   * list rest on, in a company: a list is refused whole where one is not
+   * theirs. Advisory, like `previewEligibility`: nothing is read and no denial
+   * is recorded.
+   */
+  async previewListFigures(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    figures: NonNullable<SharedListQueryRequest['figures']>,
+    company: string | null,
+  ): Promise<boolean> {
+    assertRequestRuntimeView(view);
+    const operand = registeredSemanticQueryFromPinnedView(view, queryId)
+      ?.legalEntityScope?.operand;
+    const scope =
+      operand && company !== null
+        ? { members: [company], parameterId: operand.parameterId }
+        : null;
+    const hidden = await this.previewWithheldFields(
+      view,
+      queryId,
+      company === null ? [] : [company],
+    );
+    const { reads } = figureReads(view, figures, scope, (from, id) =>
+      dependentQueryWithoutFields(from, id, hidden),
+    );
+    for (const [id, read] of reads)
+      if (
+        (
+          await authorizeDependentRead(
+            this.currentPolicy,
+            view,
+            id,
+            read,
+            scope,
+            'registeredSemanticListFiguresPolicyInput',
+            undefined,
+            hidden,
+          )
+        ).decision === 'DENY'
+      )
+        return false;
+    return true;
+  }
+
+  /**
+   * CODE-FLOW-1: the totals of this record's read that the person is not told
+   * in these companies, asked of the code that decides it for the read itself:
+   * one over records or lines they may not see, or see only their own of. A
+   * query that is itself a sum of a withheld field names that sum. Advisory.
+   */
+  async previewWithheldTotals(
+    view: IssuedRequestRuntimeView,
+    queryId: string,
+    companies: readonly string[],
+  ): Promise<ReadonlySet<string>> {
+    assertRequestRuntimeView(view);
+    const definition = registeredSemanticQueryFromPinnedView(view, queryId);
+    if (!definition || definition.queryType === 'list') return new Set();
+    const hidden = await this.#withheldFields(
+      view,
+      definition,
+      null,
+      undefined,
+      companies,
+    );
+    if (definition.queryType === 'aggregate')
+      return new Set(
+        hidden.size && !queryWithoutFields(definition, hidden) ? [queryId] : [],
+      );
+    if (definition.queryType !== 'get') return new Set();
+    const scope = definition.legalEntityScope;
+    const decided = await authorizeRollups(
+      this.currentPolicy,
+      view,
+      definition,
+      scope
+        ? { members: companies, parameterId: scope.operand.parameterId }
+        : null,
+      this.policyNarrowing !== undefined && this.policyNarrowing !== null,
+      scope ? companies : undefined,
+      this.observePredicateReceipt,
+      hidden,
+      undefined,
+      await ownRecordsFor(this.currentPolicy, view, companies),
+    );
+    return new Set(decided?.withheld);
+  }
+
   /** ROLE-CHOICES-1: whether only a tick lets the person read this query. */
   async #seesSharedRecord(
     view: IssuedRequestRuntimeView,
@@ -3982,6 +4117,196 @@ export interface AuthorizedRollups {
   readonly withheld: readonly string[];
 }
 
+/**
+ * Every query the figures of a list read, with the fields and links they name.
+ * The read of the list and the question whether a person may open it go by
+ * this one list (SMALL-CURES-1).
+ */
+function figureReads(
+  view: IssuedRequestRuntimeView,
+  figures: NonNullable<SharedListQueryRequest['figures']>,
+  scope: { readonly members: readonly string[] } | null,
+  listed: (
+    from: IssuedRequestRuntimeView,
+    queryId: string,
+  ) => ReturnType<typeof dependentQueryWithoutFields>,
+) {
+  const reads = new Map<
+    string,
+    {
+      fieldIds: Set<string>;
+      relationIds: Set<string>;
+      label: boolean;
+    }
+  >();
+  const use = (
+    queryId: string,
+    fieldIds: readonly string[],
+    relationId?: string,
+    label = false,
+  ) => {
+    const entry = reads.get(queryId) ?? {
+      fieldIds: new Set<string>(),
+      relationIds: new Set<string>(),
+      label: false,
+    };
+    for (const fieldId of fieldIds) entry.fieldIds.add(fieldId);
+    if (relationId) entry.relationIds.add(relationId);
+    entry.label ||= label;
+    reads.set(queryId, entry);
+  };
+  // A parent reached through a reference field is joined on the record id
+  // the rows hold: the rows' query must select the field that holds it.
+  const referenced = (within: { readonly referenceFieldId?: string }) =>
+    within.referenceFieldId === undefined ? [] : [within.referenceFieldId];
+  const stockByFigure: Record<string, StockSettlementRead> = {};
+  for (const sum of figures.sums) {
+    if (sum.settledStockOperationId !== undefined) {
+      const stock = stockSettlementRead(
+        view.projections.operation.payload,
+        sum.settledStockOperationId,
+      );
+      if (
+        !stock ||
+        !scope ||
+        stock.hostItemRelationId !== sum.rows.matchFieldId ||
+        stock.hostQuantityFieldId !== sum.rows.quantityFieldId ||
+        stock.hostParentRelationId !== sum.within?.relationId
+      )
+        throw new SharedListContractError(
+          'LIST_FIELD_NOT_AUTHORIZED',
+          'a stock remainder requires its own confirmed stock actions',
+          sum.figureId,
+        );
+      // Authorization includes every operand of the correlated slip
+      // and return reads, even when no matching slip exists yet.
+      for (const [queryId, entity, field, links] of [
+        [
+          stock.lineQueryId,
+          stock.lineEntityId,
+          stock.lineQuantityFieldId,
+          [
+            stock.lineOriginRelationId,
+            stock.lineParentRelationId,
+            stock.lineItemRelationId,
+          ],
+        ],
+        [
+          stock.slipQueryId,
+          stock.slipEntityId,
+          stock.slipStateFieldId,
+          [stock.slipHostRelationId],
+        ],
+        ...(stock.direction === 'demand'
+          ? [
+              [
+                stock.returnQueryId,
+                stock.returnEntityId,
+                stock.returnStateFieldId,
+                [stock.returnSlipRelationId, stock.returnHostRelationId],
+              ] as const,
+              ...(stock.returnLine
+                ? [
+                    [
+                      stock.returnLine.queryId,
+                      stock.returnLine.entityId,
+                      stock.returnLine.quantityFieldId,
+                      [
+                        stock.returnLine.parentRelationId,
+                        stock.returnLine.originalLineRelationId,
+                      ],
+                    ] as const,
+                  ]
+                : []),
+              ...(stock.returnLine?.closedFieldId !== undefined
+                ? [
+                    [
+                      stock.returnLine.queryId,
+                      stock.returnLine.entityId,
+                      stock.returnLine.closedFieldId,
+                      [stock.returnLine.parentRelationId],
+                    ] as const,
+                  ]
+                : []),
+            ]
+          : [stock.sentBack, stock.takenBack].flatMap((back) =>
+              back
+                ? [
+                    [
+                      back.queryId,
+                      back.entityId,
+                      back.stateFieldId,
+                      [undefined],
+                    ] as const,
+                    [
+                      back.lineQueryId,
+                      back.lineEntityId,
+                      back.quantityFieldId,
+                      [back.parentRelationId, back.originalLineRelationId],
+                    ] as const,
+                  ]
+                : [],
+            )),
+      ] as const) {
+        const dep = listed(view, queryId);
+        if (!dep?.legalEntityScope || dep.sourceEntityId !== entity)
+          throw new SharedListContractError(
+            'LIST_FIELD_NOT_AUTHORIZED',
+            'stock settlement requires the declared company-scoped query',
+            queryId,
+          );
+        for (const link of links) use(queryId, [field], link);
+      }
+      stockByFigure[sum.figureId] = stock;
+    }
+    // BOM-5: rows matched through their link to the listed record read
+    // that relation, and a settled number is a field the rows' query
+    // must select, as the quantity is.
+    const throughLink = sum.rows.matchThrough === 'relation';
+    use(
+      sum.rows.queryId,
+      [
+        ...(throughLink ? [] : [sum.rows.matchFieldId]),
+        ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
+        ...(sum.settledFieldId ? [sum.settledFieldId] : []),
+        ...(sum.within ? referenced(sum.within) : []),
+      ],
+      throughLink ? sum.rows.matchFieldId : undefined,
+    );
+    if (sum.within)
+      use(sum.within.queryId, [sum.within.fieldId], sum.within.relationId);
+    if (sum.related)
+      use(sum.related.queryId, [sum.related.fieldId], sum.related.relationId);
+  }
+  // A choice's company percentage reads the List's own company through a
+  // list of the companies, joined without a company as a label is.
+  for (const choice of figures.choices ?? [])
+    for (const value of [
+      ...choice.cases.map((entry) => entry.value),
+      choice.otherwise,
+    ])
+      if (value && 'percent' in value)
+        use(
+          value.percent.company.queryId,
+          [value.percent.company.fieldId],
+          undefined,
+          true,
+        );
+  for (const latest of figures.latest ?? []) {
+    use(latest.rows.queryId, [
+      latest.rows.matchFieldId,
+      ...referenced(latest.within),
+    ]);
+    use(
+      latest.within.queryId,
+      [latest.within.fieldId, latest.byFieldId, latest.valueFieldId],
+      latest.within.relationId,
+    );
+    use(latest.label.queryId, [latest.label.fieldId], undefined, true);
+  }
+  return { reads, stockByFigure };
+}
+
 async function authorizeSharedListProjection(
   currentPolicy: CurrentPolicyGateway,
   view: IssuedRequestRuntimeView,
@@ -4175,179 +4500,12 @@ async function authorizeSharedListProjection(
     // one current-policy decision per query and request, decided for the
     // companies the List reads, as progress is. A label query is read without
     // a company, so it must be one that shows the whole entity.
-    const reads = new Map<
-      string,
-      {
-        fieldIds: Set<string>;
-        relationIds: Set<string>;
-        label: boolean;
-      }
-    >();
-    const use = (
-      queryId: string,
-      fieldIds: readonly string[],
-      relationId?: string,
-      label = false,
-    ) => {
-      const entry = reads.get(queryId) ?? {
-        fieldIds: new Set<string>(),
-        relationIds: new Set<string>(),
-        label: false,
-      };
-      for (const fieldId of fieldIds) entry.fieldIds.add(fieldId);
-      if (relationId) entry.relationIds.add(relationId);
-      entry.label ||= label;
-      reads.set(queryId, entry);
-    };
-    // A parent reached through a reference field is joined on the record id
-    // the rows hold: the rows' query must select the field that holds it.
-    const referenced = (within: { readonly referenceFieldId?: string }) =>
-      within.referenceFieldId === undefined ? [] : [within.referenceFieldId];
-    const stockByFigure: Record<string, StockSettlementRead> = {};
-    for (const sum of query.figures.sums) {
-      if (sum.settledStockOperationId !== undefined) {
-        const stock = stockSettlementRead(
-          view.projections.operation.payload,
-          sum.settledStockOperationId,
-        );
-        if (
-          !stock ||
-          !scope ||
-          stock.hostItemRelationId !== sum.rows.matchFieldId ||
-          stock.hostQuantityFieldId !== sum.rows.quantityFieldId ||
-          stock.hostParentRelationId !== sum.within?.relationId
-        )
-          throw new SharedListContractError(
-            'LIST_FIELD_NOT_AUTHORIZED',
-            'a stock remainder requires its own confirmed stock actions',
-            sum.figureId,
-          );
-        // Authorization includes every operand of the correlated slip
-        // and return reads, even when no matching slip exists yet.
-        for (const [queryId, entity, field, links] of [
-          [
-            stock.lineQueryId,
-            stock.lineEntityId,
-            stock.lineQuantityFieldId,
-            [
-              stock.lineOriginRelationId,
-              stock.lineParentRelationId,
-              stock.lineItemRelationId,
-            ],
-          ],
-          [
-            stock.slipQueryId,
-            stock.slipEntityId,
-            stock.slipStateFieldId,
-            [stock.slipHostRelationId],
-          ],
-          ...(stock.direction === 'demand'
-            ? [
-                [
-                  stock.returnQueryId,
-                  stock.returnEntityId,
-                  stock.returnStateFieldId,
-                  [stock.returnSlipRelationId, stock.returnHostRelationId],
-                ] as const,
-                ...(stock.returnLine
-                  ? [
-                      [
-                        stock.returnLine.queryId,
-                        stock.returnLine.entityId,
-                        stock.returnLine.quantityFieldId,
-                        [
-                          stock.returnLine.parentRelationId,
-                          stock.returnLine.originalLineRelationId,
-                        ],
-                      ] as const,
-                    ]
-                  : []),
-                ...(stock.returnLine?.closedFieldId !== undefined
-                  ? [
-                      [
-                        stock.returnLine.queryId,
-                        stock.returnLine.entityId,
-                        stock.returnLine.closedFieldId,
-                        [stock.returnLine.parentRelationId],
-                      ] as const,
-                    ]
-                  : []),
-              ]
-            : [stock.sentBack, stock.takenBack].flatMap((back) =>
-                back
-                  ? [
-                      [
-                        back.queryId,
-                        back.entityId,
-                        back.stateFieldId,
-                        [undefined],
-                      ] as const,
-                      [
-                        back.lineQueryId,
-                        back.lineEntityId,
-                        back.quantityFieldId,
-                        [back.parentRelationId, back.originalLineRelationId],
-                      ] as const,
-                    ]
-                  : [],
-              )),
-        ] as const) {
-          const dep = listed(view, queryId);
-          if (!dep?.legalEntityScope || dep.sourceEntityId !== entity)
-            throw new SharedListContractError(
-              'LIST_FIELD_NOT_AUTHORIZED',
-              'stock settlement requires the declared company-scoped query',
-              queryId,
-            );
-          for (const link of links) use(queryId, [field], link);
-        }
-        stockByFigure[sum.figureId] = stock;
-      }
-      // BOM-5: rows matched through their link to the listed record read
-      // that relation, and a settled number is a field the rows' query
-      // must select, as the quantity is.
-      const throughLink = sum.rows.matchThrough === 'relation';
-      use(
-        sum.rows.queryId,
-        [
-          ...(throughLink ? [] : [sum.rows.matchFieldId]),
-          ...(sum.rows.quantityFieldId ? [sum.rows.quantityFieldId] : []),
-          ...(sum.settledFieldId ? [sum.settledFieldId] : []),
-          ...(sum.within ? referenced(sum.within) : []),
-        ],
-        throughLink ? sum.rows.matchFieldId : undefined,
-      );
-      if (sum.within)
-        use(sum.within.queryId, [sum.within.fieldId], sum.within.relationId);
-      if (sum.related)
-        use(sum.related.queryId, [sum.related.fieldId], sum.related.relationId);
-    }
-    // A choice's company percentage reads the List's own company through a
-    // list of the companies, joined without a company as a label is.
-    for (const choice of query.figures.choices ?? [])
-      for (const value of [
-        ...choice.cases.map((entry) => entry.value),
-        choice.otherwise,
-      ])
-        if (value && 'percent' in value)
-          use(
-            value.percent.company.queryId,
-            [value.percent.company.fieldId],
-            undefined,
-            true,
-          );
-    for (const latest of query.figures.latest ?? []) {
-      use(latest.rows.queryId, [
-        latest.rows.matchFieldId,
-        ...referenced(latest.within),
-      ]);
-      use(
-        latest.within.queryId,
-        [latest.within.fieldId, latest.byFieldId, latest.valueFieldId],
-        latest.within.relationId,
-      );
-      use(latest.label.queryId, [latest.label.fieldId], undefined, true);
-    }
+    const { reads, stockByFigure } = figureReads(
+      view,
+      query.figures,
+      scope,
+      listed,
+    );
     const entityIds: Record<string, string> = {};
     for (const [queryId, read] of reads) {
       const authorized = await authorizeDependentRead(

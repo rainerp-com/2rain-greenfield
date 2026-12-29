@@ -2,6 +2,14 @@ import {
   engineSourceIndex,
   type EngineSourceIndex,
 } from '../../canonical-model/src/engine-sources.js';
+import type { LogicBlockOptions } from './logic-block-runtime.js';
+import { restsAsker } from '../../runtime/src/engine-rests.js';
+import { answerCompanyQueriesOf } from './company-query-source.js';
+import {
+  companyQueriesOf,
+  companyQueryDesign,
+  type CompanyQueryDesign,
+} from './company-query-read.js';
 import { customerDisclosePermission } from '../../canonical-model/src/document-template-schema.js';
 import { pinnedRecordReadQuery } from '../../runtime/src/record-read-state.js';
 import {
@@ -28,7 +36,10 @@ import {
   withoutWithheldValues,
   type RecordApprovalRequest,
 } from '../../runtime/src/record-approvals.js';
-import { PostgresMoveApprovalService } from './move-approval-service.js';
+import {
+  approvalBindings,
+  PostgresMoveApprovalService,
+} from './move-approval-service.js';
 import { reportReadRegistration } from './ledger-report-read-model.js';
 import { readCostObjectProfitAndLoss } from './ledger-cost-object-read.js';
 import { readDocumentStockFacts } from './document-stock-cost-inputs.js';
@@ -59,6 +70,10 @@ import { tellingApprovedAmount } from './approved-amount.js';
 import { namingBookedNumber } from './booked-number-refusal.js';
 import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
+import { createWorkflowAnswers } from './workflow-answers.js';
+import { workflowEngines } from './workflow-acts.js';
+import { mayReadEngine } from './workflow-engine-reads.js';
+import { workflowReadsThen } from './workflow-read-then.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
 import {
   createOpenAccountsGateway,
@@ -67,11 +82,13 @@ import {
 import { createDueAgainGateway } from './due-again-read.js';
 import { createHeldRolesGateway } from './held-roles-read.js';
 import { createOwnResultGateway } from './own-result-read.js';
-import './step-due-read.js';
+import './engine-readers.js';
+import './workflow-source-reads.js';
 import './links-again-read.js';
+import './find-read.js';
+import './notice-read.js';
+import './approval-read.js';
 import './ready-to-bill-read.js';
-import './open-documents-read.js';
-import './reminders-read.js';
 import { buyingNeeds } from './buying-needs.js';
 import { buyingOrders } from './buying-orders.js';
 import './prepared-source-read.js';
@@ -89,27 +106,47 @@ import type { RecordFileImportGateway } from '../../runtime/src/record-file-impo
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
 import { lineCostMoveEngine } from './line-cost-move.js';
+import { customerAccessEngine } from './customer-access-action.js';
+import { documentMarkEngine } from './document-mark-action.js';
+import { documentSendReader } from './document-send.js';
+import { clockInNamedEngine } from './clock-named-action.js';
+import { lotEngine } from './lot-expiry-action.js';
+import { lotExpiryScreens } from './lot-expiry-screens.js';
+import { fillLinesEngine } from './line-fill-action.js';
+import { changeLinkEngine } from './link-change-action.js';
 import { createLinkChangeGateway } from './link-change-gateway.js';
 import { companyMoveEngines } from './company-move-step.js';
 import { createCompanyMoveGateway } from './company-moves.js';
 import { ownCompanyBillEngines } from './own-company-bill-step.js';
 import { ownCompanyBills as createOwnCompanyBills } from './own-company-bills.js';
+import { mergeDuplicateEngine } from './record-merge-action.js';
 import { createRecordMergeGateway } from './record-merge.js';
 import { prepareDueEngine } from './prepare-due-action.js';
-import { sendReminderEngine } from './send-reminder.js';
+import { emailEngine } from './send-paper.js';
 import { settleRows } from './settle-rows.js';
 import {
   createStepButtonGateway,
   formReceipts,
   stepEngines,
 } from './step-engines.js';
+import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
+import { approvalAnswerEngines } from './approval-answers.js';
+import {
+  APPROVAL_SOURCES,
+  APPROVALS_PROVIDER,
+} from '../../canonical-model/src/approval-source.js';
+import { typePartId } from '../../canonical-model/src/engine-listed-types.js';
 import type { RestsAsker } from '../../runtime/src/engine-rests.js';
 import { giveNumbersEngine } from './give-numbers-action.js';
 import { AgentLimitsOfPerson } from './agent-limits.js';
 import { aiLimitEngines } from './ai-limits-action.js';
+import { writeOffEngine } from './write-off-step.js';
+import { moneyMoveEngine } from './money-move-step.js';
+import { turnBackEngine } from './journal-turn-back.js';
 import { ledgerFileEngine } from './ledger-file-action.js';
 import { ledgerFileRead } from './ledger-file-read.js';
 import { timeCorrectionEngine } from './time-correction-action.js';
+import { timeRuleEngines } from './time-rule-actions.js';
 import { workLogReadModel } from './work-log.js';
 import { progressRemainingReadModel } from './progress-remaining.js';
 import { bookingAvailabilityReadModel } from './booking-availability.js';
@@ -134,6 +171,7 @@ import type { DocumentFieldAuthority } from './document-template-sources.js';
 import { PostgresDocumentPublication } from './document-publication.js';
 import type pg from 'pg';
 import { createHash } from 'node:crypto';
+import type { SharedPressList } from '../../canonical-model/src/role-choices.js';
 import { releaseReportOffers } from '../../canonical-model/src/release-report-offers.js';
 import type { ReportCatalogSource } from '../../canonical-model/src/declared-report.js';
 import { parseNormalizedApplicationPackageJson } from '@north-star/canonical-model';
@@ -252,6 +290,10 @@ export function composeServingGateways(
      * Default `'accept'`: rendered grants stay process HMAC tokens.
      */
     readonly confirmationGrantRows?: 'accept' | 'issue';
+    /** ROLE-SHARED-2: what a role's tick may write of records every company
+     * shares. A test names a type of its own with it, in the database as well;
+     * production never passes it and has the contacts' list, and nothing else. */
+    readonly sharedPressList?: SharedPressList;
   },
   documentOptions?: {
     scanner?: DocumentScanner | StagedDocumentScanner | undefined;
@@ -424,6 +466,8 @@ export function composeServingGateways(
       parsePinnedOperationCatalog(
         release.projection(PROJECTION_FAMILY_IDS.operationCatalog).payload,
       ),
+      undefined,
+      options.sharedPressList,
     );
   };
   const bootPolicy = policyFor(serving);
@@ -487,7 +531,11 @@ export function composeServingGateways(
         raisedCreate: interpreter.executeRaisedCreate.bind(interpreter),
       }),
     );
+    let queries: CompanyQueryDesign | undefined;
     return Object.freeze({
+      /** CODE-READ-1: walked once for a release, when somebody first asks. */
+      companyQueries: () =>
+        (queries ??= companyQueryDesign(openAccounts().definition)),
       operationGateway: new SemanticOperationGateway(
         policy,
         interpreter,
@@ -496,6 +544,7 @@ export function composeServingGateways(
         documentOptions
           ? [...capabilityExecutors, documentPublication]
           : capabilityExecutors,
+        options.sharedPressList,
       ),
       policy,
       queryGateway,
@@ -692,14 +741,22 @@ export function composeServingGateways(
         recordId,
         ...(companyId ? { companyId } : {}),
       }),
+    linesOver: (view, operationId, recordId, companyId) =>
+      approvals.linesOver(view, trustedContextForRequestRuntimeView(view), {
+        operationId,
+        recordId,
+        ...(companyId ? { companyId } : {}),
+      }),
     // LABOUR-COST-1 (owner ruling 5): a list shown to a person never carries
     // the staged values of a record that person may not read.
-    async worklist(view) {
+    async worklist(view, except) {
       return asRead(
         view,
         await approvals.worklist(
           view,
           trustedContextForRequestRuntimeView(view),
+          null,
+          except,
         ),
       );
     },
@@ -870,6 +927,41 @@ export function composeServingGateways(
       },
       MODULE_RUNTIME_READ_ROLE,
     );
+  /** A page's queries live as long as its view: one person, one request. */
+  const queryPages = new WeakMap<object, ReturnType<typeof companyQueriesOf>>();
+  // The composition's word: the local demo holds no customer's login.
+  const companyCodeHere = options.localDemoIdentity === true;
+  /**
+   * CODE-READ-1: the company's own queries, for one request of one person. What
+   * a page asks through it is read and run once, and ends with the request.
+   */
+  const companyQueries = async (
+    view: Parameters<typeof companyQueriesOf>[0]['view'],
+    /** Test seam: replaces one isolated run. */
+    options: LogicBlockOptions = {},
+  ) => {
+    const known = options.execute ? undefined : queryPages.get(view);
+    if (known) return known;
+    const serving = await servingFor(view.release.releaseId);
+    const page = companyQueriesOf({
+      ...options,
+      pool: runtimePool,
+      view,
+      gateway: queryGateway,
+      design: serving.companyQueries(),
+      ask: (company) =>
+        restsAsker(
+          { gateway: queryGateway, policy: serving.policy },
+          view,
+          company,
+        ),
+      storage: () => serving.storageTarget,
+      here: companyCodeHere,
+    });
+    if (!options.execute) queryPages.set(view, page);
+    return page;
+  };
+  answerCompanyQueriesOf(queryGateway, companyQueries as never);
   // TIME-CLOCK (A1): the person's own clock. Its own entry point beside the
   // operation gateway, not a skip of the gateway's authorization.
   const timeClock = createTimeClockGateway({
@@ -914,6 +1006,28 @@ export function composeServingGateways(
     mayDo,
     policy: async (view) => (await servingFor(view.release.releaseId)).policy,
     storage: async (releaseId) => (await servingFor(releaseId)).storage,
+    beside: {
+      [WORKFLOW_OPEN_SOURCE]: async (view, company, partIds) => ({
+        untold: 0,
+        elsewhere: (await workflowAnswers.open(view)).rows.filter(
+          (one) =>
+            one.company !== company ||
+            !partIds.includes(one.record.recordTypeId),
+        ).length,
+      }),
+      // The same worklist and right as the record's page asks.
+      [APPROVAL_SOURCES.waiting]: (view, company, partIds) =>
+        approvals.outsideList(view, trustedContextForRequestRuntimeView(view), {
+          company,
+          types: [
+            ...new Set(
+              approvalBindings(view).map(({ record_type }) => record_type),
+            ),
+          ].filter((type) =>
+            partIds.includes(typePartId(APPROVALS_PROVIDER, type)),
+          ),
+        }),
+    },
   });
   queryGateway.listSourcesWith(sourceLists);
   // RECORD-PARTS-1: what engines work out about one record, for its page.
@@ -1007,15 +1121,86 @@ export function composeServingGateways(
     operationGateway,
     operationMediation,
   );
+  // CODE-FLOW-1: a person answers what a company's own workflow proposes.
+  const restsAskerOf = async (releaseId: string) => ({
+    gateway: queryGateway,
+    policy: (await servingFor(releaseId)).policy,
+  });
+  const workflowAnswers = createWorkflowAnswers({
+    pool: runtimePool,
+    operations: operationGateway,
+    mediation: operationMediation,
+    queries: queryGateway,
+    mayReadEngine: async (view, id, company) =>
+      mayReadEngine(
+        await restsAskerOf(view.release.releaseId),
+        view,
+        id,
+        company,
+      ),
+    mayReadThen: workflowReadsThen(runtimePool, (view) =>
+      restsAskerOf(view.release.releaseId),
+    ),
+    readStep: async (view, step) =>
+      (await recordApprovals.readStep!(view as never, step)) ?? null,
+  });
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
   const ledgerFiles = ledgerFileRead(runtimePool, queryGateway);
   const acting = { operationGateway, mediation: operationMediation, receipts };
+  const expiringLots = lotExpiryScreens(runtimePool, queryGateway);
+  const marking = {
+    ...acting,
+    companyCivilDays,
+    queryGateway,
+    sends: documentSendReader(runtimePool, queryGateway),
+  };
+  const emailing = {
+    ...acting,
+    pool: runtimePool,
+    queryGateway,
+    documents,
+    sender: NO_MAIL_SERVICE,
+  };
   const engines = stepEngines([
+    ...approvalAnswerEngines({
+      pool: runtimePool,
+      approvals: recordApprovals,
+      queryGateway,
+      operationGateway,
+      landing: (view, documents) =>
+        recordMerges.landing(view as never, documents),
+    }),
+    ...workflowEngines(workflowAnswers),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
+    lotEngine('dateLot', { lots: expiringLots, queryGateway }),
+    lotEngine('allowExpiredLot', { lots: expiringLots, queryGateway }),
+    customerAccessEngine(documents),
+    documentMarkEngine('markSent', marking),
+    documentMarkEngine('takeBackSent', marking),
+    clockInNamedEngine({ ...acting, queryGateway }),
+    fillLinesEngine({
+      ...acting,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
+    changeLinkEngine({
+      ...acting,
+      pool: runtimePool,
+      links: linkChanges,
+      queryGateway,
+      storage: async (releaseId) => (await servingFor(releaseId)).storageTarget,
+    }),
     timeCorrectionEngine('correct', { ...acting, queryGateway }),
     timeCorrectionEngine('remove', { ...acting, queryGateway }),
+    ...timeRuleEngines({
+      ...acting,
+      pool: runtimePool,
+      policy,
+      queryGateway,
+    }),
     giveNumbersEngine({
       ...acting,
       pool: runtimePool,
@@ -1030,13 +1215,8 @@ export function composeServingGateways(
       operationGateway,
       operationMediation,
     ),
-    sendReminderEngine({
-      ...acting,
-      pool: runtimePool,
-      queryGateway,
-      documents,
-      sender: NO_MAIL_SERVICE,
-    }),
+    emailEngine('emailPaper', emailing),
+    emailEngine('sendReminder', emailing),
     ...buyingNeeds(
       runtimePool,
       buyingOrders(
@@ -1076,6 +1256,9 @@ export function composeServingGateways(
         )
       : []),
     moveEngine({ ...acting, pool: runtimePool }),
+    turnBackEngine({ ...acting, pool: runtimePool, queryGateway }),
+    moneyMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
+    writeOffEngine({ ...acting, pool: runtimePool, queryGateway }),
   ]);
   const stepButtons = createStepButtonGateway({
     receipts,
@@ -1084,7 +1267,9 @@ export function composeServingGateways(
     engines,
   });
   return {
+    workflowAnswers,
     companyCivilDays,
+    companyQueries,
     policy,
     timeClock,
     viewer,
@@ -1126,6 +1311,7 @@ interface ReleaseServing {
   readonly documentFields: ReadonlyMap<string, DocumentFieldAuthority> | null;
   readonly storage: StorageTargetPayloadV1 | null;
   readonly openItems: () => OpenAccountsRelease;
+  readonly companyQueries: () => CompanyQueryDesign;
   readonly storageTargetHash: string;
   /** DELIVER-UNIT-1: the plan as stored, which the stock kernel compares. */
   readonly storageTarget: StorageTargetPayloadV1;
@@ -1420,6 +1606,20 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     return (await this.#gateway(args[0])).previewWithheldFields(...args);
   }
 
+  // SMALL-CURES-1: the same.
+  override async previewListFigures(
+    ...args: Parameters<SemanticQueryGateway['previewListFigures']>
+  ): ReturnType<SemanticQueryGateway['previewListFigures']> {
+    return (await this.#gateway(args[0])).previewListFigures(...args);
+  }
+
+  // CODE-FLOW-1: the same.
+  override async previewWithheldTotals(
+    ...args: Parameters<SemanticQueryGateway['previewWithheldTotals']>
+  ): ReturnType<SemanticQueryGateway['previewWithheldTotals']> {
+    return (await this.#gateway(args[0])).previewWithheldTotals(...args);
+  }
+
   // READ-SCOPE-1: the same.
   // SMART-LIST-1: one reader for every release; it goes by the view it is given.
   override listSourcesWith(
@@ -1438,6 +1638,18 @@ export class ReleaseRoutingQueryGateway extends SemanticQueryGateway {
     ...args: Parameters<SemanticQueryGateway['previewSourceColumns']>
   ): ReturnType<SemanticQueryGateway['previewSourceColumns']> {
     return (await this.#gateway(args[0])).previewSourceColumns(...args);
+  }
+
+  override async previewSourceOpens(
+    ...args: Parameters<SemanticQueryGateway['previewSourceOpens']>
+  ): ReturnType<SemanticQueryGateway['previewSourceOpens']> {
+    return (await this.#gateway(args[0])).previewSourceOpens(...args);
+  }
+
+  override async countSource(
+    ...args: Parameters<SemanticQueryGateway['countSource']>
+  ): ReturnType<SemanticQueryGateway['countSource']> {
+    return (await this.#gateway(args[0])).countSource(...args);
   }
 
   override async previewOwnRecordsOnly(
@@ -1618,6 +1830,19 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     const gateway = await this.#gateway(args[0]);
     return withoutReadSnapshot(() => gateway.previewExchangeAsks(...args));
   }
+  // GOING-OUT-1: what stands now, never as an older page read it.
+  override async previewGoingOut(
+    ...args: Parameters<SemanticOperationGateway['previewGoingOut']>
+  ) {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewGoingOut(...args));
+  }
+  override async previewUnpaid(
+    ...args: Parameters<SemanticOperationGateway['previewUnpaid']>
+  ): ReturnType<SemanticOperationGateway['previewUnpaid']> {
+    const gateway = await this.#gateway(args[0]);
+    return withoutReadSnapshot(() => gateway.previewUnpaid(...args));
+  }
   override async previewUnitStock(
     ...args: Parameters<SemanticOperationGateway['previewUnitStock']>
   ) {
@@ -1651,6 +1876,12 @@ export class ReleaseRoutingOperationGateway extends SemanticOperationGateway {
     ...args: Parameters<SemanticOperationGateway['previewTickEligibility']>
   ): ReturnType<SemanticOperationGateway['previewTickEligibility']> {
     return (await this.#gateway(args[0])).previewTickEligibility(...args);
+  }
+
+  override async previewTickPress(
+    ...args: Parameters<SemanticOperationGateway['previewTickPress']>
+  ): ReturnType<SemanticOperationGateway['previewTickPress']> {
+    return (await this.#gateway(args[0])).previewTickPress(...args);
   }
 
   /**

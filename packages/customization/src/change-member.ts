@@ -127,6 +127,8 @@ const KIND_EFFECTS: Readonly<
   declareDue: NONE,
   // HISTORY-1: what a record's page shows of its own changes.
   declareChangeHistory: NONE,
+  // GOING-OUT-1: a word before the yes, never a refusal.
+  declareFarDates: NONE,
   // IMPORT-FILE-1: whoever may add one record may add several from a file.
   declareFileImport: NONE,
   // BUDGET-CHARTS-1: what the income statement compares with.
@@ -156,6 +158,7 @@ const KIND_EFFECTS: Readonly<
   declareKeptWhile: LIFECYCLE,
   declareClockStages: LIFECYCLE,
   declareClockStart: LIFECYCLE,
+  declareClockAsks: LIFECYCLE,
   declareTimeCorrections: PERMISSION,
   declareDayClock: PERMISSION,
   // MONEY-ASKS-1: more than the price is refused, or shown.
@@ -270,12 +273,14 @@ const MEMBER_KINDS: Readonly<Record<ChangeSetMember['kind'], string>> = {
   declareKeptWhile: 'Keeps what was agreed as it is',
   declareClockStages: 'Limits where a clock may start',
   declareClockStart: 'Says how a clock starts',
+  declareClockAsks: 'Says what a clock asks',
   declareTimeCorrections: 'Lets named people correct time',
   declareDayClock: 'Adds a clock for the whole day',
   declareHeldMoney: 'Says whether held money is part of the price',
   declareKeptLinks: 'Lets a record end while old ones keep it',
   declareLinkLater: 'Lets a link change on a saved record',
   declareChangeHistory: 'Lists the changes on a record’s page',
+  declareFarDates: 'Says when a date is far away',
   declareFileImport: 'Lets a list take a file of records',
   declareBudget: 'Compares the income statement with a budget',
   declareRoleReads: 'Says what a role does not see',
@@ -314,7 +319,7 @@ const REFUSED_IN_SETS: Readonly<Record<string, string>> = {
   addValidation: 'Adds a validation',
   narrowPermission: 'Restricts an action to a role',
   unNarrowPermission: 'Lifts an action restriction',
-  removeCompanyRule: 'Takes off a company rule',
+  removeCompanyRule: 'Takes off a company rule or query',
 };
 
 /**
@@ -392,6 +397,16 @@ function slotLossesPhrase(member: { readonly kind: string }): string | null {
   return choices.losses === null
     ? 'Stops the report that a booked record is lost'
     : 'Lets a booked record be reported lost';
+}
+
+/** GOING-OUT-1: a hand-over after the booked end, with a new one; or null. */
+function slotLatePhrase(member: { readonly kind: string }): string | null {
+  if (member.kind !== 'addBookingSlotTasks') return null;
+  const choices = (member as { readonly choices?: object }).choices;
+  if (!choices || !('late' in choices)) return null;
+  return choices.late === null
+    ? 'Stops the hand-over after the booked end'
+    : 'Lets a booked record be handed over after its booked end, with a new end';
 }
 
 /** HIRE-CORRECT-1: a booking role's change of dates; or null. */
@@ -495,6 +510,7 @@ export function changeMemberTitle(member: { readonly kind: string }): string {
     slotPeriodPhrase(member) ??
     slotExchangePhrase(member) ??
     slotDatesPhrase(member) ??
+    slotLatePhrase(member) ??
     slotCorrectionsPhrase(member) ??
     slotLossesPhrase(member) ??
     slotPausePhrase(member) ??

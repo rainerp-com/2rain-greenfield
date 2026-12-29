@@ -4,6 +4,7 @@ import { KERNEL_MOVED_MACHINES } from './workflows.js';
 import { physicalNameFor, postgresqlTypeFor } from './storage.js';
 import { orderStockLinesMatch } from './order-stock-lines.js';
 import { compiledCapabilityDeclarations } from '../../canonical-model/src/capability-moves.js';
+import { compiledApprovalBindings } from '../../canonical-model/src/move-approval.js';
 import {
   declaresOrderActions,
   orderActionCatalog,
@@ -190,11 +191,25 @@ function postingTerms(
   declarations?: ReturnType<
     typeof compiledCapabilityDeclarations
   >['operations'],
+  approvals?: ReturnType<typeof compiledApprovalBindings>,
 ) {
   const queryRows = rows(queries, 'queries');
   const restrictions = rows(operations, 'operationRoleNarrowings');
   return rows(operations, 'operations').flatMap((op) => {
-    const effect = record(op.effect) ? op.effect : {};
+    const written = record(op.effect) ? op.effect : {};
+    // BILL-CONTROL-1: an approval on the act of an engine travels in its
+    // compiled effect, so the definition's side carries the same two members.
+    const act =
+      typeof op.operationId === 'string' &&
+      written.kind === 'registeredCapabilityEffect' &&
+      approvals?.acts.get(op.operationId);
+    const effect: Record<string, unknown> = act
+      ? {
+          ...written,
+          approval: approvals?.moves.get(op.operationId as string),
+          approvedMove: act,
+        }
+      : written;
     const capability = record(effect.capability) && effect.capability.targetId;
     const creditOperation =
       typeof op.operationId === 'string' &&
@@ -370,6 +385,9 @@ export function documentPostingReleaseProblem(
     declaresOrderActions(revision)
       ? compiledCapabilityDeclarations(revision).operations
       : undefined,
+    compiledApprovalBindings(
+      revision as unknown as Parameters<typeof compiledApprovalBindings>[0],
+    ),
   );
   const compiled = postingTerms(operations, queries, true, creditOperations);
   if (canonicalize(compiled) !== canonicalize(declared)) {

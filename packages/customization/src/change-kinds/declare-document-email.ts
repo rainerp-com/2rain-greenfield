@@ -8,6 +8,8 @@ import {
   oneLine,
   plainWords,
 } from '../../../canonical-model/src/document-send.js';
+import { BroughtButtonSchema } from '../../../canonical-model/src/popup-actions.js';
+import { copyEngineButtons } from '../apply/engine-buttons.js';
 import { applyDocumentEmail } from '../apply/declare-document-email.js';
 import {
   documentEmailOffers,
@@ -17,7 +19,7 @@ import { defineChangeKind } from './descriptor.js';
 import { draftId } from './draft-ids.js';
 
 /**
- * The persisted member, and the drafter input. A record type is sent one way:
+ * The persisted member. A record type is sent one way:
  * declaring it again changes it, `remove` takes it off.
  */
 export const DocumentEmailPatch = z.strictObject({
@@ -43,7 +45,12 @@ export const DocumentEmailPatch = z.strictObject({
     .optional(),
   remindSubject: oneLine(EMAIL_SUBJECT_MAXIMUM).optional(),
   remindWords: plainWords(EMAIL_WORDS_MAXIMUM).optional(),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
+/** The drafter input: all of it but what is written for it. */
+const DocumentEmailDraft = DocumentEmailPatch.omit({ buttons: true });
 
 const names = Object.entries(EMAIL_NAMES)
   .map(([name, means]) => `{${name}} is ${means}`)
@@ -66,9 +73,18 @@ export const documentEmailKind = defineChangeKind({
   },
   replayEntity: (patch) => patch.entity,
   targets: { key: 'documentEmailOffers', offers: documentEmailOffers },
-  apply: applyDocumentEmail,
+  // A statement of a customer is sent from the page of the account.
+  brings: (patch) =>
+    patch.remove
+      ? null
+      : { entityId: patch.entity, acts: [{ action: 'emailPaper' }] },
+  apply: (authored, patch) => {
+    const refused = applyDocumentEmail(authored, patch);
+    if (!refused) copyEngineButtons(authored, patch.buttons);
+    return refused;
+  },
   drafter: {
-    input: DocumentEmailPatch,
+    input: DocumentEmailDraft,
     guidance: `Use declareDocumentEmail when people want to send a document (an invoice, a credit note, a quote) to its customer by email from the app. It adds "Send by email" to that record type: a person reads the address, subject, words and attached PDF, may change them, and says yes; nothing is ever sent without that yes and nothing is sent on its own. \`template\` is the PDF layout that is attached; add one with draftDocumentTemplate first when the type has none. \`customer\` is the document's link to the customer. \`address\` is the text field of that customer that holds its email address; add such a field to the customer first when there is none, or leave it out and the person types the address each time. \`subject\` and \`words\` are what each email starts with: ${names}. Leave \`finalAction\` and \`stages\` out for a type with an Issue; for any other type \`finalAction\` is the action that makes it final and \`stages\` are the stages it may be sent in. For customer statements \`entity\` is the customer type, \`template\` the statement layout, and \`customer\`, \`finalAction\` and \`stages\` are left out. For reminders of unpaid invoices give \`remindDays\` (days after the due date, written as text such as "7, 14, 30") with \`remindSubject\` and \`remindWords\`: the documents that are due for one are listed, and a person reads and approves each; none goes by itself. Declaring it again changes it; \`remove: "yes"\` takes it off. Publishing adds no permissions.`,
     examples: [
       {

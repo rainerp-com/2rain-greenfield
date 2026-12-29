@@ -261,3 +261,21 @@ test('a source or a column that has gone leaves its own list idle, never the des
     /one column that names its rows/u,
   );
 });
+
+test('a source that grows for good goes back so many days, by a day it has', () => {
+  const problemsWith = (days: number, most: number, columnId: string) =>
+    engineCatalogue({
+      sources: [{ ...source, reaches: { column: { columnId }, days, most } }],
+    }).problems.length;
+  const day = 'acme.test:column.day';
+  assert.equal(problemsWith(92, 3_660, day), 0);
+  for (const [days, most] of [
+    [0, 92],
+    [93, 92],
+    [92, 3_661],
+    [1.5, 92],
+  ] as const)
+    assert.equal(problemsWith(days, most, day), 1);
+  assert.equal(problemsWith(92, 92, 'acme.test:column.kiln'), 1);
+  assert.equal(problemsWith(92, 92, 'acme.test:column.gone'), 1);
+});

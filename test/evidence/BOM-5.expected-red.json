@@ -152,8 +152,8 @@
       "name": "bom5-c8-settled-not-authorized",
       "claim": "C5 (review finding 6; a wider read): a flow's settled number is authorized with its lines' query, and one that query does not select is refused by its name.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "          ...(sum.settledFieldId ? [sum.settledFieldId] : []),",
-      "replacement": "          ...([] as string[]),",
+      "original": "        ...(sum.settledFieldId ? [sum.settledFieldId] : []),",
+      "replacement": "        ...([] as string[]),",
       "test": {
         "files": ["test/postgres/item-flow.test.ts"],
         "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"
@@ -170,8 +170,8 @@
       "name": "bom5-c9-link-not-authorized",
       "claim": "C5 (review finding 6; a wider read): the lines' link to Item a flow matches through is in the policy input of the lines' query.",
       "file": "packages/runtime/src/semantic-query-gateway.ts",
-      "original": "        throughLink ? sum.rows.matchFieldId : undefined,",
-      "replacement": "        undefined,",
+      "original": "      throughLink ? sum.rows.matchFieldId : undefined,",
+      "replacement": "      undefined,",
       "test": {
         "files": ["test/postgres/item-flow.test.ts"],
         "namePattern": "^BOM-5: lines of records built in Customize count as Committed and On order$"

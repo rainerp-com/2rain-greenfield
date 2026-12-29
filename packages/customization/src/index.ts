@@ -93,6 +93,7 @@ export {
   type ChangeKindDescriptor,
   type DescribedChangeKind,
 } from './change-kinds/index.js';
+export { farDatesSentences } from './change-kinds/declare-far-dates.js';
 export * from './booking-set.js';
 export * from './record-template-binding.js';
 export * from './document-template-draft.js';
@@ -158,6 +159,15 @@ export {
   slotLossesTargets,
   type SlotLossesTarget,
 } from './booking-slot-losses.js';
+export {
+  SLOT_LATE_SENTENCES,
+  draftSlotLate,
+  slotLateMember,
+  slotLateRevision,
+  slotLateSentence,
+  slotLateTargets,
+  type SlotLateTarget,
+} from './booking-slot-late.js';
 export {
   SLOT_CORRECTIONS_SENTENCES,
   draftSlotCorrections,
@@ -312,6 +322,8 @@ export * from './tax-rules-draft.js';
 export * from './line-words-draft.js';
 export * from './time-billing-draft.js';
 export * from './booking-slot-tasks-draft.js';
+export * from './drawing-draft.js';
+export * from './drawing-start.js';
 export * from './logic-block-draft.js';
 export * from './logic-block-review.js';
 export * from './change-member.js';

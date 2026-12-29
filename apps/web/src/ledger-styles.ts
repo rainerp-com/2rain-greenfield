@@ -80,9 +80,6 @@ summary,label{font-weight:500}
 table{font:inherit;color:inherit;border-collapse:collapse}
 button,input,select,textarea{font:inherit;color:inherit}
 .workflow-plan-input{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-[data-workflow-approval] dl{overflow-wrap:anywhere}
-[data-workflow-approvals] button{min-height:44px}
-[data-workflow-approvals] li label{display:inline-flex;align-items:center;gap:8px;min-height:44px;overflow-wrap:anywhere}
 a{color:var(--accent-text);text-decoration:none}
 a:hover{text-decoration:underline;text-underline-offset:2px}
 a:not(.skip-link):not(.sidebar a):focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:not(.navigation-group > summary):not(.navigation-settings > summary):focus-visible,[tabindex]:not(a):focus-visible{outline:2px solid var(--focus-ring-surface);outline-offset:2px}
@@ -162,6 +159,7 @@ th,td,dd,output,.cell-numeric,code{font-variant-numeric:tabular-nums}
 .shell-menu>summary:hover{background:var(--hover)}
 .shell-menu svg{width:18px;height:18px}
 .shell-search{flex:0 1 340px;min-width:0}
+.shell-calls{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .shell-search label{display:flex;align-items:center;gap:8px;height:var(--ctl-h);padding:0 8px 0 10px;border:1px solid var(--rule-2);border-radius:var(--r-sm);background:var(--sheet);color:var(--muted);font-weight:400}
 .shell-search input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:var(--ink);font-size:13px}
 .principal{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--muted)}
@@ -1288,13 +1286,6 @@ html:has([data-page-header]){scroll-padding-top:calc(var(--page-header-top,0px) 
 .data-panel>.list-bar+.data-table-wrap,.data-panel>.list-bar+.data-empty+.data-table-wrap{margin-top:0}
 .surface-grid[data-surface-archetype~=list]{row-gap:14px}
 .surface-grid[data-surface-archetype~=list]>.data-grid-slot>.data-panel{padding-top:12px}
-/* Today's digest: two short panels side by side under the queues. */
-.launcher-digests{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
-.launcher-digests>.panel{grid-column:auto}
-.launcher-digest .data-table-wrap{margin:8px calc(-1 * var(--pad-x)) 0}
-.launcher-digest .data-table-wrap :is(th,td):first-child{padding-inline-start:var(--pad-x)}
-.launcher-digest .data-table-wrap :is(th,td):last-child{padding-inline-end:var(--pad-x)}
-.launcher-digest .data-table-wrap tbody tr:last-child td{border-bottom:0}
 /* The List's control row: search, filters, sort, Apply and Export share one
    height and one centre line; a filter's label sits beside its control. */
 .list-filter>summary{display:none}
@@ -1393,7 +1384,6 @@ tr[data-row-typing]>td{background:var(--accent-soft)}
 [data-declared-list]>.panel__heading{flex:1 1 auto;order:-2;margin:0}
 [data-declared-list]>.list-bar>.list-filter{flex:0 0 auto;order:-1;margin:0}
 [data-declared-list]>.list-bar>.list-filter[open]{flex-basis:100%}
-.launcher-digests{grid-template-columns:minmax(0,1fr)}
 .data-table-wrap .record-selector{min-width:44px;min-height:44px}
 .list-filter>summary{display:inline-flex;gap:6px;min-height:44px;list-style:none;cursor:pointer}
 .list-filter>summary::-webkit-details-marker{display:none}

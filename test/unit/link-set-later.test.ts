@@ -220,6 +220,9 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // INTERCO-STOCK-1: for the one move whose goods, cost and two entries were
     // shown, spent at the person's own yes.
     'packages/postgres-provider/src/company-moves.ts',
+    // BUTTON-ACTS-2: that a paper was sent, or not after all, in the words the
+    // person read, at their own yes; its page is deleted.
+    'packages/postgres-provider/src/document-mark-action.ts',
     // IMPORT-FILE-1: "Take this import back" archives each record of one file
     // by its own Archive, at the person's press and under their own right.
     'packages/postgres-provider/src/file-import-return.ts',
@@ -227,6 +230,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // PARTS-BY-SECTION-1: for the one move of a saved line whose two records,
     // day and cost the page showed, spent at the person's press.
     'packages/postgres-provider/src/line-cost-move.ts',
+    // BUTTON-ACTS-2: the lines that were read, and the place of a booked record,
+    // each at the person's own yes; their pages are deleted.
+    'packages/postgres-provider/src/line-fill-action.ts',
+    'packages/postgres-provider/src/link-change-action.ts',
     // LINK-SET-LATER S3: for the one change of a link whose effects the page
     // showed, and the suggested one that goes with it, by the person's press.
     'packages/postgres-provider/src/link-change-gateway.ts',
@@ -238,13 +245,19 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/record-file-import.ts',
     'packages/postgres-provider/src/record-merge.ts',
     'packages/postgres-provider/src/release-verification-service.ts',
-    // TICK-ACT-1: one reminder of a ticked row, with the address, words and
-    // file whose digest the person said yes to; the page Reminders is deleted.
-    'packages/postgres-provider/src/send-reminder.ts',
+    // TICK-ACT-1 and BUTTON-ACTS-2: one paper or one reminder, with the address,
+    // words and file whose digest the person said yes to; both pages are deleted.
+    'packages/postgres-provider/src/send-paper.ts',
     'packages/postgres-provider/src/serving-gateways.ts',
   ]);
   assert.deepEqual(callers('issueConfirmationGrant'), [
     'apps/web/src/surface-runtime.ts',
+    // BOOKS-GAPS-1: the one yes to the opposite of a posted journal, over the
+    // digest of the very lines that were read.
+    'packages/postgres-provider/src/journal-turn-back.ts',
+    // BOOKS-GAPS-1: the one yes to money between two own accounts covers the
+    // journal it writes, marks ready and posts, all in one transaction.
+    'packages/postgres-provider/src/money-move-step.ts',
     // IMPORT-BOOKS-1: the one yes to a list of rows covers the step of each,
     // over everything its engine read, which is compared first.
     'packages/postgres-provider/src/open-item-step-engines.ts',
@@ -255,5 +268,12 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     'packages/postgres-provider/src/release-verification-service.ts',
     'packages/postgres-provider/src/settle-rows.ts',
     'packages/postgres-provider/src/tick-run.ts',
+    // BOOKS-GAPS-1: the one yes to a write-off covers the Issue and the use of
+    // its credit note; the press is compared with what was read before it stands.
+    'packages/postgres-provider/src/write-off-step.ts',
+    // CODE-FLOW-1: for the one act a workflow asked a person for: in the trial
+    // that is rolled back while they read it, and in the transaction of their
+    // yes, whose digest is what they read. Never for the workflow's robot.
+    'packages/postgres-provider/src/workflow-answers.ts',
   ]);
 });

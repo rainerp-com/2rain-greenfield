@@ -1,4 +1,21 @@
+import {
+  lineLimitOffers,
+  type LineLimitOffer,
+} from '../../canonical-model/src/approval-lines.js';
 import { knownForPages } from './known-for-page.js';
+import type { EngineCatalogue } from '../../canonical-model/src/engine-sources.js';
+import {
+  isCompanyRule,
+  isDrawing,
+  type LogicBlockDefinition,
+} from '../../canonical-model/src/logic-block.js';
+import {
+  companyQueries,
+  companyQueryOffers,
+  companyQuerySourceOffers,
+  type CompanyQueryOffer,
+  type CompanyQuerySourceOffer,
+} from '../../canonical-model/src/company-query.js';
 import { linesEditedBy } from '../../canonical-model/src/own-lines.js';
 import { noteUnreadOffer, unreadOffers } from './unread-offers.js';
 import {
@@ -27,10 +44,13 @@ import {
   type DocumentMatchTarget,
   documentMatchTargets,
 } from './document-match-targets.js';
+import { writesOffIn } from '../../canonical-model/src/write-off.js';
 import { unpostedEntrances } from '../../canonical-model/src/posting-entrances.js';
 import type { BookingSetTarget } from './booking-set.js';
+import type { FarDatesOffer } from './change-kinds/declare-far-dates.js';
 import type { CompanyLookOffer } from './change-kinds/declare-company-look.js';
 import type { OwnCompanyBillsOffer } from './change-kinds/declare-own-company-bills.js';
+import type { ClockAsksOffer } from './change-kinds/declare-clock-asks.js';
 import type { ClockStartOffer } from './change-kinds/declare-clock-start.js';
 import type { DueTermsOffer } from './due-terms-offers.js';
 import type { FollowerOffer } from './change-kinds/declare-follower.js';
@@ -70,6 +90,7 @@ import type { LabourCostOffer } from './change-kinds/declare-labour-cost.js';
 import type { PermissionByNameOffer } from './change-kinds/declare-permission-by-name.js';
 import type { ResourceRowsTarget } from './resource-rows-revision.js';
 import type { TimelineViewTarget } from './timeline-view-revision.js';
+import { drawnListOf } from '../../canonical-model/src/drawing-design.js';
 import { CHANGE_KINDS, changeKindTargets } from './change-kinds/index.js';
 import {
   paperFieldIds,
@@ -103,7 +124,10 @@ import {
   type TimeClockRulesChoices,
 } from './time-clock.js';
 import { workLogTargets, type WorkLogTarget } from './work-log.js';
-import type { CustomerCreditChoice } from './customer-credit-refund.js';
+import type {
+  CustomerCreditChoice,
+  SupplierMoneyOffers,
+} from './customer-credit-refund.js';
 import {
   openedRecordRemovals,
   openedRecordTargets,
@@ -179,6 +203,7 @@ import {
   slotCorrectionsTargets,
   type SlotCorrectionsTarget,
 } from './booking-slot-corrections.js';
+import { slotLateTargets, type SlotLateTarget } from './booking-slot-late.js';
 import {
   slotDatesTargets,
   type SlotDatesTarget,
@@ -384,6 +409,9 @@ export interface SavedViewTarget {
   readonly linked?: readonly LinkedViewFilter[];
   readonly conditions?: Condition;
   readonly totals?: readonly string[];
+  readonly tells?: string;
+  /** BILL-CONTROL-1: the view is a file for another program. */
+  readonly file?: { readonly dates: string };
 }
 
 export interface CustomizationTargets {
@@ -402,6 +430,15 @@ export interface CustomizationTargets {
   readonly editStages?: readonly EditStageTarget[];
   /** HOLD-EDIT-1: existing stock settings whose holds the owner may change. */
   readonly lineStockEdits?: readonly LineStockEditTarget[];
+  /** CODE-READ-1: the company's own calculations and queries, to open, change,
+   * copy or take off; without what they compiled to. */
+  readonly programs?: readonly LogicBlockDefinition[];
+  /** CODE-READ-1: the queries of them that no longer fit the design. */
+  readonly idlePrograms?: readonly string[];
+  /** CODE-READ-1: the lists a company's own query can read. */
+  readonly queryLists?: readonly CompanyQueryOffer[];
+  /** And the rows engines give. */
+  readonly querySources?: readonly CompanyQuerySourceOffer[];
   /** CUSTOMIZE-FORMS-1: what a rate plan binding may name. */
   readonly ratePlanBindings?: RatePlanBindingTargets;
   /** CUSTOMIZE-FORMS-2: record types whose button may create another. */
@@ -440,6 +477,8 @@ export interface CustomizationTargets {
   /** HIRE-CORRECT-1: tracked roles, and whether what was recorded of a
    * hand-over or return can be put right. */
   readonly bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  /** GOING-OUT-1: the roles that can go out after their booked end. */
+  readonly bookingSlotLate?: readonly SlotLateTarget[];
   /** LOST-UNIT-1B: the record types that can get one more action. */
   readonly lifecycleActions?: readonly LifecycleActionTarget[];
   /** LOST-UNIT-1B: the roles whose booked one can be reported lost. */
@@ -475,6 +514,8 @@ export interface CustomizationTargets {
    * built from the definition alone.
    */
   readonly customerCreditRefunds?: readonly CustomerCreditChoice[];
+  /** BILL-CONTROL-1: money paid to a supplier, and a supplier's credit. */
+  readonly supplierMoney?: SupplierMoneyOffers;
   /** DEPOSIT-HOLD-1: the record types money can be held for. */
   readonly heldMoneyTargets?: readonly {
     readonly target: string;
@@ -556,9 +597,11 @@ export interface CustomizationTargets {
   readonly resourceRows?: readonly ResourceRowsTarget[];
   readonly timelines?: readonly TimelineViewTarget[];
   readonly bookingSets?: readonly BookingSetTarget[];
+  readonly farDatesOffers?: readonly FarDatesOffer[];
   readonly companyLookOffers?: readonly CompanyLookOffer[];
   readonly ownCompanyBillsOffers?: readonly OwnCompanyBillsOffer[];
   readonly clockStartOffers?: readonly ClockStartOffer[];
+  readonly clockAsksOffers?: readonly ClockAsksOffer[];
   readonly dueTermsOffers?: readonly DueTermsOffer[];
   readonly followerOffers?: readonly FollowerOffer[];
   readonly resultMarkOffers?: readonly ResultMarkOffer[];
@@ -669,6 +712,8 @@ export interface CustomizationTargets {
   readonly documentMatchTargets?: readonly DocumentMatchTarget[];
   readonly validationTargets?: readonly LiteralValidationTarget[];
   readonly workflowSdk?: string;
+  /** CODE-FLOW-1: the workflows of the design, each may be taken off. */
+  readonly workflowIds?: readonly string[];
   /** Record types whose creations the release's create operations record (ADR-0073 A1). */
   readonly workflowRecordTypeIds?: readonly string[];
   /**
@@ -744,8 +789,16 @@ export interface CustomizationTargets {
     readonly action: string;
     readonly roleKey?: string;
     readonly byAmount?: true;
+    readonly byLines?: true;
     readonly requesterMayDecide: boolean;
   }[];
+  /**
+   * BILL-CONTROL-1: the lines an approval can look at (requireApproval `lines`),
+   * their figures and what each can be compared with.
+   */
+  readonly comparedLines?: readonly (LineLimitOffer & {
+    readonly entityId: string;
+  })[];
   readonly metricLists?: readonly MetricListTarget[];
   readonly permissionRoleKeys?: readonly string[];
   readonly permissionRoleLabels?: Readonly<Record<string, string>>;
@@ -791,6 +844,10 @@ export interface CustomizationTargets {
     readonly ofSource?: {
       readonly row: string;
       readonly isNew?: true;
+      /** The company has a list over this source already. */
+      readonly made?: true;
+      /** How many days back it goes, and could go at most. */
+      readonly reaches?: { readonly days: number; readonly most: number };
       /** Lists the engine suggests, as the changes that make them. */
       readonly ready?: readonly {
         readonly label: string;
@@ -835,6 +892,11 @@ export interface CustomizationTargets {
       readonly ofCompany?: true;
     };
   }[];
+  /** CODE-SCREEN-1: the drawings of saved views, to change or take off. */
+  readonly drawings?: readonly (LogicBlockDefinition & {
+    /** Why it draws nothing now; its view is a table meanwhile. */
+    readonly idle?: string;
+  })[];
   readonly recordTypes: readonly {
     readonly parent?: {
       readonly entityId: string;
@@ -2306,10 +2368,21 @@ export function customizationTargets(definition: {
           action: String(transition.label),
           ...(roleKey !== undefined && { roleKey: String(roleKey) }),
           ...(approval.steps !== undefined && { byAmount: true as const }),
+          ...(approval.lines !== undefined && { byLines: true as const }),
           requesterMayDecide: approval.requesterMayDecide === true,
         },
       ];
     });
+  });
+  const comparedLines = (
+    (definition.stateMachines ?? []) as readonly Json[]
+  ).flatMap((machine) => {
+    if (machine.lifecycle === 'retired') return [];
+    const entityId = String((machine.entity as Json).targetId);
+    return lineLimitOffers(definition, entityId).map((offer) => ({
+      entityId,
+      ...offer,
+    }));
   });
   const postingTargets = (definition.openItems ?? []).flatMap((item) => {
     const shape = targetPostingShape(definition, item.entityId);
@@ -2404,6 +2477,7 @@ export function customizationTargets(definition: {
         item.lines !== undefined &&
         item.documentDateFieldId !== undefined &&
         !taxed.has(String(item.entityId)) &&
+        !writesOffIn(definition, String(item.entityId)) &&
         definition.entities.some(
           (entity) =>
             entity.entityId === item.entityId && entity.lifecycle !== 'retired',
@@ -2523,7 +2597,9 @@ export function customizationTargets(definition: {
         }
       : {}),
     ...(approvedMoves.length ? { approvedMoves } : {}),
+    ...(comparedLines.length ? { comparedLines } : {}),
     lists,
+    ...drawingsOf(definition),
     recordTypes,
     ...childLifecycleOffers(definition),
     ...(documentTargets.length > 0 ? { documentTargets } : {}),
@@ -2535,7 +2611,7 @@ export function customizationTargets(definition: {
     ...guardMoveOffers(definition),
     ...lineFillTargets(definition),
     ...structureOffers(definition),
-    ...formOffers(definition),
+    ...formOffers(definition, catalogue),
     ...uploadTargets(definition),
     ...(metricLists.length ? { metricLists } : {}),
   });
@@ -2677,13 +2753,20 @@ function structureOffers(definition: unknown): {
  * bindings, each omitted when it offers nothing so other targets keep their
  * bytes.
  */
-function formOffers(definition: unknown): {
+function formOffers(
+  definition: unknown,
+  catalogue: EngineCatalogue,
+): {
   linkedSteps?: readonly LinkedStepTarget[];
   linkedStepRemovals?: readonly LinkedStepRemoval[];
   openedRecords?: readonly OpenedRecordTarget[];
   openedRecordRemovals?: readonly OpenedRecordRemoval[];
   lineStock?: readonly LineStockTarget[];
   lineStockEdits?: readonly LineStockEditTarget[];
+  queryLists?: readonly CompanyQueryOffer[];
+  querySources?: readonly CompanyQuerySourceOffer[];
+  programs?: readonly LogicBlockDefinition[];
+  idlePrograms?: readonly string[];
   ratePlanBindings?: RatePlanBindingTargets;
   lineBilling?: readonly LineBillingTarget[];
   shareBilling?: readonly LineBillingTarget[];
@@ -2709,6 +2792,7 @@ function formOffers(definition: unknown): {
   lifecycleActions?: readonly LifecycleActionTarget[];
   bookingSlotLosses?: readonly SlotLossesTarget[];
   bookingSlotCorrections?: readonly SlotCorrectionsTarget[];
+  bookingSlotLate?: readonly SlotLateTarget[];
   bookingSlotKinds?: readonly SlotKindTarget[];
   bookingSlotDownTime?: readonly SlotPauseTarget[];
   bookingSlotChargeStop?: readonly SlotStopTarget[];
@@ -2773,6 +2857,38 @@ function formOffers(definition: unknown): {
       billedTypes: [],
       invoices: [],
     },
+  );
+  const queryLists = safe(
+    'query lists',
+    () => companyQueryOffers(definition, relationLabels(definition), catalogue),
+    [],
+  );
+  const querySources = safe(
+    'query sources',
+    () => companyQuerySourceOffers(catalogue),
+    [],
+  );
+  const programs = safe(
+    'programs',
+    () =>
+      (
+        (definition as { logicBlocks?: readonly LogicBlockDefinition[] })
+          .logicBlocks ?? []
+      )
+        .filter((block) => !isCompanyRule(block) && !isDrawing(block))
+        .map(({ compiled, ...block }) => {
+          void compiled;
+          return block;
+        }),
+    [],
+  );
+  const idlePrograms = safe(
+    'idle programs',
+    () => {
+      const queries = companyQueries(definition);
+      return queries.ids.filter((id) => typeof queries.of(id) === 'string');
+    },
+    [],
   );
   const lineBilling = safe(
     'line billing',
@@ -2857,6 +2973,11 @@ function formOffers(definition: unknown): {
     () => slotExchangeTargets(definition),
     [],
   );
+  const bookingSlotLate = safe(
+    'booking role late hand-over',
+    () => slotLateTargets(definition),
+    [],
+  );
   const bookingSlotCorrections = safe(
     'booking role corrections',
     () => slotCorrectionsTargets(definition),
@@ -2920,6 +3041,7 @@ function formOffers(definition: unknown): {
     ...(bookingSlotExchange.length ? { bookingSlotExchange } : {}),
     ...(bookingSlotDates.length ? { bookingSlotDates } : {}),
     ...(bookingSlotCorrections.length ? { bookingSlotCorrections } : {}),
+    ...(bookingSlotLate.length ? { bookingSlotLate } : {}),
     ...(bookingSlotLosses.length ? { bookingSlotLosses } : {}),
     ...(lifecycleActions.length ? { lifecycleActions } : {}),
     ...(bookingSlotDownTime.length ? { bookingSlotDownTime } : {}),
@@ -2937,6 +3059,10 @@ function formOffers(definition: unknown): {
     ...(ratePlanBindings.plans.length && ratePlanBindings.billedTypes.length
       ? { ratePlanBindings }
       : {}),
+    ...(queryLists.length ? { queryLists } : {}),
+    ...(querySources.length ? { querySources } : {}),
+    ...(programs.length ? { programs } : {}),
+    ...(idlePrograms.length ? { idlePrograms } : {}),
   };
 }
 
@@ -3262,4 +3388,18 @@ function postingRuleTargetsOf(
       ];
     })
     .sort((left, right) => left.label.localeCompare(right.label));
+}
+
+/** CODE-SCREEN-1: nothing at all for a design without a drawing. */
+function drawingsOf(definition: object): {
+  readonly drawings?: NonNullable<CustomizationTargets['drawings']>;
+} {
+  const { logicBlocks = [] } = definition as {
+    logicBlocks?: readonly LogicBlockDefinition[];
+  };
+  const drawings = logicBlocks.filter(isDrawing).map((block) => {
+    const list = drawnListOf(definition, block);
+    return typeof list === 'string' ? { ...block, idle: list } : block;
+  });
+  return drawings.length ? { drawings } : {};
 }

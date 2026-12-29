@@ -1,3 +1,4 @@
+import { asHandedOver } from './booking-slot-late.js';
 import { createHash } from 'node:crypto';
 import { canonicalize, CanonicalIdSchema } from '@north-star/canonical-model';
 import { z } from 'zod';
@@ -293,7 +294,7 @@ export function applySlotCorrections(
     operationId: ids.operationId,
     label: 'Correct ' + name,
     permission: ref('permissionReference', String(b.stewardPermission)),
-    booking: { ...structuredClone(b), operation: 'correctActuals' },
+    booking: { ...asHandedOver(b), operation: 'correctActuals' },
   });
   const composition = recordComposition(authored, page!, owner);
   const actions = composition.actions as Row[];

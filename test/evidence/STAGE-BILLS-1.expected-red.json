@@ -142,9 +142,9 @@
     {
       "name": "sb-own-price-no-difference",
       "claim": "A price that is not that of its expected cost is somebody’s own, and nothing is charged on.",
-      "file": "packages/postgres-provider/src/docgen-bill.ts",
-      "original": "            price === withPercent(expected, difference.percent);\n",
-      "replacement": "            price > 0n;\n",
+      "file": "packages/postgres-provider/src/bought-cost-read.ts",
+      "original": "    price === withPercent(expected, rule.percent);\n",
+      "replacement": "    price > 0n;\n",
       "test": {
         "files": ["test/postgres/stage-bills-shop.test.ts"]
       },
@@ -329,7 +329,7 @@
     {
       "name": "sb-closed-in-sql",
       "claim": "Nor by the database, through a worker that does not ask.",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0396_approval_by_lines.sql",
       "original": " || @.kind == \"rules\")",
       "replacement": ")",
       "test": {

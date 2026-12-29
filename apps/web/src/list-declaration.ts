@@ -1,4 +1,6 @@
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import { moneyText } from '../../../packages/canonical-model/src/money-text.js';
+import { fileDay } from '../../../packages/canonical-model/src/list-file.js';
 import { comparedFigures } from '../../../packages/canonical-model/src/figure-columns.js';
 import {
   isViewerBoundView,
@@ -17,6 +19,10 @@ import {
   presentRow,
   type EvaluableTone,
 } from '../../../packages/canonical-model/src/surface-presentation.js';
+import {
+  workedOutWords,
+  type WorkedOutMark,
+} from '../../../packages/canonical-model/src/company-code.js';
 import type { CompiledPresentation } from '../../../packages/canonical-model/src/schemas.js';
 import {
   encodeSharedListCursor,
@@ -25,6 +31,7 @@ import {
   type SharedListQueryRequest,
   type SharedListViewCount,
   type SharedListViewerFilter,
+  type SharedListCoverage,
 } from '../../../packages/runtime/src/list-behavior/index.js';
 import {
   SemanticQueryPolicyDeniedError,
@@ -60,8 +67,9 @@ export interface DeclaredListState {
   readonly includeArchived: boolean;
   readonly page: number;
   readonly search: string;
+  /** BILL-CONTROL-1: only these records, such as what one press made. */
+  readonly only?: readonly string[] | undefined;
   /** MARK-SENT-1: only issued documents nobody marked as sent. */
-  readonly sending?: 'notSent' | undefined;
   readonly sort: readonly {
     readonly columnId: string;
     readonly direction: 'ascending' | 'descending';
@@ -178,7 +186,10 @@ export function readDeclaredListState(
     )
       ? { relationId, recordId }
       : undefined;
+  // Rows of an engine are no records of the list; there it narrows nothing.
+  const only = list.source ? [] : onlyRecords(url.searchParams);
   return Object.freeze({
+    ...(only.length ? { only } : {}),
     filterValues: Object.freeze(filterValues),
     ...(group ? { group } : {}),
     ...(columns.some((column) => chosen.has(column.columnId)) &&
@@ -194,9 +205,6 @@ export function readDeclaredListState(
     page:
       Number.isSafeInteger(page) && page >= 1 && page <= 1_000_000 ? page : 1,
     search: url.searchParams.get('q') ?? '',
-    ...(url.searchParams.get('sending') === 'notSent'
-      ? { sending: 'notSent' as const }
-      : {}),
     sort: Object.freeze(
       requestedSort
         ? [
@@ -216,6 +224,52 @@ export function readDeclaredListState(
 }
 
 /** The URL parameters that reproduce a state, for links and the filter form. */
+/** BILL-CONTROL-1: the records an address keeps the list to, or the ticked
+ * ones of its own form: a hundred at most, as the query takes them. */
+export const ONLY_RECORDS = 'only';
+export const ONLY_TICKED = 'onlyTicked';
+const RECORD_ID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/u;
+/** No record has it: a list kept to nothing shows nothing, never everything. */
+export const NO_RECORD = '00000000-0000-0000-0000-000000000000';
+
+/** A list that is kept to named records shows each of them, whatever its view
+ * keeps out: its columns and its order stay, and no payment of a press is left
+ * out of its file because the view shows another stage. Rights are not asked
+ * here and stay as they are. */
+export const viewOf = (
+  list: SurfaceList,
+  state: Pick<DeclaredListState, 'only'>,
+  viewId: string | null,
+): SurfaceList['views'][number] | undefined => {
+  const view = list.views.find((one) => one.viewId === viewId);
+  if (!view || !state.only?.length) return view;
+  const {
+    linked: _linked,
+    conditions: _conditions,
+    open: _open,
+    supply: _supply,
+    before: _before,
+    band: _band,
+    ...kept
+  } = view;
+  void [_linked, _conditions, _open, _supply, _before, _band];
+  return { ...kept, filters: [] };
+};
+
+function onlyRecords(parameters: URLSearchParams): readonly string[] {
+  if (!parameters.has(ONLY_TICKED) && !parameters.has(ONLY_RECORDS)) return [];
+  const named = parameters.has(ONLY_TICKED)
+    ? [
+        ...parameters.getAll('recordId'),
+        ...[...parameters.keys()].flatMap((name) =>
+          name.startsWith('tick_') ? [name.slice(5)] : [],
+        ),
+      ]
+    : (parameters.get(ONLY_RECORDS) ?? '').split(',');
+  const known = [...new Set(named.filter((id) => RECORD_ID.test(id)))];
+  return Object.freeze(known.length ? known.slice(0, 100) : [NO_RECORD]);
+}
+
 export function declaredListParameters(
   state: DeclaredListState,
   base: URLSearchParams,
@@ -230,10 +284,10 @@ export function declaredListParameters(
     parameters.set('link', next.referenceScope.relationId);
     parameters.set('linkedRecord', next.referenceScope.recordId);
   }
+  if (next.only?.length) parameters.set(ONLY_RECORDS, next.only.join(','));
+  else parameters.delete(ONLY_RECORDS);
   if (next.search.length > 0) parameters.set('q', next.search);
   if (next.includeArchived) parameters.set('archived', 'yes');
-  if (next.sending) parameters.set('sending', next.sending);
-  else parameters.delete('sending');
   if (next.sortIsExplicit && next.sort[0]) {
     parameters.set('sort', next.sort[0].columnId);
     parameters.set(
@@ -507,7 +561,7 @@ export function declaredListArguments(
   options: ListArgumentOptions,
 ): RuntimeViewContract.ImmutableJsonValue {
   const viewId = options.viewId === undefined ? state.viewId : options.viewId;
-  const view = list.views.find((candidate) => candidate.viewId === viewId);
+  const view = viewOf(list, state, viewId);
   const fieldFilters = declaredViewFilters(list, state, view, true);
   const viewerFilters = declaredViewerFilters(view);
   const linkedFilters = declaredLinkedFilters(list, view);
@@ -650,15 +704,16 @@ export function declaredListArguments(
     pageOffset: options.pageOffset ?? 0,
     parentScope: null,
     ...(state.referenceScope ? { referenceScope: state.referenceScope } : {}),
+    ...(state.only?.length ? { recordIds: state.only } : {}),
     ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
-    ...(state.sending ? { sending: state.sending } : {}),
     ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
     ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
     ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
     ...(view?.conditions ? { conditions: view.conditions } : {}),
     ...(list.source ? { source: list.source.sourceId } : {}),
+    ...(list.source?.days ? { sourceDays: list.source.days } : {}),
     ...(engine.length ? { engine } : {}),
     relationLabels,
     ...(referenceLabels.length > 0 ? { referenceLabels } : {}),
@@ -677,17 +732,18 @@ export function declaredListArguments(
         options.mode === 'page' && offset > 0
           ? encodeSharedListCursor(options.queryId, digestInput, offset)
           : null,
+      ...(state.only?.length ? { recordIds: state.only } : {}),
       ...(fieldFilters.length > 0 ? { fieldFilters } : {}),
       ...(options.viewCounts ? { viewCounts: options.viewCounts } : {}),
       ...(options.sumField ? { sumField: options.sumField } : {}),
       ...(progress ? { progress } : {}),
       ...(figures ? { figures } : {}),
-      ...(state.sending ? { sending: state.sending } : {}),
       ...(beforeFilters.length > 0 ? { beforeFilters } : {}),
       ...(viewerFilters.length > 0 ? { viewerFilters } : {}),
       ...(linkedFilters.length > 0 ? { linkedFilters } : {}),
       ...(view?.conditions ? { conditions: view.conditions } : {}),
       ...(list.source ? { source: list.source.sourceId } : {}),
+      ...(list.source?.days ? { sourceDays: list.source.days } : {}),
       ...(engine.length ? { engine } : {}),
       ...(view?.totals && options.mode === 'page'
         ? { totals: view.totals }
@@ -1095,10 +1151,15 @@ export function declaredRowAction(
 
 // A leading = + - @ (or tab/CR) makes a spreadsheet evaluate the cell. The
 // export is data, so such a cell is prefixed with an apostrophe.
+const FORMULA = /^[=+\-@\t\r]/u;
+/** A text a spreadsheet would take for a formula; a number is none. */
+export const startsFormula = (text: string): boolean =>
+  FORMULA.test(text) && !/^-?\d+(?:\.\d+)?$/u.test(text);
+const plainCell = (text: string): string =>
+  /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 export function csvCell(value: string | null): string {
   const text = value ?? '';
-  const safe = /^[=+\-@\t\r]/u.test(text) ? `'${text}` : text;
-  return /[",\r\n]/u.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  return plainCell(FORMULA.test(text) ? `'${text}` : text);
 }
 
 /**
@@ -1133,13 +1194,37 @@ export function declaredListCsv(
   {
     onePage = NO_LABELS,
     partly = false,
+    notAll = [],
+    untold,
+    reaches,
+    workedOut,
   }: {
     /** The figures that are worked out for the rows of one page only. */
     readonly onePage?: ReadonlySet<string>;
     /** Rows are left out that are not this person's to see. */
     readonly partly?: boolean;
+    /** What else is missing, in the words of the page. */
+    readonly notAll?: readonly string[];
+    readonly untold?: string | undefined;
+    /** Its rows go back only so far. */
+    readonly reaches?: SharedListCoverage['reaches'] | undefined;
+    /** CODE-READ-1: a company's program gave the rows. */
+    readonly workedOut?: WorkedOutMark | undefined;
   } = {},
 ): string {
+  // BILL-CONTROL-1: a view that is a file says how it writes a day.
+  const file = list.views.find((view) => view.viewId === viewId)?.file;
+  // CODE-READ-1: said in the heading, as a withheld name is. Another program
+  // knows no such column; the page says it beside the download.
+  const said = workedOut && !file ? [csvCell(workedOutWords(workedOut))] : [];
+  // Another program reads a number and a day as they are; only a text that
+  // begins like a formula keeps its quote, and the page names its row.
+  const cell = (value: string | null) =>
+    !file || value === null
+      ? csvCell(value)
+      : startsFormula(value)
+        ? csvCell(value)
+        : plainCell(fileDay(value, file.dates));
   const parts = [
     'text',
     'lines',
@@ -1177,13 +1262,14 @@ export function declaredListCsv(
             ),
           ]
         : []),
+      ...said,
     ].join(','),
     ...records.map((record) =>
       columns
         .flatMap((c) => {
           if (!addressIds.has(c.field))
             return [
-              csvCell(
+              cell(
                 declaredCellText(
                   { ...c, format: undefined },
                   record,
@@ -1203,12 +1289,16 @@ export function declaredListCsv(
         })
         // Every row keeps as many cells as the heading.
         .concat(hidden.length > 0 ? [''] : [])
+        .concat(said.map(() => ''))
         .join(','),
     ),
   ];
   // SMART-LIST-1: a part is never written out as the whole.
   if (partly) rows.push(csvCell(`${NOT_ALL_SHOWN}.`));
-  return `\uFEFF${rows.join('\r\n')}\r\n`;
+  rows.push(...notAll.map(csvCell));
+  if (untold) rows.push(csvCell(untold));
+  if (reaches) rows.push(csvCell(`${reachWords(reaches)}.`));
+  return `${file ? '' : '\uFEFF'}${rows.join('\r\n')}\r\n`;
 }
 
 export function exportFileName(label: string, now: Date): string {

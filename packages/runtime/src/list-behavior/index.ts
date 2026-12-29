@@ -13,6 +13,7 @@ import {
   type ViewerOperandId,
 } from '@north-star/canonical-model';
 
+import type { WorkedOutMark } from '../../../canonical-model/src/company-code.js';
 import type { OwnRecordsPlan } from '../../../canonical-model/src/role-reads.js';
 import type { ImmutableJsonValue } from '../request-runtime-view.js';
 import {
@@ -237,12 +238,19 @@ export const asksAnEngine = (list: unknown): boolean =>
   list !== null &&
   (list as { readonly source?: unknown }).source !== undefined;
 
+/** FIND-AND-NOTICE-1, by the texts of a record alone, as its search key has them:
+ * `exactly`: one of them is what was typed, whole. `begins`: one begins with it.
+ * `nearly`: each word is there, or differs in one letter: one too many, one
+ * missing, another one, or two that changed places. */
+export type SharedListMatchMode =
+  'prefix' | 'substring' | 'exactly' | 'begins' | 'nearly';
+
 export interface SharedListQueryRequest {
   readonly sumField?: string;
   readonly cursor: string | null;
   readonly effectivePageSize: number;
   readonly includeArchived: boolean;
-  readonly matchMode: 'prefix' | 'substring';
+  readonly matchMode: SharedListMatchMode;
   readonly pageOffset: number;
   readonly parentScope: SharedListParentScope | null;
   readonly referenceScope?: SharedListParentScope;
@@ -265,6 +273,8 @@ export interface SharedListQueryRequest {
   /** SMART-LIST-1: the engine's source the rows come from (`source-list.ts`);
    * the query then only says in which company. */
   readonly source?: string;
+  /** How many days back its rows go, where the list says so. */
+  readonly sourceDays?: number;
   /** SMART-LIST-1: the figures of the catalogue this request shows or goes by.
    * Each is asked by its own rights; one that is not named here goes by none. */
   readonly engine?: readonly string[];
@@ -275,12 +285,6 @@ export interface SharedListQueryRequest {
   /** Exact-filter counts over this query's common scope, search and predicates. */
   readonly viewCounts?: readonly SharedListViewCount[];
   readonly progress?: SharedListProgress;
-  /**
-   * MARK-SENT-1: keep only issued documents nobody has marked as sent, ahead
-   * of the count and the page window. The type's own Issue says which states
-   * are issued; a type nobody sends refuses the filter.
-   */
-  readonly sending?: 'notSent';
   /** Per-row figures the statement computes before the count and the page. */
   readonly figures?: SharedListFigures;
   readonly relatedFilter?: SharedListRelatedFilter;
@@ -367,7 +371,7 @@ export interface SharedListCoverage {
   readonly effectivePageSize: number;
   readonly hasMore: boolean;
   readonly includeArchived: boolean;
-  readonly matchMode: 'prefix' | 'substring';
+  readonly matchMode: SharedListMatchMode;
   readonly nextCursor: string | null;
   readonly pageOffset: number;
   /**
@@ -400,8 +404,23 @@ export interface SharedListCoverage {
   /** Something this list can show is left out: the person may not have all of
    * what it comes from. What it is, is not said. */
   readonly partly?: true;
+  /** FIND-AND-NOTICE-1: typed words found more than the best that are here. */
+  readonly more?: true;
+  /** The only row, and exactly what was typed. */
+  readonly sure?: true;
+  /** Parts of the source, by name, that this person may read and that could not
+   * be read just now: never one that is kept from them. */
+  readonly unread?: readonly string[];
+  /** What waits for this person on records they may not open: how many, in the
+   * words of the source, and nothing else. It is part of no count and no sum. */
+  readonly untold?: string;
+  /** The rows go back only so far: always said beside them. */
+  readonly reaches?: { readonly days: number; readonly since: string };
   /** The company's own day the rows of a source were worked out for. */
   readonly on?: { readonly day: string; readonly zone: string };
+  /** CODE-READ-1: a company's program gave the rows, perhaps from the reader's
+   * own records alone. Whoever shows a row, a count or a sum says it. */
+  readonly workedOut?: WorkedOutMark;
   /** Rows a condition leaves out only because their amount is in another
    * currency than the one it names: said, never silently passed over. */
   readonly notCompared?: number;
@@ -414,8 +433,6 @@ export interface SharedListCoverage {
     readonly totalCount: number;
   })[];
   readonly progress?: SharedListProgress;
-  /** Echoed and REQUIRED to match: ignored, it would count sent ones too. */
-  readonly sending?: 'notSent';
   /** Echoed and REQUIRED to match, as progress is: a band kept is a count. */
   readonly figures?: SharedListFigures;
   /**
@@ -483,12 +500,12 @@ export function parseSharedListArguments(
     linkedFilters: linkedFiltersValue,
     conditions: conditionsValue,
     source: sourceValue,
+    sourceDays: sourceDaysValue,
     engine: engineValue,
     totals: totalsValue,
     viewCounts: viewCountsValue,
     sumField,
     figures: figuresValue,
-    sending,
     searchChildren: searchChildrenValue,
     ...closedList
   } = list;
@@ -546,8 +563,6 @@ export function parseSharedListArguments(
       : parseSharedListFigures(figuresValue);
   if (progress && figures)
     throw malformed('a list reads progress or figures, not both');
-  if (sending !== undefined && sending !== 'notSent')
-    throw malformed('list sending must be notSent');
   const beforeFilters =
     beforeFiltersValue === undefined
       ? undefined
@@ -566,6 +581,14 @@ export function parseSharedListArguments(
       : parseConditions(conditionsValue);
   if (sourceValue !== undefined) assertCanonicalId(sourceValue, 'list source');
   const source = sourceValue as string | undefined;
+  if (
+    sourceDaysValue !== undefined &&
+    (source === undefined ||
+      !Number.isSafeInteger(sourceDaysValue) ||
+      Number(sourceDaysValue) < 1)
+  )
+    throw malformed('a list over a source goes back a number of days');
+  const sourceDays = sourceDaysValue as number | undefined;
   const engine =
     engineValue === undefined ? undefined : parseEngine(engineValue);
   if (engine && source !== undefined)
@@ -593,8 +616,16 @@ export function parseSharedListArguments(
   ) {
     throw malformed('list search must be at most 240 characters');
   }
-  if (list.matchMode !== 'substring' && list.matchMode !== 'prefix') {
-    throw malformed('list matchMode must be prefix or substring');
+  if (
+    list.matchMode !== 'substring' &&
+    list.matchMode !== 'prefix' &&
+    list.matchMode !== 'exactly' &&
+    list.matchMode !== 'begins' &&
+    list.matchMode !== 'nearly'
+  ) {
+    throw malformed(
+      'list matchMode must be prefix, substring, exactly, begins or nearly',
+    );
   }
   const sort = parseSort(list.sort);
   const relationLabels = parseRelationLabels(list.relationLabels);
@@ -671,12 +702,12 @@ export function parseSharedListArguments(
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
-    ...(sending ? { sending } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
     ...(conditions ? { conditions } : {}),
     ...(source === undefined ? {} : { source }),
+    ...(sourceDays === undefined ? {} : { sourceDays }),
     ...(engine ? { engine } : {}),
     relationLabels,
     ...(referenceLabels ? { referenceLabels } : {}),
@@ -701,12 +732,12 @@ export function parseSharedListArguments(
     ...(relatedFilter ? { relatedFilter } : {}),
     ...(progress ? { progress } : {}),
     ...(figures ? { figures } : {}),
-    ...(sending ? { sending } : {}),
     ...(beforeFilters ? { beforeFilters } : {}),
     ...(viewerFilters ? { viewerFilters } : {}),
     ...(linkedFilters ? { linkedFilters } : {}),
     ...(conditions ? { conditions } : {}),
     ...(source === undefined ? {} : { source }),
+    ...(sourceDays === undefined ? {} : { sourceDays }),
     ...(engine ? { engine } : {}),
     ...(totals ? { totals } : {}),
     ...(viewCounts ? { viewCounts } : {}),
@@ -906,11 +937,6 @@ export function requireSharedListEcho(
       'the list result did not apply the requested view counts',
     );
   }
-  if (query.sending !== listCoverage.sending)
-    throw new SharedListContractError(
-      'LIST_RESULT_MALFORMED',
-      'the list result did not keep only the documents not sent',
-    );
   if (
     !same(
       query.progress as ImmutableJsonValue | undefined,

@@ -7,10 +7,13 @@ import {
   accountsAsked,
   lineAccountSentence,
   lineAccountsMissing,
+  lineKindsMissing,
   lineOfAccountRefusal,
   type LineAccountOffer,
   creditsMonths,
 } from '../../canonical-model/src/said-account.js';
+import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
+import { isWriteOff } from '../../canonical-model/src/write-off.js';
 import { assetSourceRefusal } from '../../canonical-model/src/reversal-words.js';
 import { taxAnswerRefusal } from '../../canonical-model/src/tax-answer-words.js';
 import { taxAnswers } from './tax-answers.js';
@@ -21,6 +24,7 @@ import {
   coveredSources,
   type AgreedTotal,
 } from './bill-rules-read.js';
+import { movedDifferences } from './bought-cost-read.js';
 import {
   cleanOldNumber,
   CARRY_IN_BINDING_VERSION,
@@ -28,6 +32,7 @@ import {
   ofDirection,
   creditUsedFor,
   holdsMoney,
+  isHeldMoney,
   isOpenItemIssue,
   isOpenItemCarryIn,
   isOpenItemIssueApply,
@@ -91,9 +96,14 @@ import type {
   PostgresCapabilityOperationExecutorContext,
   PostgresCapabilityOperationExecutorFactory,
 } from './capability-operation-executor-factory.js';
+import { MOVE_APPROVAL_REQUIRED } from '../../canonical-model/src/move-approval.js';
+import { approvedMoveOf } from '../../runtime/src/approved-move.js';
+import { consumeMoveApproval } from './move-approval.js';
 import {
   auditFieldId,
   withModuleRuntimeRole,
+  ModuleRuntimeInterpreterError,
+  readApprovalAmount,
 } from './module-runtime-interpreter.js';
 import {
   currentPolicyVersionOf,
@@ -470,6 +480,15 @@ type Entity = StorageTargetPayloadV1['entities'][number];
 type Row = Record<string, unknown>;
 type Kind = 'issue' | 'apply' | 'void' | 'unapply' | 'carryIn';
 type Version = OpenItemOperationBinding['bindingVersion'];
+/** Said as they are, on every page that can issue or use one. */
+export const WRITE_OFF_REFUSALS = {
+  right:
+    'This writes off what a customer owes. Only somebody who may post journals in this company does that. Nothing was posted.',
+  taxed:
+    'There is sales tax on this invoice, or it came from another system and nobody can say. What becomes of that tax when a customer never pays is for your accountant to decide, so it is not written off here.',
+  carries:
+    'A credit note that writes off never carries sales tax, and this kind of credit note has it switched on. What becomes of the tax when a customer never pays is for your accountant to decide. Nothing was written off.',
+} as const;
 const CAPABILITY: Readonly<Record<Kind, string>> = Object.freeze({
   issue: OPEN_ITEM_ISSUE_CAPABILITY,
   apply: OPEN_ITEM_APPLY_CAPABILITY,
@@ -516,6 +535,43 @@ function netMoves(moves: readonly ItemMove[]): ItemMove[] {
   return [...merged.values()].filter((move) => move.from !== move.to);
 }
 
+/** Whether the design declares sales tax on the papers of a type. */
+const declaresTax = (view: RequestRuntimeView, entityId: string): boolean =>
+  parsePinnedOperationCatalog(view.projections.operation.payload).some(
+    (op) =>
+      op.lifecycle === 'active' &&
+      'openItem' in op &&
+      isOpenItemIssue(op.openItem) &&
+      op.openItem.item.entityId === entityId &&
+      op.openItem.tax !== undefined,
+  );
+/**
+ * BOOKS-GAPS-1: a credit that writes off what a customer owes is a cost nobody
+ * billed, so it also takes the right to post a journal. It never carries sales
+ * tax, and is used on no invoice with sales tax on it: what becomes of that tax is
+ * not decided here. Asked by every door, before anything is written.
+ */
+export async function refuseWriteOff(
+  client: PoolClient,
+  view: RequestRuntimeView,
+  company: string,
+  creditId: string,
+  used?: { readonly entityId: string; readonly recordIds: readonly string[] },
+): Promise<void> {
+  const { rows } = await client.query<{ why: 'right' | 'taxed' | null }>(
+    'SELECT platform.open_item_write_off_refusal($1,$2,$3,$4) AS why',
+    [
+      company,
+      used?.entityId ?? null,
+      used?.recordIds ?? null,
+      used ? declaresTax(view, used.entityId) : null,
+    ],
+  );
+  const why = rows[0]?.why;
+  if (why === 'right') return refused(WRITE_OFF_REFUSALS.right);
+  if (declaresTax(view, creditId)) return refused(WRITE_OFF_REFUSALS.carries);
+  if (why) return refused(WRITE_OFF_REFUSALS[why]);
+}
 const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -1714,6 +1770,52 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     };
   }
 
+  /**
+   * BILL-CONTROL-1: Issue that waits for an approval uses it up here, under the
+   * document's own lock and before anything is read or written of it. The yes
+   * is for the document and its lines exactly as they are stored now, and for
+   * the lines that are over a limit now. Without one the whole press is undone;
+   * the state writer refuses the stage as well (`assertRecordStateMove`).
+   */
+  async #useApproval(
+    client: PoolClient,
+    request: Execution,
+    prepared: Prepared,
+  ): Promise<void> {
+    const move = approvedMoveOf(request.definition);
+    if (!move) return;
+    const used = await consumeMoveApproval(
+      client,
+      this.#storage.target,
+      this.#storage.entity(move.entityId),
+      {
+        view: request.view,
+        definition: request.definition,
+        // What the act itself reads (its total, its accounts) is confirmed by
+        // whoever presses it; an approval is of the document.
+        input: {},
+        amountNow: () =>
+          readApprovalAmount(
+            client,
+            this.#storage.target,
+            request.view,
+            request.definition,
+            prepared.recordId,
+            prepared.company,
+            true,
+          ),
+      },
+      prepared.recordId,
+      prepared.company,
+    );
+    if (!used)
+      throw new ModuleRuntimeInterpreterError(
+        MOVE_APPROVAL_REQUIRED,
+        'This action needs an approval of the current version of the record.',
+        request.definition.operationId,
+      );
+  }
+
   /** One item row, locked; refused unless it is live in the prepared company. */
   async #lock(
     client: PoolClient,
@@ -1943,12 +2045,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   }
 
   /** MONEY-ASKS-1: what the records a hold is for are worth, by the release;
-   * undefined for a target issue that holds no money. */
+   * undefined for a target issue that holds no customer's money: what a supplier
+   * was paid ahead is measured against no price (BATCH-285). */
   #heldWorthPlan(
     view: Execution['view'],
     binding: Bound<typeof TARGET_ISSUE_BINDING_VERSION>,
   ) {
-    return holdsMoney(binding)
+    return isHeldMoney(binding.issue.item)
       ? (heldWorthPlan(
           view,
           this.context.projection(PROJECTION_FAMILY_IDS.storageTarget)
@@ -2683,7 +2786,8 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     { item: type }: OpenItemIssueBinding,
   ) {
     const role = type.posting?.counterRole;
-    if (!role?.lineAccountFieldId || !type.lines) return null;
+    if (!(role?.lineAccountFieldId ?? role?.lineRoleFieldId) || !type.lines)
+      return null;
     const item = this.#storage.item(type);
     const entity = this.#storage.entity(type.lines.entityId);
     const column = (fieldId: string | undefined) =>
@@ -2719,7 +2823,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       .map(({ record_id, name, number, role: own, said }) => ({
         lineId: record_id,
         called: number ? `line ${number}` : name ? `“${name}”` : 'a line',
-        roleId: own ?? role.defaultRoleId,
+        // SMALL-CURES-1: a line that chooses its kind and has not; a credit's
+        // line takes the one it was billed as.
+        roleId:
+          own || (role.lineRoleFieldId && !type.credits)
+            ? (own ?? '')
+            : role.defaultRoleId,
         said: said?.trim() ?? '',
       }));
   }
@@ -2735,8 +2844,16 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<string | null> {
     const silent = lines.filter(({ said }) => !said);
     if (!silent.length) return null;
+    const { allowedRoleIds, lineAccountFieldId } = item.posting!.counterRole;
+    const unkind = silent.filter(({ roleId }) => roleId === '');
+    if (unkind.length)
+      return lineKindsMissing(
+        unkind.map(({ called }) => called),
+        allowedRoleIds,
+        lineAccountFieldId !== undefined,
+      );
     const offers = (await this.lineAccounts(request)) ?? [];
-    const missing = item.posting!.counterRole.allowedRoleIds.flatMap((kind) => {
+    const missing = allowedRoleIds.flatMap((kind) => {
       const asked = accountsAsked(offers, kind);
       const of = silent.filter(({ roleId }) => roleId === kind);
       return asked.length && of.length
@@ -2759,6 +2876,14 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<string | undefined> {
     const role = binding.item.posting?.counterRole;
     if (!(error instanceof Error)) return undefined;
+    if (error.message === 'openItemPost.lineRoleInvalid') {
+      const lines = (await this.#saidAccounts(request, binding)) ?? [];
+      return (
+        (lines.length
+          ? await this.#accountsMissing(request, binding, lines)
+          : null) ?? undefined
+      );
+    }
     // A credit note on months may have no such field of its own.
     if (!role?.lineAccountFieldId) return lineAccountSentence(error.message);
     const open = /^ledger\.ambiguousRole: (\S+)$/u.exec(error.message)?.[1];
@@ -4214,6 +4339,13 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     const item = this.#storage.item(binding.item);
     const { scale, states } = binding.item;
     const tax = binding.tax;
+    if (isWriteOff(binding.item))
+      await refuseWriteOff(
+        client,
+        request.view,
+        prepared.company,
+        binding.item.entityId,
+      );
     const stateColumn = item.column(binding.item.stateFieldId);
     const unused = this.#unusedTime(
       client,
@@ -4255,6 +4387,7 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
         return refused('openItem.recordChanged');
       if (row[unquote(stateColumn)] !== states.draft)
         return refused('openItem.notDraft');
+      await this.#useApproval(client, request, prepared);
       return this.#draftAmounts(
         client,
         request,
@@ -4499,7 +4632,12 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
       currency: string;
       // No revision: a source that is only required to be live (clocked time,
       // whose record moves on while its hours stay as billed).
-      sources: { entityId: string; recordId: string; revision?: number }[];
+      sources: {
+        entityId: string;
+        recordId: string;
+        revision?: number;
+        difference?: { of?: string };
+      }[];
       use_fences: {
         binding: string;
         queryId: string;
@@ -4658,6 +4796,21 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
     );
     for (const row of rows.rows)
       if (movedTime.has(row.line_id)) changed(row, { kind: 'source' });
+    // LAST-RULES-1: nor may the supplier's bill have moved that a difference
+    // was worked out from.
+    const movedCosts = await withModuleRuntimeRole(client, () =>
+      movedDifferences(
+        {
+          client,
+          storage: this.#storage.target,
+          view: request.view,
+          company,
+        },
+        billing,
+      ),
+    );
+    for (const row of rows.rows)
+      if (movedCosts.has(row.line_id)) changed(row, { kind: 'source' });
     // X5-DOCGEN slice 2 (A3, N4, N5): a row fenced on source header cells
     // issues only while each cell holds the value it was drafted with, and a
     // held row only while its source is in one of its hold states.
@@ -4970,6 +5123,17 @@ class OpenItemCapabilityExecutor implements RegisteredCapabilityOperationExecuto
   ): Promise<Applied> {
     const source = this.#storage.item(binding.source);
     const target = this.#storage.item(binding.target);
+    if (isWriteOff(binding.source))
+      await refuseWriteOff(
+        client,
+        request.view,
+        prepared.company,
+        binding.source.entityId,
+        {
+          entityId: binding.target.entityId,
+          recordIds: prepared.applications.map((line) => line.target),
+        },
+      );
     const lines = this.#application(binding.application);
     const applicationEntity = lines.entity;
     const applicationTable = lines.table;

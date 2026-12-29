@@ -5,6 +5,7 @@
  * page and its lists write it, with the same words where it is kept from the
  * person; what the page has read already is not read again.
  */
+import { workedOutWords } from '../../../packages/canonical-model/src/company-code.js';
 import type { EngineValue } from '../../../packages/canonical-model/src/engine-sources.js';
 import {
   isPageEntry,
@@ -24,6 +25,7 @@ import {
   type RecordPartAnswer,
   type RecordPartEntry,
 } from '../../../packages/canonical-model/src/record-parts.js';
+import { reachWords } from '../../../packages/canonical-model/src/source-list.js';
 import type { SourceRowsOfRecord } from '../../../packages/postgres-provider/src/engine-source-list.js';
 import { tellsOfOneRecord } from '../../../packages/postgres-provider/src/engine-source-reads.js';
 import type { FiguresOfRecord } from '../../../packages/postgres-provider/src/engine-figure-read.js';
@@ -275,16 +277,27 @@ async function engineRows(
   gateways: PagePartGateways,
   source: string,
 ): Promise<RecordPartAnswer | null> {
-  if (!gateways.rowsOfRecord || !company) return null;
+  // BOOKS-GAPS-1: on the page of one of our companies it is that company, not
+  // the one the person works in.
+  const of = record.entityId.endsWith(':entity.legal_entity')
+    ? record.recordId
+    : company;
+  if (!gateways.rowsOfRecord || !of) return null;
+  // CODE-FLOW-1: no engine of this version gives it (the last workflow was
+  // taken off): there is nothing, for everybody, and nobody is kept from it.
+  if (!view.engines?.sources.some(({ sourceId }) => sourceId === source))
+    return null;
   const found = await gateways.rowsOfRecord(view, {
     sourceId: source,
-    company,
+    company: of,
     entityId: record.entityId,
     recordId: record.recordId,
     most: PAGE_ROWS,
   });
   if (!found) return notTold(source, 'withheld');
-  if (!found.rows.length && !found.leftOut) return null;
+  // CODE-READ-1: none of the reader's own records is not none at all.
+  if (!found.rows.length && !found.leftOut && !found.workedOut?.onlyOwn)
+    return null;
   const cell = (
     { columnId, value }: (typeof found.columns)[number],
     values: Readonly<Record<string, string | null>>,
@@ -315,6 +328,8 @@ async function engineRows(
     })),
     say: [
       ...(found.more ? [firstRows] : []),
+      ...(found.reaches ? [`${reachWords(found.reaches)}.`] : []),
+      ...(found.workedOut ? [workedOutWords(found.workedOut)] : []),
       // The same words whether something of this record is behind it or not.
       ...(found.leftOut ? [`${NOT_ALL_SHOWN}.`] : []),
     ],

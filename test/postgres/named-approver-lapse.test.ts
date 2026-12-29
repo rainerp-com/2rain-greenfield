@@ -34,6 +34,7 @@ import {
   AuthenticatedRequestRuntimeEntryAdapter,
   type RequestRuntimeView,
 } from '../../packages/runtime/src/request-runtime-view.js';
+import { answerCards } from '../helpers/approval-cards.js';
 import { COMPANY, NS, worldOver } from '../agent/agent-world.js';
 import {
   LINEAGE_INSTALL_VOLUME,
@@ -202,7 +203,7 @@ test(
                   return html;
                 };
                 const listPage = (actor: Actor) =>
-                  http(actor, { recordApprovals: '' });
+                  as(actor, (view) => answerCards(runtime, view));
                 /** The requests a person's record page lists, each its own text. */
                 const entries = async (actor: Actor, recordId: string) => {
                   const html = await http(actor, {
@@ -362,7 +363,7 @@ test(
                     );
                     assert.match(
                       await listPage('manager'),
-                      /Replace approval/u,
+                      /that approval no longer counts\. Your yes replaces it\.[\s\S]*data-step-ask/u,
                     );
                     await press('manager', approvalId);
                     assert.deepEqual(
@@ -393,7 +394,7 @@ test(
                       assert.doesNotMatch(shown, FORM);
                       const list = await listPage(actor);
                       assert.match(list, said);
-                      assert.doesNotMatch(list, /name="approvalId"/u);
+                      assert.doesNotMatch(list, /data-step-ask/u);
                     }
                     // Shown is not decided: the owner may not decide it.
                     assert.equal(

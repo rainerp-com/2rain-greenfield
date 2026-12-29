@@ -78,9 +78,15 @@ const object = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-function refused(reason = 'timeClock.endpointUnavailable'): never {
+function refused(
+  reason = 'timeClock.endpointUnavailable',
+  /** TIME-RULES-1: who approved the hours, and when; what is not answered. */
+  { said, missing }: Partial<Pick<WriterResult, 'said' | 'missing'>> = {},
+): never {
   throw Object.assign(new Error(reason), {
     code: 'SEMANTIC_OPERATION_INPUT_INVALID',
+    ...(said !== undefined && { said }),
+    ...(missing !== undefined && { missing }),
   });
 }
 
@@ -93,10 +99,15 @@ export interface TimeClockDecision {
   readonly seconds: number | null;
   readonly workDay: string;
   readonly personName: string | null;
+  /** TIME-RULES-1: a break that began or ended, or what was filled in. */
+  readonly act?: string;
+  readonly at?: string;
 }
 
 type WriterResult = TimeClockDecision & {
   readonly refused?: string;
+  readonly said?: unknown;
+  readonly missing?: readonly string[];
   readonly changeDocumentId: string;
   readonly domainEventId: string;
   readonly invocationId: string;
@@ -115,6 +126,8 @@ export function timeClockDecision(
     seconds: result.seconds,
     workDay: result.workDay,
     personName: result.personName,
+    ...(result.act && { act: result.act }),
+    ...(result.at && { at: result.at }),
   };
 }
 
@@ -397,7 +410,7 @@ class TimeCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
         ).rows[0]!.result;
       },
     );
-    if (result.refused) return refused(result.refused);
+    if (result.refused) return refused(result.refused, result);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
     try {
       const read = await this.service.queryGateway.invoke(request.view, {
@@ -465,6 +478,18 @@ export interface TimeEntryRow {
   /** TIME-NOTES-1: what the person typed at clock out; null when nothing. */
   readonly note: string | null;
   readonly marks: readonly string[];
+  /** TIME-RULES-1 (`time_told`): each only where there is something to tell. */
+  readonly breakSeconds?: number;
+  readonly breaks?: readonly { readonly from: number; readonly to?: number }[];
+  readonly onBreakSince?: string;
+  readonly breakRule?: {
+    readonly afterSeconds: number;
+    readonly offSeconds: number;
+  };
+  readonly breakBack?: boolean;
+  readonly said?: Readonly<Record<string, string>>;
+  readonly owed?: readonly string[];
+  readonly approved?: { readonly by: string; readonly at: string };
 }
 
 /**
@@ -553,6 +578,10 @@ export interface TimeClockOpenEntry {
   readonly day?: boolean;
   readonly companyId: string | null;
   readonly startedAt: string;
+  /** TIME-RULES-1: what is still to be filled in on it. */
+  readonly owed?: readonly string[];
+  /** TIME-RULES-1: since when this person is on a break. */
+  readonly onBreakSince?: string;
   /** The zone of the company calendar that dated the entry. */
   readonly zone: string | null;
   readonly stale: boolean;
@@ -565,89 +594,6 @@ export interface TimeClockMine {
   readonly flagOpenAfterHours: number | null;
   readonly entries: readonly TimeClockOpenEntry[];
 }
-
-/** One of the viewer's own entries, as its record's Time list answers it. */
-export interface MyTimeRow extends TimeEntryRow {
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly companyId: string | null;
-  readonly title: string | null;
-}
-
-export interface MyTime {
-  readonly rows: readonly MyTimeRow[];
-  /** Of the latest entries, how many sit on a record that is archived; said
-   * only where the same read, archived records included, answers the viewer. */
-  readonly archived: number;
-  /** Of the latest entries, how many sit where the viewer may not read time. */
-  readonly hidden: number;
-  /** Older entries exist beyond the latest ones looked at. */
-  readonly more: boolean;
-  /** CLOCK-FIX-1: the viewer's days, newest first; absent without any. */
-  readonly days?: readonly MyDay[];
-}
-
-/** CLOCK-FIX-1: one day of the viewer, and how much of it was on jobs. */
-export interface MyDay extends MyTimeRow {
-  /** Up to now while the day still runs. */
-  readonly daySeconds: number;
-  /** Null: not worked out, because not every entry of it is known here. */
-  readonly jobSeconds: number | null;
-}
-
-/** Where one of the viewer's own latest entries sits, and when it ran. */
-interface OwnEntry {
-  readonly entryId: string;
-  readonly entityId: string;
-  readonly recordId: string;
-  readonly companyId: string | null;
-  readonly day: boolean;
-  readonly startedAt: string;
-  readonly endedAt: string | null;
-}
-
-/**
- * CLOCK-FIX-1: the days among a person's latest entries, each with the time of
- * their jobs that falls inside it, so the rest is the day's time on no job. A
- * day is one entry, not a date: a night shift stays whole. It is not worked
- * out where an entry that may lie inside it is not the viewer's to read, or is
- * older than what was looked at; the page says so.
- */
-export function daysOf(
-  days: readonly MyTimeRow[],
-  entries: readonly OwnEntry[],
-  read: ReadonlySet<string>,
-  more: boolean,
-  now: string,
-): MyDay[] {
-  const jobs = entries
-    .filter((entry) => !entry.day)
-    .toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
-  return days.map((day) => {
-    const from = Date.parse(day.startedAt);
-    const to = Math.max(from, Date.parse(day.endedAt ?? now));
-    let known = !more || jobs.some((job) => Date.parse(job.startedAt) <= from);
-    let covered = from;
-    let onJobs = 0;
-    for (const job of jobs) {
-      const start = Math.max(covered, Date.parse(job.startedAt));
-      const end = Math.min(to, Date.parse(job.endedAt ?? now));
-      if (end <= start) continue;
-      if (!read.has(job.entryId)) known = false;
-      onJobs += end - start;
-      covered = end;
-    }
-    return {
-      ...day,
-      daySeconds: Math.floor((to - from) / 1000),
-      jobSeconds: known ? Math.floor(onJobs / 1000) : null,
-    };
-  });
-}
-/** One less than the SQL limit: the extra key only says there are more. */
-const MY_TIME_ENTRIES = 40;
-/** Records read at once, so one page never takes the whole pool. */
-const MY_TIME_READS = 4;
 
 export type TimeClockOwnClockOutResult =
   | { readonly refused: string }
@@ -674,7 +620,16 @@ export interface CorrectedEntry {
   readonly personName: string;
   readonly revisions: readonly {
     readonly revision: number;
-    readonly cause: 'clockIn' | 'clockOut' | 'correct' | 'add' | 'void';
+    readonly cause:
+      | 'clockIn'
+      | 'clockOut'
+      | 'correct'
+      | 'add'
+      | 'void'
+      | 'breakStart'
+      | 'breakEnd';
+    readonly breakSeconds?: number;
+    readonly breakBack?: boolean;
     readonly startedAt: string;
     readonly endedAt: string | null;
     readonly seconds: number | null;
@@ -715,12 +670,6 @@ export interface TimeClockGateway {
   ): Promise<readonly PayRateRow[] | null>;
   /** The viewer's own open entries; the person comes from the request context. */
   myOpenEntries(view: RequestRuntimeView): Promise<TimeClockMine>;
-  /**
-   * TIME-NOTES-1: the viewer's own latest entries, newest first. Every row
-   * comes from its record's own Time list read through the query gateway, so
-   * it shows only what that list would show this viewer.
-   */
-  myTime(view: RequestRuntimeView): Promise<MyTime>;
   /** A1: close the viewer's own open entry, whatever they can read now. */
   ownClockOut(
     view: RequestRuntimeView,
@@ -730,6 +679,8 @@ export interface TimeClockGateway {
       readonly note?: string | null;
       /** CLOCKS-1: ending the day, yes, the clock on a job ends with it. */
       readonly jobToo?: boolean;
+      /** TIME-RULES-1: only the break ends; the clock runs on. */
+      readonly breakOnly?: boolean;
       readonly idempotencyKey?: string;
     },
   ): Promise<TimeClockOwnClockOutResult>;
@@ -959,149 +910,6 @@ export function createTimeClockGateway(options: {
         ),
       };
     },
-    async myTime(view) {
-      const own = await withTrustedRequestRead(
-        pool,
-        trustedContextForRequestRuntimeView(view),
-        async (client) =>
-          (
-            await client.query<{
-              mine: { recent: OwnEntry[]; now: string } | null;
-            }>('SELECT platform.time_my_open_entries($1) AS mine', [
-              view.release.releaseId,
-            ])
-          ).rows[0]!.mine,
-      );
-      const recent = own?.recent ?? [];
-      const latest = recent.slice(0, MY_TIME_ENTRIES);
-      const places = new Map<
-        string,
-        { place: (typeof latest)[number]; entryIds: Set<string> }
-      >();
-      for (const entry of latest) {
-        const key = JSON.stringify([
-          entry.entityId,
-          entry.recordId,
-          entry.companyId,
-        ]);
-        const known = places.get(key);
-        if (known) known.entryIds.add(entry.entryId);
-        else
-          places.set(key, {
-            place: entry,
-            entryIds: new Set([entry.entryId]),
-          });
-      }
-      const queries =
-        (view.projections.query.payload as { queries?: TimeListQuery[] })
-          .queries ?? [];
-      let archived = 0;
-      const kept = new Set<string>();
-      const rowsOf = async ({
-        place,
-        entryIds,
-      }: {
-        place: (typeof latest)[number];
-        entryIds: ReadonlySet<string>;
-      }): Promise<MyTimeRow[]> => {
-        const query = queries.find(
-          (q) =>
-            q.lifecycle !== 'retired' &&
-            q.sourceEntityId === place.entityId &&
-            q.readModel?.binding === TIME_ENTRIES_READ_BINDING,
-        );
-        const metric = query?.readModel?.resultFields.entries;
-        const scope = query?.legalEntityScope;
-        if (!query || !metric || Boolean(scope) !== Boolean(place.companyId))
-          return [];
-        const ask = (includeArchived: boolean) =>
-          queryGateway.invoke(view as never, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: query.queryId,
-            arguments: {
-              recordId: place.recordId,
-              ...(includeArchived ? { includeArchived } : {}),
-              ...(scope && place.companyId
-                ? {
-                    [scope.operand.parameterId]:
-                      scope.cardinality === 'exactlyOne'
-                        ? place.companyId
-                        : [place.companyId],
-                  }
-                : {}),
-            },
-          });
-        try {
-          const read = await ask(false);
-          const record = read.records[0];
-          if (read.outcome !== 'exact' || record?.recordId !== place.recordId) {
-            const old = await ask(true);
-            if (
-              old.outcome === 'exact' &&
-              old.records[0]?.recordId === place.recordId
-            ) {
-              archived += entryIds.size;
-              for (const entryId of entryIds) kept.add(entryId);
-            }
-            return [];
-          }
-          const listed = record.values[metric] as unknown as TimeEntryRow[];
-          const title = recordWords(
-            {
-              ...(record.displayValues
-                ? { displayValues: record.displayValues }
-                : {}),
-              values: record.values,
-            },
-            nameFieldOf(view, place.entityId),
-          );
-          return listed
-            .filter(
-              (row) =>
-                row.principalId === view.principalId &&
-                entryIds.has(row.entryId),
-            )
-            .map((row) => ({
-              ...row,
-              entityId: place.entityId,
-              recordId: place.recordId,
-              companyId: place.companyId,
-              title,
-            }));
-        } catch (error) {
-          // Counted as hidden; any other failure fails the page instead.
-          if (error instanceof SemanticQueryPolicyDeniedError) return [];
-          throw error;
-        }
-      };
-      const rows: MyTimeRow[] = [];
-      const pending = [...places.values()];
-      for (let at = 0; at < pending.length; at += MY_TIME_READS)
-        for (const found of await Promise.all(
-          pending.slice(at, at + MY_TIME_READS).map(rowsOf),
-        ))
-          rows.push(...found);
-      const order = new Map(latest.map((entry, at) => [entry.entryId, at]));
-      rows.sort((a, b) => order.get(a.entryId)! - order.get(b.entryId)!);
-      const more = recent.length > MY_TIME_ENTRIES;
-      const dayEntries = new Set(
-        latest.filter((entry) => entry.day).map((entry) => entry.entryId),
-      );
-      const days = daysOf(
-        rows.filter((row) => dayEntries.has(row.entryId)),
-        latest,
-        new Set([...rows.map((row) => row.entryId), ...kept]),
-        more,
-        own?.now ?? new Date().toISOString(),
-      );
-      return {
-        rows: rows.filter((row) => !dayEntries.has(row.entryId)),
-        archived,
-        hidden: latest.length - rows.length - archived,
-        more,
-        ...(days.length > 0 && { days }),
-      };
-    },
     async ownClockOut(view, input) {
       if (
         typeof input.entryId !== 'string' ||
@@ -1117,6 +925,7 @@ export function createTimeClockGateway(options: {
           ? { note: input.note }
           : {}),
         ...(input.jobToo && { jobToo: true }),
+        ...(input.breakOnly && { act: 'breakEnd' }),
       };
       // The platform boundary every operation passes; NOT the record type's
       // operation permission, and NOT the record's read permission (§6.4).

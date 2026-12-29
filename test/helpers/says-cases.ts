@@ -11,6 +11,7 @@ import { physicalNameFor } from '../../packages/compiler/src/storage.js';
 import { auditFieldId } from '../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import { parsePinnedOperationCatalog } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { NS } from '../agent/agent-world.js';
+import { placedButton, pressOnPage } from './engine-press.js';
 import type { LostCase } from './lost-unit-cases.js';
 import { lostPages, pageWords } from './lost-unit-pages.js';
 import { taxCatalog } from './sales-tax-world.js';
@@ -977,23 +978,14 @@ export const PLACE_CASES: readonly LostCase[] = [
         },
       });
       const p = await lostPages(w);
-      const place = async () => {
-        const form = {
-          expectedRevision: String(await w.revision(UNIT, unit)),
-          newPlace: yard,
-        };
-        const asked = await p.send(UNIT, unit, {
-          ...form,
-          placeAction: 'review',
-        });
-        return asked.form.confirmationGrant
-          ? p.send(UNIT, unit, {
-              ...form,
-              placeAction: 'confirm',
-              confirmationGrant: asked.form.confirmationGrant,
-            })
-          : asked;
-      };
+      const place = async () =>
+        (
+          await pressOnPage(
+            (form) => p.send(UNIT, unit, form),
+            placedButton('changeLink', UNIT, 'detail'),
+            { link: `${NS}:relation.${UNIT}_kept_at`, to: yard },
+          )
+        ).done;
       const day = new Intl.DateTimeFormat('en-GB', {
         dateStyle: 'long',
         timeZone: 'UTC',

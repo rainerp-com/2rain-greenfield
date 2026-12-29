@@ -42,6 +42,7 @@ import {
   SemanticOperationPolicyDeniedError,
 } from '../../../packages/runtime/src/semantic-operation-gateway.js';
 import type { SemanticRecordDto } from '../../../packages/runtime/src/semantic-query-gateway.js';
+import { farDatesSaid } from './far-dates.js';
 import { escapeHtml as h } from './html.js';
 import { issueAccountGuidance } from './ledger-refusals.js';
 import { moneyText } from './list-declaration.js';
@@ -119,6 +120,11 @@ export interface TickPageHost {
   readonly beforeMove: TickRequest['beforeMove'];
   /** The page of a record, or null when there is none. */
   readonly hrefOf: (entityId: string, recordId: string) => string | null;
+  /** BILL-CONTROL-1: these records as a list of their own, in a view that is a
+   * file; null where the company has none this person may open. */
+  readonly fileOf?: (
+    made: readonly NonNullable<TickResult['made']>[],
+  ) => readonly { readonly href: string; readonly label: string }[];
   /** Where a file of a record opens. */
   readonly fileHref: (file: TickFile) => string;
   /** Its own address, where every step is sent. */
@@ -141,6 +147,7 @@ interface ShownRow {
   readonly revision: number;
   readonly title: string;
   readonly record: SemanticRecordDto;
+  readonly rowId?: string;
   readonly turn?: { readonly of: string; readonly at: number };
 }
 
@@ -367,22 +374,30 @@ export const tickBox = (one: {
   readonly revision: number;
   /** Rows that go one after the other: which ones, and its place among all. */
   readonly turn?: { readonly of: string; readonly at: number } | undefined;
+  /** The row of an engine's source, where that is not the record itself. */
+  readonly rowId?: string | undefined;
 }) => ({
   name: `${TICK_ROW}${one.recordId}`,
-  value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}`,
+  value: `${String(one.revision)} ${one.entityId}${one.turn ? ` ${one.turn.of} ${String(one.turn.at)}` : ''}${one.rowId && one.rowId !== one.recordId ? ` ${ROW}${one.rowId}` : ''}`,
 });
+const ROW = 'row:';
 const ticksOf = (submission: Submission, action: CompiledTickAction | null) =>
   Object.entries(submission)
     .flatMap(([name, value]) => {
       const match = new RegExp(`^${TICK_ROW}(${UUID})$`, 'u').exec(name);
       if (!match) return [];
+      const words = value.split(' ');
+      const rowId = words
+        .find((word) => word.startsWith(ROW))
+        ?.slice(ROW.length);
       const [revision, entityId = action?.on[0]!.entityId ?? '', of, at] =
-        value.split(' ');
+        words.filter((word) => !word.startsWith(ROW));
       return [
         {
           recordId: match[1]!,
           entityId,
           revision: Number(revision),
+          ...(rowId && /^[\x21-\x7e]{1,200}$/u.test(rowId) && { rowId }),
           ...(of !== undefined && { turn: { of, at: Number(at) } }),
         },
       ];
@@ -418,6 +433,7 @@ export async function tickPages(
       ticksOf(submission, own).map((row) => ({
         entityId: row.entityId,
         recordId: row.recordId,
+        ...(row.rowId && { rowId: row.rowId }),
         revision: row.revision,
         answers: {},
       }));
@@ -458,7 +474,7 @@ export async function tickPages(
   const own = await gateway.own({ view, company, action }, ids);
   const ticked: ShownRow[] = [];
   let unread = 0;
-  for (const { entityId, recordId, turn } of ids) {
+  for (const { entityId, recordId, turn, rowId } of ids) {
     const record = own.has(recordId)
       ? await host.read(entityId, recordId)
       : null;
@@ -470,6 +486,7 @@ export async function tickPages(
         title: await host.titleOf(record),
         record,
         ...(turn && { turn }),
+        ...(rowId && { rowId }),
       });
     else unread += 1;
   }
@@ -535,9 +552,20 @@ export async function tickPages(
       ? linked(row.entityId, recordId, row.title)
       : h('A row you ticked');
   };
-  const box = ({ entityId, recordId, revision }: ShownRow | TickPressed) => {
+  const box = ({
+    entityId,
+    recordId,
+    revision,
+    rowId,
+  }: ShownRow | TickPressed) => {
     const turn = rowOf(recordId)?.turn;
-    const { name, value } = tickBox({ entityId, recordId, revision, turn });
+    const { name, value } = tickBox({
+      entityId,
+      recordId,
+      revision,
+      turn,
+      rowId,
+    });
     return hidden(name, value);
   };
 
@@ -706,6 +734,7 @@ export async function tickPages(
           ? row.revision
           : revision,
       ...(row.turn && { turn: row.turn.of }),
+      ...(row.rowId && { rowId: row.rowId }),
       answers,
       ...(digest !== undefined && /^[0-9a-f]{64}$/u.test(digest) && { digest }),
     });
@@ -810,8 +839,22 @@ export async function tickPages(
     const figures = figureTotals(host, action, rows, counted);
     const total = totalWords(amounts.length ? amounts : figures.amounts);
     const warned = results.filter(({ first }) => first?.length).length;
+    // GOING-OUT-1: a date that is far away, asked once or on a row.
+    const dates = action.asks.flatMap((one) =>
+      one.fieldKind === 'dateFieldType' || one.fieldKind === 'dateTimeFieldType'
+        ? [
+            answersOnce[one.fieldId],
+            ...pressed
+              .filter(({ recordId }) => counted.includes(recordId))
+              .map((row) => row.answers[one.fieldId]),
+          ].map((value) => ({ label: one.label, value }))
+        : [],
+    );
+    const far = farDatesSaid(view, rows[0]?.entityId ?? '', dates, null)
+      .map((one) => `<p role="alert" data-far-date>${h(one)}</p>`)
+      .join('');
     return host.shell(
-      `${heading(action.button)}${really(action)}${outPanel}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
+      `${heading(action.button)}${really(action)}${outPanel}${far}<section class="panel" data-confirmation-step="preview" aria-label="What will happen"><h2>${h(`${rowsWord(counted.length)}${total ? `, ${total}` : ''}`)}</h2>${
         amounts.length
           ? totalsTable(draw, amounts)
           : totalsTable(draw, figures.amounts) +
@@ -1069,6 +1112,16 @@ export async function tickPages(
         'status',
       );
       const notDone = not.length ? panel('Not done', listed(not), 'alert') : '';
+      // BILL-CONTROL-1: what this one press made, as the file the company set up.
+      const files =
+        host.fileOf?.(results.flatMap(({ made }) => (made ? [made] : []))) ??
+        [];
+      const file = files.length
+        ? panel(
+            'As a file',
+            `<p>What this press made, all of it and nothing else.</p>${listed(files.map(({ href, label }) => `<a href="${h(href)}" data-made-file>${h(label)}</a>`))}`,
+          )
+        : '';
       const again = pressed.filter((row) =>
         outcome.changed.includes(row.recordId),
       );
@@ -1097,7 +1150,9 @@ export async function tickPages(
           )}${back}`,
         );
       if (!again.length)
-        return host.shell(`${heading(action.button)}${done}${notDone}${back}`);
+        return host.shell(
+          `${heading(action.button)}${done}${notDone}${file}${back}`,
+        );
       // What stands on the page of the rows that are read again.
       return review(
         again,

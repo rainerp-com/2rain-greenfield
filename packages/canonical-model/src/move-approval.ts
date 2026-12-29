@@ -14,16 +14,26 @@
  * reader that would run it unguarded refuses the release instead.
  */
 import {
+  compiledApprovalLines,
+  type CompiledApprovalLines,
+  type DeclaredApprovalLines,
+} from './approval-lines.js';
+import {
   approvalStepsProblem,
   compiledApprovalAmount,
   type CompiledApprovalAmount,
   type CompiledApprovalStep,
 } from './approval-amount.js';
 
+import { stateFieldIdOf } from './record-fact.js';
+
 export const MOVE_APPROVAL_OPERATION_READER = 39;
 export const MOVE_ARGUMENT_OPERATION_READER = 41;
 export const DECLARED_MOVE_ARGUMENT_OPERATION_READER = 42;
 export const STAGED_CHANGE_WRITER_OPERATION_READER = 43;
+/** BILL-CONTROL-1: a runtime below this rung would issue a document without its
+ * approval, or not compare its lines. Provisional number. */
+export const APPROVED_ISSUE_OPERATION_READER = 277;
 
 /** The one stable refusal of a move that has no valid decision. */
 export const MOVE_APPROVAL_REQUIRED = 'MODULE_MOVE_APPROVAL_REQUIRED';
@@ -56,7 +66,99 @@ export interface CompiledMoveApproval {
   /** APPROVE-BY-AMOUNT-1: what the record adds up to, and who approves from
    * which amount, in this order. Both or neither; never beside `approver`. */
   readonly amount?: CompiledApprovalAmount;
+  /** BILL-CONTROL-1: what its lines are compared with; the first step. */
+  readonly lines?: CompiledApprovalLines;
   readonly steps?: readonly CompiledApprovalStep[];
+}
+
+/**
+ * BILL-CONTROL-1: the move an engine's own act makes, where a company put an
+ * approval on that act: Issue of a document of the books. The act writes the
+ * stage itself, so its operation carries the approval and the move it is for.
+ */
+export interface CompiledApprovedMove {
+  readonly entityId: string;
+  readonly stateFieldId: string;
+  readonly fromStateId: string;
+  readonly transitionId: string;
+}
+
+interface IssuedType {
+  readonly entityId: string;
+  readonly issue: {
+    readonly operationId: string;
+    readonly transitionId: string;
+  };
+}
+const listOf = <T>(value: unknown): readonly T[] =>
+  Array.isArray(value) ? (value as T[]) : [];
+
+/** The act that makes a transition the books make: by its transition. */
+export function issueOperations(revision: {
+  readonly openItems?: unknown;
+}): ReadonlyMap<string, string> {
+  return new Map(
+    listOf<IssuedType>(revision.openItems).map(({ issue }) => [
+      issue.transitionId,
+      issue.operationId,
+    ]),
+  );
+}
+
+/** Whether an engine's act waits for an approval, or one looks at lines. */
+export function declaresApprovedIssue(revision: object | null): boolean {
+  // A release may hold no design.
+  if (!revision) return false;
+  const issued = issueOperations(revision as { openItems?: unknown });
+  return listOf<{
+    transitions?: readonly {
+      transitionId: string;
+      approval?: { lines?: unknown };
+    }[];
+  }>((revision as { stateMachines?: unknown }).stateMachines).some((machine) =>
+    listOf<{ transitionId: string; approval?: { lines?: unknown } }>(
+      machine.transitions,
+    ).some(
+      ({ transitionId, approval }) =>
+        approval !== undefined &&
+        (approval.lines !== undefined || issued.has(transitionId)),
+    ),
+  );
+}
+
+/**
+ * Why Issue of this type cannot wait for an approval, or null: something else
+ * issues it as well, and would be stopped for good.
+ */
+function issueProblem(revision: object, entityId: string): string | null {
+  const from = revision as {
+    readonly cardCollections?: unknown;
+    readonly openItemApplications?: unknown;
+    readonly relations?: unknown;
+  };
+  if (
+    listOf<{ receiptEntityId: string }>(from.cardCollections).some(
+      (one) => one.receiptEntityId === entityId,
+    )
+  )
+    return 'Card payments issue this document by themselves, so its Issue cannot wait for an approval.';
+  const issuesToo = listOf<{
+    issueWithApplication?: unknown;
+    sourceRelationId: string;
+  }>(from.openItemApplications).some(
+    (one) =>
+      one.issueWithApplication !== undefined &&
+      listOf<{ relationId: string; targetEntity: { targetId: string } }>(
+        from.relations,
+      ).some(
+        (link) =>
+          link.relationId === one.sourceRelationId &&
+          link.targetEntity.targetId === entityId,
+      ),
+  );
+  return issuesToo
+    ? 'Another action issues this document as well, together with its use, so its Issue cannot wait for an approval.'
+    : null;
 }
 
 /** The compiled form an update operation carries for a change approval. */
@@ -221,6 +323,7 @@ interface BindingSource {
     readonly states: readonly { readonly stateId: string }[];
     readonly transitions: readonly {
       readonly transitionId: string;
+      readonly fromState?: { readonly targetId: string };
       readonly argumentFields?:
         readonly { readonly targetId: string }[] | undefined;
       readonly approval?:
@@ -230,6 +333,11 @@ interface BindingSource {
                   readonly currencyCode?: string | undefined;
                   readonly fieldId?: string | undefined;
                 }
+              | undefined;
+            readonly lines?:
+              | (DeclaredApprovalLines & {
+                  readonly approver: CompiledApprovalStep['approver'];
+                })
               | undefined;
             readonly steps?: readonly CompiledApprovalStep[] | undefined;
             readonly approver?: CompiledApprover | undefined;
@@ -276,6 +384,8 @@ export function compiledApprovalBindings(revision: BindingSource): {
     { entityId: string; fieldIds: readonly string[] }
   >;
   readonly moves: ReadonlyMap<string, CompiledMoveApproval>;
+  /** BILL-CONTROL-1: for each of them that an engine's act makes, its move. */
+  readonly acts: ReadonlyMap<string, CompiledApprovedMove>;
   readonly changes: ReadonlyMap<string, CompiledChangeApproval>;
   readonly problem: ApprovalBindingProblem;
 } {
@@ -284,6 +394,8 @@ export function compiledApprovalBindings(revision: BindingSource): {
     { entityId: string; fieldIds: readonly string[] }
   >();
   const moves = new Map<string, CompiledMoveApproval>();
+  const acts = new Map<string, CompiledApprovedMove>();
+  const issues = issueOperations(revision as { openItems?: unknown });
   const changes = new Map<string, CompiledChangeApproval>();
   let problem: ApprovalBindingProblem = null;
   const refuse = (subject: string, rule: string) => {
@@ -341,24 +453,46 @@ export function compiledApprovalBindings(revision: BindingSource): {
     entityId: string,
     argumentFieldIds: readonly string[] | undefined,
     subject: string,
-  ): Pick<CompiledMoveApproval, 'amount' | 'steps'> | null => {
-    const { amount, steps } = approval;
-    if (!amount && !steps) return {};
+    fromStateId: string,
+  ): Pick<CompiledMoveApproval, 'amount' | 'lines' | 'steps'> | null => {
+    const { amount, steps, lines } = approval;
+    if (!amount && !steps && !lines) return {};
     const no = (rule: string) => {
       refuse(subject, rule);
       return null;
     };
-    if (!amount || !steps?.length)
+    if (!amount !== !steps?.length)
       return no('An approval by amount names the amount and who approves.');
     if (approval.approver || approval.requesterMayDecide)
       return no(
         'An approval by amount names who approves in its steps only, and the person who asks does not decide.',
       );
-    for (const { approver } of steps)
+    const all: readonly CompiledApprovalStep[] = [
+      ...(lines ? [{ lines: true as const, approver: lines.approver }] : []),
+      ...(steps ?? []),
+    ];
+    for (const { approver } of all)
       if (approver.kind === 'role' && !approverOf(approver, subject))
         return null;
-    const problem = approvalStepsProblem(steps);
+    const problem = approvalStepsProblem(all);
     if (problem) return no(problem);
+    let compared: CompiledApprovalLines | undefined;
+    if (lines) {
+      if (argumentFieldIds)
+        return no(
+          'An action whose approval looks at the lines does not also ask for values.',
+        );
+      const made = compiledApprovalLines(
+        revision,
+        entityId,
+        lines,
+        fromStateId,
+      );
+      if ('rule' in made) return no(made.rule);
+      compared = made;
+    }
+    const byLines = compared ? { lines: compared } : {};
+    if (!amount) return { ...byLines, steps: all };
     const compiled = compiledApprovalAmount(
       revision as Parameters<typeof compiledApprovalAmount>[0],
       entityId,
@@ -377,17 +511,31 @@ export function compiledApprovalBindings(revision: BindingSource): {
       return no(
         'An action whose approval goes by the amount does not also ask for values that could change the amount.',
       );
-    return { amount: compiled, steps };
+    return { amount: compiled, ...byLines, steps: all };
   };
   for (const machine of machines)
     for (const transition of machine.transitions) {
       if (!transition.approval && !transition.argumentFields) continue;
+      const act = issues.get(transition.transitionId);
       const operations = revision.operations.filter(
         (candidate) =>
           candidate.lifecycle !== 'retired' &&
-          candidate.effect.kind === 'transitionStateEffect' &&
-          candidate.effect.transition?.targetId === transition.transitionId,
+          (act !== undefined && transition.approval
+            ? candidate.operationId === act
+            : candidate.effect.kind === 'transitionStateEffect' &&
+              candidate.effect.transition?.targetId ===
+                transition.transitionId),
       );
+      const stopped =
+        act !== undefined && transition.approval
+          ? transition.argumentFields || transition.approval.argumentFields
+            ? 'Issue of a document asks for no values, so its approval covers none.'
+            : issueProblem(revision, machine.entity.targetId)
+          : null;
+      if (stopped) {
+        refuse(transition.transitionId, stopped);
+        continue;
+      }
       if (!operations.length) {
         refuse(
           transition.transitionId,
@@ -450,7 +598,18 @@ export function compiledApprovalBindings(revision: BindingSource): {
           machine.entity.targetId,
           argumentFieldIds,
           transition.transitionId,
+          transition.fromState?.targetId ?? machine.initialState.targetId,
         );
+        if (permission && named && amounts && act !== undefined)
+          acts.set(operation.operationId, {
+            entityId: machine.entity.targetId,
+            stateFieldId: stateFieldIdOf(
+              machine as unknown as Record<string, unknown>,
+            ),
+            fromStateId:
+              transition.fromState?.targetId ?? machine.initialState.targetId,
+            transitionId: transition.transitionId,
+          });
         if (permission && named && amounts)
           moves.set(operation.operationId, {
             ...named,
@@ -583,5 +742,5 @@ export function compiledApprovalBindings(revision: BindingSource): {
       stateIds,
     });
   }
-  return { moves, changes, argumentsByOperation, problem };
+  return { moves, acts, changes, argumentsByOperation, problem };
 }

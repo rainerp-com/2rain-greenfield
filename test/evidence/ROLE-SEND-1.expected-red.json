@@ -97,8 +97,8 @@
       "kills": [
         {
           "file": "test/postgres/role-sends-email.test.ts",
-          "name": "the address changed while the page was open: refused, and neither is told",
-          "expected": "the changed address was used"
+          "name": "no typed address, on the page or behind it, and no statement",
+          "expected": "an address nobody was shown had changed, and was used"
         }
       ]
     },
@@ -263,7 +263,7 @@
     },
     {
       "name": "role-sends-wait-in-sql",
-      "file": "db/migrations/0379_role_sends.sql",
+      "file": "db/migrations/0396_approval_by_lines.sql",
       "claim": "Sending waits for a yes of its own in the real sign-in, also where papers are open.",
       "original": "('roleSends',jsonb_path_exists(change,'$.role.choices[*] ? (@ == \"sendPapers\")'))",
       "replacement": "('roleSends',false)",

@@ -17,11 +17,11 @@ Read in batch 284. A talk, its plans and the open question "may I?" live in the 
 | **State** `run-state.ts` | which event may follow; what comes next. Fixed code | **built, slice 1** |
 | **Rights** `run-rights.ts` | may the AI do this deed: yes, unless a person set a limit | **built, slice 1** |
 | **Task list** `task-list.ts` | tasks that several chats and people share | **built, slice 1** |
-| **Store** `agent-run-store.ts`, migration `0394` | the events, append only, one head row for each run; behind the company walls | **built, slice 2** |
+| **Store** `agent-run-store.ts`, migration `0403` | the events, append only, one head row for each run; behind the company walls | **built, slice 2** |
 | **Content** | what was said, plans, exact inputs; apart from the events, so it can be erased while the history stays | **built, with the store** |
 | **Worker** `run-worker.ts` | takes a run, asks `nextRunAct`, does it, writes it down | **built, slice 2** |
 | **Turn** `turn.ts`, `run-talk.ts` | one call of the model; and the talk, read back from what was written | **built, slice 2** |
-| **Limits** `agent-limits.ts`, migration `0395` | what a company does not want its AI to do by itself. Begins empty | **built, slice 2** |
+| **Limits** `agent-limits.ts`, migration `0404` | what a company does not want its AI to do by itself. Begins empty | **built, slice 2** |
 | **Chats and tasks** `run-chats.ts`, `task-board.ts` | what one chat may do with the others of its person, and with their one list of tasks | **built, slice 3** |
 | **Panel** `assistant-panel.ts`, `assistant-runs.ts` | the list of chats, the talk, Stop, the tasks | **built, slice 3** |
 | **Page for limits** `ai-limits-source.ts`, `ai-limits-action.ts` | a part and two buttons on the page of the company, from the general blocks | **built, slice 3** |
@@ -73,7 +73,7 @@ Owner, 28 December 2026: "the way the chat panel should work is same as claude c
 
 ## The store
 
-Migration `0394_agent_runs.sql`, provider `packages/postgres-provider/src/agent-run-store.ts`. A run is loaded by folding its events. A change is folded first, on the locked run, and written only if the fold takes it.
+Migration `0403_agent_runs.sql`, provider `packages/postgres-provider/src/agent-run-store.ts`. A run is loaded by folding its events. A change is folded first, on the locked run, and written only if the fold takes it.
 
 **Two doors, one for each login that exists already.** `AgentRunsOfPerson`: a signed-in person, in one company: begin, speak, answer, pause, stop, read, erase. `AgentRunWorker`: the process that does the work: take what is due, write what the AI did, tell another chat, begin and stop helpers, take tasks.
 
@@ -129,7 +129,7 @@ Five more are used only inside these and can be called by nobody: `agent_caller`
 
 - **"I am still here" is no event.** Every few seconds for two days would be most of the history. It is kept on the head row; `runHeard` puts it into the state.
 - **A lead whose money is all with its helpers was taken and put down without end.** `nextRunAct` said "take" before it saw that there was nothing to do. And a sleeping run whose worker never let go of it would have been looked at again and again. Both mended, with tests.
-- **The number `0394` is also that of batch 284.** The loader refuses a gap, so a branch cannot leave one out. `scripts/renumber-migrations.mjs` moves it when it lands.
+- **The number `0394` was also that of batch 284.** The loader refuses a gap, so a branch cannot leave one out. `scripts/renumber-migrations.mjs` moves it when it lands.
 
 ## The worker and the turn
 
@@ -237,7 +237,7 @@ Owner, 28 December 2026: no limits on how long the AI can run.
 
 **An AI service that does not answer** is asked again after 2 seconds, 15 seconds and a minute. After that the person is told, and a word takes the work up again.
 
-**What changed in migration `0394` for this**, after the first version of it (it has landed nowhere; the branch of the bulk changes has the older text and takes this one when it joins): the table `agent_run_saves` and the function `agent_run_save` are new; `agent_run_open` gives the saved state and only the events after it; `agent_run_words` can leave out kinds of text that a page does not show. A run may have no money limit.
+**What changed in migration `0403` for this**, after the first version of it (it has landed nowhere; the branch of the bulk changes has the older text and takes this one when it joins): the table `agent_run_saves` and the function `agent_run_save` are new; `agent_run_open` gives the saved state and only the events after it; `agent_run_words` can leave out kinds of text that a page does not show. A run may have no money limit.
 
 **What still holds a long run back behind the real sign-in**, left as it is: 40 turns for one word, USD 1.50 for one conversation, 10 minutes to answer a question, the monthly spending limit, and that the talk lives in the memory of one process, so a restart ends it.
 

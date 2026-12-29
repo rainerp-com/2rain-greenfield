@@ -1,4 +1,8 @@
+import { NOTICE_WORDS } from '../../canonical-model/src/notice-source.js';
+import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
+import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
 import {
   canonicalId,
   label,
@@ -52,8 +56,10 @@ import { CalendarViewRevisionSchema } from './calendar-revision.js';
 import { CalendarResourceRowsRevisionSchema } from './resource-rows-revision.js';
 import { TimelineViewRevisionSchema } from './timeline-view-revision.js';
 import { BookingSetPatch } from './booking-set.js';
+import { FarDatesPatch } from './change-kinds/declare-far-dates.js';
 import { CompanyLookPatch } from './change-kinds/declare-company-look.js';
 import { OwnCompanyBillsPatch } from './change-kinds/declare-own-company-bills.js';
+import { ClockAsksPatch } from './change-kinds/declare-clock-asks.js';
 import { ClockStartPatch } from './change-kinds/declare-clock-start.js';
 import { DueTermsPatch } from './change-kinds/declare-due-terms.js';
 import { FollowerPatch } from './change-kinds/declare-follower.js';
@@ -99,6 +105,7 @@ import {
   OperationRoleKeySchema,
   ApprovalAmountSchema,
   ApprovalApproverSchema,
+  ApprovalLinesSchema,
   ApprovalStepSchema,
   type CalculatedDisplayField,
   type FormulaValidationRule,
@@ -152,7 +159,9 @@ import {
   ConsentTextSchema,
   ConsentTitleSchema,
   RoleChoicesSchema,
+  SurfaceListSchema,
   WorkflowDefinitionSchema,
+  WorkflowTakenOffSchema,
 } from '../../canonical-model/src/schemas.js';
 import { LogicBlockDefinitionSchema } from '../../canonical-model/src/logic-block.js';
 import { changeMemberTitle } from './change-member.js';
@@ -480,6 +489,9 @@ const requireApproval = z
     // approves.
     amount: ApprovalAmountSchema.optional(),
     steps: z.array(ApprovalStepSchema).min(1).max(3).optional(),
+    // BILL-CONTROL-1: asked while a line is over a limit, and who lets it
+    // through. Alone, or before the steps by amount.
+    lines: ApprovalLinesSchema.optional(),
     required: z.boolean().optional(),
   })
   .refine(
@@ -490,7 +502,7 @@ const requireApproval = z
   )
   .refine(
     (patch) =>
-      !patch.steps ||
+      (!patch.steps && !patch.lines) ||
       (patch.action !== undefined &&
         patch.required !== false &&
         !patch.approver &&
@@ -498,7 +510,7 @@ const requireApproval = z
         patch.requesterMayDecide !== true),
     {
       message:
-        'an approval by amount is put on one action, names who approves in its steps only, and the person who asks does not decide',
+        'an approval by amount or by its lines is put on one action, names who approves in its steps only, and the person who asks does not decide',
     },
   )
   .refine((patch) => !patch.approver || patch.required !== false, {
@@ -638,6 +650,8 @@ const EngineWrittenSchema = z.strictObject({
     )
     .max(16)
     .optional(),
+  /** How many days back a new list goes, where nobody said. */
+  days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
   /** The most rows a page may have, where a figure costs a read for each. */
   page: z.int().min(1).max(100).optional(),
   /** The column that holds the currency of a compared amount. */
@@ -727,12 +741,20 @@ const saveListView = z.strictObject({
   // (`engine-sources.ts`): a list of its own whose rows that engine gives, with
   // this view as its first. `listLabel` names it, and later renames it.
   listLabel: label.optional(),
+  // How many days back the rows of such a list go, where its source grows for
+  // good; said with the list's name, for it is of the list and not of a view.
+  days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
   // A saved view that is changed: everything said here takes its place.
   view: canonicalId.optional(),
   // It is taken off instead; with its last view a source's list goes too.
   off: z.literal(true).optional(),
   // Columns that are added up under the rows, each currency on its own.
   totals: z.array(canonicalId).min(1).max(MAXIMUM_VIEW_TOTALS).optional(),
+  // FIND-AND-NOTICE-1: the view also tells: the person its 'mine' link names is
+  // told these words about each record it keeps, for as long as it keeps it.
+  tells: z.string().trim().min(1).max(NOTICE_WORDS).optional(),
+  // BILL-CONTROL-1: this view is a file for another program: how it writes a day.
+  fileDates: z.enum(LIST_FILE_DATES).optional(),
   written: EngineWrittenSchema.optional(),
 });
 
@@ -1062,8 +1084,10 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   DueTermsPatch,
   FollowerPatch,
   ClockStartPatch,
+  ClockAsksPatch,
   OwnCompanyBillsPatch,
   ResultMarkPatch,
+  FarDatesPatch,
   TemplateBindingPatchSchema,
   AddReportRevisionSchema,
   AddMeasureRevisionSchema,
@@ -1106,6 +1130,9 @@ const ChangeMemberSchema = z.discriminatedUnion('kind', [
   CustomerLinkDefinitionSchema.extend({
     kind: z.literal('declareCustomerLink'),
     schemaVersion: z.literal('northstar.customer-link/v1'),
+    /** Written when the change is drafted, never by its author: the buttons it
+     * brings (BUTTON-ACTS-1). None stored, none written. */
+    buttons: z.array(BroughtButtonSchema).max(24).optional(),
   }),
   DocumentTemplateRevisionSchema.extend({
     kind: z.literal('addDocumentTemplateRevision'),
@@ -1188,13 +1215,20 @@ const singlePatchKinds = [
   ...ChangeMemberSchema.options,
   z.strictObject({
     kind: z.literal('saveWorkflow'),
-    workflow: WorkflowDefinitionSchema,
+    // CODE-FLOW-1: or the workflow of this name is taken off.
+    workflow: z.union([WorkflowDefinitionSchema, WorkflowTakenOffSchema]),
   }),
   // SANDBOXED-LOGIC-1: a pure calculation with its own examples. Saving the
   // same ID again is its next version in this lineage.
   z.strictObject({
     kind: z.literal('saveLogicBlock'),
     block: LogicBlockDefinitionSchema,
+    /** CODE-SCREEN-1: the columns of a drawn list nobody arranged before,
+     * written when it is drafted (`drawing-draft.ts`); applying copies them. */
+    arranged: SurfaceListSchema.pick({
+      columns: true,
+      pageSize: true,
+    }).optional(),
   }),
   // COMPANY-RULES-1: takes one company rule off, and with it the steps it may
   // propose. What it asked for before stays as it is.

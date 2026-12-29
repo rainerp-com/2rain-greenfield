@@ -1,0 +1,9 @@
+{
+  "packet": "FIND-AND-NOTICE-1",
+  "rationale": {
+    "unobserved": "FIND-AND-NOTICE-1: the words a saved view tells the person its link names (`views[].tells`) are written only by saveListView for record types an owner built; no coverage sample binds any. test/unit/find-and-notice.test.ts declares them, changes them and takes them off; test/postgres/notice-to-a-person.test.ts and find-and-notice-clicks.test.ts read real rows by them."
+  },
+  "obligationKinds": [
+    "authoredLanguage:$.surfaces[].list.views[].tells.$presence"
+  ]
+}

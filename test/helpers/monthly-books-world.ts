@@ -77,7 +77,7 @@ function fieldsOf(html: string): Record<string, string> {
 export async function withMonthlyBooks(
   slug: string,
   chain: readonly Json[],
-  run: (w: Awaited<ReturnType<typeof worldOf>>) => Promise<void>,
+  run: (w: MonthlyBooksWorld) => Promise<void>,
 ) {
   const authored = booksAuthored(chain);
   const compiledApplication = rentalApplication(
@@ -95,7 +95,10 @@ export async function withMonthlyBooks(
         tenantSlug: slug,
       });
       try {
-        await run(await worldOf(app, pool, slug, databaseUrl));
+        await run({
+          ...(await worldOf(app, pool, slug, databaseUrl)),
+          compiledApplication,
+        });
       } finally {
         await app.close();
       }
@@ -339,10 +342,11 @@ async function worldOf(
       recordId: string,
       account?: string,
       company: string = COMPANY,
+      actor = 'manager',
     ) {
       const operationId = `${NS}:operation.${type}_action_issue`;
       return app.runtime.entry.run(
-        { headers: { cookie: 'northstar-demo-actor=manager' } },
+        { headers: { cookie: `northstar-demo-actor=${actor}` } },
         async (view) => {
           const { review, grant } =
             await app.runtime.operationGateway.prepareIssueConfirmation(
@@ -456,4 +460,7 @@ async function worldOf(
     },
   };
 }
-export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>>;
+export type MonthlyBooksWorld = Awaited<ReturnType<typeof worldOf>> & {
+  /** What the application was started with, for a test that changes it. */
+  readonly compiledApplication: ReturnType<typeof rentalApplication>;
+};

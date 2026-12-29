@@ -631,7 +631,7 @@ export async function captureSchemaSnapshot(
          ON language.oid = routine.prolang
       WHERE namespace.nspname = ANY($1::text[])
       ORDER BY namespace.nspname, routine.proname,
-               pg_catalog.pg_get_function_identity_arguments(routine.oid)`,
+               pg_catalog.pg_get_function_identity_arguments(routine.oid) COLLATE "C"`,
     [sortedSchemas],
   );
   const routinePrivileges = await client.query(
@@ -654,7 +654,7 @@ export async function captureSchemaSnapshot(
        ) AS privilege
       WHERE namespace.nspname = ANY($1::text[])
       ORDER BY namespace.nspname, routine.proname,
-               pg_catalog.pg_get_function_identity_arguments(routine.oid),
+               pg_catalog.pg_get_function_identity_arguments(routine.oid) COLLATE "C",
                grantor, grantee, privilege.privilege_type,
                privilege.is_grantable`,
     [sortedSchemas],

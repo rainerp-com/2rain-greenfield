@@ -23,6 +23,7 @@ import {
 } from '../../runtime/src/tick-engine.js';
 import {
   wrongAnswer,
+  plainSentence,
   type StepAnswers,
   type StepDone,
   type StepEngine,
@@ -44,6 +45,11 @@ interface Context {
   readonly action: CompiledTickAction;
   readonly answers: TickAnswers;
 }
+
+/** A row, or any of a record type: whether the button is there at all. */
+type Asked = Pick<TickedRow, 'entityId' | 'rowId'> & {
+  readonly recordId: string | null;
+};
 
 const words = (value: StepValue): string =>
   typeof value === 'string' ? value : value.label;
@@ -97,7 +103,7 @@ export function resultOf(
         });
         break;
       case 'follows':
-        said.push(...part.sentences);
+        said.push(...part.sentences.map(plainSentence));
         break;
       case 'withheld':
         said.push(part.says);
@@ -109,12 +115,12 @@ export function resultOf(
 export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
   const thingOf = (
     { company }: Pick<Context, 'company'>,
-    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+    row: Asked,
   ): StepThing => ({
     entityId: row.entityId,
     company,
     recordId: row.recordId,
-    rowId: null,
+    rowId: row.rowId ?? null,
   });
   const refusal = ({ reason, sentence }: StepRefused) =>
     new TickRefusal(
@@ -130,7 +136,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     );
   const start = async (
     { view, company }: Pick<Context, 'view' | 'company'>,
-    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+    row: Pick<TickedRow, 'entityId' | 'recordId' | 'rowId'>,
     typed: StepAnswers = {},
   ): Promise<TickStart> => {
     const seen = await engine.read(view, thingOf({ company }, row), typed, {
@@ -143,7 +149,9 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
       ? {
           starts: seen.starts,
           ...(seen.choices && { choices: seen.choices }),
-          ...(seen.hints && { facts: seen.hints }),
+          ...((seen.hints ?? seen.closed) && {
+            facts: [...(seen.hints ?? []), ...Object.values(seen.closed ?? {})],
+          }),
         }
       : { starts: {} };
   };
@@ -171,6 +179,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
     });
     if (seen.kind === 'refused') throw refusal(seen);
     if (seen.kind === 'nothing') throw new TickRefusal(seen.says);
+    if (seen.kind === 'onward') throw new TickRefusal(seen.says);
     if (seen.kind === 'ask')
       throw new TickRefusal(
         seen.problem ?? 'Something it needs is not filled in.',
@@ -186,7 +195,7 @@ export function tickedEngineRow(engine: StepEngine, entry: StepButtonEntry) {
   };
   const may = (
     { view, company }: Pick<Context, 'view' | 'company'>,
-    row: Pick<TickedRow, 'entityId' | 'recordId'>,
+    row: Asked,
   ) => engine.may(view, thingOf({ company }, row), {});
   return {
     may,

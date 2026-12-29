@@ -129,9 +129,11 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
   'declareBookingSlot',
   'declareBudget',
   'declareChangeHistory',
+  'declareFarDates',
   'declareFileImport',
   'declareClockStages',
   'declareClockStart',
+  'declareClockAsks',
   'declareDayClock',
   'declareDocumentEmail',
   'declareDocumentGeneration',
@@ -175,6 +177,23 @@ export const STAFF_KINDS_AFTER_OWN_REVIEW: readonly string[] = Object.freeze([
  * lists, so it stays closed until somebody decides (a unit test asks for it). */
 export const STAFF_KINDS_OPENABLE: readonly string[] =
   Object.freeze(EVERYDAY_KINDS);
+
+/** SOURCES-MORE-1: whether a signed-in owner can make a list over an engine's
+ * rows. Until that part has its own review nothing leads there. */
+export const staffMakesLists = (
+  closed: typeof STAFF_PARTS_CLOSED = STAFF_PARTS_CLOSED,
+): boolean =>
+  !Object.values(closed).some((kinds) =>
+    Object.entries(READY_LIST_PARTS).some(([kind, parts]) =>
+      parts.some((part) => kinds[kind]?.includes(part)),
+    ),
+  );
+/** Every part of a change that a ready list is made with. */
+export const READY_LIST_PARTS: Readonly<Record<string, readonly string[]>> =
+  Object.freeze({
+    saveListView: ['listLabel', 'conditions', 'totals'],
+    addPopupActionRevision: ['kind=tickedRows', 'kind=engineAction'],
+  });
 
 /**
  * A kind is judged by what it contains, not by its name: these parts of an
@@ -297,6 +316,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
     // SELL-HOME-1: what may be sold or written off, and how its stock leaves.
     guardMove: [
       'kind=creditLimit',
+      // GOING-OUT-1: what goes out only when it is paid, and who lets it go.
+      'kind=billsPaid',
       'kind=linkedActive',
       'kind=linksAgree',
       'throughLines',
@@ -321,6 +342,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'corrections',
       'dates',
       'losses',
+      // GOING-OUT-1: what goes out after its booked end.
+      'late',
       'asks',
       'placeChanges',
       'byKind',
@@ -384,6 +407,10 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   companyMoves
  * and APPROVE-BY-AMOUNT-1, rights by money (migration 0300):
  *   approvalAmount who approves depends on the amount
+ * and BILL-CONTROL-1, rights by what a line says (migration 0396):
+ *   approvalLines  who lets a line through that is above what was agreed
+ * and money (migration 0396):
+ *   supplierMoney  money paid to a supplier before the bill, or paid back
  * and ROLE-CHOICES-1, rights (migration 0301):
  *   roleChoices    what a company ticks for a role of its own
  * and ROLE-PDF-1 (migration 0364), one of those ticks, with a yes of its own:
@@ -391,8 +418,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  * and ONE-SHOP-ROLE-1, rights (migration 0365), beside the two above it stands on:
  *   ownResult      that tick for the result of one's own shop, and the link of
  *                  the list that says whose it is
- * and ROLE-SHARED-1, rights (migration 0378), beside `roleChoices`; the tick for
- * customers and suppliers has no name here, so nothing opens it:
+ * and ROLE-SHARED-1 and 2, rights (migrations 0378, 0401), beside `roleChoices`:
+ *   rolePartiesAdd the tick by which it adds customers and suppliers
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
@@ -415,10 +442,13 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'stockTransfers',
   'companyMoves',
   'approvalAmount',
+  'approvalLines',
+  'supplierMoney',
   'roleChoices',
   'rolePapers',
   'ownResult',
   'roleMonthPrepare',
+  'rolePartiesAdd',
   'roleSends',
   'lotExpiry',
   'pickList',
@@ -431,6 +461,7 @@ export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
  * ROLE-SEND-1, ONE-SHOP-ROLE-1 and ROLE-SHARED-1. */
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
+    addParties: 'rolePartiesAdd',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',
@@ -483,6 +514,13 @@ const partsHeld = (change: unknown): readonly StaffPart[] => {
     )
       ? ['approvalAmount' as const]
       : []),
+    ...((Array.isArray(members) ? members : [change]).some(
+      (one: { kind?: unknown; lines?: unknown }) =>
+        one.kind === 'requireApproval' && one.lines !== undefined,
+    )
+      ? ['approvalLines' as const]
+      : []),
+    ...(carries(change, 'supplierMoney') ? ['supplierMoney' as const] : []),
     ...((change as { role?: { choices?: unknown } }).role?.choices !== undefined
       ? ['roleChoices' as const]
       : []),
@@ -731,6 +769,7 @@ export function mayLoosenApproval(
         : member.kind === 'requireApproval' &&
           // APPROVE-BY-AMOUNT-1: limits name who approves, alone or in a set.
           (member.steps !== undefined ||
+            member.lines !== undefined ||
             (change.kind === 'changeSet' &&
               (member.required === false || member.approver !== undefined))) &&
           live.entities.some(({ entityId }) => entityId === member.entity),

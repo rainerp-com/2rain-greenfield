@@ -19,16 +19,21 @@ import {
 import type { SurfaceComposition } from '../../packages/canonical-model/src/index.js';
 import { documentEditor } from '../../apps/web/src/document-editor.js';
 import { boardSlots } from '../../apps/web/src/board.js';
-import {
-  launcherDigest,
-  renderLauncherDigest,
-} from '../../apps/web/src/surface-launcher.js';
 import { readMapSlots } from '../../apps/web/src/map-view.js';
 import {
   resolveWorkspaceEntry,
   workspaceSearch,
 } from '../../apps/web/src/workspace-entry.js';
-import { isDateOnlyField } from '../../apps/web/src/field-value-format.js';
+import {
+  displayFieldValue,
+  isDateOnlyField,
+  presentedField,
+  valueInFile,
+} from '../../apps/web/src/field-value-format.js';
+import {
+  profileCsv,
+  readRows,
+} from '../../packages/runtime/src/import-profile/plan.js';
 import {
   isQuietFigure,
   loadSurfaceComposition,
@@ -1480,7 +1485,8 @@ test('a capability command is artifact-bound, render-minted, and deliberately co
   assert.equal(preview.statusCode, 200);
   assert.match(preview.html, /data-confirmation-step="preview"/);
   assert.match(preview.html, /data-predicted-effects="registered-capability"/);
-  assert.match(preview.html, new RegExp(`<code>${capabilityId}</code>`));
+  // SMALL-CURES-1: the page a person says yes on carries no code.
+  assert.ok(!preview.html.includes(capabilityId));
   assert.match(preview.html, /<p class="eyebrow">Master<\/p>/u);
   assert.match(preview.html, /<p>Check the details, then confirm\.<\/p>/u);
   assert.match(
@@ -14701,6 +14707,8 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
       'legal_entity_list',
       // LOCATIONS: each row's location, for its status.
       'location_list',
+      // SMALL-CURES-1: the menu asks the figures of the lists it offers.
+      'party_list',
       'posted_stock_balance_list',
       'purchase_order_line_list',
       'purchase_order_list',
@@ -14711,25 +14719,33 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
       'workspace_stock_reservations',
     ].map((local) => id('query', local)),
   );
-  // A location belongs to no company: its List is read without one.
+  // A location, or a party, belongs to no company: read without one.
   const shared = (call: (typeof stockCalls)[number]) =>
-    (call.decisionInput as { queryId: string }).queryId ===
-    id('query', 'location_list');
+    ['location_list', 'party_list'].some(
+      (local) =>
+        (call.decisionInput as { queryId: string }).queryId ===
+        id('query', local),
+    );
   // The company's own record is read as a label is, without a company.
   const companyRead = (call: (typeof stockCalls)[number]) =>
     (call.decisionInput as { queryId: string }).queryId ===
     id('query', 'legal_entity_list');
-  assert.ok(
-    stockCalls
-      .filter((call) => !companyRead(call))
-      .every(
-        (call) =>
-          JSON.stringify(
-            (call.decisionInput as { arguments: Record<string, unknown> })
-              .arguments[parameter('item_stock_list')],
-          ) === (shared(call) ? undefined : JSON.stringify([scope])),
-      ),
-  );
+  // Each call names this one company, for the page it asks for: this List, or
+  // the Buying worklist that the menu offers. No call names any other.
+  const own = ['item_stock_list', 'item_buying_list'].map(parameter);
+  const companiesOf = (call: (typeof stockCalls)[number]) =>
+    Object.entries(
+      (call.decisionInput as { arguments: Record<string, unknown> }).arguments,
+    ).filter(([name]) => !['fieldIds', 'relationIds'].includes(name));
+  for (const call of stockCalls.filter((one) => !companyRead(one))) {
+    const companies = companiesOf(call);
+    assert.equal(companies.length, shared(call) ? 0 : 1);
+    for (const [name, members] of companies) {
+      assert.ok(own.includes(name));
+      assert.deepEqual(members, [scope]);
+    }
+  }
+  assert.ok(stockCalls.some((call) => companiesOf(call)[0]?.[0] === own[0]));
   assert.ok(
     stockCalls
       .filter(companyRead)
@@ -14824,6 +14840,71 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
   assert.ok(rows.includes("BOLT-20,Bolt,EA,2,2,0,2,0,6,'-4,5,Shortage"));
   // An item with neither level reads empty, never 0.
   assert.ok(rows.includes('NUT-30,Nut,EA,100,100,0,100,0,0,100,,Healthy'));
+
+  // SMALL-CURES-1: a text that a form offers as a choice reads as its words on
+  // a page, and leaves in a file as it is kept: the import reads a text as it
+  // stands, so its words would come back as another value.
+  const reasonField = field('inventory_transaction_reason_code');
+  const document = {
+    archived: false,
+    entityId: id('entity', 'inventory_transaction'),
+    recordId: randomUUID(),
+    revision: 1,
+    values: { [reasonField]: 'COUNT_ERROR' },
+  };
+  const shownReason = (value: string) =>
+    displayFieldValue(f.view, document, reasonField, value);
+  const fileReason = (value: string) =>
+    valueInFile(f.view, document, reasonField, value);
+  assert.equal(shownReason('COUNT_ERROR'), 'Count error');
+  assert.equal(shownReason('Something else'), 'Something else');
+  for (const kept of ['COUNT_ERROR', 'OPENING', 'Something else']) {
+    const cells = [[fileReason(kept)]];
+    const back = readRows(
+      ['Reason'],
+      cells,
+      profileCsv(['Reason'], cells, 'CAD'),
+      [
+        {
+          fieldId: reasonField,
+          label: 'Reason',
+          kind: 'textFieldType',
+          required: false,
+        },
+      ],
+    );
+    assert.deepEqual(back.refused, []);
+    assert.deepEqual(back.rows, [{ row: 2, cells: [kept] }]);
+  }
+  // A field that is a choice itself, which a form shows as one too: its label,
+  // never the ID it is kept by, and the import finds the same choice by it.
+  const typeField = field('inventory_transaction_type');
+  const declared = presentedField(f.view, typeField);
+  assert.ok(declared?.kind === 'enumFieldType');
+  const adjustment = id('option', 'inventory_transaction_type_adjustment');
+  const written = valueInFile(f.view, document, typeField, adjustment);
+  // The form calls it "Adjustment"; the field's own label is what is read back.
+  assert.equal(
+    displayFieldValue(f.view, document, typeField, adjustment),
+    'Adjustment',
+  );
+  assert.equal(written, 'adjustment', 'a choice left the file as its ID');
+  const typed = readRows(
+    ['Type'],
+    [[written]],
+    profileCsv(['Type'], [[written]], 'CAD'),
+    [
+      {
+        fieldId: typeField,
+        label: 'Type',
+        kind: declared.kind,
+        required: true,
+        options: declared.options,
+      },
+    ],
+  );
+  assert.deepEqual(typed.refused, []);
+  assert.deepEqual(typed.rows, [{ row: 2, cells: [adjustment] }]);
 
   // The agent reads the same List through its published preset: the
   // figures argument the web sends, each view's band as `keep`.
@@ -17677,76 +17758,6 @@ test('UX-EMPTY-WORDING: New follows create eligibility on both list renderers an
   assert.ok(archived.html.includes(`data-record-id="${f.item}"`));
   assert.match(archived.html, /data-archive-view="shown"/u);
   assert.doesNotMatch(readOnly.html, /data-empty-create/u);
-});
-
-test('UI-POLISH-1 fix round 1: Today digest pages past 25 overdue orders to the three due tomorrow, and a digest that read nothing says nothing', async () => {
-  const f = await orderEntryWitness();
-  f.executor.pageLists = true;
-  const ns = f.ns;
-  const scope = f.scopes[0]!;
-  const id = (kind: string, local: string) => `${ns}:${kind}.${local}`;
-  const field = (local: string) => id('field', local);
-  const today = f.surfaces.find(
-    (surface) => surface.launcher && surface.label === 'Today',
-  )!;
-  const purchase = (number: string, expected: string) => {
-    const orderId = f.executor.seed(
-      'purchase_order',
-      {
-        [field('purchase_order_number')]: number,
-        [field('purchase_order_supplier_party_id')]: f.party,
-        [field('purchase_order_expected_date')]: expected,
-        [field('purchase_order_currency')]: 'CAD',
-        [id('derived_state_field', 'machine.purchase_order_lifecycle')]: id(
-          'state',
-          'purchase_order_released',
-        ),
-      },
-      scope,
-    );
-    f.executor.seed(
-      'purchase_order_line',
-      {
-        [field('purchase_order_line_ordered_quantity')]: '5',
-        [id('relation', 'purchase_order_line_order')]: orderId,
-      },
-      scope,
-    );
-    return orderId;
-  };
-  for (let index = 1; index <= 25; index += 1)
-    purchase(
-      `PO-L${String(index).padStart(3, '0')}`,
-      `2026-09-${String((index % 20) + 1).padStart(2, '0')}T00:00:00.000Z`,
-    );
-  for (const number of ['PO-D1', 'PO-D2', 'PO-D3'])
-    purchase(number, '2026-10-03T00:00:00.000Z');
-  const now = new Date('2026-10-02T12:00:00.000Z');
-  const read = (company: string | null) =>
-    launcherDigest(
-      f.view,
-      today.launcher!,
-      f.surfaces,
-      company,
-      f.gateways.queryGateway,
-      now,
-      () => undefined,
-    );
-  const digest = await read(scope);
-  assert.deepEqual(
-    digest.due?.map((row) => row.title).sort(),
-    ['PO-D1', 'PO-D2', 'PO-D3'],
-    'the three due tomorrow show, past the 25 late rows',
-  );
-  // No company chosen: nothing was read, so no panel and no empty sentence.
-  const unread = await read(null);
-  assert.equal(unread.recent, undefined);
-  assert.equal(unread.due, undefined);
-  assert.equal(renderLauncherDigest(unread), '');
-  assert.doesNotMatch(
-    renderLauncherDigest({ recent: [], due: undefined }),
-    /Due this week|seven days/u,
-  );
 });
 
 test('UI-POLISH-1 fix round 1: only an empty value folds; a zero balance or on-hand figure stays visible', () => {

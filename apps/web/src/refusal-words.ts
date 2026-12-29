@@ -88,7 +88,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
   changed: {
     agent: 'sequence',
     analysis: 'imageMismatch',
-    bank: 'depositTotalChanged outstandingChanged reconciliationChanged reviewChanged',
+    bank: 'reconciliationChanged reviewChanged',
     billClaim:
       'debitAccountChanged debitChanged draftChanged issueBindingChanged issueIdentityChanged linesChanged originChanged reviewCountChanged reviewLineChanged',
     billing: 'coverageChanged',
@@ -102,7 +102,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     import: 'reviewChanged',
     inbox: 'occurrenceConflict recipientsChanged',
     ledger:
-      'closePriorChanged documentChanged previewChanged priorChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
+      'documentChanged previewChanged repeatChanged requestKeyReused stalePolicy staleRelease staleRevision',
     lineFill: 'claimMismatch stalePreview',
     link: 'revisionConflict staleRevision',
     openItem:
@@ -202,7 +202,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItem:
       'supplyRoleInvalid supplyRoleUnbound supplyTaxCodeUnbound targetIssueAuthorityUnavailable',
     openItemCarryIn: 'undeclared',
-    openItemPost: 'bindingUnavailable directStockCounter lineRoleInvalid',
+    openItemPost: 'bindingUnavailable directStockCounter',
     postingRule: 'bindingUnavailable linkedStep',
     recognition: 'bindingUnreadable undeclared unsupported',
     recordHold: 'notOpened',
@@ -211,7 +211,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     timeClock: 'invalidEntriesBinding',
     workLog: 'invalidEntriesBinding',
     codes:
-      'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
+      'BILLING_SOURCE_FIELDS_REQUIRED INVENTORY_LEGAL_ENTITY_PROVISIONING_UNDECLARED INVENTORY_TENANT_CALENDAR_UNDECLARED LIST_EXPORT_UNSUPPORTED LOGIC_BLOCK_COMPILE_REFUSED LOGIC_BLOCK_NONDETERMINISTIC LOGIC_BLOCK_OUTPUT_INVALID LOGIC_BLOCK_OUTPUT_TOO_LARGE MATCH_DEFINITION_UNAVAILABLE MATCH_PAYABLE_BINDING_REQUIRED MATCH_RULE_INVALID MODULE_CHANGE_APPROVAL_WRITER_INVALID MODULE_CHANGE_APPROVAL_WRITER_UNAVAILABLE MODULE_ENTITY_UNSUPPORTED MODULE_FIELD_UNSUPPORTED MODULE_LOGIC_BLOCK_REFUSED MODULE_LOGIC_VALUE_INVALID MODULE_OPERATION_PRECONDITION_UNSUPPORTED MODULE_PERIOD_LOCK_DIRECTION_INVALID MODULE_RELATION_UNSUPPORTED MODULE_SEARCH_CAPABILITY_UNAVAILABLE MODULE_SEMANTIC_CONTRACT_UNSUPPORTED PROGRESS_OPERATION_UNBOUND UNIT_ENTRY_CONTRACT_MISMATCH UNSUPPORTED_RUNTIME_CAPABILITY',
   },
   check: {
     agent: 'clock isolation kept',
@@ -301,7 +301,7 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'ledger.closeCoverageUnknown':
     'It cannot be told whether everything of that time is in the books, so nothing was closed. Look at what still waits for the books, then close again.',
   'ledger.closeExceptionsChanged':
-    'What is still open in that time changed after you looked. Read the list again and confirm it, then close.',
+    'Some documents of that time are not in the books, and the list of them was not confirmed as it stands now. Read the list and confirm it, then close.',
   'ledger.closeExceptionsTooMany':
     'Too much is still open in that time to show it all. Settle some of it first, or close an earlier month.',
   'ledger.closeDepreciationUnfinished':
@@ -310,6 +310,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A cost or revenue that is booked month by month is still due in that time. Book the due months on the company page first, then close.',
   'ledger.reopenNotBack':
     'The books can only be reopened to a day before the one they are closed through. Choose an earlier day.',
+  'ledger.closePriorChanged':
+    'The day in “Books closed through now” is missing or is not the one the books are closed through. Look at the company page, write what stands there, then do it again.',
+  'ledger.priorChanged':
+    'What was written as it stands now is missing, or is not how it stands. Look at it again and write what stands there, then do it again.',
   'ledger.reopenReasonRequired': 'Say why the books are reopened.',
   'ledger.booksNotStarted':
     'The books of this company have not started yet. Set the day they start on the company page first.',
@@ -682,6 +686,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'There is nothing booked month by month that could be taken back here.',
 
   // ---- The bank -------------------------------------------------------------
+  'bank.depositTotalChanged':
+    'The receipts that were chosen do not come to the total that was typed. Check the receipts and the total, then do it again.',
+  'bank.outstandingChanged':
+    'The number or the total of the outstanding items is not what stands there now. Leave both empty, read what the review shows, then confirm that.',
   'bank.accountNotBank': 'That account is no bank account. Choose one that is.',
   // ---- The account a line says (BILL-ACCOUNT-1), without the line at hand ----
   'openItemPost.lineAccountGoods': lineAccountSentence(
@@ -689,6 +697,10 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   )!,
   'openItemPost.lineAccountKind':
     'A line says an account of another kind than the line posts to. Choose another one on that line, then issue it again.',
+  'openItemPost.lineRoleInvalid':
+    'A line does not say what it is booked as, or says something this document may not be booked as. Choose it in “Posting role” on that line, or choose its account where the line has a field for one, then issue it again. Nothing was issued.',
+  'openItemPost.lineAccountRole':
+    'A line says an account of a kind this document does not post to. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountReserved':
     'A line says an account that is set aside for dealings with another company. Choose another one on that line, then issue it again.',
   'openItemPost.lineAccountRetired':
@@ -1244,6 +1256,14 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'A calculation of this application took too long and was stopped. Try again, and tell whoever may change the application if it goes on.',
   WORKFLOW_APPROVAL_LAPSED:
     'The approval of this step no longer stands. Ask for it again.',
+  'workflow.changedMeanwhile':
+    'What the workflow asks for has changed since you read it. Nothing was done. Read it again.',
+  'workflow.nothingDone':
+    'The step the workflow asked for was not done, so your yes was not kept. Read it again.',
+  'workflow.oneYesOnePress':
+    'One yes answers one question of a workflow. Answer the others one by one.',
+  'workflow.otherPress':
+    'What was done is not what the workflow asked for, so nothing was kept. Read it again.',
 
   // ---- Orders, arrivals, deliveries -----------------------------------------
   FULFILLMENT_CUSTOMER_INELIGIBLE:
@@ -1447,9 +1467,9 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
   'rolePress.field':
     'Your role does not fill in one of these fields. Leave it empty, or ask the owner.',
   'rolePress.kind':
-    'Your role adds customers and suppliers only. Choose one of the two.',
+    'Your role does not choose this. Choose one of those the form offers.',
   'rolePress.usedElsewhere':
-    'Your role does not change this contact, because another company uses it or nobody uses it yet. Ask the owner.',
+    'Your role does not change this record, because another company uses it or nobody uses it yet. Ask the owner.',
   'schedule.backlogTooLong':
     'Too many days were missed to catch up. Start it again from today.',
   'schedule.notActive':
@@ -1557,6 +1577,8 @@ const OWN: Readonly<Record<string, string>> = Object.freeze({
     'The amount of this record cannot be worked out, so nobody can approve it yet. Fill in the missing price or amount first.',
   MODULE_MOVE_APPROVAL_NOT_NEEDED:
     'This amount needs no approval. Do it directly.',
+  MODULE_MOVE_APPROVAL_REASON_REQUIRED:
+    'A line of this record is above what it may be. Say why it goes through; the reason stays in the history.',
   MODULE_NAMED_RECORD_MERGED:
     'A record that is named here was merged into another one. Choose the one that stayed.',
   MODULE_PIECE_STAYS:

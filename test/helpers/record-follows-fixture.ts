@@ -275,8 +275,12 @@ export function followsAuthored(chain: readonly Json[] = followChain()): Json {
   return applied.authored as Json;
 }
 /** The compiled application an owner's changes give, ready to install. */
-export function followsRelease(chain: readonly Json[] = followChain()) {
+export function followsRelease(
+  chain: readonly Json[] = followChain(),
+  place?: (authored: Record<string, unknown>) => void,
+) {
   const authored = followsAuthored(chain);
+  place?.(authored);
   authored.package = base().package;
   return rentalApplication(
     authored as never,

@@ -90,6 +90,7 @@ import {
   unitTransferRequest,
 } from './unit-stock-transfer.js';
 import { InventoryPostingError } from './inventory-posting-error.js';
+import { goingOut, readableHere } from './going-out.js';
 import { reservedUnitRefusal } from './reserved-unit-refusal.js';
 import {
   ExchangeMoveRefused,
@@ -719,6 +720,18 @@ function atMillisecond(value: ImmutableJsonValue): ImmutableJsonValue {
     : value;
 }
 
+/** Everything else one press has to do, in its one transaction. */
+const allOf = (
+  settles: readonly (((client: PoolClient) => Promise<void>) | undefined)[],
+) => {
+  const all = settles.filter((one) => one !== undefined);
+  return all.length
+    ? async (client: PoolClient) => {
+        for (const settle of all) await settle(client);
+      }
+    : undefined;
+};
+
 /** The dates of the record that differ once the booking has these hours. */
 function changedOwnerDates(
   declared: { readonly start: string; readonly end: string },
@@ -784,6 +797,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
                         : []),
                       ...(booking.operation === 'changeInterval'
                         ? [datesArg]
+                        : []),
+                      // GOING-OUT-1: the new end, once the booked one is over.
+                      ...(booking.operation === 'start' && booking.lateEnd
+                        ? ['interval', datesArg]
                         : []),
                     ]
               ).includes(key),
@@ -896,10 +913,13 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
         .payload as StorageTargetPayloadV1,
     );
     // BOOKING-EDGES-1: the record that booked has the other one from now on.
-    const settle =
+    const goesOut = await this.#settleGoingOut(request);
+    const settle = allOf([
       (await this.#settleExchange(request, command)) ??
-      (await this.#settleDates(request, command, given[datesArg])) ??
-      (await this.#settleCorrection(request, command));
+        (await this.#settleCorrection(request, command)) ??
+        (await this.#settleDates(request, command, given[datesArg])),
+      goesOut?.ask,
+    ]);
     const unitStock = await this.#unitStock(request, command, reviewed);
     const { effectiveAt } = command;
     if (unitStock && effectiveAt)
@@ -956,40 +976,49 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       channel: request.channel,
       policyVersion: request.policyVersion,
     };
-    const result: AppliedBooking = unitStock
-      ? await this.#moveUnitStock(
-          request,
-          command,
-          unitStock,
-          reviewed,
-          actor,
-          bookingActor,
-          verifiedGrantId ?? trial,
-          settle,
-          trial !== undefined,
-        )
-      : await withIdempotentTransaction(
-          this.service.pool,
-          request.context,
-          async (client) => {
-            const response = await client.query<{ result: AppliedBooking }>(
-              'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
-              [
-                request.view.release.releaseId,
-                request.view.pointer.fence,
-                request.definition.operationId,
-                request.idempotencyKey,
-                command,
-                bookingActor,
-              ],
-            );
-            const applied = response.rows[0]!.result;
-            if (settle && !applied.refused) await settle(client);
-            return applied;
-          },
-        ).catch((error: unknown) => {
-          throw error instanceof ExchangeMoveRefused ? error.cause : error;
-        });
+    const press = async (): Promise<AppliedBooking> =>
+      unitStock
+        ? await this.#moveUnitStock(
+            request,
+            command,
+            unitStock,
+            reviewed,
+            actor,
+            bookingActor,
+            verifiedGrantId ?? trial,
+            settle,
+            trial !== undefined,
+          )
+        : await withIdempotentTransaction(
+            this.service.pool,
+            request.context,
+            async (client) => {
+              const response = await client.query<{ result: AppliedBooking }>(
+                'SELECT platform.booking_apply($1,$2,$3,$4,$5,$6) AS result',
+                [
+                  request.view.release.releaseId,
+                  request.view.pointer.fence,
+                  request.definition.operationId,
+                  request.idempotencyKey,
+                  command,
+                  bookingActor,
+                ],
+              );
+              const applied = response.rows[0]!.result;
+              if (settle && !applied.refused) await settle(client);
+              return applied;
+            },
+          ).catch((error: unknown) => {
+            throw error instanceof ExchangeMoveRefused ? error.cause : error;
+          });
+    const result = await press().catch(async (error: unknown) => {
+      // GOING-OUT-1: the same press again after it was done. It hands nothing
+      // over a second time, so nothing is asked: the first one answers.
+      if (!goesOut?.refused(error) || !(await this.#pressedBefore(request)))
+        throw error;
+      goesOut.done();
+      return press();
+    });
     if (result.refused) return refused(result.refused);
     const missing = await this.#missingNow(request, command);
     let record: SemanticOperationResultEnvelope['readBack'] = null;
@@ -1725,7 +1754,12 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             half('back'),
             settle,
           )
-        : (await kernel.postUnitTransfer(context, actor, halves[0]!)).booking;
+        : (
+            await kernel.postUnitTransfer(context, actor, {
+              ...halves[0]!,
+              within: settle,
+            })
+          ).booking;
     };
     // The unit was edited, or this same request committed, between the read
     // and the locks: read once more and try once, only if the same item still
@@ -1911,6 +1945,122 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     return planned?.stage ?? null;
   }
 
+  /** GOING-OUT-1: what the company asks before a booking is handed over, or
+   * what is out is exchanged for another one, once it is written and before it
+   * is kept. `refused`: whether that is why a press failed. */
+  async #settleGoingOut(request: Execution): Promise<
+    | {
+        readonly ask: (client: PoolClient) => Promise<void>;
+        readonly refused: (error: unknown) => boolean;
+        readonly done: () => void;
+      }
+    | undefined
+  > {
+    const { recordId } = request.input as { readonly recordId: string };
+    const [company] = request.authorization.legalEntityReadScopeIds;
+    const ask = await this.#asksBeforeOut(request, recordId, company);
+    if (!ask) return undefined;
+    let [asked, why]: [boolean, unknown] = [true, undefined];
+    return {
+      refused: (error) => why !== undefined && error === why,
+      done: () => {
+        asked = false;
+      },
+      ask: async (client) => {
+        const missing =
+          asked &&
+          (await ask(
+            client,
+            { entityId: request.definition.booking!.ownerEntity, recordId },
+            true,
+          ));
+        if (!missing) return;
+        try {
+          refused('booking.notPaid', { why: missing });
+        } catch (error) {
+          why = error;
+          throw new ExchangeMoveRefused(error);
+        }
+      },
+    };
+  }
+  /** Whether this key's press is already done, by the engine's own receipt. */
+  async #pressedBefore(request: Execution): Promise<boolean> {
+    const { rows } = await withTrustedRequestRead(
+      this.service.pool,
+      request.context,
+      (client) =>
+        client.query<{ state: string }>(
+          'SELECT north_star_internal.booking_possession_state($1,$2,$3,$4,NULL) AS state',
+          [
+            request.view.release.releaseId,
+            request.definition.operationId,
+            (request.input as { readonly recordId: string }).recordId,
+            request.idempotencyKey,
+          ],
+        ),
+    );
+    return rows[0]?.state === 'replay';
+  }
+  /** The question, where this press puts something out: a hand-over does, and
+   * an exchange of what is out. One that is only booked stays where it is. */
+  async #asksBeforeOut(
+    request: Pick<Execution, 'view' | 'context' | 'definition'>,
+    recordId: string,
+    company: string | undefined,
+  ) {
+    const { booking } = request.definition;
+    if (booking?.operation !== 'start' && booking?.operation !== 'swap')
+      return undefined;
+    const ask = await goingOut(
+      readableHere(this.service.queryGateway, request.view, company ?? null),
+      request.view,
+      this.service.projection(PROJECTION_FAMILY_IDS.storageTarget)
+        .payload as StorageTargetPayloadV1,
+      company ?? null,
+      booking.ownerEntity,
+    );
+    if (!ask || booking.operation === 'start') return ask;
+    // The booking engine's state read answers for a Hand over or a Return.
+    const back = parsePinnedOperationCatalog(
+      request.view.projections.operation.payload,
+    ).find(
+      (op) =>
+        op.lifecycle === 'active' &&
+        'booking' in op &&
+        op.booking?.slotId === booking.slotId &&
+        op.booking.operation === 'return',
+    );
+    const state =
+      back && (await this.#linkedState(request, back.operationId, recordId));
+    return !state || state.live?.state === 'inUse' ? ask : undefined;
+  }
+  /** The same before the yes: why it may not go out now, or null. */
+  async previewGoingOut(
+    request: Pick<Execution, 'view' | 'context' | 'definition'> & {
+      readonly recordId: string;
+      readonly company: string;
+    },
+  ): Promise<string | null> {
+    const ask = await this.#asksBeforeOut(
+      request,
+      request.recordId,
+      request.company,
+    );
+    return ask
+      ? withTrustedRequestRead(this.service.pool, request.context, (client) =>
+          ask(
+            client,
+            {
+              entityId: request.definition.booking!.ownerEntity,
+              recordId: request.recordId,
+            },
+            false,
+          ),
+        )
+      : null;
+  }
+
   /**
    * HIRE-CORRECT-1: what a correction must leave alone. A record billed by
    * meter readings keeps them as they were read, so it is refused; and a return
@@ -2015,8 +2165,10 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     reviewed: ImmutableJsonValue | undefined,
   ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
     const { booking } = request.definition;
+    // GOING-OUT-1: a hand-over after the booked end changes them as well.
+    const late = booking?.operation === 'start' && command.interval;
     const declared =
-      booking?.operation === 'changeInterval'
+      booking && (booking.operation === 'changeInterval' || late)
         ? ownerDatesOf(request.view, booking.slotId)
         : null;
     if (!booking || !declared) return undefined;
@@ -2029,7 +2181,11 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     if (
       !live ||
       live.bookingId !== command.bookingId ||
-      live.revision !== command.bookingRevision
+      !(
+        live.revision === command.bookingRevision ||
+        // The clock said "over" since the page was read, and nothing else did.
+        (live.over && live.revision - 1 === command.bookingRevision)
+      )
     )
       return undefined;
     const read = await this.service.queryGateway.invoke(request.view, {
@@ -2095,10 +2251,17 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       recordId,
       request.authorization.legalEntityReadScopeIds,
     );
-    const live = answer.bookings.find((b) => b.slotId === booking.slotId);
+    const own = (b: { readonly slotId: string }) => b.slotId === booking.slotId;
+    // GOING-OUT-1: or the one whose end is over, for the hand-over alone.
+    const over =
+      booking.operation === 'start' && !answer.bookings.some(own)
+        ? answer.lapsed?.find(own)
+        : undefined;
+    const live = answer.bookings.find(own) ?? over;
     return (
       live && {
         ...live,
+        over: over !== undefined,
         zone: answer.zone,
         others: answer.bookings.filter((b) => b !== live),
       }
@@ -2221,8 +2384,28 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     readonly revision: number;
     readonly marked: boolean;
   } | null> {
+    const state = await this.#linkedState(request, operationId, recordId);
+    const { live, latest } = withLapsedBooking(state);
+    const booked = [live, latest].find((b) => b?.bookingId === bookingId);
+    return booked?.resourceId
+      ? {
+          unitId: booked.resourceId,
+          inUse: booked === live && live.state === 'inUse',
+          revision: booked.revision,
+          marked: booked === live && live.revision !== state.live?.revision,
+        }
+      : null;
+  }
+
+  /** The booking engine's own state read (0132), by a role's Hand over or
+   * Return. */
+  async #linkedState(
+    request: Pick<Execution, 'context' | 'view'>,
+    operationId: string,
+    recordId: string,
+  ): Promise<LinkedStepState> {
     try {
-      const state = await withTrustedRequestRead(
+      return await withTrustedRequestRead(
         this.service.pool,
         request.context,
         async (client) =>
@@ -2233,16 +2416,6 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
             )
           ).rows[0]!.state,
       );
-      const { live, latest } = withLapsedBooking(state);
-      const booked = [live, latest].find((b) => b?.bookingId === bookingId);
-      return booked?.resourceId
-        ? {
-            unitId: booked.resourceId,
-            inUse: booked === live && live.state === 'inUse',
-            revision: booked.revision,
-            marked: booked === live && live.revision !== state.live?.revision,
-          }
-        : null;
     } catch (error) {
       const { code, message } = error as { code?: unknown; message?: unknown };
       if (

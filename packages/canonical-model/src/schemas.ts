@@ -1,4 +1,6 @@
+import { MOST_DAYS_BACK } from './engine-sources.js';
 import { CustodyBinding } from './custody-schema.js';
+import { LIST_FILE_DATES } from './list-file.js';
 import { quantityEntrySchema } from './quantity-entry-schema.js';
 import { UniqueScopeSchema } from './unique-scope.js';
 import { PopupRevisionSchema } from './popup-actions.js';
@@ -35,6 +37,7 @@ import {
 import { VIEWER_VALUE_FIELDS, WorkLogOperationBinding } from './work-log.js';
 import { StockCostBinding } from './stock-cost.js';
 import { LINKED_STEP_LIMIT, LinkedStepDefinition } from './linked-step.js';
+import { LineLimitSchema, MAX_LINE_LIMITS } from './approval-lines.js';
 import {
   MAX_MOVE_CONDITIONS,
   MoveConditionDefinition,
@@ -80,6 +83,7 @@ import { progressDeclarations } from './progress-schema.js';
 import { openItemSchemas } from './open-item-schema.js';
 import { documentEmailSchemas } from './document-email-schema.js';
 import { changeHistorySchemas } from './change-history.js';
+import { farDatesSchemas } from './far-dates.js';
 import { fileImportSchemas } from './file-import.js';
 import { companyBudgetSchemas } from './company-budget.js';
 import { reportChartSchema } from './report-chart.js';
@@ -823,6 +827,15 @@ export const ApprovalAmountSchema = z.strictObject({
   currencyCode: CurrencyCodeSchema.optional(),
   fieldId: CanonicalIdSchema.optional(),
 });
+/**
+ * BILL-CONTROL-1: asked, whatever the amount, while a line of the record is over
+ * a limit: who lets it through. A step of its own, before those by amount.
+ */
+export const ApprovalLinesSchema = z.strictObject({
+  approver: ApprovalStepSchema.shape.approver,
+  checks: z.array(LineLimitSchema).min(1).max(MAX_LINE_LIMITS),
+  relationId: CanonicalIdSchema,
+});
 // X30-APPROVAL-BLOCK: an optional approval block on a move. Absent stays
 // absent, so every existing transition keeps its bytes.
 const moveApprovalDefinition = z.strictObject({
@@ -831,6 +844,7 @@ const moveApprovalDefinition = z.strictObject({
   argumentFields: z.array(CanonicalReferenceSchema).min(1).max(32).optional(),
   decider: CanonicalReferenceSchema,
   kind: z.literal('moveApproval'),
+  lines: ApprovalLinesSchema.optional(),
   requesterMayDecide: z.boolean().optional(),
   schemaVersion: nodeVersion,
   steps: z.array(ApprovalStepSchema).min(1).max(MAX_APPROVAL_STEPS).optional(),
@@ -2336,7 +2350,13 @@ export const SurfaceListSchema = z.strictObject({
    * and not the records of the surface's query, which only says in which
    * company the page is. Each column's `field` is then a column of the source.
    */
-  source: z.strictObject({ sourceId: CanonicalIdSchema }).optional(),
+  source: z
+    .strictObject({
+      sourceId: CanonicalIdSchema,
+      /** How many days back its rows go, where its engine has no end. */
+      days: z.int().min(1).max(MOST_DAYS_BACK).optional(),
+    })
+    .optional(),
   columns: z.array(listColumn).min(1).max(16),
   defaultSort: listSort,
   views: z
@@ -2370,6 +2390,11 @@ export const SurfaceListSchema = z.strictObject({
           .min(1)
           .max(MAXIMUM_VIEW_TOTALS)
           .optional(),
+        /** FIND-AND-NOTICE-1: the words told to the person a link of these
+         * records names (`notice-source.ts`). */
+        tells: z.string().min(1).max(160).optional(),
+        /** BILL-CONTROL-1: the view is a file for another program (`list-file.ts`). */
+        file: z.strictObject({ dates: z.enum(LIST_FILE_DATES) }).optional(),
         /** A saved selection and default order over this List's columns. */
         layout: z
           .strictObject({
@@ -3848,7 +3873,10 @@ const orderedCosts = orderedCostSchemas(CanonicalIdSchema);
 const firstPages = firstPageSchemas(CanonicalIdSchema);
 const stepDeadlines = stepDeadlineSchemas(CanonicalIdSchema);
 // HISTORY-1: the record types whose page lists its changes.
-const changeHistory = changeHistorySchemas(CanonicalIdSchema);
+const changeHistory = {
+  ...changeHistorySchemas(CanonicalIdSchema),
+  ...farDatesSchemas(CanonicalIdSchema),
+};
 // IMPORT-FILE-1: the record types whose list takes a file of records.
 const fileImport = fileImportSchemas(CanonicalIdSchema);
 // BUDGET-CHARTS-1: the owner-built type a company calls its budget.
@@ -4246,9 +4274,26 @@ export const WorkflowDefinitionSchema = z.strictObject({
   grants: z.strictObject({
     operations: workflowGrantIds,
     queries: workflowGrantIds,
+    /**
+     * CODE-FLOW-1: the acts the body may PROPOSE to a person; it never runs
+     * one. Present, also empty: the body may wait with branches as well.
+     * Absent: the workflow is what it was, to the byte.
+     */
+    proposes: workflowGrantIds.optional(),
+    /**
+     * CODE-FLOW-1: sources and figures of engines (`engine-sources.ts`) the
+     * body may read, as `queries` are. Absent: none.
+     */
+    reads: workflowGrantIds.min(1).optional(),
   }),
 });
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
+/** CODE-FLOW-1: instead of a definition in a change: this one is taken off. */
+export const WorkflowTakenOffSchema = z.strictObject({
+  workflowId: WorkflowDefinitionSchema.shape.workflowId,
+  takenOff: z.literal(true),
+});
+export type WorkflowTakenOff = z.infer<typeof WorkflowTakenOffSchema>;
 
 const workflows = z
   .array(WorkflowDefinitionSchema)
@@ -4262,14 +4307,23 @@ const workflows = z
   )
   .optional();
 
-export const WorkflowProjectionSchema = z.strictObject({
-  kind: z.literal('workflowPayload'),
-  schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
-  workflows: z
-    .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
-    .min(1)
-    .max(32),
-});
+export const WorkflowProjectionSchema = z
+  .strictObject({
+    kind: z.literal('workflowPayload'),
+    schemaVersion: z.literal(WORKFLOW_PAYLOAD_VERSION),
+    workflows: z
+      .array(WorkflowDefinitionSchema.extend({ sdkDigest: workflowDigest }))
+      .max(32),
+    /** CODE-FLOW-1: those of the design that rest in this release. */
+    resting: z
+      .array(WorkflowDefinitionSchema.shape.workflowId)
+      .min(1)
+      .max(32)
+      .optional(),
+  })
+  .refine(({ workflows, resting }) => workflows.length > 0 || resting, {
+    message: 'A workflow projection names at least one workflow',
+  });
 
 /** ROLE-CHOICES-1: sorted, each once, so one selection has one spelling. */
 export const RoleChoicesSchema = z

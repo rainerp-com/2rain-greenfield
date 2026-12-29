@@ -43,6 +43,50 @@ export function presentedField(
   return fields.get(fieldId);
 }
 
+const chosenWords = new WeakMap<
+  RequestRuntimeView,
+  ReadonlyMap<string, ReadonlyMap<string, string>>
+>();
+/**
+ * SMALL-CURES-1 (G): a text field that some form offers as a choice reads
+ * everywhere as the words of that choice, never as the value it is kept by. A
+ * value its own words begin with ("CAD · Canadian dollar") is no code: it
+ * stays short.
+ */
+function choiceWords(
+  view: RequestRuntimeView,
+  fieldId: string,
+  value: ImmutableJsonValue,
+): string | undefined {
+  let words = chosenWords.get(view);
+  if (!words) {
+    words = new Map(
+      readCompiledSurfaceManifest(view).surfaces.flatMap(
+        ({ documentEditor: editor }) =>
+          [...(editor?.headerFields ?? []), ...(editor?.lineFields ?? [])]
+            .filter(({ presentation }) => presentation?.kind === 'choice')
+            .map(
+              ({ fieldId: id, presentation }) =>
+                [
+                  id,
+                  new Map(
+                    presentation?.kind === 'choice'
+                      ? presentation.options.map(
+                          (one) => [one.value, one.label] as const,
+                        )
+                      : [],
+                  ),
+                ] as const,
+            ),
+      ),
+    );
+    chosenWords.set(view, words);
+  }
+  const said =
+    typeof value === 'string' ? words.get(fieldId)?.get(value) : undefined;
+  return said?.startsWith(`${String(value)} `) ? undefined : said;
+}
+
 const dateOnlyFields = new WeakMap<RequestRuntimeView, ReadonlySet<string>>();
 /**
  * UI-POLISH-1: a date-time field some document editor declares `dateOnly`
@@ -299,6 +343,8 @@ export function displayFieldValue(
       billedCustomer(view.projections.surface.payload, rule, record),
     );
   const field = presentedField(view, fieldId);
+  const chosen = choiceWords(view, fieldId, value);
+  if (chosen !== undefined) return chosen;
   if (field?.kind === 'addressFieldType')
     return SavedAddressSchema.safeParse(value).data?.text ?? '';
   if (field?.kind === 'enumFieldType')
@@ -357,4 +403,28 @@ export function displayFieldValue(
         }).format(new Date(result))
       : displayInstant(result, 'UTC') + ' UTC';
   return result;
+}
+
+/** A value as a file of a list carries it, so that a file that comes in finds
+ * the same one. A field that is a choice leaves as its own label, whatever a
+ * form calls it; a text that is kept by the value of a choice leaves as that
+ * value, for nothing reads its words back. */
+export function valueInFile(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  fieldId: string,
+  value: ImmutableJsonValue,
+): string {
+  if (typeof value !== 'string') return JSON.stringify(value);
+  const field = presentedField(view, fieldId);
+  if (field?.kind === 'enumFieldType') {
+    const own = field.options.find(({ optionId }) => optionId === value);
+    if (own) return own.label;
+  } else if (choiceWords(view, fieldId, value) !== undefined) return value;
+  const presented = displayFieldValue(view, record, fieldId, value);
+  return presented !== value &&
+    !Number.isFinite(Date.parse(value)) &&
+    !/^-?\d+(\.\d+)?$/u.test(value)
+    ? presented
+    : value;
 }

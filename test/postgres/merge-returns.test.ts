@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import test, { after, before } from 'node:test';
 
 import type { MergePair } from '../../packages/postgres-provider/src/record-merge.js';
-import { mergeEffects } from '../../apps/web/src/record-merge.js';
+import { mergeEffects } from '../../packages/postgres-provider/src/record-merge-words.js';
 import { COMPANY } from '../agent/agent-world.js';
 import {
   seatStaffAccount,

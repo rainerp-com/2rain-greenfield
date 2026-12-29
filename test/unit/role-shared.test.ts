@@ -4,16 +4,18 @@
  * one company, and the wait where people sign in.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
 import {
   PRESS_TICKS_OPERATION_READER,
+  ROLE_PARTIES_OPERATION_READER,
   PRESS_TICK_NAMES,
   RoleChoicesSchema,
   normalizeApplicationPackage,
   postingOperationReaderFloors,
+  pressOfOperation,
   pressTickAllows,
   pressTickOf,
   roleChoiceGrants,
@@ -30,7 +32,6 @@ import {
 import { CustomizationPatchSchema } from '../../packages/customization/src/patch.js';
 import { renderReleaseDiff } from '../../packages/customization/src/render.js';
 import {
-  STAFF_PARTS_OPENABLE,
   openedKinds,
   partWaits,
 } from '../../packages/postgres-provider/src/staff-review-kinds.js';
@@ -38,6 +39,11 @@ import {
 const ns = 'northstar.app:';
 const op = (name: string) => `${ns}operation.${name}`;
 const f = (name: string) => `${ns}field.${name}`;
+/** The operation of that name in the release, as a tick sees it. */
+const press = (name: string) =>
+  pressOfOperation(
+    definition.operations.find(({ operationId }) => operationId === op(name))!,
+  );
 const right = (name: string) => `${ns}permission.${name}`;
 const authored = JSON.parse(
   readFileSync(resolve('apps/web/release/app.authored.json'), 'utf8'),
@@ -59,7 +65,10 @@ const compose = (
 
 test('a tick opens exactly its own presses', () => {
   const opened = definition.operations
-    .map(({ operationId }) => [operationId, pressTickOf(operationId)] as const)
+    .map(
+      (one) =>
+        [String(one.operationId), pressTickOf(pressOfOperation(one))] as const,
+    )
     .filter(([, tick]) => tick !== null);
   assert.deepEqual(
     Object.fromEntries(
@@ -91,7 +100,7 @@ test('a tick opens exactly its own presses', () => {
 test('the input of a press holds only what its tick may write', () => {
   const recordId = '71000000-0000-4000-8000-000000000001';
   const add = (values: Record<string, unknown>, more: object = {}) =>
-    pressTickAllows(op('party_create'), {
+    pressTickAllows(press('party_create'), {
       recordId,
       values,
       relations: {},
@@ -110,7 +119,7 @@ test('the input of a press holds only what its tick may write', () => {
   ]) {
     assert.ok(!add({ [f(name)]: 'x' }), name);
     assert.ok(
-      !pressTickAllows(op('party_update'), {
+      !pressTickAllows(press('party_update'), {
         recordId,
         expectedRevision: 1,
         patch: { [f(name)]: null },
@@ -124,14 +133,14 @@ test('the input of a press holds only what its tick may write', () => {
   assert.ok(!add({}, { values: null }));
   // The number is given once.
   assert.ok(
-    !pressTickAllows(op('party_update'), {
+    !pressTickAllows(press('party_update'), {
       recordId,
       expectedRevision: 1,
       patch: { [f('party_number')]: 'C-2' },
     }),
   );
   const kind = (value: string, status = 'active') =>
-    pressTickAllows(op('party_role_create'), {
+    pressTickAllows(press('party_role_create'), {
       recordId,
       values: {
         [f('party_role_kind')]: `${ns}option.${value}`,
@@ -143,7 +152,7 @@ test('the input of a press holds only what its tick may write', () => {
   assert.ok(!kind('worker') && !kind('salesperson'));
   assert.ok(!kind('customer', 'inactive'));
   // A press no tick opens is never allowed by one.
-  assert.ok(!pressTickAllows(op('party_archive'), { recordId }));
+  assert.ok(!pressTickAllows(press('party_archive'), { recordId }));
   // The list is no wider than what the tick beside it shows.
   const shown = sharedRecordFieldIds(`${ns}entity.party`);
   for (const name of ['party_number', 'party_name', 'party_contact_summary'])
@@ -219,9 +228,39 @@ test('the words say what each tick does, and what it never does', () => {
     storage: [],
   } as never);
   assert.ok(text.includes(month));
-  // Adding contacts is offered nowhere yet, and no release can carry it.
-  assert.ok(!ROLE_CHOICE_ORDER.includes('addParties'));
-  assert.ok(!RoleChoicesSchema.safeParse(['addParties', 'customers']).success);
+  // Adding contacts is offered last, and is known to a later reader only.
+  assert.equal(ROLE_CHOICE_ORDER.at(-1), 'addParties');
+  assert.ok(RoleChoicesSchema.safeParse(['addParties', 'customers']).success);
+  assert.ok(
+    !postingOperationReaderFloors(after).includes(
+      ROLE_PARTIES_OPERATION_READER,
+    ),
+  );
+  const adding = applyCustomizationPatches(authored, [
+    CustomizationPatchSchema.parse(compose(['addParties', 'customers']).change),
+  ]);
+  assert.ok(adding.status === 'applied', JSON.stringify(adding));
+  assert.ok(
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(adding.authored),
+    ).includes(ROLE_PARTIES_OPERATION_READER),
+  );
+  // A field the company made required on its form is said beside the tick.
+  const needs = structuredClone(definition) as unknown as {
+    fields: { fieldId: string; presence: string }[];
+  };
+  needs.fields.find(
+    ({ fieldId }) => fieldId === f('party_payment_terms'),
+  )!.presence = 'required';
+  assert.match(
+    roleChoiceOpens(
+      needs as never,
+      'addParties',
+      [],
+      ['addParties', 'customers'],
+    ),
+    /needs “Payment terms”, which this role does not fill in, so this box gives it nothing/u,
+  );
   assert.ok(
     postingOperationReaderFloors(after).includes(PRESS_TICKS_OPERATION_READER),
   );
@@ -271,20 +310,39 @@ test('the form names every right that does nothing for a role of one company', (
   assert.deepEqual(idle([], ['sales_order_read']), []);
 });
 
-test('the month waits for a name of its own where people sign in', () => {
+test('each of the two waits for a name of its own where people sign in', () => {
   const waits = (ticks: readonly RoleChoice[], names: readonly string[]) =>
     partWaits(
       CustomizationPatchSchema.parse(compose(ticks).change),
       openedKinds(names),
     );
-  // Adding contacts has no name, so nothing opens it.
-  assert.ok(
-    !(STAFF_PARTS_OPENABLE as readonly string[]).includes('rolePartiesAdd'),
-  );
+  const adding = ['addParties', 'customers'] as const;
+  for (const names of [['roleChoices'], ['roleChoices', 'roleMonthPrepare']])
+    assert.equal(waits(adding, names), true, 'adding waits');
+  assert.equal(waits(adding, ['roleChoices', 'rolePartiesAdd']), false);
   assert.equal(waits(['prepareMonth'], ['roleChoices']), true);
   assert.equal(
     waits(['prepareMonth'], ['roleChoices', 'roleMonthPrepare']),
     false,
   );
   assert.equal(waits(['customers'], ['roleChoices']), false);
+});
+
+test('no deployed process says what else a tick may write', () => {
+  // The list is the contacts' alone. A test gives a type of its own by an
+  // option of the runtime; what serves people never names that option.
+  const naming = globSync(
+    ['apps/**/*.ts', 'packages/**/*.ts', 'scripts/**/*'],
+    {
+      exclude: (path) => path.includes('node_modules'),
+    },
+  ).filter(
+    (path) =>
+      /\.(?:ts|mjs|js)$/u.test(path) &&
+      readFileSync(path, 'utf8').includes('sharedPressList'),
+  );
+  assert.deepEqual(naming.sort(), [
+    'packages/postgres-provider/src/composed-application-runtime.ts',
+    'packages/postgres-provider/src/serving-gateways.ts',
+  ]);
 });

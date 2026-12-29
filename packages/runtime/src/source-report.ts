@@ -2,6 +2,10 @@
  * BOOKS-REPORT-1: one run of a report over what an engine lists: which days it
  * reads, what it answers, and the same figures as a file. It knows no engine.
  */
+import {
+  workedOutWords,
+  type WorkedOutMark,
+} from '../../canonical-model/src/company-code.js';
 import type { RegisteredReport } from '../../canonical-model/src/declared-report.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
@@ -17,6 +21,7 @@ import type {
   SourceReportRow,
 } from '../../canonical-model/src/source-report-read.js';
 import { csvCell } from './report-csv-cell.js';
+import { isReportDay } from './report-period.js';
 
 export interface SourceReportPage {
   readonly kind: 'source';
@@ -33,6 +38,9 @@ export interface SourceReportPage {
   /** Whether the reader chose only some answers. */
   readonly chosen: boolean;
   readonly said: readonly string[];
+  /** CODE-READ-1: a company's program gave the rows. Its time is no part of
+   * what the report says. */
+  readonly workedOut?: WorkedOutMark;
   readonly resultDigest: string;
 }
 /** The choices of a report over a source, or null for every other report. */
@@ -46,11 +54,6 @@ export const sourceChoicesOf = (
 /** The days a report asks for beside its own choice, or null. */
 export const daysAskedBy = (choices: SourceReportChoices): number | null =>
   daysOf(choices.keep);
-const isDay = (text: string) =>
-  /^\d{4}-\d{2}-\d{2}$/u.test(text) &&
-  Number.isFinite(Date.parse(text)) &&
-  new Date(text).toISOString().slice(0, 10) === text;
-
 /** Answers one reader may choose at a time. */
 const MOST_CHOSEN = 60;
 /** What the reader asked, checked; null when it is no days or no number. */
@@ -100,9 +103,8 @@ export function sourceReportAsk(
     string,
     string | undefined
   >;
-  if ([from, through].some((day) => day !== undefined && !isDay(day)))
-    return null;
-  if (from !== undefined && through !== undefined && from > through)
+  // A last day before the first one is no refusal: the run moves the first.
+  if ([from, through].some((day) => day !== undefined && !isReportDay(day)))
     return null;
   if (days !== undefined && (!/^\d{1,4}$/u.test(days) || Number(days) > 3650))
     return null;
@@ -116,7 +118,8 @@ export function sourceReportAsk(
 }
 
 /** What stands beside the figures, on the page and in the file. */
-export const saidWith = ({ said, chosen }: SourceReportPage) => [
+export const saidWith = ({ said, chosen, workedOut }: SourceReportPage) => [
+  ...(workedOut ? [workedOutWords(workedOut)] : []),
   ...said,
   ...(chosen
     ? ['Only what was chosen is listed; what is said here speaks of all of it.']

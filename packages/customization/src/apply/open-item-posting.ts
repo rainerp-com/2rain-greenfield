@@ -1,5 +1,6 @@
 import {
   CanonicalModelError,
+  PAID_AHEAD_ROLES,
   HELD_MONEY_ROLE,
   PRICE_DIFFERENCE_ROLE,
   postedDeliveryPath,
@@ -12,6 +13,8 @@ import {
   creditInvoiceLinks,
   postingRoleLabel,
   postingRoles,
+  writtenOffRoles,
+  WRITE_OFF_WITHOUT_TAX,
   postingPin,
   postingRuleId,
   targetPostingShape,
@@ -97,20 +100,31 @@ const targetOf = (value: unknown) => (value as Json | undefined)?.targetId;
  * DEPOSIT-HOLD-1: the held-money liability alone, under the same rule and
  * only where every such application is a target issue, so money is never
  * shown as held without the credit that funds it.
+ * BILL-CONTROL-1: the same rule on the supplier's side, where the change says so
+ * (`supplierMoney`): money the supplier paid back on cash, money paid before the
+ * bill on the one asset account that was named; always a target issue.
  */
 function creditRefund(
   authored: Json,
   patch: PostingPatch,
   shape: NonNullable<ReturnType<typeof targetPostingShape>>,
 ): boolean {
+  const role = patch.defaultRoleId;
+  const supplier = shape.direction === 'payable';
   if (
-    shape.direction !== 'receivable' ||
     shape.side === 'credit' ||
     shape.lineEntityId !== null ||
     patch.lineChoosesAccount ||
     patch.stockLines ||
     patch.receiptComparison ||
-    (patch.defaultRoleId !== CASH && patch.defaultRoleId !== HELD_MONEY_ROLE) ||
+    supplier !== (patch.supplierMoney !== undefined) ||
+    !(
+      patch.supplierMoney === 'ahead'
+        ? (PAID_AHEAD_ROLES as readonly string[])
+        : supplier
+          ? [CASH]
+          : [CASH, HELD_MONEY_ROLE]
+    ).includes(role) ||
     patch.allowedRoleIds.length !== 1 ||
     ((authored.documentTaxes ?? []) as Json[]).some(
       (tax) => tax.entityId === patch.entity,
@@ -150,11 +164,11 @@ function creditRefund(
       );
       return (
         credit !== undefined &&
-        credit.direction === 'receivable' &&
+        credit.direction === shape.direction &&
         credit.side === 'credit' &&
         posted(credit.entityId) &&
         party(credit) === customer &&
-        (patch.defaultRoleId === CASH || application.targetIssue !== undefined)
+        ((role === CASH && !supplier) || application.targetIssue !== undefined)
       );
     })
   );
@@ -276,13 +290,31 @@ export function declareOpenItemPosting(
   const goods = list(authored, 'openItems').some(
     (i) => i.entityId === patch.entity && i.returned !== undefined,
   );
+  if (patch.supplierMoney !== undefined && !creditUse)
+    return reject(
+      'Money paid before a bill, or paid back, needs one entered amount, its own link to the supplier and one posted payment used on it as it is issued. Money paid before the bill stands on one asset account you name; money paid back comes in on cash.',
+    );
+  // BOOKS-GAPS-1: what is never paid is a cost, and alone too: a credit that
+  // may be either would be judged as neither.
+  const writtenOff = writtenOffRoles(shape).includes(defaultRoleId);
   const roles = goods
     ? [PRICE_DIFFERENCE_ROLE]
-    : held
-      ? [HELD_MONEY_ROLE]
-      : creditUse
-        ? [...postingRoles(shape), CASH]
-        : postingRoles(shape);
+    : patch.supplierMoney !== undefined
+      ? [defaultRoleId]
+      : held
+        ? [HELD_MONEY_ROLE]
+        : creditUse
+          ? [...postingRoles(shape), CASH]
+          : writtenOff
+            ? writtenOffRoles(shape)
+            : postingRoles(shape);
+  if (
+    writtenOff &&
+    ((authored.documentTaxes ?? []) as Json[]).some(
+      (tax) => tax.entityId === entity,
+    )
+  )
+    return reject(WRITE_OFF_WITHOUT_TAX);
   if (
     !allowedRoleIds.includes(defaultRoleId) ||
     new Set(allowedRoleIds).size !== allowedRoleIds.length ||

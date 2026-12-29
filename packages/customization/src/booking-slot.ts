@@ -10,6 +10,7 @@ import {
   canonicalize,
 } from '@north-star/canonical-model';
 import { z } from 'zod';
+import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { linkTarget, recordComposition } from './apply/editor.js';
 import { RECORD_ACTION_DISPLAY_LIMIT, nextOrder } from './apply/shared.js';
 import { bookingClassTargets } from './booking-class.js';
@@ -49,6 +50,14 @@ import {
   slotDatesDraft,
   slotDatesRevision,
 } from './booking-slot-dates.js';
+import {
+  applySlotLate,
+  lateNeedsDates,
+  SLOT_LATE_SENTENCES,
+  slotLateChoices,
+  slotLateDraft,
+  slotLateRevision,
+} from './booking-slot-late.js';
 import {
   applySlotPause,
   slotPauseChoices,
@@ -230,6 +239,7 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotPeriodChoices,
     slotExchangeChoices,
     slotDatesChoices,
+    slotLateChoices,
     slotCorrectionsChoices,
     slotLossesChoices,
     slotPauseChoices,
@@ -237,6 +247,9 @@ export const BookingSlotTasksPatch = z.strictObject({
     slotKindChoices,
     slotMomentsChoices,
   ]),
+  /** Written when the change is drafted, never by its author: the buttons it
+   * brings (BUTTON-ACTS-1). None stored, none written. */
+  buttons: z.array(BroughtButtonSchema).max(24).optional(),
 });
 type ResourcePatch = z.infer<typeof BookableResourcePatch>;
 type ResourceChoices = z.infer<typeof resourceChoices>;
@@ -276,6 +289,7 @@ export const BookingSlotTasksDraft = z.strictObject({
     ...slotPeriodDraft,
     ...slotExchangeDraft,
     ...slotDatesDraft,
+    ...slotLateDraft,
     ...slotCorrectionsDraft,
     ...slotLossesDraft,
     ...slotPauseDraft,
@@ -728,6 +742,7 @@ export const BOOKING_SLOT_REFUSALS = {
   slotExchange: '{sentence}',
   slotDates: '{sentence}',
   slotCorrections: '{sentence}',
+  slotLate: '{sentence}',
   slotLosses: '{sentence}',
   slotPause: '{sentence}',
   slotStop: '{sentence}',
@@ -1577,10 +1592,28 @@ export function applyBookingSlotTasks(
   if ('dates' in patch.choices) {
     if (slotDatesRevision(patch.slotId, patch.choices) !== patch.revision)
       return { cause: 'slotTasksRevision', subject: patch.revision, words };
-    const problem = applySlotDates(authored, patch.slotId, patch.choices);
+    const problem =
+      !patch.choices.dates && lateNeedsDates(authored, patch.slotId)
+        ? {
+            sentence: SLOT_LATE_SENTENCES.needed(c.roleLabel),
+            subject: patch.slotId,
+          }
+        : applySlotDates(authored, patch.slotId, patch.choices);
     return problem
       ? {
           cause: 'slotDates',
+          subject: problem.subject,
+          words: { sentence: problem.sentence },
+        }
+      : null;
+  }
+  if ('late' in patch.choices) {
+    if (slotLateRevision(patch.slotId, patch.choices) !== patch.revision)
+      return { cause: 'slotTasksRevision', subject: patch.revision, words };
+    const problem = applySlotLate(authored, patch.slotId, patch.choices);
+    return problem
+      ? {
+          cause: 'slotLate',
           subject: problem.subject,
           words: { sentence: problem.sentence },
         }

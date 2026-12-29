@@ -13,9 +13,7 @@ import pg from 'pg';
 
 import { readCompiledSurfaceManifest } from '../../apps/web/src/surface-contract.js';
 import {
-  nameRecordApprovals,
   recordDisplayName,
-  renderRecordApprovals,
   renderSurfaceRuntimeWithData,
   submitSurfaceRuntimeIntent,
 } from '../../apps/web/src/surface-runtime.js';
@@ -27,6 +25,7 @@ import {
   type LinkedStepPreview,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
 import { COMPANY, NS } from '../agent/agent-world.js';
+import { answerCard } from '../helpers/approval-cards.js';
 import { statusValue } from '../helpers/booking-rule-fixture.js';
 import {
   interval,
@@ -153,13 +152,9 @@ async function openWorld() {
       const requests: readonly RecordApprovalRequest[] = (
         await approvals.worklist(view)
       ).filter((request) => request.approvalId === approvalId);
-      const named = await nameRecordApprovals(view, world.runtime, requests);
       return {
         request: requests[0],
-        html: renderRecordApprovals(view, named, null).html.replaceAll(
-          '&#39;',
-          "'",
-        ),
+        ...(await answerCard(world.runtime, view, approvalId, COMPANY)),
       };
     });
   const status = async (approvalId: string) =>
@@ -280,7 +275,7 @@ test('O5: an approver who may not read the visit is told that there is one, with
     'approved by a person who may not read the visit',
   );
   assert.equal(outcome, 'linkedReadRequired');
-  const { request, html } = await w.worklist(asked);
+  const { request, html, approve, sendBack } = await w.worklist(asked);
   assert.ok(request, 'the request is on the approver’s list');
   assert.deepEqual(request.linkedSteps, [
     {
@@ -298,8 +293,7 @@ test('O5: an approver who may not read the visit is told that there is one, with
     html,
     /This action also changes a linked record that you may not read, so you cannot approve it\./u,
   );
-  assert.doesNotMatch(html, /value="APPROVED"/u);
-  assert.match(html, /value="DECLINED"/u);
+  assert.deepEqual([approve, sendBack], [false, true]);
   assert.equal(await w.decide(asked, 'DECLINED'), 'decided');
   assert.deepEqual(await w.states(D, delivery, visit), UNMOVED);
 });

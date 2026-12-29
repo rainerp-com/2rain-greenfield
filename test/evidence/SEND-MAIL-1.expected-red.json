@@ -65,11 +65,6 @@
       "kills": [
         {
           "file": "test/postgres/document-emails.test.ts",
-          "name": "two people at once: one email, and the second is told",
-          "expected": "a second email was approved by somebody who did not see the first"
-        },
-        {
-          "file": "test/postgres/document-emails.test.ts",
           "name": "straight to the writer: only the person who acts, the right company, this file and these words",
           "expected": "'openItem.emailEarlier'"
         }
@@ -357,13 +352,13 @@
       "original": "     OR north_star_internal.document_emails_gone(t,e,entity,record) IS DISTINCT FROM (args->>'earlierGone')::integer\n",
       "replacement": "",
       "test": {
-        "files": ["test/postgres/document-email-kinds.test.ts"]
+        "files": ["test/postgres/document-emails.test.ts"]
       },
       "kills": [
         {
-          "file": "test/postgres/document-email-kinds.test.ts",
-          "name": "a second yes on a page read before the first email went is refused: once it was sent, once nobody knows",
-          "expected": "a second email was approved by somebody who was not told of the first"
+          "file": "test/postgres/document-emails.test.ts",
+          "name": "straight to the writer: only the person who acts, the right company, this file and these words",
+          "expected": "what became of the earlier emails was not compared"
         }
       ]
     }

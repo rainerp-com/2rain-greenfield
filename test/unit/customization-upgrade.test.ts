@@ -346,6 +346,19 @@ const logicBlock = {
     ],
   },
 } as const;
+/** A design that has this workflow already. */
+const afterReceiving = (design: Base): Base => ({
+  ...structuredClone(design),
+  workflows: [
+    {
+      workflowId: 'after-receiving',
+      schemaVersion: 'v6',
+      trigger: 'goodsReceiptPosted',
+      bodyDigest: 'a'.repeat(64),
+      grants: { queries: [id('query.item_list')], operations: [] },
+    },
+  ],
+});
 const ruleHosts = hireAuthored() as Base;
 const withoutReturned = structuredClone(ruleHosts);
 for (const machine of withoutReturned.stateMachines as Base[])
@@ -1445,16 +1458,18 @@ const cases = {
       },
     },
   ),
-  saveWorkflow: retirement('queries', 'queryId', id('query.item_list'), {
-    kind: 'saveWorkflow',
-    workflow: {
-      workflowId: 'after-receiving',
-      schemaVersion: 'v6',
-      trigger: 'goodsReceiptPosted',
-      bodyDigest: 'a'.repeat(64),
-      grants: { queries: [id('query.item_list')], operations: [] },
+  // CODE-FLOW-1 (ruling 1 of batch 284): what a workflow names stops no upgrade,
+  // see the test of its own below. One that is taken off has to be there.
+  saveWorkflow: {
+    source: afterReceiving(base),
+    conflict: base,
+    change: {
+      kind: 'saveWorkflow',
+      workflow: { workflowId: 'after-receiving', takenOff: true },
     },
-  }),
+    code: 'RETIRED_TARGET',
+    subject: 'after-receiving',
+  },
   // SANDBOXED-LOGIC-1: a destination that already holds a block of that ID.
   saveLogicBlock: collision(
     logicBlock,
@@ -2158,6 +2173,21 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_work_day'),
   },
+  // TIME-RULES-1: a retired record type identifies it.
+  declareClockAsks: {
+    source: applied(withWorkDays, [
+      { kind: 'declareDayClock', entity: id('entity.custom_work_day') },
+    ]) as Base,
+    conflict: retiredWorkDays,
+    change: {
+      kind: 'declareClockAsks',
+      entity: id('entity.custom_work_day'),
+      breakAfter: '5.00',
+      breakOff: '0.50',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_work_day'),
+  },
   // INTERCO-BILL-1: the invoice type that becomes a bill identifies it.
   declareOwnCompanyBills: {
     source: ownBillPapers,
@@ -2165,6 +2195,18 @@ const cases = {
     change: becomesBill(),
     code: 'RETIRED_TARGET',
     subject: becomesBill().invoice,
+  },
+  // GOING-OUT-1: a retired record type identifies it.
+  declareFarDates: {
+    source: repairOrders,
+    conflict: retiredRepairOrders,
+    change: {
+      kind: 'declareFarDates',
+      entity: id('entity.custom_repair_order'),
+      days: '90',
+    },
+    code: 'RETIRED_TARGET',
+    subject: id('entity.custom_repair_order'),
   },
 } satisfies Record<customization.CustomizationPatchKind, ReplayCase>;
 

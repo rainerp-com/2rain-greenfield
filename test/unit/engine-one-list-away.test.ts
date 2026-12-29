@@ -9,7 +9,10 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { engineProviderKeys } from '../../packages/canonical-model/src/index.js';
+import {
+  COMPANY_QUERY_PROVIDER,
+  engineProviderKeys,
+} from '../../packages/canonical-model/src/index.js';
 
 const texts = globSync('test/postgres/*.test.ts').map((path) =>
   readFileSync(path, 'utf8'),
@@ -18,9 +21,14 @@ const named = (holds: string) =>
   texts
     .filter((text) => text.includes(holds))
     .flatMap((text) => [
-      ...text.matchAll(/'(northstar\.\w+):(?:source|figure)\./gu),
-    ])
-    .map(([, provider]) => provider!);
+      ...[...text.matchAll(/'(northstar\.\w+):(?:source|figure)\./gu)].map(
+        ([, provider]) => provider!,
+      ),
+      // A company's own queries are named by the company.
+      ...(text.includes('COMPANY_QUERY_SOURCE')
+        ? [COMPANY_QUERY_PROVIDER]
+        : []),
+    ]);
 
 /** A day or a period, or the company's own lists: only a report asks for them.
  * `everyColumnToldTruly` takes each right away from a report on every source. */

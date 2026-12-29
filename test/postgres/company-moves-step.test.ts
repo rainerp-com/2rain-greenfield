@@ -7,6 +7,7 @@
  * stock document takes them back. 12 bags at 4.90 are 58.80; 5 of them 24.50.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import type { PoolClient } from 'pg';
@@ -181,6 +182,26 @@ test(
                 plain(much.html),
                 /fewer of them than you want to move.*This press moved nothing in either company/u,
               );
+            },
+          );
+
+          await t.test(
+            'a record answer that could not have been offered is refused',
+            async () => {
+              for (const ask of ['fromPlace', 'toPlace', 'goods.0.item'])
+                // One that is not there, and one of another type.
+                for (const id of [randomUUID(), loan]) {
+                  const { status, html } = await http.review(loans, send, {
+                    ...typed,
+                    [ask]: id,
+                  });
+                  assert.ok(
+                    status >= 400,
+                    `${ask}: an ID that was never offered went through`,
+                  );
+                  assert.doesNotMatch(plain(html), /What is booked/u);
+                }
+              assert.deepEqual(await m.book(RENTAL, clay), [0, 0]);
             },
           );
 

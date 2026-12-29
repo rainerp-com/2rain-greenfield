@@ -822,6 +822,11 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
         'The screen writes the member inline; the drafter builds it with addressFieldMember.',
     },
   },
+  // CODE-SCREEN-1: the form takes a drawing off; the assistant not yet.
+  'screen removeCompanyRule': {
+    kind: 'removeCompanyRule',
+    status: { exception: true },
+  },
   'screen addBoardViewRevision': {
     kind: 'addBoardViewRevision',
     status: { via: 'draftBoardRevision' },
@@ -1367,6 +1372,31 @@ export const MATRIX: Readonly<Record<string, Variation>> = {
       }),
     },
   },
+  // CODE-FLOW-1: the screen takes one off; only the assistant writes a body.
+  'screen saveWorkflow': {
+    kind: 'saveWorkflow',
+    status: {
+      measured: async () => ({
+        builder: patchFromForm({
+          kind: 'saveWorkflow',
+          action: 'draft',
+          takeOff: 'asks-first',
+        }),
+        ai: await aiPatch(
+          {
+            ...targetsOf(appBase),
+            workflowSdk: '/** none */',
+            workflowIds: ['asks-first'],
+          },
+          'saveWorkflow',
+          {
+            kind: 'saveWorkflow',
+            workflow: { workflowId: 'asks-first', takenOff: true },
+          },
+        ),
+      }),
+    },
+  },
   'screen setTimeClockRules': {
     kind: 'setTimeClockRules',
     status: { exception: true },
@@ -1593,7 +1623,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   'declareOpenItemCarryIn',
   // CUSTOMER-TERMS-1: the same form; parity in declare-due-terms-customize.
   'declareDueTerms',
-  'saveWorkflow',
   // ROLE-PUBLISH-SIGNED-1: the staff role composer (staff-role-draft.ts) is
   // outside the enumerated builder option sets (batch 245).
   'saveStaffRole',
@@ -1652,6 +1681,9 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // HISTORY-1: the same form, linked from the Customize page; parity is
   // asserted in declare-change-history-customize.test.ts.
   'declareChangeHistory',
+  // GOING-OUT-1: the same; parity is asserted in
+  // declare-far-dates-customize.test.ts.
+  'declareFarDates',
   // IMPORT-FILE-1: the same form, linked from the Customize page; parity is
   // asserted in declare-file-import-customize.test.ts.
   'declareFileImport',
@@ -1674,6 +1706,8 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // asserted in declare-clock-stages-customize.test.ts.
   'declareClockStages',
   'declareClockStart',
+  // TIME-RULES-1: and in clock-asks.test.ts.
+  'declareClockAsks',
   // And in time-corrections.test.ts.
   'declareTimeCorrections',
   // And in day-clock.test.ts.
@@ -1683,8 +1717,6 @@ const NO_BUILDER_FORM: readonly CustomizationPatchKind[] = [
   // SEND-MAIL-1: the same declarative descriptor form; form-drafter parity is
   // asserted in declare-document-email-customize.test.ts and case EM01.
   'declareDocumentEmail',
-  // COMPANY-RULES-1: slice 4 brings the form that takes a rule off.
-  'removeCompanyRule',
 ];
 /** Kinds the screen drafts only as members of another form's change set. */
 const INSIDE_FORMS: readonly CustomizationPatchKind[] = [

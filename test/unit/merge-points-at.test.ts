@@ -152,6 +152,9 @@ const GAPS: Answers = {
     words(`
     workflow_condition_gaps workflow_condition_states
     workflow_date_registrations workflow_instances`),
+  'what a workflow asks about a merged record, or waits for: the merge archives it, so a yes is refused in words, a no is taken, and the wait looks at it as saved':
+    words(`
+    workflow_proposals workflow_record_waits`),
   'work of an evening that waits for the record: switched off, nobody can list one. Before a first step is registered, an item of a merged record has to end in words':
     words(`
     daily_items`),
@@ -268,7 +271,8 @@ const NO_RECORD = [
     tax_starter_components tax_starter_rates tenant_fixture_records
     tenant_release_admissions tenant_release_artifact_links
     tenant_release_chunk_links tenant_release_projection_links
-    tenant_releases tenants time_clock_people time_receipts
+    tenant_releases tenants time_approvals time_approvals_back
+    time_clock_people time_entry_words time_receipts
     transition_preparation_receipts trust_domain_events
     trust_immutable_write_guard trust_outbox webhook_event_sources
     webhook_subscriptions work_log_receipts workflow_activation_watermarks
@@ -278,7 +282,7 @@ const NO_RECORD = [
     workflow_pending_approvals workflow_receipt_scan_positions
     workflow_record_dispositions workflow_record_start_skips
     workflow_retry_decisions workflow_runs workflow_timers
-    workflow_verification_evidence`,
+    workflow_verification_evidence workflow_waits`,
     'platform',
   ),
 ];
@@ -377,6 +381,7 @@ const DESIGN: Readonly<Record<string, string>> = {
     'rules: names the type of the budget rows; a row names an account by its code',
   changeHistories:
     'history: names a record type; the changes stay with the record they were made on',
+  farDates: 'names a record type; no record of it',
   fileImports:
     'names a record type; which file a record came from stays with that record',
   dueRules:
@@ -393,6 +398,7 @@ const DESIGN: Readonly<Record<string, string>> = {
       'catalogPricing',
       'companyLook',
       'changeHistories',
+      'farDates',
       'fileImports',
       'createOnlyFields',
       'dateTimeFields',

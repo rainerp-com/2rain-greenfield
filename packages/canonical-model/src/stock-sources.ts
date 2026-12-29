@@ -10,6 +10,7 @@ import {
   type EngineSourceDeclaration,
   type EngineValue,
 } from './engine-sources.js';
+import { isMovementEntity } from './item-costs.js';
 import { active, rows, target } from './record-fact.js';
 
 export const STOCK_PROVIDER = 'northstar.stock';
@@ -91,11 +92,10 @@ export function stockSources(
   definition: unknown,
 ): readonly EngineSourceDeclaration[] {
   const movement = rows(definition, 'entities').find(
-    (e) =>
-      active(e) && String(e.entityId).endsWith(':entity.inventory_movement'),
+    (e) => active(e) && isMovementEntity(String(e.entityId)),
   );
   if (!movement) return [];
-  const ns = String(movement.entityId).split(':')[0]!;
+  const [ns, named] = String(movement.entityId).split(':') as [string, string];
   const listOf = (family: string, readModel = false) => {
     const found = rows(definition, 'queries').find(
       (q) =>
@@ -109,7 +109,7 @@ export function stockSources(
     );
     return found ? [String(found.queryId)] : [];
   };
-  const movements = listOf('inventory_movement');
+  const movements = listOf(named.replace('entity.', ''));
   const items = listOf('item');
   const places = listOf('location');
   if (!movements.length || !items.length || !places.length) return [];
@@ -272,6 +272,7 @@ export function stockSources(
           : []),
       ],
       speaksOf: 'now',
+      ownStep: true,
       order: [{ columnId: C.until, direction: 'ascending' }],
     },
     ...(holds
@@ -354,6 +355,7 @@ export function stockSources(
         },
       ],
       speaksOf: 'period',
+      ownStep: true,
       asks: [{ askId: UNDATED_TOO, label: 'Also records without a day' }],
       order: [{ columnId: C.day, direction: 'ascending' }],
       limits: { rows: 2_000 },

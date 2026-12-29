@@ -634,6 +634,11 @@ function scanForBypass(
     // ADR-0036 permits this static provider document on the dedicated map host.
     // Its frame receives a public camera and has no SurfaceRuntime authority.
     'apps/web/src/google-basemap.ts',
+    // CODE-SCREEN-1: a saved view drawn by a company's own program: the frame
+    // on the list page, called by surface-runtime.ts, and the sandboxed page in
+    // it, which app-server.ts answers with rows surface-runtime.ts has read. It
+    // is handed values; it has no view, no gateway and no surface authority.
+    'apps/web/src/drawings.ts',
     paths.mapView,
     paths.board,
     paths.calendar,
@@ -731,6 +736,10 @@ function scanForBypass(
     paths.controlSemantics,
     // Shared field formatting reads compiled metadata without rendering a slot.
     'apps/web/src/field-value-format.ts',
+    // ROLE-SHARED-2: takes out of a form's or a Task's definition what a role's
+    // tick may not write, for SurfaceRuntime and its registry alone; it draws
+    // no form, control or button (their markup is the registry's).
+    'apps/web/src/tick-press.ts',
     // SCREENS-UPGRADE-1: how a record page's parts look, for the registry,
     // the composition and the entry form that draw them; no surface of its own.
     'apps/web/src/page-look.ts',

@@ -4,7 +4,7 @@
   "entries": [
     {
       "name": "held-shown-not-in-books",
-      "file": "packages/canonical-model/src/open-item.ts",
+      "file": "packages/canonical-model/src/held-money-role.ts",
       "claim": "Money the order shows as held is owed back in the books: were a hold posted to another account, the order's page would still say CAD 300.00 is held while the liability is not there, and the journey's review of the hold fails.",
       "original": "  'northstar.ledger:role.other_current_liability' as const;",
       "replacement": "  'northstar.ledger:role.other_income' as never;",

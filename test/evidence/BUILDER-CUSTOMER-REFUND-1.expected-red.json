@@ -6,8 +6,8 @@
       "name": "refund-credit-direction",
       "file": "packages/customization/src/customer-credit-refund.ts",
       "claim": "Offer only receivable credits, never a supplier payment.",
-      "original": "if (item.direction !== 'receivable') continue;",
-      "replacement": "",
+      "original": ") => moneyBackTargets(authored, readable).filter(({ supplier }) => !supplier);",
+      "replacement": ") => moneyBackTargets(authored, readable);",
       "test": {
         "files": ["test/unit/customer-credit-refund.test.ts"],
         "namePattern": "customer credit refund offers only posted receivable credits with a readable customer"
@@ -114,8 +114,8 @@
       "name": "refund-debit-side",
       "file": "packages/customization/src/customer-credit-refund.ts",
       "claim": "Refuse a credit-side type as the refund.",
-      "original": "item.direction !== 'receivable' || item.side !== 'debit'",
-      "replacement": "false",
+      "original": "if (item.side !== 'debit')",
+      "replacement": "if (false)",
       "test": {
         "files": ["test/unit/customer-credit-refund.test.ts"],
         "namePattern": "customer credit refund check refuses every counter but cash"
@@ -204,8 +204,8 @@
       "name": "refund-application-posted-source",
       "file": "packages/customization/src/open-item-role.ts",
       "claim": "Refuse an application from an unposted credit into a cash refund, whenever it is added.",
-      "original": "cashRefund &&",
-      "replacement": "false &&",
+      "original": "    (customerRefund ||\n      (funded",
+      "replacement": "    (false ||\n      (funded",
       "test": {
         "files": ["test/unit/customer-credit-refund.test.ts"],
         "namePattern": "customer credit refund refuses a later application from an unposted credit, in one change, a later change and replay"

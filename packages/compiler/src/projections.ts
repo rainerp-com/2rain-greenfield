@@ -1,4 +1,8 @@
 import { SOURCE_REPORT_SURFACE_READER } from '../../canonical-model/src/source-report-body.js';
+import {
+  LIST_FILE_SURFACE_READER,
+  surfacesWriteFiles,
+} from '../../canonical-model/src/list-file.js';
 import { SOURCE_REPORT_VERSION } from '../../canonical-model/src/source-report.js';
 import { ownLineRoles } from '../../canonical-model/src/own-lines.js';
 import { lineLinkSetters } from '../../canonical-model/src/line-stock.js';
@@ -10,6 +14,10 @@ import {
   bindOwnCompanyBills,
   declaresOwnCompanyBills,
 } from '../../canonical-model/src/own-company-bills.js';
+import {
+  declaresFarDates,
+  farDatesIn,
+} from '../../canonical-model/src/far-dates.js';
 import {
   bindChangeHistories,
   bindLinkChangeTypes,
@@ -26,6 +34,8 @@ import {
 } from '../../canonical-model/src/starting-value-schema.js';
 import { bindCompanyBudget } from '../../canonical-model/src/company-budget.js';
 import { mergedSteps } from '../../canonical-model/src/merged-steps.js';
+import type { WorkflowDefinition } from '../../canonical-model/src/schemas.js';
+import { workflowRestsBecause } from '../../canonical-model/src/workflow-rests.js';
 import {
   bindDocumentEmails,
   declaresDocumentEmail,
@@ -92,6 +102,7 @@ import {
   DOCGEN_TIME_SURFACE_READER,
   DOCGEN_WORDS_SURFACE_READER,
   DOCGEN_READY_SURFACE_READER,
+  DOCGEN_BOUGHT_SURFACE_READER,
   DOCGEN_RULES_SURFACE_READER,
   DOCGEN_SHARE_SURFACE_READER,
   DOCGEN_PER_LINE_SURFACE_READER,
@@ -123,6 +134,12 @@ import {
   DOCGEN_PRICED_SURFACE_READER,
 } from '../../canonical-model/src/priced-supply.js';
 import {
+  compiledClockAsks,
+  withClockAsks,
+} from '../../canonical-model/src/clock-asks.js';
+import {
+  CLOCK_BREAK_SURFACE_READER,
+  readsClockBreak,
   readsTimeClock,
   TIME_CLOCK_SURFACE_READER,
 } from '../../canonical-model/src/time-clock.js';
@@ -143,11 +160,18 @@ import {
   surfacesReadLinkedRecords,
 } from '../../canonical-model/src/linked-view-filter.js';
 import {
+  NOTICE_SURFACE_READER,
+  surfacesTell,
+} from '../../canonical-model/src/notice-source.js';
+import {
   hasSource,
+  SOURCE_DAYS_SURFACE_READER,
   SOURCE_LIST_SURFACE_READER,
   surfacesListSources,
+  surfacesReachBack,
   surfacesShowFigures,
 } from '../../canonical-model/src/source-list.js';
+import { engineCatalogue } from '../../canonical-model/src/engine-sources.js';
 import {
   hasCondition,
   surfacesHaveConditions,
@@ -312,8 +336,7 @@ import {
 } from '../../canonical-model/src/surface-list.js';
 import { billingRoleBindings } from '../../canonical-model/src/billing-role-sources.js';
 import {
-  ENGINE_ACTION_SURFACE_READER,
-  hasEngineButton,
+  engineButtonsReader,
   POPUP_READER,
   compiledPopups,
 } from '../../canonical-model/src/popup-actions.js';
@@ -376,6 +399,8 @@ import {
   LAYOUT_SHOW_WHEN_SURFACE_READER,
   LAYOUT_FILL_SURFACE_READER,
   LAYOUT_PARTS_SURFACE_READER,
+  LAYOUT_SAME_NAME_SURFACE_READER,
+  asksSameName,
   holdsParts,
   REPLAYED_LAYOUT_READER,
   type SurfaceLayout,
@@ -421,11 +446,15 @@ import { LINE_CREATE_VALUES_SURFACE_FLOOR } from '../../canonical-model/src/surf
 import type { compileDocuments } from './documents.js';
 import {
   WORKFLOW_PAYLOAD_VERSION,
+  WORKFLOW_PROPOSES_SURFACE_READER,
   WORKFLOW_RUNTIME_CAPABILITY,
   WORKFLOW_SURFACE_FLOOR,
 } from '../../canonical-model/src/workflows.js';
+import { workflowGrantReaderFloor } from '../../canonical-model/src/workflow-trigger-events.js';
 import {
   assertWorkflowTriggers,
+  WorkflowGrantBindingError,
+  WorkflowTriggerBindingError,
   workflowSdkBindingDigest,
 } from './workflows.js';
 import { hasStockCountWorkflow } from './conformance.js';
@@ -1421,6 +1450,16 @@ export function lowerBaseProjectionPayloads(
       changeHistories: bindChangeHistories(verificationPackageRevision),
     };
   }
+  // GOING-OUT-1: how far ahead a date lies before a form says so.
+  if (declaresFarDates(verificationPackageRevision)) {
+    const surface = plans.find(
+      (p) => p.familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
+    )!;
+    surface.payload = {
+      ...(surface.payload as object),
+      farDates: farDatesIn(verificationPackageRevision),
+    };
+  }
   // LINK-SET-LATER S3: the types whose link may change, with every name what
   // follows from it can need.
   if (declaresLaterLink(verificationPackageRevision)) {
@@ -1603,6 +1642,10 @@ export function lowerBaseProjectionPayloads(
         generations.some((g) => g.rules !== undefined)
           ? DOCGEN_RULES_SURFACE_READER
           : DOCGEN_SURFACE_READER,
+        // LAST-RULES-1: a cost that is read from the supplier's bill.
+        generations.some((g) => g.rules?.difference?.bought !== undefined)
+          ? DOCGEN_BOUGHT_SURFACE_READER
+          : DOCGEN_SURFACE_READER,
         // INVOICE-WORDS-1: a line that says what is billed needs its reader.
         generations.some(declaresLineWords)
           ? DOCGEN_WORDS_SURFACE_READER
@@ -1617,8 +1660,10 @@ export function lowerBaseProjectionPayloads(
 export function appendWorkflowProjection(
   plans: ProjectionPayloadPlan[],
   revision: VersionedNormalizedApplicationPackage,
+  kept: readonly string[] = [],
 ): void {
   if (revision.languageVersion !== 'v6' || !revision.workflows) return;
+  const catalogue = engineCatalogue(revision);
   const operations = plans.find(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.operationCatalog,
   )!.payload;
@@ -1629,20 +1674,45 @@ export function appendWorkflowProjection(
     ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.surfaceManifest,
   )!;
   // Each member raises the floor to its own rung (B6), never "any object".
-  const triggerFloor = assertWorkflowTriggers(
-    revision.workflows,
-    plans.find(
-      ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.storageTarget,
-    )?.payload,
-    operations,
-    revision,
+  const floorOf = (some: readonly WorkflowDefinition[]) =>
+    assertWorkflowTriggers(
+      some,
+      plans.find(
+        ({ familyId }) => familyId === PROJECTION_FAMILY_IDS.storageTarget,
+      )?.payload,
+      operations,
+      revision,
+    );
+  // CODE-FLOW-1: one that rests is named, and is not there for this release.
+  const rests = (workflow: WorkflowDefinition) => {
+    if (workflowRestsBecause(revision, workflow, catalogue)) return true;
+    if (!kept.includes(workflow.workflowId)) return false;
+    try {
+      floorOf([workflow]);
+      workflowSdkBindingDigest(workflow.grants, operations, queries);
+      return false;
+    } catch (error) {
+      if (
+        error instanceof WorkflowTriggerBindingError ||
+        error instanceof WorkflowGrantBindingError
+      )
+        return true;
+      throw error;
+    }
+  };
+  const resting = revision.workflows.filter(rests);
+  const workflows = revision.workflows.filter(
+    (workflow) => !resting.includes(workflow),
   );
+  const triggerFloor = floorOf(workflows);
   surface.requiredRuntimeCapability = {
     ...surface.requiredRuntimeCapability,
     minimumVersion: Math.max(
       surface.requiredRuntimeCapability.minimumVersion,
       WORKFLOW_SURFACE_FLOOR,
       triggerFloor,
+      workflowGrantReaderFloor(workflows),
+      resting.length ? WORKFLOW_PROPOSES_SURFACE_READER : 0,
     ),
   };
   plans.push(
@@ -1653,7 +1723,7 @@ export function appendWorkflowProjection(
       {
         kind: 'workflowPayload',
         schemaVersion: WORKFLOW_PAYLOAD_VERSION,
-        workflows: revision.workflows.map((workflow) => ({
+        workflows: workflows.map((workflow) => ({
           ...workflow,
           sdkDigest: workflowSdkBindingDigest(
             workflow.grants,
@@ -1661,6 +1731,9 @@ export function appendWorkflowProjection(
             queries,
           ),
         })),
+        ...(resting.length && {
+          resting: resting.map(({ workflowId }) => workflowId),
+        }),
       },
     ),
   );
@@ -2194,7 +2267,7 @@ function operationCatalogPayload(
           : {}),
         // TIME-CLOCK: the block's Clock in or Clock out binding.
         ...('timeClock' in operation && operation.timeClock
-          ? { timeClock: operation.timeClock }
+          ? { timeClock: compiledClockAsks(original, operation.timeClock) }
           : {}),
         // WORK-LOG: the block's Add log entry binding.
         ...('workLog' in operation && operation.workLog
@@ -2216,24 +2289,35 @@ function operationCatalogPayload(
         // so the single state writer never walks the definition.
         effect: withLinkedSteps(
           linkedSteps.get(operation.operationId),
-          approval || args
-            ? {
-                ...(approval
-                  ? { approval }
-                  : { argumentFieldIds: args!.fieldIds }),
-                ...(resolvedEffect(
-                  operation.effect,
-                  packageRevision,
-                  original,
-                ) as object),
+          approval && operation.effect.kind === 'registeredCapabilityEffect'
+            ? // BILL-CONTROL-1: the act of an engine that makes the move itself.
+              {
+                approval,
+                approvedMove: approvals.acts.get(operation.operationId)!,
+                capability: operation.effect.capability,
+                kind: operation.effect.kind,
+                schemaVersion: operation.effect.schemaVersion,
               }
-            : capabilityDeclarations.operations.has(operation.operationId) &&
-                operation.effect.kind === 'registeredCapabilityEffect'
-              ? compiledCapabilityEffect(
-                  operation.effect,
-                  capabilityDeclarations.operations.get(operation.operationId)!,
-                )
-              : resolvedEffect(operation.effect, packageRevision, original),
+            : approval || args
+              ? {
+                  ...(approval
+                    ? { approval }
+                    : { argumentFieldIds: args!.fieldIds }),
+                  ...(resolvedEffect(
+                    operation.effect,
+                    packageRevision,
+                    original,
+                  ) as object),
+                }
+              : capabilityDeclarations.operations.has(operation.operationId) &&
+                  operation.effect.kind === 'registeredCapabilityEffect'
+                ? compiledCapabilityEffect(
+                    operation.effect,
+                    capabilityDeclarations.operations.get(
+                      operation.operationId,
+                    )!,
+                  )
+                : resolvedEffect(operation.effect, packageRevision, original),
         ),
         ...(progress.status === 'bound' &&
           progress.operations.has(operation.operationId) && {
@@ -2455,7 +2539,9 @@ function surfaceManifestPayload(
   const compositions = new Map(
     original.surfaces.map((surface) => [
       surface.surfaceId,
-      'composition' in surface ? surface.composition : undefined,
+      'composition' in surface
+        ? withClockAsks(original, surface.composition)
+        : undefined,
     ]),
   );
   const relationIds = new Set<string>(
@@ -2656,7 +2742,7 @@ function surfaceManifestPayload(
       ? POPUP_READER
       : 0,
     // BUTTON-ACTS-1: a button that starts an engine's action.
-    hasEngineButton(original.surfaces) ? ENGINE_ACTION_SURFACE_READER : 0,
+    engineButtonsReader(original.surfaces),
     [...compositions.values()].some((value) =>
       value?.actions.some((action) =>
         action.inputs.some((input) => input.periodFrom),
@@ -2699,6 +2785,10 @@ function surfaceManifestPayload(
     // TIME-CLOCK T7: the viewer's clock, read on the server for the viewer.
     [...compositions.values()].some((value) => readsTimeClock(value))
       ? TIME_CLOCK_SURFACE_READER
+      : 0,
+    // TIME-RULES-1: a Task that asks whether the viewer is on a break.
+    [...compositions.values()].some((value) => readsClockBreak(value))
+      ? CLOCK_BREAK_SURFACE_READER
       : 0,
     // WORK-LOG: the generic viewer value, read on the server for the viewer.
     [...compositions.values()].some((value) => readsViewer(value))
@@ -2754,10 +2844,15 @@ function surfaceManifestPayload(
     surfacesHaveConditions(original.surfaces)
       ? VIEW_CONDITION_SURFACE_READER
       : 0,
+    // BILL-CONTROL-1: likewise a view that is a file.
+    surfacesWriteFiles(original.surfaces) ? LIST_FILE_SURFACE_READER : 0,
     surfacesListSources(original.surfaces) ||
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER
       : 0,
+    // FIND-AND-NOTICE-1: an older reader refuses the view's key.
+    surfacesTell(original.surfaces) ? NOTICE_SURFACE_READER : 0,
+    surfacesReachBack(original.surfaces) ? SOURCE_DAYS_SURFACE_READER : 0,
     // BUY-FROM-LIST-1: an older reader refuses the List's new key.
     buyingOrdersDeclared(original) ? BUYING_ORDER_SURFACE_READER : 0,
     // MADE-PLAN-1: likewise the plan for made parts beside it.
@@ -2769,6 +2864,7 @@ function surfaceManifestPayload(
     hidesFillFromFile(original.surfaces) ? LAYOUT_FILL_SURFACE_READER : 0,
     declaresShowWhen(original.surfaces) ? LAYOUT_SHOW_WHEN_SURFACE_READER : 0,
     holdsParts(original.surfaces) ? LAYOUT_PARTS_SURFACE_READER : 0,
+    asksSameName(original.surfaces) ? LAYOUT_SAME_NAME_SURFACE_READER : 0,
     original.surfaces.some((s) => s.archetype === 'board')
       ? BOARD_READER
       : needsStockCountReader
@@ -3736,6 +3832,7 @@ function agentListPresets(original: VersionedNormalizedApplicationPackage) {
         // assistant asks for a Today figure of them exactly as the page does,
         // and lists none of them.
         ...(hasSource(list) ? { source: list.source.sourceId } : {}),
+        ...(list.source?.days ? { sourceDays: list.source.days } : {}),
         ...(hasSource(list) || list.views.some(hasCondition)
           ? {
               compared: list.views
@@ -4037,9 +4134,12 @@ function verificationPlanPayload(
   }
   // X30-APPROVAL-BLOCK (X5): every move that needs an approval is witnessed
   // REFUSED without a decision on a fresh record, through the real writer.
-  for (const [operationId, approval] of [
-    ...compiledApprovalBindings(packageRevision).moves,
-  ].sort(([left], [right]) => (left < right ? -1 : 1)))
+  // BILL-CONTROL-1: an engine's act needs books to run at all, so its refusal is
+  // the state writer's, tested on the engine and not witnessed here.
+  const approvalsOf = compiledApprovalBindings(packageRevision);
+  for (const [operationId, approval] of [...approvalsOf.moves]
+    .filter(([operationId]) => !approvalsOf.acts.has(operationId))
+    .sort(([left], [right]) => (left < right ? -1 : 1)))
     addScenario({
       entityId: approval.deciderResourceId,
       kind: 'moveApprovalRefusal',

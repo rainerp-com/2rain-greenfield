@@ -22,8 +22,8 @@
  * `BOOKING_OWNER_CANCELLED`; the page withholds the Tasks there).
  *
  * Not built (said in the owner's sentence, `CANCEL_EFFECT_SENTENCES.notYet`):
- * cancelling the bookings for the person (CANCEL-EFFECTS-2), stopping
- * billing cycles and withdrawing draft invoices, refusing a linked move that
+ * cancelling the bookings for the person (CANCEL-EFFECTS-2), withdrawing
+ * draft invoices, refusing a linked move that
  * does not cancel, keeping a cancelling move out of waiting rules, and
  * listing all this in the move's confirmation.
  */
@@ -253,7 +253,10 @@ export const CANCEL_EFFECT_SENTENCES = Object.freeze({
   /** Added to the owner's "This move cancels the record" sentence. */
   bookings:
     'While the record or one of its lines still has an open booking (held, confirmed or in use) the move is refused, on every route; cancel or return the bookings first. A customer decision on a link cannot make the move. Nothing can be held, confirmed or moved on a record in a state that only cancelling moves reach; a state another move also reaches can still be booked.',
+  /** CANCELLED-CHARGES-1: what it does to the charges of its price rules. */
+  charges:
+    'Charges by time and amounts that repeat stop at that moment: the time before stays owed, nothing that is billed changes and no credit is made by itself. A record that is opened again is charged on from then, never for the time between.',
   /** What a cancelling move does not do yet; the owner reads it beside the box. */
   notYet:
-    'It does not yet cancel bookings for you, stop billing cycles or withdraw draft invoices, stop a linked move that does not cancel, or keep the move out of rules that make it wait; do those by hand. Reopening a cancelled record restores nothing by itself.',
+    'It does not yet cancel bookings for you, withdraw draft invoices, stop a linked move that does not cancel, or keep the move out of rules that make it wait; do those by hand. Reopening a cancelled record restores nothing else by itself.',
 });

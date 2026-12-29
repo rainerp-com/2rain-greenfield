@@ -30,6 +30,10 @@ import {
   type RequestRuntimeViewLoadErrorCode,
 } from '@north-star/postgres-provider/request-runtime-view-service';
 
+import {
+  approvalFactRows,
+  approvalFieldLabels,
+} from '../../../packages/runtime/src/approval-card.js';
 import * as listBehavior from '../../../packages/runtime/src/list-behavior/index.js';
 import { ModuleRuntimeInterpreterError } from '../../../packages/postgres-provider/src/module-runtime-interpreter.js';
 import {
@@ -91,7 +95,6 @@ import {
 } from '../src/list-declaration.js';
 import {
   offeredSurfaceOperations,
-  renderRecordApprovals,
   renderSurfaceRuntime,
   savedPayablePrefill,
   taskRecoveryNotice,
@@ -260,41 +263,38 @@ test('navigation is emitted only from the compiled surface projection', async ()
   );
 });
 
-test('the approval worklist displays the reviewed instant and zone for a staged date-time entry', async () => {
+test('the card of a request says the reviewed instant and zone for a staged date-time entry', async () => {
   const field = 'northstar.app:field.expense_due';
-  const html = await demoEntry().run(
-    {},
-    (view) =>
-      renderRecordApprovals(
-        view,
-        [
-          {
-            approvalId: '10000000-0000-4000-8000-000000000001',
-            kind: 'change',
-            recordId: '10000000-0000-4000-8000-000000000002',
-            recordType: 'northstar.app:entity.expense',
-            companyId: '10000000-0000-4000-8000-000000000003',
-            operationId: 'northstar.app:operation.expense_update',
-            requestedBy: '10000000-0000-4000-8000-000000000004',
-            input: { patch: { [field]: { civil: '2027-01-12T09:00:00' } } },
-            resolvedDateTimes: {
-              [field]: {
-                schemaVersion: 'northstar.date-time-value/v1',
-                instant: '2027-01-12T14:00:00.000Z',
-                civil: '2027-01-12T09:00:00.000',
-                offsetSeconds: -18_000,
-                zone: 'America/Toronto',
-                tzdbVersion: '2026b',
-                zoneSource: { kind: 'perRecordIana' },
-              },
-            },
-            status: 'PENDING',
-            decidedBy: null,
-            decisionReason: null,
+  const html = await demoEntry().run({}, (view) =>
+    approvalFactRows(
+      {
+        approvalId: '10000000-0000-4000-8000-000000000001',
+        kind: 'change',
+        recordId: '10000000-0000-4000-8000-000000000002',
+        recordType: 'northstar.app:entity.expense',
+        companyId: '10000000-0000-4000-8000-000000000003',
+        operationId: 'northstar.app:operation.expense_update',
+        requestedBy: '10000000-0000-4000-8000-000000000004',
+        input: { patch: { [field]: { civil: '2027-01-12T09:00:00' } } },
+        resolvedDateTimes: {
+          [field]: {
+            schemaVersion: 'northstar.date-time-value/v1',
+            instant: '2027-01-12T14:00:00.000Z',
+            civil: '2027-01-12T09:00:00.000',
+            offsetSeconds: -18_000,
+            zone: 'America/Toronto',
+            tzdbVersion: '2026b',
+            zoneSource: { kind: 'perRecordIana' },
           },
-        ],
-        null,
-      ).html,
+        },
+        status: 'PENDING',
+        decidedBy: null,
+        decisionReason: null,
+      },
+      approvalFieldLabels(view),
+    )
+      .map(({ label, value }) => `${label}: ${value}`)
+      .join('\n'),
   );
   assert.match(
     html,
@@ -3011,7 +3011,8 @@ test('the message catalog honours the vocabulary it declares', () => {
   // HELD-SESSION-2 adds the wait for another change that was ended.
   // SMART-LIST-1 adds a list that is too much to work out at once, and one whose
   // rows nothing gives any more.
-  assert.equal(SURFACE_MESSAGE_CODES.length, 75);
+  // CODE-FLOW-1 took the five of the Approvals page with that page.
+  assert.equal(SURFACE_MESSAGE_CODES.length, 70);
 
   for (const code of SURFACE_MESSAGE_CODES) {
     const entry = SURFACE_MESSAGE_CATALOG[code];
@@ -3140,7 +3141,6 @@ test('every registered code has a raise site outside the catalog', () => {
     'surface-composition.ts',
     'surface-launcher.ts',
     'surface-runtime.ts',
-    'workflow-approvals.ts',
   ].map((name) =>
     stripComments(readFileSync(`${webRoot}/src/${name}`, 'utf8')),
   );
@@ -8199,4 +8199,54 @@ test('saved charge amounts show exact differences from quantity times unit price
     /gives &lt;other&gt; 20[.]/u,
     'the local amount depends on receipt terms',
   );
+});
+
+test('SMALL-CURES-1: a record page offers only what its reader has the right to', async () => {
+  const id = (name: string) => `northstar.fixture:operation.kettle_${name}`;
+  const binding = (
+    intent: CompiledSurfaceOperationBinding['intent'],
+    name: string,
+  ) =>
+    ({
+      intent,
+      operationId: id(name),
+      label: name,
+    }) as unknown as CompiledSurfaceOperationBinding;
+  const operations = [
+    binding('create', 'create'),
+    binding('update', 'update'),
+    binding('archive', 'archive'),
+    binding('command', 'void'),
+  ];
+  const page = { surfaceRole: 'record' } as CompiledSurfaceDefinition;
+  const offered = async (
+    may: readonly string[],
+    asked?: { readonly lines: readonly string[] },
+  ) =>
+    (
+      await offeredSurfaceOperations(
+        {} as never,
+        operations,
+        page,
+        {
+          previewTaskEligibility: async (_view, [one]) =>
+            may.includes(one!) ? 'eligible' : 'ineligible',
+        },
+        ['company'],
+        false,
+        asked,
+      )
+    ).map(({ label }) => label);
+  assert.deepEqual(await offered([], { lines: [] }), ['create']);
+  assert.deepEqual(await offered([id('void')], { lines: [] }), [
+    'create',
+    'void',
+  ]);
+  // Who writes a line of it keeps the form that writes both.
+  assert.deepEqual(
+    await offered([id('line')], { lines: [id('other'), id('line')] }),
+    ['create', 'update'],
+  );
+  // Where the company is not known the press answers, as before.
+  assert.equal((await offered([])).length, operations.length);
 });

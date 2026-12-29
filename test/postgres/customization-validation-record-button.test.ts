@@ -139,10 +139,23 @@ test(
           const open = async () => {
             const html = await post(actualUrl, button);
             assert.match(html, /<dialog open[^>]*data-task-fallback="page"/u);
-            assert.ok(
-              html.includes(operation) && html.includes(record.recordId),
+            // The press carries the record, the button and its token; the name
+            // the program gives the operation is told to nobody (SMALL-CURES-1).
+            const form = /<form class="composition-inputs"[^]*?<\/form>/u.exec(
+              html,
+            )?.[0];
+            assert.ok(form, 'the Task has no form');
+            assert.match(
+              form,
+              new RegExp(`^[^>]*action="[^"]*record=${record.recordId}&`, 'u'),
             );
-            const token = /name="taskToken" value="([^"]+)"/u.exec(html)?.[1];
+            assert.ok(
+              form.includes(
+                `name="compositionAction" value="${revision.actionId}"`,
+              ),
+            );
+            assert.ok(!html.includes(operation), 'the page names an operation');
+            const token = /name="taskToken" value="([^"]+)"/u.exec(form)?.[1];
             assert.ok(token);
             return { ...button, taskToken: token };
           };
@@ -270,8 +283,17 @@ test(
           });
           assert.match(requested, /Approval requested/u);
           const worklist = new URL('/?recordApprovals', app.baseUrl);
-          const decisions = await (
+          // Without a list of the company's own the address names the record that
+          // waits, and the record itself shows what is asked.
+          const waits = await (
             await fetch(worklist, {
+              headers: { cookie: 'northstar-demo-actor=manager' },
+            })
+          ).text();
+          assert.match(waits, /data-waits/u);
+          assert.ok(waits.includes(order.recordId));
+          const decisions = await (
+            await fetch(poUrl, {
               headers: { cookie: 'northstar-demo-actor=manager' },
             })
           ).text();
