@@ -221,8 +221,21 @@ const kit = commitment.extend({
   operation: z.enum(['hold', 'confirm', 'cancel']),
   memberOperations: z.array(id).min(1).max(20),
 });
+/** ROUTES-3B: this role of a set books what a link of the record names. While
+ * the link is empty nothing can be held, or, where the company says so, the
+ * role is left out. The writer reads the link from the locked record. */
+export const BookingSetLink = z.strictObject({
+  slotId: id,
+  relationId: id,
+  mayBeEmpty: z.boolean(),
+});
+export type BookingSetLink = z.infer<typeof BookingSetLink>;
 const exactSet = kit.extend({
   bindingVersion: z.literal('booking.exactSet/v1'),
+  /** ROUTES-3B: `changeInterval` moves all that is booked together at once,
+   * each to a time of its own. */
+  operation: z.enum(['hold', 'confirm', 'cancel', 'changeInterval']),
+  links: z.array(BookingSetLink).min(1).max(20).optional(),
   kind: z.literal('unit'),
   setId: id,
   setRevision: id,
@@ -324,14 +337,32 @@ export const ExactSetChangeInput = z.strictObject({
     .min(2)
     .max(20),
 });
-export function exactSetArguments(
-  operation: 'hold' | 'confirm' | 'cancel',
+/** ROUTES-3B: the new time of each member, as the person read it. */
+export const ExactSetTimesInput = ExactSetChangeInput.extend({
+  /** Whether the record's own two dates follow, as the person read. */
+  ownerDates: z.boolean().optional(),
+  members: z
+    .array(
+      z.strictObject({
+        ...ExactSetChangeInput.shape.members.element.shape,
+        interval,
+        reviewed: z.strictObject({ start: endpoint, end: endpoint }),
+      }),
+    )
+    .min(2)
+    .max(20),
+});
+export type ExactSetOperation = z.infer<typeof exactSet>['operation'];
+export const exactSetInput = (operation: ExactSetOperation) =>
+  operation === 'hold'
+    ? ExactSetHoldInput
+    : operation === 'changeInterval'
+      ? ExactSetTimesInput
+      : ExactSetChangeInput;
+export const exactSetArguments = (
+  operation: ExactSetOperation,
   args: unknown,
-) {
-  return (
-    operation === 'hold' ? ExactSetHoldInput : ExactSetChangeInput
-  ).safeParse(args);
-}
+) => exactSetInput(operation).safeParse(args);
 
 /** G19: assign, release or move one place of a class claim; edit stored
  * membership (owner = the class record); or book a member out for an outage,

@@ -256,6 +256,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'kind=code',
       'documentKind=label',
     ],
+    // ROUTES-3B: a set whose times change, roles that book what a link names.
+    declareBookingSet: ['times', 'links'],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
     addRecordType: ['pricedLines'],

@@ -732,34 +732,49 @@ const allOf = (
     : undefined;
 };
 
-/** The dates of the record that differ once the booking has these hours. */
-function changedOwnerDates(
+interface OwnerDate {
+  readonly fieldId: string;
+  /** The moment it is once the booking has these hours. */
+  readonly at: number;
+  readonly value: ImmutableJsonValue;
+  readonly changes: boolean;
+}
+/** Both dates of the record once the booking has these hours. */
+function ownerDatesOnce(
   declared: { readonly start: string; readonly end: string },
   interval: ImmutableJsonValue | undefined,
   live: {
     readonly agreed: { readonly start: string; readonly end: string };
     readonly zone: string | null;
   },
-): Record<string, ImmutableJsonValue> {
+): readonly OwnerDate[] {
   const typed = BookingIntervalValue.safeParse(interval);
   const { zone } = live;
   if (!typed.success || !zone) return refused('booking.invalidInterval');
-  const values: Record<string, ImmutableJsonValue> = {};
-  for (const end of ['start', 'end'] as const) {
+  return (['start', 'end'] as const).map((end) => {
     const at = resolveTypedEntry(
       typed.data[end].replace(/(\.\d{3})\d+$/u, '$1'),
       zone,
       typed.data[`${end}OffsetSeconds`],
     );
     if (at.status !== 'resolved') return refused('booking.unresolvedBoundary');
-    if (Date.parse(at.instant) !== Date.parse(live.agreed[end]))
-      values[declared[end]] = dateTimeWriteAt(
-        at.instant,
-        zone,
-      ) as unknown as ImmutableJsonValue;
-  }
-  return values;
+    return {
+      fieldId: declared[end],
+      at: Date.parse(at.instant),
+      value: dateTimeWriteAt(at.instant, zone) as unknown as ImmutableJsonValue,
+      changes: Date.parse(at.instant) !== Date.parse(live.agreed[end]),
+    };
+  });
 }
+/** The dates of the record that differ once the booking has these hours. */
+const changedOwnerDates = (
+  ...of: Parameters<typeof ownerDatesOnce>
+): Record<string, ImmutableJsonValue> =>
+  Object.fromEntries(
+    ownerDatesOnce(...of)
+      .filter(({ changes }) => changes)
+      .map(({ fieldId, value }) => [fieldId, value]),
+  );
 
 class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor {
   readonly capabilityId = BOOKING_CAPABILITY;
@@ -2165,6 +2180,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     reviewed: ImmutableJsonValue | undefined,
   ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
     const { booking } = request.definition;
+    if (booking?.bindingVersion === 'booking.exactSet/v1')
+      return this.#settleSetDates(request, command, reviewed);
     // GOING-OUT-1: a hand-over after the booked end changes them as well.
     const late = booking?.operation === 'start' && command.interval;
     const declared =
@@ -2188,20 +2205,8 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
       )
     )
       return undefined;
-    const read = await this.service.queryGateway.invoke(request.view, {
-      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-      queryId: request.readBackDefinition.queryId,
-      arguments: request.authorization.readBackArguments,
-    });
-    const record = read.records[0];
-    if (read.outcome !== 'exact' || record?.recordId !== recordId)
-      return refused();
     const values = changedOwnerDates(declared, command.interval, live);
-    const follows =
-      Object.keys(values).length > 0 &&
-      wayToEdit(request.view, booking.ownerEntity, record.values) === null;
-    if (follows !== reviewed) return refused('booking.datesReviewChanged');
-    if (!follows) return undefined;
+    if (!(await this.#datesFollow(request, values, reviewed))) return undefined;
     // Two bookings by one pair of dates: they would no longer say the same.
     const shared = rolesByDates(
       request.view,
@@ -2210,13 +2215,122 @@ class BookingCapabilityExecutor implements RegisteredCapabilityOperationExecutor
     );
     if (live.others.some((b) => shared.has(b.slotId)))
       return refused('booking.datesShared');
+    return this.#editDates(request, values);
+  }
+
+  /**
+   * ROUTES-3B: the same for a set whose times change: the record has one pair
+   * of dates, written once. Members that are booked by the same date have to
+   * get the same moment, and nothing else on the record may be booked by it.
+   */
+  async #settleSetDates(
+    request: Execution,
+    command: Readonly<Record<string, ImmutableJsonValue>>,
+    reviewed: ImmutableJsonValue | undefined,
+  ): Promise<((client: PoolClient) => Promise<void>) | undefined> {
+    const { booking } = request.definition;
+    if (!booking || booking.operation !== 'changeInterval') return undefined;
+    const slots = new Map(
+      parsePinnedOperationCatalog(
+        request.view.projections.operation.payload,
+      ).flatMap((op) =>
+        'booking' in op && op.booking
+          ? [[op.operationId, op.booking.slotId] as const]
+          : [],
+      ),
+    );
+    const members = (Array.isArray(command.members) ? command.members : [])
+      .filter(object)
+      .map((member) => ({
+        slotId: slots.get(String(member.operationId)) ?? refused(),
+        bookingId: member.bookingId,
+        bookingRevision: member.bookingRevision,
+        interval: member.interval as ImmutableJsonValue | undefined,
+      }));
+    const dated = members.flatMap((member) => {
+      const declared = ownerDatesOf(request.view, member.slotId);
+      return declared ? [{ ...member, declared }] : [];
+    });
+    if (!dated.length) return undefined;
+    if (typeof reviewed !== 'boolean')
+      return refused('booking.datesReviewRequired');
+    const { recordId } = request.input as { readonly recordId: string };
+    const { bookings, zone } = await this.#ownerBookings(
+      request,
+      booking,
+      recordId,
+      request.authorization.legalEntityReadScopeIds,
+    );
+    const once = new Map<string, OwnerDate>();
+    for (const member of dated) {
+      const live = bookings.find((b) => b.bookingId === member.bookingId);
+      // It moved on: the writer answers alone, as for one booking.
+      if (!live || live.revision !== member.bookingRevision) return undefined;
+      for (const date of ownerDatesOnce(member.declared, member.interval, {
+        ...live,
+        zone,
+      })) {
+        const known = once.get(date.fieldId);
+        if (known && known.at !== date.at)
+          return refused('booking.datesShared');
+        once.set(date.fieldId, {
+          ...date,
+          changes: date.changes || known?.changes === true,
+        });
+      }
+    }
+    const values = Object.fromEntries(
+      [...once.values()]
+        .filter(({ changes }) => changes)
+        .map(({ fieldId, value }) => [fieldId, value]),
+    );
+    if (!(await this.#datesFollow(request, values, reviewed))) return undefined;
+    const shared = rolesByDates(request.view, '', Object.keys(values));
+    const follows = new Set(dated.map(({ bookingId }) => bookingId));
+    if (bookings.some((b) => shared.has(b.slotId) && !follows.has(b.bookingId)))
+      return refused('booking.datesShared');
+    return this.#editDates(request, values);
+  }
+
+  /** Whether the record's dates follow, which is what the person read. */
+  async #datesFollow(
+    request: Execution,
+    values: Readonly<Record<string, ImmutableJsonValue>>,
+    reviewed: boolean,
+  ): Promise<boolean> {
+    const { recordId } = request.input as { readonly recordId: string };
+    const read = await this.service.queryGateway.invoke(request.view, {
+      schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+      queryId: request.readBackDefinition.queryId,
+      arguments: request.authorization.readBackArguments,
+    });
+    const record = read.records[0];
+    if (read.outcome !== 'exact' || record?.recordId !== recordId)
+      return refused();
+    const follows =
+      Object.keys(values).length > 0 &&
+      wayToEdit(
+        request.view,
+        request.definition.booking!.ownerEntity,
+        record.values,
+      ) === null;
+    if (follows !== reviewed) return refused('booking.datesReviewChanged');
+    return follows;
+  }
+
+  /** These dates, by the record's own edit in the booking's transaction. */
+  #editDates(
+    request: Execution,
+    values: Readonly<Record<string, ImmutableJsonValue>>,
+  ): (client: PoolClient) => Promise<void> {
+    const { recordId } = request.input as { readonly recordId: string };
     const [company] = request.authorization.legalEntityReadScopeIds;
     const { editOwnerDates } = request;
     if (!company || !editOwnerDates) return refused();
     if (
       !ownerDatesUpdate(
         parsePinnedOperationCatalog(request.view.projections.operation.payload),
-        booking.ownerEntity,
+        request.definition.booking!.ownerEntity,
         Object.keys(values),
       )
     )
