@@ -15,12 +15,12 @@
         {
           "file": "test/unit/button-link.test.ts",
           "name": "a value that is none, or that this person may not choose, is left empty in one same sentence",
-          "expected": "deepStrictEqual|deep-equal"
+          "expected": "cannot be used here"
         },
         {
           "file": "test/unit/button-link.test.ts",
           "name": "somebody of another company is offered nothing of the first one",
-          "expected": "deepStrictEqual|deep-equal"
+          "expected": "cannot be used here"
         }
       ]
     },
@@ -54,7 +54,12 @@
         {
           "file": "test/unit/button-link.test.ts",
           "name": "a link fills every kind of ask and gives the form, never the review, whatever is filled in",
-          "expected": "x"
+          "expected": "\"kind\":\"review\""
+        },
+        {
+          "file": "test/unit/button-link.test.ts",
+          "name": "a value that is none, or that this person may not choose, is left empty in one same sentence",
+          "expected": "cannot be used here"
         }
       ]
     }
