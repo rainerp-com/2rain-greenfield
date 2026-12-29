@@ -100,7 +100,7 @@
         {
           "file": "test/postgres/program-door.test.ts",
           "name": "the answering login leaves no trail row, yes or approval in the name of a person",
-          "expected": "Missing expected rejection: a key"
+          "expected": "error: 'a key'"
         }
       ]
     },
