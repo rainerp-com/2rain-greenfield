@@ -184,9 +184,9 @@ test(
               }),
               'succeeded',
             );
-            assert.equal(
+            assert.match(
               await w.relink(order, await w.grower('here')),
-              'MODULE_APPROVED_AMOUNT_KEPT',
+              /would change what that approval goes by/u,
               'what the shop said yes to stays',
             );
           },
@@ -242,7 +242,7 @@ test(
             assert.equal(await w.decide(sam, old), 'stale');
             assert.equal(await w.press(waits), REQUIRED);
             await w.ask(waits);
-            assert.deepEqual(await steps(waits), [1, 2]);
+            assert.deepEqual(await steps(waits), [1]);
           },
         );
 

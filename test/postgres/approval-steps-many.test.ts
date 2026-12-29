@@ -40,9 +40,15 @@ test(
         await client.query(
           `CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS id FROM generate_series(1, 10000)`,
         );
+        const { rows: columns } = await client.query<{ name: string }>(
+          `SELECT quote_ident(attname) AS name FROM pg_attribute
+            WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attname <> 'record_id'`,
+          [table],
+        );
+        const others = columns.map(({ name }) => name).join(', ');
         await client.query(
-          `INSERT INTO ${table} SELECT (jsonb_populate_record(r, jsonb_build_object('record_id', m.id))).*
-             FROM ${table} r, many m WHERE r.record_id = $1`,
+          `INSERT INTO ${table} (record_id, ${others})
+           SELECT m.id, ${others} FROM ${table} r, many m WHERE r.record_id = $1`,
           [order],
         );
         await client.query(

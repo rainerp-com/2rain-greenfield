@@ -26,7 +26,9 @@ import {
   parsePinnedOperationCatalog,
   SEMANTIC_OPERATION_REQUEST_VERSION,
 } from '../../packages/runtime/src/semantic-operation-gateway.js';
+import { parseCustomizationPatch } from '../../packages/customization/src/index.js';
 import { COMPANY, worldOver } from '../agent/agent-world.js';
+import { installableRelease } from './combined-business.js';
 import {
   field,
   inOrder,
@@ -104,6 +106,39 @@ export interface KilnWorld {
   stored(order: string): Promise<readonly string[]>;
 }
 
+/** The company's design with its two roles, as an installed release. */
+export const kilnRelease = (steps: readonly unknown[]) =>
+  installableRelease(
+    [
+      ...KILN_DESIGN,
+      { kind: 'requireApproval', entity: KILN, action: 'Agree' },
+      { kind: 'requireApproval', entity: TRIAL, action: 'Pass' },
+      ...['Shop', 'Books'].map((label) => ({
+        kind: 'saveStaffRole',
+        role: {
+          roleKey: label.toLowerCase(),
+          label,
+          applicationPermissions: [
+            permission('custom_kiln_order_approve_agree'),
+            permission('custom_kiln_order_action_agree'),
+            permission('custom_kiln_order_read'),
+            permission('custom_kiln_order_lines_read'),
+            permission('custom_grower_read'),
+            permission('custom_glaze_trial_approve_pass'),
+            permission('custom_glaze_trial_action_pass'),
+            permission('custom_glaze_trial_read'),
+            permission('legal_entity_read'),
+          ],
+        },
+      })),
+      ...steps,
+    ].map((patch) => {
+      const parsed = parseCustomizationPatch(patch);
+      assert.ok(parsed.status === 'parsed', JSON.stringify(parsed));
+      return parsed.patch;
+    }),
+  );
+
 export async function withKilns(
   name: string,
   work: (world: KilnWorld) => Promise<void>,
@@ -116,8 +151,17 @@ export async function withKilns(
         databaseUrl: `postgresql://${String(connection.user)}@${String(connection.host)}:${String(connection.port)}/${String(connection.database)}`,
         tenantSlug: name,
       };
-      const app = await startComposedApplication({ ...options, port: 0 });
-      const opened = await openCustomizeService(options);
+      // Installed as one release; what a test changes later is published.
+      const compiledApplication = kilnRelease(steps);
+      const app = await startComposedApplication({
+        ...options,
+        compiledApplication,
+        port: 0,
+      });
+      const opened = await openCustomizeService({
+        ...options,
+        compiledApplication,
+      });
       const runtimePool = new pg.Pool({
         ...connection,
         max: 6,
@@ -152,34 +196,6 @@ export async function withKilns(
           'manager',
           async (view) => [view.tenantId, view.environmentId],
         );
-        await publish([
-          ...KILN_DESIGN,
-          { kind: 'requireApproval', entity: KILN, action: 'Agree' },
-          { kind: 'requireApproval', entity: TRIAL, action: 'Pass' },
-        ]);
-        for (const label of ['Shop', 'Books'])
-          await publish([
-            {
-              kind: 'saveStaffRole',
-              role: {
-                roleKey: label.toLowerCase(),
-                label,
-                applicationPermissions: [
-                  permission('custom_kiln_order_approve_agree'),
-                  permission('custom_kiln_order_action_agree'),
-                  permission('custom_kiln_order_read'),
-                  permission('custom_kiln_order_lines_read'),
-                  permission('custom_grower_read'),
-                  permission('custom_glaze_trial_approve_pass'),
-                  permission('custom_glaze_trial_action_pass'),
-                  permission('custom_glaze_trial_read'),
-                  permission('legal_entity_read'),
-                ],
-              },
-            },
-          ]);
-        if (steps.length) await publish(steps);
-
         /** Each made record's type, by its local name. */
         const types = new Map<string, string>();
         const typeOf = (recordId: string) => types.get(recordId)!;
@@ -360,14 +376,29 @@ export async function withKilns(
                   { [relation('custom_glaze_trial_grower')]: of },
                 ),
               change,
-              relink: async (order, to) =>
-                world
-                  .invoke(`${typeOf(order)}_set_grower`, {
+              // By the door a person has for it: read, then confirmed.
+              relink: (order, to) =>
+                viewAs('manager', async (view) => {
+                  const ask = {
+                    entityId: `${NS}:entity.${typeOf(order)}`,
                     recordId: order,
-                    expectedRevision: await revision(typeOf(order), order),
-                    target: to,
-                  })
-                  .then((result) => String(result.outcome), code),
+                    relationId: relation(`${typeOf(order)}_grower`),
+                    company: COMPANY,
+                    to,
+                  };
+                  const seen = await app.runtime.linkChanges.preview(view, ask);
+                  if (!('confirmation' in seen) || !seen.confirmation)
+                    return JSON.stringify(seen);
+                  const done = await app.runtime.linkChanges.confirm(view, {
+                    ...ask,
+                    ...seen.confirmation,
+                    takes: [],
+                    requestKey: randomUUID(),
+                  });
+                  return done.kind === 'changed'
+                    ? 'succeeded'
+                    : JSON.stringify(done);
+                }),
               press,
               async ask(order, who = buyer) {
                 const input = {
