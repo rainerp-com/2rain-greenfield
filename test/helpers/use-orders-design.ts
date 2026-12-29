@@ -3,8 +3,9 @@
  * before the built-in orders, slips, invoices and bills went. That design is
  * frozen in `test/fixtures/orders-design`: it never ships and is never edited.
  * It is kept because the posting code still recognises those records, and goes
- * with the last of that code. The list of tests that use it MAY ONLY SHRINK;
- * `test/architecture/built-in-orders-exit.test.ts` counts it.
+ * with the last of that code. The list of tests that use it MAY ONLY LOSE LINES:
+ * `test/architecture/frozen-design-users.json`, which
+ * `test/architecture/built-in-orders-exit.test.ts` holds.
  *
  * Reads of the release folder answer from the frozen one, in this process and
  * in the processes a test starts. Nothing in the application knows of this.

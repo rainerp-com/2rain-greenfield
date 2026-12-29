@@ -15,5 +15,6 @@ RULE ZERO: no page, block or engine is made here; every record a test stands on 
 | 4 workflow rights | New `workflow-own-start-grants`: for a workflow started by "a record is created" and one by "moved on", a role gained later widens nothing, a write does not outlive the automation's rights, only a person's Retry moves a stopped run. | 5 of 5 |
 | 4 period lock | `period-lock-commands` runs on the application as it ships; only its import went. | 1 of 1 |
 | 5 what ships | New `shipped-design-censuses`: every right by record type and its exact binding; every field that may change without a yes, by name (91). New `stored-release-reads-shipped`: live releases keep opening, with stored answers of the shipped design. The others say "frozen" in the test's name. | 2 of 2 and 9 of 9; the renamed files 159 of 159 |
+| 6 the frozen design | `test/architecture/frozen-design-users.json` names the 446 tests that stand on it, found over every import and every server a test starts. It may only lose lines. `period-lock-commands` and `statement-groups` left it. | `built-in-orders-exit` 8 of 8; `statement-groups` 7 of 7 on what ships |
 
 The read named three red contract tests; there were 35. The other 32 read the release file as a history of releases, and it holds one release now: cured in the one helper they share.
