@@ -54,7 +54,7 @@
         {
           "file": "test/postgres/bill-first-beside.test.ts",
           "name": "each clause of the check at the end",
-          "expected": "passes"
+          "expected": "a line with a cost is not on the bill"
         }
       ]
     },
