@@ -13,6 +13,7 @@ import {
   outsidePagesOf,
   outsideViewsOf,
   sharedRecordPermissionId,
+  OTHERS_LINES_LEFT_OUT,
 } from '../../packages/canonical-model/src/index.js';
 import { documentFieldMembers } from '../../packages/customization/src/field-member-draft.js';
 import { documentPaperPermission } from '../../packages/canonical-model/src/documents.js';
@@ -1311,13 +1312,17 @@ test('a record of another customer that a line names is not shown', async () => 
 });
 
 test('a link to a customer shows the customer of the page and no other', async () => {
-  const { who, settled } = await benSees(null, [
+  const { who, settled, html } = await benSees(null, [
     { settled_with: w.ben.worker },
     { settled_with: w.ana.worker },
     {},
   ]);
   assert.match(who!, /^Ben /u);
-  assert.deepEqual(settled, [who, GONE, GONE]);
+  // The line that names another customer is left out, and it is said that there
+  // are more; one that names none is theirs, for the record is.
+  assert.deepEqual(settled, [who, GONE]);
+  assert.match(html, /There are more\. Ask us\./u);
+  assert.ok(html.includes(OTHERS_LINES_LEFT_OUT));
 });
 
 test('a record that could name a customer and names none is not shown', async () => {
