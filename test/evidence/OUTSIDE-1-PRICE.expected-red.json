@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "packet": "OUTSIDE-1",
+  "entries": [
+    {
+      "name": "outside-price-unknown-is-zero",
+      "claim": "A part whose price is not known leaves no total; it never counts as 0 (silent harm: an order told too cheap).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "one === null || one === 'none' ? [] : [one]",
+      "replacement": "one === null || one === 'none' ? [] : [one.cents === undefined ? { ...one, cents: 0n, shown: { ...one.shown, amount: '0.00', currency: 'CAD' } } : one]",
+      "test": {
+        "files": ["test/postgres/price-of-time-lines.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-lines.test.ts",
+          "name": "one of its prices is missing: the others are told, and no total",
+          "expected": "CAD 720.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-part-one-currency",
+      "claim": "Two price rules of one part in two currencies give no amount of it (silent harm: dollars of two countries added).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "      why.add('Its price rules use two currencies.');",
+      "replacement": "      why.delete('');",
+      "test": {
+        "files": ["test/postgres/price-of-time-currencies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-currencies.test.ts",
+          "name": "of one part: no amount of that part",
+          "expected": "Hose: USD 47.00|Hose: CAD 47.00"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-total-one-currency",
+      "claim": "Parts in two currencies are never added to one total (silent harm: a total in a currency it is not).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "if (shown.some((part) => part.currency !== currency))",
+      "replacement": "if (shown.some(() => false))",
+      "test": {
+        "files": ["test/postgres/price-of-time-currencies.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-currencies.test.ts",
+          "name": "of two parts: each by itself, and no total",
+          "expected": "two currencies are added"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-may-read",
+      "claim": "Whoever may not read the prices is told so and nothing else; the second guard still keeps every amount back.",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "if (!(await mayRead(view, company, family)))",
+      "replacement": "if (!(await Promise.resolve(true)))",
+      "test": {
+        "files": ["test/postgres/price-of-time-meter.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-meter.test.ts",
+          "name": "without the prices nothing is told",
+          "expected": "Not everything on this record is shown to you"
+        }
+      ]
+    },
+    {
+      "name": "outside-price-meter-named",
+      "claim": "A rule that also goes by a meter has no price beforehand (silent harm: the use still to come told as nothing).",
+      "file": "packages/postgres-provider/src/price-of-time.ts",
+      "original": "const meters = metersOf(view, rule);",
+      "replacement": "const meters = null as ReturnType<typeof metersOf>;",
+      "test": {
+        "files": ["test/postgres/price-of-time-meter.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/price-of-time-meter.test.ts",
+          "name": "the meter is named, and there is no amount",
+          "expected": "a meter is left unsaid"
+        }
+      ]
+    }
+  ]
+}
