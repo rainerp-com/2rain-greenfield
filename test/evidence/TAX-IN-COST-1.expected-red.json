@@ -76,12 +76,22 @@
         {
           "file": "test/postgres/tax-in-cost.test.ts",
           "name": "F4. the paper says 8.41",
-          "expected": "purchase_price_variance"
+          "expected": "stands on goods of this item"
         },
         {
           "file": "test/postgres/tax-in-cost.test.ts",
           "name": "G. sent back and credited: the tax leaves too",
           "expected": "\\+ +accrued_liability: 4800"
+        },
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "the goods are locked for tax alone, at Issue and at the void",
+          "expected": "4800"
+        },
+        {
+          "file": "test/postgres/tax-in-cost.test.ts",
+          "name": "G. the void is the exact mirror, once",
+          "expected": "4800"
         }
       ]
     },
