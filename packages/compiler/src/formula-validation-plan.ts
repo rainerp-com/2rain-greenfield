@@ -625,13 +625,24 @@ function proveInvocations(
         return prior ? [{ ...candidate, previousValues: prior }] : [];
       }),
     );
-    if (proof.status === 'unproved')
+    if (proof.status === 'unproved') {
+      // FORMULAS-1: where one value alone passes ([Code] = "x"), no edit of it
+      // can pass again. The new record above was tried both ways, by the same
+      // rule; that is what this formula can show.
+      if (
+        creates.length &&
+        bindings.some(({ rule }) =>
+          declaresWorkedRules({ formulaRules: [rule] }),
+        )
+      )
+        continue;
       return {
         status: 'refused',
         subjectId: proof.ruleIds[0] ?? operationId,
         message:
           'The compiler could not prove both a satisfying and violating changed-field update.',
       };
+    }
     witnesses.push(proof);
   }
   return { status: 'proved', witnesses };

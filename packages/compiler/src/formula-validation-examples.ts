@@ -52,10 +52,7 @@ function collectBounds(
         for (const fieldId of derivedOperandIds(left.expression)) {
           const fieldBounds = bounds.get(fieldId) ?? [];
           for (const value of written)
-            fieldBounds.push({
-              select: value.kind === 'integer' ? 'textLength' : 'value',
-              value,
-            });
+            fieldBounds.push({ select: 'value', value });
           bounds.set(fieldId, fieldBounds);
         }
         return;

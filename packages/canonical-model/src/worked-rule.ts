@@ -174,42 +174,56 @@ export function workedRefusal(
 
 /**
  * The values written in a formula, near which an example that passes and one
- * that does not are looked for: numbers, texts, dates, and a day some days
- * from today.
+ * that does not are looked for: numbers and what lies beyond them, texts and
+ * texts that hold them, dates, and a day some days from today. An edit has to
+ * change something and still pass, so each comes with a second one like it.
  */
 export function writtenValues(
   term: DerivedTerm,
   today: string,
 ): readonly ValidationScalar[] {
   const found: ValidationScalar[] = [];
-  const day = Date.parse(`${today}T00:00:00Z`);
+  const number = (value: string) =>
+    found.push({
+      kind: 'decimal',
+      value,
+      precision: 38,
+      scale: Math.min(value.split('.')[1]?.length ?? 0, 18),
+      currency: null,
+      unit: null,
+    });
+  const text = (value: string) => found.push({ kind: 'text', value });
+  const moved = (from: string, days: number) => {
+    const at = Date.parse(`${from}T00:00:00Z`) + days * 86_400_000;
+    const value = new Date(at).toISOString().slice(0, 10);
+    if (/^\d{4}-/u.test(value)) found.push({ kind: 'date', value });
+  };
   const look = (one: DerivedTerm): void => {
     if (one.kind === 'decimalLiteral') {
-      const scale = one.value.split('.')[1]?.length ?? 0;
-      found.push({
-        kind: 'decimal',
-        value: one.value,
-        precision: 38,
-        scale: Math.min(scale, 18),
-        currency: null,
-        unit: null,
-      });
-      const days = Number(one.value);
-      if (Number.isInteger(days) && Math.abs(days) <= 3_660)
-        for (const moved of [days, -days])
-          found.push({
-            kind: 'date',
-            value: new Date(day + moved * 86_400_000)
-              .toISOString()
-              .slice(0, 10),
-          });
-      if (/^\d{1,4}$/u.test(one.value))
-        found.push({ kind: 'integer', value: one.value });
+      number(one.value);
+      const whole = Number(one.value);
+      if (Number.isSafeInteger(whole) && Math.abs(whole) < 1e12)
+        for (const beyond of [whole + 9, whole - 9, whole * 3 + 1])
+          number(String(beyond));
+      if (Number.isInteger(whole) && Math.abs(whole) <= 3_660)
+        for (const days of [whole, -whole, whole + 30, -whole - 30])
+          moved(today, days);
+      if (/^\d{1,3}$/u.test(one.value) && whole > 0 && whole <= 400) {
+        text('A'.repeat(whole));
+        text('B'.repeat(whole));
+        text('C'.repeat(whole + 1));
+      }
     }
     if (one.kind === 'textLiteral' && one.value !== '')
-      found.push({ kind: 'text', value: one.value });
+      for (const like of [
+        one.value,
+        one.value.toLowerCase(),
+        `${one.value} x`,
+        `x ${one.value}`,
+      ])
+        text(like);
     if (one.kind === 'dateLiteral')
-      found.push({ kind: 'date', value: one.value });
+      for (const days of [0, 30, -30]) moved(one.value, days);
     childrenOf(one).forEach(look);
   };
   look(term);

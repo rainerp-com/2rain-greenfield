@@ -1,6 +1,14 @@
 import { SavedAddressSchema } from '@north-star/canonical-model';
 import { UNREAD_TOTALS } from '../../../packages/canonical-model/src/made-totals.js';
-import type { DerivedTerm } from '../../../packages/canonical-model/src/line-totals-schema.js';
+import { FORMULA_FAULT_SENTENCES } from '../../../packages/canonical-model/src/formula-functions.js';
+import {
+  evaluateDerivedField,
+  termOperandKeys,
+  termReadsToday,
+  type CompiledDerivedField,
+  type CompiledDerivedTotal,
+  type DerivedTerm,
+} from '../../../packages/canonical-model/src/line-totals.js';
 import { readCivilDate } from '../../../packages/runtime/src/civil-date.js';
 import type {
   ImmutableJsonValue,
@@ -317,6 +325,82 @@ export function totalText(
   return suffix ? `${shown} ${suffix}` : shown;
 }
 
+type Worked = Pick<
+  CompiledDerivedField,
+  | 'expression'
+  | 'precision'
+  | 'scale'
+  | 'absentAs'
+  | 'valueType'
+  | 'options'
+  | 'pricing'
+>;
+const workedByView = new WeakMap<
+  RequestRuntimeView,
+  ReadonlyMap<string, Worked>
+>();
+/** FORMULAS-1: every value this release works out, by its field. */
+function workedIn(view: RequestRuntimeView): ReadonlyMap<string, Worked> {
+  let worked = workedByView.get(view);
+  if (!worked) {
+    const { operations = [] } = (view.projections.operation?.payload ??
+      {}) as unknown as {
+      readonly operations?: readonly {
+        readonly inputContract?: {
+          readonly derivedFields?: readonly CompiledDerivedField[];
+        };
+      }[];
+    };
+    const { queries = [] } = (view.projections.query?.payload ??
+      {}) as unknown as {
+      readonly queries?: readonly {
+        readonly derivedTotals?: readonly CompiledDerivedTotal[];
+      }[];
+    };
+    worked = new Map<string, Worked>([
+      ...operations
+        .flatMap(({ inputContract }) => inputContract?.derivedFields ?? [])
+        .map((one) => [one.fieldId, one] as const),
+      ...queries
+        .flatMap(({ derivedTotals }) => derivedTotals ?? [])
+        .map((one) => [one.fieldId, one] as const),
+    ]);
+    workedByView.set(view, worked);
+  }
+  return worked;
+}
+
+/**
+ * FORMULAS-1: why a worked-out value is empty, where something went wrong and
+ * the page itself holds every value the formula reads. Whoever is not shown
+ * one of them is told nothing, and neither is anybody where the formula reads
+ * a linked record or the day: the page did not read those.
+ */
+function whyEmpty(
+  view: RequestRuntimeView,
+  record: SemanticRecordDto,
+  fieldId: string,
+): string | null {
+  const worked = workedIn(view).get(fieldId);
+  if (
+    !worked ||
+    worked.pricing ||
+    termReadsToday(worked.expression) ||
+    ![...termOperandKeys(worked.expression)].every((key) =>
+      Object.hasOwn(record.values, key),
+    )
+  )
+    return null;
+  try {
+    const outcome = evaluateDerivedField(worked, record.values);
+    return outcome.kind === 'absent' && outcome.why
+      ? FORMULA_FAULT_SENTENCES[outcome.why]
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Presents a stored value by its compiled field kind; shared with declared Lists. */
 export function displayFieldValue(
   view: RequestRuntimeView,
@@ -329,6 +413,14 @@ export function displayFieldValue(
   // MADE-PLAN-1: a total that has no value says why.
   const unread = value === null ? record.unreadTotals?.[fieldId] : undefined;
   if (unread) return UNREAD_TOTALS[unread];
+  if (value === null) {
+    const why = whyEmpty(view, record, fieldId);
+    if (why) return `Cannot be worked out. ${why}`;
+  }
+  // FORMULAS-1: a yes/no or a date that is worked out at the look.
+  const gives = workedIn(view).get(fieldId)?.valueType;
+  if (gives === 'yesNo' && typeof value === 'boolean')
+    return value ? 'Yes' : 'No';
   // A logical dateTime prints its capture in record zone (ADR-0087).
   const recorded = recordZoneText(value);
   if (recorded !== null) return recorded;
@@ -376,7 +468,8 @@ export function displayFieldValue(
         : value.replace(/(\.\d*?[1-9])0+$|\.0+$/u, '$1');
     return suffix ? `${shown} ${suffix}` : shown;
   }
-  const measure = field ? undefined : totalMeasure(view, fieldId);
+  const measure =
+    field || gives !== undefined ? undefined : totalMeasure(view, fieldId);
   if (measure && typeof value === 'string')
     return totalText(measure, value, record);
   const result = record.displayValues?.[fieldId] ?? text(value);
@@ -386,7 +479,10 @@ export function displayFieldValue(
     /^-?\d+\.\d+$/.test(result)
   )
     return result.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
-  const civil = readCivilDate(field?.kind, result);
+  const civil = readCivilDate(
+    field?.kind ?? (gives === 'date' ? 'dateFieldType' : undefined),
+    result,
+  );
   if (civil)
     return new Intl.DateTimeFormat('en', {
       dateStyle: 'medium',
@@ -415,6 +511,9 @@ export function valueInFile(
   fieldId: string,
   value: ImmutableJsonValue,
 ): string {
+  // FORMULAS-1: no file brings a worked-out yes/no in, so it leaves as words.
+  if (typeof value === 'boolean' && workedIn(view).has(fieldId))
+    return value ? 'Yes' : 'No';
   if (typeof value !== 'string') return JSON.stringify(value);
   const field = presentedField(view, fieldId);
   if (field?.kind === 'enumFieldType') {
