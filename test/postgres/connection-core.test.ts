@@ -636,6 +636,7 @@ test('connection core: storage, walls and the nothing-twice rules', async (t) =>
                 { t: t1, e: env, p: reader },
                 'SELECT platform.connection_set_status($1,$2,$3,2)',
                 [companyA, conn, 'paused'],
+                false,
               ),
               /connection\.denied/,
               'a member without the configure permission turned one off',

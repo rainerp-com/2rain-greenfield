@@ -1140,6 +1140,11 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.workflow_may_stop': ['platform.workflow_may_stop()', []],
       'platform.workflow_stop_run': ['platform.workflow_stop_run($1)', [some]],
       // DOOR-1: who makes and ends the key of a program, and sees what it was refused.
+      // And who says the yes that turns a connection of any kind on.
+      'north_star_internal.connection_staff_authority': [
+        "north_star_internal.connection_staff_authority($1,$2,nullif(current_setting('north_star.principal_id',true),'')::uuid,$3,'connectionActivate','activate','{}')",
+        [tenantId, environmentId, w.west],
+      ],
       'north_star_internal.connection_owner': [
         'north_star_internal.connection_owner($1)',
         [w.west],
