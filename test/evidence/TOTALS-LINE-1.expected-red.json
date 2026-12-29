@@ -16,7 +16,7 @@
         {
           "file": "test/postgres/totals-line.test.ts",
           "name": "Ben opens his own figure and his own list",
-          "expected": "Ann"
+          "expected": "'Not shown'"
         }
       ]
     },
@@ -52,6 +52,11 @@
         {
           "file": "test/postgres/totals-line.test.ts",
           "name": "no figure, no name and no count without the right",
+          "expected": "200"
+        },
+        {
+          "file": "test/postgres/totals-line.test.ts",
+          "name": "a total of such totals stays closed to him",
           "expected": "200"
         }
       ]

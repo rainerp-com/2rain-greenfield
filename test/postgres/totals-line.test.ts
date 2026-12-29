@@ -325,7 +325,7 @@ test(
           const { status, text } = await html(
             at(BEACON, beacon, { open: field(`${BEACON}_tonnage`) }),
           );
-          assert.equal(status, 403, text.slice(0, 400));
+          assert.equal(status, 403);
           assert.match(text, /Not shown to you\./u);
           assert.doesNotMatch(text, /Ann|Bee|Cod|Dab|28\.75|\d+ records/u);
         },
