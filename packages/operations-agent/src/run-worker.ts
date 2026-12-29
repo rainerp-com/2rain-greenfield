@@ -17,7 +17,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ImmutableJsonValue } from '../../runtime/src/request-runtime-view.js';
 import { isRecord } from './catalog.js';
 import { agentPreamble, systemPrompt } from './loop.js';
-import { SpendMeter, type ModelPrices } from './metering.js';
+import {
+  estimateInputTokens,
+  MINIMUM_CALL_OUTPUT_TOKENS,
+  SpendMeter,
+  type ModelPrices,
+} from './metering.js';
 import type { ModelAdapter, ToolCall } from './model.js';
 import { planConfirmationClasses } from './risk.js';
 import { aiMay, type AiLimit, type AiMay } from './run-rights.js';
@@ -177,6 +182,14 @@ const KEPT_CHAT_TOOLS = Object.freeze([
   ...OPERATIONS_AGENT_TOOLS,
   ...CHAT_TOOLS,
 ]);
+
+/** In millionths: the first call of a chat with these words, priced as the cap is. */
+const leastOfCall = (prices: ModelPrices, system: string) =>
+  Math.ceil(
+    estimateInputTokens({ system, tools: KEPT_CHAT_TOOLS, conversation: [] }) *
+      Math.max(prices.input, prices.cacheWrite, prices.cacheRead) +
+      MINIMUM_CALL_OUTPUT_TOKENS * prices.output,
+  );
 
 /** The process ends: nothing new is begun, and another worker goes on. */
 class Closing extends Error {
@@ -392,7 +405,9 @@ class Work {
     private readonly closing: AbortSignal,
     private readonly tell: (event: LiveEvent) => void,
   ) {
-    this.#chats = new RunChats(hand, store, digest);
+    this.#chats = new RunChats(hand, store, digest, (request) =>
+      this.#toBegin(request),
+    );
   }
 
   /** Read again from the store, because something was thrown away. */
@@ -831,6 +846,22 @@ class Work {
     );
   }
 
+  async #offered(person: RunPerson) {
+    const { request } = this.hand.talk;
+    if (this.#model?.request !== request)
+      this.#model = { request, offered: await person.model(request) };
+    return this.#model.offered;
+  }
+
+  /** Two calls of the model by a chat like this one, at the most they may cost. */
+  async #toBegin(request: string): Promise<number> {
+    const person = await this.#open();
+    const offered = await this.#offered(person);
+    const prices = 'unavailable' in offered ? null : person.prices(offered);
+    if (this.#system === null) await this.#preamble(null);
+    return prices ? 2 * leastOfCall(prices, this.#system! + request) : 0;
+  }
+
   async #ask(): Promise<boolean> {
     const { hand } = this;
     const { talk } = hand;
@@ -840,12 +871,7 @@ class Work {
         'turn-limit',
         'Stopped: this took too many steps. Tell me how to go on.',
       );
-    if (this.#model?.request !== talk.request)
-      this.#model = {
-        request: talk.request,
-        offered: await person.model(talk.request),
-      };
-    const { offered } = this.#model;
+    const offered = await this.#offered(person);
     if ('unavailable' in offered)
       return this.#answer('unavailable', offered.unavailable);
     if (this.#system === null) await this.#preamble(null);

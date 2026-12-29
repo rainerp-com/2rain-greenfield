@@ -1230,8 +1230,8 @@ export const ASSISTANT_PANEL_STYLESHEET_HREF = registerStaticAsset(
   true,
 );
 
-const TOGGLE = (placement: 'inline' | 'floating') =>
-  `<button type="button" class="assistant-toggle assistant-toggle--${placement}" data-assistant-toggle aria-expanded="false" aria-controls="assistant-panel">Assistant<span class="assistant-badge" data-assistant-badge hidden></span></button>`;
+const TOGGLE = (placement: 'inline' | 'floating', kept: boolean) =>
+  `<button type="button" class="assistant-toggle assistant-toggle--${placement}" data-assistant-toggle aria-expanded="false" aria-controls="assistant-panel">Assistant${kept ? '<span class="assistant-badge" data-assistant-badge hidden></span>' : ''}</button>`;
 
 /** Where the shell's top bar puts its account menu: the toggle sits before it. */
 const SHELL_ACCOUNT = '<details class="shell-account">';
@@ -1282,7 +1282,7 @@ export function withAssistantPanel<
           '<div class="app-shell"',
           '<div class="ledger-viewport"><div class="app-shell"',
         )
-        .replace(SHELL_ACCOUNT, `${TOGGLE('inline')}${SHELL_ACCOUNT}`)
+        .replace(SHELL_ACCOUNT, `${TOGGLE('inline', kept)}${SHELL_ACCOUNT}`)
     : result.html;
   const index = html.lastIndexOf('</body>');
   const markup = PANEL_MARKUP(kept);
@@ -1300,6 +1300,6 @@ export function withAssistantPanel<
     : approvals;
   return {
     ...result,
-    html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating')}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,
+    html: `${html.slice(0, index)}${inShell && html.includes('<div class="ledger-viewport">') ? '</div>' : ''}<link rel="stylesheet" href="${ASSISTANT_PANEL_STYLESHEET_HREF}">${inShell ? '' : TOGGLE('floating', kept)}${panel}<script data-assistant-script>${ASSISTANT_PANEL_SCRIPT}</script>${html.slice(index)}`,
   };
 }

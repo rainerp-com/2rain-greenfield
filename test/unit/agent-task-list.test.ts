@@ -13,6 +13,11 @@ import {
   type TaskList,
   type TaskRefusalCode,
 } from '../../packages/operations-agent/src/task-list.js';
+import {
+  readTaskBoard,
+  taskListId,
+  type KeptTasks,
+} from '../../packages/operations-agent/src/task-board.js';
 
 const play = (events: readonly TaskEvent[], list = NO_TASKS): TaskList =>
   events.reduce(applyTaskEvent, list);
@@ -107,4 +112,57 @@ test('no circles, no unknown tasks, not twice, not without end', () => {
     added('more'),
     'tooMany',
   );
+});
+
+test('a task moves in the list, and what comes first is taken first', () => {
+  const moved = (taskId: string, before: string | null): TaskEvent => ({
+    kind: 'moved',
+    taskId,
+    before,
+  });
+  assert.deepEqual(ids(play([moved('c', 'a')], THREE)), ['c', 'a', 'b']);
+  assert.deepEqual(ids(play([moved('a', null)], THREE)), ['b', 'c', 'a']);
+  assert.deepEqual(ids(freeTasks(play([moved('c', 'a')], THREE))), ['c', 'a']);
+  refused(THREE, moved('a', 'a'), 'unknownTask');
+  refused(THREE, moved('a', 'gone'), 'unknownTask');
+  refused(THREE, moved('gone', null), 'unknownTask');
+});
+
+test('the board reads words and tasks together, over a full list too', async () => {
+  const lists = new Map<string, KeptTasks>();
+  const board = () =>
+    readTaskBoard('ann', 'west', [...lists.keys()], (id) =>
+      Promise.resolve(lists.get(id) ?? null),
+    );
+  const first = await board();
+  assert.deepEqual(first.tasks, []);
+  assert.notEqual(first.newIn, taskListId('bob', 'west', 1));
+  assert.notEqual(first.newIn, taskListId('ann', 'east', 1));
+  const word = (taskId: string, what: string, body: string | null) => ({
+    taskId,
+    what,
+    body,
+  });
+  lists.set(first.newIn, {
+    tasks: play([ends('dropped', 'a', null)], THREE),
+    words: [word('a', 'title', null), word('b', 'title', 'Tell them')],
+  });
+  const { tasks, newIn } = await board();
+  assert.equal(newIn, first.newIn);
+  assert.deepEqual(
+    tasks.map(({ title, waitsFor, stuck }) => [title, waitsFor, stuck]),
+    [
+      ['A task that was erased', [], false],
+      ['Tell them', ['a'], true],
+      ['A task that was erased', [], false],
+    ],
+  );
+  lists.set(first.newIn, {
+    tasks: play(Array.from({ length: TASK_LIMIT }, (_, i) => added(String(i)))),
+    words: [],
+  });
+  const next = await board();
+  assert.equal(next.newIn, taskListId('ann', 'west', 2));
+  lists.set(next.newIn, { tasks: play([added('new')]), words: [] });
+  assert.equal((await board()).tasks.length, TASK_LIMIT + 1);
 });

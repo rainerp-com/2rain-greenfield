@@ -158,3 +158,36 @@ test('a long talk is read in whole events', async () => {
     words.map(({ body }) => (body as { text: string }).text),
   );
 });
+
+test('what another chat wrote is shown with its name, and is not the person', () => {
+  const talk = new RunTalk();
+  const told = { text: 'Find the truck', from: 'Hospital', to: 'Truck' };
+  talk.take([
+    { seq: 1, what: 'title', body: 'Truck' },
+    {
+      seq: 2,
+      what: 'told',
+      fromRunId: 'lead',
+      body: { ...told, toRunId: 'me', as: 'opened', company: 'West' },
+    },
+  ]);
+  assert.deepEqual(
+    [talk.title, talk.openedBy, talk.company],
+    ['Truck', 'Hospital', 'West'],
+  );
+  assert.deepEqual(talk.shown, [
+    { type: 'heard', runId: 'lead', name: 'Hospital', text: 'Find the truck' },
+  ]);
+  const [heard] = talk.unread({ unread: 1 });
+  assert.deepEqual(
+    [heard!.kind, heard!.said, heard!.from],
+    ['told', null, { runId: 'lead', name: 'Hospital' }],
+  );
+  // Its own answer to that chat is on the screen already.
+  const answer = { ...told, toRunId: 'lead', as: 'answer' };
+  talk.take([{ seq: 3, what: 'told', body: answer }]);
+  assert.equal(talk.reported, true);
+  assert.equal(talk.shown.length, 1);
+  talk.take([{ ...given('more', 3), seq: 4 }]);
+  assert.equal(talk.reported, false);
+});

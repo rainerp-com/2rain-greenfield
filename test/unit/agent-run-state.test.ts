@@ -589,3 +589,12 @@ test('killed at any moment of a job of 20 deeds: each is done once, none is lost
   // One for taking the run, three for each deed, one for the end.
   assert.equal(moments, 2 + deeds * 3);
 });
+
+test('a new name changes nothing of what comes next, whatever the run does', () => {
+  const at = (run: RunState) => play([{ kind: 'named' }], run);
+  const asked = begun(yesFor('A'), { kind: 'slept', until: 'one' });
+  const stopping = play([{ kind: 'stopAsked' }], begun());
+  const over = play([{ kind: 'ended', end: 'stopped' }], stopping);
+  for (const run of [begun(), asked, stopping, over])
+    assert.deepEqual(at(run), { ...run, at: at(run).at });
+});

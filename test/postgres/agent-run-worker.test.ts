@@ -231,6 +231,12 @@ const mortalStore = (store: RunStore, life: Life): RunStore => ({
   stopHelpers: (held) => life.lives(() => store.stopHelpers(held)),
   words: (held, after, most) =>
     life.lives(() => store.words(held, after, most)),
+  chats: (held, most) => life.lives(() => store.chats(held, most)),
+  taskLists: (held) => life.lives(() => store.taskLists(held)),
+  tasks: (held, listId) => life.lives(() => store.tasks(held, listId)),
+  tell: (...asked) => life.does(() => store.tell(...asked)),
+  beginHelper: (...asked) => life.does(() => store.beginHelper(...asked)),
+  changeTasks: (...asked) => life.does(() => store.changeTasks(...asked)),
 });
 
 /** The same product, with something done around each call of the gateway. */
@@ -353,6 +359,30 @@ class Page {
       await new Promise((done) => setTimeout(done, 25));
     }
     return assert.fail('it never came to rest');
+  }
+
+  /** Asks for something and has the answer, without looking at a chat. */
+  async get(action: string, body: object = {}) {
+    const response = await this.post(action, body);
+    return {
+      status: response.status,
+      ...((response.status === 204 ? {} : await response.json()) as {
+        id?: string;
+        text?: string;
+        chats?: { id: string; name: string; group: string; now: string }[];
+        tasks?: { taskId: string; title: string; state: string }[];
+      }),
+    };
+  }
+
+  /** What one chat shows, until it rests. */
+  async watch(conversation: string, after = 0): Promise<Card[]> {
+    const response = await this.post('watch', { conversation, after });
+    assert.equal(response.status, 200);
+    return (await response.text())
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Card);
   }
 
   decide(conversation: string, card: Card, approve: boolean) {
@@ -498,7 +528,7 @@ test('the worker of the AI on the real gateway', async (t) => {
           }
         assert.ok(
           performance.now() - began < 20_000,
-          `it does not come to rest: ${JSON.stringify(runStanding(run))}`,
+          `it does not come to rest: ${JSON.stringify([run, troubles.map(String)])}`,
         );
         await new Promise((done) => setTimeout(done, 10));
       }
@@ -556,7 +586,9 @@ test('the worker of the AI on the real gateway', async (t) => {
         for (const asks of [false, true])
           await t.test(asks ? 'with a yes' : 'at once', async () => {
             const limitId = asks
-              ? await limits('manager', (them) => them.add(ASK_BEFORE_ORDERS))
+              ? await limits('manager', (them) =>
+                  them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
+                )
               : null;
             const done: string[] = [];
             try {
@@ -597,13 +629,11 @@ test('the worker of the AI on the real gateway', async (t) => {
                     onTrouble: () => undefined,
                   }),
                 );
-                await come(runId, () => life.dead);
-                await first.close();
+                await come(runId, () => life.dead).finally(() => first.close());
                 const second = life.dead
                   ? createAssistantRuns(options(adapter(answers)))
                   : null;
-                const run = await come(runId);
-                await second?.close();
+                const run = await come(runId).finally(() => second?.close());
                 assert.equal(
                   await orders(reference),
                   '1 order, 2 lines',
@@ -639,7 +669,7 @@ test('the worker of the AI on the real gateway', async (t) => {
 
       await t.test('an open yes survives a restart', async () => {
         const limitId = await limits('manager', (them) =>
-          them.add(ASK_BEFORE_ORDERS),
+          them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
         );
         const before = await process(adapter(answers));
         const { id, card } = await before.page().untilCard('order PATIENT');
@@ -855,7 +885,9 @@ test('the worker of the AI on the real gateway', async (t) => {
           const never = { ...ASK_BEFORE_ORDERS, how: 'never' } as const;
           const app = await process(adapter(answers));
           try {
-            const limitId = await limits('manager', (them) => them.add(never));
+            const limitId = await limits('manager', (them) =>
+              them.add({ ...never, limitId: randomUUID() }),
+            );
             const { answer } = await app.page().whole('order FORBIDDEN');
             assert.match(
               String(answer.text),
@@ -888,6 +920,7 @@ test('the worker of the AI on the real gateway', async (t) => {
               limitId ??= await limits('manager', (them) =>
                 them.add({
                   ...never,
+                  limitId: randomUUID(),
                   recordTypeIds: [`${NS}:entity.purchase_order_line`],
                 }),
               );
@@ -923,7 +956,7 @@ test('the worker of the AI on the real gateway', async (t) => {
             COMPANY,
           );
           const mine = await limits('manager', (them) =>
-            them.add(ASK_BEFORE_ORDERS),
+            them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
           );
           const code = (work: Promise<unknown>) =>
             work.then(
@@ -931,7 +964,8 @@ test('the worker of the AI on the real gateway', async (t) => {
               (error: { code?: string }) => error.code ?? String(error),
             );
           for (const change of [
-            (them: Limits): Promise<unknown> => them.add(ASK_BEFORE_ORDERS),
+            (them: Limits): Promise<unknown> =>
+              them.add({ ...ASK_BEFORE_ORDERS, limitId: randomUUID() }),
             (them: Limits): Promise<unknown> => them.lift(mine),
           ]) {
             // The AI employee, with every right of its owner, for that owner.
@@ -955,7 +989,7 @@ test('the worker of the AI on the real gateway', async (t) => {
           for (const [pool, statement] of [
             [
               working,
-              `SELECT platform.agent_limit_add('${COMPANY}',NULL,NULL,'ask',false,NULL,NULL)`,
+              `SELECT platform.agent_limit_add('${COMPANY}',gen_random_uuid(),NULL,NULL,'ask',false,NULL,NULL)`,
             ],
             [
               working,
@@ -982,6 +1016,343 @@ test('the worker of the AI on the real gateway', async (t) => {
               statement,
             );
           assert.deepEqual(await limits('manager', (them) => them.list()), []);
+        },
+      );
+
+      // ------------------------------------------- chats among themselves
+
+      const call = (name: string, input: object = {}): Asked => ({
+        name,
+        input,
+      });
+      /** "lead X" opens a chat for X and says what came of it; "job X" is X. */
+      const together = (what: Seen): Asked[] | string => {
+        const told = /"text":"job (\S+?)"/u.exec(what.said);
+        if (told)
+          return what.results.length === 0
+            ? [resolve('party', NAMES.cascade)]
+            : `found ${told[1]!}`;
+        const answer = /"text":"found (\S+?)"/u.exec(what.said);
+        if (answer) return `it says: ${answer[1]!}`;
+        const [, job] = /^lead (\S+)/mu.exec(what.said) ?? [];
+        if (!job) return `heard: ${what.said}`;
+        const [opened] = what.results;
+        if (!opened)
+          return [
+            call('chat_open', {
+              name: `Look for ${job}`,
+              request: `job ${job}`,
+            }),
+          ];
+        if (what.results.length === 1)
+          return [call('chat_wait', { chat: opened.chat })];
+        return 'the wait is over';
+      };
+
+      await t.test(
+        'a chat opens another, waits for it and has its answer; killed anywhere, once',
+        async () => {
+          const until = async (id: string) => {
+            for (const began = performance.now(); ;) {
+              const { chats } = await page.get('chats');
+              const lead = chats!.find((chat) => chat.id === id);
+              if (lead?.now === 'resting') return chats!;
+              assert.ok(
+                performance.now() - began < 20_000,
+                JSON.stringify(chats),
+              );
+              await new Promise((done) => setTimeout(done, 20));
+            }
+          };
+          const app = await process(adapter(together));
+          const page = app.page();
+          try {
+            const { id } = await page.get('say', { text: 'lead TRUCK' });
+            const chats = await until(id!);
+            const shown = (await page.history(id!))!.transcript;
+            assert.deepEqual(
+              shown.map(({ type, name, text }) => [type, name, text]),
+              [
+                ['said', undefined, 'lead TRUCK'],
+                ['told', 'Look for TRUCK', 'job TRUCK'],
+                ['heard', 'Look for TRUCK', 'found TRUCK'],
+                ['answer', undefined, 'it says: TRUCK'],
+              ],
+            );
+            const helper = chats.find(({ name }) => name === 'Look for TRUCK')!;
+            assert.deepEqual([helper.group, helper.now], ['done', 'done']);
+            const theirs = (await page.history(helper.id))!.transcript;
+            assert.deepEqual(
+              theirs.map(({ type, name, text }) => [type, name, text]),
+              [
+                ['heard', 'lead TRUCK', 'job TRUCK'],
+                ['answer', undefined, 'found TRUCK'],
+              ],
+            );
+            // Its part is done: it takes no word any more, and says where to go.
+            const more = await page.get('say', {
+              conversation: helper.id,
+              text: 'and now?',
+            });
+            assert.equal(more.status, 409);
+            assert.match(more.text!, /Go on in the chat that opened it/u);
+            // Nobody else sees any of it.
+            const others = (await app.page('manager').get('chats')).chats!;
+            assert.ok(
+              !others.some((chat) => chats.some((c) => c.id === chat.id)),
+            );
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+
+          // The process dies before or after each thing that it writes.
+          for (let until = 0; ; until += 1) {
+            const life = new Life(until);
+            const name = `KILLED${String(until)}`;
+            const first = createAssistantRuns(
+              options(adapter(together), {
+                store: mortalStore(
+                  new AgentRunWorker(working, scope, randomUUID(), LONG_AGO),
+                  life,
+                ),
+                onTrouble: () => undefined,
+              }),
+            );
+            const runId = randomUUID();
+            await asPerson('buyer', LONG_AGO, (person) =>
+              person.begin(
+                { runId, limit: 1_000_000, mayWrite: true, title: name },
+                [
+                  {
+                    what: 'said',
+                    body: {
+                      text: `lead ${name}`,
+                      page: '',
+                      screen: null,
+                      company: 'Foothills Supply',
+                    },
+                  },
+                ],
+              ),
+            );
+            await come(runId, () => life.dead).finally(() => first.close());
+            const next = createAssistantRuns(options(adapter(together)));
+            await come(runId).finally(() => next.close());
+            const words = await wordsOf(runId);
+            const told = words.filter(({ what }) => what === 'told');
+            assert.deepEqual(
+              told.map(({ body }) => (body as { text: string }).text),
+              [`job ${name}`, `found ${name}`],
+              `killed at ${String(until)}`,
+            );
+            assert.equal((await stateOf(runId)).helpers.length, 1);
+            if (!life.dead) break;
+          }
+
+          // A chat that could not pay for its own first words is not opened.
+          const poor = createAssistantRuns(options(adapter(together)));
+          const runId = randomUUID();
+          await asPerson('buyer', LONG_AGO, (person) =>
+            person.begin({ runId, limit: 500_000, mayWrite: true }, [
+              {
+                what: 'said',
+                body: {
+                  text: 'lead POOR',
+                  page: '',
+                  screen: null,
+                  company: 'Foothills Supply',
+                },
+              },
+            ]),
+          );
+          await come(runId).finally(() => poor.close());
+          assert.equal((await stateOf(runId)).helpers.length, 0);
+          assert.match(
+            JSON.stringify(await wordsOf(runId)),
+            /too little money is left in this chat/u,
+          );
+        },
+      );
+
+      await t.test(
+        'one list of tasks for the person and the chats',
+        async () => {
+          const board = (what: Seen): Asked[] | string => {
+            const [, change, title] = /^(\w+) (.+)$/mu.exec(what.said) ?? [];
+            if (what.results.length === 0) return [call('tasks_list')];
+            if (what.results.length > 1)
+              return JSON.stringify(what.results.at(-1));
+            const task = (
+              what.results[0]!.tasks as { task: string; title: string }[]
+            ).find((one) => one.title === title)?.task;
+            return [call('task_change', { change, task, title })];
+          };
+          const app = await process(adapter(board));
+          try {
+            const page = app.page();
+            const chat = async (text: string, conversation?: string) => {
+              const { id } = await page.get('say', {
+                text,
+                ...(conversation ? { conversation } : {}),
+              });
+              const now = await page.rested(id!);
+              return { id: id!, says: String(now.transcript.at(-1)!.text) };
+            };
+            const one = await chat('add Ring the yard');
+            await page.get('task', { do: 'add', title: 'Book the truck' });
+            const { tasks } = await page.get('tasks');
+            assert.deepEqual(
+              tasks!.map(({ title, state }) => [title, state]),
+              [
+                ['Ring the yard', 'open'],
+                ['Book the truck', 'open'],
+              ],
+            );
+            const [ring, truck] = tasks!.map(({ taskId }) => taskId);
+            const moved = await page.get('task', {
+              do: 'move',
+              task: truck,
+              before: ring,
+            });
+            assert.equal(moved.tasks![0]!.title, 'Book the truck');
+            assert.match(
+              (await chat('take Ring the yard', one.id)).says,
+              /"now":"taken"/u,
+            );
+            const two = await chat('take Ring the yard');
+            assert.match(two.says, /somebody has it/u);
+            assert.match(
+              (await chat('take Book the truck', one.id)).says,
+              /finish it or give it back first/u,
+            );
+            assert.match(
+              (await chat('finish Ring the yard', one.id)).says,
+              /"now":"done"/u,
+            );
+            for (const [does, state] of [
+              ['reopen', 'open'],
+              ['done', 'done'],
+              ['reopen', 'open'],
+              ['drop', 'dropped'],
+            ] as const) {
+              const after = await page.get('task', { do: does, task: ring });
+              assert.equal(
+                after.tasks!.find(({ taskId }) => taskId === ring)!.state,
+                state,
+              );
+            }
+            const twice = await page.get('task', { do: 'done', task: ring });
+            assert.equal(twice.status, 409);
+            assert.ok(twice.text);
+            const theirs = app.page('manager');
+            assert.deepEqual((await theirs.get('tasks')).tasks, []);
+            assert.equal(
+              (await theirs.get('task', { do: 'done', task: truck })).status,
+              409,
+            );
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+        },
+      );
+
+      await t.test(
+        'the list, a name, a page that looks later, and Stop all',
+        async () => {
+          const gate = Promise.withResolvers<undefined>();
+          const app = await process(
+            adapter(async (what) => {
+              if (what.said.startsWith('slow')) await gate.promise;
+              return `heard: ${what.said}`;
+            }),
+          );
+          try {
+            const page = app.page();
+            const groups = async (...ids: string[]) => {
+              const { chats } = await page.get('chats');
+              return ids.map((id) => {
+                const { name, group } = chats!.find((chat) => chat.id === id)!;
+                return `${name}: ${group}`;
+              });
+            };
+            const slow = (await page.get('say', { text: 'slow one' })).id!;
+            const quick = (await page.get('say', { text: 'quick one' })).id!;
+            await page.rested(quick);
+            assert.deepEqual(await groups(slow, quick), [
+              'slow one: working',
+              'quick one: resting',
+            ]);
+            const named = await page.get('rename', {
+              conversation: slow,
+              name: 'Trailers',
+            });
+            assert.equal(named.status, 204);
+            assert.equal(
+              (
+                await app.page('manager').get('rename', {
+                  conversation: slow,
+                  name: 'Mine',
+                })
+              ).status,
+              409,
+            );
+            assert.deepEqual(await groups(slow), ['Trailers: working']);
+            // A page that looks only now has all of it, then what comes.
+            const looking = page.watch(slow);
+            const second = page.watch(slow, 1);
+            await new Promise((done) => setTimeout(done, 200));
+            gate.resolve(undefined);
+            const entries = (events: Card[]) =>
+              events
+                .filter(({ type }) => type === 'entry')
+                .map(({ entry }) => (entry as Card).text);
+            assert.deepEqual(entries(await looking), [
+              'slow one',
+              'heard: slow one',
+            ]);
+            assert.deepEqual(entries(await second), ['heard: slow one']);
+            assert.deepEqual(troubles, []);
+          } finally {
+            await app.close();
+          }
+          const hanging = await process(
+            adapter(() => new Promise<string>(() => undefined)),
+          );
+          try {
+            const page = hanging.page();
+            const ids = await Promise.all(
+              ['a', 'b', 'c'].map(
+                async (text) => (await page.get('say', { text })).id!,
+              ),
+            );
+            const at = async (...now: string[]) => {
+              for (let tries = 0; ; tries += 1) {
+                const { chats } = await page.get('chats');
+                const mine = chats!.filter(({ id }) => ids.includes(id));
+                if (mine.every((chat) => now.includes(chat.now))) return;
+                assert.ok(tries < 400, JSON.stringify(mine));
+                await new Promise((done) => setTimeout(done, 25));
+              }
+            };
+            await at('working');
+            assert.equal((await page.get('stopAll')).status, 204);
+            await at('stopped', 'resting');
+            assert.equal(
+              (await page.get('say', { conversation: ids[0], text: 'again' }))
+                .status,
+              200,
+            );
+            await new Promise((done) => setTimeout(done, 100));
+            const { chats } = await page.get('chats');
+            assert.equal(
+              chats!.find(({ id }) => id === ids[0])!.now,
+              'working',
+            );
+          } finally {
+            await hanging.close();
+          }
         },
       );
 

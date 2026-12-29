@@ -285,6 +285,7 @@ test('the runs of the AI in the database', async (t) => {
               'settled',
               'goOn',
               'stopAsked',
+              'named',
             ])
               await assert.rejects(
                 raw(working, place, APPEND, [runId, null, 3, one(kind), HEAD]),
@@ -329,8 +330,17 @@ test('the runs of the AI in the database', async (t) => {
                 raw(pages, signedIn, sql),
                 /permission denied/u,
               );
+            // Which chats there are it sees only for a run, and that person's.
+            for (const run of ['NULL', `'${randomUUID()}'`])
+              await assert.rejects(
+                raw(
+                  working,
+                  place,
+                  `SELECT platform.agent_runs_of('${west}',${run},1)`,
+                ),
+                /agent\.unavailable/u,
+              );
             for (const sql of [
-              `SELECT platform.agent_runs_of('${west}',1)`,
               `SELECT platform.agent_run_erase('${runId}','${west}')`,
               `SELECT platform.agent_task_erase('${runId}','${west}','a')`,
             ])
@@ -683,16 +693,67 @@ test('the runs of the AI in the database', async (t) => {
               AgentRunNotThere,
             );
             assert.equal((await mine.open(a)).seq, lead.seq, 'nothing is left');
+            assert.deepEqual(
+              (await by.chats(lead)).map(({ runId }) => runId).toSorted(),
+              (await mine.list()).map(({ runId }) => runId).toSorted(),
+            );
+            // A new name is only a name: also for a chat that is worked on.
+            await mine.add(b, [
+              {
+                event: { kind: 'named' },
+                words: [{ what: 'title', body: 'C' }],
+              },
+            ]);
+            assert.equal(
+              (await by.chats(lead)).find(({ runId }) => runId === b)!.title,
+              'C',
+            );
+            chatB = await by.heard(chatB);
+            assert.equal(chatB.run.unread, 2);
+            // Told together with its own note, or neither of them.
+            const note = (no: number) =>
+              ({
+                event: {
+                  kind: 'stepBegan',
+                  no,
+                  tool: 'chat_tell',
+                  input: 'x',
+                  writes: false,
+                  yes: null,
+                },
+              }) as const;
+            await assert.rejects(
+              by.tell(lead, b, words('twice'), [note(7)]),
+              refusedAs('badStep'),
+            );
+            assert.equal((await mine.open(b)).seq, chatB.seq);
+            lead = await by.tell(lead, b, words('once'), [
+              note(1),
+              { event: { kind: 'stepEnded', no: 1, how: 'done' } },
+            ]);
+            assert.equal(lead.run.steps.length, 1);
+            chatB = await by.heard(chatB);
+            assert.equal(chatB.run.unread, 3);
 
             const helper = randomUUID();
             lead = await by.beginHelper(
               lead,
               { runId: helper, limit: 1000, mayWrite: true },
+              [{ what: 'title', body: 'Helper' }],
               words('Look at twenty'),
             );
             lead = await by.add(lead, [{ event: { kind: 'released' } }]);
             let help = (await by.claim())!;
             assert.equal(help.run.runId, helper);
+            // What it has to do is a message of the one that opened it.
+            assert.equal(help.run.unread, 1);
+            assert.deepEqual(
+              (await by.words(help)).map((w) => [w.what, w.body, w.fromRunId]),
+              [
+                ['title', 'Helper', null],
+                ['text', 'Look at twenty', a],
+              ],
+            );
             assert.equal(
               await by.claim(),
               null,
@@ -728,7 +789,12 @@ test('the runs of the AI in the database', async (t) => {
                 words: words('Move the delivery'),
               },
               { event: { kind: 'added', taskId: 'tell', after: ['move'] } },
+              { event: { kind: 'moved', taskId: 'tell', before: 'move' } },
             ]);
+            assert.deepEqual(
+              (await mine.tasks(listId))!.tasks.map(({ taskId }) => taskId),
+              ['tell', 'move'],
+            );
             assert.deepEqual(await by.taskLists(lead), [
               ...(await mine.taskLists()),
             ]);
@@ -752,7 +818,7 @@ test('the runs of the AI in the database', async (t) => {
               raw(
                 working,
                 place,
-                'SELECT platform.agent_tasks_append($1,NULL,$2,3,$3)',
+                'SELECT platform.agent_tasks_append($1,NULL,$2,4,$3)',
                 [
                   listId,
                   hasNot.run.runId,
@@ -772,9 +838,20 @@ test('the runs of the AI in the database', async (t) => {
             );
             // The chat that had it is over: another one may have it.
             await finish(has, by);
-            assert.equal((await mine.tasks(listId))!.tasks[0]!.state, 'open');
-            await take(hasNot, 'move');
-            await by.changeTasks(hasNot, listId, [
+            assert.equal((await mine.tasks(listId))!.tasks[1]!.state, 'open');
+            const taken = await take(hasNot, 'move');
+            const steps = taken.run.steps.length;
+            await assert.rejects(
+              by.changeTasks(
+                taken,
+                listId,
+                [{ event: { kind: 'done', taskId: 'move' } }],
+                [note(steps + 5)],
+              ),
+              refusedAs('badStep'),
+            );
+            assert.equal((await mine.tasks(listId))!.tasks[1]!.state, 'taken');
+            await by.changeTasks(taken, listId, [
               { event: { kind: 'done', taskId: 'move' } },
             ]);
             assert.equal(await mine.eraseTask(listId, 'move'), 1);
@@ -783,7 +860,7 @@ test('the runs of the AI in the database', async (t) => {
               [
                 list.words[0]!.body,
                 list.words[0]!.erased,
-                list.tasks[0]!.state,
+                list.tasks[1]!.state,
               ],
               [null, true, 'done'],
             );
@@ -796,7 +873,9 @@ test('the runs of the AI in the database', async (t) => {
             await assert.rejects(mine.erase(open), /agent\.stopFirst/u);
             await finish((await by.claim())!, by);
             const before = (await mine.open(a)).run;
-            assert.equal(await mine.erase(a), 4);
+            // Its title and its words; what it wrote to B, twice; the title
+            // of its helper and what that one had to do.
+            assert.equal(await mine.erase(a), 6);
             assert.deepEqual((await mine.open(a)).run, before);
             assert.ok((await mine.words(a)).every((w) => w.erased && !w.body));
             assert.ok((await mine.words(helper)).every((w) => w.erased));

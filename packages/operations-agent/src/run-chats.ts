@@ -256,6 +256,8 @@ export class RunChats {
     private readonly hand: ChatHand,
     private readonly store: ChatStore,
     private readonly digest: (value: unknown) => string,
+    /** What a chat that is opened for this needs at least, in millionths. */
+    private readonly least: (request: string) => Promise<number>,
   ) {}
 
   #entries(
@@ -351,9 +353,17 @@ export class RunChats {
     const { hand } = this;
     const { run, talk } = hand;
     const working = run.helpers.filter((h) => h.state === 'working').length;
-    // Each gets the same, and one part stays here to put it together.
-    const limit = Math.floor(
-      runLeft(run) / Math.max(2, RUN_LIMITS.helpers + 1 - working),
+    // Each gets the same, and one part stays here to put it together; but never
+    // so little that it could not even begin.
+    const half = Math.floor(runLeft(run) / 2);
+    const least = await this.least(request);
+    if (least > half)
+      throw new Not(
+        'too little money is left in this chat for another one: do it here, or tell the person',
+      );
+    const limit = Math.max(
+      least,
+      Math.floor(runLeft(run) / Math.max(2, RUN_LIMITS.helpers + 1 - working)),
     );
     const runId = randomUUID();
     await hand.reach((held) =>
