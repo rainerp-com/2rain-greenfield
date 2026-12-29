@@ -402,7 +402,8 @@ wholeTest(
     // For an hour after it was written down an owner sees the copies already.
     await w.prepare(w.ana, w.west, 'customer');
     await w.make();
-    assert.deepEqual(await copied(w), [hers, machine].sort());
+    const inWest = 'a copy of a record nobody is let in for';
+    assert.deepEqual(await copied(w), [hers, machine].sort(), inWest);
     const door = await w.openFor();
     await w.make();
     assert.deepEqual(await copied(w), [hers, machine].sort());
@@ -448,7 +449,11 @@ wholeTest(
     await ended(w, ann.access);
     assert.equal(await w.theirPicture(door, ann.session, hers), null);
     await w.make();
-    assert.deepEqual(await copied(w), [his]);
+    assert.deepEqual(
+      await copied(w),
+      [his],
+      'a copy stays when nobody is left',
+    );
     ann = await w.again(a, ann);
     await w.make();
     assert.ok(await w.theirPicture(door, ann.session, hers));
@@ -468,6 +473,7 @@ wholeTest(
         wholeTable(HOUSE).entityId,
       ),
       [],
+      'an access of another restore number counts',
     );
   },
 );
@@ -606,6 +612,7 @@ wholeTest(
     assert.equal(
       conditionOf(which).replace(several, several.replace('ANY($7)', '$7')),
       conditionOf(read),
+      'the worker and the reader ask different conditions',
     );
     const guard = (source: string) =>
       source.slice(

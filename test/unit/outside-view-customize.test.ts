@@ -10,6 +10,7 @@ import {
   costPartsOf,
   costsAfter,
   formerCostsShown,
+  leftOutNote,
   LINES_NOBODY_TELLS,
   newFormerCostProblem,
   NO_FORMER_COSTS,
@@ -1427,6 +1428,13 @@ test('that a total counts lines that are left out is said only where both are so
   const both = made(asked, view([name, VALUE], [what]));
   // The approver; everyone, a new view and this one in the form; the reader.
   assert.deepEqual(told(both), [1, 0, 1, 1, [VALUE]]);
+  // What staff read beside the lines of the preview, by what is bound.
+  const by = { [relation(`${TASK}_asked_by`)]: 'a list' };
+  assert.equal(
+    leftOutNote(by, [VALUE]),
+    `${OTHERS_LINES_LEFT_OUT} ${TOTAL_COUNTS_ALL}`,
+  );
+  assert.equal(leftOutNote(by, undefined), OTHERS_LINES_LEFT_OUT);
   // A number that people type, or that is filled from another number.
   assert.deepEqual(told(both, null), [0, 0, 0, 0, null]);
   assert.deepEqual(told(both, field(`${JOB}_estimate`)), [0, 0, 0, 0, null]);
