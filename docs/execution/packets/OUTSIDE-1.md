@@ -50,18 +50,19 @@ record kept or failed told as empty, or read one by one; five reads of all compa
 copies, exchanges, bills, one percentage, amounts named, record numbers, price notes, linked costs, gone links.
 Former costs, without it: carried on, buttons, fill, step, exchange, bill, mark-up, the saved change; on the database: offers
 kept over a rollback, the preview's word, the refusal. Another customer: by a record's link, a line's, itself, none, several.
-
-## Gates (laptop)
-- After the join with main 002999c562, passed: 30 unit files of the joined code (customer B, the first-call limit, reader
-  numbers, both outside files, the colour rule), the first half of the typecheck, `regen-shared --check`; the page measured
-  at 390 and 768 wide, no finding. After its colours became the shared ones only the colour rule and that measure ran.
-- **Still to run on this join:** the second half of the typecheck, eslint, prettier on all, the architecture suite,
-  language coverage (4 GB for Node), the full CI, and on PostgreSQL `outside-preview`, `outside-former-costs`, `role-reads`.
-- Only before it: `paper-names`, `record-parts-rows`, `charge-so-far`, 1,834 pairs of blocks, Chromium. Never: the demo.
-
+## Gates
+Laptop, after the join: 30 unit files, the page measured at 390 and 768; after its colours, the colour rule and measure.
+Cloud: PostgreSQL `outside-preview` 30/30, `outside-former-costs` 4/4, `role-reads` 12/12; units `outside-page` 13,
+ledger 24, `customization` 80, `-upgrade` 149, `-ai-draft` 18; coverage, typecheck, eslint, prettier, regen: green.
+Shards 850, 851 left a gap: now 848, 849 (open branches use these too: the last join renumbers). Reachability 25/25.
+Architecture 469 of 474 before that; **four need a real Docker:** the three "matrix pre-lock guard / refuses to start"
+tests and "matrix lock and legacy-process waits fail busy". Not run since the join: pairs of blocks, Chromium, full CI.
+**RED, not changed: `check-expected-red.sh`**, `SERVICE-DUE-1` `due-company-boundary` (company separation) quotes a
+line this packet rewrote (`dueStorage`). Tried unpushed: the check is OK and the control runs red, restored 15/15, with
+``"original": "entity.legalEntity ? `${alias}.legal_entity_id = $1::uuid`"`` and
+`"replacement": "entity.legalEntity ? '$1::uuid IS NOT NULL'"`. **Put this in before the full CI.**
 ## Review
 Each part was read once (revise) and fixed, but for design section 10 and the Limits. Former costs, other customers: unread.
-
 ## Limits
 - **Offered, and guarded only by the sentence about amounts:** "Actual received unit cost" of receipt lines,
   "Unit cost" of bill lines; "Unit price" of a purchase line, which its form fills with the standard
@@ -72,7 +73,6 @@ Each part was read once (revise) and fixed, but for design section 10 and the Li
   when read are not, nor a type with two sets of stages. A linked field is one link away; an item held as a number has none.
 - One can look as one of the first 50 customers; a part shows 24 records, a record 100 lines, and says if more. A picture is
   sent as large as it was put in. "May be changed later" on the link to the customer and a view by it refuse each other.
-
 ## Undo: take the page or the view off, or roll the release back. Test (five minutes, in the demo):
 1. Customize, a type you made: add a yes-or-no field "Show on the site"; make it live; say yes on two. "Show outside",
    that type, to everyone: a name, two fields, "Show on the site"; make it live. "New page for everyone": a name,

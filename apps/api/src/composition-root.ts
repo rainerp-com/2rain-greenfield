@@ -388,6 +388,7 @@ export async function startComposedApplication(
         returnCredit: runtime.returnCredit,
         stockDifferences: runtime.stockDifferences,
         chargesSoFar: runtime.chargesSoFar,
+        priceOfTime: runtime.priceOfTime,
         // TICK-ACT-1: only a design an installer put there has such a button.
         tickRun: runtime.tickRun,
         documentSends: runtime.documentSends,

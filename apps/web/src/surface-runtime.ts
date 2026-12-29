@@ -32,6 +32,7 @@ import {
   answersOfRecord,
   type EngineRecordAt,
   type FiguresOfRecord,
+  type PriceOfTimeGateway,
   type SourceRowsOfRecord,
 } from './engine-answers/index.js';
 import { LEFT_EMPTY_INPUT } from '../../../packages/canonical-model/src/starting-value-schema.js';
@@ -1757,6 +1758,8 @@ export interface SurfaceRuntimeGateways {
   readonly ratePrices?: RatePriceGateway;
   /** RUNNING-CHARGE-2: the charge so far of the records a page shows. */
   readonly chargesSoFar?: ChargeSoFarGateway;
+  /** OUTSIDE-1: what the agreed time of a record comes to. */
+  readonly priceOfTime?: PriceOfTimeGateway;
   /** MARK-SENT-1: what was recorded about sending an issued document. */
   readonly documentSends?: DocumentSendGateway;
   /** MONEY-ASKS-1: what a void said, and what it makes due again. */
@@ -20131,7 +20134,7 @@ export async function renderOutsidePreview(
         : '';
   return Object.freeze({
     html: outsideDocument({ title }, company.label, shown, {
-      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience === 'customer' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
+      note: `Preview. Nobody outside can open this page. You see it with your own rights${kept ? ', so not everything is shown' : ''}.${page.audience !== 'everyone' && !customer ? ' It is for a signed-in customer: choose whose page to look at.' : ''}${costNote}`,
       choices: [
         ...(companies.length > 1
           ? [

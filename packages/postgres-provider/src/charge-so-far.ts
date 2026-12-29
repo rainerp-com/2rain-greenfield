@@ -199,7 +199,7 @@ function generateOf(view: RequestRuntimeView, quoteQueryId: string) {
 
 /** Every query one price rule's review reads through: its quote, the billed
  * record, a parent it takes values from, and the use it bills by. */
-function ruleReads(
+export function ruleReads(
   view: RequestRuntimeView,
   bindings: NonNullable<ReturnType<typeof billingPlansIn>[number]['bindings']>,
 ): string[] {
@@ -419,33 +419,36 @@ function pageWork(now: () => number) {
   };
 }
 
+/** Every read an amount rests on must be the viewer's own to make: asked here,
+ * before any is made, so a page never records a denial per row. */
+export async function maySeeReads(
+  queryGateway: SemanticQueryGateway,
+  view: RequestRuntimeView,
+  queries: readonly string[],
+  documentTypes: readonly string[],
+  company: string,
+): Promise<boolean> {
+  const eligible = async (queryId: string) =>
+    (await queryGateway.previewEligibility(view, queryId, company)) ===
+    'eligible';
+  for (const query of queries) if (!(await eligible(query))) return false;
+  // READ-RIGHT-1: the query that reads the type. Any other it has (its
+  // bookings) says nothing about who may see its amounts.
+  for (const entityId of documentTypes) {
+    const read = pinnedRecordReadQuery(view, entityId);
+    if (!read?.legalEntityScope || !(await eligible(read.queryId)))
+      return false;
+  }
+  return true;
+}
+
 export function chargesSoFar(
   pool: Pool,
   queryGateway: SemanticQueryGateway,
   /** A clock that only goes forward. */
   now: () => number = () => performance.now(),
 ) {
-  /** Every read the figure rests on must be the viewer's own to make: asked
-   * here, before any is made, so a page never records a denial per row. */
-  async function maySee(
-    view: RequestRuntimeView,
-    queries: readonly string[],
-    documentTypes: readonly string[],
-    company: string,
-  ): Promise<boolean> {
-    const eligible = async (queryId: string) =>
-      (await queryGateway.previewEligibility(view, queryId, company)) ===
-      'eligible';
-    for (const query of queries) if (!(await eligible(query))) return false;
-    // READ-RIGHT-1: the query that reads the type. Any other it has (its
-    // bookings) says nothing about who may see its amounts.
-    for (const entityId of documentTypes) {
-      const read = pinnedRecordReadQuery(view, entityId);
-      if (!read?.legalEntityScope || !(await eligible(read.queryId)))
-        return false;
-    }
-    return true;
-  }
+  const maySee = maySeeReads.bind(null, queryGateway);
 
   /** HIRE-CORRECT-1: what each rule is owed for the booking that stands, once
    * its use is what is asked about, for one who may read the invoices. */
@@ -1139,17 +1142,13 @@ export function chargesSoFar(
         return refusedCell(tooManyLines());
       try {
         await refuseStoppedCharge({
-          pool,
-          queryGateway,
           view,
           storage,
-          issued,
           entity,
           company: company!,
           recordId: record.recordId,
           expectedRevision: record.revision,
           tenantScope: scope,
-          days: false,
           precondition: family.operation.precondition,
           ...(anyStage && { anyStage: true }),
           onClient: (run) => withTrustedRequestRead(pool, context, run),

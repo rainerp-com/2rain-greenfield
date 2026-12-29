@@ -185,6 +185,7 @@ async function figures(
   const found = await gateways.figuresOfRecord(view, {
     company,
     recordId: record.recordId,
+    revision: record.revision,
     figureIds,
   });
   return found.length

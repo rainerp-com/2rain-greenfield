@@ -929,13 +929,26 @@ export interface ChargeReviewReads {
   readonly admit?: () => Promise<void>;
 }
 
+type ChargeStopReads = Pick<
+  ChargeReviewReads,
+  | 'view'
+  | 'storage'
+  | 'entity'
+  | 'company'
+  | 'recordId'
+  | 'expectedRevision'
+  | 'tenantScope'
+  | 'precondition'
+  | 'anyStage'
+  | 'onClient'
+>;
 /**
  * Whether a record as it stands now may be charged at all: the first sentence
  * of these stops the review of its charges, so Generate, its preview, the
  * charge so far, "Ready to bill" and its press all get the same answer.
  */
 const CHARGE_STOPS: readonly ((
-  o: ChargeReviewReads,
+  o: ChargeStopReads,
 ) => Promise<string | null>)[] = [stageStop, agreedStop];
 /**
  * BOOKED-STAGES-1 (review B2): the record's stage. Generate reads it in its own
@@ -945,7 +958,7 @@ const CHARGE_STOPS: readonly ((
  * got there first. Every route to Generate, its preview included, runs through
  * here. A read that asks what an amount would be (`anyStage`) is not stopped.
  */
-async function stageStop(o: ChargeReviewReads): Promise<string | null> {
+async function stageStop(o: ChargeStopReads): Promise<string | null> {
   const limit = chargeStagesOf(o.precondition);
   if (limit === null || o.anyStage) return null;
   const column = o.entity.columns.find(
@@ -981,7 +994,7 @@ async function stageStop(o: ChargeReviewReads): Promise<string | null> {
  * STAGE-BILLS-1: a record with an agreed total owes that total and what is
  * extra to it, never its charges as well, whichever button or list asks.
  */
-async function agreedStop(o: ChargeReviewReads): Promise<string | null> {
+async function agreedStop(o: ChargeStopReads): Promise<string | null> {
   const total = await o.onClient((client) =>
     withModuleRuntimeRole(client, () =>
       agreedTotalOf(
@@ -1000,7 +1013,7 @@ export const stoppedSentence = (error: unknown): string | null =>
 export const isChargeStopped = (error: unknown): boolean =>
   stoppedSentence(error) !== null;
 export async function refuseStoppedCharge(
-  o: ChargeReviewReads,
+  o: ChargeStopReads,
   stops = CHARGE_STOPS,
 ): Promise<void> {
   for (const stop of stops) {
