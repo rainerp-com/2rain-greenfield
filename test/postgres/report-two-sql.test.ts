@@ -32,19 +32,43 @@ import type { SourceStatement } from '../../packages/postgres-provider/src/sourc
 import { withEphemeralPostgres } from '../helpers/postgres.js';
 
 const NS = 'invented.bakery:column.';
-const NAMES = ['loaf', 'shop', 'day', 'unit', 'many', 'coin', 'worth'];
+const NAMES = [
+  'loaf',
+  'shop',
+  'day',
+  'unit',
+  'many',
+  'coin',
+  'worth',
+  'recipe',
+  'recipe_name',
+  'recipe_code',
+];
 const sourceOf = (local: string, label: string): ProvidedSource => ({
   provider: 'invented.bakery',
   sourceId: `invented.bakery:source.${local}`,
   label,
   row: 'one tray',
   columns: [
-    ...(['loaf', 'shop', 'unit', 'coin'] as const).map((name) => ({
+    ...(
+      ['loaf', 'shop', 'unit', 'coin', 'recipe_name', 'recipe_code'] as const
+    ).map((name) => ({
       columnId: `${NS}${name}`,
       label: name,
       value: { kind: 'text' as const },
       empty: true as const,
     })),
+    {
+      columnId: `${NS}recipe`,
+      label: 'recipe',
+      value: {
+        kind: 'record',
+        typeIds: ['invented.bakery:entity.recipe'],
+        title: { columnId: `${NS}recipe_name` },
+        code: { columnId: `${NS}recipe_code` },
+      },
+      empty: true,
+    },
     {
       columnId: `${NS}day`,
       label: 'day',
@@ -87,7 +111,10 @@ const NOW = {
   boundary: '00:00',
 };
 type Tray = Partial<Record<(typeof NAMES)[number], string | null>>;
-const statement = (text: string, values: unknown[]): SourceStatement => ({
+const statement = (
+  text: string,
+  values: unknown[],
+): Extract<SourceStatement, { kind: 'statement' }> => ({
   kind: 'statement',
   text,
   values,
@@ -118,7 +145,7 @@ function report(
       ours: 'Bakery',
       theirs: 'Shops',
       sourceId: THEIRS.sourceId,
-      on: [{ columnId: `${NS}loaf` }],
+      on: [{ columnId: `${NS}loaf`, emptyMeets: true }],
       pairs: [
         {
           columnId: `${NS}${figure}`,
@@ -213,6 +240,7 @@ async function run(
     total: part.total?.flatMap((pair) => line(pair)),
   };
 }
+const SEVERAL = ['several', 'several', 'several'] as const;
 const cad = (loaf: string | null, worth: string | null): Tray => ({
   loaf,
   worth,
@@ -253,7 +281,12 @@ void test('two sides, worked out by hand', async (t) => {
           '28.1',
           '39.1',
         ]);
-        assert.deepEqual(part.count, { all: 5, onlyOurs: 1, onlyTheirs: 1 });
+        assert.deepEqual(part.count, {
+          all: 5,
+          onlyOurs: 1,
+          onlyTheirs: 1,
+          apart: 0,
+        });
       });
       await t.test('missing is nothing where the company says so', async () => {
         const { rows, total } = await run(
@@ -433,7 +466,7 @@ void test('two sides, worked out by hand', async (t) => {
             {
               on: [
                 { columnId: `${NS}day`, by: 'month' },
-                { columnId: `${NS}shop`, by: 'loose' },
+                { columnId: `${NS}shop`, loose: true, emptyMeets: true },
               ],
               day: `${NS}day`,
             },
@@ -505,7 +538,7 @@ void test('two sides, worked out by hand', async (t) => {
           openedStatement(
             client,
             input,
-            { side, pair: 0, keys },
+            { side, pair: 0, keys, apart: '' },
             { from: 0, most: 50 },
           );
         const rye = await open(['Rye'], 'ours');
@@ -521,6 +554,131 @@ void test('two sides, worked out by hand', async (t) => {
         ]);
         assert.equal((await open(['Oat'], 'ours')).all, 0);
       });
+      await t.test(
+        'two records of one name are never one row, by the code they are two',
+        async () => {
+          const baked = (id: string, code: string, worth: string): Tray => ({
+            ...cad(null, worth),
+            recipe: `invented.bakery:entity.recipe ${id}`,
+            recipe_name: 'Bracket loaf',
+            recipe_code: code,
+          });
+          const a = [
+            baked('r1', 'B1', '10.00'),
+            baked('r2', 'B2', '7.00'),
+            baked('r2', 'B2', '1.00'),
+          ];
+          // Many lines of a slip with one word are simply added up.
+          const b = [cad('Bracket loaf', '4.00'), cad('Bracket loaf', '6.00')];
+          const rows = {
+            rows: { kind: 'by', columns: [{ columnId: `${NS}recipe` }] },
+          };
+          const by = (how: 'name' | 'code') =>
+            report({ on: [{ columnId: `${NS}loaf`, by: how }] }, rows);
+          for (const choices of [
+            by('name'),
+            // The column of the name alone says the same record.
+            report(
+              { on: [{ columnId: `${NS}loaf` }] },
+              {
+                rows: {
+                  kind: 'by',
+                  columns: [{ columnId: `${NS}recipe_name` }],
+                },
+              },
+            ),
+          ]) {
+            const named = await run(client, choices, a, b);
+            assert.deepEqual(named.rows.toSorted(), [
+              ['Bracket loaf', '10.00 CAD', 'apart', ...SEVERAL],
+              ['Bracket loaf', '8.00 CAD', 'apart', ...SEVERAL],
+              ['Bracket loaf', 'apart', '10.00 CAD', ...SEVERAL],
+            ]);
+            assert.deepEqual(named.total!.slice(0, 3), [
+              '18.00 CAD',
+              '10.00 CAD',
+              '8.00 CAD',
+            ]);
+            assert.deepEqual(named.part.count, {
+              all: 3,
+              onlyOurs: 0,
+              onlyTheirs: 0,
+              apart: 3,
+            });
+            assert.deepEqual(named.part.rows[0]!.pairs[0]!.difference.called, {
+              ours: 2,
+              theirs: 1,
+              word: 'Bracket loaf',
+            });
+            const second = named.part.rows.find((row) =>
+              row.apart.endsWith('r2'),
+            )!;
+            // Each opens its own rows alone.
+            const behind = await openedStatement(
+              client,
+              inputOf(choices, relation(a), relation(b)),
+              {
+                side: 'ours',
+                pair: 0,
+                keys: second.raw,
+                apart: second.apart,
+              },
+              { from: 0, most: 50 },
+            );
+            assert.deepEqual(behind.sums, [{ per: 'CAD', value: '8.00' }]);
+          }
+          const coded = await run(client, by('code'), a, [
+            cad('B1', '9.00'),
+            cad('B2', '8.00'),
+          ]);
+          assert.deepEqual(
+            coded.rows.map((row) => row.slice(0, 4)),
+            [
+              ['Bracket loaf', '10.00 CAD', '9.00 CAD', '1.00 CAD'],
+              ['Bracket loaf', '8.00 CAD', '8.00 CAD', '0.00 CAD'],
+            ],
+          );
+        },
+      );
+      await t.test(
+        'without a word nothing is the same, unless the company says so',
+        async () => {
+          const a = [cad(null, '40.00'), cad('Rye', '2.00')];
+          const b = [cad(null, '5.00'), cad('Rye', '2.00')];
+          const apart = await run(
+            client,
+            report(
+              {
+                on: [{ columnId: `${NS}loaf` }],
+                missingIsNothing: { ours: true, theirs: true },
+              },
+              {
+                rows: {
+                  kind: 'by',
+                  columns: [{ columnId: `${NS}loaf`, none: 'Without a code' }],
+                },
+              },
+            ),
+            a,
+            b,
+          );
+          assert.deepEqual(apart.rows.slice(1), [
+            ['Without a code', '40.00 CAD', 'apart', 'empty', 'empty', 'empty'],
+            ['Without a code', 'apart', '5.00 CAD', 'empty', 'empty', 'empty'],
+          ]);
+          assert.deepEqual(
+            apart.part.without.map(({ side, value, share }) => [
+              side,
+              value,
+              share,
+            ]),
+            [
+              ['ours', '40.00', '95.2'],
+              ['theirs', '5.00', '71.4'],
+            ],
+          );
+        },
+      );
       await t.test('drawn rows agree with a model of each row', async () => {
         let at = 7;
         const below = (n: number) => {
@@ -572,7 +730,8 @@ void test('two sides, worked out by hand', async (t) => {
           const many = (off: string) =>
             statement(
               `SELECT n::text AS row_id,'L-'||n%5000 AS loaf,'S-'||n%10 AS shop,date '2027-06-01' AS day,'EA' AS unit,
-               1::numeric AS many,'CAD' AS coin,(n%97)::numeric+CASE WHEN n%1000=0 THEN ${off} ELSE 0 END AS worth
+               1::numeric AS many,'CAD' AS coin,(n%97)::numeric+CASE WHEN n%1000=0 THEN ${off} ELSE 0 END AS worth,
+               NULL::text AS recipe,NULL::text AS recipe_name,NULL::text AS recipe_code
              FROM generate_series(1,50000) n`,
               [],
             );
@@ -595,7 +754,10 @@ void test('two sides, worked out by hand', async (t) => {
             const reading = await besideStatement(client, input);
             took.push(performance.now() - from);
             assert.equal(reading?.count.all, 5000);
-            assert.equal(reading.sums.filter((one) => one.keys).length, 5);
+            assert.equal(
+              reading.sums.filter((one) => one.what === 'row').length,
+              5,
+            );
           }
           t.diagnostic(
             `50,000 rows a side: ${took.map((ms) => ms.toFixed(0)).join(', ')} ms`,

@@ -82,14 +82,18 @@ function base(at: Pick<EngineReadAt, 'view' | 'storage' | 'companies'>) {
       AND m.environment_id=north_star_internal.trusted_environment_id()
       AND m.${q(movement.legalEntity.column)}=$1::uuid AND m.archived_at IS NULL`,
     names: `${item.on('h.item_id', '$1')} ${place.on('h.place_id', '$1')}`,
-    named: `'${item.entity.entityId} '||${item.id} AS item,${item.sql} AS item_name,${item.code ?? 'NULL::text'} AS item_code,${place.sql} AS place,${unit} AS unit`,
+    named: `'${item.entity.entityId} '||${item.id} AS item,${item.sql} AS item_name,${item.code ?? 'NULL::text'} AS item_code,${item.name ?? 'NULL::text'} AS item_alone,${place.sql} AS place,'${place.entity.entityId} '||${place.id} AS place_itself,${place.name ?? 'NULL::text'} AS place_name,${place.code ?? 'NULL::text'} AS place_code,${unit} AS unit`,
   };
 }
 const NAMED = {
   item: C.item,
   item_name: C.itemName,
   item_code: C.code,
+  item_alone: C.itemNameAlone,
   place: C.place,
+  place_itself: C.placeItself,
+  place_name: C.placeName,
+  place_code: C.placeCode,
   unit: C.unit,
 };
 
@@ -243,16 +247,13 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
   const s = base(at);
   const binding = stockHoldBinding(at.storage);
   if (!binding) return { kind: 'refused' };
-  const { rows } = await at.client.query<{
-    item_id: string;
-    place_id: string;
-    quantity: string;
-    item: string | null;
-    item_name: string | null;
-    item_code: string | null;
-    place: string | null;
-    unit: string;
-  }>(
+  const { rows } = await at.client.query<
+    Readonly<Record<keyof typeof NAMED, string | null>> & {
+      item_id: string;
+      place_id: string;
+      quantity: string;
+    }
+  >(
     `SELECT h.item_id::text AS item_id,h.place_id::text AS place_id,trim_scale(h.quantity)::text AS quantity,${s.named} FROM (
         SELECT ${s.m('item_id')} AS item_id,${s.m('location_id')} AS place_id,sum(${s.m('quantity_delta')}) AS quantity
         FROM ${s.from} WHERE ${s.mine} GROUP BY 1,2 HAVING sum(${s.m('quantity_delta')})<>0) h ${s.names} LIMIT 20001`,
@@ -272,8 +273,10 @@ async function freeNow(at: EngineReadAt): Promise<EngineRelation> {
   );
   return {
     kind: 'statement',
-    text: `SELECT row_id,item,item_name,item_code,place,unit,quantity,quantity-free AS held,free
-      FROM jsonb_to_recordset($1::jsonb) AS f(row_id text,item text,item_name text,item_code text,place text,unit text,quantity numeric,free numeric)`,
+    text: `SELECT row_id,${Object.keys(NAMED).join(',')},quantity,quantity-free AS held,free
+      FROM jsonb_to_recordset($1::jsonb) AS f(row_id text,${Object.keys(NAMED)
+        .map((name) => `${name} text`)
+        .join(',')},quantity numeric,free numeric)`,
     values: [
       JSON.stringify(
         rows.map(({ item_id, place_id, ...row }) => ({

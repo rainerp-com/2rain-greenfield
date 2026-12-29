@@ -175,9 +175,13 @@ function besideWords(
       rows.columns.map(
         ({ columnId }, i) =>
           `${sourceColumnLabel(source, columnId)} is ${other(beside.on[i]!.columnId)}${
-            { month: ' by month', loose: ', whatever its capitals' }[
-              beside.on[i]!.by as string
-            ] ?? ''
+            {
+              month: ' by month',
+              name: ', by the name',
+              code: ', by the code',
+            }[beside.on[i]!.by as string] ?? ''
+          }${beside.on[i]!.loose ? ', whatever its capitals' : ''}${
+            beside.on[i]!.emptyMeets ? ', or both have none' : ''
           }`,
       ),
       'and',
@@ -203,6 +207,12 @@ function besideWords(
       ];
       return `Against ${quoted(label)} stands ${quoted(pair.label)} (${other(pair.columnId)}, ${SHOWS[pair.show]}${pair.turned ? ', with the other sign' : ''}).${worked.length ? ` ${worked.join('; ')}.` : ''}`;
     }),
+    'Two records of one name are never set against the other side: each says so.',
+    ...(beside.pairs.some((one) => one.ofOurs ?? one.ofTheirs)
+      ? [
+          'A percent is of the size of an amount, so its sign is the sign of the difference; of nothing there is no percent.',
+        ]
+      : []),
     'Totals are worked out from the totals, never from the rows.',
     nothing.length
       ? `What is missing in ${listed(nothing.map(quoted), 'and')} counts as nothing: 0.`

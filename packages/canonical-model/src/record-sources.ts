@@ -18,6 +18,7 @@ import {
   type ReportCatalogSource,
 } from './declared-report.js';
 import { active, rows } from './record-fact.js';
+import { nameFieldsOf } from './record-name-fields.js';
 import { titlesOf } from './step-deadline.js';
 
 export const RECORDS_PROVIDER = 'northstar.records';
@@ -204,6 +205,16 @@ export function recordSource(
           (c) => c.columnId === id && c.value.kind === 'text',
         ),
       )[0];
+    const called = (fieldId: string | undefined) => {
+      const id =
+        fieldId !== undefined && via.length
+          ? linkedColumnId(via, fieldId)
+          : fieldId;
+      return [...direct, ...linked].find(
+        (c) => c.columnId === id && c.value.kind === 'text',
+      )?.columnId;
+    };
+    const code = called(nameFieldsOf(definition, entityId).code);
     return title && columnId.length <= 180
       ? [
           {
@@ -213,6 +224,8 @@ export function recordSource(
               kind: 'record',
               typeIds: [entityId],
               title: { columnId: title.columnId },
+              ...(code !== undefined &&
+                code !== title.columnId && { code: { columnId: code } }),
             },
             ...(via.length > 0 && { empty: true as const }),
             rests: title.rests,

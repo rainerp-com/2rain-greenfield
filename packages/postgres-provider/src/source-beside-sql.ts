@@ -9,7 +9,8 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 
 import {
-  meetingOf,
+  meetingsOf,
+  recordSaidBy,
   type Meeting,
   type SourceBeside,
 } from '../../canonical-model/src/source-beside.js';
@@ -44,7 +45,7 @@ const words = z.string().nullable();
 const count = z.coerce.number().int().min(0);
 const sums = z.array(
   z.object({
-    what: z.enum(['row', 'total']),
+    what: z.enum(['row', 'none', 'total']),
     ks: z.array(words),
     ls: z.array(words),
     pair: count,
@@ -55,9 +56,19 @@ const sums = z.array(
     b: figure,
     bn: count,
     bu: count,
+    /** Why the row is kept apart, and how many records its word says. */
+    x: z.string(),
+    why: z.enum(['empty', 'several']).nullable(),
+    na: count.nullable(),
+    nb: count.nullable(),
   }),
 );
-const counts = z.object({ every: count, only_a: count, only_b: count });
+const counts = z.object({
+  every: count,
+  only_a: count,
+  only_b: count,
+  apart: count,
+});
 
 type Parts = ReturnType<typeof parts>;
 /** What a person reads in a column. */
@@ -77,47 +88,60 @@ function wordsSql(p: Parts, side: SqlInput, id: string): string {
     return value.title ? wordsSql(p, side, value.title.columnId) : 'NULL::text';
   return p.text(id);
 }
-/** By what a row meets the other side, and how that is called. */
-function keySql(p: Parts, side: SqlInput, id: string, how: Meeting) {
-  switch (how) {
+/** By what a row meets the other side, how that is called, and the record the
+ * word stands for, where it is what a record is called. */
+function keySql(
+  p: Parts,
+  side: SqlInput,
+  id: string,
+  met: Meeting,
+  of: Side,
+): {
+  readonly key: string;
+  /** Asked only where it is used: a value that is bound must be. */
+  readonly label: () => string;
+  readonly behind: string;
+} {
+  switch (met.how) {
     case 'day':
-      return { key: p.text(id), label: p.text(id) };
+      return { key: p.text(id), label: () => p.text(id), behind: 'NULL::text' };
     case 'month': {
       const month = `to_char(${p.raw(id)},'YYYY-MM')`;
-      return { key: month, label: month };
+      return { key: month, label: () => month, behind: 'NULL::text' };
     }
-    case 'record':
-      return { key: `${p.raw(id)}::text COLLATE "C"`, label: p.text(id) };
-    default: {
-      const said = `nullif(${wordsSql(p, side, id)},'')`;
+    case 'id':
       return {
-        key:
-          how === 'loose'
-            ? `lower(regexp_replace(btrim(${said}),'\\s+',' ','g') COLLATE "default") COLLATE "C"`
-            : `${said} COLLATE "C"`,
-        label: said,
+        key: `${p.raw(id)}::text COLLATE "C"`,
+        label: () =>
+          `CASE WHEN ${p.raw(id)} IS NOT NULL THEN ${p.text(id)} END`,
+        behind: 'NULL::text',
+      };
+    case 'words': {
+      const said = `nullif(btrim(${wordsSql(p, side, met[of])}),'')`;
+      const behind = recordSaidBy(side.source, met[of]);
+      return {
+        key: met.loose
+          ? `lower(regexp_replace(${said},'\\s+',' ','g') COLLATE "default") COLLATE "C"`
+          : `${said} COLLATE "C"`,
+        // A record stands under its whole name and opens its page.
+        label: () =>
+          sourceColumn(side.source, id).value.kind === 'record'
+            ? `CASE WHEN ${p.raw(id)} IS NOT NULL THEN ${p.text(id)} END`
+            : said,
+        behind: behind === undefined ? 'NULL::text' : `${p.raw(behind)}::text`,
       };
     }
   }
 }
-export const meetings = ({
+export function meetings({
   ours,
   theirs,
   choices,
-}: Pick<BesideSql, 'ours' | 'theirs' | 'choices'>): readonly Meeting[] => {
-  const { rows, beside } = choices;
-  if (rows.kind !== 'by' || !beside) throw new Error('A report of one side');
-  return rows.columns.map(({ columnId }, i) => {
-    const other = beside.on[i]!;
-    const met = meetingOf(
-      sourceColumn(ours.source, columnId),
-      sourceColumn(theirs.source, other.columnId),
-      other.by,
-    );
-    if ('why' in met) throw new Error(met.why);
-    return met.how;
-  });
-};
+}: Pick<BesideSql, 'ours' | 'theirs' | 'choices'>): readonly Meeting[] {
+  const found = meetingsOf(choices, ours.source, theirs.source);
+  if (!found) throw new Error('The two sides of a report do not meet');
+  return found;
+}
 const keyColumns = (side: SqlInput) =>
   side.choices.rows.kind === 'by' ? side.choices.rows.columns : [];
 
@@ -173,7 +197,7 @@ function sideSql(
   const p = parts(side, values);
   const { figures, beside } = choices;
   const keys = keyColumns(side).map(({ columnId }, i) =>
-    keySql(p, side, columnId, how[i]!),
+    keySql(p, side, columnId, how[i]!, number ? 'theirs' : 'ours'),
   );
   const shown = figures.map((one, at) =>
     figureSql(
@@ -187,11 +211,11 @@ function sideSql(
   return `SELECT ${String(number)} AS side,${keys
     .map(
       ({ key, label }, i) =>
-        `${key} AS k${String(i)},${label} AS l${String(i)}`,
+        `${key} AS k${String(i)},${label()} AS l${String(i)}`,
     )
     .join(
       ',',
-    )},f.pair,f.value,CASE WHEN f.value IS NOT NULL THEN f.per END AS per
+    )},concat_ws('|',${keys.map((one) => one.behind).join(',')}) COLLATE "C" AS d,f.pair,f.value,CASE WHEN f.value IS NOT NULL THEN f.per END AS per
     FROM (${p.from}) r CROSS JOIN LATERAL (VALUES ${shown
       .map(({ value, per }, at) => `(${String(at)},${value},${per})`)
       .join(',')}) f(pair,value,per) WHERE ${p.counts(side.choices.keep)}`;
@@ -231,41 +255,86 @@ export async function besideStatement(
     ([i, answers]) =>
       `(k${String(i)} IS NULL OR k${String(i)}=ANY(${bind(answers)}::text[]))`,
   );
+  const from = (name: string, over = '') =>
+    list(n, (i) => `${name}${String(i)}${over}`).join(',');
+  // One word may be what several records are called, and a row without an
+  // answer is not the same as another without one: such rows stand apart, each
+  // side by itself, for nobody knows what is to be set against what.
+  const lone = how.flatMap((met, i) =>
+    met.how === 'id' || input.choices.beside!.on[i]!.emptyMeets
+      ? []
+      : [`k${String(i)} IS NULL`],
+  );
+  const window = `(PARTITION BY ${keys},side`;
+  const staged = `one_side AS (SELECT ${keys},side,d,${list(n, (i) => `min(l${String(i)}) AS l${String(i)}`).join(',')},pair,max(per) AS per,
+        coalesce(sum(value),0) AS v,count(*) AS n,count(*) FILTER (WHERE value IS NULL) AS u
+      FROM both_sides${chosen.length ? ` WHERE ${chosen.join(' AND ')}` : ''} GROUP BY ${keys},side,d,pair,lower(per COLLATE "default")),
+    called AS (SELECT *,(${lone.length ? lone.join(' OR ') : 'false'}) AS lone,
+        dense_rank() OVER ${window} ORDER BY d)+dense_rank() OVER ${window} ORDER BY d DESC)-1 AS many FROM one_side),
+    placed AS (SELECT *,max(many) FILTER (WHERE side=0) OVER (PARTITION BY ${keys}) AS na,max(many) FILTER (WHERE side=1) OVER (PARTITION BY ${keys}) AS nb FROM called),
+    set_apart AS (SELECT *,CASE WHEN lone THEN side||':' WHEN greatest(na,nb)>1 THEN side||':'||CASE WHEN many>1 THEN d ELSE '' END ELSE '' END COLLATE "C" AS x,
+        CASE WHEN lone THEN 'empty' WHEN greatest(na,nb)>1 THEN 'several' END AS why FROM placed)`;
   const half = (side: 0 | 1, name: string) =>
-    `coalesce(sum(value) FILTER (WHERE side=${String(side)}),0) AS ${name},count(*) FILTER (WHERE side=${String(side)}) AS ${name}n,count(*) FILTER (WHERE side=${String(side)} AND value IS NULL) AS ${name}u`;
-  const added = `added AS MATERIALIZED (SELECT ${keys},${list(n, (i) => `coalesce(min(l${String(i)}) FILTER (WHERE side=0),min(l${String(i)})) AS l${String(i)}`).join(',')},pair,max(per) AS per,${half(0, 'a')},${half(1, 'b')}
-      FROM both_sides${chosen.length ? ` WHERE ${chosen.join(' AND ')}` : ''} GROUP BY ${keys},pair,lower(per COLLATE "default"))`;
-  const told = `told AS (SELECT w.*,bool_or(pair=0 AND ${differsSql(input, bind)}) OVER (PARTITION BY ${keys}) AS shown FROM (
-      SELECT *,sum(an) OVER (PARTITION BY ${keys},pair) AS ka,sum(bn) OVER (PARTITION BY ${keys},pair) AS kb FROM added) w)`;
+    `coalesce(sum(v) FILTER (WHERE side=${String(side)}),0) AS ${name},coalesce(sum(n) FILTER (WHERE side=${String(side)}),0) AS ${name}n,coalesce(sum(u) FILTER (WHERE side=${String(side)}),0) AS ${name}u`;
+  const added = `added AS MATERIALIZED (SELECT ${keys},x,max(why) AS why,max(na) AS na,max(nb) AS nb,${list(n, (i) => `coalesce(min(l${String(i)}) FILTER (WHERE side=0),min(l${String(i)})) AS l${String(i)}`).join(',')},pair,max(per) AS per,${half(0, 'a')},${half(1, 'b')}
+      FROM set_apart GROUP BY ${keys},x,pair,lower(per COLLATE "default"))`;
+  const told = `told AS (SELECT w.*,bool_or(pair=0 AND (x<>'' OR ${differsSql(input, bind)})) OVER (PARTITION BY ${keys},x) AS shown FROM (
+      SELECT *,sum(an) OVER (PARTITION BY ${keys},x,pair) AS ka,sum(bn) OVER (PARTITION BY ${keys},x,pair) AS kb FROM added) w)`;
   const cells = `pair,per,a::text AS a,an,au,b::text AS b,bn,bu`;
+  const summed = `pair,max(per),sum(a)::text,sum(an),sum(au),sum(b)::text,sum(bn),sum(bu),''::text,NULL::text,NULL::bigint,NULL::bigint`;
   const array = (name: string) =>
     `ARRAY[${list(n, (i) => `${name}${String(i)}::text`).join(',')}]`;
+  // What stands under a name for rows without an answer, of both sides.
+  const without =
+    input.choices.rows.kind === 'by'
+      ? input.choices.rows.columns.flatMap(({ none }, i) =>
+          none === undefined ? [] : [i],
+        )
+      : [];
   const { rows } = await client.query<Record<string, unknown>>(
-    `WITH ${both},${added},${told},
-      counted AS (SELECT count(*) AS every,count(*) FILTER (WHERE bn=0) AS only_a,count(*) FILTER (WHERE an=0) AS only_b
-        FROM (SELECT sum(an) AS an,sum(bn) AS bn FROM added WHERE pair=0 GROUP BY ${keys}) c)
-    SELECT t.*,c.every,c.only_a,c.only_b FROM counted c LEFT JOIN (
-      SELECT * FROM (SELECT 'row' AS what,${array('k')} AS ks,${array('l')} AS ls,${cells},row_number() OVER (ORDER BY ${list(n, (i) => `l${String(i)} COLLATE "C" NULLS LAST`).join(',')},${list(n, (i) => `k${String(i)} COLLATE "C" NULLS LAST`).join(',')},pair,per COLLATE "C" NULLS LAST) AS place
+    `WITH ${both},${staged},${added},${told},
+      counted AS (SELECT count(*) AS every,count(*) FILTER (WHERE bn=0 AND x='') AS only_a,count(*) FILTER (WHERE an=0 AND x='') AS only_b,
+          count(*) FILTER (WHERE x<>'') AS apart
+        FROM (SELECT x,sum(an) AS an,sum(bn) AS bn FROM added WHERE pair=0 GROUP BY ${keys},x) c)
+    SELECT t.*,c.every,c.only_a,c.only_b,c.apart FROM counted c LEFT JOIN (
+      SELECT * FROM (SELECT 'row' AS what,${array('k')} AS ks,${array('l')} AS ls,${cells},x::text AS x,why,na,nb,
+          row_number() OVER (ORDER BY ${from('l', ' COLLATE "C" NULLS LAST')},${from('k', ' COLLATE "C" NULLS LAST')},x COLLATE "C",pair,per COLLATE "C" NULLS LAST) AS place
         FROM told WHERE shown) r WHERE place<=${String(input.most + 1)}
-      UNION ALL SELECT 'total','{}','{}',pair,max(per),sum(a)::text,sum(an),sum(au),sum(b)::text,sum(bn),sum(bu),0
-        FROM added GROUP BY pair,lower(per COLLATE "default")) t ON true
+      ${without
+        .map(
+          (i) =>
+            `UNION ALL SELECT 'none',ARRAY[${bind(String(i))}::text],'{}',${summed},0 FROM added WHERE k${String(i)} IS NULL GROUP BY pair,lower(per COLLATE "default")`,
+        )
+        .join(' ')}
+      UNION ALL SELECT 'total','{}','{}',${summed},0 FROM added GROUP BY pair,lower(per COLLATE "default")) t ON true
     ORDER BY t.place,t.pair,t.per COLLATE "C" NULLS LAST`,
     values,
   );
-  const { every, only_a: onlyOurs, only_b: onlyTheirs } = counts.parse(rows[0]);
+  const {
+    every,
+    only_a: onlyOurs,
+    only_b: onlyTheirs,
+    apart,
+  } = counts.parse(rows[0]);
   const found = sums.parse(rows.filter((row) => row.what !== null));
   if (found.filter((one) => one.what === 'row').length > input.most)
     return null;
   return {
-    count: { all: every, onlyOurs, onlyTheirs },
-    sums: found.map(({ what, ks, ls, pair, per, ...one }): BesideSum => ({
-      keys: what === 'row' ? ks : null,
-      labels: ls,
-      pair,
-      per,
-      ours: { value: one.a, rows: one.an, unknown: one.au },
-      theirs: { value: one.b, rows: one.bn, unknown: one.bu },
-    })),
+    count: { all: every, onlyOurs, onlyTheirs, apart },
+    sums: found.map(
+      ({ what, ks, ls, pair, per, x, why, na, nb, ...one }): BesideSum => ({
+        what,
+        keys: ks,
+        labels: ls,
+        apart: x,
+        why,
+        called: { ours: na ?? 0, theirs: nb ?? 0 },
+        pair,
+        per,
+        ours: { value: one.a, rows: one.an, unknown: one.au },
+        theirs: { value: one.b, rows: one.bn, unknown: one.bu },
+      }),
+    ),
   };
 }
 
@@ -297,6 +366,8 @@ export interface OpenedFigure {
   readonly side: Side;
   readonly pair: number;
   readonly keys: readonly (string | null)[] | null;
+  /** Of a row that stands apart: its side, and the record behind its word. */
+  readonly apart: string;
 }
 export interface OpenedRows {
   readonly columns: readonly string[];
@@ -325,14 +396,21 @@ export async function openedStatement(
   const side = input[opened.side];
   const how = meetings(input);
   const p = parts(side, values);
-  const keys = keyColumns(side).map(
-    ({ columnId }, i) => keySql(p, side, columnId, how[i]!).key,
+  const met = keyColumns(side).map(({ columnId }, i) =>
+    keySql(p, side, columnId, how[i]!, opened.side),
   );
+  const keys = met.map((one) => one.key);
+  const record = opened.apart.split(':').slice(1).join(':');
   const where = [
     p.counts(side.choices.keep),
     ...(opened.keys ?? []).map(
       (key, i) => `${keys[i]!} IS NOT DISTINCT FROM ${p.bind(key)}::text`,
     ),
+    ...(record
+      ? [
+          `concat_ws('|',${met.map((one) => one.behind).join(',')})=${p.bind(record)}::text`,
+        ]
+      : []),
     ...[...input.only].map(
       ([i, answers]) =>
         `(${keys[i]!} IS NULL OR ${keys[i]!}=ANY(${p.bind(answers)}::text[]))`,

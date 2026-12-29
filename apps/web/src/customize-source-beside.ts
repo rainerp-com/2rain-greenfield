@@ -61,8 +61,9 @@ export function besideOffer(
 }
 
 const MEET = [
+  ['code', 'by the code of the record'],
+  ['name', 'by the name of the record'],
   ['month', 'by month (two days)'],
-  ['loose', 'whatever the capitals and spaces'],
 ] as const;
 
 export function besideFields(
@@ -90,10 +91,10 @@ export function besideFields(
           'No period: all there is now',
         )
       : ''
-  }<fieldset><legend>When is it the same row?</legend><p>Column 1 of the list above meets this one, and so on. One to three columns.</p>${rows(
+  }<fieldset><legend>When is it the same row?</legend><p>Column 1 of the list above meets this one, and so on. One to three columns. A record meets the same record by itself; anything else meets by the words a person reads. Take the code of a record where it has one: two records may have one name, and are then not set against anything.</p>${rows(
     MOST_MEET,
     (i) =>
-      `<p>${select(`on${String(i)}.column`, `Column ${String(i + 1)} meets`, named(words), beside?.on[i]?.columnId ?? '', 'None')} ${select(`on${String(i)}.by`, 'How', MEET, beside?.on[i]?.by ?? '', 'exactly')}</p>`,
+      `<p>${select(`on${String(i)}.column`, `Column ${String(i + 1)} meets`, named(words), beside?.on[i]?.columnId ?? '', 'None')} ${select(`on${String(i)}.by`, 'How', MEET, beside?.on[i]?.by ?? '', 'as it stands')} ${tick(`on${String(i)}.loose`, 'Whatever the capitals and spaces', beside?.on[i]?.loose ?? false)} ${tick(`on${String(i)}.empty`, 'Rows without one, on either side, are the same row', beside?.on[i]?.emptyMeets ?? false)}</p>`,
   ).join(
     '',
   )}</fieldset><fieldset><legend>Its figures, and what is worked out</legend><p>Figure 1 above is set against figure 1 here. Leave a name empty to leave that column out.</p>${rows(
@@ -104,7 +105,7 @@ export function besideFields(
     },
   ).join(
     '',
-  )}</fieldset><fieldset><legend>A row that is only on one side</legend><p>It says “Not there”, and no difference, unless you say that missing is nothing.</p>${tick('nothingOurs', 'What is missing in the first counts as 0', beside?.missingIsNothing?.ours ?? false)}${tick('nothingTheirs', 'What is missing in the second counts as 0', beside?.missingIsNothing?.theirs ?? false)}</fieldset><details${beside?.turns ? ' open' : ''}><summary>The two count in other units</summary><p>Two units are never subtracted. Say how many of one are one of the other, as in: 1 BOX is 12 EA. A currency is never turned.</p>${rows(
+  )}</fieldset><fieldset><legend>A row that is only on one side</legend><p>It says “Not there”, and no difference, unless you say that missing is nothing.</p>${tick('nothingOurs', 'What is missing in the first counts as 0', beside?.missingIsNothing?.ours ?? false)}${tick('nothingTheirs', 'What is missing in the second counts as 0', beside?.missingIsNothing?.theirs ?? false)}</fieldset><details${beside?.turns ? ' open' : ''}><summary>The two count in other units</summary><p>Two units are never subtracted. Say how many of one are one of the other, as in: 1 BOX is 12 EA. It counts for every thing in the report, whatever that thing is. A currency is never turned.</p>${rows(
     TURNS,
     (i) =>
       `<p>${text(`turn${String(i)}.from`, '1', beside?.turns?.[i]?.from ?? '')} ${text(`turn${String(i)}.is`, 'is', beside?.turns?.[i]?.is ?? '')} ${text(`turn${String(i)}.to`, 'of', beside?.turns?.[i]?.to ?? '')}</p>`,
@@ -169,7 +170,16 @@ export function besideChoices(theirs: EngineSource, form: Form) {
     on: each(MOST_MEET, (i) => {
       const columnId = form[`on${i}.column`];
       const by = form[`on${i}.by`];
-      return columnId ? [{ columnId, ...(by && { by }) }] : [];
+      return columnId
+        ? [
+            {
+              columnId,
+              ...(by && { by }),
+              ...(form[`on${i}.loose`] !== undefined && { loose: true }),
+              ...(form[`on${i}.empty`] !== undefined && { emptyMeets: true }),
+            },
+          ]
+        : [];
     }),
     pairs: each(MOST_MEET, (i) => {
       const columnId = form[`pair${i}.column`];

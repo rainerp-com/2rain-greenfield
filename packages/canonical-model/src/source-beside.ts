@@ -50,9 +50,14 @@ export function besideSchema<
       .array(
         z.strictObject({
           columnId: canonicalId,
-          /** `month`: two days of one month meet. `loose`: words meet whatever
-           * their capitals and the spaces around them. */
-          by: z.enum(['month', 'loose']).optional(),
+          /** `month`: two days of one month meet. `name`, `code`: a record
+           * meets by what it is called; without it two records meet by ID. */
+          by: z.enum(['month', 'name', 'code']).optional(),
+          /** Words meet whatever their capitals and the spaces around them. */
+          loose: yes,
+          /** A row without an answer meets one without; else each side has
+           * its own, unless two records meet by ID. */
+          emptyMeets: yes,
         }),
       )
       .min(1)
@@ -131,14 +136,38 @@ export const besideSide = ({
   csv: false,
 });
 
-/** How the values of two columns are compared: as days, as records, or by the
- * words a person reads. Null: they cannot meet. */
-export type Meeting = 'day' | 'month' | 'record' | 'words' | 'loose';
-export type Met = { readonly how: Meeting } | { readonly why: string };
+/** How the values of two columns are compared: as days, by the ID of a record,
+ * or by words, each side with the column that says them. */
+export type Met =
+  | { readonly how: 'day' | 'month' | 'id' }
+  | {
+      readonly how: 'words';
+      readonly loose: boolean;
+      readonly ours: string;
+      readonly theirs: string;
+    }
+  | { readonly why: string };
+export type Meeting = Exclude<Met, { readonly why: string }>;
+
+/** The column that says a record by its name or its code; its own for words. */
+const wordsBy = (
+  { columnId, label, value }: EngineColumnDeclaration,
+  by: 'name' | 'code' | undefined,
+): { readonly id: string } | { readonly why: string } => {
+  if (value.kind !== 'record') return { id: columnId };
+  if (by === undefined)
+    return {
+      why: `Say whether “${label}” meets by its name or by its code. The code is safer: two may have one name.`,
+    };
+  const column = by === 'code' ? value.code : (value.name ?? value.title);
+  return column
+    ? { id: column.columnId }
+    : { why: `“${label}” has no ${by} to meet by.` };
+};
 export function meetingOf(
   ours: EngineColumnDeclaration,
   theirs: EngineColumnDeclaration,
-  by: SourceBeside['on'][number]['by'],
+  { by, loose }: Pick<SourceBeside['on'][number], 'by' | 'loose'>,
 ): Met {
   const [a, b] = [ours.value, theirs.value];
   const names = [ours, theirs].map((one) => `“${one.label}”`);
@@ -149,7 +178,7 @@ export function meetingOf(
     };
   }
   if (a.kind === 'date')
-    return by === 'loose'
+    return loose || by === 'name' || by === 'code'
       ? {
           why: `${names.join(' and ')} are days: they meet by day or by month.`,
         }
@@ -160,11 +189,66 @@ export function meetingOf(
     };
   if (a.kind === 'record' && b.kind === 'record' && by === undefined)
     return a.typeIds.some((id) => b.typeIds.includes(id))
-      ? { how: 'record' }
+      ? { how: 'id' }
       : {
-          why: `${names.join(' and ')} name records of two kinds, so they cannot meet.`,
+          why: `${names.join(' and ')} name records of two kinds, so they cannot meet by the record. Let them meet by the name or the code.`,
         };
-  return { how: by ?? 'words' };
+  const [left, right] = [wordsBy(ours, by), wordsBy(theirs, by)];
+  if ('why' in left) return left;
+  if ('why' in right) return right;
+  return {
+    how: 'words',
+    loose: loose === true,
+    ours: left.id,
+    theirs: right.id,
+  };
+}
+
+/** The record a column of words says, when it is what one is called: two
+ * records of one name are never one row without a word. */
+export const recordSaidBy = (
+  source: EngineSourceDeclaration,
+  columnId: string,
+): string | undefined =>
+  source.columns.find(
+    ({ value }) =>
+      value.kind === 'record' &&
+      [value.title, value.name, value.code].some(
+        (one) => one?.columnId === columnId,
+      ),
+  )?.columnId;
+
+/** Every column the rows of one side meet by, beside those they stand under:
+ * the words, and the record behind them. */
+export const meetingColumns = (
+  source: EngineSourceDeclaration,
+  meetings: readonly Meeting[],
+  side: 'ours' | 'theirs',
+): readonly string[] =>
+  meetings.flatMap((met) => {
+    if (met.how !== 'words') return [];
+    const behind = recordSaidBy(source, met[side]);
+    return [met[side], ...(behind === undefined ? [] : [behind])];
+  });
+/** How the columns of a report meet, one by one; null where two cannot. */
+export function meetingsOf(
+  { rows, beside }: SourceReportChoices,
+  ours: EngineSourceDeclaration,
+  theirs: EngineSourceDeclaration,
+): readonly Meeting[] | null {
+  if (rows.kind !== 'by' || !beside) return null;
+  const found: Meeting[] = [];
+  for (const [i, { columnId }] of rows.columns.entries()) {
+    const on = beside.on[i];
+    const [a, b] = [
+      ours.columns.find((c) => c.columnId === columnId),
+      theirs.columns.find((c) => c.columnId === on?.columnId),
+    ];
+    const met = a && b && on ? meetingOf(a, b, on) : null;
+    if (!met || 'why' in met) return null;
+    found.push(met);
+  }
+  return found;
 }
 
 /** What a report with two sides cannot have, whatever the sources are. */
@@ -214,7 +298,7 @@ export function sidesProblem(
     const met = meetingOf(
       of(ours, columnId),
       of(theirs, other.columnId),
-      other.by,
+      other,
     );
     if ('why' in met) return met.why;
   }

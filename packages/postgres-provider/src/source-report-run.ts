@@ -100,12 +100,19 @@ export async function seen({ ask }: SourceRun, source: ProvidedSource) {
     may.hidden.forEach((fieldId) => names.add(fieldId));
   }
   const kept = new Set<string>();
-  for (const { columnId, rests } of source.columns)
-    if (rests && !(await ask(rests))) kept.add(columnId);
+  // Columns that are worked out from records of which the person has their own.
+  const limited = new Set<string>();
+  for (const { columnId, rests } of source.columns) {
+    const may = rests ? await ask(rests) : undefined;
+    if (may === null) kept.add(columnId);
+    if (may && [...may.own.values()].some((plans) => plans.length))
+      limited.add(columnId);
+  }
   return {
     partIds,
     own,
     names,
+    limited,
     kept: keptWithTheirUnits(source.columns, kept),
     partly: partIds.length < source.parts.length,
   };

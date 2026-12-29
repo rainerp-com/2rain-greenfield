@@ -11,6 +11,7 @@ import {
 } from './engine-sources.js';
 import { JOURNAL_INQUIRY_BINDING } from './ledger-report.js';
 import { active, rows, target } from './record-fact.js';
+import { nameFieldsOf } from './record-name-fields.js';
 
 export const BOOKS_LINES_SOURCE = 'northstar.ledger:source.posted_lines';
 export const BOOKS_BALANCES_SOURCE = 'northstar.ledger:source.account_balances';
@@ -103,7 +104,9 @@ const snake = (dimensionId: string) =>
   dimensionId.replace(/[A-Z]/gu, (one) => `_${one.toLowerCase()}`);
 export const markColumns = (dimensionId: string) => ({
   record: `${NS}mark.${snake(dimensionId)}`,
+  title: `${NS}mark.${snake(dimensionId)}.title`,
   name: `${NS}mark.${snake(dimensionId)}.name`,
+  code: `${NS}mark.${snake(dimensionId)}.code`,
 });
 export const markKinds = (
   definition: unknown,
@@ -328,27 +331,38 @@ export const booksSources = (
             const lists = listsOf(definition, [entityId]);
             // Without a list there is no right to ask for the name.
             if (!lists.length) return [];
-            const { record, name } = markColumns(dimensionId);
-            const rests = wholeLists(lists);
+            const ids = markColumns(dimensionId);
+            const by = nameFieldsOf(definition, entityId);
+            // The whole list, and every field it is called by: who may not see
+            // one of them is not told which record a line is marked with.
+            const rests = {
+              ...wholeLists(lists),
+              fieldIds: Object.values(by),
+            };
+            const text = (columnId: string, called: string) => ({
+              columnId,
+              label: called,
+              empty: true as const,
+              value: { kind: 'text' as const },
+              rests,
+            });
             return [
               {
-                columnId: record,
+                columnId: ids.record,
                 label,
                 empty: true,
                 value: {
                   kind: 'record',
                   typeIds: [entityId],
-                  title: { columnId: name },
+                  title: { columnId: ids.title },
+                  ...(by.name && { name: { columnId: ids.name } }),
+                  ...(by.code && { code: { columnId: ids.code } }),
                 },
                 rests,
               },
-              {
-                columnId: name,
-                label: `${label}, by name`,
-                empty: true,
-                value: { kind: 'text' },
-                rests,
-              },
+              text(ids.title, `${label}, as it is called`),
+              ...(by.name ? [text(ids.name, `${label}, its name`)] : []),
+              ...(by.code ? [text(ids.code, `${label}, its code`)] : []),
             ];
           },
         ),

@@ -36,6 +36,8 @@ export interface AskedFigure {
   readonly side: Side;
   readonly pair: number;
   readonly keys: readonly (string | null)[] | null;
+  /** Of a row that stands apart from the other side, else empty. */
+  readonly apart: string;
   readonly from: number;
 }
 /** Rows behind a figure that stand on one page. */
@@ -194,12 +196,14 @@ function askedFigure(
   } catch {
     return undefined;
   }
-  if (!Array.isArray(asked) || asked.length !== 3) return undefined;
-  const [side, pair, keys] = asked as unknown[];
+  if (!Array.isArray(asked) || asked.length !== 4) return undefined;
+  const [side, pair, keys, apart] = asked as unknown[];
   const width = rows.kind === 'by' ? rows.columns.length : 0;
   return (side === 'ours' || side === 'theirs') &&
     typeof pair === 'number' &&
     figures[pair] !== undefined &&
+    typeof apart === 'string' &&
+    apart.length <= 600 &&
     (keys === null ||
       (Array.isArray(keys) &&
         keys.length === width &&
@@ -207,7 +211,7 @@ function askedFigure(
           (key) =>
             key === null || (typeof key === 'string' && key.length <= 600),
         )))
-    ? { side, pair, keys: keys as (string | null)[] | null, from }
+    ? { side, pair, keys: keys as (string | null)[] | null, apart, from }
     : undefined;
 }
 /** How an address names a figure. */
@@ -215,11 +219,13 @@ export const figureAsked = ({
   side,
   pair,
   keys,
-}: Omit<AskedFigure, 'from'>): string => JSON.stringify([side, pair, keys]);
+  apart,
+}: Omit<AskedFigure, 'from'>): string =>
+  JSON.stringify([side, pair, keys, apart]);
 
 /** Why a cell has no figure, for the page and for the file. */
 export function noFigureWords(
-  { none, pers }: BesideCell,
+  { none, pers, called }: BesideCell,
   { ours, theirs }: Pick<SourceBeside, 'ours' | 'theirs'>,
 ): string {
   switch (none) {
@@ -239,6 +245,20 @@ export function noFigureWords(
       return `Not in both “${ours}” and “${theirs}”`;
     case 'partly':
       return 'Not worked out';
+    case 'apart':
+      return 'Not set against this row';
+    case 'empty':
+      return 'Nothing says which row this is on the other side';
+    case 'several':
+      return `${[
+        [called?.ours ?? 0, ours] as const,
+        [called?.theirs ?? 0, theirs] as const,
+      ]
+        .filter(([count]) => count > 1)
+        .map(([count, name]) => `${String(count)} of “${name}”`)
+        .join(
+          ' and ',
+        )} are called “${called?.word ?? ''}”; let them meet by the code`;
     default:
       return '';
   }
@@ -246,24 +266,46 @@ export function noFigureWords(
 
 /** How many rows are on one side only: their amounts count in the totals. */
 export function besideCountWords(
-  { ours, theirs }: { readonly ours: string; readonly theirs: string },
-  { count, shown, partly }: NonNullable<SourceReportPage['beside']>,
+  { rows, figures, beside }: SourceReportChoices,
+  { count, shown, partly, without }: NonNullable<SourceReportPage['beside']>,
 ): string[] {
-  const rows = (n: number) => `${String(n)} ${n === 1 ? 'row' : 'rows'}`;
+  if (!beside || rows.kind !== 'by') return [];
+  const { ours, theirs, pairs } = beside;
+  const many = (n: number) => `${String(n)} ${n === 1 ? 'row' : 'rows'}`;
   return [
     ...(shown < count.all
       ? [
-          `${rows(shown)} of ${String(count.all)} ${shown === 1 ? 'is' : 'are'} shown: what differs, what is on one side only and what cannot be compared. The totals are of all of them.`,
+          `${many(shown)} of ${String(count.all)} ${shown === 1 ? 'is' : 'are'} shown: what differs, what is on one side only and what cannot be compared. The totals are of all of them.`,
         ]
       : []),
+    // What a person is not shown all of may be there all the same.
     ...(partly.length || (!count.onlyOurs && !count.onlyTheirs)
       ? []
       : [
-          `${rows(count.onlyOurs)} only in “${ours}” and ${String(count.onlyTheirs)} only in “${theirs}”; what they hold counts in the totals.`,
+          `${many(count.onlyOurs)} only in “${ours}” and ${String(count.onlyTheirs)} only in “${theirs}”; what they hold counts in the totals.`,
         ]),
+    ...(count.apart
+      ? [
+          `${many(count.apart)} cannot be set against the other side, and each says why; what they hold counts in the totals.`,
+        ]
+      : []),
+    ...rows.columns.flatMap(({ none }, column) => {
+      const said = without.filter((one) => one.column === column);
+      return said.length
+        ? [
+            `${none ?? ''}: ${said
+              .map(
+                ({ side, pair, per, value, share }) =>
+                  `${side === 'ours' ? figures[pair]!.label : pairs[pair]!.label} ${value}${per ? ` ${per}` : ''}${share === null ? '' : `, ${share} % of it`}`,
+              )
+              .join(
+                '; ',
+              )}. So a row is not yet the whole of what belongs to it.`,
+          ]
+        : [];
+    }),
   ];
 }
-
 /** What stands beside the figures, on the page and in the file. */
 export const saidWith = ({ said, chosen, workedOut }: SourceReportPage) => [
   ...(workedOut ? [workedOutWords(workedOut)] : []),
@@ -355,7 +397,7 @@ function besideCsv(
       names.map((_, i) => (i ? '' : (total ?? ''))),
       part.total,
     );
-  for (const one of [...saidWith(page), ...besideCountWords(beside, part)])
+  for (const one of [...saidWith(page), ...besideCountWords(choices, part)])
     push(
       [
         'Note',

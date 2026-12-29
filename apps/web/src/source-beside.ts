@@ -146,6 +146,7 @@ export function besideHtml(
     { of, pair, label }: BesideColumn,
     pairs: readonly BesidePair[],
     keys: readonly (string | null)[] | null,
+    apart: string,
   ) => {
     const one = pairs[pair]![of];
     const percent = of === 'ofOurs' || of === 'ofTheirs';
@@ -159,7 +160,7 @@ export function besideHtml(
     // A figure opens the rows behind it, of its own side.
     const opened =
       (of === 'ours' || of === 'theirs') && (one.amounts.length || one.unknown)
-        ? `<a data-report-figure href="${h(address(kept, { open: figureAsked({ side: of, pair, keys }) }))}">${shown}</a>`
+        ? `<a data-report-figure href="${h(address(kept, { open: figureAsked({ side: of, pair, keys, apart }) }))}">${shown}</a>`
         : shown;
     return cellHtml(label, keys ? opened : `<strong>${opened}</strong>`);
   };
@@ -177,7 +178,7 @@ export function besideHtml(
         })
         .join(
           '',
-        )}${columns.map((column) => figure(column, row.pairs, row.raw)).join('')}</tr>`,
+        )}${columns.map((column) => figure(column, row.pairs, row.raw, row.apart)).join('')}</tr>`,
   );
   const foot = part.total
     ? `<tfoot><tr data-report-line="total">${names
@@ -186,7 +187,7 @@ export function besideHtml(
         )
         .join(
           '',
-        )}${columns.map((column) => figure(column, part.total!, null)).join('')}</tr></tfoot>`
+        )}${columns.map((column) => figure(column, part.total!, null, '')).join('')}</tr></tfoot>`
     : '';
   const table = `<table class="grouped-report-table"><caption>${h(`${name}: ${beside.ours} beside ${beside.theirs}`)}</caption><thead><tr>${[
     ...names,
@@ -195,7 +196,7 @@ export function besideHtml(
     .map((label) => `<th scope="col">${h(label)}</th>`)
     .join('')}</tr></thead><tbody>${body.join('')}</tbody>${foot}</table>`;
   const chart = chartOf(engine, part);
-  return `${besideCountWords(beside, part)
+  return `${besideCountWords(choices, part)
     .map((one) => `<p data-beside-count>${h(one)}</p>`)
     .join('')}${
     !body.length ? '<p>Nothing differs by more than that.</p>' : ''

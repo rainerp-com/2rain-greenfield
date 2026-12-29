@@ -19,6 +19,7 @@ import {
   theirChoices,
   type SourceReportChoices,
 } from './source-report.js';
+import { meetingColumns, meetingsOf } from './source-beside.js';
 import { conditionColumns } from './source-condition.js';
 
 /** A lower runtime does not know the body and could not run the report. */
@@ -142,10 +143,13 @@ const only = (
   choices: SourceReportChoices,
   /** A figure of two sides opens its rows: what names one is kept too. */
   opens = false,
+  /** What its rows meet the other side by. */
+  meets: readonly string[] = [],
 ): ProvidedSource => {
   const used = new Set([
     ...usedSourceColumns(source, choices),
     ...(opens ? opensBy(source) : []),
+    ...meets,
   ]);
   return {
     ...source,
@@ -169,10 +173,24 @@ export function openedSourceReport(
       : undefined;
   const beside = theirChoices(choices);
   const theirs = beside && sources.of(beside.sourceId);
+  const met = (theirs && meetingsOf(choices, source, theirs)) ?? [];
   return {
     choices,
-    source: only(source, choices, beside !== undefined),
+    source: only(
+      source,
+      choices,
+      beside !== undefined,
+      meetingColumns(source, met, 'ours'),
+    ),
     ...(stood && { stood: only(stood, choices) }),
-    ...(beside && theirs && { theirs: only(theirs, beside, true) }),
+    ...(beside &&
+      theirs && {
+        theirs: only(
+          theirs,
+          beside,
+          true,
+          meetingColumns(theirs, met, 'theirs'),
+        ),
+      }),
   };
 }

@@ -8,6 +8,8 @@ import type { PoolClient } from 'pg';
 
 import {
   besideSide,
+  meetingColumns,
+  meetingsOf,
   type SourceBeside,
 } from '../../canonical-model/src/source-beside.js';
 import {
@@ -54,6 +56,7 @@ import {
   NARROW,
   none,
   openCompany,
+  reachedDay,
   seen,
   sortedBy,
   timeOf,
@@ -63,6 +66,15 @@ import {
 } from './source-report-run.js';
 import type { SqlInput } from './source-report-sql.js';
 
+/** More than a page: to ask only for what differs helps where that is asked. */
+const tooMuch = (helps: boolean): None =>
+  helps
+    ? NARROW
+    : {
+        kind: 'refused',
+        why: 'There is too much to show at once, and which rows differ cannot be told here. Choose a shorter period, or have the report count fewer rows. Nothing is shown rather than a part.',
+      };
+
 /** Answers a reader may choose among, of one column. */
 const MOST_ANSWERS = 500;
 
@@ -71,6 +83,7 @@ interface Half {
   readonly source: ProvidedSource;
   readonly choices: SourceReportChoices;
   readonly may: Seen;
+  readonly meets: readonly string[];
   /** Figure columns this person may not see. */
   readonly hidden: ReadonlySet<string>;
 }
@@ -81,12 +94,15 @@ async function halfOf(
   side: Side,
   source: ProvidedSource,
   choices: SourceReportChoices,
+  /** What its rows meet the other side by. */
+  meets: readonly string[],
 ): Promise<Half | null> {
   const may = await seen(run, source);
   const { rows, figures } = choices;
   const decides = [
     ...sortedBy(choices),
     ...(rows.kind === 'by' ? rows.columns.map((c) => c.columnId) : []),
+    ...meets,
   ];
   // By a name that is kept nothing can meet, and what met would tell it.
   if (!may.partIds.length || decides.some((id) => may.kept.has(id)))
@@ -96,6 +112,7 @@ async function halfOf(
     source,
     choices,
     may,
+    meets,
     hidden: new Set(
       figures.map((f) => f.columnId).filter((id) => may.kept.has(id)),
     ),
@@ -118,8 +135,22 @@ export async function runBeside(
       : { ...report.choices, keep: withDays(report.choices.keep, asked.days) };
   const { beside, rows } = choices;
   if (!beside || !theirs || rows.kind !== 'by') return { kind: 'hidden' };
-  const ours = await halfOf(run, 'ours', source, choices);
-  const other = await halfOf(run, 'theirs', theirs, besideSide(beside));
+  const met = meetingsOf(choices, source, theirs);
+  if (!met) return { kind: 'hidden' };
+  const ours = await halfOf(
+    run,
+    'ours',
+    source,
+    choices,
+    meetingColumns(source, met, 'ours'),
+  );
+  const other = await halfOf(
+    run,
+    'theirs',
+    theirs,
+    besideSide(beside),
+    meetingColumns(theirs, met, 'theirs'),
+  );
   if (!ours || !other) return { kind: 'hidden' };
   const halves = [ours, other] as const;
 
@@ -133,18 +164,34 @@ export async function runBeside(
   if (first && first.period.from < '0001-01-01') return { kind: 'days' };
   const period: SourcePeriod | undefined = first?.period;
 
-  // Whoever is kept to their own records of a side has a part of it.
+  // Whoever is kept to their own records of a side has a part of it: its reader
+  // leaves the others out without a word, so it is known before it reads.
   const partly = new Set<Side>(
     halves
       .filter(
-        ({ may }) =>
-          may.partly || [...may.own.values()].some((plans) => plans.length > 0),
+        ({ source: of, choices: chosen, may }) =>
+          may.partly ||
+          [...may.own.values()].some((plans) => plans.length > 0) ||
+          [...usedSourceColumns(of, chosen)].some((id) => may.limited.has(id)),
       )
       .map(({ side }) => side),
   );
+  const notShown = new Set(partly);
+  // So is a side whose rows go back only so far, for days before that.
+  const early: string[] = [];
+  for (const { side, source: of, choices: chosen } of halves) {
+    const since = reachedDay(of, now.day);
+    if (since === undefined) continue;
+    const before =
+      period !== undefined && hasPeriod(of, chosen) && period.from < since;
+    if (before) partly.add(side);
+    early.push(
+      `“${beside[side]}” goes back to ${since}: nothing before that day is counted${before ? ', and days before it were asked for, so nothing is worked out between the two' : ''}.`,
+    );
+  }
   const answers = Object.fromEntries([...asked.also].map((id) => [id, 'yes']));
-  const told = ({ source: of, choices: chosen, may, hidden }: Half) => {
-    const used = usedSourceColumns(of, chosen);
+  const told = ({ source: of, choices: chosen, may, meets, hidden }: Half) => {
+    const used = new Set([...usedSourceColumns(of, chosen), ...meets]);
     const names = opensBy(of);
     return {
       view,
@@ -161,7 +208,7 @@ export async function runBeside(
         ),
       },
       remaining,
-      ...timeOf(of, period),
+      ...timeOf(of, period, now.day),
     };
   };
   // An engine's own step first, while nobody holds a connection.
@@ -219,8 +266,10 @@ export async function runBeside(
           return none(relation);
         said.push(...(relation.said ?? []));
         if (relation.kind === 'rows') {
-          if (relation.partly || relation.unread || relation.more)
+          if (relation.partly || relation.unread || relation.more) {
             partly.add(side);
+            notShown.add(side);
+          }
           workedOut ??= relation.workedOut;
         }
         inputs.push({
@@ -236,12 +285,15 @@ export async function runBeside(
       }
       // By a figure that is kept, or a part of a side, nothing is left out:
       // which rows stand would tell the one, and is not known of the other.
-      const asks: SourceBeside['differs'] | null =
-        partly.size ||
+      const untold =
         kept.has(hiddenFigure('ours', 0)) ||
-        kept.has(hiddenFigure('theirs', 0)) ||
-        asked.more === 'all' ||
-        !beside.differs
+        kept.has(hiddenFigure('theirs', 0));
+      if (beside.differs && asked.more !== 'all' && (partly.size || untold))
+        said.push(
+          `Every row is shown: which of them differ is not told${untold ? ', because one of the two figures is not shown to you' : ''}.`,
+        );
+      const asks: SourceBeside['differs'] | null =
+        partly.size || untold || asked.more === 'all' || !beside.differs
           ? null
           : { ...beside.differs, ...(asked.more && { more: asked.more }) };
       const only = new Map(
@@ -275,7 +327,7 @@ export async function runBeside(
       // A figure that is kept has no rows for this person either.
       if (open && !opened) return { kind: 'hidden' } as const;
       const reading = open ? null : await besideStatement(client, input);
-      if (!open && !reading) return NARROW;
+      if (!open && !reading) return tooMuch(asks !== null || !partly.size);
       const answersOf = [];
       if (reading)
         for (const columnId of rows.ask ?? []) {
@@ -317,7 +369,8 @@ export async function runBeside(
       partly,
       hidden: kept,
     } satisfies BesideInput);
-  if (composed && composed.rows.length > run.groups * 4) return NARROW;
+  if (composed && composed.rows.length > run.groups * 4)
+    return tooMuch(answer.differs !== null || !partly.size);
   const oneTime =
     period && hasPeriod(source, choices) !== hasPeriod(theirs, beside)
       ? [
@@ -348,7 +401,8 @@ export async function runBeside(
         ...(first?.moved ?? []),
         ...answer.said,
         ...oneTime,
-        ...[...partly].map(
+        ...early,
+        ...[...notShown].map(
           (side) =>
             `Not everything of “${beside[side]}” is shown to you, so nothing is worked out between the two: a difference would be wrong.`,
         ),

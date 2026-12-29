@@ -208,29 +208,26 @@ registerEngineSourceReader({
     const party = named(C.party, () => partyJoins(at));
     const job = named(C.job, () => jobJoins(at));
     const marks = marksOf(at).flatMap(({ dimensionId, entityId }, i) => {
-      const { record, name } = markColumns(dimensionId);
-      if (!wanted(record) && !wanted(name)) return [];
-      const named = recordNameSql(
-        at.view,
-        at.storage,
-        entityId,
-        `m${String(i)}`,
-      );
-      if (!named) return [];
+      const ids = markColumns(dimensionId);
+      if (!Object.values(ids).some(wanted)) return [];
+      const alias = `m${String(i)}`;
+      const called = recordNameSql(at.view, at.storage, entityId, alias);
+      if (!called) return [];
       const [kind, type] = [bind(dimensionId), bind(entityId)];
       const id = `(b.marks->>${kind}::text)`;
       // Who is told this column may read the list, so none is `hidden` here;
-      // one that is all the same is never told as if the line had no mark.
+      // one that is all the same stands in a row of its own, never as if the
+      // line had no mark.
+      const said = (sql: string | null) =>
+        `CASE WHEN ${id}='hidden' THEN 'One that is not shown to you' ELSE ${sql ?? 'NULL::text'} END`;
       return [
         {
-          join: named.on(`nullif(${id},'hidden')`, '$1'),
+          join: called.on(`nullif(${id},'hidden')`, '$1'),
           columns: [
-            [`mark_${String(i)}`, record, `${type}::text||' '||${id}`],
-            [
-              `mark_${String(i)}_name`,
-              name,
-              `CASE WHEN ${id}='hidden' THEN 'One that is not shown to you' ELSE ${named.sql} END`,
-            ],
+            [alias, ids.record, `${type}::text||' '||${id}`],
+            [`${alias}_title`, ids.title, said(called.sql)],
+            [`${alias}_name`, ids.name, said(called.name)],
+            [`${alias}_code`, ids.code, said(called.code)],
           ] as const,
         },
       ];
@@ -249,7 +246,7 @@ registerEngineSourceReader({
             WHEN b.how='manual' AND b.from_type=ANY(${bind(journalTypes(at))}::text[]) THEN 'journal' ELSE 'paper' END AS undone_at,
           ${party.sql} AS party,${job.sql} AS job${marks
             .flatMap(({ columns }) =>
-              columns.map(([as, , sql]) => `,${sql} AS ${as}`),
+              columns.map(([as, , sql]) => `,${sql} AS mark_${as}`),
             )
             .join('')}
         FROM north_star_internal.ledger_source_lines($1,$2,$3,$4,${bind(at.period.from)}::date,${bind(at.period.to)}::date) b
@@ -267,7 +264,7 @@ registerEngineSourceReader({
         job: C.job,
         ...Object.fromEntries(
           marks.flatMap(({ columns }) =>
-            columns.map(([as, columnId]) => [as, columnId]),
+            columns.map(([as, columnId]) => [`mark_${as}`, columnId]),
           ),
         ),
       },

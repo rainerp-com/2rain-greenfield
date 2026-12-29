@@ -19,10 +19,17 @@ import {
 
 /** What the database gives for one key, one pair and one currency or unit. */
 export interface BesideSum {
-  /** Null for a line of the totals. */
-  readonly keys: readonly (string | null)[] | null;
+  /** A row; the rows without an answer in one column, whose place is the one
+   * key; or all of them. */
+  readonly what: 'row' | 'none' | 'total';
+  readonly keys: readonly (string | null)[];
   /** The names of the keys, as a person reads them. */
   readonly labels: readonly (string | null)[];
+  /** Not empty: it stands apart from the other side, with why, and how many
+   * records of each side the word is the name of. */
+  readonly apart: string;
+  readonly why: 'empty' | 'several' | null;
+  readonly called: Readonly<Record<Side, number>>;
   readonly pair: number;
   readonly per: string | null;
   readonly ours: BesideHalf;
@@ -39,6 +46,8 @@ export interface BesideCount {
   readonly all: number;
   readonly onlyOurs: number;
   readonly onlyTheirs: number;
+  /** Rows that nobody can set against the other side. */
+  readonly apart: number;
 }
 export interface BesideReading {
   readonly sums: readonly BesideSum[];
@@ -68,7 +77,12 @@ export type NoFigure =
   /** One of the two is not there. */
   | 'oneSide'
   /** A part of a side is not the side. */
-  | 'partly';
+  | 'partly'
+  /** Its word is the name of several records, or it has none at all. */
+  | 'several'
+  | 'empty'
+  /** The other side of such a row: it stands in a row of its own. */
+  | 'apart';
 export interface BesideCell {
   readonly amounts: readonly SourceAmount[];
   readonly none?: NoFigure;
@@ -76,6 +90,8 @@ export interface BesideCell {
   readonly pers?: readonly string[];
   /** Rows whose figure nobody knows: they are in no amount. */
   readonly unknown?: number;
+  /** For `several`: how many records of each side are called by which words. */
+  readonly called?: Readonly<Record<Side, number>> & { readonly word: string };
 }
 export interface BesidePair {
   readonly ours: BesideCell;
@@ -88,6 +104,7 @@ export interface BesideRow {
   readonly keys: readonly (string | null)[];
   /** The keys as the database gave them: a figure opens its rows by these. */
   readonly raw: readonly (string | null)[];
+  readonly apart: string;
   readonly opens?: readonly (SourceRecord | null)[];
   readonly pairs: readonly BesidePair[];
 }
@@ -96,6 +113,17 @@ export interface BesidePart {
   readonly total: readonly BesidePair[] | null;
   readonly count: BesideCount;
   readonly shown: number;
+  /** What stands under a name for rows without an answer, by side. */
+  readonly without: readonly {
+    readonly name: string;
+    readonly column: number;
+    readonly side: Side;
+    readonly pair: number;
+    readonly per: string | null;
+    readonly value: string;
+    /** Of all of that side, in percent; null: that is 0. */
+    readonly share: string | null;
+  }[];
   readonly asks?: readonly SourceAsk[];
 }
 
@@ -174,6 +202,7 @@ export function composeBeside({
   const nothing = beside.missingIsNothing;
 
   const pairOf = (all: readonly BesideSum[], at: number): BesidePair => {
+    const lone = all.find((one) => one.apart !== '');
     const mine = all.filter((one) => one.pair === at);
     const there = (side: Side) =>
       mine.reduce((sum, one) => sum + one[side].rows, 0);
@@ -191,7 +220,10 @@ export function composeBeside({
     // Missing is nothing only where the company says so, and only where this
     // person is shown all there is: else nobody knows whether it is missing.
     const isNothing = (side: Side) =>
-      there(side) === 0 && !partly.has(side) && nothing?.[side] === true;
+      there(side) === 0 &&
+      !lone &&
+      !partly.has(side) &&
+      nothing?.[side] === true;
     const zeros = (of: ReadonlyMap<string | null, string>) =>
       new Map([...of.keys()].map((per) => [per, '0'] as const));
     const left = isNothing('ours') ? zeros(b) : a;
@@ -201,6 +233,7 @@ export function composeBeside({
       values: ReadonlyMap<string | null, string>,
     ): BesideCell => {
       if (kept(side)) return none('hidden');
+      if (there(side) === 0 && lone) return none('apart');
       if (there(side) === 0 && !isNothing(side))
         return none(partly.has(side) ? 'notShown' : 'notThere');
       const count = unknown(side);
@@ -220,11 +253,20 @@ export function composeBeside({
       ? none('hidden')
       : partly.size
         ? none('partly')
-        : both.some((one) => one.none === 'notThere')
-          ? none('oneSide')
-          : both.some((one) => one.none === 'unknown' || one.unknown)
-            ? none('unknown')
-            : null;
+        : lone
+          ? lone.why === 'several'
+            ? none('several', {
+                called: {
+                  ...lone.called,
+                  word: lone.keys.map((key) => key ?? '').join(' · '),
+                },
+              })
+            : none('empty')
+          : both.some((one) => one.none === 'notThere')
+            ? none('oneSide')
+            : both.some((one) => one.none === 'unknown' || one.unknown)
+              ? none('unknown')
+              : null;
     if (why) return { ...shown, difference: why, ofOurs: why, ofTheirs: why };
     // Only what stands on both sides in one unit is subtracted; a unit that is
     // on one side alone, beside another on the other, is not.
@@ -275,8 +317,8 @@ export function composeBeside({
 
   const byKey = new Map<string, BesideSum[]>();
   for (const one of reading.sums) {
-    if (!one.keys) continue;
-    const key = JSON.stringify(one.keys);
+    if (one.what !== 'row') continue;
+    const key = JSON.stringify([one.keys, one.apart]);
     byKey.set(key, [...(byKey.get(key) ?? []), one]);
   }
   const named = answerLabel(ours);
@@ -285,21 +327,47 @@ export function composeBeside({
       ? (rows.columns[i]!.none ?? null)
       : (named(rows.columns[i]!.columnId, label) ?? null);
   const body = [...byKey.values()].map((all): BesideRow => {
-    const { keys, labels } = all[0]!;
+    const { keys, labels, apart } = all[0]!;
     const opens = labels.map(recordOf);
     return {
       keys: labels.map(labelled),
-      raw: keys!,
+      raw: keys,
+      apart,
       ...(opens.some(Boolean) && { opens }),
       pairs: pairsOf(all),
     };
   });
+  const totals = reading.sums.filter((one) => one.what === 'total');
+  const without = reading.sums
+    .filter((one) => one.what === 'none')
+    .flatMap((one) =>
+      (['ours', 'theirs'] as const).flatMap((side) => {
+        const { rows: there, unknown, value } = one[side];
+        const column = Number(one.keys[0]);
+        const whole = totals.find(
+          (all) => all.pair === one.pair && all.per === one.per,
+        );
+        return there > unknown &&
+          !partly.has(side) &&
+          !hidden.has(hiddenFigure(side, one.pair))
+          ? [
+              {
+                name: rows.columns[column]!.none ?? '',
+                column,
+                side,
+                pair: one.pair,
+                per: one.per,
+                value: say(one.pair, one.per, value),
+                share: whole ? percentOf(value, whole[side].value) : null,
+              },
+            ]
+          : [];
+      }),
+    );
   return {
     rows: body,
-    total:
-      total === undefined
-        ? null
-        : pairsOf(reading.sums.filter((one) => one.keys === null)),
+    without,
+    total: total === undefined ? null : pairsOf(totals),
     count: reading.count,
     shown: body.length,
     ...(reading.asks && {
