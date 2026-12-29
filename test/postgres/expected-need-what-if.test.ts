@@ -285,34 +285,37 @@ test(
                 {},
               );
               await expects('5', cafe.recordId, visit);
-              const text = await list('custom_what_if_list');
-              for (const name of ['We open a cafe', 'We win the fair'])
+              try {
+                const text = await list('custom_what_if_list');
+                for (const name of ['We open a cafe', 'We win the fair'])
+                  assert.match(
+                    text,
+                    new RegExp(
+                      `${name} LOAF · Sample LOAF[^·]*6 CRUMB on Crumbs cannot be counted in EA`,
+                      'u',
+                    ),
+                    text.slice(-1500),
+                  );
                 assert.match(
                   text,
-                  new RegExp(
-                    `${name} LOAF · Sample LOAF[^·]*6 CRUMB on Crumbs cannot be counted in EA`,
-                    'u',
-                  ),
-                  text.slice(-1500),
+                  /We open a cafe VISIT · Sample VISIT[^·]*VISIT is expected but not kept in stock/u,
                 );
-              assert.match(
-                text,
-                /We open a cafe VISIT · Sample VISIT[^·]*VISIT is expected but not kept in stock/u,
-              );
-              // Only that plan expects it.
-              assert.doesNotMatch(text, /We win the fair VISIT/u);
-              const now = await order.open();
-              assert.match(now.text, /6 CRUMB on Crumbs cannot be counted/u);
-              assert.doesNotMatch(now.text, /VISIT/u);
-              await w.move(ORDER, crumbs, 'close');
-              await pool.query(
-                `UPDATE ${w.table(entity(DREAMS)).name} SET archived_at = now() WHERE record_id = $1`,
-                [cafe.recordId],
-              );
-              await pool.query(
-                `UPDATE ${numbers.name} SET archived_at = now() WHERE ${numbers.link(OUTLOOK_THING)} = $1`,
-                [visit],
-              );
+                // Only that plan expects it.
+                assert.doesNotMatch(text, /We win the fair VISIT/u);
+                const now = await order.open();
+                assert.match(now.text, /6 CRUMB on Crumbs cannot be counted/u);
+                assert.doesNotMatch(now.text, /VISIT/u);
+              } finally {
+                await w.move(ORDER, crumbs, 'close');
+                await pool.query(
+                  `UPDATE ${w.table(entity(DREAMS)).name} SET archived_at = now() WHERE record_id = $1`,
+                  [cafe.recordId],
+                );
+                await pool.query(
+                  `UPDATE ${numbers.name} SET archived_at = now() WHERE ${numbers.link(OUTLOOK_THING)} = $1`,
+                  [visit],
+                );
+              }
               assert.doesNotMatch(
                 await list('custom_what_if_list'),
                 /LOAF|VISIT/u,
@@ -340,22 +343,31 @@ test(
                 [cup, vase],
               );
               const sale = await m.sale('Cups', [[cup, '1']], week(2));
-              for (const surface of [
-                'custom_what_if_list',
-                'custom_what_to_order_list',
-                'custom_plan_for_made_parts_list',
-              ])
-                for (const search of ['', 'VASE', 'nothing of the kind']) {
-                  const text = await list(surface, ORDER, COMPANY, { search });
-                  assert.match(text, /Access denied/u, `${surface} ${search}`);
-                  assert.doesNotMatch(text, /matching record|VASE · |\d EA/u);
-                }
-              const { name } = w.table(entity(LIST));
-              await pool.query(
-                `UPDATE ${name} SET archived_at = now() WHERE record_id = ANY($1::uuid[])`,
-                [lists],
-              );
-              await w.move(SALE, sale, 'cancel');
+              try {
+                for (const surface of [
+                  'custom_what_if_list',
+                  'custom_what_to_order_list',
+                  'custom_plan_for_made_parts_list',
+                ])
+                  for (const search of ['', 'VASE', 'nothing of the kind']) {
+                    const text = await list(surface, ORDER, COMPANY, {
+                      search,
+                    });
+                    assert.match(
+                      text,
+                      /Access denied/u,
+                      `${surface} ${search}`,
+                    );
+                    assert.doesNotMatch(text, /matching record|VASE · |\d EA/u);
+                  }
+              } finally {
+                const { name } = w.table(entity(LIST));
+                await pool.query(
+                  `UPDATE ${name} SET archived_at = now() WHERE record_id = ANY($1::uuid[])`,
+                  [lists],
+                );
+                await w.move(SALE, sale, 'cancel');
+              }
               assert.equal(await missing(), '20 EA');
             },
           );
