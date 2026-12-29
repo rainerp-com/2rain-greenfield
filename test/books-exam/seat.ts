@@ -368,6 +368,7 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
    * before the money that settles them.
    */
   const enterAll = async (events: readonly Event[]) => {
+    const made = new Map<Event, string>();
     const waves = new Map<string, Event[]>();
     for (const event of events) {
       const first = event.do === 'bill' || event.do === 'invoice';
@@ -375,7 +376,10 @@ async function seatOf(w: MonthlyBooksWorld, books: Books) {
       waves.set(wave, [...(waves.get(wave) ?? []), event]);
     }
     for (const [, wave] of [...waves].sort(([a], [b]) => (a < b ? -1 : 1)))
-      await sideBySide(wave, enter);
+      await sideBySide(wave, async (event) => {
+        made.set(event, await enter(event));
+      });
+    return made;
   };
   /** The five months, then the door shut on them. */
   const history = async () => {

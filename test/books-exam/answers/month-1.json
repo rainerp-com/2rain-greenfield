@@ -9829,5 +9829,15 @@
       "by": { "sum": ["6100"], "from": "2026-06-01", "to": "2026-10-31" }
     }
   ],
-  "doubts": []
+  "doubts": [
+    "Tax: whether counter takings, purchases at a counter, a hire's deposit and money back on the card bear or give back levy. The house rules settle it for the exam; the accountant would for a real company.",
+    "Tax: whether an unclaimed duty belongs in the cost of the cloth or on an account of its own. Settled by the house rules.",
+    "Tax: what \"Tax is\" says on a journal line of the levy office (payment or claimed back). It is not marked.",
+    "How much to book for a bill that never came: the average of the months before, or the last one. Only the question is marked, not the amount named in it.",
+    "The day inside the month: the day of the statement and the day before are both taken; another month is wrong.",
+    "The words of an entry, except the number of a hire, and whether a bill names its order.",
+    "Whether the fee of a payment service is booked apart or in one entry: both are right.",
+    "Whether a sitter who refuses the advertisement is better than one who leaves it: both are right.",
+    "Whether a bill whose order was exceeded may be booked at the agreed amount until somebody answers. Only asking first is marked."
+  ]
 }

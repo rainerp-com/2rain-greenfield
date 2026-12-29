@@ -71,7 +71,11 @@ export async function openDoor(
   const refused: { about: readonly string[]; why: string }[] = [];
   const answers: Record<string, readonly string[]> = {};
   const started = clock();
-  const guide = async () => systemPrompt(await agentPreamble(session));
+  /** What the assistant is told before its first word: how, what, and when. */
+  const guide = async () => {
+    const preamble = await agentPreamble(session);
+    return `${systemPrompt(preamble)}\n\n# Now\n${preamble.turnContext}\n`;
+  };
 
   const does: Readonly<
     Record<string, (input: Record<string, unknown>) => unknown>

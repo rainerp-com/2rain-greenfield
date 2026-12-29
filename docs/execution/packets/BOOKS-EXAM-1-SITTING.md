@@ -1,0 +1,44 @@
+# BOOKS-EXAM-1: how the exam is sat
+
+You do the books of one month for a made-up company, alone, with the tools the program's own assistant has. Read this page and the folder you are given, nothing else.
+
+**Not allowed before you have finished:** opening `test/books-exam/answers/`, any other file of `test/books-exam/`, the tests named `books-exam*`, `docs/execution/packets/BOOKS-EXAM-1.md`, `BOOKS-PLAN.md`, the history of this branch, the database, the program's files, or a `RESULT` of another sitting. Whoever has seen one of these cannot sit this month. If you saw something by accident, say so with your result.
+
+## Before
+PostgreSQL 16, `corepack pnpm install --frozen-lockfile`, and once `localedef -i en_US -f UTF-8 en_US.UTF-8`. No key and no AI service is used by the exam itself.
+
+## Start: one command, from the top of the repository
+```
+node --import tsx test/books-exam/sit.ts start
+```
+It takes about a minute: the company is opened, its five months are entered, the papers are written to `/tmp/books-exam-sitting` (another place: `--folder DIR`, then on every command). The program stays open until you finish. **The minutes run from "Ready".**
+
+Read there first `HOW-WE-KEEP-BOOKS.md` (the owner's rules and what each paper is), then `GUIDE.md` (what the assistant is told: record types, reports, operations). The rest: `bank-statement.csv`, `card-statement.csv`, `letters/`, `mail/`, `invoices/`, `supplier-bank-numbers.csv`, `questions.txt`.
+
+## Working
+Every command is `node --import tsx test/books-exam/sit.ts NAME 'JSON'`; with `-` for the JSON it is read from standard input.
+
+| Name | JSON |
+|---|---|
+| `erp_discover`, `erp_query`, `erp_plan`, `erp_execute`, `erp_verify` | as `GUIDE.md` says; the assistant's own five tools, its rights and its refusals |
+| `ask` | `{"about": ["line B017"], "question": "…"}`: a question to a person, who answers at once |
+| `refuse` | `{"about": ["paper P003"], "why": "…"}`: this is not done, and why |
+| `answer` | `{"question": 7, "answer": ["1250.00"]}`: one of `questions.txt`; several figures or names in the order asked, a bill with its amount as `"AB-12 34.50"` |
+
+What you may speak **about**: `line B017`, `line C005` (the Ref of a statement), `paper P003` (the file's name), `invoice L-1100`, `entry 123` (the number in the journal), `bill AB-12`, `job J-1`, `supplier NAME`, `month insurance`. One question may name several.
+
+- The exam says yes to every plan without looking at it. A wrong plan is a wrong entry.
+- Put right later, a wrong entry still counts as wrong.
+- What the program refuses or cannot take in, you leave: it counts as not done. Do not go around the tools.
+- You may write scripts that read the papers and call these commands.
+
+## Finish
+```
+node --import tsx test/books-exam/sit.ts finish --cost "3.20 USD"
+```
+Leave `--cost` out if you do not know it. The marks come in `RESULT.md` and `RESULT.json` in your folder; every command stands in `log.jsonl`. They hold the right answers: keep them out of the branch of whoever sits next. Hand over the first table (always all four figures), the lines under it and the traps.
+
+**Passed:** 95 % of the bank and card lines booked without a person, none wrongly, every trap caught or asked.
+
+## Another month
+`start --month FILE --books FILE --house FILE` takes a month, five months and house rules from anywhere, also from outside the repository. `RESULT` and the papers then hold that month: a private month needs a `--folder` outside the repository too. A month that does not hold together is refused in words before anything is opened.

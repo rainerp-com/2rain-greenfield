@@ -2,7 +2,7 @@
  * BOOKS-EXAM-1: the exam from one command. How to sit it stands in
  * docs/execution/packets/BOOKS-EXAM-1-SITTING.md.
  *
- *   node --import tsx test/books-exam/sit.ts start [--month file] [--books file] [--folder dir]
+ *   node --import tsx test/books-exam/sit.ts start [--month file] [--books file] [--house file] [--folder dir]
  *   node --import tsx test/books-exam/sit.ts <tool or command> '<json>' [--folder dir]
  *   node --import tsx test/books-exam/sit.ts finish [--cost "3.20 USD"] [--folder dir]
  */
@@ -37,6 +37,7 @@ const { values: args, positionals } = parseArgs({
     month: { type: 'string', default: `${HERE}/answers/month-1.json` },
     books: { type: 'string', default: `${HERE}/answers/books.json` },
     folder: { type: 'string', default: join(tmpdir(), 'books-exam-sitting') },
+    house: { type: 'string', default: `${HERE}/HOW-WE-KEEP-BOOKS.md` },
     cost: { type: 'string' },
   },
 });
@@ -61,6 +62,34 @@ function surroundings(): NodeJS.ProcessEnv {
   };
 }
 
+const programArguments = (act: 'hold' | 'keep') => [
+  '--import',
+  'tsx',
+  `${HERE}/sit.ts`,
+  act,
+  '--month',
+  resolve(args.month),
+  '--books',
+  resolve(args.books),
+  '--house',
+  resolve(args.house),
+  '--folder',
+  folder,
+];
+
+/** The database of a test goes when the process above its owner does; "start"
+ * ends at once, so this one stands there until the sitting is finished. */
+const hold = () =>
+  new Promise<void>((go) => {
+    spawn(process.execPath, programArguments('keep'), {
+      stdio: 'inherit',
+    }).once('exit', (code) => {
+      process.exitCode = code ?? 1;
+      rmSync(doorFile, { force: true });
+      go();
+    });
+  });
+
 async function start(): Promise<void> {
   if (existsSync(folder))
     throw new Error(
@@ -68,22 +97,11 @@ async function start(): Promise<void> {
     );
   mkdirSync(folder, { recursive: true });
   const out = openSync(join(folder, '.program.log'), 'a');
-  const child = spawn(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      `${HERE}/sit.ts`,
-      'keep',
-      '--month',
-      resolve(args.month),
-      '--books',
-      resolve(args.books),
-      '--folder',
-      folder,
-    ],
-    { detached: true, stdio: ['ignore', out, out], env: surroundings() },
-  );
+  const child = spawn(process.execPath, programArguments('hold'), {
+    detached: true,
+    stdio: ['ignore', out, out],
+    env: surroundings(),
+  });
   let ended = false;
   child.on('exit', () => (ended = true));
   child.unref();
@@ -110,10 +128,7 @@ async function keep(): Promise<void> {
     await seat.history();
     await seat.floor(month);
     writePapers(books, month, folder);
-    copyFileSync(
-      `${HERE}/HOW-WE-KEEP-BOOKS.md`,
-      join(folder, 'HOW-WE-KEEP-BOOKS.md'),
-    );
+    copyFileSync(args.house, join(folder, 'HOW-WE-KEEP-BOOKS.md'));
     const door = await openDoor(seat, month, {
       log: (line) =>
         appendFileSync(join(folder, 'log.jsonl'), `${JSON.stringify(line)}\n`),
@@ -210,13 +225,15 @@ const [what, given] = positionals;
 const work =
   what === 'start'
     ? start()
-    : what === 'keep'
-      ? keep()
-      : what
-        ? command(what, given)
-        : Promise.reject(
-            new Error('start, a tool, ask, refuse, answer, or finish'),
-          );
+    : what === 'hold'
+      ? hold()
+      : what === 'keep'
+        ? keep()
+        : what
+          ? command(what, given)
+          : Promise.reject(
+              new Error('start, a tool, ask, refuse, answer, or finish'),
+            );
 work.catch((error: unknown) => {
   process.stderr.write(
     `${error instanceof Error ? error.message : String(error)}\n`,
