@@ -14,8 +14,8 @@
       "kills": [
         {
           "file": "test/postgres/totals-rule-press.test.ts",
-          "name": "a link set later waits its turn",
-          "expected": "frame"
+          "name": "two moves at once, or two that come back",
+          "expected": "both were held"
         }
       ]
     },

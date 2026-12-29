@@ -403,6 +403,44 @@ test(
             },
           );
 
+          await t.test('two moves at once, or two that come back', async () => {
+            for (let round = 0; round < 10; round += 1) {
+              const of = await frame({ agreed: '500' });
+              assert.equal(await hold(await draw(of, '480')), 'done');
+              const [a, b] = [await draw(of, '20'), await draw(of, '20')];
+              const both = await Promise.all([hold(a), hold(b)]);
+              assert.equal(
+                both.filter((said) => said.startsWith('Too much of')).length,
+                1,
+                `both were held: ${JSON.stringify(both)}`,
+              );
+              assert.equal(await shown('frame', of, 'held'), '500.00');
+            }
+            for (let round = 0; round < 10; round += 1) {
+              const of = await frame({ room: '40' });
+              const pair = [await draw(of, '20'), await draw(of, '20')];
+              const back: Awaited<ReturnType<typeof at>>[] = [];
+              for (const one of pair) {
+                const now = await at('draw', one);
+                assert.equal(await tried('custom_draw_archive', now), 'done');
+                back.push({
+                  ...now,
+                  expectedRevision: Number(now.expectedRevision) + 1,
+                });
+              }
+              assert.equal(await shown('frame', of, 'drawn'), '0');
+              await draw(of, '20');
+              const both = await Promise.all(
+                back.map((one) => tried('custom_draw_restore', one)),
+              );
+              assert.equal(
+                both.filter((said) => said.startsWith('Too much of')).length,
+                1,
+                `both came back: ${JSON.stringify(both)}`,
+              );
+            }
+          });
+
           await t.test(
             'a link that fills itself in waits its turn',
             async () => {
