@@ -333,7 +333,7 @@ test('every call to the AI provider is counted against the company limit first, 
           assisted,
           'the preview lost the mark',
         );
-        assert.equal(/data-live-helped/u.test(preview.html), assisted);
+        assert.equal(/data-assistant-helped/u.test(preview.html), assisted);
         form.set('previewSave', field(preview.html, 'previewSave'));
         const saved = await visit(builder, form);
         assert.equal(saved.status, 200);

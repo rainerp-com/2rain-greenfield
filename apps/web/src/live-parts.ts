@@ -34,13 +34,14 @@ export interface LivePart {
 const TALK = (
   { source, form, title, many, fixed, called }: LivePart,
   id: string,
+  heading: boolean,
 ): string => {
   if (form.kind !== 'talk') return '';
   const [one] = called ?? ['talk'];
   const { box, takes } = form;
   const label = box?.label ?? 'Write a message';
   const named = many
-    ? `<div class="live-named" data-live-named><h3 data-live-name>New ${h(one)}</h3>${takes.includes('name') ? '<button type="button" data-live-rename hidden>Rename</button>' : ''}</div><form class="live-naming" data-live-name-form hidden><label class="visually-hidden" for="${id}-name">Name of this ${h(one)}</label><input id="${id}-name" name="name" maxlength="120" autocomplete="off"><button type="submit">Save</button><button type="button" data-live-name-cancel>Cancel</button></form><p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
+    ? `<div class="live-named" data-live-named><h3 data-live-name>New ${h(one)}</h3>${takes.includes('name') ? '<button type="button" data-live-rename hidden>Rename</button>' : ''}${heading ? '' : `<button type="button" data-live-new>New ${h(one)}</button>`}</div><form class="live-naming" data-live-name-form hidden><label class="visually-hidden" for="${id}-name">Name of this ${h(one)}</label><input id="${id}-name" name="name" maxlength="120" autocomplete="off"><button type="submit">Save</button><button type="button" data-live-name-cancel>Cancel</button></form><p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
     : fixed
       ? `<p class="live-empty live-muted" data-live-empty hidden>${h(box?.empty ?? 'Nothing was said yet.')}</p>`
       : '';
@@ -84,7 +85,7 @@ export const livePartInner = (
   heading = true,
 ): string =>
   part.form.kind === 'talk'
-    ? TALK(part, id)
+    ? TALK(part, id, heading)
     : part.form.kind === 'standing'
       ? STANDING(part, id, heading)
       : TICKS(part, id, heading);
@@ -96,7 +97,7 @@ export const liveDoorMarks = ({
   fixed,
   called,
 }: Pick<LivePart, 'door' | 'many' | 'fixed' | 'called'>): string =>
-  ` data-live-door="${h(door)}"${many ? ' data-live-many' : ''}${fixed ? ' data-live-fixed' : ''}${called ? ` data-live-one="${h(called[0])}" data-live-several="${h(called[1])}"` : ''}`;
+  ` data-live-door="${h(door)}"${many ? ' data-live-many' : ''}${fixed ? ' data-live-fixed' : ''}${called ? ` data-live-called="${h(called[0])}" data-live-called-many="${h(called[1])}"` : ''}`;
 
 /** A part of a page, under the title the company gave it. */
 export function renderLivePart(part: LivePart, id: string): string {
@@ -195,9 +196,11 @@ export const LIVE_PARTS_STYLESHEET_HREF = registerStaticAsset(
 .live-other{padding:8px 12px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink-2)}
 .live-other p{margin:0 0 4px}
 .live-words{white-space:pre-wrap}
+.live-scope .live-row:hover{background:none}
 .live-row{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;padding:6px 8px}
-.live-on-page{display:flex;flex-direction:column;min-width:0;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink);font:400 13px/1.45 var(--f-ui)}
+.live-on-page{display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--sheet);color:var(--ink);font:400 13px/1.45 var(--f-ui)}
 .live-on-page .live-side{display:flex}
+.live-on-page .live-side header:not(:has(button:not([hidden]))){display:none}
 .live-on-page .live-log{min-height:120px;max-height:min(60vh,560px)}
 .live-on-page .live-rows{max-height:min(60vh,560px)}
 .live-on-page[data-live-one] :is(.live-named,.live-naming,.live-side,.live-empty,.live-over){display:none}

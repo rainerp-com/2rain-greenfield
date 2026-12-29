@@ -10,7 +10,8 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import { chromium, type Locator, type Page } from '@playwright/test';
@@ -194,6 +195,32 @@ test(
             return page;
           };
           const [hers, his] = [await as('manager'), await as('buyer')];
+          /** Pictures for a person to look at; without the setting, nothing. */
+          const shoot = async (page: Page, name: string) => {
+            const out = process.env.LOOK_EVIDENCE_OUT;
+            if (!out) return;
+            mkdirSync(out, { recursive: true });
+            for (const [width, height] of [
+              [1440, 900],
+              [390, 844],
+            ] as const) {
+              await page.setViewportSize({ width, height });
+              await page.waitForTimeout(200);
+              await page.screenshot({
+                path: join(out, `live-${name}-${String(width)}.png`),
+                fullPage: true,
+              });
+              assert.ok(
+                await page.evaluate(
+                  () =>
+                    document.documentElement.scrollWidth <=
+                    document.documentElement.clientWidth,
+                ),
+                `${name} scrolls sideways at ${String(width)}`,
+              );
+            }
+            await page.setViewportSize({ width: 1280, height: 720 });
+          };
           const open = (page: Page, id: string, company: string = COMPANY) =>
             page.goto(
               `${app.baseUrl}/?surface=${N}surface.${MOORINGS}_detail&record=${id}&${N}parameter.${MOORINGS}_get_legal_entity_scope=${company}`,
@@ -202,13 +229,16 @@ test(
             page.goto(`${app.baseUrl}/?home=${ROLE}&company=${company}`);
           const part = (page: Page, name: string) =>
             page.locator('main').getByRole('region', { name, exact: true });
+          /** What a person sees: words that are there and hidden do not count. */
           const has = async (one: Locator, words: RegExp) => {
-            await one
-              .filter({ hasText: words })
-              .waitFor()
-              .catch(async () => {
-                assert.fail(`no ${String(words)}: ${await one.innerText()}`);
-              });
+            const until = Date.now() + 20_000;
+            for (;;) {
+              const seen = await one.first().innerText();
+              if (words.test(seen)) return;
+              if (Date.now() > until)
+                assert.fail(`no ${String(words)}: ${seen}`);
+              await new Promise((done) => setTimeout(done, 100));
+            }
           };
           const arrange = async () => {
             await hers.goto(`${app.baseUrl}/?customize`);
@@ -293,6 +323,7 @@ test(
                 /Ben[\s\S]*Heard you/u,
               );
               assert.equal(await there.locator('[data-live-said]').count(), 0);
+              await shoot(his, 'record');
               await open(his, south);
               await has(
                 part(his, 'Radio of this mooring'),
@@ -338,6 +369,15 @@ test(
               await talk(hers).getByRole('button', { name: 'Send' }).click();
               await has(talk(hers), /Heard: The secret of Ana/u);
               await has(list(hers), /Resting[\s\S]*The secret of Ana/u);
+              // Another one beside it, and back by a press on the list.
+              await talk(hers)
+                .getByRole('button', { name: 'New chat' })
+                .click();
+              await has(talk(hers), /Write what you want done/u);
+              await list(hers)
+                .getByRole('button', { name: /The secret of Ana/u })
+                .click();
+              await has(talk(hers), /Heard: The secret of Ana/u);
               secret = (await list(hers)
                 .locator('[data-chat]')
                 .first()
@@ -376,6 +416,7 @@ test(
               await hers.reload();
               await has(list(hers), /The secret of Ana/u);
               await has(talk(hers), /Heard: The secret of Ana/u);
+              await shoot(hers, 'role');
             },
           );
 

@@ -36,8 +36,8 @@ export const LIVE_PARTS_SCRIPT = String.raw`(() => {
   /** One talk, that of the page: of its record, or of the person. */
   const FIXED = root.hasAttribute('data-live-fixed');
   const KEPT = FIXED || root.hasAttribute('data-live-many');
-  const ONE = root.dataset.liveOne || 'talk';
-  const MANY = root.dataset.liveSeveral || 'talks';
+  const ONE = root.dataset.liveCalled || 'talk';
+  const MANY = root.dataset.liveCalledMany || 'talks';
   const element = (tag, text, cls) => {
     const node = document.createElement(tag);
     if (text !== undefined && text !== null) node.textContent = text;
