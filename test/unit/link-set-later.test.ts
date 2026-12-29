@@ -227,6 +227,10 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
     // BUTTON-ACTS-2: that a paper was sent, or not after all, in the words the
     // person read, at their own yes; its page is deleted.
     'packages/postgres-provider/src/document-mark-action.ts',
+    // EXCEL-IN-1: at the one yes to all rows of a file: bringing back the
+    // archived record of a row, and putting back what a row changed, by the
+    // type’s own Restore and Edit.
+    'packages/postgres-provider/src/file-import-jobs.ts',
     // IMPORT-FILE-1: "Take this import back" archives each record of one file
     // by its own Archive, at the person's press and under their own right.
     'packages/postgres-provider/src/file-import-return.ts',

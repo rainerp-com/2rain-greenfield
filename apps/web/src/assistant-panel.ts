@@ -1045,9 +1045,9 @@ export const ASSISTANT_PANEL_SCRIPT = String.raw`(() => {
     const send = form.querySelector('button[type="submit"]');
     file.disabled = send.disabled = true;
     try {
-      const response = await fetch('/?' + new URLSearchParams({ assistant: 'file', name: one.name, page: location.search }), {
+      const response = await fetch('/?' + new URLSearchParams({ assistant: 'file', page: location.search }), {
         method: 'POST',
-        headers: { 'content-type': 'application/octet-stream', 'x-northstar-assistant': '1' },
+        headers: { 'content-type': 'application/octet-stream', 'x-northstar-assistant': '1', 'x-file-name': encodeURIComponent(one.name) },
         body: one,
       });
       const answer = await response.json().catch(() => ({}));

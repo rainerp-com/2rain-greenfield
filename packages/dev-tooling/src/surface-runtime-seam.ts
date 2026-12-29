@@ -686,6 +686,9 @@ function scanForBypass(
     // names the file on a record's page, imported only by surface-runtime.ts and
     // component-registry.ts; no surface authority of its own.
     'apps/web/src/file-import-page.ts',
+    // EXCEL-IN-1: the steps of the same page where a file is a job of many
+    // rows, imported only by file-import-page.ts and surface-runtime.ts.
+    'apps/web/src/file-job-page.ts',
     // Ratified 2026-11-17 (CUSTOMIZE slice 3; orchestrator under the owner's
     // standing rule, owner may veto): the local-demo-only Customize screen,
     // served by the app server at /?customize. Not an alternate surface

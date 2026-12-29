@@ -469,7 +469,7 @@ export function createAssistantEndpoint(
       response.setHeader('cache-control', 'no-store');
       response.end(JSON.stringify(body));
     };
-    const name = (url.searchParams.get('name') ?? '').trim();
+    const name = nameOf(request.headers['x-file-name']);
     const search = url.searchParams.get('page') ?? '';
     // It is said in one line of the chat.
     if (!files || !name || name.length > 200 || /\p{Cc}/u.test(name))
@@ -1534,6 +1534,15 @@ function sameOrigin(
     return new URL(origin).host === request.headers.host;
   } catch {
     return false;
+  }
+}
+
+/** What the person's computer calls the file; a header holds no other letters. */
+function nameOf(header: string | string[] | undefined): string {
+  try {
+    return decodeURIComponent(String(header ?? '')).trim();
+  } catch {
+    return '';
   }
 }
 
