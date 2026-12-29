@@ -17,7 +17,7 @@
 CREATE ROLE north_star_door LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION
   CONNECTION LIMIT 5;
 CREATE ROLE north_star_program LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION
-  CONNECTION LIMIT 8;
+  CONNECTION LIMIT 10;
 -- By inheritance, for this one membership: nobody switches to the other login, and a role
 -- reset comes back to this one. The tables of the modules still take a switch (0008).
 GRANT north_star_runtime TO north_star_program WITH ADMIN FALSE, INHERIT TRUE, SET TRUE;

@@ -36,7 +36,6 @@ import {
 import { requestDeadline } from '../../../packages/runtime/src/request-deadline.js';
 import {
   AuthenticatedRequestRuntimeEntryAdapter,
-  trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
 } from '../../../packages/runtime/src/request-runtime-view.js';
 import {
@@ -58,7 +57,7 @@ import { readBounded, sendJson, sendRefusal } from './program-door.js';
  * one list; what a program may do beside that is refused by the gateways.
  */
 export interface ProgramAnswerOptions {
-  /** Logged in as `north_star_program`, at most eight connections. */
+  /** Logged in as `north_star_program`, at most eight of its ten connections. */
   readonly pool: Pool;
   /** The same login, two connections: a refusal is written at once, and not
    * undone with the page that was refused. */
@@ -175,38 +174,38 @@ export function createProgramAnswer(options: ProgramAnswerOptions): Server {
         requestDigest: digest.toString('hex'),
       },
     }));
-    const { policy, queryGateway } = await (async () => {
-      const context = await entry.enter({});
-      return calling.run(context, () => gatewaysFor(context));
-    })();
-    const page = (view: RequestRuntimeView) => {
-      const definition = listOf(view, asked.list);
-      if (!definition) throw new Refused('notHere', 'notAllowed');
-      const most = Math.min(asked.most, definition.maximumResultCount);
-      return calling
-        .run(trustedContextForRequestRuntimeView(view), () =>
-          queryGateway.invoke(view, {
-            schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
-            queryId: asked.list,
-            arguments: {
-              includeArchived: false,
-              limit: most,
-              ...(asked.after === null ? {} : { afterRecordId: asked.after }),
-              // The connection says which company, never the call.
-              ...(definition.companyParameter === null
-                ? {}
-                : { [definition.companyParameter]: call.company_id }),
-            },
+    // The whole of the call, a release that has to be read for it included, is
+    // done as this call.
+    const { result, most } = await calling.run(
+      await entry.enter({}),
+      async () => {
+        const { policy, queryGateway } = await gatewaysFor(calling.getStore()!);
+        return withReadSnapshot(pool, () =>
+          new AuthenticatedRequestRuntimeEntryAdapter(
+            entry,
+            new PostgresRequestRuntimeViewService(pool),
+            policy,
+          ).run({}, async (view) => {
+            const definition = listOf(view, asked.list);
+            if (!definition) throw new Refused('notHere', 'notAllowed');
+            const most = Math.min(asked.most, definition.maximumResultCount);
+            const result = await queryGateway.invoke(view, {
+              schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+              queryId: asked.list,
+              arguments: {
+                includeArchived: false,
+                limit: most,
+                ...(asked.after === null ? {} : { afterRecordId: asked.after }),
+                // The connection says which company, never the call.
+                ...(definition.companyParameter === null
+                  ? {}
+                  : { [definition.companyParameter]: call.company_id }),
+              },
+            });
+            return { result, most };
           }),
-        )
-        .then((result) => ({ result, most }));
-    };
-    const { result, most } = await withReadSnapshot(pool, () =>
-      new AuthenticatedRequestRuntimeEntryAdapter(
-        entry,
-        new PostgresRequestRuntimeViewService(pool),
-        policy,
-      ).run({}, page),
+        );
+      },
     );
     return JSON.stringify({
       list: asked.list,

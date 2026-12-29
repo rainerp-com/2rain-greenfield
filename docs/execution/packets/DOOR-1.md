@@ -1,22 +1,24 @@
 # DOOR-1 — One door for programs
 
-Status: DESIGN, second round: the 13 cures of the read at f58fdf634 and its "take along" are worked in (nothing opened)
+Status: BUILDING (slice 1a: its record is DOOR-1A.md; design accepted at 4220e59b2 with five changes, taken here)
 CI tier: pull request
 Branch `packet/DOOR-1` from `origin/packet/BATCH-286` d138775116. Critical: rights, company separation, keys, once only. Migration 0450 (provisional).
 
-## For the owner: new logins and grants (nothing is written yet)
+## For the owner: new logins and grants (the lines of 1a are in migration 0403, closed; the rest is not written)
 No person or existing role gains a right. Two new logins, both closed: no password, nothing starts them but a test. Names are provisional; each comes back in one exact list before its slice merges.
 
 | Slice | Function or login | Who runs it | Does | Asks inside | In plain words |
 |---|---|---|---|---|---|
 | 1a | login `north_star_door`, no table right, at most 5 connections | the door | | | The process that faces the internet can do the two lines below and nothing else. |
-| 1a | login `north_star_program`, takes on the role `north_star_runtime`, at most 8 connections | the part that answers | as the pages' login, less the refusals of section 1 | every trail row it writes is an app's, with a live call | The part that answers apps gets its own name, so that it can never write as a person. |
+| 1a | login `north_star_program`, at most 10 connections | the part that answers | see the next line | every trail row it writes is an app's, with a live call | The part that answers apps gets its own name, so that it can never leave a trail row, a yes or an approval in a person's name. |
+| 1a | membership of `north_star_program` in `north_star_runtime`, by inheritance | the same | reads and writes what the pages' login may | the row policies as they are | It works with the rights of the application, under its own name; what a person does is refused to it. |
 | 1a | `connection_call_open(address, key hash, request hash)` | door | writes a pass, or a count | hash is a live key of that one connection, it is on, limits | A right key gives one pass, for this one call, for 30 seconds. |
 | 1a | `connection_call_refused(address, code)` | door | writes a count | address exists, code is on a closed list | Refused calls are counted, so the company sees them. |
 | 1a | `connection_pass_take(pass, request hash)` | `north_star_program` | uses up the pass, writes a call | pass fresh and never taken; app on; key live | One process takes the call, once, and learns from the database who calls. |
 | 1a | `connection_call_principal(handle, request hash, write)` | `north_star_program` | reads; for a write locks the connection | the call is open and in time; same request; app on; key live | Asked again at the start of every step of that call. |
 | 1a | `connection_call_close(handle, code)` | `north_star_program` | writes | the call is its own | The call ends; a refusal is counted. |
 | 1a | `connection_key_put`, `connection_key_end`, `connection_calls_list` | `north_star_runtime` | writes, reads | the owner's seat, in that company, a person | The owner makes and ends a key and sees failed calls. |
+| 1a | the tick `program_shared_read` (`northstar.programs:permission.shared_read`), for one record type | a role of an app | reads | the type's read in the same role; the asker is an app | An app may read a type that all your companies share. Off; nothing sets it but a test. |
 | 1b | the decision `connectionActivate` and `connection_set_status`, bodies changed | staff verifier; runtime | writes | the owner's seat, no longer `connector_configure`; for every kind of connection | Only the owner connects something, turns it off and on, and gives it its rights. |
 | 2 | bodies changed: `workflow_take_proposal`, `workflow_decline_proposal`, `workflow_proposal_rows`, `workflow_waiting_rows` | as today | as today | also: the app is on, its mark held, the design the same | The one list learns that an app can ask. |
 | 2 | `connection_ask_withdraw` | `north_star_program` | writes | its own open ask | An app takes back what it asked. |
@@ -29,7 +31,9 @@ No person or existing role gains a right. Two new logins, both closed: no passwo
 | 3 | `webhook_due`, `webhook_settle` | `north_star_connector_worker` | reads, writes | an active address of an active app | The sender takes the next notice and writes down whether it arrived. |
 | 5 | `connection_message_claim`, `_settle`, `connection_message_pass`, `connection_bodies_erase` | connector worker | reads, writes, erases | its own claim; age for erasing | Kept messages are handled one at a time and their text is erased in time. |
 
-**Bodies changed in 1a, nobody gains:** `is_not_a_person` and the trigger `standing_never_a_person` know an app; the functions of "Who acts" below ask `is_not_a_person`; `connection_set_service_principal` goes. **Narrower, built by MAIL-1:** `connection_secret_read`, `connection_secret_put` and the one guarded way out. DOOR-1 uses both from slice 3 and touches neither before.
+**Bodies changed in 1a, nobody gains.** They know an app: `is_not_a_person` (also: on the answering login nobody is a person in their own name), the trigger `standing_never_a_person`, `billing_publish`, `ai_refuse_policy_write`. They ask `is_not_a_person` in place of "is it an AI employee": `staff_require_decision_authority`, `ai_require_owner`, `ai_employee_issue`, `open_item_receipt_cost`, `ledger_apply_stock_setup`, `ledger_stock_setup_read`, `staff_reviewer_authority`, `staff_reviewer_target`, `staff_holds_customize_author`, `staff_approver_choices`, `staff_sole_owner`, `role_press_held`. They know the new login: `advance_semantic_aggregate_generation`, `inventory_business_period`. `connection_add` is as it was; its row now mints the principal, and `connection_set_service_principal` is gone. **New guards:** on the audit row, the change document, memberships, the principal of a connection, and every table that names a person or gives a right (54), confirmation and approval grants among them.
+
+**Narrower, built by MAIL-1:** `connection_secret_read`, `connection_secret_put` and the one guarded way out. DOOR-1 uses both from slice 3 and touches neither before.
 
 **Questions for the owner, later, nothing waits:** (1) may the owner name others who connect something? Built: nobody else. (2) An app that reads what all companies share (customers, items): built as a tick of its own, off; the yes says "customers and items of all your companies".
 
@@ -50,7 +54,7 @@ internet → FRONT (own process, own address, login north_star_door)
 - **The front parses strangers' bytes and holds almost nothing**: no runtime login, no list of connections, no key but the one it checks. Today any holder of `north_star_runtime` can name any person (ADR-0081 accepts this for the application); on the internet that would be the whole customer. So the runtime login stands one step back.
 - **Half 2.** The front hashes the key and asks the database for a pass. The database compares, so a taken-over front can use only keys that people send it. The pass is bound to method, path and body.
 - **The pass is taken once, then there is a call.** `connection_pass_take` runs in a transaction of its own that commits before any work, so a rollback later cannot make the pass fresh again. It gives a handle of 256 random bits that only the taker knows; the database keeps its hash. Every later transaction shows the handle, as `staff_session_principal` is shown a session, and only reads: call open, before its deadline (60 s), same request, app on, key live. So it works in a read-only snapshot too, and a long report ends by its deadline, never half way by the pass. A write locks the connection's row as well (FOR SHARE).
-- **The answering process has a login of its own**, `north_star_program`. It takes on the role `north_star_runtime`, so every row policy holds as it is; `session_user` tells the two apart. In the database, whatever the process does: an audit row or change document it writes must name an app with a live call; it can write or spend no confirmation and no approval grant; the pass is taken by it alone; the Task journal refuses it as it does today. The two scope checks that name logins (0033, 0073) name it too.
+- **The answering process has a login of its own**, `north_star_program`. It is a member of `north_star_runtime` by inheritance and never switches to it, so every row policy and grant holds as it is, a role reset comes back to it, and its own name tells the two apart. One shared constant names the two logins (`runtime-logins.ts`). In the database, whatever the process does: an audit row or change document it writes must name an app with a live call; it can write or spend no confirmation and no approval grant; on it nobody is a person in their own name, so the owner's seat, the answers in the list and stopping a run are closed to it; the pass is taken by it alone; the Task journal refuses it as it does today. The two scope checks that name logins (0033, 0073) name it too.
 - **Half 1.** A sender that signs needs a secret that can be opened: sealed under a key file of the door's own. The file for outgoing keys is not on that machine.
 - **An app is a row of `platform.connections`** that exists: one company, status, history, keys, plus a principal minted for it alone. No second table of accounts. The principal is minted with the row, never set, and known as an app for ever, also after the connection ended. `is_not_a_person` and the trigger `standing_never_a_person` (0245) learn it, so no approval, no signature, no grant of a person. **One table is ruled apart: memberships.** There an app may stand, and a check holds: its row names its connection's company, never none and never another.
 - **Kind `SERVICE`, channel `API`** in every trail. New: a guard on the audit row and the change document, keyed on WHO, as 0245: if the one who executes is an app, the row is SERVICE, API, its company, no approving, initiating or delegating person, and its call is live; no other row names an app anywhere. A SERVICE row of somebody else (the card settlement, 0117) is left as it is.
@@ -64,9 +68,9 @@ internet → FRONT (own process, own address, login north_star_door)
 | One connection | 600 a minute | 120 a minute, 2 at a time |
 | One company | 1,200 a minute; 10,000 unhandled or 100 MB | 600 a minute, 3 at a time |
 | Unknown address or wrong key | 30 a minute from one source, counted by the front before the database. It never counts against the app: only a right key does | the same |
-| Database connections | 5, the front's own | 8, the answering process's own, for at most 4 calls at once of all companies together (some calls need a second while they hold one); staff pages keep theirs |
+| Database connections | 5, the front's own | 10, the answering process's own (2 of them write refusals at once), for at most 4 calls at once of all companies together (some calls need a second while they hold one); staff pages keep theirs |
 
-**List of failed calls:** kept and read in 1a, in 1b an engine source (`engine-sources.ts`), so a company puts it in any list: which app, when, what it asked for, why refused. No body, no key. One row per app, reason and hour, with a number; kept 90 days.
+**List of failed calls:** kept and read in 1a, in 1b an engine source (`engine-sources.ts`), so a company puts it in any list: which app, when, what it asked for, why refused. No body, no key. One row per app, reason and hour, with a number; the last 90 days are shown.
 
 ## 2. Ticks are an ordinary role
 **Yes: one system of rights.** `saveStaffRole` gets one more part, `program`. Its grants are ordinary grants, in one company, asked live by the same gateway. The approver reads it as any role; Customize knows what uses a field.
@@ -160,7 +164,7 @@ Mappings (0151) stay and turn a message into a record, by an act the app's role 
 |---|---|---|
 | Key stolen | hash only, shown once; last use and source shown; end now; ticks, limits, Do can be put back | until noticed, the thief reads what was ticked. Said in the owner's yes |
 | The front taken over | no runtime login, no list, no key but those that arrive | messages forged for senders that sign, and calls with keys that pass by |
-| The answering process taken over (it parses strangers' JSON) | not on the internet; its own login: no trail row, change document, confirmation or approval as a person | it can still read other companies of this customer, and touch records the runtime role may write, without a trail row. Said to the owner |
+| The answering process taken over (it parses strangers' JSON) | not on the internet; its own login: no trail row, change document, confirmation or approval as a person | it can still read other companies of this customer, touch records the runtime role may write, without a trail row, and change some settings in a person's name where the function asks only for that person's right (`connection_add`, `connection_set_status`). Said to the owner |
 | Replay | half 1: time and event ID both inside the signature (5 minutes). Half 2: TLS, pass once, key of the change | a repeated read |
 | Flood | size and source before the key, the app's own limit only after a right key; own processes and connections | the door may be full; staff pages are not |
 | A's app at B's door | the connection decides customer and company, never the call; both in every row asked; same answer as "not there" | none known |
@@ -185,7 +189,7 @@ Mappings (0151) stay and turn a message into a record, by an act the app's role 
 5a needs only 1a; 5b needs 2. Slices 1, 2, 3, 5 and 7 are Critical: a read before the code, one full run, one read after. Real use waits for sign-in item 1, a store for keys, and the owner.
 
 **When the design changes:** a type or field an app uses is named before going live ("Yard Planner uses Bay"). It blocks nothing; that part answers 410, the rest goes on. `/v1` stays 12 months after a `/v2`. **Undo:** what an app did is put back by the ordinary Undo or archived; its history stays.
-**Stored:** the connection and its history, key hashes, sealed keys, passes (a day), asks, message texts (section 7), one mark for each subscription, counts of refusals.
+**Stored:** the connection and its history, key hashes, sealed keys, passes (a minute; then the row serves a later call), asks, message texts (section 7), one mark for each subscription, counts of refusals.
 **Cost on 10,000 records, counted, not measured:** at 200 a page 50 calls, each with two small extra transactions (pass, redeem); at 120 a minute under half a minute. A company without apps pays nothing: no trigger on its writes but one test of the row's kind in the audit guard.
 
 ## 10. Proof ("done when")
