@@ -23,7 +23,7 @@
       "name": "script-only-where-a-form-stands",
       "claim": "A page on which nothing can be sent, a printed paper first of all, carries no script.",
       "file": "apps/web/src/surface-client.ts",
-      "original": "!/<form[\\s>]/u.test(html)",
+      "original": "!/<main[\\s>][^]*<form[\\s>]/u.test(html)",
       "replacement": "(false as boolean)",
       "test": {
         "files": ["test/unit/brought-buttons-saved.test.ts"]

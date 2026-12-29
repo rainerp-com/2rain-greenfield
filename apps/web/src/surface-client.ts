@@ -2353,11 +2353,12 @@ export const SURFACE_CLIENT_SCRIPT =
 
 /** SCAN-1: a whole page with a form that has no script yet has the one script,
  * so that a scanner sends no form and presses no yes on it either. A printed
- * paper, or a page that only says something, has nothing to send. */
+ * paper, or a page that only says something, has nothing to send in it; the
+ * switch of persons above a demo's page is no form of the page. */
 export const withPageScript = (html: string): string => {
   const end = html.lastIndexOf('</body>');
   return end < 0 ||
-    !/<form[\s>]/u.test(html) ||
+    !/<main[\s>][^]*<form[\s>]/u.test(html) ||
     html.includes(SCAN_CLIENT_SCRIPT)
     ? html
     : `${html.slice(0, end)}<script>${SURFACE_CLIENT_SCRIPT}</script>${html.slice(end)}`;

@@ -48,6 +48,11 @@ test('a page has the one script where a form stands on it, and a paper has none'
   for (const nothing of [
     page('<h1>Statement</h1><p>Print a form of this.</p>'),
     page('<h1>Your app is not available</h1><a href="/">Try again</a>'),
+    // The switch of persons above every page of a demo.
+    page('<h1>Statement</h1>').replace(
+      '<main>',
+      '<aside><form method="post"></form></aside><main>',
+    ),
   ])
     assert.equal(withPageScript(nothing), nothing);
 });
