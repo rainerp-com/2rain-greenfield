@@ -279,6 +279,11 @@
       "kills": [
         {
           "file": "test/postgres/own-equipment.test.ts",
+          "name": "own equipment goes out and comes back without stock, and one in stock with it",
+          "expected": "booking.resourceBlocked"
+        },
+        {
+          "file": "test/postgres/own-equipment.test.ts",
           "name": "asked for by kind, the own one and the new one are both there: neither takes the piece of the other",
           "expected": "own equipment takes a piece of the shelf"
         }
@@ -297,7 +302,7 @@
         {
           "file": "test/postgres/own-equipment.test.ts",
           "name": "there and back again: the same record becomes equipment twice",
-          "expected": "You|register"
+          "expected": "fixedAsset.recordRegistered"
         }
       ]
     },
