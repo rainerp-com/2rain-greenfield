@@ -19,6 +19,7 @@ import type { StorageTargetPayloadV1 } from '@north-star/compiler';
 import type { CompiledMemory } from '../../canonical-model/src/starting-value-schema.js';
 import { CHOSEN_WORDS } from '../../canonical-model/src/starting-value.js';
 import type { OwnRecordsPlan } from '../../canonical-model/src/role-reads.js';
+import type { TrustedRequestContext } from '../../runtime/src/request-context.js';
 import {
   asTrustedRuntimeLogin,
   auditFieldId,
@@ -42,6 +43,9 @@ const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export interface MemoryAsked {
   readonly client: PoolClient;
   readonly storage: StorageTargetPayloadV1;
+  /** Whose changes are read, from the trusted request: the login that reads
+   * them is told its tenant by nothing else. */
+  readonly scope: Pick<TrustedRequestContext, 'tenantId' | 'environmentId'>;
   readonly entityId: string;
   /** The field or link that is chosen, and the words that say how. */
   readonly fieldId: string;
@@ -262,8 +266,7 @@ const DOCUMENTS = `platform.trust_business_change_documents x
              JOIN platform.trust_action_invocations i
                ON (i.tenant_id, i.environment_id, i.invocation_id)
                 = (x.tenant_id, x.environment_id, x.invocation_id)
-            WHERE x.tenant_id = north_star_internal.trusted_tenant_id()
-              AND x.environment_id = north_star_internal.trusted_environment_id()`;
+            WHERE x.tenant_id = $1::uuid AND x.environment_id = $2::uuid`;
 
 /** A change that wrote the field, or the words beside it (a person said yes). */
 const wrote = ({ fieldId, basisFieldId }: MemoryAsked) =>
@@ -284,21 +287,23 @@ async function chosenAt(
               coalesce(d.recorded_at, p.recorded_at) AS at,
               coalesce(d.change_document_id, p.change_document_id)::text AS document,
               coalesce(d.writer, p.writer) AS writer
-         FROM (SELECT DISTINCT * FROM unnest($1::text[], $2::text[]) u(id, parent)) c
+         FROM (SELECT DISTINCT * FROM unnest($3::text[], $4::text[]) u(id, parent)) c
          LEFT JOIN LATERAL (
            SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer
              FROM ${DOCUMENTS}
-              AND x.record_type = $3 AND x.record_id = c.id
-              AND (x.changes @> $4::jsonb OR x.changes @> $5::jsonb)
+              AND x.record_type = $5 AND x.record_id = c.id
+              AND (x.changes @> $6::jsonb OR x.changes @> $7::jsonb)
             ORDER BY x.stored_order DESC LIMIT 1) d ON true
          LEFT JOIN LATERAL (
            SELECT x.stored_order, x.recorded_at, x.change_document_id, ${WRITER} AS writer
              FROM ${DOCUMENTS}
               AND d.stored_order IS NULL
-              AND x.record_type = $6 AND x.record_id = c.parent
+              AND x.record_type = $8 AND x.record_id = c.parent
             ORDER BY x.stored_order LIMIT 1) p ON true
         WHERE coalesce(d.stored_order, p.stored_order) IS NOT NULL`,
       [
+        asked.scope.tenantId,
+        asked.scope.environmentId,
         found.map(({ id }) => id),
         found.map(({ parent }) => parent),
         asked.entityId,
@@ -427,16 +432,22 @@ async function walkedBack(
         `WITH step AS MATERIALIZED (
            SELECT x.record_id, x.stored_order, x.recorded_at, x.change_document_id,
                   ${WRITER} AS writer,
-                  x.changes @> $2::jsonb OR x.changes @> $3::jsonb AS wrote
-             FROM ${DOCUMENTS} AND x.record_type = $1
-              AND ($4::bigint IS NULL OR x.stored_order < $4::bigint)
+                  (x.changes @> $4::jsonb OR x.changes @> $5::jsonb) AS wrote
+             FROM ${DOCUMENTS} AND x.record_type = $3
+              AND ($6::bigint IS NULL OR x.stored_order < $6::bigint)
             ORDER BY x.stored_order DESC LIMIT ${String(CHANGES_IN_ONE_STEP)})
          SELECT min(stored_order)::text AS until,
                 count(*) = ${String(CHANGES_IN_ONE_STEP)} AS "full",
                 coalesce(jsonb_agg(jsonb_build_array(record_id, stored_order::text, recorded_at,
                   change_document_id, writer) ORDER BY stored_order DESC) FILTER (WHERE wrote), '[]') AS seen
            FROM step`,
-        [asked.entityId, ...wrote(asked), before],
+        [
+          asked.scope.tenantId,
+          asked.scope.environmentId,
+          asked.entityId,
+          ...wrote(asked),
+          before,
+        ],
       ),
     );
     const { until, full, seen } = step.rows[0]!;

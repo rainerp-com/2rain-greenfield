@@ -1092,6 +1092,7 @@ interface StartReads {
   ) => Promise<readonly OwnRecordsPlan[] | null>;
   /** A person gives the values: not the assistant, a timed step or a flow. */
   readonly byPerson: boolean;
+  readonly scope: MemoryAsked['scope'];
   /** What was asked of earlier choices in this press. */
   readonly choices: AskedInPress;
   /** The linked records read so far in this press, by type and ID. */
@@ -2701,6 +2702,7 @@ export class PostgresModuleRuntimeInterpreter
       byPerson:
         agentDelegationOf(context) === null &&
         standingAuthorityOf(context) === null,
+      scope: context,
       choices: askedInPress() ?? new Map(),
       records: new Map(),
     };
@@ -10221,7 +10223,7 @@ async function memoryAsked(
   entityId: string,
   rule: CompiledStartingValue,
   company: string | null,
-  reads: StartReads | undefined,
+  reads: StartReads,
 ): Promise<MemoryAsked | null> {
   const remembers = rule.remembers!;
   const own = new Map<string, readonly OwnRecordsPlan[]>();
@@ -10229,7 +10231,7 @@ async function memoryAsked(
     entityId,
     ...remembers.same.map((one) => one.entityId),
   ])) {
-    const plans = await reads?.whole(client, {
+    const plans = await reads.whole(client, {
       entityId: of,
       fieldIds: [
         ...(of === entityId ? [rule.fieldId] : []),
@@ -10245,6 +10247,7 @@ async function memoryAsked(
   return {
     client,
     storage,
+    scope: reads.scope,
     entityId,
     fieldId: rule.fieldId,
     basisFieldId: rule.basisFieldId,
@@ -10270,11 +10273,12 @@ async function rememberedOf(
   );
   if (fresh.size) {
     const answers = chosenBefore(asked, [...fresh.values()]);
-    for (const [at, key] of [...fresh.keys()].entries())
-      reads.choices.set(
-        key,
-        answers.then((all) => all[at]!),
-      );
+    for (const [at, key] of [...fresh.keys()].entries()) {
+      const answer = answers.then((all) => all[at]!);
+      // Whoever asks is told; an answer nobody waits for ends no process.
+      answer.catch(() => undefined);
+      reads.choices.set(key, answer);
+    }
     await answers;
   }
   return Promise.all(keys.map(async (key) => (await reads.choices.get(key))!));
