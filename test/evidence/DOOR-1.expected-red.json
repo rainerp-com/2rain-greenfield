@@ -1164,7 +1164,7 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "taken further by a person, it is theirs",
-          "expected": "Expected values to be strictly equal"
+          "expected": "200 !== 409"
         }
       ]
     },
@@ -1181,7 +1181,7 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "an order with its number and its price, as ours have",
-          "expected": "Expected values to be strictly equal"
+          "expected": "200 !== 409"
         }
       ]
     },
@@ -1249,7 +1249,7 @@
         {
           "file": "test/postgres/program-app-do.test.ts",
           "name": "a field that came later waits for a yes",
-          "expected": "Expected values to be strictly equal"
+          "expected": "200 !== 409"
         }
       ]
     },
@@ -1311,6 +1311,23 @@
           "file": "test/postgres/program-app-do.test.ts",
           "name": "it changes a draft at the revision it read",
           "expected": "Expected values to be strictly deep-equal"
+        }
+      ]
+    },
+    {
+      "name": "door-2-an-act-is-told-twice",
+      "claim": "That something was done is said once, of the act that wrote just now.",
+      "file": "db/migrations/0404_program_door.sql",
+      "original": "act.stands <> 'written' OR act.line ? 'trail' OR",
+      "replacement": "act.stands <> 'written' OR",
+      "test": {
+        "files": ["test/postgres/program-app-do.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/program-app-do.test.ts",
+          "name": "nor a history that is not what happened",
+          "expected": "told twice"
         }
       ]
     }
