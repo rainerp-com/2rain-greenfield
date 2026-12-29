@@ -22916,8 +22916,9 @@ function listProgressFromSql(
   plan: ListProgressPlan,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
-  /** For every record at once, not for the rows of a page. */
-  forAll = false,
+  /** For every record at once, not for the rows of a page: what is worked out
+   * ahead of the statement goes in here. */
+  ahead: string[] | null = null,
 ): string {
   const line = 'table_progress_line';
   const done = 'table_progress_done';
@@ -22960,8 +22961,12 @@ function listProgressFromSql(
   const open = plan.openIn
     ? `CASE WHEN ${qualified(sourceAlias, plan.openIn.column.physicalName)}::text = ANY(${parameter(values, [...plan.openIn.values])}::text[]) THEN ${remainder} ELSE 0 END`
     : remainder;
-  const allOf = (term: string) =>
+  // LIST-SPEED-1: a view of what is open reads the lines once for every record,
+  // and what is done of them once for every line.
+  const allOf = (as: string, term: string, before: string[]) =>
     totalOfAllSql(
+      as,
+      before,
       plan.lines,
       line,
       qualified(line, plan.linesParentColumn),
@@ -22975,13 +22980,18 @@ function listProgressFromSql(
       readScope,
       values,
     );
-  // LIST-SPEED-1: a view of what is open reads the lines once for every record,
-  // and what is done of them once for every line.
-  const totalsOf = forAll
+  const totalsOf = ahead
     ? [
-        allOf(qualified(line, plan.linesQuantityColumn)),
         allOf(
+          'table_progress_all_ordered',
+          qualified(line, plan.linesQuantityColumn),
+          ahead,
+        ),
+        allOf(
+          'table_progress_all_done',
           totalOfAllSql(
+            'table_progress_done_of_line',
+            ahead,
             plan.done,
             done,
             qualified(done, plan.doneLineColumn),
@@ -22995,6 +23005,7 @@ function listProgressFromSql(
             readScope,
             values,
           ),
+          ahead,
         ),
       ]
     : [ordered(), recorded()];
@@ -24352,11 +24363,14 @@ const ofTheAskerSql = (alias: string): string =>
  * LIST-SPEED-1: a sum of one table's rows for each record a column of theirs
  * holds, and of these the one of `onto`; 0 where no row counts. The rows are
  * read once, whatever record asks: their sums stand in one map, by record (and
- * company), and each record looks its own up. A join would leave the way to
+ * company), named `as` ahead of the statement (`ahead`), and each record looks
+ * its own up. A join would leave the way to
  * PostgreSQL, which expects one row of a company where many share a table, and
  * then compares every record with every sum, one by one.
  */
 function totalOfAllSql(
+  as: string,
+  ahead: string[],
   entity: StorageEntity,
   rowsAlias: string,
   heldId: string,
@@ -24375,15 +24389,16 @@ function totalOfAllSql(
   const by = [heldId, ...(company === null ? [] : [company])];
   const key = (parts: readonly string[]) =>
     parts.map((part) => `${part}::text`).join(" || ' ' || ");
-  return `coalesce(((
-    SELECT jsonb_object_agg("sums"."key", "sums"."total")
+  ahead.push(`${quoted(as)} AS MATERIALIZED (
+    SELECT jsonb_object_agg("sums"."key", "sums"."total") AS "map"
       FROM (SELECT ${key(by)} AS "key", sum(${term}) AS "total"
       FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(rowsAlias)}${joins}
      WHERE ${ofTheAskerSql(rowsAlias)}
        AND ${heldId} IS NOT NULL${among}
        AND ${qualified(rowsAlias, entity.archive.archivedAtColumn)} IS NULL${legalEntityReadScopeJoinConjunction(entity, readScope, values, rowsAlias)}
      GROUP BY ${by.join(', ')}) AS "sums"
-  ) ->> (${key([onto.recordId, ...(company === null ? [] : [onto.company!])])}))::numeric, 0)`;
+  )`);
+  return `coalesce(((SELECT "map" FROM ${quoted(as)}) ->> (${key([onto.recordId, ...(company === null ? [] : [onto.company!])])}))::numeric, 0)`;
 }
 
 /** The company of a row, where both it and those joined to it have one. */
@@ -24408,6 +24423,7 @@ function figureTotalSql(
   sourceAlias: string,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
+  ahead: string[],
 ): string {
   const aliases = {
     rows: `table_total_${String(index)}_rows`,
@@ -24443,6 +24459,8 @@ function figureTotalSql(
           ),
         ];
   return totalOfAllSql(
+    `table_total_${String(index)}`,
+    ahead,
     sum.rows.entity,
     aliases.rows,
     holdsIds(sum.rows.entity, sum.rows.matchColumn) ? held : recordIdOf(held),
@@ -24453,6 +24471,8 @@ function figureTotalSql(
       values,
       related
         ? totalOfAllSql(
+            `table_total_${String(index)}_of_related`,
+            ahead,
             related.entity,
             aliases.related,
             qualified(aliases.related, related.relationColumn),
@@ -24541,8 +24561,9 @@ function listFiguresFromSql(
   plan: ListFiguresPlan,
   readScope: VerifiedLegalEntityReadScope | null,
   values: unknown[],
-  /** For every record at once, not for the rows of a page. */
-  forAll = false,
+  /** For every record at once, not for the rows of a page: what is worked out
+   * ahead of the statement goes in here. */
+  ahead: string[] | null = null,
 ): string {
   const matching = (rows: FigureRowsPlan, alias: string) =>
     `${qualified(alias, 'tenant_id')} = ${qualified(sourceAlias, 'tenant_id')}
@@ -24556,8 +24577,8 @@ function listFiguresFromSql(
     alias: string,
   ) => figureParentJoinSql(within, rows, rowsAlias, alias, readScope, values);
   const sumColumns = plan.sums.map((sum, index) =>
-    forAll
-      ? `${figureTotalSql(sum, index, entity, sourceAlias, readScope, values)} AS ${quoted(`sum_${String(index)}`)}`
+    ahead
+      ? `${figureTotalSql(sum, index, entity, sourceAlias, readScope, values, ahead)} AS ${quoted(`sum_${String(index)}`)}`
       : `${figureSumSql(
           sum,
           {
@@ -25241,6 +25262,8 @@ async function listSharedRecords(
       : parentScope !== null &&
         (await fewHold(client, entity, parentScope, readScope)));
   const byRow = progress !== null || figures !== null || engine !== null;
+  /** What every statement over these records works out first. */
+  const ahead: string[] = [];
   const fromSql = [
     listFromSql(entity, sourceAlias, relationPlans, readScope, values),
     ...(progress?.openOnly
@@ -25251,7 +25274,7 @@ async function listSharedRecords(
             progress,
             readScope,
             values,
-            forAll,
+            forAll ? ahead : null,
           ),
         ]
       : []),
@@ -25275,7 +25298,7 @@ async function listSharedRecords(
             kept,
             readScope,
             values,
-            forAll,
+            forAll ? ahead : null,
           ),
         ]
       : []),
@@ -25568,6 +25591,7 @@ async function listSharedRecords(
             entity,
             sourceAlias,
             relations: relationPlans,
+            ahead,
             from: fromSql,
             where: whereSql,
             order: orderBy,
@@ -25699,7 +25723,9 @@ async function listSharedRecords(
         })
       : dto;
   });
+  const aheadSql = ahead.length ? `WITH ${ahead.join(', ')} ` : '';
   const totals = await engineTotals(client, engine, list.query.totals, {
+    ahead: aheadSql,
     from: fromSql,
     where: whereSql,
     values,
@@ -25716,7 +25742,7 @@ async function listSharedRecords(
             one === met ? `(${one} OR true)` : one,
           );
           const { rows: counted } = await client.query<{ count: string }>(
-            `SELECT count(*)::text AS count ${fromSql} WHERE ${[...others, `NOT ${met}`, left].join(' AND ')}`,
+            `${aheadSql}SELECT count(*)::text AS count ${fromSql} WHERE ${[...others, `NOT ${met}`, left].join(' AND ')}`,
             operands,
           );
           return Number(counted[0]?.count ?? '0');
@@ -26163,6 +26189,8 @@ function listPageByRowSql(
     readonly entity: StorageEntity;
     readonly sourceAlias: string;
     readonly relations: readonly ListRelationPlan[];
+    /** What stands ahead of the statement, by name. */
+    readonly ahead: readonly string[];
     readonly from: string;
     readonly where: string;
     readonly order: readonly {
@@ -26205,7 +26233,7 @@ function listPageByRowSql(
       .map(({ as, direction }) => `${qualified(alias, as)} ${direction}`)
       .join(', ');
   const limit = `LIMIT ${parameter(values, read.limit)} OFFSET ${parameter(values, read.offset)}`;
-  return `WITH list_kept AS MATERIALIZED (
+  return `WITH ${read.ahead.map((one) => `${one}, `).join('')}list_kept AS MATERIALIZED (
     SELECT ${[
       ...tables.flatMap(({ keys }) => keys.map(({ sql, as }) => keep(sql, as))),
       ...read.order.map(({ sql }, index) => keep(sql, order[index]!.as)),
