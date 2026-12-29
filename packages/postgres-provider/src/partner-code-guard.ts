@@ -103,14 +103,15 @@ export async function partnerCodeTaken(
   if (!row?.code || !row.partner || !row.thing) return null;
   const values: unknown[] = [recordId, row.partner, row.thing, row.code];
   const next = (value: unknown) => `$${String(values.push(value))}`;
-  // The stored search text first, which every writing of one code shares: the
-  // exact comparison then runs on a few rows and not on all of a partner.
-  const { compact } = parseSearchText(row.code);
+  // The stored search text first, which every plain writing of one code shares:
+  // the exact comparison then runs on a few rows and not on all of a partner. It
+  // keeps full-width letters and the like apart, so those are always compared.
+  const { compact } = parseSearchText(row.code.normalize('NFKC'));
   const near =
     compact &&
     entity.searchKey &&
     keyReads(entity.searchKey, field.physicalName)
-      ? `AND ${q(entity.searchKey.physicalName)} LIKE '%' || ${next(escapeLikePattern(compact))}::text || '%' ESCAPE '!'`
+      ? `AND (${q(entity.searchKey.physicalName)} LIKE '%' || ${next(escapeLikePattern(compact))}::text || '%' ESCAPE '!' OR octet_length(${code}) > char_length(${code}))`
       : '';
   const sameCompany = entity.legalEntity
     ? `AND ${q(entity.legalEntity.column)} = ${next(row.company)}::uuid`

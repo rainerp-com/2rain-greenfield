@@ -2286,6 +2286,23 @@ async function editorResponse(
       view,
       field.reference.queryId,
     )?.sourceEntityId;
+    const named = (from: string | null) =>
+      workspaceSearch(
+        view,
+        gateways.queryGateway,
+        field.reference!.queryId,
+        scope,
+        state.term,
+        from,
+        field.reference!.eligibility,
+        parent ?? undefined,
+        field.reference!.searchChildren,
+        undefined,
+        joins,
+      );
+    // What is called so is looked for meanwhile: a person waits for both.
+    const first = field.reference.within && !parent ? null : named(null);
+    first?.catch(() => undefined);
     const byCode =
       type && state.term && !(field.reference.within && !parent)
         ? thingsOf(
@@ -2333,19 +2350,8 @@ async function editorResponse(
     }
     for (let page = 0; page < state.pages; page++) {
       if (field.reference.within && !parent) break;
-      const result = await workspaceSearch(
-        view,
-        gateways.queryGateway,
-        field.reference.queryId,
-        scope,
-        state.term,
-        cursor,
-        field.reference.eligibility,
-        parent ?? undefined,
-        field.reference.searchChildren,
-        undefined,
-        joins,
-      );
+      const result: Awaited<ReturnType<typeof workspaceSearch>> =
+        await (page === 0 && first ? first : named(cursor));
       let shown = result.records;
       if (details && detailSurface?.list && detailsContinue) {
         try {

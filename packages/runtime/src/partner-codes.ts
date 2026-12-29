@@ -81,9 +81,9 @@ const textOf = (row: SemanticRecordDto, fieldId: string | undefined) => {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 };
 
-/** Rows of one type of codes, in one read. */
+/** Rows of one type of codes, a page of them. */
 async function rowsOf(
-  { view, company, queries }: PartnerCodeAsk,
+  ask: PartnerCodeAsk,
   type: BoundPartnerCodes,
   look: {
     readonly search?: string;
@@ -92,6 +92,8 @@ async function rowsOf(
     readonly most?: number;
     readonly archived?: boolean;
     readonly cursor?: string | null;
+    /** These rows alone. */
+    readonly rowIds?: readonly string[];
   },
 ): Promise<{
   readonly codes: readonly PartnerCode[];
@@ -100,10 +102,14 @@ async function rowsOf(
   readonly more: boolean;
   readonly next: string | null;
 }> {
+  const { view, company, queries } = ask;
   const none = { codes: [], rowIds: [], more: false, next: null };
   const list = registeredQueryFromPinnedView(view, type.listQueryId);
   const scope = list?.legalEntityScope;
   if (!list || (scope && !company)) return none;
+  // A text is looked for in the rows alone: a list that also shows the names at
+  // their links looks in those too, for every row there is.
+  const names = !look.search;
   const result = await queries
     .invoke(view, {
       schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -121,15 +127,18 @@ async function rowsOf(
           search: look.search ?? '',
           matchMode: look.matchMode ?? 'exactly',
           sort: [{ fieldId: type.codeFieldId, direction: 'ascending' }],
-          relationLabels: [
-            { side: type.partner, relationId: type.partnerRelationId },
-            { side: type.thing, relationId: type.thingRelationId },
-          ].map(({ side, relationId }) => ({
-            fieldId: side.fieldId,
-            queryId: side.queryId,
-            relationId,
-          })),
+          relationLabels: names
+            ? [
+                { side: type.partner, relationId: type.partnerRelationId },
+                { side: type.thing, relationId: type.thingRelationId },
+              ].map(({ side, relationId }) => ({
+                fieldId: side.fieldId,
+                queryId: side.queryId,
+                relationId,
+              }))
+            : [],
           ...(look.at && { referenceScope: look.at }),
+          ...(look.rowIds && { recordIds: look.rowIds }),
         },
       },
     })
@@ -137,6 +146,18 @@ async function rowsOf(
   if (!result) return none;
   if (result.outcome !== 'exact')
     throw new Error('The codes of partners could not be read.');
+  if (!names) {
+    const rowIds = result.records.map(({ recordId }) => recordId);
+    const { codes } = rowIds.length
+      ? await rowsOf(ask, type, { rowIds, most: rowIds.length })
+      : none;
+    return {
+      codes,
+      rowIds,
+      more: result.listCoverage?.hasMore === true,
+      next: null,
+    };
+  }
   return {
     codes: result.records.flatMap((row): PartnerCode[] => {
       const partner = row.relationLabels?.[type.partnerRelationId];
@@ -304,34 +325,46 @@ export async function partnerCodesNamed(
             at: { relationId: type.partnerRelationId, recordId },
           }))
         : [{}];
-      for (const look of looks)
-        for (const matchMode of begins && partners.length
+      const asked = looks.flatMap((look) =>
+        (begins && partners.length
           ? (['exactly', 'begins'] as const)
-          : (['exactly'] as const)) {
-          const read = await rowsOf(ask, type, {
+          : (['exactly'] as const)
+        ).flatMap((matchMode) =>
+          // As it was typed, and in plain letters where it was typed in wide ones.
+          [...new Set([said, said.normalize('NFKC')])].map((search) => ({
             ...look,
-            search: said,
+            search,
             matchMode,
-          });
-          if (matchMode === 'exactly') more ||= read.more;
-          for (const code of read.codes) {
-            // The list compares letters and digits only, and any of its texts.
-            const own = partnerCodeKey(code.code);
-            const exact = own === key;
-            if (!exact && (matchMode === 'exactly' || !own.startsWith(key)))
-              continue;
-            if (
-              !found.some(
-                ({ code: one }) =>
-                  one.row.entityId === code.row.entityId &&
-                  one.thing.recordId === code.thing.recordId &&
-                  one.partner.recordId === code.partner.recordId &&
-                  one.code === code.code,
-              )
+          })),
+        ),
+      );
+      // Beside each other for a box somebody waits at; else one after the other:
+      // whoever asks may be inside a transaction.
+      const answers = begins
+        ? await Promise.all(asked.map((look) => rowsOf(ask, type, look)))
+        : [];
+      for (const [at, look] of asked.entries()) {
+        const { matchMode } = look;
+        const read = answers[at] ?? (await rowsOf(ask, type, look));
+        if (matchMode === 'exactly') more ||= read.more;
+        for (const code of read.codes) {
+          // The list compares letters and digits only, and any of its texts.
+          const own = partnerCodeKey(code.code);
+          const exact = own === key;
+          if (!exact && (matchMode === 'exactly' || !own.startsWith(key)))
+            continue;
+          if (
+            !found.some(
+              ({ code: one }) =>
+                one.row.entityId === code.row.entityId &&
+                one.thing.recordId === code.thing.recordId &&
+                one.partner.recordId === code.partner.recordId &&
+                one.code === code.code,
             )
-              found.push({ code, exact });
-          }
+          )
+            found.push({ code, exact });
         }
+      }
     }
   // Both ends once more as records: a name alone may be of one that was removed.
   const sorted = [...found].sort((a, b) => Number(b.exact) - Number(a.exact));
@@ -342,20 +375,21 @@ export async function partnerCodesNamed(
     );
     if (!own.length || !type.partner.readQueryId || !type.thing.readQueryId)
       continue;
-    const partners = await shownOf(
-      ask,
-      type.partner,
-      own.map(({ partner }) => partner.recordId),
+    const ends = (['partner', 'thing'] as const).map(
+      (end) => () =>
+        shownOf(
+          ask,
+          type[end],
+          own.map((code) => code[end].recordId),
+        ),
     );
-    const things = await shownOf(
-      ask,
-      type.thing,
-      own.map(({ thing }) => thing.recordId),
-    );
+    const [partners, things] = begins
+      ? await Promise.all(ends.map((read) => read()))
+      : [await ends[0]!(), await ends[1]!()];
     for (const code of own)
       if (
-        partners.has(code.partner.recordId) &&
-        things.has(code.thing.recordId)
+        partners!.has(code.partner.recordId) &&
+        things!.has(code.thing.recordId)
       )
         kept.add(code);
   }

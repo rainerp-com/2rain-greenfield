@@ -121,6 +121,13 @@ test('one code of one partner is one thing, wherever it is looked for', async (t
           await refused(() => tag(cy, ' c1', bolt));
           // Leading zeros and other signs count.
           for (const mark of ['0C1', 'C1-']) await tag(cy, mark, bolt);
+          // Full-width letters are the same letters, whichever came first.
+          await refused(() => tag(cy, 'Ｃ１', bolt), /it stands for Hinge/u);
+          assert.deepEqual(await found('Ｃ１', [cy]), ['Hinge: C 1 at Cy']);
+          const wide = await tag(cy, 'Ｗ９', bolt);
+          await refused(() => tag(cy, 'W9', hinge));
+          assert.deepEqual(await found('Ｗ９', [cy]), ['Bolt: Ｗ９ at Cy']);
+          await w.archive('custom_tag', wide, 'manager');
           // The same thing twice says nothing else.
           const twice = await tag(cy, 'c1', hinge);
           const other = await tag(cy, 'C2', bolt);
