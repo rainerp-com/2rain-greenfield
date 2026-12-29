@@ -222,6 +222,54 @@ test('BILL-FIRST-1: a bill beside its own goods, and no others', async (t) => {
       await w.agree('a later day, another price');
     });
 
+    await t.test('without the right to one of its steps', async () => {
+      const paper = await checked('RIGHT');
+      const looked = await w.look(paper, press('book_it'));
+      assert.ok(looked.grant);
+      const before = [
+        await w.journal(),
+        ...(await Promise.all([R.order, R.arrival, R.bill].map(w.all))),
+      ];
+      const nothing = async () =>
+        assert.deepEqual(
+          [
+            await w.journal(),
+            ...(await Promise.all([R.order, R.arrival, R.bill].map(w.all))),
+          ],
+          before,
+        );
+      for (const right of [
+        `${R.arrival}_action_receive_stock`,
+        `${R.bill}_action_issue`,
+      ]) {
+        const taken = await w.pool.query<{ id: string }>(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=now()
+            WHERE permission_id LIKE '%' || $1 AND revoked_at IS NULL RETURNING permission_id AS id`,
+          [right],
+        );
+        assert.ok(taken.rowCount, right);
+        // The yes was given while they still had it.
+        await assert.rejects(w.say(looked, press('book_it')));
+        await nothing();
+        const again = await w.look(paper, press('book_it'));
+        assert.equal(again.grant, undefined);
+        assert.ok(
+          again.review.actionLines?.some(
+            ({ operationId, outcome }) =>
+              operationId.endsWith(right) && outcome === 'permission',
+          ),
+          `the review does not say which right is missing: ${right}`,
+        );
+        await nothing();
+        await w.pool.query(
+          `UPDATE platform.current_policy_permission_grants SET revoked_at=NULL
+            WHERE permission_id LIKE '%' || $1`,
+          [right],
+        );
+      }
+      await wrote(paper, 'book_it');
+    });
+
     await t.test('each clause of the check at the end', async () => {
       const said = await claimChecked(w.pool);
       const paper = await checked('CLAUSES');

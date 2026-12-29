@@ -6,6 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   billFirstDesign,
@@ -111,6 +112,37 @@ test('BILL-FIRST-1: the same paper twice', async (t) => {
           'rejected',
         ]);
         assert.equal((await w.journal()).length, before + 2);
+      });
+
+      await t.test('two done by hand at the same moment', async () => {
+        const papers = [await paper('INV-10'), await paper('INV-10')];
+        const blocker = await w.pool.connect();
+        const waits = async () =>
+          (
+            await w.pool.query(
+              `SELECT FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`,
+            )
+          ).rowCount!;
+        try {
+          await blocker.query('BEGIN');
+          // The first is through its check and stops before it is done.
+          await blocker.query(
+            'LOCK TABLE platform.trust_business_change_documents IN SHARE MODE',
+          );
+          const first = byHand(papers[0]!);
+          while (!(await waits())) await sleep(25);
+          const second = byHand(papers[1]!).then(
+            () => 'taken',
+            () => 'refused',
+          );
+          await Promise.race([second, sleep(5_000)]);
+          await blocker.query('COMMIT');
+          await first;
+          assert.equal(await second, 'refused', 'both were taken');
+        } finally {
+          await blocker.query('ROLLBACK');
+          blocker.release();
+        }
       });
     },
   );
