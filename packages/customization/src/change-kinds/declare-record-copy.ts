@@ -206,7 +206,7 @@ export const recordCopyKind = defineChangeKind({
   drafter: {
     input: RecordCopyPatch.omit({ buttons: true }),
     guidance:
-      'Let people make a new record from one that is there, with its lines, in one press: the next version of a list, a quote again for another customer, last year’s plan. along: which fields and links of the record and of its lines go along; a kind of lines with none of them stays behind. starts asToday when prices must be of today, asTheyWere when they must stay. backLink: the link that names the first one; if the type has no link to itself, add one first (addLink). asksLink: the link the person fills in, such as the customer. asksField: a text they fill in, such as the name. Numbers, stages, days and unique codes are not listed: they start anew. It changes no record and gives no permission. You cannot make the copy yourself; tell the person where to press.',
+      'Make a new record from one that is there, with its lines, in one press: the next version, a quote again. along: which fields and links of the record and of its lines go along; a kind of lines with none of them stays behind. starts asToday when prices must be of today, asTheyWere when they must stay. backLink: the link that names the first one; if the type has no link to itself, add one first (addLink). asksLink: the link the person fills in, such as the customer. asksField: a text they fill in, such as the name. Numbers, stages, days and unique codes are not listed: they start anew. It changes no record and gives no permission. You cannot make the copy yourself; tell the person where to press.',
     examples: [
       {
         kind: 'declareRecordCopy',
