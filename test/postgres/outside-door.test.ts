@@ -531,7 +531,8 @@ shopTest('a field that held a cost is left out', async (w) => {
         {
           label: 'Take over the cost',
           target: {
-            copies: [
+            kind: 'create',
+            header: [
               {
                 from: 'northstar.app:field.item_standard_cost_cad',
                 to: PRICE,
