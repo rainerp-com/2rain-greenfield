@@ -16,3 +16,9 @@ Take along:
 3. What is left out because it is withheld is named as the lists' files do it today, no other way.
 4. Merge packet/LINES-AT-ONCE-1 again at its CODE FINAL AGAIN; its cures on dates, on links that the design fills in and on differences are yours too: have one test of each through a copy.
 5. The two faults of "Fill lines" may land first, in a commit of their own.
+
+
+## LINES-AT-ONCE-1 IS ACCEPTED at 50067b7a0, 29 December (claude/review-LINES-AT-ONCE-1-code-2). Merge it now; three things of the one writer are yours
+1. A rule of the record over its lines ("lines at most Allowed lines", "at least two lines", a total) is asked at the create, when there are 0 lines, and not when all stand: put such rules off at the create of a record that comes with lines and ask them ONCE after the last line, in the look and in the press, with `requireCreatedTotalsValidation` that templates and raised records use. Tests: allowed 2, copied 3: refused in the look, nothing made; "at least two" with 3 lines: made. packet/TOTALS-RULE-1 builds limits and asks them at the end of a press: write in your record where its check hangs in, build none of it.
+2. `askedAnew` leaves out given links and texts together: a text that starts from such a link can miss its difference. Tell it.
+3. `sameValue` compares clock times without their zones: with them.
