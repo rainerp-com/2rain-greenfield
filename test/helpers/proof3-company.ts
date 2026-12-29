@@ -773,7 +773,7 @@ const but = (steps: readonly Step[], ...names: readonly string[]) => {
 /** What the days that repair, sell and bill use: one change of at most 100
  * members, and the one rule. */
 export const REPAIR_STEPS: readonly Step[] = [
-  ...but(SHOP_STEPS, 'An open job holds its parts', ordered.name),
+  ...but(SHOP_STEPS, ordered.name),
   ...estimates,
   onHold,
   customers,

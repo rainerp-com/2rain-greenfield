@@ -51,17 +51,28 @@ const breakOf = (row: string) =>
   `COALESCE((${row}.told->>'breakSeconds')::bigint, 0)`;
 const breakHours = (seconds: string) => hoursOf(`nullif(${seconds}, 0)`);
 /** What of each day was on jobs, and the days that hold time which is not told.
- * Two clocks at one time count once, and a break is time on no job. */
+ * Two clocks at one time count once, and a break is time on no job. One that was
+ * pressed is taken off where it lay, so a break on one job while another ran is
+ * still on a job; one that a rule takes off has no place, and comes off the part
+ * in which its job is counted. */
 const INSIDE_A_DAY = `job_parts AS MATERIALIZED (
-    SELECT p.*, max(p.ends) OVER (PARTITION BY p.entry_id ORDER BY p.begins, p.job_id
+    SELECT t.entry_id, p.begins, p.ends,
+           tstzmultirange(tstzrange(p.begins, p.ends)) - COALESCE(b.pressed, '{}') AS worked,
+           greatest(0, ${breakOf('j')} - COALESCE(b.seconds, 0)) AS unplaced,
+           max(p.ends) OVER (PARTITION BY t.entry_id ORDER BY p.begins, j.entry_id
              ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS counted
-      FROM (SELECT t.entry_id, j.entry_id AS job_id, greatest(j.started_at, t.started_at) AS begins,
-                   least(j.counted_to, t.counted_to) AS ends, ${breakOf('j')} AS rest
-              FROM time_all t JOIN time_all j ON j.principal_id = t.principal_id
-             WHERE t.is_day AND NOT j.is_day AND j.started_at < t.counted_to AND j.counted_to > t.started_at) p),
+      FROM time_all t JOIN time_all j ON j.principal_id = t.principal_id
+     CROSS JOIN LATERAL (SELECT greatest(j.started_at, t.started_at) AS begins, least(j.counted_to, t.counted_to) AS ends) p
+      LEFT JOIN LATERAL (
+        SELECT range_agg(tstzrange(x.a, greatest(x.a, x.b))) AS pressed, sum(extract(epoch FROM greatest(x.a, x.b) - x.a)) AS seconds
+          FROM (SELECT to_timestamp((one->>'from')::bigint) AS a, COALESCE(to_timestamp((one->>'to')::bigint), j.counted_to) AS b
+                  FROM jsonb_array_elements(j.told->'breaks') one) x) b ON ${breakOf('j')} > 0
+     WHERE t.is_day AND NOT j.is_day AND j.started_at < t.counted_to AND j.counted_to > t.started_at),
   on_jobs AS MATERIALIZED (
-    SELECT p.entry_id, sum(greatest(0, extract(epoch FROM p.ends - greatest(p.begins, p.counted)) - p.rest))::bigint AS seconds
-      FROM job_parts p WHERE p.counted IS NULL OR p.ends > p.counted GROUP BY p.entry_id),
+    SELECT p.entry_id, greatest(0, (SELECT COALESCE(sum(extract(epoch FROM upper(one) - lower(one))), 0) FROM unnest(p.worked) one) - p.unplaced)::bigint AS seconds
+      FROM (SELECT entry_id, range_agg(worked) AS worked,
+                   sum(least(unplaced, greatest(0, extract(epoch FROM ends - greatest(begins, counted))))) AS unplaced
+              FROM job_parts GROUP BY entry_id) p),
   unknown AS MATERIALIZED (
     SELECT DISTINCT t.entry_id FROM time_all t JOIN elsewhere s ON s.principal_id = t.principal_id
      WHERE t.is_day AND s.started_at < t.counted_to AND s.counted_to > t.started_at)`;

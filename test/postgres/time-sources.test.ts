@@ -410,7 +410,17 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
   await t.test(
     'only what lies inside a day counts as on jobs, and a night stays one day',
     async () => {
-      const put = async (isDay: boolean, from: string, to: string) => {
+      const put = async (
+        isDay: boolean,
+        from: string,
+        to: string,
+        rest?: readonly [from: string, to: string],
+      ) => {
+        const [begins, ends] = (rest ?? [from, from]).map(
+          (moment) => Date.parse(moment) / 1000,
+        ) as [number, number];
+        const pause = ends - begins;
+        const breaks = JSON.stringify([{ from: begins, to: ends }]);
         const client = await w.admin.connect();
         try {
           await client.query('BEGIN');
@@ -420,10 +430,11 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
             await client.query(
               `INSERT INTO platform.${table} SELECT (jsonb_populate_record(t, jsonb_build_object('entry_id', $1::uuid, 'principal_id', $2::uuid,
                  'revision', 1, 'started_at', $3::timestamptz, 'ended_at', $4::timestamptz,
-                 'seconds', extract(epoch FROM $4::timestamptz - $3::timestamptz)::bigint, 'work_day', left($5, 10)::date))).*
+                 'seconds', extract(epoch FROM $4::timestamptz - $3::timestamptz)::bigint - $7::bigint, 'work_day', left($5, 10)::date)
+                 || CASE WHEN $7::bigint > 0 THEN jsonb_build_object('break_seconds', $7::bigint, 'breaks', $8::jsonb) ELSE '{}' END)).*
                FROM (SELECT * FROM platform.time_entry_heads h WHERE h.is_day = $6 AND h.state = 'closed' AND h.principal_id = $2 LIMIT 1) h
                JOIN platform.${table} t ON (t.entry_id, t.revision) = (h.entry_id, h.revision)`,
-              [entry, w.ana.principal, from, to, from, isDay],
+              [entry, w.ana.principal, from, to, from, isDay, pause, breaks],
             );
           await client.query('COMMIT');
         } finally {
@@ -445,13 +456,39 @@ test('clocked time as rows of any list, in the figures worked out by hand', asyn
       await put(false, at(tuesday, '16:00'), at(tuesday, '18:00'));
       await put(true, at(night, '22:00'), at(after, '06:00'));
       await put(false, at(night, '23:30'), at(after, '01:00'));
+      // Two jobs at one time, and a break on either while the other ran: all
+      // five hours are on jobs. A break on both at once is on none.
+      const [second, first, both] = ['2031-05-19', '2031-05-20', '2031-05-21'];
+      const paused = (day: string) =>
+        [at(day, '10:00'), at(day, '11:00')] as const;
+      for (const day of [second, first, both]) {
+        await put(true, at(day, '08:00'), at(day, '13:15'));
+        await put(
+          false,
+          at(day, '08:00'),
+          at(day, '12:00'),
+          day === second ? undefined : paused(day),
+        );
+        await put(
+          false,
+          at(day, '09:00'),
+          at(day, '13:00'),
+          day === first ? undefined : paused(day),
+        );
+      }
       const mine = said(
         await read('shifts', 'Mine'),
         TIME.hours,
         TIME.onJobs,
         TIME.onNoJob,
       );
+      assert.equal(
+        mine.filter((row) => row.join() === '5.25 h,5 h,0.25 h').length,
+        2,
+        JSON.stringify(mine),
+      );
       for (const figures of [
+        ['5.25 h', '4 h', '1.25 h'],
         ['8.5 h', '5.5 h', '3 h'],
         ['8.5 h', '0.75 h', '7.75 h'],
         ['8 h', '1.5 h', '6.5 h'],
