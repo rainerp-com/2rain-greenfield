@@ -40,8 +40,15 @@ try {
     [...html.matchAll(/href="([^"]+)"/gu)].map(([, href]) =>
       href!.replaceAll('&amp;', '&'),
     );
-  const read = async (path: string) =>
-    (await fetch(new URL(path, app.baseUrl))).text();
+  /** The server answers an address without a company by naming one with it. */
+  const get = async (path: string): Promise<Response> => {
+    const answer = await fetch(new URL(path, app.baseUrl), {
+      redirect: 'manual',
+    });
+    const there = answer.headers.get('location');
+    return there === null ? answer : get(there);
+  };
+  const read = async (path: string) => (await get(path)).text();
   const recordPage = async () => {
     for (const list of linksOf(await read('/')))
       if (list.startsWith('/?surface=')) {
@@ -52,18 +59,13 @@ try {
       }
     throw new Error('no list of the menu opens a record');
   };
-  // Its address with the company in it, as the server answers with it.
   const page = new URL(
-    (
-      await fetch(
-        new URL(process.env.MEASURE_PATH ?? (await recordPage()), app.baseUrl),
-      )
-    ).url,
+    (await get(process.env.MEASURE_PATH ?? (await recordPage()))).url,
   );
   const shown = page.searchParams.get('record') ?? '';
   const load = async () => {
     const started = performance.now();
-    const response = await fetch(page, { redirect: 'manual' });
+    const response = await get(page.href);
     const html = await response.text();
     const wall = performance.now() - started;
     if (response.status !== 200 || !html.includes(shown))

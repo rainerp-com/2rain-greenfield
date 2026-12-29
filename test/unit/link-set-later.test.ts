@@ -208,7 +208,6 @@ test('only the listed doors mint a confirmation grant (B2 ii)', () => {
       )
       .sort();
   assert.deepEqual(callers('issueOrdinaryGrant'), [
-    'apps/api/src/measure-page.ts',
     'apps/web/src/board.ts',
     'apps/web/src/document-editor.ts',
     // TAKEN-LINE-1: after the yes that named each line, the order line's own

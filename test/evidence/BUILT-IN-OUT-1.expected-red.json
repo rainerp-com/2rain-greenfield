@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "packet": "BUILT-IN-OUT-1",
+  "entries": [
+    {
+      "name": "bio1-value-kept-is-said",
+      "claim": "What a lot is worth is kept by name from somebody who may not read what its arrival was bought on. The mutant rests it on the arrivals alone, so the amount goes and nobody is told.",
+      "file": "packages/canonical-model/src/stock-sources.ts",
+      "original": "    readQueryIds: costedBy(definition),",
+      "replacement": "    readQueryIds: costedBy(definition).slice(0, 0),",
+      "test": {
+        "files": ["test/postgres/source-rights-everywhere.test.ts"],
+        "namePattern": "no right that goes changes a figure of stock without a word"
+      },
+      "kills": [
+        {
+          "file": "test/postgres/source-rights-everywhere.test.ts",
+          "name": "no right that goes changes a figure of stock without a word",
+          "expected": "was \"58.80\" and is null"
+        }
+      ]
+    },
+    {
+      "name": "bio1-own-arrivals-are-received",
+      "claim": "Goods that came on a company's own arrival are told as received. The mutant knows only the roles of the retired slips, so the report counts none of them there.",
+      "file": "packages/canonical-model/src/stock-sources.ts",
+      "original": "  receipt: ['Received', 'receive'],",
+      "replacement": "  receipt: ['Received'],",
+      "test": {
+        "files": ["test/unit/stock-source-own-documents.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/unit/stock-source-own-documents.test.ts",
+          "name": "every role under which a company’s own documents move goods has a word",
+          "expected": "goods move under a role that “What for” does not name"
+        }
+      ]
+    }
+  ]
+}
