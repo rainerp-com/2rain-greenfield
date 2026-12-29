@@ -20,3 +20,11 @@ THE SHAPE OF THE LIST (agreed with the lane that uses it next). For each write: 
 ## FROM THE DOOR LANE, 29 December: ways of writing it saw and did not build
 Yours, in the one list of design writes: `addLine.relations`, `parentRelationId`, `numberFieldId`; `shortfall.toFieldId`, `unit.toFieldId`, `stampFieldIds`, `backLinkRelationId`; a bill's `describeFieldId` and `draftNameFieldId`; the links of a record that a step opens. Where from: docs/execution/packets/OUTSIDE-1-DOOR.md on packet/OUTSIDE-1-DOOR (f5abc3b279), and `writesOf` in its outside-costs.ts, which is a good start for the walk. Read it, do not merge that branch. The test that closes the class must be red for each of these when it is taken off the list.
 ORDER of these: `describeFieldId` first (it can name an employee). ALL of them are on the list before the door's word is ever stored: one added later changes the digests and asks owners for a new yes. Calculations stand in two lists on the door's branch; yours is one.
+
+
+## THE CODE IS READ, 29 December: REVISE at b6b2112f13 (claude/review-COST-FOLLOW-1-code). One commit, batch 287 waits for it
+1. A fill that copies a cost onto an invoice's LINES is withheld on main and is shown now (`design-writes.ts` 286, `agreed-prices.ts` 342 to 346). Mark a fill's amounts in the list and do not apply the invoice exception to them. One case in the PostgreSQL proof. Then go over every OTHER entry of the list the same way: for each, is anything withheld on main and shown now? A test that holds main's answer for each way against yours, on one design that has them all.
+2. The sentence on the join with OUTSIDE-1-DOOR (record line 23): leave out only what goes into the amount the invoice bills; a copied mark-up stays followed.
+3. "Every way" is made true: document forms start fields from other fields (`defaultFrom`, `derived`); put them on the list, and take the wrong reason out of the test.
+4. The test compares its own names with what `designWrites` gives: an entry deleted from the list is red. Show it by taking each out once.
+Push CODE FINAL AGAIN COST-FOLLOW-1; the same reader reads that difference alone.
