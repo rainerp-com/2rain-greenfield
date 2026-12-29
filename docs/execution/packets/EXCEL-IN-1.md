@@ -1,6 +1,6 @@
 # EXCEL-IN-1: a file of thousands of rows goes into a record type, and comes out again in one press
 
-Status: BUILDING. In the local demo only; behind the real sign-in it is closed.
+Status: CODE FINAL, 29 December 2026. In the local demo only; behind the real sign-in it is closed.
 CI tier: pull request
 
 **Which blocks make this, and can a company build it without us?** The block that is there, "Records from a file" (`declareFileImport`), widened by two choices ("Rows that are the same are one record, and each of them is one …", "A missing record may be made"); the job engine of BULK-1; the writer of LINES-AT-ONCE-1; the one Excel reader (`file-table.mjs`). No new page, block, job engine, reader or package. A company adds, changes and takes off the block in Customize or by the assistant's draft, on any type it made. Base: BATCH-286, with LINES-AT-ONCE-1 (50067b7a0) and BULK-1 (8cfc6830b5) merged. Design ACCEPT at ef47f07b36, with six rulings.
@@ -37,7 +37,14 @@ All on types made up in the test (lanterns, makers, voyages with stops). Control
 Held to the end of its transaction: the fence that keeps a release from being published, the rights as they were read (a change of roles waits), its own rows, for a numbered type the row of its number series, **and when writing the row of the company, as every create does**: other people's new records of that company wait that long. A check holds the row of the company no longer: that is the one change in the kernel (`requireActiveCreateLegalEntity`, only for a create that moves no stock or money, and only in a rehearsal, which is always undone); it halved the time of a check. Writing: usually 0.5 s, at most 1.3 s. A number drawn in a check goes back with it (tested).
 
 ## Speed (sandbox, 4 cores, database and test program on the same machine)
-FIGURES
+| | Check | Write | Taken back | A page of somebody else (0.09 s before) | Somebody else's save (0.03 s before) |
+|---|---|---|---|---|---|
+| 5,000 rows of 20 columns | 54 s | 103 s | 64 s | 0.10 s, at most 0.29 | usually 0.3 s while it writes, at most 0.9 |
+| 5,000 rows with three links | 48 s | 98 s | 60 s | 0.08 to 0.13 s, at most 0.36 | the same |
+| 500 records of ten lines | 143 s | 133 s | 53 s | 0.08 s, at most 0.31 | usually 0.08 s, at most 0.4 |
+| 50,000 rows of 20 columns (4 MB) | **9 min** (11 beside other tests) | 32 min beside other tests | BACK50 | 0.09 s; 0.29 s once its list holds 50,000 | 0.05 s in the check |
+
+Opening 50,000 rows takes 11 s and choosing the columns 15 s, both in the worker. Memory: the parser 440 MB while it reads; server and test program together at most 2.2 GB. Two faults were found by measuring and cured: a check locked the company; and **every page of a list read the whole list to prove the right to it** (`workspace-entry.ts`), 18 s at 20,000 records, whoever had made them. It reads one row now.
 
 ## Decisions, one line each
 - A CSV of at most 100 rows (300 with a key) without lines goes the way it did, whole in one transaction; so does a page whose rows are followed by a step.
@@ -51,11 +58,12 @@ FIGURES
 Lines added to a record that is there; lines of lines; rows followed by a step above 50; built-in papers; `.xls` and `.xlsm`; the real sign-in.
 
 ## Not checked
-A full CI run; three tests of `repository-hygiene` and others that need a real Docker; a workbook saved by Excel itself (the tests write their own; the reader's older tests hold real ones); a server with several programs beside each other (two programs are played by two jobs' workers in one).
+A full CI run; four tests of `repository-hygiene` that need a real Docker (the three "matrix pre-lock guard" and "matrix lock and legacy-process waits"); one type error that BATCH-286 brought (`scan-lines-kept-clicks.test.ts` 401); a workbook saved by Excel itself (the tests write their own; the reader's older tests hold real ones); a server with several programs beside each other (two programs are played by two jobs' workers in one).
 
 ## For whoever joins this
 - A create takes the row of its company `FOR NO KEY UPDATE`; `FOR SHARE` would keep the same promise and let creates of one company run beside each other. That touches every write, so it is proposed and not done here.
-- Shard numbers 861 to 866 and reader rung 284 are provisional, as the number of the migration.
+- Shard numbers 855 to 860 and reader rung 284 are provisional, as the number of the migration. The shards 745 and 850 to 853 are over their time since the merges (`test-reachability`, one red); whoever joins numbers them anew.
+- Two controls point at 0407 now (`import-door-without-press`, `bulk-undo-beside-a-piece`), because it holds the live text of both functions; three followed a line that moved (`aim1b-f12-row-limit`, `paste-needs-the-right-to-add`, `given-record-not-as-read`).
 
 ## Test it yourself
 1. In the demo, open Customize, "Records from a file", choose a type of your own, "Draft change", "Approve", "Activate now".
