@@ -2221,9 +2221,16 @@ const cases = {
     code: 'RETIRED_TARGET',
     subject: id('entity.custom_repair_order'),
   },
-  // NEW-BESIDE-1: a retired record type identifies it.
+  // NEW-BESIDE-1: a retired record type identifies it. Something links to it.
   declareNewBeside: {
-    source: repairOrders,
+    source: applied(repairOrders, [
+      changeSet(record, {
+        kind: 'addLink',
+        entity: equipment,
+        target: id('entity.custom_repair_order'),
+        label: 'Repair',
+      }),
+    ]),
     conflict: retiredRepairOrders,
     change: {
       kind: 'declareNewBeside',

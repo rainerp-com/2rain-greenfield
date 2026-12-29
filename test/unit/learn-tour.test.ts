@@ -195,6 +195,10 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     '<button type="submit" form="${escapeHtml(taskLookupFormId(context.surfac': 1,
     // SCREENS-UPGRADE-1: Save, on a list row edited in place.
     '<button type="submit" class="primary-action" aria-label="${escapeHtml(`S': 1,
+    // NEW-BESIDE-1: "Use this one", for a record that is there already; and,
+    // hidden, what Enter presses: Save, not the "+ New" that stands before it.
+    '<button type="submit" class="secondary-action" name="${BESIDE_USE}" valu': 1,
+    '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">': 2,
     anchored: 3,
     // Includes separate refund preview, draft and review controls, and the
     // same three for a staff role (ROLE-PUBLISH-SIGNED-1), three for the

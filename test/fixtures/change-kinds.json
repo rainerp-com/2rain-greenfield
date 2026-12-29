@@ -4867,5 +4867,17 @@
       "types": {},
       "versions": []
     }
+  },
+  "declareNewBeside": {
+    "change": {
+      "kind": "declareNewBeside",
+      "entity": "northstar.app:entity.custom_repair_order",
+      "where": "everywhere"
+    },
+    "writes": {
+      "ids": [],
+      "types": {},
+      "versions": []
+    }
   }
 }
