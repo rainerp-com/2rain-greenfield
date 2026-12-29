@@ -16,6 +16,16 @@
           "file": "test/postgres/stock-hold-units.test.ts",
           "name": "held while it is out: it comes back, stays held, and is not handed over again",
           "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-hold-units.test.ts",
+          "name": "an exchange brings a held unit back, and takes no held one",
+          "expected": "Missing expected rejection"
+        },
+        {
+          "file": "test/postgres/stock-hold-units.test.ts",
+          "name": "the hand-over time of a held unit is not put right, in words; released, it is",
+          "expected": "Missing expected rejection"
         }
       ]
     },

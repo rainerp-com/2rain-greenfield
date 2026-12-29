@@ -48,6 +48,8 @@ LOCATIONS brings that to Rain.
    exactly what its company agreed to: its stock is not available, and it can
    leave. It becomes a hold only when somebody who may hold presses "Hold stock"
    on it; the list "Held stock" names every place that is marked and not held.
+   The page of such a place, and the review of what leaves it, say that the
+   status alone stops nothing.
    A status that stopped postings by itself would let whoever may edit a place
    release it, without the right to and without a reason.
 

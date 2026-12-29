@@ -495,6 +495,7 @@ function traceSource(
     C.happened,
     C.itemName,
     C.number,
+    C.followed,
     C.quantity,
     C.unit,
     C.day,

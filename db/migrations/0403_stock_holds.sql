@@ -210,6 +210,7 @@ GRANT EXECUTE ON FUNCTION platform.stock_hold_may(uuid[]),platform.stock_hold_se
 GRANT EXECUTE ON FUNCTION north_star_internal.stock_holds_of(uuid,boolean),north_star_internal.stock_hold_check(uuid,jsonb,boolean),
   north_star_internal.stock_trace_facts(uuid,uuid[],uuid[]) TO north_star_module_runtime;
 
+-- The kinds opened for this customer now.
 -- 0277, and the tick to release: open with the part, and also while anything is held in this business, or what is held
 -- could become stock that nobody can let go once the part is closed and the last person with the tick has left.
 CREATE OR REPLACE FUNCTION north_star_internal.staff_open_change_kinds(t uuid,e uuid) RETURNS text[]

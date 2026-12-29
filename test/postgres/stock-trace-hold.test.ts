@@ -20,6 +20,7 @@ import {
 import {
   holdWorld,
   HOLDS_LIST,
+  TRACE_LIST,
   tickHolds,
 } from '../helpers/stock-hold-world.js';
 import { COMPANY } from '../agent/agent-world.js';
@@ -124,6 +125,34 @@ test('LOT-TRACE-1', { timeout: 900_000 }, async (t) => {
                 'back | 2 | part | 2 | Sample PIGMENT (PIGMENT) | BAD | Mix 3 | -',
               ],
             );
+          },
+        );
+        await t.test(
+          'the page has the number box and its button; the file holds the same rows',
+          async () => {
+            const page = async (more: Record<string, string>) => {
+              const at = new URL(w.app.baseUrl);
+              for (const [name, value] of Object.entries({
+                surface: TRACE_LIST,
+                [`${TRACE_LIST.replace(':surface.', ':parameter.')}_legal_entity_scope`]:
+                  COMPANY,
+                q: 'C-3',
+                ...more,
+              }))
+                at.searchParams.set(name, value);
+              const answer = await fetch(at, w.as('manager'));
+              assert.equal(answer.status, 200);
+              return answer.text();
+            };
+            const html = await page({});
+            assert.match(html, /name="q"[^>]*value="C-3"/u);
+            assert.match(html, /Sample GLUE \(GLUE\)/u);
+            assert.match(html, /Not followed by number/u);
+            assert.match(html, /data-list-untold>[^<]*ways? ends? without/u);
+            const file = await page({ export: 'csv' });
+            for (const part of ['BAD', 'GOOD', 'Went into it', 'Mix 3'])
+              assert.ok(file.includes(part), `${part}\n${file}`);
+            assert.match(file, /ways? ends? without being followed further/u);
           },
         );
         await t.test('a number that is not there finds nothing', async () => {

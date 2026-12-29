@@ -76,7 +76,9 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
       }
     };
     const hold = (
-      what: { readonly lot: string } | { readonly place: string },
+      what:
+        | { readonly lot: string; readonly item?: string }
+        | { readonly place: string },
       supplier = false,
       company: string = f.scope,
     ) =>
@@ -84,7 +86,7 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
         query('SELECT platform.stock_hold_set($1,$2,$3,$4,$5,$6)', [
           company,
           'lot' in what
-            ? JSON.stringify([{ item: paint, lot: what.lot }])
+            ? JSON.stringify([{ item: what.item ?? paint, lot: what.lot }])
             : '[]',
           'place' in what ? what.place : null,
           supplier,
@@ -211,31 +213,31 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
     await t.test(
       'who may hold collects it: it stays held where it arrives; nobody else moves it',
       async () => {
-        await tick('holds_stock', false);
-        assert.match(
-          await refused(
-            post('transfer', [[paint, 'X', '1', home, OTHER_PLACE]]),
-          ),
-          /Only somebody who may hold stock moves it/u,
-        );
-        await tick('holds_stock', true);
-        await post('transfer', [
-          [paint, 'X', '1', home, OTHER_PLACE],
-          [paint, 'Y', '1', home, OTHER_PLACE],
-        ]);
-        assert.deepEqual(await w.stock(paint), {
-          X: '10',
-          'X@other': '1',
-          Y: '8',
-          'Y@other': '1',
-        });
-        assert.match(
-          await refused(
-            post('adjustment', [[paint, 'X', '-1', OTHER_PLACE, null]]),
-          ),
-          HELD,
-        );
-        await post('transfer', [[paint, 'X', '1', OTHER_PLACE, home]]);
+        const putty = await w.item('batch', 'Putty');
+        await post('adjustment', [[putty, 'M', '3', null, home]]);
+        await hold({ item: putty, lot: 'M' });
+        // What is not held is moved by whoever may move stock.
+        await post('transfer', [[paint, 'Y', '1', home, OTHER_PLACE]]);
+        try {
+          await tick('holds_stock', false);
+          assert.match(
+            await refused(
+              post('transfer', [[putty, 'M', '1', home, OTHER_PLACE]]),
+            ),
+            /Only somebody who may hold stock moves it/u,
+          );
+          await tick('holds_stock', true);
+          await post('transfer', [[putty, 'M', '1', home, OTHER_PLACE]]);
+          assert.deepEqual(await w.stock(putty), { M: '2', 'M@other': '1' });
+          assert.match(
+            await refused(
+              post('adjustment', [[putty, 'M', '-1', OTHER_PLACE, null]]),
+            ),
+            HELD,
+          );
+        } finally {
+          await tick('holds_stock', true);
+        }
       },
     );
 
@@ -254,11 +256,11 @@ test('LOT-TRACE-1 ways out', { timeout: 900_000 }, async (t) => {
             ),
           );
         assert.match(await refused(counted('X')), HELD);
+        const before = await w.stock(paint);
         await counted('Y');
         assert.deepEqual(await w.stock(paint), {
-          X: '11',
-          Y: '7',
-          'Y@other': '1',
+          ...before,
+          Y: String(Number(before.Y) - 1),
         });
       },
     );
