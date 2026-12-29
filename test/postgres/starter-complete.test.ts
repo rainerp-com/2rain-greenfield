@@ -38,11 +38,11 @@ test('a blank company takes the first three rounds of the starter', async (t) =>
     );
     assert.deepEqual(
       rounds.map((round) => round.steps.length),
-      [2, 11, 4],
+      [2, 12, 5],
     );
     const steps = Object.values(await shownSteps(page));
-    assert.equal(steps.length, 21);
-    assert.equal(steps.filter((state) => state === 'live').length, 17);
+    assert.equal(steps.length, 24);
+    assert.equal(steps.filter((state) => state === 'live').length, 19);
     // Every step was read in words before the one approval that carried it.
     for (const said of [
       /holds what is there for its lines, the oldest first/u,

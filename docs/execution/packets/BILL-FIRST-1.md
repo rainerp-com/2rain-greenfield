@@ -1,6 +1,6 @@
 # BILL-FIRST-1: the paper that comes first decides the way
 
-Status: DESIGN
+Status: CODE FINAL
 CI tier: pull request
 Branch `packet/BILL-FIRST-1` from `packet/BATCH-286` 3a11c645a. Critical: money, stock, rights. No PR, no full run. Invented names and amounts only. Design accepted at 40e96d095; the check at the end of the transaction at 9f1ef98e8 (`reviews/BILL-FIRST-1-*.md` on the review branches).
 
@@ -51,9 +51,11 @@ It stands at **0402**, which BATCH-286 uses as well. The loader refuses a gap, a
 Tax not claimed back in the cost of goods: `open_item_post_claim_plan` (TAX-IN-COST-1 joins there and must keep `movements`). Freight on the goods' own bill: `bill_issue_exact_review`. Goods on the way: an entry of the order before the arrival. Consignment: an arrival without a clearing entitlement.
 
 ## Proof
-GATES
+PostgreSQL, each file whole and green; since the last of them only tests, texts and this record changed: `bill-first-days-back` 4, `-arrival-alone` 7, `-chain` 6, `-same-paper` 6, `-beside` 7, `-waiting` 3, `-clicks` 1 (a signed-in owner, in a browser), `step-actions` 11, `step-posting-locks` 26, `supplier-credit` 14, `staff-stored-charge` 2, `stage-bills-shop` 12, `starter-complete` 1 (three rounds, clicked).
+Unit, compiler, integration and architecture files this touches: 405, all green but six tests that need a real Docker or a user who is not root (`dependency-boundaries` 17, 18, 19; `repository-hygiene` 10; `test-lock-observability` 8, 20) and `performance-budget` 1 and 2, which want an idle machine. Types, lint, `regen-shared --check`, language coverage, `check-schema` (402 applied) and `check-expected-red.sh` are green.
+Controls seen red and restored: `bill-first-days-of-the-type`, `-supplier-of-the-arrival`, `-only-its-own-goods`, `-no-held-arrival-in-a-list`, `-one-paper-at-one-moment`; of the older ones on functions stated again `claim-history-backing` and `b271-plan-forgets-the-payment`. The other older ones were pointed at 0402 and read: each quotes the line of the way with an order. No control for "an order is not hidden": two walls refuse it (`bill_issue_exact_review`, `match_posted_source`), so no single change lets it through; its test stands.
 
-**Not from this work:** `staff-receipt-payable.test.ts` line 305 is red on the base 3a11c645a in the same way.
+**Not from this work, red on the base 3a11c645a as well:** `staff-receipt-payable.test.ts` line 305: the address `/?merge=` now leads to Today. With those lines left out in a throwaway copy the rest of it is green here, so the exact comparison with an order holds. Its owner has to say where the merge page went. `starter-complete.test.ts` counted 21 steps where the base has 24; the numbers are corrected here.
 
 ## Test it yourself
 1. Customize, "Starter app": take purchase orders, goods receipts and supplier bills, then tick "Supplier papers", then "The bill comes first", then "The same paper is never taken twice".
