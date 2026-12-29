@@ -661,10 +661,7 @@ test(
             assert.match(told, /Call back/u);
             const back = await at('Say no');
             const reason = { reason: 'Not this week.' };
-            const seen = await press.read(own, back, {
-              answers: reason,
-              search: {},
-            });
+            const seen = await press.read(own, back, reason);
             assert.ok(seen?.kind === 'review', JSON.stringify(seen));
             const key = randomUUID();
             const no = await press.agree(own, back, reason, seen, key);
