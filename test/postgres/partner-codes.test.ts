@@ -88,7 +88,8 @@ test('one code of one partner is one thing, wherever it is looked for', async (t
         );
 
       const second = await w.secondCompany();
-      const first = await tag(ada, '4711', hinge, 'Door bulb');
+      await tag(ada, '4711', hinge, 'Door bulb');
+      await tag(ada, '4712', bolt);
       await tag(bo, 'HX-9', hinge);
       await tag(bo, '4711', bolt);
 
@@ -112,32 +113,28 @@ test('one code of one partner is one thing, wherever it is looked for', async (t
       await t.test(
         'a second thing for one code of one partner is refused',
         async () => {
+          // A grower and marks of its own: nothing here is looked for later.
+          const cy = await add('grower', 'Cy');
+          const first = await tag(cy, 'C 1', hinge);
           // Who may open it reads what it stands for.
-          await refused(() => tag(ada, '4711', bolt), /it stands for Hinge/u);
-          await refused(() => tag(ada, ' 47 11', bolt));
+          await refused(() => tag(cy, 'C 1', bolt), /it stands for Hinge/u);
+          await refused(() => tag(cy, ' c1', bolt));
           // Leading zeros and other signs count.
-          for (const mark of ['04711', '4711-'])
-            await w.archive(
-              'custom_tag',
-              await tag(ada, mark, bolt),
-              'manager',
-            );
+          for (const mark of ['0C1', 'C1-']) await tag(cy, mark, bolt);
           // The same thing twice says nothing else.
-          const twice = await tag(ada, '47 11', hinge);
-          await tag(ada, '4712', bolt);
-          const other = await tag(ada, 'E-1', bolt);
+          const twice = await tag(cy, 'c1', hinge);
+          const other = await tag(cy, 'C2', bolt);
           await refused(() =>
-            w.edit('custom_tag', other, { mark: '4711' }, 'manager'),
+            w.edit('custom_tag', other, { mark: 'C1' }, 'manager'),
           );
           // Taken away it is free, and does not come back beside another.
-          const gone = await w.archive('custom_tag', twice, 'manager');
+          await w.archive('custom_tag', twice, 'manager');
           const was = await w.archive('custom_tag', first, 'manager');
-          const now = await tag(ada, '4711', bolt);
+          const now = await tag(cy, 'C1', bolt);
           await refused(() => w.restore('custom_tag', was, 'manager'));
           await w.archive('custom_tag', now, 'manager');
           await w.restore('custom_tag', was, 'manager');
-          void gone;
-          assert.deepEqual(await found('4711', [ada]), ['Hinge: 4711 at Ada']);
+          assert.deepEqual(await found('C1', [cy]), ['Hinge: C 1 at Cy']);
         },
       );
 

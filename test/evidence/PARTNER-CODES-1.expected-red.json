@@ -34,11 +34,6 @@
         },
         {
           "file": "test/postgres/partner-codes.test.ts",
-          "name": "a column says whose numbers it holds",
-          "expected": "did not match the regular expression"
-        },
-        {
-          "file": "test/postgres/partner-codes.test.ts",
           "name": "the second of two writes waits for the first",
           "expected": "strictly equal"
         }
