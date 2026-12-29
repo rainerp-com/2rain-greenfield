@@ -324,12 +324,19 @@ shopTest('a part that is not what was signed waits', async (w) => {
       beside('sell_price'),
     ],
     [
-      'a stage or a condition of the view',
+      'another condition of the view',
       view((one) => {
-        delete one.only;
-        one.stateIds = undefined;
         one.only = { kind: 'yes', fieldId: NAME };
       }),
+      [],
+    ],
+    [
+      'another name of the only page that shows it',
+      (of: Json) => {
+        (of.outsidePages as Json[]).find(
+          ({ audience }) => audience === 'everyone',
+        )!.title = 'All machines';
+      },
       [],
     ],
     ['the design as it was signed', () => undefined, OUT],

@@ -70,7 +70,7 @@ design's parts hang together. So the note is trusted, and the login of the staff
 - **What the passkey stands over** (new kind `openOutside`, one door at a time): company, audience, release, each page with its words, each view with its type, stages and condition, every amount named once more, and since when the site was closed.
   For **each part a digest of what it is**: kind, label, type, choices with their words, the calculation and all it is made of, the target of a link, the stages. How many records that is now, which would stand beside it unsigned, needs a reader of records and
   comes with piece 3; until then the owner looks at the preview, from where they come. Pictures, lines and linked records are **not** in the signed list before their piece, so each needs a new yes then. The terms are read again when the yes is applied; if they changed, nothing opens.
-- **Any difference in a digest makes that part wait** for a new passkey. This is needed: a choice can be added to a field that is shown (`addChoice`, `packages/customization/src/patch.ts:174`).
+- **Any difference in a digest makes that part wait** for a new passkey. A view waits as well when no page that goes out shows it. This is needed: a choice can be added to a field that is shown (`addChoice`, `packages/customization/src/patch.ts:174`).
 - **What a design drops is struck from the signed list for good**: a field, stage, view, page or choice. A field that is made again can get its old identity (`packages/customization/src/label-key.ts:12-13`), and would otherwise be public again
   without a yes. The worker therefore looks at **every** release since its last plan, in order, not only at the newest. Striking a choice leaves the rest of its field open; when it comes back, its
   field waits, as for any choice that was not signed.
@@ -209,6 +209,7 @@ number is changed. Opening a real company's site stays a yes of its own.
 Answered by piece 2: the plan reads the outside part of a design from the worker's note, not from the release. The owner's own seat cannot be kept from a field: "What a role does not see" is for the company's roles only.
 
 - That today's functions pass row security as the installer (inferred: no migration gives a function another owner); whether the policy holds the reader with its own owner, and whether the installer may give it one.
+- **For piece 3:** a company that is archived does not end its door by itself; the reader must ask for the company as well.
 - Every place where a record's ID is made: company code, outside connections and all engines were not read.
 - Whether the limits of section 3 are right for real visitors; every size in section 11; the speed of any read; how long the walk through old releases takes for a company with hundreds (it is kept for each process, as today).
 - Writing JPEG here; which logins need the lock functions (53 lines of the application name one); which login may run the job that ends sessions.

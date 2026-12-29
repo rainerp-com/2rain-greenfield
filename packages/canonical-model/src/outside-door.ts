@@ -36,6 +36,8 @@ export interface OutsideItem {
   /** The item it stands on: it goes out only with that one. */
   readonly above?: string;
   readonly fieldId?: string;
+  /** The view a page shows here: it goes out only while such a page does. */
+  readonly opens?: string;
   /** A cost is asked of each: the fields of the lines stand in one item. */
   readonly shows?: readonly string[];
   readonly amount?: true;
@@ -146,6 +148,7 @@ function itemsFor(def: unknown, audience: OutsideAudience): OutsideItems {
           label: named?.title ?? to,
           digest: what,
           above,
+          ...(part.kind === 'records' && { opens: `view ${to}` }),
         };
       }
     }

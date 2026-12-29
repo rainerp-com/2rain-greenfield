@@ -172,7 +172,8 @@ $$;
 -- Each item a release shows, with why it does not go out, or null. `wanted` is
 -- what was signed. An item that is not the same as signed waits. So does a view
 -- with a stage, and a field with a choice, that was not signed: it would show
--- more. What stands on an item that stays in stays in with it.
+-- more; and a view that stands on no page that goes out. What stands on an item
+-- that stays in stays in with it.
 CREATE FUNCTION north_star_internal.outside_sorted(today jsonb, costs jsonb, wanted jsonb, struck text[], storage jsonb)
 RETURNS TABLE (item text, why text, kept_in text) LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE placed AS MATERIALIZED (
@@ -188,8 +189,10 @@ RETURNS TABLE (item text, why text, kept_in text) LANGUAGE sql STABLE SET search
         WHEN p.key = ANY(struck) OR p.now->>'digest' IS DISTINCT FROM wanted #>> ARRAY[p.key, 'digest'] THEN 'waits' END AS why
       FROM placed p
   ), firm AS (
-    SELECT o.key, o.now->>'above' AS above, o.kept_in, CASE WHEN o.why IS NULL AND EXISTS (SELECT FROM own c
-        WHERE c.now->>'above' = o.key AND c.now->>'kind' IN ('stage','choice') AND c.why = 'waits') THEN 'waits' ELSE o.why END AS why
+    SELECT o.key, o.now->>'above' AS above, o.kept_in, CASE WHEN o.why IS NULL AND (EXISTS (SELECT FROM own c
+          WHERE c.now->>'above' = o.key AND c.now->>'kind' IN ('stage','choice') AND c.why = 'waits')
+        OR o.now->>'kind' = 'view' AND NOT EXISTS (SELECT FROM own r JOIN own g ON g.key = r.now->>'above'
+          WHERE r.now->>'opens' = o.key AND r.why IS NULL AND g.why IS NULL)) THEN 'waits' ELSE o.why END AS why
       FROM own o
   ), down AS (
     SELECT f.key, f.why, f.kept_in FROM firm f WHERE f.above IS NULL
