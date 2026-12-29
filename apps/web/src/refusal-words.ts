@@ -258,6 +258,7 @@ const KINDS: Readonly<Record<Kind, Readonly<Record<string, string>>>> = {
     openItemCarryIn: 'figuresInvalid immutable modeInvalid sourceKeyInvalid',
     openItemPost:
       'applicationAlreadyExists applicationMissing legMissing missingDisposition targetApplicationMissing targetBalanceMismatch targetLegMissing targetSourceImmutable unbalanced unboundGrant unboundNumber',
+    outside: 'failed requiresReadCommitted',
     postingRule: 'unbalanced',
     pressUndo: 'unbound',
     recognition:
