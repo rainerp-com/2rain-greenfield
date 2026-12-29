@@ -327,6 +327,12 @@ export function plainRefusalSentence(error: unknown): string | null {
     code === 'MODULE_METER_READING_REFUSED'
   )
     return message;
+  // PARTNER-CODES-1: one fixed sentence with the code the person wrote.
+  if (
+    error.name === 'ModuleRuntimeInterpreterError' &&
+    code === 'MODULE_PARTNER_CODE_TAKEN'
+  )
+    return message;
   if (
     error.name === 'ModuleRuntimeInterpreterError' &&
     (code === 'MODULE_NAMED_RECORD_MERGED' ||

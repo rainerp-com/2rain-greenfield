@@ -129,6 +129,12 @@ import type { StorageTargetPayloadV1 } from '../../compiler/src/index.js';
 import { withTrustedRequestRead } from './request-context.js';
 import { servedFileImport, type ServedFileImport } from './file-import-part.js';
 import { fileImportReturns, type StoodBefore } from './file-import-return.js';
+import {
+  partnerCodesNamed,
+  thingsOf,
+  type LinkedRecord,
+} from '../../runtime/src/partner-codes.js';
+import { pinnedPartnerCodes } from '../../canonical-model/src/partner-codes.js';
 import { holdBusinessWriteFence } from './write-fence.js';
 
 /**
@@ -204,6 +210,8 @@ interface Checked {
 type Links = (
   column: number,
   cell: string,
+  /** The whole row: whose code it is may stand in another column. */
+  cells: readonly string[],
 ) => { readonly id: string } | { readonly reason: string } | undefined;
 
 /**
@@ -602,33 +610,129 @@ export function recordFileImport(
     csv: FileRead,
     choices: readonly (Target['fields'][number] | null)[],
   ): Promise<Links> {
-    const found: Map<string, { readonly id: string } | { reason: string }>[] =
-      [];
-    for (const [column, field] of choices.entries()) {
-      const names = new Map<string, { id: string } | { reason: string }>();
-      found.push(names);
+    const found = choices.map(
+      () => new Map<string, { readonly id: string } | { reason: string }>(),
+    );
+    // PARTNER-CODES-1: a row that names a partner is read with that partner's
+    // codes, so the columns that name one are looked up before the others.
+    const codes = pinnedPartnerCodes(view.projections.surface.payload);
+    const partners = new Set(
+      codes
+        .filter(({ thing }) =>
+          choices.some((field) => field?.linkTo === thing.entityId),
+        )
+        .map(({ partner }) => partner.entityId),
+    );
+    const names = (field: Target['fields'][number] | null) =>
+      field?.linkTo !== undefined && partners.has(field.linkTo);
+    /** The partners a row names in its other columns. */
+    const namedIn = (
+      cells: readonly string[],
+      but: number,
+    ): readonly LinkedRecord[] =>
+      choices.flatMap((field, column) => {
+        const one =
+          column !== but && names(field)
+            ? found[column]!.get(cells[column]!.trim())
+            : undefined;
+        return one && 'id' in one
+          ? [{ entityId: field!.linkTo!, recordId: one.id }]
+          : [];
+      });
+    const keyOf = (column: number, cell: string, cells: readonly string[]) =>
+      names(choices[column]!) || !partners.size
+        ? cell.trim()
+        : [
+            ...namedIn(cells, column).map(({ recordId }) => recordId),
+            cell.trim(),
+          ].join(' ');
+    const order = [...choices.entries()].sort(
+      ([, a], [, b]) => Number(names(b)) - Number(names(a)),
+    );
+    for (const [column, field] of order) {
       if (!field?.linkTo) continue;
       for (const cells of csv.rows) {
         const name = cells[column]!.trim();
-        if (name && !names.has(name))
-          names.set(name, await linkNamed(view, t, field, name));
+        const key = keyOf(column, name, cells);
+        if (name && !found[column]!.has(key))
+          found[column]!.set(
+            key,
+            await linkNamed(
+              view,
+              t,
+              field,
+              name,
+              names(field) ? [] : namedIn(cells, column),
+            ),
+          );
       }
     }
-    return (column, cell) => found[column]!.get(cell.trim());
+    return (column, cell, cells) =>
+      found[column]!.get(keyOf(column, cell, cells));
   }
 
+  /** PARTNER-CODES-1: one of a link column by what the row's partner calls it,
+   * by its own name or code, or by neither. Two answers are never guessed
+   * between: the row says both. */
   async function linkNamed(
     view: RequestRuntimeView,
     t: Target,
     field: Target['fields'][number],
     name: string,
+    named: readonly LinkedRecord[],
   ): Promise<{ id: string } | { reason: string }> {
+    const { none, ...own } = await linkByName(view, t, field, name);
+    if (
+      !pinnedPartnerCodes(view.projections.surface.payload).some(
+        ({ thing }) => thing.entityId === field.linkTo,
+      )
+    )
+      return own;
+    let things: ReturnType<typeof thingsOf>;
+    try {
+      const { codes, more } = await partnerCodesNamed(
+        {
+          view,
+          company: t.input.company,
+          queries,
+          thingType: field.linkTo!,
+          named,
+        },
+        name,
+      );
+      if (more) throw new Error('more');
+      things = thingsOf(codes);
+    } catch {
+      return {
+        reason: `The codes of partners could not be read to their end. Write the name or code of the ${field.label} itself.`,
+      };
+    }
+    const [one, ...others] = things;
+    if (!one) return own;
+    if (!others.length && (none || ('id' in own && own.id === one.thing.recordId)))
+      return { id: one.thing.recordId };
+    const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
+    return {
+      reason: `"${shown}" is ${things
+        .slice(0, 3)
+        .map(({ thing, said }) => `${thing.label ?? 'one without a name'} (${said})`)
+        .join(' and ')}${others.length > 2 ? ' and more' : ''}${none ? '' : `, and another ${field.label} has it as its own name or code`}. Write the name of the one you mean.`,
+    };
+  }
+
+  async function linkByName(
+    view: RequestRuntimeView,
+    t: Target,
+    field: Target['fields'][number],
+    name: string,
+  ): Promise<({ id: string } | { reason: string }) & { none?: true }> {
     const entityId = field.linkTo!;
     const query = nameQuery(view, entityId)!;
     const scope = query.legalEntityScope;
     const { company } = t.input;
     const shown = name.length > 40 ? name.slice(0, 40) + '…' : name;
     const none = {
+      none: true as const,
       reason: `No ${field.label} called "${shown}" was found that you may open. Write its name or its code as it stands there, or add it first.`,
     };
     if (name.length > 200) return none;
@@ -791,7 +895,7 @@ export function recordFileImport(
       for (const [column, field] of choices.entries()) {
         const cell = csv.rows[row - 2]![column]!;
         if (!field?.linkTo || !cell.trim()) continue;
-        const to = links(column, cell);
+        const to = links(column, cell, csv.rows[row - 2]!);
         if (to && 'id' in to) own[field.fieldId] = to.id;
         else {
           ok = false;

@@ -2438,12 +2438,23 @@ async function answerScan(
   if ('statusCode' in selection) return selection;
   const wanted = asked.get('scannedFor');
   const company = wanted && UUID_PATTERN.test(wanted) ? wanted : null;
+  // PARTNER-CODES-1: what the form names. It only narrows whose codes are asked.
+  const named = asked
+    .getAll('scannedWith')
+    .slice(0, 20)
+    .flatMap((one) => {
+      const [entityId, recordId] = one.split(' ');
+      return entityId && recordId && UUID_PATTERN.test(recordId)
+        ? [{ entityId, recordId }]
+        : [];
+    });
   const { records, nameOnly } = await recordsNamed(
     {
       view,
       company,
       queries: gateways.queryGateway,
       codes: gateways.recordCodes,
+      named,
     },
     code,
   );

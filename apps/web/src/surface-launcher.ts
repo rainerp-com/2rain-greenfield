@@ -637,7 +637,7 @@ export function scanChoices(
         entityId: record.entityId,
         recordId: record.recordId,
         href: `/?${parameters.toString()}`,
-        label: `${page.label.replace(/ detail$/iu, '')}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}`,
+        label: `${page.label.replace(/ detail$/iu, '')}: ${record.label ?? 'without a name'}${record.trackingNumber ? `, ${record.trackingNumber}` : ''}${record.said ? `, ${record.said}` : ''}`,
         ...(record.trackingNumber && { trackingNumber: record.trackingNumber }),
       },
     ];

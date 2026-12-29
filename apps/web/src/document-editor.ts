@@ -58,6 +58,18 @@ import {
 } from './ordered-for.js';
 import { COUNT } from './scan-starts.js';
 import { scannedThing } from '../../../packages/runtime/src/record-codes.js';
+import { pinnedPartnerCodes } from '../../../packages/canonical-model/src/partner-codes.js';
+import {
+  partnerCodesNamed,
+  thingsOf,
+  type LinkedRecord,
+} from '../../../packages/runtime/src/partner-codes.js';
+import {
+  LEARN_CODE,
+  learnCode,
+  learnOffer,
+  type LearnOffer,
+} from './partner-code-learn.js';
 import type { OrderLinesAsked } from '../../../packages/canonical-model/src/ordered-for.js';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -251,6 +263,10 @@ type Buffer = {
   focus: string | null;
   /** Save-time problems by control id, shown beside each control until the next action. */
   errors: Map<string, string>;
+  /** PARTNER-CODES-1: what was typed in a box and is nobody's here, and the
+   * code that can be remembered now. */
+  unknownCodes?: Map<string, string>;
+  learns?: LearnOffer;
   /** SCAN-1: what the last scan did to one line, until something else happens. */
   scanned?: {
     rowId: string;
@@ -2264,6 +2280,37 @@ async function editorResponse(
       field.reference.queryId,
       scope,
     );
+    // PARTNER-CODES-1: what the partner on this row or its record calls one,
+    // exactly first; without a partner, what any calls it, each with whose.
+    const type = registeredSemanticQueryFromPinnedView(
+      view,
+      field.reference.queryId,
+    )?.sourceEntityId;
+    const byCode =
+      type && state.term && !(field.reference.within && !parent)
+        ? thingsOf(
+            (
+              await partnerCodesNamed(
+                {
+                  view,
+                  company: scope,
+                  queries: gateways.queryGateway,
+                  thingType: type,
+                  named: namedBy(draft),
+                },
+                state.term,
+                true,
+              )
+            ).codes,
+          )
+        : [];
+    const said = new Map<string, string>();
+    for (const one of byCode) {
+      const record = await readSelectable(field, one.thing.recordId, draft);
+      if (!record) continue;
+      said.set(record.recordId, one.said);
+      records.push(record);
+    }
     for (let page = 0; page < state.pages; page++) {
       if (field.reference.within && !parent) break;
       const result = await workspaceSearch(
@@ -2317,7 +2364,7 @@ async function editorResponse(
           detailsContinue = false;
         }
       }
-      records.push(...shown);
+      records.push(...shown.filter(({ recordId }) => !said.has(recordId)));
       cursor = result.nextCursor;
       queryContinues = result.hasMore && cursor !== null;
       if (!queryContinues) {
@@ -2332,7 +2379,10 @@ async function editorResponse(
       displayLimitReached: state.pages >= maximumLookupPages,
       nextCursor: cursor,
       names: namesOf(field, await apart(records)),
+      ...(said.size && { said }),
     };
+    if (!records.length && state.term)
+      (buffer.unknownCodes ??= new Map()).set(key, state.term);
     state.offered = new Set(records.map((record) => record.recordId));
     lookupReads.set(key, lookup);
     return lookup;
@@ -2385,6 +2435,80 @@ async function editorResponse(
     )
       return null;
     return record;
+  };
+  /** PARTNER-CODES-1: what this row names; the header where the row names no
+   * partner of its own. */
+  const namedBy = (draft: DraftRow): readonly LinkedRecord[] => {
+    const partners = new Set(
+      pinnedPartnerCodes(view.projections.surface.payload).map(
+        ({ partner }) => partner.entityId,
+      ),
+    );
+    if (!partners.size) return [];
+    const of = (row: DraftRow): readonly LinkedRecord[] =>
+      (row === buffer.header
+        ? definition.headerFields
+        : definition.lineFields
+      ).flatMap(({ fieldId, reference }) => {
+        const entityId =
+          reference &&
+          registeredSemanticQueryFromPinnedView(view, reference.queryId)
+            ?.sourceEntityId;
+        const recordId =
+          row.values[fieldId] ?? row.record?.relationLabels?.[fieldId]?.recordId;
+        return entityId &&
+          partners.has(entityId) &&
+          typeof recordId === 'string' &&
+          recordId
+          ? [{ entityId, recordId }]
+          : [];
+      });
+    const own = of(draft);
+    return own.length || draft === buffer.header ? own : of(buffer.header);
+  };
+  /** What was typed before and found nothing may be this partner's code for
+   * the one that was chosen now: one yes keeps it. */
+  const offerLearning = async (
+    draft: DraftRow,
+    field: SurfaceDocumentEditor['headerFields'][number],
+    record: SemanticRecordDto,
+  ): Promise<string> => {
+    const key = referenceKey(draft.id, field.fieldId);
+    const code = buffer.unknownCodes?.get(key);
+    buffer.unknownCodes?.delete(key);
+    delete buffer.learns;
+    if (!code) return '';
+    const offer = await learnOffer(
+      { view, company: scope, queries: gateways.queryGateway },
+      gateways.operationGateway,
+      {
+        entityId: record.entityId,
+        recordId: record.recordId,
+        label: referenceText(field, record).label,
+      },
+      namedBy(draft),
+      code,
+    ).catch(() => null);
+    if (!offer) return '';
+    buffer.learns = offer;
+    return `<div role="status" class="draft-note" data-learn-code><p>${h(offer.says)}</p><button form="draft-editor-form" class="secondary-action" name="draftAction" value="${LEARN_CODE}${offer.recordId}" formnovalidate>${h(offer.label)}</button></div>`;
+  };
+  const learnNow = async (recordId: string) => {
+    const offer = buffer.learns;
+    if (offer?.recordId !== recordId) {
+      buffer.notice = scanNote(
+        'That code was not kept: something else was chosen since.',
+      );
+      return;
+    }
+    try {
+      await learnCode(view, scope, gateways, offer);
+      delete buffer.learns;
+      buffer.notice = `<div role="status" class="draft-note draft-note--done" data-learned-code><p>${h(offer.done)}</p></div>`;
+    } catch (error) {
+      buffer.notice = warning(operationMessageRef(error), offer.label);
+      statusCode = 422;
+    }
   };
   /** A lookup that cannot be read now is dropped, never shown from before. */
   const dropLookup = (key: string) => {
@@ -3049,6 +3173,8 @@ async function editorResponse(
         nextGeneration(key);
         await applyDerived(draft, field.fieldId, record, new Set(), previous);
         buffer.focus = controlId(rowId, field.fieldId);
+        const learns = await offerLearning(draft, field, record);
+        if (learns) buffer.notice = learns;
       } catch (error) {
         buffer.notice = referenceWarning(error, field.label);
         statusCode = 422;
@@ -4007,7 +4133,10 @@ async function editorResponse(
           await fieldParts(draft, declared.fieldId),
           await takenNote(draft, declared, record!, previous),
         );
-      return answer(await fieldParts(draft, declared.fieldId));
+      return answer(
+        await fieldParts(draft, declared.fieldId),
+        record ? await offerLearning(draft, declared, record) : '',
+      );
     }
     // verb === 'create'
     const create = declared.reference?.create;
@@ -4357,6 +4486,8 @@ async function editorResponse(
                 );
             } else if (submission.draftAction === UNDO_SCAN) {
               undoScan();
+            } else if (submission.draftAction?.startsWith(LEARN_CODE)) {
+              await learnNow(submission.draftAction.slice(LEARN_CODE.length));
             } else if (submission.draftAction?.startsWith(LIST_NUMBERS)) {
               const line = findRow(
                 submission.draftAction.slice(LIST_NUMBERS.length),

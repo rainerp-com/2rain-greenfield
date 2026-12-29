@@ -375,6 +375,8 @@ export const WORDED: ReadonlySet<string> = new Set([
   'MODULE_STARTING_VALUE_REFUSED',
   // SERVICE-DUE-1: a lower reading, in the meter's words.
   'MODULE_METER_READING_REFUSED',
+  // PARTNER-CODES-1: names only the code that was written.
+  'MODULE_PARTNER_CODE_TAKEN',
   'MODULE_POSTING_RULE_REFUSED',
   'MODULE_POSTED_VALUE_FROZEN',
   // APPROVED-AMOUNT-1: names the approver, and the figure only to who may read it.

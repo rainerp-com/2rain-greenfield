@@ -63,6 +63,11 @@ export const partnerCodesOf = (def: unknown): readonly PartnerCodeType[] =>
 export const declaresPartnerCodes = (def: unknown): boolean =>
   partnerCodesOf(def).length > 0;
 
+/** Spaces and invisible signs, as a class of a pattern: written out, so that the
+ * program and the database leave out the same ones. */
+export const PARTNER_CODE_IGNORED =
+  '\\u0001-\\u0020\\u007f-\\u00a0\\u00ad\\u1680\\u2000-\\u200f\\u2028-\\u202f\\u205f-\\u2064\\u3000\\ufeff';
+const IGNORED = new RegExp(`[${PARTNER_CODE_IGNORED}]+`, 'gu');
 /**
  * How two codes are compared: without capitals, spaces and invisible signs, as
  * every code that is scanned is. Every other sign counts: "HX-9" is not "HX9".
@@ -70,7 +75,7 @@ export const declaresPartnerCodes = (def: unknown): boolean =>
 export const partnerCodeKey = (code: string): string =>
   code
     .normalize('NFKC')
-    .replace(/[\s\p{Cc}\p{Cf}]+/gu, '')
+    .replace(IGNORED, '')
     .toLowerCase();
 
 const typeOf = (def: unknown, entityId: string) =>
@@ -202,6 +207,13 @@ export interface BoundPartnerCodes extends PartnerCodeType {
   /** The types at the two links, and the list and field each is named by. */
   readonly partner: BoundPartnerSide;
   readonly thing: BoundPartnerSide;
+  /** Where records of any type name a partner: a link, or a field that holds
+   * the ID of one. */
+  readonly names: readonly {
+    readonly entityId: string;
+    readonly id: string;
+    readonly kind: 'link' | 'field';
+  }[];
   /** What else a new row must be given: then it is added on its own form. */
   readonly asksMore: boolean;
 }
@@ -211,6 +223,44 @@ export interface BoundPartnerSide {
   readonly fieldId: string;
   /** The read of one record. */
   readonly readQueryId: string | null;
+}
+
+/** Every link to records of a type, and every field a page lets somebody choose
+ * one of them for (the built-in documents hold the ID as a text). */
+function namesOf(def: unknown, entityId: string): BoundPartnerCodes['names'] {
+  const lists = new Set(
+    rows(def, 'queries')
+      .filter((one) => target(one.sourceEntity) === entityId)
+      .map((one) => String(one.queryId)),
+  );
+  const ofField = new Map(
+    rows(def, 'fields').map((one) => [String(one.fieldId), target(one.entity)]),
+  );
+  const fields = new Set<string>();
+  for (const surface of rows(def, 'surfaces')) {
+    if (!active(surface)) continue;
+    for (const key of ['headerFields', 'lineFields'])
+      for (const one of rows(surface.documentEditor, key))
+        if (
+          lists.has(String((one.reference as Json | undefined)?.queryId ?? ''))
+        )
+          fields.add(String(one.fieldId));
+    for (const one of rows(surface.form, 'references'))
+      if (lists.has(target(one.query))) fields.add(target(one.field) || String(one.field));
+  }
+  return [
+    ...rows(def, 'relations')
+      .filter((one) => active(one) && target(one.targetEntity) === entityId)
+      .map((one) => ({
+        entityId: target(one.sourceEntity),
+        id: String(one.relationId),
+        kind: 'link' as const,
+      })),
+    ...[...fields].flatMap((id) => {
+      const of = ofField.get(id);
+      return of ? [{ entityId: of, id, kind: 'field' as const }] : [];
+    }),
+  ].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 export const bindPartnerCodes = (def: unknown): readonly BoundPartnerCodes[] =>
@@ -238,6 +288,14 @@ export const bindPartnerCodes = (def: unknown): readonly BoundPartnerCodes[] =>
       createOperationId: String(createOf(def, type.entityId)!.operationId),
       partner: side(type.partnerRelationId),
       thing: side(type.thingRelationId),
+      names: namesOf(
+        def,
+        target(
+          rows(def, 'relations').find(
+            (one) => one.relationId === type.partnerRelationId,
+          )?.targetEntity,
+        ),
+      ),
       asksMore:
         rows(def, 'fields').some(
           (one) =>

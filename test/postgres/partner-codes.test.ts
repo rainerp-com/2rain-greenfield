@@ -1,0 +1,323 @@
+// postgres-suite: postgres-841 (estimate 150 s)
+/**
+ * PARTNER-CODES-1 on PostgreSQL: what one partner calls a thing. The types are
+ * a made-up garden's (`partner-codes-types.ts`); the program knows none.
+ *
+ * Grower Ada calls our Hinge bulb "4711", grower Bo calls it "HX-9", and "4711"
+ * at Bo is another bulb. By hand: under Ada 4711 is Hinge, under Bo it is Bolt,
+ * with no grower both are told, each with whose.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+
+import {
+  partnerCodesNamed,
+  partnersOf,
+  thingsOf,
+  type LinkedRecord,
+} from '../../packages/runtime/src/partner-codes.js';
+import { recordsNamed } from '../../packages/runtime/src/named-records.js';
+import { recordChoices } from '../../packages/postgres-provider/src/record-choices.js';
+import type { Actor } from '../helpers/change-history-world.js';
+import {
+  said,
+  shopRelease,
+  takesFile,
+  withShop,
+} from '../helpers/file-import-world.js';
+import {
+  entity,
+  gardenTypes,
+  NO_CODES,
+  TAGS_ARE_CODES,
+} from '../helpers/partner-codes-types.js';
+
+const TAKEN = /stands for something else at the same partner already/u;
+
+test('one code of one partner is one thing, wherever it is looked for', async (t) => {
+  await withShop(
+    async (w) => {
+      const { scope } = w.f;
+      const queries = w.f.app.runtime.queryGateway;
+      const add = async (kind: string, name: string) => ({
+        entityId: entity(kind),
+        ...(await w.add(`custom_${kind}`, { name }, {}, 'manager')),
+      });
+      const ada = await add('grower', 'Ada');
+      const bo = await add('grower', 'Bo');
+      const hinge = await add('bulb', 'Hinge');
+      const bolt = await add('bulb', 'Bolt');
+      const tag = (
+        grower: LinkedRecord,
+        mark: string,
+        bulb: LinkedRecord,
+        words?: string,
+      ) =>
+        w.add(
+          'custom_tag',
+          { mark, ...(words && { their_words: words }) },
+          { grower: grower.recordId, bulb: bulb.recordId },
+          'manager',
+        );
+      const refused = async (press: () => Promise<unknown>) => {
+        await assert.rejects(press, (error: unknown) => {
+          assert.match(String((error as Error).message), TAKEN);
+          return true;
+        });
+      };
+      /** What a text is, with whose. */
+      const found = (
+        text: string,
+        named: readonly LinkedRecord[] = [],
+        actor: Actor = 'manager',
+        company: string = scope,
+      ) =>
+        w.as(actor, async (view) =>
+          thingsOf(
+            (await partnerCodesNamed({ view, company, queries, named }, text))
+              .codes,
+          ).map(({ thing, said: by }) => `${String(thing.label)}: ${by}`),
+        );
+
+      const second = await w.secondCompany();
+      const first = await tag(ada, '4711', hinge, 'Door bulb');
+      await tag(bo, 'HX-9', hinge);
+      await tag(bo, '4711', bolt);
+
+      await t.test('the partner decides, and without one both are told', async () => {
+        assert.deepEqual(await found('4711', [ada]), ['Hinge: 4711 at Ada']);
+        assert.deepEqual(await found('4711', [bo]), ['Bolt: 4711 at Bo']);
+        assert.deepEqual(
+          (await found('4711')).sort(),
+          ['Bolt: 4711 at Bo', 'Hinge: 4711 at Ada'],
+        );
+        assert.deepEqual(await found(' hx-9 '), ['Hinge: HX-9 at Bo']);
+        assert.deepEqual(await found('HX-9', [ada]), []);
+        // A dash is a part of a code, and their words are no code.
+        assert.deepEqual(await found('HX9'), []);
+        assert.deepEqual(await found('Door bulb'), []);
+      });
+
+      await t.test('a second thing for one code of one partner is refused', async () => {
+        await refused(() => tag(ada, '4711', bolt));
+        await refused(() => tag(ada, ' 47 11', bolt));
+        // The same thing twice says nothing else.
+        const twice = await tag(ada, '47 11', hinge);
+        const other = await tag(ada, '4712', bolt);
+        await refused(() =>
+          w.edit('custom_tag', other, { mark: '4711' }, 'manager'),
+        );
+        // Taken away it is free, and does not come back beside another.
+        const gone = await w.archive('custom_tag', twice, 'manager');
+        const was = await w.archive('custom_tag', first, 'manager');
+        const now = await tag(ada, '4711', bolt);
+        await refused(() => w.restore('custom_tag', was, 'manager'));
+        await w.archive('custom_tag', now, 'manager');
+        await w.restore('custom_tag', was, 'manager');
+        void gone;
+        assert.deepEqual(await found('4711', [ada]), ['Hinge: 4711 at Ada']);
+      });
+
+      await t.test('of two people at once one is refused', async () => {
+        const both = await Promise.allSettled([
+          tag(ada, 'NEW 1', hinge),
+          tag(ada, 'new1', bolt),
+        ]);
+        assert.deepEqual(
+          both.map(({ status }) => status).sort(),
+          ['fulfilled', 'rejected'],
+          JSON.stringify(both),
+        );
+        assert.equal((await found('NEW1', [ada])).length, 1);
+      });
+
+      await t.test('a record says its partner by any of its links', async () => {
+        const bed = await w.add(
+          'custom_bed',
+          { name: 'North' },
+          { grower: bo.recordId },
+          'manager',
+        );
+        const named = await w.as('manager', (view) =>
+          partnersOf(
+            { view, company: scope, queries },
+            { entityId: entity('bed'), recordId: bed.recordId },
+          ),
+        );
+        assert.deepEqual(named, [
+          { entityId: entity('grower'), recordId: bo.recordId },
+        ]);
+        const offered = await w.as('manager', (view) =>
+          recordChoices(
+            queries,
+            view,
+            entity('bulb'),
+            ['4711'],
+            [],
+            scope,
+            50,
+            named,
+          ),
+        );
+        assert.deepEqual(
+          offered.map(({ label }) => label),
+          ['Bolt, 4711 at Bo'],
+        );
+      });
+
+      await t.test('the search and a scan know them', async () => {
+        const ask = (code: string, named: readonly LinkedRecord[] = []) =>
+          w.as('manager', async (view) =>
+            (
+              await recordsNamed(
+                {
+                  view,
+                  company: scope,
+                  queries,
+                  codes: w.f.app.runtime.recordCodes,
+                  named,
+                },
+                code,
+              )
+            ).records.map(({ label, said: by }) => `${String(label)}: ${by!}`),
+          );
+        assert.equal((await ask('4711')).length, 2);
+        assert.deepEqual(await ask('4711', [ada]), ['Hinge: 4711 at Ada']);
+        const page = await w.get(
+          `/?${new URLSearchParams([
+            ['scanned', '4711'],
+            ['scannedFor', scope],
+            ['scannedWith', `${entity('grower')} ${bo.recordId}`],
+          ]).toString()}`,
+        );
+        assert.match(page.html, /Bulb: Bolt, 4711 at Bo/u, page.html);
+        assert.doesNotMatch(page.html, /Hinge/u);
+      });
+
+      await t.test('a file with their numbers', async () => {
+        const check = await w.press(
+          'custom_bed',
+          'check',
+          [
+            'Name,Grower,Bulb',
+            'East,Ada,4711',
+            'West,Bo,4711',
+            'South,,4711',
+            'Lawn,Bo,Hinge',
+            'Pond,Ada,HX-9',
+            '',
+          ].join('\n'),
+        );
+        const words = said(check.html);
+        assert.match(words, /Rows ready to add 3/u, words);
+        assert.match(words, /4 Bulb "4711" is .*Hinge \(4711 at Ada\)/u, words);
+        assert.match(words, /6 Bulb No Bulb called "HX-9" was found/u, words);
+        const done = await w.bring(
+          'custom_bed',
+          'Name,Grower,Bulb\nEast,Ada,4711\nWest,Bo,4711\nLawn,Bo,Hinge\n',
+        );
+        assert.match(said(done.html), /Added 3 records/u, said(done.html));
+        const rows = (await w.live(entity('bed'))).map((row) =>
+          JSON.stringify(Object.values(row)),
+        );
+        const of = (name: string) => rows.find((row) => row.includes(name))!;
+        assert.ok(of('East').includes(hinge.recordId));
+        assert.ok(of('West').includes(bolt.recordId));
+        // Our own name is another one's code: nobody guesses.
+        const clash = await add('bulb', '4712');
+        const doubt = said(
+          (
+            await w.press(
+              'custom_bed',
+              'check',
+              'Name,Grower,Bulb\nRoof,Ada,4712\n',
+            )
+          ).html,
+        );
+        assert.match(doubt, /another Bulb has it as its own name/u, doubt);
+        void clash;
+        // The codes themselves come from a file, one of them against the rule.
+        const codes = await w.press(
+          'custom_tag',
+          'check',
+          'Mark,Grower,Bulb\nA-1,Ada,Hinge\nA-1,Ada,Bolt\nA-2,Ada,Bolt\n',
+        );
+        assert.match(said(codes.html), TAKEN);
+      });
+
+      await t.test('who may not see one of the two learns of neither', async () => {
+        const people = await w.rolesFor('buyer');
+        await people({ company: scope });
+        assert.equal((await found('4711', [], 'buyer')).length, 2);
+        for (const kind of ['grower', 'bulb', 'tag']) {
+          await people({ company: scope, without: [`custom_${kind}_read`] });
+          assert.deepEqual(await found('4711', [], 'buyer'), [], kind);
+          assert.deepEqual(await found('4711', [ada], 'buyer'), [], kind);
+        }
+      });
+
+      await t.test('a second company sees none and has its own', async () => {
+        assert.deepEqual(await found('4711', [], 'manager', second), []);
+        const own = async (kind: string, values: object, links: object = {}) => {
+          const recordId = randomUUID();
+          const keyed = (what: string, of: object) =>
+            Object.fromEntries(
+              Object.entries(of).map(([key, value]) => [
+                `northstar.app:${what}.custom_${kind}_${key}`,
+                value as string,
+              ]),
+            );
+          const done = await w.f.invoke(`custom_${kind}_create`, {
+            recordId,
+            legalEntityId: second,
+            values: keyed('field', values),
+            relations: keyed('relation', links),
+          });
+          assert.equal(done.outcome, 'succeeded', JSON.stringify(done));
+          return recordId;
+        };
+        const grower = await own('grower', { name: 'Ada' });
+        const bulb = await own('bulb', { name: 'Their own' });
+        await own('tag', { mark: '4711' }, { grower, bulb });
+        assert.deepEqual(await found('4711', [], 'manager', second), [
+          'Their own: 4711 at Ada',
+        ]);
+        assert.equal((await found('4711')).length, 2);
+      });
+    },
+    shopRelease([
+      ...gardenTypes(),
+      TAGS_ARE_CODES,
+      takesFile(entity('bed')),
+      takesFile(entity('tag')),
+    ]),
+  );
+});
+
+test('taken off in Customize the rows stay, and nothing is found by them', async () => {
+  await withShop(
+    async (w) => {
+      const made = async (kind: string, values: object, links: object = {}) =>
+        (await w.add(`custom_${kind}`, values, links, 'manager')).recordId;
+      const grower = await made('grower', { name: 'Ada' });
+      const one = await made('bulb', { name: 'Hinge' });
+      const two = await made('bulb', { name: 'Bolt' });
+      await made('tag', { mark: '4711' }, { grower, bulb: one });
+      await made('tag', { mark: '4711' }, { grower, bulb: two });
+      const codes = await w.as('manager', (view) =>
+        partnerCodesNamed(
+          {
+            view,
+            company: w.f.scope,
+            queries: w.f.app.runtime.queryGateway,
+          },
+          '4711',
+        ),
+      );
+      assert.deepEqual(codes, { codes: [], exact: 0, more: false });
+      assert.equal((await w.live(entity('tag'))).length, 2);
+    },
+    shopRelease([...gardenTypes(), TAGS_ARE_CODES, NO_CODES]),
+  );
+});

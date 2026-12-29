@@ -160,6 +160,7 @@ import {
   type OpenAccountsAnswer,
   type OpenItemStatement,
 } from '../../../packages/canonical-model/src/open-item-history.js';
+import { pinnedPartnerCodes } from '../../../packages/canonical-model/src/partner-codes.js';
 import { mergeDay, type RecordMergeStanding } from './record-merge.js';
 import {
   calledByNumber,
@@ -7886,6 +7887,20 @@ const takesMark = (takes: string | undefined, label: string) =>
     ? ` data-takes="${escapeHtml(takes)}" data-takes-label="${escapeHtml(label)}"`
     : '';
 
+/** PARTNER-CODES-1: a list to choose from is not searched, so a code is typed
+ * beside it: a partner's where the form names one, or its own. */
+const findsByCode = (
+  view: SurfaceComponentContext['view'],
+  takes: string | undefined,
+  label: string,
+) =>
+  takes &&
+  pinnedPartnerCodes(view.projections.surface.payload).some(
+    ({ thing }) => thing.entityId === takes,
+  )
+    ? `<input type="text" data-finds-code data-scan-input autocomplete="off" enterkeyhint="search" maxlength="120" placeholder="Or type a code and press Enter" aria-label="${escapeHtml(`Find ${label.toLowerCase()} by a code`)}">`
+    : '';
+
 function renderRelationPicker(
   context: SurfaceComponentContext,
   picker: SurfaceRelationPicker,
@@ -7940,7 +7955,7 @@ function renderRelationPicker(
             })
       }${seen}`
     : '';
-  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
+  return `<div class="form-field relation-picker" data-relation-id="${escapeHtml(picker.relationId)}"><label><span>${escapeHtml(label)}</span><select name="relation:${escapeHtml(picker.relationId)}"${takesMark(picker.takes, label)} autocomplete="off"${note ? ` aria-describedby="${noteId}"` : ''}${picker.required ? ' required' : ''}>${first}${options}</select></label>${findsByCode(context.view, picker.takes, label)}${starts}${note ? `<p class="form-field__hint" id="${noteId}" data-field-hint>${escapeHtml(note)}</p>` : ''}</div>`;
 }
 
 /** "Leave this empty": blank is filled in, ticked is not. */

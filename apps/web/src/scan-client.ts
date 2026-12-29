@@ -110,6 +110,19 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     take(read);
   }, true);
 
+  // PARTNER-CODES-1: a code typed by hand beside a list to choose from: it is
+  // looked up as a scan is, for that list, and never sent with the form.
+  document.addEventListener('keydown', (event) => {
+    const box = event.target instanceof Element && event.target.matches('[data-finds-code]') ? event.target : null;
+    if (!box || event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    const list = box.closest('[data-relation-id]')?.querySelector('select[data-takes]');
+    const text = box.value;
+    if (!list || !text.trim()) return;
+    box.value = '';
+    take({ target: list, text, before: keep(list) });
+  });
+
   // What it says and asks with is the page's own markup; nothing is made here.
   const parts = document.querySelector('template[data-scan-parts]');
   let region = null;
@@ -215,6 +228,17 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     return [...boxes, ...selectsFor(type)].map((box) => ({ label: nameOf(box), box })).concat(lines);
   };
 
+  /** What the form names already: whose code it is may rest on that. A line that
+   * names one of a type is asked before the boxes above it. */
+  const namedHere = (target) => {
+    const line = target instanceof Element ? target.closest('[data-draft-line]') : null;
+    const of = (box) => [box.dataset.takes, box.matches('select') ? box.value : box.querySelector('[data-reference-value]')?.value];
+    const all = [...(popup() || document).querySelectorAll('[data-takes]')];
+    const own = all.filter((one) => line && line.contains(one)).map(of).filter(([, id]) => id);
+    const above = all.filter((one) => !one.closest('[data-draft-line]')).map(of).filter(([type, id]) => id && !own.some((one) => one[0] === type));
+    return [...own, ...above].slice(0, 20);
+  };
+
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const csrf = () => document.querySelector('meta[name=erp-csrf]')?.content;
   const parsed = async (response) => new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -287,6 +311,7 @@ export const SCAN_CLIENT_SCRIPT = String.raw`
     const { target, text, before, kept, camera } = one;
     const code = codeIn(text);
     const query = new URLSearchParams({ scanned: code, scannedOn: location.search, ...(parts.dataset.company ? { scannedFor: parts.dataset.company } : {}) });
+    for (const [type, id] of namedHere(target)) query.append('scannedWith', type + ' ' + id);
     const response = await fetch('/?' + query, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     const list = (await parsed(response)).querySelector('[data-scanned]');
     // The page was left meanwhile, and the next one named it.

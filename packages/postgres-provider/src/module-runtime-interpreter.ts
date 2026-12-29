@@ -201,6 +201,7 @@ import {
   openLinePutBack,
   readLinePutBack,
 } from './line-put-back.js';
+import { PARTNER_CODE_TAKEN, partnerCodeTaken } from './partner-code-guard.js';
 import { requireAcyclicStructure } from './structure-guard.js';
 import { FOLLOW_UP_OPEN, openFollowUpOfNew } from './due-follow-up.js';
 import {
@@ -17455,6 +17456,8 @@ async function insertRecord(
     values,
   );
   await amountKept();
+  if (linksJudged(mode))
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
   await requireStays(
     client,
     storage,
@@ -17486,6 +17489,25 @@ async function insertRecord(
  * calculations, its rule is for real records and is not asked of these. */
 const linksJudged = (mode: DocumentNumberMode) =>
   mode !== 'verificationSentinel';
+
+/** PARTNER-CODES-1: whichever writer comes, one code of one partner stands for
+ * one thing; the refusal rolls the write back. */
+async function requireOwnCode(
+  client: PoolClient,
+  { view, storage }: AmountScope,
+  entity: StorageEntity,
+  recordId: string,
+): Promise<void> {
+  const sentence = await partnerCodeTaken(
+    client,
+    storage,
+    view.projections.surface.payload,
+    entity,
+    recordId,
+  );
+  if (sentence)
+    throw failure(PARTNER_CODE_TAKEN, sentence, entity.entityId, { sentence });
+}
 
 /** EVERY-LINKED-1: what hangs on a finished record stays as it was asked for,
  * whichever writer comes; the refusal rolls the write back. */
@@ -17884,6 +17906,7 @@ async function updateRecord(
   );
   requireMutation(result.rowCount);
   await amountKept();
+  await requireOwnCode(client, scope, entity, input.recordId);
 }
 
 /**
@@ -18520,6 +18543,7 @@ async function setRecordLink(
   );
   requireMutation(result.rowCount);
   await amountKept();
+  await requireOwnCode(client, { view, storage }, entity, input.recordId);
 }
 
 /**
@@ -19385,6 +19409,8 @@ async function setArchiveState(
   );
   requireMutation(result.rowCount);
   await amountKept();
+  if (!archive)
+    await requireOwnCode(client, { view, storage }, entity, input.recordId);
 }
 
 /** Names no record: the person sees the old name on the page they pressed. */

@@ -6,8 +6,10 @@ import {
 } from '../../canonical-model/src/partner-codes.js';
 import { SHARED_LIST_QUERY_VERSION } from './list-behavior/index.js';
 import type { RequestRuntimeView } from './request-runtime-view.js';
+import { pinnedRecordReadQuery } from './record-read-state.js';
 import {
   MalformedLegalEntityScopeArgumentError,
+  MAXIMUM_RELATION_TARGETS,
   registeredQueryFromPinnedView,
   SEMANTIC_QUERY_REQUEST_VERSION,
   SemanticQueryPolicyDeniedError,
@@ -190,6 +192,55 @@ async function opened(
   return record?.recordId === recordId && !record.archived ? record : null;
 }
 
+/**
+ * The partners a record names, by any of its links or fields, as this person
+ * may read them. Empty for a design without codes of partners, without a read.
+ */
+export async function partnersOf(
+  ask: PartnerCodeAsk,
+  record: LinkedRecord,
+): Promise<readonly LinkedRecord[]> {
+  const found: LinkedRecord[] = [];
+  for (const type of pinnedPartnerCodes(
+    ask.view.projections.surface.payload,
+  )) {
+    const names = type.names.filter(
+      ({ entityId }) => entityId === record.entityId,
+    );
+    const read = names.length && pinnedRecordReadQuery(ask.view, record.entityId);
+    if (!read) continue;
+    const links = names.flatMap(({ id, kind }) => (kind === 'link' ? [id] : []));
+    const scope = read.legalEntityScope;
+    if (scope && !ask.company) continue;
+    const result = await ask.queries
+      .invoke(ask.view, {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: read.queryId,
+        arguments: {
+          recordId: record.recordId,
+          includeArchived: false,
+          ...(links.length && {
+            relationTargets: links.slice(0, MAXIMUM_RELATION_TARGETS),
+          }),
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? ask.company : [ask.company!],
+          }),
+        },
+      })
+      .catch(passedOver);
+    const row = result?.records[0];
+    if (row?.recordId !== record.recordId) continue;
+    for (const { id, kind } of names) {
+      const value =
+        kind === 'link' ? row.relationLabels?.[id]?.recordId : row.values[id];
+      if (typeof value === 'string' && value)
+        found.push({ entityId: type.partner.entityId, recordId: value });
+    }
+  }
+  return found;
+}
+
 export interface PartnerCodesFound {
   /** Exactly the text, then those that begin with it where that was asked. */
   readonly codes: readonly PartnerCode[];
@@ -278,6 +329,46 @@ export async function partnerCodesNamed(
     if (one.exact) exact += 1;
   }
   return { codes, exact, more };
+}
+
+/** What a partner is called, for who may see it. */
+export async function partnerName(
+  { view, company, queries }: PartnerCodeAsk,
+  side: BoundPartnerCodes['partner'],
+  recordId: string,
+): Promise<string | null> {
+  const list = registeredQueryFromPinnedView(view, side.queryId);
+  const scope = list?.legalEntityScope;
+  if (!list || (scope && !company)) return null;
+  const result = await queries
+    .invoke(
+      view,
+      {
+        schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+        queryId: list.queryId,
+        arguments: {
+          includeArchived: false,
+          ...(scope && {
+            [scope.operand.parameterId]:
+              scope.cardinality === 'exactlyOne' ? company : [company!],
+          }),
+          list: {
+            schemaVersion: SHARED_LIST_QUERY_VERSION,
+            cursor: null,
+            pageSize: 1,
+            search: '',
+            matchMode: 'substring',
+            sort: [],
+            relationLabels: [],
+            recordIds: [recordId],
+          },
+        },
+      },
+      { acceptNamesOnly: true },
+    )
+    .catch(passedOver);
+  const row = result?.records[0];
+  return row?.recordId === recordId ? textOf(row, side.fieldId) : null;
 }
 
 /** Each thing once, with the code and the partner it was found by. */
