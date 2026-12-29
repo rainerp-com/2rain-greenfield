@@ -254,6 +254,17 @@ test(
                 (await desk.list(hand)).get('orders')!.last!,
                 /One email started it/u,
               );
+              // Even if its mark were lost, the message has its one run.
+              const marked = (what: string) =>
+                pool.query(
+                  `UPDATE platform.mail_starts s SET became = $1, due_at = clock_timestamp() FROM platform.mail_received m
+                    WHERE m.message_id = s.message_id AND m.subject = 'Order 7'`,
+                  [what],
+                );
+              await marked('waits');
+              await starts().catch(() => undefined);
+              assert.equal((await runs('Order 7')).length, 1, 'a second run');
+              await marked('started');
             },
           );
 

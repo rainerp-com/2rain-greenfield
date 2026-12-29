@@ -242,7 +242,7 @@
       "name": "start1-another-role-is-no-lost-right",
       "claim": "A role of somebody else that changes between the question and the write stops no run by the clock: it is asked again.",
       "file": "packages/postgres-provider/src/workflow-gateway.ts",
-      "original": "(error.code === 'WORKFLOW_POLICY_CHANGED' && run.kind === 'clock'))",
+      "original": "(error.code === 'WORKFLOW_POLICY_CHANGED' && startedForPerson(run)))",
       "replacement": "false)",
       "test": {
         "files": ["test/postgres/workflow-clock.test.ts"]

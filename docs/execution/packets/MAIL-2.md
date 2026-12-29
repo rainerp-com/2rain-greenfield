@@ -1,8 +1,8 @@
 # MAIL-2 — an email arrives, stands with its record, and may start a workflow
 
-Status: DESIGN (read: REVISE at 504a44a52, `claude/review-MAIL-2-design`; its four musts and all shoulds are in this text; musts 3 and 4 stand in sections 2 and 6 for the second look)
+Status: BUILT, closed: it reaches no real mail server (design read REVISE at 504a44a52; its musts and shoulds, and the three lines of `claude/review-MAIL-2B-design`, are built)
 CI tier: pull request
-Branch `packet/MAIL-2` from `packet/START-1` 387144df39, with `packet/MAIL-1` ef287d805e and `packet/BATCH-286` 59997560e merged. Critical: outside content, rights, company separation, once only. Migrations here 0405 and 0406 (those of MAIL-1, renumbered) and 0407 on (this packet), provisional; reader rung 293, provisional.
+Branch `packet/MAIL-2` from `packet/START-1` 387144df39, with `packet/MAIL-1` ef287d805e and `packet/BATCH-286` 59997560e merged. Critical: outside content, rights, company separation, once only. Migrations here 0405 and 0406 (those of MAIL-1, renumbered), 0407 (receiving) and 0408 (starts), provisional; reader rung 293, provisional.
 
 **RULE ZERO. Which blocks make this, and can a company build the same in Customize without us?** The list "Mailboxes" and its acts as they are (a mailbox may now be one that is READ); one more engine source, "Mail received", for any list and any record's page; the workflow (`saveWorkflow`, one more way to begin); the list of clocks, which also shows what an email starts. Yes, on types it made itself. No page, no change kind, no second scheduler, no second outbox.
 
@@ -25,14 +25,15 @@ Branch `packet/MAIL-2` from `packet/START-1` 387144df39, with `packet/MAIL-1` ef
 | A | `mail_in_blank` | runtime | writes | a reader of it; for a mailbox that ended also the owner's seat | The words and files of one message, of everything one sender wrote, or of an ended mailbox, are taken away at once. |
 | A | `mail_in_read` | module runtime (the reading half of the same process) | reads | `mail_may_read` for the person who looks | The list. Who may not read the mailbox gets no row, no count and no hint. |
 | B | `mail_start_put` | runtime | writes | as a clock (START-1): who may stop a run, or the workflow's owner; AND a reader of that mailbox | A person says at which mailbox a workflow begins. |
-| B | `mail_start_next`, `mail_start_done` | workflow worker | writes | trusted scope; the live version says that an email may start it; its person still may; conditions | It learns which workflows a new message starts, never its words, and that this was settled. Over the share of mail it hands out nothing. |
+| B | `mail_start_next`, `mail_start_failed` | workflow worker | writes | trusted scope; every limit of 0067 and the share of mail; the live version says that an email may start it; its person still may, and reads that mailbox; conditions | It learns by IDs alone which workflow a new message starts, or notes that a start did not come about. Over a limit it hands out nothing. |
 | B | `mail_of_run` | workflow worker | reads | the run is under way, its person may read the mailbox now, the mailbox has not ended | A run gets the one message that began it, asked anew at every step. |
+| B | `mail_started_read` | module runtime | reads | `mail_may_read` for the person who looks | Beside a message: the name of each workflow it started, or why it started none. |
 | C | `mail_in_file` | runtime | reads | `mail_may_read` for the person who presses | One checked file of one message, to fill a form with. |
 
-**Changed bodies, no new right:** `connection_key_logins`, `connection_staff_terms` (the passkey says "read the mail of"), `mail_box_sends`, `mail_box_test`, `mail_boxes_read`; of START-1 those that ask by `schedule_id`: `workflow_clock_set`, `workflow_clock_instance`, `workflow_clock_turn`, `workflow_record_trigger_scope`, `workflow_definition_digest`, `workflow_bind_release_approval`, `workflow_standing`, `schedule_pause`. **Rights that become wider:** a person who may set a clock may tie a workflow to a mailbox they read. Nobody gets a right to do what the workflow does.
+**Changed bodies, no new right:** `connection_key_logins`, `connection_staff_terms` (the passkey says "read the mail of"), `mail_box_sends`, `mail_box_ready`, `mail_boxes_read`; of START-1 and before `workflow_definition_digest`, `workflow_bind_release_approval`, `workflow_record_trigger_scope`, `workflow_lock_runnable_effect`, `workflow_standing`. **Rights that become wider:** a person who may set a clock may tie a workflow to a mailbox they read. Nobody gets a right to do what the workflow does.
 
 ## 1. A mailbox that is read
-- It is a row of `platform.mailboxes` with a connection of kind `mail-reads`: address, host, port 993, user, who connected it, `keep_days`. Several for each company; it is apart from the one that sends, with a password and a passkey of its own, also for the same address. Paused, a new password, taken over, ended: as in MAIL-1, by the same acts. `mail_readers` keeps who was named, by whom, since and until when.
+- It is a row of `platform.mailboxes` with a connection of kind `mail-reads`: address, host, port 993, user, who connected it, `keep_days`. Several for each company; it is apart from the one that sends, with a password and a passkey of its own, also for the same address. Paused, a new password, taken over, ended: as in MAIL-1, by the same acts. `mailbox_readers` keeps who was named, by whom, since and until when.
 - **IMAP over `guarded-connection.ts`:** TLS from the start, port 993 only; name looked up once, private addresses refused, certificate checked. **Closed:** the product binds no look-up and no dialling. The commands are a closed list: LOGIN, EXAMINE INBOX, UID SEARCH, UID FETCH with BODY.PEEK, LOGOUT. EXAMINE opens the box for reading only: nothing at the server is marked, moved or deleted, so what is left out here is still there. Lines, literals, answers and time are bounded.
 - **From when:** what came to that server (its INTERNALDATE) at or after the moment of the first passkey. Older mail is not fetched.
 - **In 0405 changes:** the port may also be 993, for a mailbox that is read alone; `mailboxes_one_sends` counts only those that send, so one SENDING mailbox for a company stays; `mailboxes_address_once` holds once for sending and once for reading.
@@ -49,7 +50,7 @@ One look at a time for a company (ticket, five minutes; the look itself ends aft
 | the server numbers anew (UIDVALIDITY), or a message is moved out and back | everything since the passkey is looked at again; the key (mailbox, SHA-256 of the bytes) refuses what stood, also when its words were taken away since |
 | the mailbox ends or is paused in the middle | `take` asks under the lock and writes nothing |
 
-**The start is settled once:** `mail_start_next` locks one message that is not settled, the worker makes one instance and run for each workflow that fits, and `mail_start_done` settles it, all in ONE transaction. A key (company, workflow, message) stands behind it. A start whose attempt raises an error is written beside the message with its reason; the others go on.
+**The start is settled once:** which workflows a message starts is written with the message, one row for each (`mail_starts`). `mail_start_next` marks ONE row and the worker makes its run, in ONE transaction. A key (company, workflow, message) stands behind it. A start that raises an error is tried again up to five times, then told as failed; the others go on.
 
 **The same email twice** (to a person and to a list, sent again by a server, or after a move to another one): a second key, for the START alone: mailbox and digest of sender, Message-ID, Date, text and the digests of its files. A copy is kept and starts nothing; its row says which one it equals. The key outlives the blanking. The same Message-ID with other words is another message and starts. **After a new numbering** a message whose own Date is before the first passkey, or that has none, starts nothing and says so: old mail that was moved carries a new day of arrival.
 
@@ -82,13 +83,45 @@ Text up to 100,000 characters; subject 300, sender 320; up to 10 files of 10 MB,
 - **Whose rights:** START-1, points 1 to 8, word for word, with "whose start it is" for "whose clock it is". And one more question: whether they may read that mailbox. If not, the run stops with a reason, and is told. A run whose message was blanked meanwhile, or whose mailbox ended, stops with a reason of its own. **Who may stop a run and may not read the mailbox** sees that an email began it, and no sender, subject or file name.
 - **What the run gets:** the message as its event: the ID, when it came, sender, name, subject, text, names of the files, whether the check failed, and the record it answers, if any. It is read anew before each step and is no part of the journal.
 - **Decided once, when it came.** Paused, or not set yet: nothing is started, and it is not made up for; the row of the message says so. **Ended mailbox:** nothing starts, what waits its turn is dropped, and a run under way stops before its next step.
-- **Mail has a share of its own,** so a flood stops only what begins with mail; 0067 stays as it is. Starts by one mailbox: 100 an hour, the owner may raise it to 500. By all mail of a customer: 500 of its 600 an hour, and 5,000 of its 10,000 open runs. Open runs of one such workflow: 500. Over any of these `mail_start_next` hands out nothing of that mailbox or workflow: the message waits unsettled in its own table, the oldest first, never in `workflow_deferred_starts`; so none of 0067's limits is reached by mail but the 120 an hour of one workflow, which is asked here before as well. The row of the workflow says how many wait; one that waits past its keep time starts nothing, and says so.
+- **Mail has a share of its own,** so a flood stops only what begins with mail; 0067 stays as it is. All mail of a customer together: 300 starts an hour, the owner may raise it to 500; 100 runs under way at once; 5,000 open runs. One workflow: 120 starts an hour (0067) and 500 open runs. `mail_start_next` asks these and all four limits of 0067 under 0067's own lock, so an email never lands in `workflow_deferred_starts`. What is over waits in its own row, the oldest first, and holds up neither another workflow nor later mail. The row of the workflow says how many wait; one that waits past its keep time starts nothing, and says so.
 - **Two at once:** two messages run beside each other. **Undo:** as for any run. **The design changes:** a version without the trigger starts nothing; the row says so.
 
-## 7. Cost on 10,000 messages
-The list goes by an index (company, arrived) and reads 92 days back as the other mail lists do; the text is cut to 2,000 characters in a list. A look costs one connection and one short transaction for each message. The settling reads an index of unsettled messages only.
+## 7. A file from an email (C)
+FILL-FROM-FILE-2 is on this branch, so its button "Fill from file" offers one more source, "From an email": files of the last 30 days, 30 at most, of mailboxes the person reads. It says whom the email says it is from and whether that was checked. From there it is that block unchanged: the server reads the file anew by ID, a person reads and saves what was found. As the block itself, it is offered in the local demo only.
 
-## 8. Slices, and what proves them
-A. Receiving (`CODE FINAL MAIL-2A`) · B. the start (`CODE FINAL MAIL-2B`) · C. a file of a message fills a form by the block that is on main, FILL-FROM-FILE-2 (`CODE FINAL MAIL-2C`).
-**Controls:** taken twice · a second run for a message · a step after the right to read was taken away · another company's mail · a stranger to the mailbox sees a row · the reading login opens a key that sends, and the other way round · tied to a record by something else than our ID · taken after the end · started although its check failed, or was not made · a copy starts again · mail over its share.
-**Left out:** Outlook and Gmail with a real account, answering by itself, other folders than INBOX, older mail, putting a message with a record by hand, attaching its files to a record.
+## 8. What a company sets up
+1. The owner adds a mailbox to read on the list "Mailboxes", signs with a passkey, and names who reads it. 2. A list over "Mail received" in Customize, where they want it; also on a record's page. 3. A workflow with "When an email arrives", approved as any other. 4. On the list of clocks: "Choose the mailbox". Each can be changed and taken off again.
+
+## 9. Done when
+| Asked | Test |
+|---|---|
+| dies between any two steps: once in the list | `test/postgres/mailbox-reading.test.ts`: "it dies between any two steps", "a server that counts anew" |
+| one message, one run | `test/postgres/workflow-mail.test.ts`: "one email makes one run, whoever looks and whatever dies" |
+| 20 files, no subject, broken set, false sender, 30 MB, an instruction | mailbox-reading: "a hostile message does no harm"; workflow-mail: "an instruction in an email is a value"; `test/unit/mail-parts.test.ts` |
+| company B's mail never in A | mailbox-reading: "an answer stands with its record", "who may not read it"; workflow-mail: "another company's mail" |
+| who may not read learns nothing | mailbox-reading: "who may not read it is told nothing"; `test/postgres/mail-received-lists.test.ts` |
+| the end stops it at once | mailbox-reading: "a password that is refused…"; workflow-mail: "the end of the mailbox stops at once" |
+| slices B and C on types nobody named | workflow-mail (a made-up tally); mail-received-lists: "a file of an email fills a form" |
+
+**Controls:** `test/evidence/MAIL-2.expected-red.json`, twelve: taken twice · a second run · a step after the right went · tied in another company · tied without our ID · a stranger sees · keys of one process · taken after the end · a failed check starts · an unchecked sender starts · a copy starts · over its share.
+
+## 10. Limits
+- A list or server that adds a line under the text makes another message of it: that copy starts again. · A list of mail shows the first 10,000 signs of a text. · What a step was given stands in the run's journal and on the record, also after the email is blanked. · Who may stop a run but not read the mailbox sees only that an email began it. · One mailbox for each workflow and company.
+- **Left out:** Outlook and Gmail with a real account, answering by itself, other folders than INBOX, older mail, putting a message with a record by hand, attaching its files to a record.
+- **Not checked:** no real mail server was spoken to, only one of ours inside the tests; no program starts the reading process yet; the speed of the list with 10,000 messages was not measured; no picture of the lists was looked at in a browser.
+
+## 11. What opens, and what it means for the owner
+Everything is closed: without a dialler nothing is dialled, and in the signed-in store no workflow is started by an email.
+| What | What it means for you |
+|---|---|
+| Login `north_star_mail_reader` | A process of its own handles what strangers write. It can write mail down and can neither read it back nor send. |
+| `connection_secret_read` for it | It opens the passwords of mailboxes you gave to be read, of all customers, and no other. |
+| `mail_in_due`, `mail_in_begin`, `mail_in_try`, `mail_in_take`, `mail_in_end` | It looks once a minute, writes each email down once, and stops when you pause or end the mailbox. |
+| `mail_box_put`, `mail_box_words` and the acts beside them | Only the owner connects a mailbox, by passkey, and says how long and how much is kept. |
+| `mail_readers_put` | Whoever connected it says who else reads it, and nobody else can. |
+| `mail_in_blank` | A reader takes the words and files of an email away for good. |
+| `mail_in_read`, `mail_started_read`, `mail_in_file` | A person sees mail, what it started and its files only for mailboxes they read. |
+| `mail_start_put` | Somebody who may set a clock may also let mail start that workflow, if they read the mailbox. |
+| `mail_start_next`, `mail_start_failed`, `mail_of_run` | An email starts approved work by itself, with the rights of whoever chose the mailbox, and stops when they lose them. |
+
+**A real try would need:** your yes to this list; a mailbox made for the try at a mail server that takes a password on port 993, and that password; a second key file (`NORTH_STAR_MAIL_READ_KEK_FILE`); a small program that starts the reading process and is allowed out to port 993; the scanner running; and for starts by email the signed-in store opened for workflows. Microsoft and Gmail accounts need more and are not in this packet.
