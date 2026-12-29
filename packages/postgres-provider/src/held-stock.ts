@@ -376,6 +376,23 @@ function reservedOfNumbers(
        AND held_r.${q(number)}=lies.lot),0)`;
 }
 
+/** Whether anything is held in one of these companies. A list that then works
+ * out what of its stock is held is a long statement for few rows: compiling it
+ * would take longer than reading it, so it is not compiled. */
+export async function stockIsHeld(
+  client: Pick<PoolClient, 'query'>,
+  companies: readonly string[],
+): Promise<boolean> {
+  const { rows } = await client.query<{ held: boolean }>(
+    `SELECT EXISTS (SELECT FROM unnest($1::uuid[]) c(id)
+       CROSS JOIN LATERAL north_star_internal.stock_holds_of(c.id,false)) AS held`,
+    [companies],
+  );
+  if (!rows[0]?.held) return false;
+  await client.query("SELECT set_config('jit','off',true)");
+  return true;
+}
+
 /** Whether these rows are the stock that lies at each place, or what is
  * reserved of it there. */
 export const isStockBalance = ({ entityId }: { readonly entityId: string }) =>

@@ -8,6 +8,7 @@ import {
   isReservation,
   isStockBalance,
   reservedElsewhereSql,
+  stockIsHeld,
   unheldBalanceSql,
 } from './held-stock.js';
 import { dayWanted, namedWork } from './clock-starts.js';
@@ -1110,6 +1111,9 @@ export interface ModuleProviderErrorMapping {
 interface VerifiedLegalEntityReadScope {
   readonly companyListOnly?: true;
   readonly legalEntityIds: readonly string[];
+  /** LOT-TRACE-1: stock is held in one of them, so a figure of what can be used
+   * asks what. Without it the statement is the one there always was. */
+  readonly stockHeld?: true;
 }
 
 export class ModuleRuntimeInterpreterError extends Error {
@@ -19886,6 +19890,16 @@ async function executeQueryOnClient(
       legalEntityIds: companyListScope.legalEntityIds,
     };
   }
+  if (
+    readScope &&
+    [
+      ...(figuresPlan?.sums ?? []),
+      ...(progressPlan?.supply?.free.plus ?? []),
+      ...(progressPlan?.supply?.free.minus ?? []),
+    ].some(({ unheld }) => unheld) &&
+    (await stockIsHeld(client, readScope.legalEntityIds))
+  )
+    readScope = { ...readScope, stockHeld: true };
   if (definition.queryType === 'aggregate') {
     return executeAggregateQuery(
       client,
@@ -24196,7 +24210,7 @@ function figureSumSql(
         ? related!
         : `greatest(${quantity!} - ${related!}, 0)`;
   const counted =
-    sum.unheld && readScope
+    sum.unheld && readScope?.stockHeld
       ? sum.unheld(
           aliases.rows,
           term,
