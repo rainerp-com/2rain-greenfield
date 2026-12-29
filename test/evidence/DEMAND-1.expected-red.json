@@ -315,6 +315,11 @@
         },
         {
           "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not see what the supplier asks is told no cost",
+          "expected": "Buy 80 EA"
+        },
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
           "name": "an archived plan counts nowhere",
           "expected": "'80 EA' !== '20 EA'"
         },
