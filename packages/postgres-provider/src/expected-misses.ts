@@ -41,6 +41,7 @@ import { storageOf } from './charge-so-far.js';
 import type { EngineRelation, EngineRow } from './engine-source-reads.js';
 import { readJudged, type JudgedThing } from './expected-judged.js';
 import {
+  eatenFields,
   eatenTypes,
   expectedNumbersIn,
   mayReadWhole,
@@ -277,7 +278,9 @@ export function spareEngine(
           numbers.madeBy,
           numbers.plan,
           at.field.canonicalFieldId ?? undefined,
-          ...(eaten.length ? [] : [numbers.past.amount, numbers.past.day]),
+          ...(eaten.length
+            ? eatenFields(view, target, numbers)
+            : [numbers.past.amount, numbers.past.day]),
         ],
       ))
     )

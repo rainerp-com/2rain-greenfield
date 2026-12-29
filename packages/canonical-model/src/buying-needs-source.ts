@@ -17,6 +17,8 @@ import { eatenFieldsOf, plannedNumbersOf } from './expected-design.js';
 import { itemFlowsOf } from './item-flow.js';
 import { makingLists } from './made-plan.js';
 import { active, rows, target } from './record-fact.js';
+import { startsOf } from './role-reads.js';
+import { offerFields } from './starting-value-schema.js';
 
 const P = 'northstar.buying';
 export const BUYING_PROVIDER = P;
@@ -484,6 +486,21 @@ registerEngineSourceProvider({
         value: { kind: 'date' as const },
         empty: true as const,
       });
+      // An amount is told to whoever may see the price an order starts with, and
+      // what that price is found by.
+      const { price } = types.orders;
+      const starts = startsOf(revision).find((one) => one.fieldId === price);
+      const offers = starts?.prices?.source;
+      const priced = whole(
+        rows(revision, 'relations')
+          .filter(
+            (one) =>
+              offers?.kind === 'offers' &&
+              one.relationId === offers.itemRelationId,
+          )
+          .map((one) => list(target(one.sourceEntity))),
+        [...(price ? [price] : []), ...(starts ? offerFields(starts) : [])],
+      );
       const money = (columnId: string, label: string) => ({
         columnId,
         label,
@@ -493,6 +510,7 @@ registerEngineSourceProvider({
         },
         empty: true as const,
         adds: true as const,
+        rests: priced,
       });
       const shown = [
         WHAT_IF.name,

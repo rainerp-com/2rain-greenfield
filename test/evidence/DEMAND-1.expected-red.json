@@ -409,6 +409,57 @@
           "expected": "'20 EA' !== '26 EA'"
         }
       ]
+    },
+    {
+      "name": "en-asked-price-told",
+      "claim": "Who may not see what a supplier asks is told no cost by What if, and no price by the button (silent harm: a hidden price is told).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "[shape.price, ...offerFields(rule)],",
+      "replacement": "[],",
+      "test": {
+        "files": ["test/postgres/expected-need-what-if.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-what-if.test.ts",
+          "name": "who may not see what the supplier asks is told no cost",
+          "expected": "a cost is told to who may not see price"
+        }
+      ]
+    },
+    {
+      "name": "en-spare-tells-the-orders",
+      "claim": "Take as spare amount tells nothing to who may not see a counted field of the orders (silent harm: a hidden quantity is told).",
+      "file": "packages/postgres-provider/src/expected-misses.ts",
+      "original": "? eatenFields(view, target, numbers)",
+      "replacement": "? eatenFields(view, target, numbers).slice(0, 0)",
+      "test": {
+        "files": ["test/postgres/expected-need-judged.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-judged.test.ts",
+          "name": "the button tells nothing to who may not see what was ordered",
+          "expected": "it is told to who may not see"
+        }
+      ]
+    },
+    {
+      "name": "en-need-tells-the-orders",
+      "claim": "What must be ordered tells nothing to who may not see a counted field of the orders (silent harm: another number without a word).",
+      "file": "packages/postgres-provider/src/buying-orders.ts",
+      "original": "...eatenFields(view, target, numbers),",
+      "replacement": "",
+      "test": {
+        "files": ["test/postgres/expected-need-judged.test.ts"]
+      },
+      "kills": [
+        {
+          "file": "test/postgres/expected-need-judged.test.ts",
+          "name": "the button tells nothing to who may not see what was ordered",
+          "expected": "'withheld'"
+        }
+      ]
     }
   ]
 }

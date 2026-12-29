@@ -95,6 +95,7 @@ test(
             surface: string,
             over: string,
             expected: RegExp,
+            { search = '', status = 200 } = {},
           ) => {
             const url = new URL('/', w.origin);
             url.searchParams.set('surface', `${ns}surface.${surface}`);
@@ -102,6 +103,7 @@ test(
               `${ns}parameter.${over}_list_legal_entity_scope`,
               COMPANY,
             );
+            if (search) url.searchParams.set('q', search);
             let most = process.memoryUsage().rss;
             const before = most;
             const watch = setInterval(() => {
@@ -117,7 +119,7 @@ test(
             t.diagnostic(
               `${surface}: ${took.toFixed(1)} s, ${String(Math.round((most - before) / 1_048_576))} MB more`,
             );
-            assert.equal(response.status, 200, text.slice(-600));
+            assert.equal(response.status, status, text.slice(-600));
             assert.match(text, expected, text.slice(0, 900));
             return took;
           };
@@ -161,7 +163,7 @@ test(
             );
           });
           await t.test(
-            'more than one list shows is refused in words, one thing opens',
+            'more than one list shows is refused whatever is typed, one thing opens',
             async () => {
               await s.again(
                 items.name,
@@ -176,11 +178,14 @@ test(
                 `jsonb_build_object('record_id', gen_random_uuid(), '${past.link(FIRING_THING)}', more.id)`,
               );
               // 2,400 by 52 are 124,800.
-              await open(
-                'custom_what_is_likely_by_week_list',
-                OUTLOOK,
-                /2400 things by 52 weeks are 124800 rows, and this list shows at most 120000\. Open it from one thing, or look fewer weeks ahead\./u,
-              );
+              // A search or a filter never makes “nothing found” of it.
+              for (const search of ['', 'P00007', 'nothing of the kind'])
+                await open(
+                  'custom_what_is_likely_by_week_list',
+                  OUTLOOK,
+                  /Too much to work out at once(?![\s\S]*matching record)/u,
+                  { search },
+                );
               const one = await w.runtime.entry.run(w.manager, (view) =>
                 w.runtime.rowsOfRecord(view as never, {
                   sourceId: expectedSourceIds(entity(OUTLOOK)).times,

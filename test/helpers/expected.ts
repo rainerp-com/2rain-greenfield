@@ -4,6 +4,7 @@ import {
   WHAT_IF_SOURCE,
 } from '../../packages/canonical-model/src/buying-needs-source.js';
 import { expectedSourceIds } from '../../packages/canonical-model/src/expected-source.js';
+import type { SemanticQueryGateway } from '../../packages/runtime/src/semantic-query-gateway.js';
 import { withEnough } from './enough.js';
 import { NEEDED_ON, SALE, withPlan } from './made-plan.js';
 import { readyList } from './source-lists.js';
@@ -137,4 +138,22 @@ export function withDreams(): Json {
     (now, source) => changed(now, readyList(source)(now)),
     changed(changed(beforeExpected(withPlan()), DREAM_LISTS), TRYING),
   );
+}
+
+/** What `work` reads as somebody from whom this one field is hidden: answered
+ * as the gateway answers for a role that may not see it. Customize refuses such
+ * a role while a page names the field, so an engine is asked alone. */
+export async function oneFieldHidden<T>(
+  gateway: Pick<SemanticQueryGateway, 'previewWithheldFields'>,
+  fieldId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const ask = gateway.previewWithheldFields.bind(gateway);
+  gateway.previewWithheldFields = async (...asked) =>
+    new Set([...(await ask(...asked)), fieldId]);
+  try {
+    return await work();
+  } finally {
+    gateway.previewWithheldFields = ask;
+  }
 }

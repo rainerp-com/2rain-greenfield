@@ -92,7 +92,7 @@ import {
   type MadePage,
   type PlanInto,
 } from './buying-figures.js';
-import { buyingOrders } from './buying-orders.js';
+import { buyingOrders, type TriedPlan } from './buying-orders.js';
 import {
   registerEngineSourceReader,
   type EngineRelation,
@@ -658,15 +658,15 @@ export function buyingNeeds(
     }
     return usual;
   };
-  /** The price each row would start from, with its last price read. */
+  /** The price each line would start from, in their order, with its last price
+   * read. */
   const startPrices = async (
     view: RequestRuntimeView,
     company: string,
     needs: Needs,
     lines: readonly { readonly row: BuyingRow; readonly supplierId: string }[],
   ) => {
-    if (!lines.length || !(needs.into.priced || needs.into.currency))
-      return new Map<string, never>();
+    if (!lines.length || !(needs.into.priced || needs.into.currency)) return [];
     const known = await withPrices(
       view,
       company,
@@ -674,7 +674,7 @@ export function buyingNeeds(
       new Map(lines.map(({ row, supplierId }) => [row.itemId, supplierId])),
     );
     const usual = usualOf(lines);
-    const found = await pricesOf(
+    return pricesOf(
       view,
       company,
       lines.map(({ row, supplierId }) => ({
@@ -683,9 +683,6 @@ export function buyingNeeds(
         currency: usual.get(supplierId) ?? '',
         quantity: row.proposed,
       })),
-    );
-    return new Map(
-      lines.map(({ row }, index) => [row.itemId, found[index]!] as const),
     );
   };
 
@@ -861,7 +858,10 @@ export function buyingNeeds(
           ? [{ row, supplierId }]
           : [];
       });
-      const prices = await startPrices(view, company!, needs, bought);
+      const startsAt = await startPrices(view, company!, needs, bought);
+      const prices = new Map(
+        startsAt.map((one, at) => [bought[at]!.row.itemId, one] as const),
+      );
       const suppliers = await choicesOf(view, into.supplierEntityId, company!);
       const places = await placesOf(view, company!, into.placeEntityId);
       const workPlaces = plans
@@ -1399,10 +1399,9 @@ export function buyingNeeds(
     company: string,
     only: ReadonlySet<string> | null,
   ): Promise<EngineRelation> => {
-    const all = await orders.tried(view, company);
-    if (!all) return { kind: 'rows', rows: [] };
-    const plans = all.filter(({ planId }) => !only || only.has(planId));
-    if (plans.length > MOST_TRIED) return { kind: 'tooMany' };
+    const plans = await orders.tried(view, company, only, MOST_TRIED);
+    if (!plans) return { kind: 'rows', rows: [] };
+    if (plans === 'tooMany') return { kind: 'tooMany' };
     const planning = (await orders.plans(view)) !== null;
     const needs = await read(
       view,
@@ -1413,58 +1412,71 @@ export function buyingNeeds(
     if (needs === null) return { kind: 'rows', rows: [] };
     if (needs === 'withheld') return { kind: 'rows', rows: [], partly: true };
     if ('refused' in needs) return { kind: 'refused', why: needs.refused };
-    const asks = (row: BuyingRow | undefined) =>
-      row && row.proposed !== '0' && !notProposed(row) ? row : null;
-    /** What rows would cost where they are bought: the price each starts with. */
-    const costOf = async (rows: readonly BuyingRow[]) => {
-      const bought = rows.flatMap((row) =>
-        row.supplierId && row.enough?.act !== 'make'
-          ? [{ row, supplierId: row.supplierId }]
-          : [],
+    const asks = (row: BuyingRow) => row.proposed !== '0' && !notProposed(row);
+    const askedIn = (rows: ReadonlyMap<string, BuyingRow>) =>
+      new Map(
+        [...rows].flatMap(([itemId, row]) =>
+          asks(row) ? [[itemId, row] as const] : [],
+        ),
       );
-      const prices = await startPrices(
-        view,
-        company,
-        { ...needs, rows: new Map(rows.map((row) => [row.itemId, row])) },
-        bought,
-      );
-      return new Map(
-        bought.flatMap(({ row }) => {
-          const price = prices.get(row.itemId);
-          return price?.price && price.currency
-            ? [
-                [
-                  row.itemId,
-                  {
-                    currency: price.currency,
-                    amount: orderLineAmount(
-                      row.proposed,
-                      price.price,
-                      needs.into.amountByLine,
-                    ),
-                  },
-                ] as const,
-              ]
-            : [];
-        }),
-      );
-    };
-    const realRows = [...needs.rows.values()].flatMap((row) => asks(row) ?? []);
-    const realCosts = await costOf(realRows);
-    const real = new Map(realRows.map((row) => [row.itemId, row]));
-    const found: { rowId: string; values: Record<string, string | null> }[] =
-      [];
+    const real = askedIn(needs.rows);
+    const each: (readonly [TriedPlan, ReadonlyMap<string, BuyingRow>])[] = [];
     for (const plan of plans) {
       const other = needs.expecting(plan.expected);
       if ('refused' in other)
         return { kind: 'refused', why: String(other.refused) };
-      const triedRows = [...other.values()].flatMap((row) => asks(row) ?? []);
-      const costs = await costOf(triedRows);
-      const tried = new Map(triedRows.map((row) => [row.itemId, row]));
+      each.push([plan, askedIn(other)]);
+    }
+    /** What rows would cost where they are bought: the price each starts with,
+     * asked once for each quantity, whichever plans order it. */
+    const costKey = ({ itemId, supplierId, proposed }: BuyingRow) =>
+      `${itemId} ${String(supplierId)} ${proposed}`;
+    const bought = new Map<string, { row: BuyingRow; supplierId: string }>();
+    for (const rows of [real, ...each.map(([, tried]) => tried)])
+      for (const row of rows.values())
+        if (row.supplierId && row.enough?.act !== 'make')
+          bought.set(costKey(row), { row, supplierId: row.supplierId });
+    const lines = [...bought.values()];
+    const prices = (await orders.pricesHidden(view, company))
+      ? []
+      : await startPrices(
+          view,
+          company,
+          {
+            ...needs,
+            rows: new Map(lines.map(({ row }) => [row.itemId, row])),
+          },
+          lines,
+        );
+    const costs = new Map(
+      lines.flatMap(({ row }, index) => {
+        const price = prices[index];
+        return price?.price && price.currency
+          ? [
+              [
+                costKey(row),
+                {
+                  currency: price.currency,
+                  amount: orderLineAmount(
+                    row.proposed,
+                    price.price,
+                    needs.into.amountByLine,
+                  ),
+                },
+              ] as const,
+            ]
+          : [];
+      }),
+    );
+    const costOf = (row: BuyingRow | undefined) =>
+      row && costs.get(costKey(row));
+    const found: { rowId: string; values: Record<string, string | null> }[] =
+      [];
+    for (const [plan, tried] of each) {
       for (const itemId of new Set([...real.keys(), ...tried.keys()])) {
         const [now, then] = [real.get(itemId), tried.get(itemId)];
         const row = (then ?? now)!;
-        const [cost, triedCost] = [realCosts.get(itemId), costs.get(itemId)];
+        const [cost, triedCost] = [costOf(now), costOf(then)];
         const cents = (amount: string | undefined) =>
           BigInt((amount ?? '0.00').replace('.', ''));
         // An amount is told only where it is known for all that is ordered, and

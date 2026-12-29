@@ -7,16 +7,26 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import pg from 'pg';
 import { expectedSourceIds } from '../../packages/canonical-model/src/expected-source.js';
 import {
   timeAfter,
   timeOf,
 } from '../../packages/canonical-model/src/expected-need.js';
+import { buyingOrders } from '../../packages/postgres-provider/src/buying-orders.js';
+import { spareEngine } from '../../packages/postgres-provider/src/expected-misses.js';
 import { keptRequestOf } from '../../packages/postgres-provider/src/expected-read.js';
+import { TickRefusal } from '../../packages/runtime/src/tick-engine.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { buyingPages } from '../helpers/buying-orders-pages.js';
 import { beforeEnough, ENOUGH, itemField } from '../helpers/enough.js';
-import { OUTLOOK, withExpected } from '../helpers/expected.js';
+import {
+  NEEDED_ON,
+  oneFieldHidden,
+  OUTLOOK,
+  SALE,
+  withExpected,
+} from '../helpers/expected.js';
 import { PLANNING_DAYS } from '../helpers/made-plan.js';
 import { madeSteps } from '../helpers/made-plan-world.js';
 import { oneListAway } from '../helpers/one-list-away.js';
@@ -169,6 +179,76 @@ test(
                 );
               assert.match(text, /3 EA 0 EA -3 EA A person/u);
               assert.doesNotMatch(text, /100 EA/u);
+            },
+          );
+
+          await t.test(
+            'the button tells nothing to who may not see what was ordered',
+            async () => {
+              const own = new pg.Pool({
+                ...connection,
+                max: 2,
+                user: 'north_star_runtime',
+              });
+              try {
+                const engine = spareEngine(
+                  own,
+                  w.runtime.queryGateway as never,
+                  undefined as never,
+                  undefined as never,
+                );
+                // The button on another list than its own, whose page stays open.
+                const starts = () =>
+                  w.runtime.entry.run(w.manager, async (view) =>
+                    (
+                      await engine.ticked!.starts!(
+                        { view, company: COMPANY } as never,
+                        [{ recordId: vase }] as never,
+                      )
+                    ).get(vase),
+                  );
+                assert.match(
+                  JSON.stringify(await starts()),
+                  /Most short: 9 EA/u,
+                );
+                // What must be ordered asks the same, whoever reads it.
+                const orders = buyingOrders(
+                  own,
+                  w.runtime.queryGateway,
+                  undefined as never,
+                  undefined as never,
+                );
+                const enough = () =>
+                  w.runtime.entry.run(w.manager, (view) =>
+                    orders.enough(view as never, COMPANY),
+                  );
+                assert.notEqual(await enough(), 'withheld');
+                for (const hidden of [
+                  `${ns}field.${SALE}_lines_sold`,
+                  NEEDED_ON,
+                ]) {
+                  const told = await oneFieldHidden(
+                    w.runtime.queryGateway,
+                    hidden,
+                    starts,
+                  );
+                  assert.ok(
+                    told instanceof TickRefusal,
+                    `it is told to who may not see ${hidden}`,
+                  );
+                  assert.match(told.message, /You may not read all of/u);
+                  assert.equal(
+                    await oneFieldHidden(
+                      w.runtime.queryGateway,
+                      hidden,
+                      enough,
+                    ),
+                    'withheld',
+                  );
+                }
+              } finally {
+                await own.end();
+              }
             },
           );
 

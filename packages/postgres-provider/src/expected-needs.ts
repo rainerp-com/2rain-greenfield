@@ -332,18 +332,6 @@ const thingRows = (all: ExpectedRead) => {
 };
 const timeRows = (all: ExpectedRead) => {
   const type = all.numbers.thingEntityId;
-  const most = all.things.size * all.starts.length;
-  // One row that says so, before the others are made.
-  if (most > EXPECTED_TIMES_LIMIT)
-    return [
-      {
-        rowId: 'refused',
-        values: {
-          [EXPECTED_TIME.title]: 'More than one list shows',
-          [EXPECTED_TIME.why]: `${String(all.things.size)} things by ${String(all.starts.length)} ${all.numbers.every}s are ${String(most)} rows, and this list shows at most ${String(EXPECTED_TIMES_LIMIT)}. Open it from one thing, or look fewer ${all.numbers.every}s ahead.`,
-        },
-      },
-    ];
   return [...all.things.values()].flatMap((thing) => {
     const { estimate, standing } = thing;
     // The same for all of its rows, and long: said once, on the first.
@@ -420,6 +408,13 @@ registerEngineSourceReader({
       if (error instanceof TooMuchPast) return { kind: 'tooMany' };
       throw error;
     }
+    // Before the rows are made, and never as a row that says so: a search or a
+    // filter would take that away, and leave “nothing found”.
+    if (
+      sourceId === ids.times &&
+      all.things.size * all.starts.length > EXPECTED_TIMES_LIMIT
+    )
+      return { kind: 'tooMany' };
     return {
       kind: 'rows',
       ownTime: true,

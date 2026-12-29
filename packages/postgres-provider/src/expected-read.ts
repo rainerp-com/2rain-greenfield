@@ -15,9 +15,10 @@ import {
   inOwnUnit,
 } from '../../canonical-model/src/buying-orders.js';
 import { neededOnOf } from '../../canonical-model/src/enough.js';
-import type {
-  ExpectedDeclaration,
-  ExpectedNumbers,
+import {
+  countedFieldsOf,
+  type ExpectedDeclaration,
+  type ExpectedNumbers,
 } from '../../canonical-model/src/expected-design.js';
 import {
   standingNumbers,
@@ -754,6 +755,18 @@ export const eatenTypes = (
     one.entityId,
     one.lineEntityId,
   ]);
+
+/** The fields that are counted of them. */
+export const eatenFields = (
+  view: RequestRuntimeView,
+  target: StorageTargetPayloadV1,
+  numbers: ExpectedNumbers,
+) =>
+  countedFieldsOf(
+    view.projections.surface.payload,
+    numbers,
+    eating(view, target, numbers).map(({ flow }) => flow),
+  );
 
 /** Lines that were finished after a part of them went out, and that part. Where
  * nothing of a line is known to have gone out, the whole of it counts: a company

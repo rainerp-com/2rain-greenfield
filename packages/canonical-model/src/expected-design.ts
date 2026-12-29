@@ -6,7 +6,7 @@
  */
 import { buyingOrdersOf } from './buying-orders.js';
 import { enoughDeclared, neededOnOf } from './enough.js';
-import { itemFlowsOf } from './item-flow.js';
+import { itemFlowsOf, type ItemFlowRead } from './item-flow.js';
 import { laterLinks } from './link-later.js';
 import { madePlanDeclared } from './made-plan.js';
 import { TIMES_A_YEAR, type ExpectedEvery } from './expected-need.js';
@@ -154,6 +154,26 @@ export const orderTypesOf = (def: unknown, thingEntityId: string) => {
 };
 /** What is counted of the orders that use the numbers up: how many, what of it
  * went out, and the day. Whoever may not see one of these is told no sum. */
+export const countedFieldsOf = (
+  def: unknown,
+  { everything }: Pick<ExpectedDeclaration, 'everything'>,
+  flows: readonly Pick<ItemFlowRead, 'quantityFieldId' | 'settledFieldId'>[],
+): readonly string[] => {
+  const plan = madePlanDeclared(def);
+  const day = neededOnOf(def);
+  return [
+    ...new Set([
+      ...flows.flatMap((flow) => [
+        flow.quantityFieldId,
+        ...(flow.settledFieldId ? [flow.settledFieldId] : []),
+      ]),
+      ...(flows.length && day ? [day] : []),
+      ...(everything && plan?.due ? [plan.due] : []),
+    ]),
+  ];
+};
+/** The same for a design as it is written. What a release serves holds no links:
+ * there the engine names the flows it counts (`expected-read.ts`). */
 export const eatenFieldsOf = (
   def: unknown,
   { eats, everything }: Pick<ExpectedDeclaration, 'eats' | 'everything'>,
@@ -168,17 +188,7 @@ export const eatenFieldsOf = (
         : eats.some(({ entity }) => entity === target(parent?.targetEntity)))
     );
   });
-  const day = neededOnOf(def);
-  return [
-    ...new Set([
-      ...flows.flatMap((flow) => [
-        flow.quantityFieldId,
-        ...(flow.settledFieldId ? [flow.settledFieldId] : []),
-      ]),
-      ...(flows.length && day ? [day] : []),
-      ...(everything && plan?.due ? [plan.due] : []),
-    ]),
-  ];
+  return countedFieldsOf(def, { everything }, flows);
 };
 /** Where the spare amount of what the numbers are about stands, and the edit
  * that writes it; null where the design keeps none for them. */
