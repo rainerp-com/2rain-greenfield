@@ -87,13 +87,18 @@ Another customer's settings, no call, a call that ended, another request, anothe
 **Controls**, each red and restored. `door-1b-`: tick-asked, design-asks-the-call, no-rule-for-everybody, member-of-nothing, tables-that-stand, reads-only, rule-of-its-company, end-now, owner-turns-on, apps-told-to, refusals-told-to. The 20 of 1a again, three with one kill more.
 **Changed by the ruling "the owner alone":** `connection-core.test.ts` asks the owner's seat where it asked "manage connections"; the control `int1a-authority-permission` points at the new body, `-company-required` too; `-authority-tenant` points at `staff_has_role` (0045), where the seat is asked; `-authority-resource` and `-authority-company` are gone with the conditions they broke.
 
-GATES_HERE
+## Gates (Node 22.22.2, sandbox PostgreSQL 16, on the code as it is)
+- PostgreSQL, all green: `program-door` 23, `program-apps` 9, `module-storage-older-tables` 2, `connection-core` 58, `standing-authority` 15, `fixed-assets` 25, `application-grants` 4, `current-policy` 2, `releases` 30, `migrations` 10, `module-storage-transition` 25, `module-runtime` 27, `held-session` 6, `read-snapshot` 3, `publish-speed-envelope` 1, `source-lists` 12, `approval-source` 11, `workflow-proposals` 11, `company-query` 10, `staff-open-kinds` 1, `labour-cost` 10. On the state before "who connects": `ledger-journal-core` 41, `ledger-document-post` 24, `ledger-books-by-hand` 50, `signature-slot-consent-floor` 12, `business-calendar` 22, `module-storage-failed-leftovers` 5, `module-storage-retired-generation` 5, `release-approval` 19.
+- 216 unit files that name what was touched, and all architecture files, are green but for what needs a real Docker or the matrix lock (`dependency-boundaries` 3, `repository-hygiene` 1, and `test-lock-observability`, which did not end here). Two unit files were put right first and run again: `step-buttons` 77, `source-report-rights` 6.
+- Types, eslint, prettier, `regen-shared --check`, `check-schema`, `check-expected-red.sh`: clean.
+- Red on the untouched base too: the first test of `tax-catalog`.
+- The two lists and the page of the key were looked at in a browser, wide and as a phone.
 
 ## Decisions
 - The rule names the read of a type by its ID (`…:permission.<type>_read`), as every type of ours and of a company has it. A type without it is an empty table for an app, never an open one.
 - The exchanges by login name of 1a stay in 0404; they cost nothing and hold if somebody makes the login a member again.
-- Three of the lists of rights in tests went back to what they were before 1a, and five more; `application-grants.tsv` and `releases.test.ts` name what this login reads.
+- Eight tests that list who holds a right went back to what they were before 1a; `application-grants.tsv` and `releases.test.ts` name what this login reads. The offers and the assistant's words of every company name the two new lists, so their pins moved (`company-rule-pins.json`).
 - 0404 has to stay the last migration, or whoever adds a table calls `program_guard_tables()`; MAIL-1's two come before it at the join. MAIL-1 renames `connection_staff_terms` as this does: keep both, one around the other.
 
 ## Not verified
-Reports through functions are not measured; they come with the reports. The numbers are of a sandbox.
+Full CI. Reports of the engines: a report was measured as a joined and grouped read, not through a function; those come with 1c. The join with MAIL-1, which touches the same decision and the same line of the buttons. A new design going live while the answering process runs; TLS; 10,000 calls a minute beside the pages. The numbers are of a sandbox.
