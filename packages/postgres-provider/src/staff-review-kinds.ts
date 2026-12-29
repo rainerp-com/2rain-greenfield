@@ -254,6 +254,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'via',
       'kind=code',
       'documentKind=label',
+      // PAY-FILE-1: an amount in words.
+      'words',
     ],
     // SCAN-1: the camera of a phone.
     declareRecordCodes: ['camera'],
@@ -387,6 +389,9 @@ export const STAFF_PARTS_CLOSED: Readonly<
       'off',
       'totals',
       'written',
+      // PAY-FILE-1: a file in a layout, and each record in one alone.
+      'fileLayout',
+      'fileOnce',
     ],
     arrangeLayout: ['written'],
     // MADE-PLAN-1: what was billed so far, and what is left, as a value.

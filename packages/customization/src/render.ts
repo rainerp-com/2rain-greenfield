@@ -1,3 +1,5 @@
+import type { FileLayout } from '../../canonical-model/src/file-layout.js';
+import { placesText } from './file-layout-text.js';
 import { AMOUNT_WORDS } from '../../canonical-model/src/amount-words.js';
 import type { ReceiptComparison } from '../../canonical-model/src/receipt-comparison.js';
 import {
@@ -6937,11 +6939,62 @@ function savedViewLines(
       `  It tells the person ${keepsToPerson(view as never) ? 'that link names' : 'it is about'}: “${String(view.tells)}”, about each of these records, for as long as the view keeps it and that person may open it. Nobody else is told. It stands on a list of what you are told, once there is one. Nothing is sent, and no record is changed.`,
     );
   // BILL-CONTROL-1: a view that is a file for another program.
-  if (view.file)
+  if (view.file) {
+    const file = view.file as {
+      dates: string;
+      layout?: FileLayout;
+      once?: true;
+    };
     lines.push(
-      `  It is a file for another program, such as the one of a bank: these columns in this order, days written ${(view.file as { dates: string }).dates}. Who may see the view downloads it; nothing is sent anywhere.`,
+      `  It is a file for another program, such as the one of a bank: these columns in this order, days written ${file.dates}. ${file.once ? 'It is made by whoever may post or change these records' : 'Who may see the view downloads it'}; nothing is sent anywhere.`,
+      ...fileLayoutLines(file, headings),
     );
+  }
   return lines;
+}
+
+/** PAY-FILE-1: how that file is written, place by place, and what is kept. */
+function fileLayoutLines(
+  { layout, once }: { readonly layout?: FileLayout; readonly once?: true },
+  headings: ReadonlyMap<unknown, unknown>,
+): string[] {
+  const columns = [...headings].map(([columnId, label]) => ({
+    columnId: String(columnId),
+    label: String(label),
+  }));
+  const row = (
+    name: string,
+    places: FileLayout['first'] | FileLayout['each'],
+  ) =>
+    places
+      ? [`  ${name}: ${placesText(places, columns).split('\n').join('; ')}.`]
+      : [];
+  return [
+    ...(layout
+      ? [
+          `  Its rows are written ${layout.separator ? `with a ${layout.separator} between the places` : 'in places of a fixed width'}, amounts as ${{ point: '1234.50', comma: '1234,50', smallest: '123450' }[layout.amounts]}. Nothing is cut off or left empty unless a place says so: the file is refused instead, and says which row. Count and sums are those of the rows it writes; two currencies are never added up.`,
+          ...row('First row', layout.first),
+          ...row('Before the records of a row', layout.sideBySide?.before),
+          ...row('Each record', layout.each),
+          ...row('Last row', layout.last),
+          ...(layout.sideBySide
+            ? [
+                `  ${String(layout.sideBySide.records)} records stand in one row; the places of one that is not there are filled with ${layout.sideBySide.empty === 'zero' ? 'zeros' : 'blanks'}.`,
+              ]
+            : []),
+          ...(layout.fillRows
+            ? [
+                `  Rows of “${layout.fillRows.character}” are added until their number is a multiple of ${String(layout.fillRows.multiple)}.`,
+              ]
+            : []),
+        ]
+      : []),
+    ...(once
+      ? [
+          '  Each record stands in one such file at a time, whichever view of these records it is made from. A second file with it is refused until somebody who may post or change these records takes the first one back, with a reason. Which files were made, by whom, with what sum, and which were taken back stays on the list for good; what a file says is not kept.',
+        ]
+      : []),
+  ];
 }
 
 /** SMART-LIST-1: a list whose rows an engine gives, new or changed. */

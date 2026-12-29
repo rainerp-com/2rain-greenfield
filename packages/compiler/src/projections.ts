@@ -75,6 +75,10 @@ import {
   declaresStepDeadlines,
 } from '../../canonical-model/src/step-deadline.js';
 import {
+  FILE_LAYOUT_SURFACE_READER,
+  surfacesLayFiles,
+} from '../../canonical-model/src/file-layout.js';
+import {
   AMOUNT_WORDS_SURFACE_READER,
   printsAmountInWords,
 } from '../../canonical-model/src/amount-words.js';
@@ -2920,6 +2924,8 @@ function surfaceManifestPayload(
       : 0,
     // BILL-CONTROL-1: likewise a view that is a file.
     surfacesWriteFiles(original.surfaces) ? LIST_FILE_SURFACE_READER : 0,
+    // PAY-FILE-1: an older reader would write it as a CSV, or twice.
+    surfacesLayFiles(original.surfaces) ? FILE_LAYOUT_SURFACE_READER : 0,
     surfacesListSources(original.surfaces) ||
       surfacesShowFigures(original.surfaces)
       ? SOURCE_LIST_SURFACE_READER

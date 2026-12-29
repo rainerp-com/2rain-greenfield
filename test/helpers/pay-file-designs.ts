@@ -3,7 +3,13 @@
  * Customize, and "Reed dues" is one that no code and no engine ever names.
  */
 import { BILL, field, relation } from './bill-control-designs.js';
-import { bankControl, PARTY, PAYMENT_TYPE } from './bank-file-designs.js';
+import {
+  bankControl,
+  FILE_VIEW,
+  PARTY,
+  PAYMENT_TYPE,
+  PAYMENTS,
+} from './bank-file-designs.js';
 import { NS, type Json } from './monthly-books-designs.js';
 
 export const PAID_TO = relation('custom_office_payment_supplier');
@@ -83,3 +89,118 @@ export const payControl = (): Json[] => [
     requires: { kind: 'unchangedFor', field: 'Meadow', days: 7 },
   },
 ];
+
+const column = (local: string) =>
+  `${NS}:list_column.custom_office_payment_list_${local}`;
+const paymentView = (more: Json): Json => ({
+  kind: 'saveListView',
+  surface: PAYMENTS,
+  columns: [
+    column('pay_to_account'),
+    column('amount'),
+    column('currency'),
+    column('document_date'),
+    column('name'),
+  ],
+  sort: [{ column: column('amount'), direction: 'descending' }],
+  filters: [],
+  fileDates: 'YYYYMMDD',
+  ...more,
+});
+/** The company's own file, in two layouts that nobody but this test knows. */
+export const fixedLayout = (): Json => ({
+  amounts: 'smallest',
+  first: [
+    { kind: 'text', text: 'H', width: 1 },
+    { kind: 'fileNumber', width: 5, fill: 'zero' },
+    { kind: 'day', width: 8 },
+    { kind: 'text', text: '', width: 22 },
+  ],
+  each: [
+    { kind: 'text', text: 'D', width: 1 },
+    { kind: 'recordNumber', width: 5, fill: 'zero' },
+    { kind: 'column', column: column('pay_to_account'), width: 18 },
+    { kind: 'column', column: column('amount'), width: 12, fill: 'zero' },
+  ],
+  last: [
+    { kind: 'text', text: 'T', width: 1 },
+    { kind: 'count', width: 5, fill: 'zero' },
+    { kind: 'text', text: '', width: 18 },
+    { kind: 'sum', column: column('amount'), width: 12, fill: 'zero' },
+  ],
+});
+export const semicolonLayout = (): Json => ({
+  separator: 'semicolon',
+  amounts: 'comma',
+  rowEnd: 'lf',
+  each: [
+    { kind: 'column', column: column('name') },
+    { kind: 'column', column: column('pay_to_account'), mayBeEmpty: true },
+    { kind: 'column', column: column('amount') },
+  ],
+  last: [
+    { kind: 'text', text: 'SUM' },
+    { kind: 'count' },
+    { kind: 'sum', column: column('amount') },
+  ],
+});
+const viewId = (local: string) =>
+  `${NS}:list_view.custom_custom_office_payment_list_${local}`;
+export const KEPT_VIEW = viewId('kept_file');
+export const COPIED_VIEW = viewId('copied_file');
+export const LOOSE_VIEW = viewId('bookkeeper');
+export const keptFiles = (): Json[] => [
+  paymentView({
+    label: 'Kept file',
+    fileLayout: fixedLayout(),
+    fileOnce: true,
+  }),
+  // A copy of it is no way round, and another program's file stays free.
+  paymentView({
+    label: 'Copied file',
+    fileLayout: semicolonLayout(),
+    fileOnce: true,
+  }),
+  paymentView({ label: 'Bookkeeper', fileLayout: semicolonLayout() }),
+];
+export const reedView = (): Json => ({
+  kind: 'saveListView',
+  surface: `${NS}:surface.custom_reed_dues_list`,
+  label: 'Reed file',
+  columns: ['name', 'owed', 'currency'].map(
+    (local) => `${NS}:list_column.custom_reed_dues_list_${local}`,
+  ),
+  sort: [],
+  filters: [],
+  fileDates: 'YYYY-MM-DD',
+  fileOnce: true,
+  fileLayout: {
+    separator: 'bar',
+    amounts: 'point',
+    each: [
+      {
+        kind: 'column',
+        column: `${NS}:list_column.custom_reed_dues_list_name`,
+      },
+      {
+        kind: 'column',
+        column: `${NS}:list_column.custom_reed_dues_list_owed`,
+      },
+    ],
+    last: [
+      { kind: 'fileNumber' },
+      {
+        kind: 'sum',
+        column: `${NS}:list_column.custom_reed_dues_list_owed`,
+      },
+    ],
+  },
+});
+export const REED_VIEW = `${NS}:list_view.custom_custom_reed_dues_list_reed_file`;
+/** Everything: twelve bills are paid, and their payments are one file. */
+export const fileControl = (): Json[] => [
+  ...payControl(),
+  ...keptFiles(),
+  reedView(),
+];
+export { FILE_VIEW };

@@ -7,6 +7,17 @@ import {
   type SourceReportHost,
   type SourceReportTargets,
 } from '@north-star/customization';
+import {
+  MOST_FILE_MULTIPLE,
+  MOST_SIDE_BY_SIDE,
+  type FileLayout,
+} from '../../../packages/canonical-model/src/file-layout.js';
+import {
+  LAYOUT_FORM,
+  LAYOUT_TEXT_HELP,
+  layoutFromForm,
+  layoutToForm,
+} from '../../../packages/customization/src/file-layout-text.js';
 import { LIST_FILE_DATES } from '../../../packages/canonical-model/src/list-file.js';
 import {
   PAGE_FACTS,
@@ -5010,7 +5021,7 @@ async function savedViewForm(
     return {
       cells: [
         heading,
-        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="number" name="view_position_${n}" min="1" max="${ordered.length}" value="${n}" aria-label="Position of ${heading}">`,
+        `<input type="hidden" name="view_column_${n}" value="${escapeHtml(column.columnId)}"><input type="hidden" name="view_column_label_${n}" value="${heading}"><input type="number" name="view_position_${n}" min="1" max="${ordered.length}" value="${n}" aria-label="Position of ${heading}">`,
         `<input type="checkbox" name="view_hide_${n}" aria-label="Hide ${heading}"${column.title ? ' disabled' : hidden ? ' checked' : ''}>`,
         ...(adds
           ? [
@@ -5102,7 +5113,7 @@ async function savedViewForm(
   const off = now
     ? `<form class="panel" method="post" data-customize-form="savedViewOff"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}"><input type="hidden" name="view" value="${escapeHtml(now.viewId)}"><input type="hidden" name="label" value="${escapeHtml(now.label)}"><input type="hidden" name="off" value="on">${now.columns.map((columnId, index) => `<input type="hidden" name="view_column_${index + 1}" value="${escapeHtml(columnId)}"><input type="hidden" name="view_position_${index + 1}" value="${index + 1}">`).join('')}<p>Take this view off.${list.ofSource && list.views?.length === 1 ? ' It is the last one, so the list goes too.' : ''} No record is changed.</p><p><button class="secondary-action">Draft taking it off</button></p></form>`
     : '';
-  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${telling}<fieldset class="panel"><legend>A file for another program</legend><p class="muted">For a list that a bank or another program reads in: the columns above in their order, and how it writes a day. A person downloads it; nothing is sent. The bank says which columns it wants.</p><label>Write days as <select name="fileDates"><option value="">It is no such file</option>${LIST_FILE_DATES.map((form) => `<option value="${form}"${picked(now?.file?.dates, form)}>${form}</option>`).join('')}</select></label></fieldset><p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
+  return `${pageHeading(heading)}${what}${isNew ? readyLists(list) : ''}${now ? '' : savedViewsOfList(list)}<form class="panel" method="post" data-customize-form="savedView"><input type="hidden" name="action" value="draft"><input type="hidden" name="kind" value="saveListView"><input type="hidden" name="surface" value="${escapeHtml(surfaceId)}">${now ? `<input type="hidden" name="view" value="${escapeHtml(now.viewId)}">` : ''}${naming}<label>View name <input name="label" required maxlength="80"${now ? ` value="${escapeHtml(now.label)}"` : ''}></label><fieldset class="panel"><legend>Columns</legend>${customizeTable(['Heading', 'Position', 'Hide', ...(adds ? ['Add up'] : [])], rows, true)}</fieldset>${sorts}${filters || choices || mine ? `<fieldset class="panel"><legend>Filters</legend>${filters} ${choices}${mine ? `<p class="muted">"Mine" shows each person the records linked to them. It narrows the list; it does not change who may open it.</p>${mine}` : ''}</fieldset>` : ''}${linked ? `<fieldset class="panel"><legend>By the record a link names</legend><p class="muted">Tick nothing and it does not matter. “Only these” leaves out a record without that link, “all but these” keeps it. Who may not see the linked records cannot open the view.</p>${linked}</fieldset>` : ''}${compared}${telling}<fieldset class="panel"><legend>A file for another program</legend><p class="muted">For a list that a bank or another program reads in: the columns above in their order, and how it writes a day. A person downloads it; nothing is sent. The bank says which columns it wants.</p><label>Write days as <select name="fileDates"><option value="">It is no such file</option>${LIST_FILE_DATES.map((form) => `<option value="${form}"${picked(now?.file?.dates, form)}>${form}</option>`).join('')}</select></label>${layoutFields(now?.file, view.columns, !list.ofSource)}</fieldset><p><button class="primary-action">Draft view</button></p></form>${off}${backLink()}`;
 }
 
 /** One condition on a linked record, when a value of it was ticked. */
@@ -5126,6 +5137,75 @@ function linkedFromForm(
         },
       ]
     : [];
+}
+
+/** PAY-FILE-1: the layout as it was written, with the columns by their names. */
+function layoutOfForm(form: CustomizeScreenSubmission): {
+  readonly fileLayout?: FileLayout;
+} {
+  const fileLayout = layoutFromForm(
+    form,
+    Array.from({ length: MOST_VIEW_COLUMNS }, (_, index) => index + 1).flatMap(
+      (n) =>
+        form[`view_column_${n}`] && form[`view_hide_${n}`] !== 'on'
+          ? [
+              {
+                columnId: String(form[`view_column_${n}`]),
+                label: String(form[`view_column_label_${n}`] ?? ''),
+              },
+            ]
+          : [],
+    ),
+  );
+  return fileLayout ? { fileLayout } : {};
+}
+/** Its fields in the form of a saved view. */
+function layoutFields(
+  file:
+    | {
+        readonly layout?: FileLayout | undefined;
+        readonly once?: true | undefined;
+      }
+    | undefined,
+  columns: readonly { readonly columnId: string; readonly label: string }[],
+  keeps: boolean,
+): string {
+  const now = layoutToForm(file?.layout, columns);
+  const area = (name: string, label: string, rows: number) =>
+    `<p><label>${label}<br><textarea name="${name}" rows="${rows}" cols="60">${escapeHtml(now[name] ?? '')}</textarea></label></p>`;
+  const select = (
+    name: string,
+    label: string,
+    choices: readonly (readonly [string, string])[],
+  ) =>
+    `<label>${label} <select name="${name}">${choices.map(([value, words]) => `<option value="${value}"${(now[name] ?? choices[0]![0]) === value ? ' selected' : ''}>${escapeHtml(words)}</option>`).join('')}</select></label>`;
+  const typed = (name: string, label: string, more: string) =>
+    `<label>${label} <input name="${name}" value="${escapeHtml(now[name] ?? '')}" ${more}></label>`;
+  return `${keeps ? `<p><label><input type="checkbox" name="fileOnce" value="on"${file?.once ? ' checked' : ''}> Each record stands in one file at a time, and the files are numbered and listed</label></p>` : ''}<details${file?.layout ? ' open' : ''}><summary>Written in places of its own</summary><p class="muted">Leave this empty for an ordinary file with commas and headings. The description of the other program says what stands where.</p><ul class="muted">${LAYOUT_TEXT_HELP.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>${area(LAYOUT_FORM.first, 'First row', 4)}${area(LAYOUT_FORM.each, 'Each record', 6)}${area(LAYOUT_FORM.last, 'Last row', 4)}<p>${select(
+    LAYOUT_FORM.separator,
+    'Between the places',
+    [
+      ['', 'Nothing: every place has a width'],
+      ['comma', 'A comma'],
+      ['semicolon', 'A semicolon'],
+      ['tab', 'A tab'],
+      ['bar', 'A bar |'],
+    ],
+  )} ${select(LAYOUT_FORM.amounts, 'Amounts', [
+    ['point', '1234.50'],
+    ['comma', '1234,50'],
+    ['smallest', '123450'],
+  ])} ${select(LAYOUT_FORM.rowEnd, 'A row ends with', [
+    ['crlf', 'Two signs (CR LF)'],
+    ['lf', 'One sign (LF)'],
+  ])}</p><p>${typed(LAYOUT_FORM.records, 'Records in one row', `type="number" min="1" max="${MOST_SIDE_BY_SIDE}"`)} ${select(
+    LAYOUT_FORM.empty,
+    'A record that is not there is filled with',
+    [
+      ['blank', 'Blanks'],
+      ['zero', 'Zeros'],
+    ],
+  )}</p>${area(LAYOUT_FORM.before, 'Before the records of a row, once', 2)}<p>${typed(LAYOUT_FORM.multiple, 'Fill up the rows to a multiple of', `type="number" min="0" max="${MOST_FILE_MULTIPLE}"`)} ${typed(LAYOUT_FORM.character, 'with rows of', 'maxlength="1" size="2"')}</p></details>`;
 }
 
 /** The typed patch a form describes; the service validates it. */
@@ -5559,6 +5639,8 @@ export function patchFromForm(
           tells: String(form.view_tells).trim(),
         }),
         ...(form.fileDates && { fileDates: form.fileDates }),
+        ...(form.fileOnce === 'on' && { fileOnce: true }),
+        ...layoutOfForm(form),
         label: form.label,
         columns: Array.from(
           { length: MOST_VIEW_COLUMNS },

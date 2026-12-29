@@ -4,6 +4,7 @@ import { MOST_DAYS_BACK } from '../../canonical-model/src/engine-sources.js';
 import { BroughtButtonSchema } from '../../canonical-model/src/popup-actions.js';
 import { OpenedRecordDefinition } from '../../canonical-model/src/opened-record-schema.js';
 import { LIST_FILE_DATES } from '../../canonical-model/src/list-file.js';
+import { FileLayoutSchema } from '../../canonical-model/src/file-layout.js';
 import {
   canonicalId,
   label,
@@ -761,6 +762,10 @@ const saveListView = z.strictObject({
   tells: z.string().trim().min(1).max(NOTICE_WORDS).optional(),
   // BILL-CONTROL-1: this view is a file for another program: how it writes a day.
   fileDates: z.enum(LIST_FILE_DATES).optional(),
+  // PAY-FILE-1: how the rows of that file are written, where not as a CSV, and
+  // that each record stands in one file at a time. Both only beside `fileDates`.
+  fileLayout: FileLayoutSchema.optional(),
+  fileOnce: z.literal(true).optional(),
   written: EngineWrittenSchema.optional(),
 });
 

@@ -229,6 +229,8 @@ export interface LayoutValue {
   readonly number?: boolean;
   /** The currency or the unit that stands with it, where there is one. */
   readonly unit?: string | null;
+  /** An amount whose currency this record, or this person, does not show. */
+  readonly unknownUnit?: true;
   /** The digits a currency has after its point; two when it is not known. */
   readonly decimals?: number;
 }
@@ -316,8 +318,14 @@ export function writeFileLayout(
     /** Null where the files of a view are not kept and bear no number. */
     readonly number: string | null;
     readonly labels: ReadonlyMap<string, string>;
+    /** Rows are left out that are not this person's to see. */
+    readonly partly?: boolean;
   },
 ): WrittenFile {
+  if (file.partly)
+    refuse(
+      'Not everything on this list is shown to you, and a part is no file. Ask somebody who may see all of it to make the file.',
+    );
   if (!records.length)
     refuse('There is no record to write, so there is no file.');
   if (records.length > LIST_FILE_ROWS)
@@ -371,8 +379,17 @@ export function writeFileLayout(
     );
   /** The exact amount of a record in the smallest unit it is written with. */
   const amountOf = (record: LayoutRecord, id: string) => {
-    const { value, unit = null, decimals = 2 } = valueOf(record, id);
+    const {
+      value,
+      unit = null,
+      decimals = 2,
+      unknownUnit,
+    } = valueOf(record, id);
     const where = `“${label(id)}” of ${record.name}`;
+    if (unknownUnit)
+      return refuse(
+        `The currency of ${where} is not known, so it is neither written nor added up.`,
+      );
     const exact = value === null ? null : exactOf(value);
     if (exact === null) return refuse(`${where} is empty or no number.`);
     if (exact.units < 0n)
@@ -539,3 +556,67 @@ export function writeFileLayout(
     ),
   };
 }
+
+type Json = Record<string, unknown>;
+const rowsOf = (value: unknown): readonly Json[] =>
+  Array.isArray(value) ? (value as Json[]) : [];
+const idOf = (value: unknown): string =>
+  typeof value === 'string'
+    ? value
+    : String((value as Json | undefined)?.targetId ?? '');
+
+/**
+ * Whose files are kept: the act a person has to be allowed before they make a
+ * file of these records or take one back. For a type that posts it is the press
+ * that posts it, else the change of a record. Read from a design or from the
+ * catalogue of a release; null where nobody can act on the type.
+ */
+export function fileActOf(
+  source: { readonly operations?: unknown; readonly openItems?: unknown },
+  entityId: string,
+): { readonly operationId: string; readonly permissionId: string } | null {
+  const operations = rowsOf(source.operations).filter(
+    (one) => one.lifecycle !== 'retired',
+  );
+  const issue = rowsOf(source.openItems).find(
+    (one) => one.entityId === entityId,
+  )?.issue as Json | undefined;
+  const issues = (one: Json) => {
+    const binding = one.openItem as Json | undefined;
+    return (
+      one.operationId === issue?.operationId ||
+      // As it is compiled: Issue alone, not an act that does more.
+      (['openItem.issue/v1', 'openItem.issue/v2'].includes(
+        String(binding?.bindingVersion),
+      ) &&
+        (binding!.item as Json | undefined)?.entityId === entityId)
+    );
+  };
+  const posts = (one: Json) =>
+    ((one.documentPosting as Json | undefined)?.header as Json | undefined)
+      ?.entity === entityId;
+  const changes = (one: Json) => {
+    const effect = one.effect as Json | undefined;
+    return (
+      effect?.kind === 'updateRecordEffect' && idOf(effect.entity) === entityId
+    );
+  };
+  const act =
+    operations.find(issues) ??
+    operations.find(posts) ??
+    operations.find(changes);
+  const permissionId = idOf(act?.permissionId ?? act?.permission);
+  return act && permissionId
+    ? { operationId: String(act.operationId), permissionId }
+    : null;
+}
+
+/** Whether any List of these surfaces has a view with a layout, or keeps its
+ * files. */
+export const surfacesLayFiles = (surfaces: readonly unknown[]): boolean =>
+  rowsOf(surfaces).some(({ list }) =>
+    rowsOf((list as Json | undefined)?.views).some(({ file }) => {
+      const own = file as { layout?: unknown; once?: unknown } | undefined;
+      return own?.layout !== undefined || own?.once !== undefined;
+    }),
+  );

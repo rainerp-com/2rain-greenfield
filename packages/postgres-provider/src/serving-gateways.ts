@@ -111,6 +111,7 @@ import {
   openCameraEngine,
 } from './opening-acts.js';
 import { recordFileImport } from './record-file-import.js';
+import { createListFiles } from './list-files.js';
 import type { RecordFileImportGateway } from '../../runtime/src/record-file-import.js';
 import { createPressTold } from './press-told.js';
 import { chargesSoFar } from './charge-so-far.js';
@@ -1300,6 +1301,7 @@ export function composeServingGateways(
     recordChanges,
     recordCodes,
     fileImports,
+    listFiles: createListFiles(runtimePool, operationGateway),
     pressTold,
     recordMerges,
     companyMoves,

@@ -799,6 +799,8 @@ export type SurfaceDataRenderState =
       /** IMPORT-FILE-1: this List's record type can be filled from a file, by
        * each of the pages its company made. */
       readonly fileImports?: readonly FileImportLink[];
+      /** PAY-FILE-1: files made of a view that keeps them, and the press. */
+      readonly keptFiles?: { readonly made: string; readonly press: string };
       readonly fieldPreview?: {
         /** SIGNIN-PAGE-1: the whole Customize page is served here. */
         readonly page?: true;
@@ -985,6 +987,8 @@ export type SurfaceDataRenderState =
   | {
       readonly status: 'EMPTY';
       readonly fileImports?: readonly FileImportLink[];
+      /** PAY-FILE-1: files made of a view that keeps them, and the press. */
+      readonly keptFiles?: { readonly made: string; readonly press: string };
       /** BOOKS-REPORT-1: a report over an engine's source stands beside a list
        * that has no records. */
       readonly reportLinks?: readonly string[];
@@ -1658,7 +1662,10 @@ function renderListTitle(context: SurfaceComponentContext): string {
       '<h1>' +
         escapeHtml(context.surface.label) +
         '</h1>' +
-        collectionSwitcher(context),
+        collectionSwitcher(context) +
+        (context.data && 'keptFiles' in context.data
+          ? (context.data.keptFiles?.made ?? '')
+          : ''),
       'surface-title-slot',
     );
   const create = listCreateLink(context);
@@ -1892,6 +1899,9 @@ function renderDataGrid(context: SurfaceComponentContext): string {
             : 'exportMaximumResultCount' in binding.query
               ? (binding.query.exportMaximumResultCount ?? null)
               : null,
+          ...(context.data?.status === 'READY' && context.data.keptFiles
+            ? { makeFile: context.data.keptFiles.press }
+            : {}),
           createLink: source ? null : listCreateLink(context),
           list: totalled.list,
           ...(context.surface.presentation
@@ -9817,6 +9827,8 @@ export interface DeclaredListRenderInput {
   /** The company's buttons beside a row, named with the row they act on. */
   readonly beside?: ReadonlyMap<string, (described: string) => string>;
   readonly exportLimit: number | null;
+  /** PAY-FILE-1: in place of a download, where the view keeps its files. */
+  readonly makeFile?: string;
   readonly list: SurfaceList;
   /** The request's instant: overdue dates are judged against its day. */
   readonly now: Date;
@@ -10056,6 +10068,7 @@ function listExportControl(
   if (coverage.totalCount > input.exportLimit)
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
   const file = list.views.find((view) => view.viewId === state.viewId)?.file;
+  if (file?.once) return coverage.totalCount > 0 ? (input.makeFile ?? '') : '';
   return coverage.totalCount > 0
     ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>${file ? 'Download the file' : 'Export CSV'} (${escapeHtml(String(coverage.totalCount))})</a>`
     : '';

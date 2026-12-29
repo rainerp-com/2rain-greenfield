@@ -1,3 +1,4 @@
+import type { FileLayout } from '../../canonical-model/src/file-layout.js';
 import {
   lineLimitOffers,
   type LineLimitOffer,
@@ -417,7 +418,11 @@ export interface SavedViewTarget {
   readonly totals?: readonly string[];
   readonly tells?: string;
   /** BILL-CONTROL-1: the view is a file for another program. */
-  readonly file?: { readonly dates: string };
+  readonly file?: {
+    readonly dates: string;
+    readonly layout?: FileLayout | undefined;
+    readonly once?: true | undefined;
+  };
 }
 
 export interface CustomizationTargets {
