@@ -13,6 +13,7 @@ import test from 'node:test';
 
 import type { ImmutableJsonValue } from '../../packages/runtime/src/request-runtime-view.js';
 import { COMPANY } from '../agent/agent-world.js';
+import { answerCard, answerCards } from '../helpers/approval-cards.js';
 import { rolesOf } from '../helpers/item-cost-people.js';
 import { withProofWorld, words } from '../helpers/proof-world.js';
 import {
@@ -311,14 +312,8 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
           });
           // Nor does the request tell a price that is proposed.
           const PRICE = field(`${CALLS}_hourly_price`);
-          const cards = async (actor: string) =>
-            words(
-              await (
-                await fetch(`${w.app.baseUrl}/?recordApprovals`, {
-                  headers: { cookie: `northstar-demo-actor=${actor}` },
-                })
-              ).text(),
-            );
+          const cards = async (actor: 'manager' | 'buyer') =>
+            words(await as(actor, (view) => answerCards(w.app.runtime, view)));
           const other = await w.create(CALLS, { name: 'Other' }, { customer });
           await w.move(CALLS, other, 'set_price', { [PRICE]: '61' });
           const shown = await propose(CALLS, other, {
@@ -343,22 +338,20 @@ test('what was agreed is not filled in', { timeout: 900_000 }, (t) =>
 
           // Approving what is not shown defeats the approval: 80.00 stays,
           // the request waits, and the clerk is offered Decline alone.
-          const formOf = async (actor: string, approvalId: string) => {
-            const html = await (
-              await fetch(`${w.app.baseUrl}/?recordApprovals`, {
-                headers: { cookie: `northstar-demo-actor=${actor}` },
-              })
-            ).text();
-            const form = html
-              .split('<form')
-              .find((one) => one.includes(approvalId))!;
-            return form.split('</form>')[0]!;
-          };
+          const formOf = (actor: 'manager' | 'buyer', approvalId: string) =>
+            as(actor, (view) =>
+              answerCard(w.app.runtime, view, approvalId, COMPANY),
+            );
           const clerksForm = await formOf('buyer', shown);
-          assert.doesNotMatch(clerksForm, /value="APPROVED"/u);
-          assert.match(clerksForm, /value="DECLINED"/u);
-          assert.match(clerksForm, /Somebody who may see that value approves/u);
-          assert.match(await formOf('manager', shown), /value="APPROVED"/u);
+          assert.deepEqual(
+            [clerksForm.approve, clerksForm.sendBack],
+            [false, true],
+          );
+          assert.match(
+            clerksForm.html,
+            /Somebody who may see that value approves/u,
+          );
+          assert.equal((await formOf('manager', shown)).approve, true);
           assert.equal(await approve(shown, 'buyer'), 'valueHidden');
           assert.equal(await price(other), 61);
           assert.equal(await decide(shown, 'buyer', 'DECLINED'), 'decided');

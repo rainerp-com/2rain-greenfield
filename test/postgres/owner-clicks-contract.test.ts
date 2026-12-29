@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   confirmCustomerAccess,
+  goToCustomerAccess,
   customerSigner,
   launchCustomerBrowser,
 } from '../helpers/customer-signer.js';
@@ -96,7 +97,7 @@ test(
         await o.generate();
         assert.equal(hosted.inspected.length, 1, 'the PDF was not inspected');
         await o.reload();
-        await o.press('Enroll contact');
+        await goToCustomerAccess(o, 'Enroll contact');
         const enrollment = await confirmCustomerAccess(
           page,
           'Attended enrollment link',
@@ -109,7 +110,11 @@ test(
         const customer = await customerSigner(customerBrowser, hosted);
         await customer.enroll(enrollment.link);
         await open();
-        await o.press(`Send for signature · ${AGREEMENT.title} ${VISIT}.pdf`);
+        assert.ok(
+          (await goToCustomerAccess(o, 'Ask to sign')).includes(
+            `Send for signature · ${AGREEMENT.title} ${VISIT}.pdf`,
+          ),
+        );
         const invitation = await confirmCustomerAccess(
           page,
           'Customer invitation',

@@ -64,6 +64,8 @@ export async function readSourceView(
   viewLabel: string,
   company: string,
   pageSize = 100,
+  /** The words somebody typed into its search. */
+  typed = '',
 ) {
   const surface = readCompiledSurfaceManifest(view).surfaces.find(
     (one) => one.surfaceId === surfaceId,
@@ -74,6 +76,7 @@ export async function readSourceView(
   const chosen = surface.list.views.find(({ label }) => label === viewLabel);
   assert.ok(chosen, `no view ${viewLabel}`);
   url.searchParams.set('view', chosen.viewId);
+  if (typed) url.searchParams.set('q', typed);
   const list = { ...surface.list, pageSize };
   const { records, listCoverage } = await gateway.invoke(view as never, {
     schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
@@ -97,6 +100,7 @@ export async function readSourceView(
   return {
     total: listCoverage!.totalCount,
     partly: listCoverage!.partly === true,
+    reaches: listCoverage!.reaches,
     totals: listCoverage!.totals ?? [],
     rows: engineRowsWritten(source.columns, records, listCoverage!.on).map(
       (record): ReadRow => {

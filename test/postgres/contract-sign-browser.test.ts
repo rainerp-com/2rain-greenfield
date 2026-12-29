@@ -16,6 +16,7 @@ import {
 } from '../helpers/contract-design.js';
 import {
   confirmCustomerAccess,
+  goToCustomerAccess,
   customerSigner,
   launchCustomerBrowser,
   verifyAuthenticationResponse,
@@ -128,7 +129,7 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         await o.reload();
 
         // Two separate handoffs, each confirmed with the owner's passkey.
-        await o.press('Enroll contact');
+        await goToCustomerAccess(o, 'Enroll contact');
         const enrollment = await confirmCustomerAccess(
           page,
           'Attended enrollment link',
@@ -140,14 +141,12 @@ test('a customer signs an agreement in their own browser on the hosted pages', a
         await o.home();
         await o.sidebar(CONTRACT.type);
         await o.open('SA-1042');
-        const request = (
-          await page
-            .locator('main a')
-            .filter({ hasText: CONTRACT.link + ' · ' })
-            .allTextContents()
-        ).map((shown) => shown.trim());
-        assert.equal(request.length, 1, 'the record offers one version');
-        await o.press(request[0]!);
+        // One paper to ask it for: it is not asked which one.
+        assert.ok(
+          (await goToCustomerAccess(o, 'Ask to sign')).includes(
+            CONTRACT.link + ' · ',
+          ),
+        );
         const invitation = await confirmCustomerAccess(
           page,
           'Customer invitation',

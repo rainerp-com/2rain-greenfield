@@ -67,8 +67,8 @@
       "name": "ta1-open-in-sign-in",
       "claim": "A button over ticked rows cannot be added where people sign in until its own review.",
       "file": "packages/postgres-provider/src/staff-review-kinds.ts",
-      "original": "    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows'],\n",
-      "replacement": "    addPopupActionRevision: ['kind=engineAction'],\n",
+      "original": "    addPopupActionRevision: ['kind=engineAction', 'kind=tickedRows', 'scan'],\n",
+      "replacement": "    addPopupActionRevision: ['kind=engineAction', 'scan'],\n",
       "test": {
         "files": ["test/unit/ticked-button-customize.test.ts"]
       },

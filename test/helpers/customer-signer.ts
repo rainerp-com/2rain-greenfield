@@ -261,6 +261,30 @@ export async function customerSigner(
 }
 export type CustomerSigner = Awaited<ReturnType<typeof customerSigner>>;
 
+/** BUTTON-ACTS-2, door 7: from the record's own button on to the sign-in, with
+ * everything filled in. What stood on the page before is given back. */
+export async function goToCustomerAccess(
+  o: {
+    press(name: string): Promise<unknown>;
+    fill(label: string, value: string): Promise<unknown>;
+    text(): Promise<string>;
+  },
+  act: string,
+  /** Only where it is asked: there is more than one. */
+  on?: string,
+) {
+  await o.press('Customer access');
+  await o.fill('What do you want to do?', act);
+  await o.press('Review');
+  if (on) {
+    await o.fill('For which one', on);
+    await o.press('Review');
+  }
+  const said = await o.text();
+  await o.press('Go on at the sign-in');
+  return said;
+}
+
 /** The attending staff member's Customer access page (identity origin). */
 export async function confirmCustomerAccess(page: Page, output: string) {
   await page.getByRole('button', { name: 'Review', exact: true }).click();

@@ -10,7 +10,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { recordMergeHref } from '../../apps/web/src/record-merge.js';
+import { buttonStep } from '../helpers/as-saved.js';
+import { engineForm, placedButton } from '../helpers/engine-press.js';
 import { unseatOwner } from '../helpers/staff-books-start.js';
 import { withStaffBrowser } from '../helpers/staff-browser-fixture.js';
 import { returnCreditBench } from '../helpers/return-credit-world.js';
@@ -29,47 +30,56 @@ test('a merge names the credit its customer is still owed', async () => {
       const w = await returnCreditBench(f, session);
       const { b } = w;
       const entity = `${ns}entity.party`;
-      const page = recordMergeHref({
-        entityId: entity,
-        duplicateId: w.customer,
-        keepId: w.other,
-      });
-      const listed = (html: string, name: string) =>
+      const page = `/?surface=${ns}surface.party_detail&record=${w.customer}`;
+      /** The button of the customer's page, filled in and read. */
+      const look = async () => {
+        // The signed-in server takes a form only with its own mark.
+        const [, mark] = /name="_csrf" value="([^"]+)"/u.exec(
+          (await session.visit(page)).html,
+        )!;
+        return session.visit(
+          page,
+          new URLSearchParams({
+            _csrf: mark!,
+            stepButton: placedButton('mergeDuplicate', 'party', 'detail'),
+            stepStage: 'review',
+            'ask:other': w.other,
+            'ask:stays': 'other',
+          }),
+        );
+      };
+      const listed = (html: string, heading: string) =>
         [
           ...(
-            new RegExp(`<ul ${name}>(.*?)</ul>`, 'su').exec(html)?.[1] ?? ''
+            new RegExp(
+              `<h2>${heading}</h2><ul data-step-follows>(.*?)</ul>`,
+              'su',
+            ).exec(html)?.[1] ?? ''
           ).matchAll(/<li>(.*?)<\/li>/gsu),
         ].map(([, text]) => text!);
+      /** The types of what stands in the way, by the pages they lead to. */
       const blockers = (html: string) =>
-        [...html.matchAll(/data-merge-blocker="([^"]*)"/gu)].map(
-          ([, type]) => type!,
+        listed(html, 'What stands in the way').map(
+          (line) =>
+            `${ns}entity.${/surface\.(\w+)_detail/u.exec(decodeURIComponent(line))?.[1] ?? line}`,
         );
       /** What the page says about goods that came back, where nothing blocks. */
       const said = async () => {
-        const { html } = await session.visit(page);
+        const { html } = await look();
         assert.deepEqual(blockers(html), [], html);
-        assert.ok(html.includes('name="mergeToken"'), html);
-        return listed(html, 'data-merge-effects').filter((line) =>
+        assert.ok(html.includes('data-step-review'), html);
+        return listed(html, 'What happens').filter((line) =>
           line.includes('came back'),
         );
       };
-      /** The page is read, `meanwhile` happens, then Merge is pressed. */
-      const confirmed = async (meanwhile?: () => Promise<unknown>) => {
+      /** The page is read, then Merge is pressed. */
+      const confirmed = async () => {
         sticky = true;
-        const { html } = await session.visit(page);
-        const [own] = html
-          .match(/<form\b.*?<\/form>/gsu)!
-          .filter((one) => one.includes('name="mergeToken"'));
-        const form = new URLSearchParams(
-          [...own!.matchAll(/<input\b[^>]*>/gu)].map(([input]) => [
-            /name="([^"]*)"/u.exec(input)![1]!,
-            /value="([^"]*)"/u.exec(input)?.[1] ?? '',
-          ]),
+        const { html } = await look();
+        const answer = await session.visit(
+          page,
+          new URLSearchParams(engineForm(html, 'review')),
         );
-        sticky = false;
-        await meanwhile?.();
-        sticky = true;
-        const answer = await session.visit(page, form);
         sticky = false;
         return answer;
       };
@@ -110,11 +120,30 @@ test('a merge names the credit its customer is still owed', async () => {
         'a customer who is owed a credit is merged away without a word',
       );
       // Goods that come back between the page and the yes are read first.
-      const late = await confirmed(() => kept.put('1'));
-      assert.ok(
-        late.html.includes('data-merge-refused="changed"'),
-        `a credit that came up meanwhile was not shown: ${String(late.status)}`,
-      );
+      sticky = true;
+      const read = engineForm((await look()).html, 'review');
+      sticky = false;
+      await kept.put('1');
+      sticky = true;
+      // The form as it was read; and one that says it was read again, with the
+      // confirmation of the first look: the merge compares that one itself.
+      for (const form of [
+        () => read,
+        async () => ({
+          ...engineForm((await look()).html, 'review'),
+          stepProof: read.stepProof!,
+        }),
+      ]) {
+        const late = await session.visit(
+          page,
+          new URLSearchParams(await form()),
+        );
+        assert.ok(
+          late.html.includes('data-step-refused="changed"'),
+          `a credit that came up meanwhile was not shown: ${String(late.status)}`,
+        );
+      }
+      sticky = false;
       assert.match(
         (await said())[0]!,
         /on Order [KM] \(CAD (?:5|10)\.00\), Order [KM] \(CAD (?:5|10)\.00\)\./u,
@@ -128,13 +157,11 @@ test('a merge names the credit its customer is still owed', async () => {
       );
       // An open draft stands in the way by itself, by name.
       assert.ok(
-        blockers((await session.visit(page)).html).includes(
-          `${ns}entity.${CREDIT}`,
-        ),
+        blockers((await look()).html).includes(`${ns}entity.${CREDIT}`),
       );
       await b.issue(CREDIT, draft!.id);
       // Issued it is money the customer still has with us: that blocks too.
-      assert.deepEqual(blockers((await session.visit(page)).html), [
+      assert.deepEqual(blockers((await look()).html), [
         `${ns}entity.${CREDIT}`,
       ]);
       assert.equal((await b.header(BILL, kept.bill.id)).balance, '0');
@@ -143,7 +170,7 @@ test('a merge names the credit its customer is still owed', async () => {
       // it can again once it is restored.
       const merged = await confirmed();
       assert.ok(
-        merged.html.includes('data-merged'),
+        merged.html.includes('data-step-done'),
         `the merge was refused: ${String(merged.status)}`,
       );
       await assert.rejects(
@@ -161,9 +188,9 @@ test('a merge names the credit its customer is still owed', async () => {
       // Who may not read the bills reads that something is open on which order:
       // no figure, and not that billed goods came back.
       await unseatOwner(f.pool, f.realm, `${ns}permission.${BILL}_lines_read`);
-      const { html } = await session.visit(page);
+      const { html } = await look();
       assert.deepEqual(blockers(html), [], html);
-      const effects = listed(html, 'data-merge-effects').join('\n');
+      const effects = listed(html, 'What happens').join('\n');
       assert.doesNotMatch(
         effects,
         /CAD|\d\.\d/u,
@@ -181,7 +208,7 @@ test('a merge names the credit its customer is still owed', async () => {
     },
     {
       drafts: true,
-      initial: slipCreditInitial(true),
+      initial: slipCreditInitial(true, [buttonStep('party', 'mergeDuplicate')]),
       sticky: () => sticky,
     },
   );

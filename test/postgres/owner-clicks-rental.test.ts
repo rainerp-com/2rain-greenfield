@@ -370,36 +370,41 @@ test('an owner alone builds, prices and bills a booked record by clicking', asyn
         await o.sidebar('Rental invoice');
         await o.press('Issued, not sent (1)');
         await o.openRow('Customer A', 'Not sent yet');
-        await o.fill('Sent on', today);
-        await o.fill('How it was sent', 'Email');
-        await o.fill('Sent to', 'Customer A, accounts');
-        await o.press('Mark as sent');
-        assert.deepEqual((await o.preview()).rows, [
-          [today, 'Email', 'Customer A, accounts'],
-        ]);
-        await o.press('Confirm mark as sent');
+        const sentPage = o.address();
+        const sent = async (way: string) => {
+          await o.press('Mark as sent');
+          await o.fill('Sent on', today);
+          await o.fill('How it was sent', way);
+          await o.fill('Sent to', 'Customer A, accounts');
+          await o.press('Review');
+          assert.ok(
+            (await o.text()).includes(
+              `${today}, by ${way.toLowerCase()}, to Customer A, accounts`,
+            ),
+          );
+          await o.press('Mark as sent');
+          await o.visit(sentPage);
+        };
+        await sent('Email');
         assert.ok(
           (await o.text()).includes(
             `Sent on ${today}, by email, to Customer A, accounts. Recorded by Pilot owner on `,
           ),
         );
         // BATCH-257: taken back by the same named person, then sent again.
-        await o.reveal('Not sent after all');
+        await o.press('Not sent after all');
         await o.fill('Why it was not sent', 'It came back');
-        await o.press('Review not sent after all');
-        assert.deepEqual((await o.preview()).rows, [
-          [
+        await o.press('Review');
+        const undo = await o.text();
+        assert.ok(
+          undo.includes(
             `Sent by email on ${today} to Customer A, accounts, recorded by Pilot owner`,
-            'It came back',
-          ],
-        ]);
-        await o.press('Confirm not sent after all');
+          ) && undo.includes('It came back'),
+        );
+        await o.press('Not sent after all');
+        await o.visit(sentPage);
         assert.match(await o.text(), /Not sent yet\./u);
-        await o.fill('Sent on', today);
-        await o.fill('How it was sent', 'Post');
-        await o.fill('Sent to', 'Customer A, accounts');
-        await o.press('Mark as sent');
-        await o.press('Confirm mark as sent');
+        await sent('Post');
         assert.ok(
           (await o.text()).includes(`Sent on ${today}, by post, to Customer A`),
         );

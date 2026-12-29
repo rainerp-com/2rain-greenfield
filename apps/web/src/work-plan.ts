@@ -654,6 +654,7 @@ export async function workPlanSlots(
       (s) =>
         s.lifecycle === 'active' &&
         s.archetype === 'list' &&
+        !s.list?.source &&
         s.dataSourceQueryId === source.resourceListQueryId,
     )?.label ?? 'machine or person';
   return {

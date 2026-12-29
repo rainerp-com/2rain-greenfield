@@ -83,7 +83,7 @@ function sentenceOf(error: unknown): string | undefined {
     string,
     string
   >;
-  return `Lot ${lot!} is good to ${expiresOn!} already, so another day needs a reason, in 3 to 300 characters. Nothing was changed. Correct it on the page of its item, under “Expiry dates of lots”, and say why.`;
+  return `Lot ${lot!} is good to ${expiresOn!} already, so another day needs a reason, in 3 to 300 characters. Nothing was changed. Correct it on the page of its item, with “Date of a lot”, and say why.`;
 }
 
 /**
@@ -146,6 +146,8 @@ export interface LotDayRow {
   readonly expires: string;
 }
 export interface LotExpiryPage {
+  /** The day it is in this business; null where no item was asked. */
+  readonly today: string | null;
   readonly mayDate: boolean;
   /** LOT-EXPIRY-1: what the company chose, or what counts until it does. */
   readonly rule: { readonly refuse: boolean };
@@ -212,7 +214,7 @@ const namespaceOf = (storage: StorageTargetPayloadV1) =>
     .find((e) => e.entityId.endsWith(':entity.inventory_movement'))!
     .entityId.split(':')[0]!;
 
-const SET_DAY = 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5,$6)';
+const SET_DAY = 'SELECT platform.stock_lot_date_set($1,$2,$3,$4,$5,$6,$7,$8)';
 
 export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
   const numbers = stockNumbersRead(pool, queries);
@@ -373,6 +375,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         readonly expires: string | null;
         /** Why, when the lot has another day already. */
         readonly reason?: string;
+        /** The key of the form it was typed on, and the day it showed. */
+        readonly form?: string;
+        readonly shown?: string | null;
       },
     ): Promise<string | null> {
       return write(view, SET_DAY, [
@@ -382,6 +387,8 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         change.expires,
         bringStockIn(view),
         change.reason ?? null,
+        change.form ?? null,
+        change.shown ?? null,
       ]);
     },
     /**
@@ -409,6 +416,8 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
             canonicalStockTrackingNumber(lot),
             expires,
             operations,
+            null,
+            null,
             null,
           ])
           .toSorted((a, b) =>
@@ -579,11 +588,13 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         readonly expires: string;
         readonly quantity: string;
         readonly reason: string;
+        /** The key of the form: it gives one yes. */
+        readonly form: string;
       },
     ): Promise<string | null> {
       return write(
         view,
-        'SELECT platform.stock_expired_allow($1,$2,$3,$4,$5,$6)',
+        'SELECT platform.stock_expired_allow($1,$2,$3,$4,$5,$6,$7)',
         [
           yes.company,
           yes.itemId,
@@ -591,7 +602,43 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
           yes.expires,
           yes.quantity,
           yes.reason,
+          yes.form,
         ],
+      );
+    },
+    /** Whether this person may bring stock in there, and so date its lots. */
+    async mayDate(view: RequestRuntimeView, company: string): Promise<boolean> {
+      return withTrustedRequestRead(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{ may: boolean }>(
+              'SELECT platform.stock_lot_date_allowed($1::uuid,$2) AS may',
+              [company, bringStockIn(view)],
+            )
+          ).rows[0]!.may,
+      );
+    },
+    /** What this person's form with this key did; null: nothing. */
+    async formDid(view: RequestRuntimeView, form: string) {
+      return withTrustedRequestTransaction(
+        pool,
+        trustedContextForRequestRuntimeView(view),
+        async (client) =>
+          (
+            await client.query<{
+              act: 'allow' | 'date';
+              lot: string;
+              expires: string | null;
+              quantity: string | null;
+            }>(
+              `SELECT act,lot,expires_on::text AS expires,trim_scale(quantity)::text AS quantity
+                 FROM platform.stock_lot_form_did($1::uuid)`,
+              [form],
+            )
+          ).rows[0] ?? null,
+        'read committed',
       );
     },
     /** What the company chose, and the lots of one asked item. Which lots end
@@ -607,9 +654,9 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
       const ns = namespaceOf(storage);
       const { items } = await screens.parts(view, company);
       const rule = await ruleOf(view, company);
-      const { held } = asked.itemId
+      const { held, today } = asked.itemId
         ? await onHand(view, storage, company, [asked.itemId])
-        : { held: [] };
+        : { held: [], today: null };
       const names = (entity: string, ids: readonly string[]) =>
         readRecordLabels(
           queries,
@@ -673,6 +720,7 @@ export function lotExpiryScreens(pool: Pool, queries: SemanticQueryGateway) {
         }),
       );
       return {
+        today,
         mayDate,
         rule,
         lots: held.map((row) => ({

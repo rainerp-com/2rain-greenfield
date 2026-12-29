@@ -1,4 +1,4 @@
-// postgres-suite: postgres-684 (estimate 320 s)
+// postgres-suite: postgres-703 (estimate 320 s)
 /**
  * FIND-AND-NOTICE-1: one search over everything, made in Customize with one
  * press, on record types nobody named. What a person may not read is not found,
@@ -50,6 +50,11 @@ const crates = [
     hide: [field(`${CRATE}_name`)],
   },
   hide(CRATE, SERIAL),
+  {
+    kind: 'declareRecordCodes',
+    entity: `${NS}:entity.${CRATE}`,
+    codes: 'add',
+  },
 ];
 
 test('one search over everything', { timeout: 900_000 }, async (t) => {
@@ -298,6 +303,52 @@ test('one search over everything', { timeout: 900_000 }, async (t) => {
         assert.deepEqual(
           (await find('miller cr')).rows.map(([name]) => name),
           ['ZQ-771'],
+        );
+      },
+    );
+    await t.test(
+      'the code on a thing finds it: on top as Exactly, and alone it opens',
+      async () => {
+        const crate = await w.made(CRATE, { name: 'Copper crate' });
+        const codeOf = (who: typeof w.ana, code: string) =>
+          app.runtime.entry.run(
+            { headers: { cookie: `northstar-demo-actor=${who.actor}` } },
+            (view) =>
+              app.runtime.recordCodes.add(
+                view as never,
+                COMPANY,
+                { entityId: `${NS}:entity.${CRATE}`, recordId: crate },
+                code,
+              ),
+          );
+        await codeOf(w.ana, 'KESTREL');
+        await codeOf(w.ana, '5901234123457');
+        // Others are called so too: the thing that has the code stands first.
+        const several = await find('kestrel');
+        assert.equal(several.status, 200);
+        assert.deepEqual(
+          several.rows
+            .slice(0, 3)
+            .map(([name, kind, where, fit]) => [name, kind, where, fit]),
+          [
+            ['Copper crate', 'Crates', 'Code: kestrel', 'Exactly'],
+            ['Kestrel', 'Machines', 'Name: Kestrel', 'Exactly'],
+            [
+              'Kestrel kiln',
+              'Machines',
+              'Name: Kestrel kiln',
+              'Begins with it',
+            ],
+          ],
+        );
+        const alone = await find('5901234123457');
+        assert.equal(alone.status, 303);
+        assert.ok(alone.location!.includes(crate), alone.location!);
+        // Nearly a code is no code, and another company has none of it.
+        assert.deepEqual((await find('5901234123458')).rows, []);
+        assert.deepEqual(
+          (await find('5901234123457', w.ana.actor, w.companyB)).rows,
+          [],
         );
       },
     );

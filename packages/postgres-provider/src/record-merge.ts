@@ -39,10 +39,16 @@ import {
   UNOPENABLE_RECORD,
   readRecordLabels,
   readableLabelFields,
+  recordLabelFields,
 } from './record-labels.js';
 import type { chargesSoFar } from './charge-so-far.js';
 import { creditsOwed, type CreditOwed } from './record-merge-credits.js';
-import { ALIKE_GROUPS, readAlikeGroups } from './record-merge-alike.js';
+import {
+  ALIKE_GROUPS,
+  readAlikeGroups,
+  readSameName,
+  SAME_READ,
+} from './record-merge-alike.js';
 import { billableTime, receivesWithoutBills } from './record-merge-owed.js';
 import { lockForMerge } from './record-merge-lock.js';
 import {
@@ -210,7 +216,33 @@ export interface LandingPart {
   readonly into: string;
 }
 
+/** ROLE-SHARED-2: whether a record of this name is there already. */
+export type SameNameAnswer =
+  | { readonly status: 'none' }
+  | {
+      readonly status: 'found';
+      readonly records: readonly MergeSide[];
+      readonly more: boolean;
+    }
+  /** It took too long, or could not be read: never "there is none". */
+  | { readonly status: 'notMade' };
+
 export interface RecordMergeGateway {
+  /**
+   * ROLE-SHARED-2: the records that are called the same as one that is about
+   * to be saved, by the rule Merge finds duplicates with, and only those this
+   * person can open and whose name or number they are shown.
+   */
+  sameName(
+    view: RequestRuntimeView,
+    asked: {
+      readonly entityId: string;
+      /** The new record's own id, or the one that is given another name. */
+      readonly recordId: string;
+      readonly company: string | null;
+      readonly values: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<SameNameAnswer>;
   /**
    * Goods put back on documents not posted yet that will come in as another
    * part, because theirs was merged away after the document was made. Only
@@ -229,6 +261,23 @@ export interface RecordMergeGateway {
     entityId: string,
     recordId: string,
   ): Promise<RecordMergeStanding | null>;
+  /** Whether this person may archive and edit records of the type there. */
+  may(
+    view: RequestRuntimeView,
+    entityId: string,
+    company: string | null,
+  ): Promise<boolean>;
+  /** The archive a merge is written by; null: the type is not merged. */
+  archives(view: RequestRuntimeView, entityId: string): Promise<string | null>;
+  /** The links of the type, and what its fields and links are called. */
+  fields(
+    view: RequestRuntimeView,
+    entityId: string,
+  ): Promise<{
+    /** Each link of the type, and the type it leads to. */
+    readonly links: ReadonlyMap<string, string>;
+    readonly label: (id: string) => string;
+  }>;
   preview(
     view: RequestRuntimeView,
     pair: MergePair,
@@ -1174,6 +1223,72 @@ export function createRecordMergeGateway(options: {
   };
 
   return Object.freeze({
+    async sameName(
+      view: RequestRuntimeView,
+      asked: Parameters<RecordMergeGateway['sameName']>[1],
+    ): Promise<SameNameAnswer> {
+      const { entityId, recordId, company, values } = asked;
+      const text = (fieldId: string | undefined) => {
+        const value = fieldId === undefined ? undefined : values[fieldId];
+        return typeof value === 'string' && value.trim() ? value : null;
+      };
+      try {
+        const declared = recordLabelFields(view as never, entityId);
+        const fields = {
+          code: declared.code,
+          title: declared.title ?? declared.name,
+        };
+        const typed = { code: text(fields.code), title: text(fields.title) };
+        const type =
+          UUID.test(recordId) && (typed.code ?? typed.title) !== null
+            ? typeOf(
+                view,
+                await options.release(view.release.releaseId),
+                entityId,
+              )
+            : null;
+        if (!type) return { status: 'none' };
+        const found = await read(view, (client) =>
+          withModuleRuntimeRole(client, () =>
+            readSameName(client, type.entity, fields, typed, recordId, company),
+          ),
+        );
+        const records: MergeSide[] = [];
+        for (const { id, kinds } of found) {
+          if (records.length > SHOWN) break;
+          // That a hidden number is the same is told to nobody.
+          const shown = await readableLabelFields(
+            queryGateway,
+            view as never,
+            entityId,
+            id,
+            company ?? '',
+          );
+          if (
+            !(kinds.includes('code') && shown.code) &&
+            !(
+              kinds.includes('name') &&
+              (declared.title ? shown.title : shown.name)
+            )
+          )
+            continue;
+          records.push({
+            recordId: id,
+            label: (await labels(view, entityId, [id], company)).get(id)!,
+          });
+        }
+        return records.length
+          ? {
+              status: 'found',
+              records: records.slice(0, SHOWN),
+              more: records.length > SHOWN,
+            }
+          : // What was read may have kept others back that could be shown.
+            { status: found.length === SAME_READ ? 'notMade' : 'none' };
+      } catch {
+        return { status: 'notMade' };
+      }
+    },
     async landing(
       view: RequestRuntimeView,
       documents: Parameters<RecordMergeGateway['landing']>[1],
@@ -1299,6 +1414,40 @@ export function createRecordMergeGateway(options: {
         alike: may
           ? await alikeOf(view, type.entity, recordId, side.company)
           : [],
+      };
+    },
+    async may(
+      view: RequestRuntimeView,
+      entityId: string,
+      company: string | null,
+    ) {
+      const release = await options.release(view.release.releaseId);
+      const type = typeOf(view, release, entityId);
+      return type !== null && mayMerge(view, type, company);
+    },
+    async archives(view: RequestRuntimeView, entityId: string) {
+      const release = await options.release(view.release.releaseId);
+      return typeOf(view, release, entityId)?.archive ?? null;
+    },
+    async fields(view: RequestRuntimeView, entityId: string) {
+      const { definition } = await options.release(view.release.releaseId);
+      const { entities, fields, relations } =
+        definition as V6NormalizedApplicationPackage;
+      const links = relations.filter(
+        (one) =>
+          one.lifecycle !== 'retired' &&
+          one.ownership === 'reference' &&
+          one.sourceEntity.targetId === entityId,
+      );
+      const target = new Map<string, string>(
+        links.map((one) => [one.relationId, one.targetEntity.targetId]),
+      );
+      return {
+        links: target,
+        label: (id: string) =>
+          fields.find(({ fieldId }) => fieldId === id)?.label ??
+          entities.find((one) => one.entityId === target.get(id))?.label ??
+          'Link',
       };
     },
     preview,

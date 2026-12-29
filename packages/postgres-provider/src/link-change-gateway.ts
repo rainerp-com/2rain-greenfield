@@ -23,6 +23,7 @@ import {
   RecordFollowsRefusal,
   RecordFollowsReview,
 } from '../../runtime/src/record-follows.js';
+import { uncertainFailure } from '../../runtime/src/uncertain-failure.js';
 import {
   trustedContextForRequestRuntimeView,
   type RequestRuntimeView,
@@ -178,12 +179,23 @@ export interface LinkChangeGateway {
       readonly requestKey: string;
     },
   ): Promise<LinkChangeAnswer>;
-  /** The links of one record this person may change now. */
+  /** The links of one record this person may change now, and what each names;
+   * null where they may not open the record. */
   offered(
     view: never,
-    record: SemanticRecordDto,
+    ask: Pick<LinkChangeAsk, 'entityId' | 'recordId' | 'company'>,
+  ): Promise<
+    | readonly { readonly relationId: string; readonly now: string | null }[]
+    | null
+  >;
+  /** Whether this person holds the right to change this link of the type;
+   * without one, any of them. */
+  may(
+    view: never,
+    entityId: string,
     company: string | null,
-  ): Promise<readonly string[]>;
+    relationId?: string,
+  ): Promise<boolean>;
 }
 
 /** Codes of the writer whose own sentence a person can act on. */
@@ -313,6 +325,41 @@ export function createLinkChangeGateway(options: {
           absentUnknown: true,
         }).outcome !== 'refused',
     );
+
+  /** A live record as this person reads it, with what some of its links name. */
+  const readOwn = async (
+    view: RequestRuntimeView,
+    { readBackQueryId }: RegisteredRecordOperationDefinition,
+    ask: Pick<LinkChangeAsk, 'recordId' | 'company'>,
+    links: readonly RegisteredRecordOperationDefinition[],
+  ) => {
+    const read = registeredSemanticQueryFromPinnedView(view, readBackQueryId);
+    const scope = read?.legalEntityScope;
+    if (!read || !UUID.test(ask.recordId) || (scope && ask.company === null))
+      return null;
+    const record = (
+      await queryGateway
+        .invoke(view, {
+          schemaVersion: SEMANTIC_QUERY_REQUEST_VERSION,
+          queryId: read.queryId,
+          arguments: {
+            recordId: ask.recordId,
+            relationTargets: links.map(({ effect }) => effect.relationId!),
+            ...(scope && {
+              [scope.operand.parameterId]:
+                scope.cardinality === 'exactlyOne'
+                  ? ask.company
+                  : [ask.company],
+            }),
+          },
+        } as never)
+        .catch((error: unknown) => {
+          if (uncertainFailure(error)) throw error;
+          return null;
+        })
+    )?.records.find(({ recordId }) => recordId === ask.recordId);
+    return record && !record.archived ? record : null;
+  };
 
   /** The record as this person reads it, and the link as it stands. */
   const look = async (view: RequestRuntimeView, ask: LinkChangeAsk) => {
@@ -842,18 +889,43 @@ export function createLinkChangeGateway(options: {
     },
     async offered(
       view: RequestRuntimeView,
-      record: SemanticRecordDto,
-      company: string | null,
+      ask: Parameters<LinkChangeGateway['offered']>[1],
     ) {
-      if (record.archived) return [];
-      const found: string[] = [];
-      for (const action of actions(view, record.entityId))
-        if (
-          open(view, action, record) &&
-          (await mayPress(view, action.operationId, company))
-        )
-          found.push(action.effect.relationId!);
+      const own = actions(view, ask.entityId);
+      if (!own.length) return [];
+      const found: { relationId: string; now: string | null }[] = [];
+      // One read of the record for all of them, as many names as it takes.
+      for (let at = 0; at < own.length; at += LINKS_AT_ONCE) {
+        const some = own.slice(at, at + LINKS_AT_ONCE);
+        const record = await readOwn(view, some[0]!, ask, some);
+        if (!record) return null;
+        for (const action of some)
+          if (
+            open(view, action, record) &&
+            (await mayPress(view, action.operationId, ask.company))
+          )
+            found.push({
+              relationId: action.effect.relationId!,
+              now:
+                record.relationLabels?.[action.effect.relationId!]?.recordId ??
+                null,
+            });
+      }
       return found;
+    },
+    async may(
+      view: RequestRuntimeView,
+      entityId: string,
+      company: string | null,
+      relationId?: string,
+    ) {
+      for (const { operationId, effect } of actions(view, entityId))
+        if (
+          (relationId === undefined || effect.relationId === relationId) &&
+          (await mayPress(view, operationId, company))
+        )
+          return true;
+      return false;
     },
   });
 }

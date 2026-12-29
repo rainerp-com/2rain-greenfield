@@ -433,6 +433,12 @@ export interface CurrentPolicyDecision {
    */
   readonly rolePress?: Readonly<{ tick: PressTick; companyId: string }>;
   /**
+   * ROLE-SHARED-2: carried by a DENY only, and only where a page asks before it
+   * draws a form (`pressCompanies`): the companies in which a live role of the
+   * person holds the tick that opens this press. It opens nothing itself.
+   */
+  readonly pressCompanyIds?: readonly string[];
+  /**
    * COST-HIDDEN-1: carried by a DENY only, and only for a question about what
    * items cost (`ITEM_COST_POLICY_INPUT_KIND`), which names no company: the
    * companies in which the person holds this one read.
@@ -829,6 +835,10 @@ export async function authorizeCurrentPolicy(
   if (decision.rolePress !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(
       'only a refusal can say that a tick opens a press',
+    );
+  if (decision.pressCompanyIds !== undefined && decision.decision !== 'DENY')
+    throw new RequestRuntimeViewIntegrityError(
+      'only a refusal can say where a tick opens a press',
     );
   if (decision.heldLegalEntityIds !== undefined && decision.decision !== 'DENY')
     throw new RequestRuntimeViewIntegrityError(

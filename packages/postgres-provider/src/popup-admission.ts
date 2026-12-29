@@ -3,10 +3,13 @@ import type { LayoutDefinition } from '../../canonical-model/src/layout.js';
 import {
   buttonPlace,
   compiledPopups,
-  ENGINE_ACTION_SURFACE_READER,
-  hasEngineButton,
+  engineButtonReader,
+  engineButtonsReader,
+  hasScanStart,
+  SCAN_START_SURFACE_READER,
   popupOperationId,
   POPUP_READER,
+  type PopupRevision,
 } from '../../canonical-model/src/popup-actions.js';
 import { CompiledPopupSchema } from '../../runtime/src/popup-actions.js';
 type Row = Record<string, unknown>;
@@ -28,8 +31,10 @@ export function popupDeclarationProblem(
     (!declared.length && floor === POPUP_READER)
   )
     return 'The pop-up declaration and reader floor disagree.';
-  if (hasEngineButton(declared) && floor < ENGINE_ACTION_SURFACE_READER)
+  if (floor < engineButtonsReader(declared))
     return 'The button of an engine action needs a newer reader.';
+  if (hasScanStart(declared) && floor < SCAN_START_SURFACE_READER)
+    return 'A button that a scan starts, or one on every page, needs a newer reader.';
   for (const s of declared) {
     const content = actual.find((a) => a.surfaceId === s.surfaceId);
     if (
@@ -59,10 +64,10 @@ export function popupBindingsProblem(
     const parsed = CompiledPopupSchema.array().min(1).safeParse(s.popupActions);
     if (!parsed.success) return 'Invalid record action.';
     if (
-      parsed.data.some(
-        ({ revision }) => revision.target.kind === 'engineAction',
-      ) &&
-      floor < ENGINE_ACTION_SURFACE_READER
+      floor <
+      engineButtonReader(
+        parsed.data.map(({ revision }) => revision as PopupRevision),
+      )
     )
       return 'The button of an engine action needs a newer reader.';
     for (const { revision: r, task } of parsed.data) {
@@ -89,7 +94,15 @@ export function popupBindingsProblem(
       if (r.target.kind === 'engineAction') {
         // Nothing is compiled from the entry it names: the button is idle where
         // that went, and the right is asked at every press.
-        if (task || (buttonPlace(r) === 'list') !== (s.surfaceRole === 'list'))
+        const place = buttonPlace(r);
+        // Beside the rows of a list only where an engine gives them.
+        if (
+          task ||
+          (place !== 'everyPage' &&
+            (place === 'list' ||
+              (place === 'row' && 'source' in object(s.list))) !==
+              (s.surfaceRole === 'list'))
+        )
           return 'The button of an engine action stands in no place of this page.';
         continue;
       }

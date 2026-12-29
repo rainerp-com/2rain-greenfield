@@ -56,9 +56,9 @@
     {
       "name": "taken-back-send-still-counts",
       "claim": "A send that was taken back no longer counts, so the document is on Issued, not sent again.",
-      "file": "db/migrations/0243_open_item_sends.sql",
-      "original": "      AND NOT EXISTS (SELECT FROM platform.open_item_send_withdrawals w\n        WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)\n             =(s.tenant_id",
-      "replacement": "      AND NOT EXISTS (SELECT FROM (SELECT * FROM platform.open_item_send_withdrawals LIMIT 0) w\n        WHERE (w.tenant_id,w.environment_id,w.entity_id,w.record_id,w.send_no)\n             =(s.tenant_id",
+      "file": "packages/postgres-provider/src/paper-read.ts",
+      "original": " AND withdrawn_reason IS NULL) s ON",
+      "replacement": ") s ON",
       "test": {
         "files": ["test/postgres/document-sends.test.ts"]
       },
@@ -72,7 +72,7 @@
     },
     {
       "name": "sending-action-as-ordinary-button",
-      "claim": "Mark as sent and Not sent after all are offered only by the Sent panel, never as an ordinary button.",
+      "claim": "Mark as sent and Not sent after all are offered only by the button of their engine, never as an ordinary operation.",
       "file": "apps/web/src/surface-contract.ts",
       "original": "    if (operation.capabilityId === DOCUMENT_SEND_CAPABILITY) continue;\n",
       "replacement": "    void DOCUMENT_SEND_CAPABILITY;\n",
@@ -82,8 +82,13 @@
       "kills": [
         {
           "file": "test/postgres/document-sends.test.ts",
-          "name": "no page or state offers either action as an ordinary button",
+          "name": "each state offers the one act that fits it, and none as an ordinary operation",
           "expected": "an ordinary button offers a sending action: draft"
+        },
+        {
+          "file": "test/postgres/document-sends.test.ts",
+          "name": "clicked: not sent yet, mark, the list, not sent after all, void",
+          "expected": "strict mode violation"
         }
       ]
     },

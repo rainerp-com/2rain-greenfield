@@ -237,6 +237,9 @@ export function typeDesigns(def: unknown): TypeDesigns {
       ] as string[];
       for (const id of own) add(id, section, row);
     }
+  // SCAN-1: whether its new records can bring a code.
+  for (const row of rows(def, 'recordCodes'))
+    add(String(row.entityId), 'recordCodes', row);
   for (const row of rows(def, 'documentGenerations'))
     add(String(row.sourceEntityId), 'documentGenerations', row);
   for (const row of rows(def, 'documentTemplateRevisions')) {

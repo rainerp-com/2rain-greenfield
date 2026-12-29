@@ -65,6 +65,7 @@ function mayTakeOver(
     return (
       member.surface.includes(':source.') ||
       member.totals !== undefined ||
+      member.days !== undefined ||
       member.columns.some((id) => id.includes(':figure.')) ||
       (member.conditions !== undefined &&
         conditionReads(member.conditions).some(({ kind }) => kind === 'engine'))

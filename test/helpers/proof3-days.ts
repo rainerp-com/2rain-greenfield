@@ -1,6 +1,7 @@
 /**
- * PROOF-3: the days (a) to (i) of one company, on one database, one after the
- * other, by the operations its pages press. What the program does otherwise
+ * PROOF-3: the days (a) to (i) of one company, one after the other, by the
+ * operations its pages press: those that repair and bill, those that build and
+ * those that hire out, each on a database of their own. What the program does otherwise
  * than expected is asserted as it is today, under a name that says so; what
  * was expected stands beside it. Figures are worked out by hand first.
  */
@@ -15,6 +16,7 @@ import { SEMANTIC_QUERY_REQUEST_VERSION } from '../../packages/runtime/src/seman
 import { pageOf } from './booking-edges-world.js';
 import { COMPANY } from '../agent/agent-world.js';
 import { openStockDifferences } from './count-books-world.js';
+import { placedButton, pressOnPage } from './engine-press.js';
 import { transfers } from './transfer-books.js';
 import { later, wall } from './proof-hire-price.js';
 import {
@@ -63,19 +65,44 @@ const MANAGER = { headers: { cookie: 'northstar-demo-actor=manager' } };
 const DENIED = /^SEMANTIC_OPERATION_POLICY_DENIED /u;
 const H = 3600;
 
-export async function longRun(t: TestContext, c: Company) {
+/** The workshop of a company, its clock, and what a page says of a record. */
+async function shopOf({ w, company }: Company) {
+  const s: Workshop = await workshop(company);
+  /** What the accounts moved by from here on. */
+  const since = async () => {
+    const before = await s.ledger();
+    return async () =>
+      Object.fromEntries(
+        Object.entries(await s.ledger())
+          .map(
+            ([code, net]) =>
+              [
+                code,
+                (Number(net) - Number(before[code] ?? 0)).toFixed(2),
+              ] as const,
+          )
+          .filter(([, net]) => Number(net) !== 0),
+      );
+  };
+  return {
+    s,
+    since,
+    now: () => w.clock(Date.now()),
+    text: async (type: string, id: string) => {
+      const page = await s.recordPage(type, id);
+      return page.slice(page.indexOf('Technical details'));
+    },
+  };
+}
+
+/** (a), (b), (e) and (i): it repairs, sells and bills. */
+export async function repairDays(t: TestContext, c: Company) {
   const { w, made, edited, role } = c;
-  const { runtime } = w.app;
   await t.test('the form of a role takes both roles as they are', () => {
     for (const one of ROLES)
       assert.ok(one.draft(w.authored() as Json), one.name);
   });
-  const s: Workshop = await workshop(c.company);
-  const now = () => w.clock(Date.now());
-  const text = async (type: string, id: string) => {
-    const page = await s.recordPage(type, id);
-    return page.slice(page.indexOf('Technical details'));
-  };
+  const { s, since, text } = await shopOf(c);
   const filter = await s.item('Filter');
   await s.buy(filter, '20', '7.5');
 
@@ -197,6 +224,150 @@ export async function longRun(t: TestContext, c: Company) {
     },
   );
 
+  await t.test(
+    '(e) since OPENED-FILLS-1 a job with two open tasks asks which one, and takes time itself once both are done',
+    async () => {
+      const { id } = await s.job('With tasks', []);
+      const drain = await s.create(JOB_TASK, { name: 'Drain' }, { job: id });
+      const weld = await s.create(JOB_TASK, { name: 'Weld' }, { job: id });
+      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
+      // The question stands above the part that `text` reads.
+      const asked = await s.recordPage(JOB, id);
+      assert.match(
+        asked,
+        /goes on its Job tasks while one is open\. Which one do you work on\? Open it to clock in there: (?:Drain Weld|Weld Drain)/u,
+      );
+      assert.doesNotMatch(asked, /Clock in as/u);
+      await s.clocked(drain, 30, JOB_TASK);
+      await s.move(JOB_TASK, drain, 'finish');
+      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
+      await s.move(JOB_TASK, weld, 'finish');
+      await s.clocked(id, 30);
+      assert.match(await text(JOB, id), /Labour \(not posted\) CAD 15\.00/u);
+    },
+  );
+
+  await t.test(
+    '(i) another cost, 2.5 x 40.00: worked out and billed at 100.00',
+    async () => {
+      const { id } = await s.job('Costs', []);
+      const cost = await s.create(
+        COST,
+        {
+          line_number: '1',
+          cost: 'Travel',
+          paid: '60',
+          quantity: '2.5',
+          price_each: '40',
+        },
+        { parent: id },
+      );
+      assert.equal(await s.value(COST, cost, 'sold_at'), '100.00');
+      const { documentId } = await s.button(
+        id,
+        `${JOB}_job_invoice_from_jobs_other_costs_generate`,
+      );
+      assert.equal(await s.totalOf(JOB_BILL, documentId!), '100.00');
+    },
+  );
+  await t.test(
+    '(i) 200.00 less 10 % with 5 % tax: 180.00, 9.00, 189.00',
+    async () => {
+      await s.registerTax();
+      const bill = await s.create(
+        TAXED,
+        { name: 'Taxed', currency: 'CAD', document_date: day() },
+        { customer: s.customer },
+      );
+      await s.create(
+        `${TAXED}_lines`,
+        {
+          line_number: '1',
+          item: 'Work',
+          full_price: '200',
+          percent_off: '10',
+          tax_code: 'GST',
+        },
+        { parent: bill },
+      );
+      const posted = await since();
+      await s.post(`${TAXED}_action_issue`, bill);
+      assert.deepEqual(
+        await Promise.all(
+          ['subtotal', 'tax', 'total'].map((one) => s.value(TAXED, bill, one)),
+        ),
+        ['180.00', '9.00', '189.00'],
+      );
+      assert.deepEqual(await posted(), {
+        '1100': '189.00',
+        '2100': '-9.00',
+        '4000': '-180.00',
+      });
+    },
+  );
+  await t.test(
+    '(i) a bill of 100.00 and 50.00 on two income accounts, lowered by 30.00 and 15.00: each off its own (CREDIT-LINE-ACCOUNT-1)',
+    async () => {
+      const bill = await s.create(
+        MIXED,
+        { name: 'Mixed', currency: 'CAD', document_date: day() },
+        { customer: s.customer },
+      );
+      const billedLines: string[] = [];
+      for (const [n, item, amount, account] of [
+        ['1', 'Work', '100', REVENUE],
+        ['2', 'Hall', '50', OTHER_INCOME],
+      ] as const)
+        billedLines.push(
+          await s.create(
+            `${MIXED}_lines`,
+            { line_number: n, item, amount, posting_role: account },
+            { parent: bill },
+          ),
+        );
+      const billed = await since();
+      await s.post(`${MIXED}_action_issue`, bill);
+      assert.deepEqual(await billed(), {
+        '1100': '150.00',
+        '4000': '-100.00',
+        '4500': '-50.00',
+      });
+      const credit = await s.create(
+        MIXED_CREDIT,
+        { name: 'Less', currency: 'CAD', document_date: day() },
+        { customer: s.customer, invoice: bill },
+      );
+      for (const [n, item, amount] of [
+        ['1', 'Work', '30'],
+        ['2', 'Hall', '15'],
+      ] as const)
+        await s.create(
+          `${MIXED_CREDIT}_lines`,
+          { line_number: n, item, amount },
+          { parent: credit, invoice_line: billedLines[Number(n) - 1]! },
+        );
+      const lowered = await since();
+      await s.post(`${MIXED_CREDIT}_action_issue`, credit);
+      await s.press(
+        'custom_mixed_credit_uses_create',
+        await s.onRecord(MIXED_CREDIT, credit, {
+          lines: [{ applicationId: randomUUID(), target: bill, amount: '45' }],
+        }),
+      );
+      assert.equal(await s.value(MIXED, bill, 'balance'), '105.00');
+      assert.deepEqual(await lowered(), {
+        '1100': '-45.00',
+        '4000': '30.00',
+        '4500': '15.00',
+      });
+    },
+  );
+}
+
+/** (c), (d) and (i): it builds sections, by a plan of the shop. */
+export async function buildingDays(t: TestContext, c: Company) {
+  const { runtime } = c.w.app;
+  const { s, since, text } = await shopOf(c);
   const project = await s.create(
     DEAL,
     { name: 'Gate', currency: 'CAD' },
@@ -464,28 +635,39 @@ export async function longRun(t: TestContext, c: Company) {
   );
 
   await t.test(
-    '(e) since OPENED-FILLS-1 a job with two open tasks asks which one, and takes time itself once both are done',
+    '(i) a section of 600.00 is billed to the income account of the sections, 4500',
     async () => {
-      const { id } = await s.job('With tasks', []);
-      const drain = await s.create(JOB_TASK, { name: 'Drain' }, { job: id });
-      const weld = await s.create(JOB_TASK, { name: 'Weld' }, { job: id });
-      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
-      // The question stands above the part that `text` reads.
-      const asked = await s.recordPage(JOB, id);
-      assert.match(
-        asked,
-        /goes on its Job tasks while one is open\. Which one do you work on\? Open it to clock in there: (?:Drain Weld|Weld Drain)/u,
+      const section = await s.create(
+        SECTION,
+        { name: 'East', currency: 'CAD', price: '600' },
+        { project, customer: s.customer },
       );
-      assert.doesNotMatch(asked, /Clock in as/u);
-      await s.clocked(drain, 30, JOB_TASK);
-      await s.move(JOB_TASK, drain, 'finish');
-      await assert.rejects(s.clocked(id, 30), /timeClock\.workOpen/u);
-      await s.move(JOB_TASK, weld, 'finish');
-      await s.clocked(id, 30);
-      assert.match(await text(JOB, id), /Labour \(not posted\) CAD 15\.00/u);
+      const line = await s.create(
+        PRICE,
+        { line_number: '1', work: 'East', agreed: '600' },
+        { parent: section },
+      );
+      await s.move(SECTION, section, 'include');
+      await s.move(SECTION, section, 'start_work');
+      const posted = await since();
+      const { capabilityResult } = await s.press(`${SECTION}_bill_generate`, {
+        ...(await s.onRecord(SECTION, section)),
+        shares: [{ lineId: line, upTo: '100' }],
+      });
+      const { documentId } = capabilityResult as unknown as {
+        documentId: string;
+      };
+      assert.equal(await s.issue(BILL, documentId), '600.00');
+      assert.match(await text(BILL, documentId), /Not sent yet\./u);
+      assert.deepEqual(await posted(), { '1100': '600.00', '4500': '-600.00' });
     },
   );
+}
 
+/** (f) to (h): it hires out, exchanges, takes back and moves a pump. */
+export async function hiringDays(t: TestContext, c: Company) {
+  const { w } = c;
+  const { s, now, text } = await shopOf(c);
   // The place of stock is put right on the real day, so the hire runs now.
   await now();
   const small = await s.create(KIND, { name: 'Small' });
@@ -639,7 +821,7 @@ export async function longRun(t: TestContext, c: Company) {
       const yard = await s.place('YARD2');
       const worth = (await s.ledger())['1200'];
       // Its place alone: refused while no stock was moved.
-      const change = async (stage: Record<string, string>) => {
+      const change = async (form: Readonly<Record<string, string>>) => {
         const url = new URL('/', w.app.baseUrl);
         url.searchParams.set('surface', `${N}surface.${PUMP}_detail`);
         url.searchParams.set('record', big);
@@ -651,29 +833,25 @@ export async function longRun(t: TestContext, c: Company) {
           method: 'POST',
           redirect: 'manual',
           headers: { ...MANAGER.headers, origin: url.origin },
-          body: new URLSearchParams({
-            expectedRevision: String(
-              (await s.onRecord(PUMP, big)).expectedRevision,
-            ),
-            newPlace: yard,
-            ...stage,
-          }),
+          body: new URLSearchParams(form),
         });
         return { status: answer.status, html: await answer.text() };
       };
       const confirmed = async () => {
-        const asked = await change({ placeAction: 'review' });
-        assert.equal(asked.status, 200, asked.html);
-        assert.match(
-          asked.html,
-          /From MAIN[^<]* to YARD2[^<]*\. No stock moves/u,
+        const { asked, done } = await pressOnPage(
+          change,
+          placedButton('changeLink', PUMP, 'detail'),
+          { link: `${N}relation.${PUMP}_kept_at`, to: yard },
         );
-        return change({
-          placeAction: 'confirm',
-          confirmationGrant: /name="confirmationGrant" value="([^"]+)"/u.exec(
+        if (done !== asked) {
+          assert.equal(asked.status, 200, asked.html);
+          assert.match(
             asked.html,
-          )![1]!,
-        });
+            /<td><a [^>]*>MAIN[^<]*<\/a><\/td><td><a [^>]*>YARD2/u,
+          );
+          assert.match(asked.html, /No stock moves/u);
+        }
+        return done;
       };
       const early = await confirmed();
       assert.equal(early.status, 422);
@@ -699,168 +877,8 @@ export async function longRun(t: TestContext, c: Company) {
         worth,
         'the stock account moved',
       );
-      assert.equal((await confirmed()).status, 303);
+      assert.equal((await confirmed()).status, 200);
       assert.match(await text(PUMP, big), /Kept at YARD2/u);
-    },
-  );
-
-  await now();
-  const since = async () => {
-    const before = await s.ledger();
-    return async () =>
-      Object.fromEntries(
-        Object.entries(await s.ledger())
-          .map(
-            ([code, net]) =>
-              [
-                code,
-                (Number(net) - Number(before[code] ?? 0)).toFixed(2),
-              ] as const,
-          )
-          .filter(([, net]) => Number(net) !== 0),
-      );
-  };
-  await t.test(
-    '(i) another cost, 2.5 x 40.00: worked out and billed at 100.00',
-    async () => {
-      const { id } = await s.job('Costs', []);
-      const cost = await s.create(
-        COST,
-        {
-          line_number: '1',
-          cost: 'Travel',
-          paid: '60',
-          quantity: '2.5',
-          price_each: '40',
-        },
-        { parent: id },
-      );
-      assert.equal(await s.value(COST, cost, 'sold_at'), '100.00');
-      const { documentId } = await s.button(
-        id,
-        `${JOB}_job_invoice_from_jobs_other_costs_generate`,
-      );
-      assert.equal(await s.totalOf(JOB_BILL, documentId!), '100.00');
-    },
-  );
-  await t.test(
-    '(i) 200.00 less 10 % with 5 % tax: 180.00, 9.00, 189.00',
-    async () => {
-      await s.registerTax();
-      const bill = await s.create(
-        TAXED,
-        { name: 'Taxed', currency: 'CAD', document_date: day() },
-        { customer: s.customer },
-      );
-      await s.create(
-        `${TAXED}_lines`,
-        {
-          line_number: '1',
-          item: 'Work',
-          full_price: '200',
-          percent_off: '10',
-          tax_code: 'GST',
-        },
-        { parent: bill },
-      );
-      const posted = await since();
-      await s.post(`${TAXED}_action_issue`, bill);
-      assert.deepEqual(
-        await Promise.all(
-          ['subtotal', 'tax', 'total'].map((one) => s.value(TAXED, bill, one)),
-        ),
-        ['180.00', '9.00', '189.00'],
-      );
-      assert.deepEqual(await posted(), {
-        '1100': '189.00',
-        '2100': '-9.00',
-        '4000': '-180.00',
-      });
-    },
-  );
-  await t.test(
-    '(i) a section of 600.00 is billed to the income account of the sections, 4500',
-    async () => {
-      const section = await s.create(
-        SECTION,
-        { name: 'East', currency: 'CAD', price: '600' },
-        { project, customer: s.customer },
-      );
-      const line = await s.create(
-        PRICE,
-        { line_number: '1', work: 'East', agreed: '600' },
-        { parent: section },
-      );
-      await s.move(SECTION, section, 'include');
-      await s.move(SECTION, section, 'start_work');
-      const posted = await since();
-      const { capabilityResult } = await s.press(`${SECTION}_bill_generate`, {
-        ...(await s.onRecord(SECTION, section)),
-        shares: [{ lineId: line, upTo: '100' }],
-      });
-      const { documentId } = capabilityResult as unknown as {
-        documentId: string;
-      };
-      assert.equal(await s.issue(BILL, documentId), '600.00');
-      assert.match(await text(BILL, documentId), /Not sent yet\./u);
-      assert.deepEqual(await posted(), { '1100': '600.00', '4500': '-600.00' });
-    },
-  );
-  await t.test(
-    '(i) a bill of 100.00 and 50.00 on two income accounts, lowered by 30.00 and 15.00: each off its own (CREDIT-LINE-ACCOUNT-1)',
-    async () => {
-      const bill = await s.create(
-        MIXED,
-        { name: 'Mixed', currency: 'CAD', document_date: day() },
-        { customer: s.customer },
-      );
-      const billedLines: string[] = [];
-      for (const [n, item, amount, account] of [
-        ['1', 'Work', '100', REVENUE],
-        ['2', 'Hall', '50', OTHER_INCOME],
-      ] as const)
-        billedLines.push(
-          await s.create(
-            `${MIXED}_lines`,
-            { line_number: n, item, amount, posting_role: account },
-            { parent: bill },
-          ),
-        );
-      const billed = await since();
-      await s.post(`${MIXED}_action_issue`, bill);
-      assert.deepEqual(await billed(), {
-        '1100': '150.00',
-        '4000': '-100.00',
-        '4500': '-50.00',
-      });
-      const credit = await s.create(
-        MIXED_CREDIT,
-        { name: 'Less', currency: 'CAD', document_date: day() },
-        { customer: s.customer, invoice: bill },
-      );
-      for (const [n, item, amount] of [
-        ['1', 'Work', '30'],
-        ['2', 'Hall', '15'],
-      ] as const)
-        await s.create(
-          `${MIXED_CREDIT}_lines`,
-          { line_number: n, item, amount },
-          { parent: credit, invoice_line: billedLines[Number(n) - 1]! },
-        );
-      const lowered = await since();
-      await s.post(`${MIXED_CREDIT}_action_issue`, credit);
-      await s.press(
-        'custom_mixed_credit_uses_create',
-        await s.onRecord(MIXED_CREDIT, credit, {
-          lines: [{ applicationId: randomUUID(), target: bill, amount: '45' }],
-        }),
-      );
-      assert.equal(await s.value(MIXED, bill, 'balance'), '105.00');
-      assert.deepEqual(await lowered(), {
-        '1100': '-45.00',
-        '4000': '30.00',
-        '4500': '15.00',
-      });
     },
   );
 }

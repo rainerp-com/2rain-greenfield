@@ -20,6 +20,7 @@ import {
   RecordPartSchema,
   sourcesOf,
   layoutProblem,
+  isCompanyEntity,
   type LayoutBody,
   type LayoutDefinition,
   type LayoutMode,
@@ -89,6 +90,16 @@ export const LayoutEditSchema = z.discriminatedUnion('kind', [
     id,
     parent: id,
     shown: z.boolean(),
+    expected: expect,
+  }),
+  // ROLE-SHARED-2: this form asks whether a record of that name is there
+  // already; id and parent are the slot's.
+  z.strictObject({
+    kind: z.literal('sameName'),
+    schemaVersion: version,
+    id,
+    parent: id,
+    asked: z.boolean(),
     expected: expect,
   }),
   // SCREENS-UPGRADE-1: a field that shows only while a condition holds;
@@ -169,6 +180,9 @@ export interface LayoutTarget {
   closed?: true;
   /** The page has lists or actions, not fields alone. */
   composed?: boolean;
+  /** ROLE-SHARED-2: a form of a type that is called by a name, saved as one
+   * record: only such a one can ask whether the name is there already. */
+  asksName?: true;
 }
 export interface LayoutAnswers {
   readonly field: string;
@@ -264,8 +278,53 @@ export function currentLayout(
     predecessor: current?.revisionId ?? null,
     body,
     ...(page.closed && { closed: true as const }),
+    ...(mode !== 'detail' &&
+      asksForItsName(def, surface) && { asksName: true as const }),
     ...(answers.length && { answers }),
   };
+}
+/** What the check goes by: a live record that is archived and edited by its own
+ * operations and called by a code or a title; not a part of another record, not
+ * a company, and not a form with lines, which is saved step by step. */
+function asksForItsName(
+  def: LayoutDefinition,
+  surface: Record<string, unknown>,
+): boolean {
+  if (surface.documentEditor) return false;
+  const of = (value: unknown) =>
+    String((value as { targetId?: unknown } | undefined)?.targetId ?? '');
+  const rows = (key: string) =>
+    (
+      ((def as unknown as Record<string, unknown>)[key] ?? []) as Record<
+        string,
+        unknown
+      >[]
+    ).filter(({ lifecycle }) => lifecycle !== 'retired');
+  const queries = rows('queries');
+  const source = of(surface.dataSource);
+  const entityId = of(
+    queries.find(({ queryId }) => queryId === source)?.sourceEntity,
+  );
+  const effects = rows('operations').flatMap(({ effect }) => {
+    const { kind, entity } = (effect ?? {}) as Record<string, unknown>;
+    return of(entity) === entityId ? [kind] : [];
+  });
+  return (
+    !isCompanyEntity(entityId) &&
+    effects.includes('archiveRecordEffect') &&
+    effects.includes('updateRecordEffect') &&
+    queries.some(
+      (query) =>
+        query.queryType === 'resolve' &&
+        of(query.sourceEntity) === entityId &&
+        ((query.resolveMatchKeys ?? []) as unknown[]).length > 0,
+    ) &&
+    !rows('relations').some(
+      (link) =>
+        link.ownership === 'parentScopedChild' &&
+        of(link.sourceEntity) === entityId,
+    )
+  );
 }
 /** The document editor declares at least one header input. Ordinary forms bind their own fields. */
 export function arrangeableLayoutFields(
@@ -417,6 +476,7 @@ function expectation(b: LayoutBody, e: LayoutIntent) {
     destination: dest === b.slotId ? b.order : source(b, dest),
     anchor: anchor ? source(b, anchor) : null,
     ...(e.kind === 'fillFromFile' && { shown: b.fillFromFile !== false }),
+    ...(e.kind === 'sameName' && { asked: b.sameName === true }),
     ...(e.kind === 'showWhen' && {
       showWhen: b.showWhen?.find((rule) => rule.field === e.id) ?? null,
     }),
@@ -443,6 +503,17 @@ function applyEdit(b: LayoutBody, e: Edit, verifyDigest = true) {
       );
     if (e.shown) delete b.fillFromFile;
     else b.fillFromFile = false;
+    return;
+  }
+  if (e.kind === 'sameName') {
+    if (b.mode === 'detail' || e.id !== b.slotId || e.parent !== b.slotId)
+      throw new Error('Only a form asks whether a name is there already.');
+    if ((b.sameName === true) === e.asked)
+      throw new Error(
+        `Whether the name is there already is ${e.asked ? 'asked on this form already' : 'not asked on this form'}.`,
+      );
+    if (e.asked) b.sameName = true;
+    else delete b.sameName;
     return;
   }
   if (e.kind === 'arrangeParts') {
@@ -980,9 +1051,24 @@ export function shownPage(target: LayoutTarget): ShownPage {
   const { body, known, composed = false, predecessor } = target;
   if (body.mode !== 'detail' || !known || body.parts)
     return { order: body.order, defaults: new Map() };
-  const defaults = defaultPartsFor(
-    { composed },
-    new Set(known.sources.map(({ sourceId }) => sourceId)),
+  const declared = new Map(
+    known.sources.map(({ sourceId, columns }) => [
+      sourceId,
+      new Set(columns.map(({ columnId }) => columnId)),
+    ]),
+  );
+  // A default names a column that only some record types have (TIME-RULES-1):
+  // a page is written with the ones its own type has.
+  const defaults = defaultPartsFor({ composed }, new Set(declared.keys())).map(
+    (one) => ({
+      ...one,
+      entries: one.entries.map((entry) => ({
+        ...entry,
+        columns: entry.columns.filter(({ columnId }) =>
+          declared.get(entry.source)!.has(columnId),
+        ),
+      })),
+    }),
   );
   const tables = body.blocks.find(({ kind }) => kind === 'children')?.id;
   // Before its first layout the tables of a page stand below all the rest.
@@ -1132,6 +1218,22 @@ export function layoutCommand(
         id: b.slotId,
         parent: b.slotId,
         shown: command.action === 'showFill',
+      },
+    ]);
+  if (command.action === 'askSameName' && !target.asksName)
+    throw new Error(
+      b.mode === 'detail'
+        ? 'Only a form asks whether a name is there already.'
+        : 'This form saves no record that is called by a name of its own, so there is nothing to ask.',
+    );
+  if (command.action === 'askSameName' || command.action === 'skipSameName')
+    return draftLayoutRevision(target, [
+      {
+        kind: 'sameName',
+        schemaVersion: 'v6',
+        id: b.slotId,
+        parent: b.slotId,
+        asked: command.action === 'askSameName',
       },
     ]);
   const member = before.idOf.get(command.member ?? '') ?? command.member ?? '';

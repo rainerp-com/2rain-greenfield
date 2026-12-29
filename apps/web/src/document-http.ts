@@ -7,6 +7,7 @@ import {
   documentDeadline,
   type DocumentGateway,
 } from '../../../packages/runtime/src/document-gateway.js';
+import { labelledThing } from '../../../packages/runtime/src/label-address.js';
 import { displayInstant } from './date-time-field.js';
 import { DOCUMENT_RESPONSE_MILLISECONDS } from '../../../packages/canonical-model/src/documents.js';
 
@@ -24,6 +25,16 @@ export function uploadQueryParameters(url: URL) {
     categoryId: url.searchParams.get('category'),
     fileName: url.searchParams.get('fileName') ?? '',
   };
+}
+
+/** SCAN-1: the address this person reached us by, for the QR code on a label.
+ * Only a machine of one's own is reached without TLS. */
+function ownAddress({ headers }: IncomingMessage): string {
+  const host = String(headers.host ?? '');
+  if (!/^[a-z0-9.-]{1,253}(?::\d{1,5})?$/iu.test(host))
+    throw new DocumentRequestError(400, 'The address of this page is unknown.');
+  const local = /^(?:localhost|127\.0\.0\.1)(?::|$)/iu.test(host);
+  return `${local ? 'http' : 'https'}://${host.toLowerCase()}`;
 }
 
 export function mountDocumentHttp(
@@ -49,6 +60,9 @@ export function mountDocumentHttp(
       request.method === 'GET' &&
       mode === 'template-preview' &&
       gateway.previewTemplate;
+    // SCAN-1: labels to print, of one record or of several.
+    const labels =
+      request.method === 'GET' && mode === 'labels' && gateway.labels;
     const statements = gateway.statements;
     const statementIssue =
       request.method === 'POST' && mode === 'statement-issue' && statements;
@@ -84,6 +98,7 @@ export function mountDocumentHttp(
       byteRead ||
       Boolean(
         templatePreview ||
+        labels ||
         statementPreview ||
         statementDownload ||
         signatureReceipt,
@@ -287,6 +302,30 @@ export function mountDocumentHttp(
             );
             if (!publicationCommitting) remainingMilliseconds();
             return json(response, 201, metadata);
+          }
+          if (labels) {
+            const bytes = await labels.call(
+              gateway,
+              view,
+              {
+                surfaceId: target.surfaceId,
+                companyId: target.companyId,
+                of: url.searchParams.getAll('record').map(labelledThing),
+                copies: Number(url.searchParams.get('copies') ?? '1'),
+                origin: ownAddress(request),
+              },
+              url.searchParams.get('template') ?? '',
+              controller.signal,
+              deadline,
+            );
+            remainingMilliseconds();
+            response.setHeader('content-type', 'application/pdf');
+            response.setHeader('content-length', bytes.length);
+            response.setHeader(
+              'content-disposition',
+              'inline; filename="labels.pdf"',
+            );
+            return response.end(bytes);
           }
           if (templatePreview) {
             const bytes = await templatePreview.call(

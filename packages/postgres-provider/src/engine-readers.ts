@@ -7,6 +7,9 @@
  */
 import './due-again-read.js';
 import './open-documents-read.js';
+import './paper-read.js';
 import './reminders-read.js';
+import './standing-open-read.js';
 import './step-due-read.js';
 import './stock-source-read.js';
+import './time-read.js';

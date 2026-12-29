@@ -162,8 +162,8 @@
       "name": "company-code-judged-not-whole",
       "claim": "No query and no workflow is handed rows that depend on who looks as if they were all.",
       "file": "packages/canonical-model/src/engine-sources.ts",
-      "original": "  !source.judged &&\n  !source.ofOneRecord &&\n  !source.ownStep;",
-      "replacement": "  !source.ofOneRecord;",
+      "original": "  !source.judged &&\n  !source.reaches &&\n  !source.ofOneRecord &&\n  !source.ownStep;",
+      "replacement": "  !source.reaches &&\n  !source.ofOneRecord;",
       "test": {
         "files": ["test/unit/company-code-joined.test.ts"]
       },

@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  conditionProblem,
+  PlainBoundConditionSchema,
+  type ConditionValue,
+} from './condition.js';
+import { listConditionValues } from './list-conditions.js';
+import { PAPER_CODE_SURFACE_READER } from './label-paper.js';
 import { PART_ID } from './record-parts.js';
 import {
   baseLayout,
@@ -28,15 +35,24 @@ import type {
 export const POPUP_READER = 40;
 /** BUTTON-ACTS-1: a button that starts an engine's action from the catalogue. */
 export const ENGINE_ACTION_SURFACE_READER = 272;
+/** BUTTON-ACTS-2, SOURCES-MORE-1: one whose engine asks the whole right itself,
+ * so it may rest on no operation, or more buttons in one place than three; a
+ * lower runtime refuses the release. */
+export const OWN_RIGHT_ACTION_SURFACE_READER = 289;
+/** SCAN-1: a lower runtime knows no button that a scan starts. The number of the
+ * code on a paper, for both come with one release. */
+export const SCAN_START_SURFACE_READER = PAPER_CODE_SURFACE_READER;
 /** The most buttons in one place of a page. Those beside a line or a row do
  * not count against the page's own. */
-const MOST_IN_A_PLACE = 3;
+export const MOST_IN_A_PLACE = 16;
 /**
  * Where a button of a company stands, whatever it starts: a Task, an edit or an
  * act of an engine. Absent is the page of a record. `tickedRows` (over the
  * ticked rows) and `part` (in a part of a record page, `part` names which) are
  * places of this same member; TICK-ACT-1 and RECORD-PARTS-1 bring what belongs
- * to them, and take them into `STANDING_PLACES`.
+ * to them, and take them into `STANDING_PLACES`. `everyPage`: at the edge of
+ * every page, for an act on nothing of a page (`StepButton.window`); its own page
+ * is where it is kept and changed.
  */
 export const BUTTON_PLACES = [
   'record',
@@ -45,17 +61,22 @@ export const BUTTON_PLACES = [
   'list',
   'tickedRows',
   'part',
+  'everyPage',
 ] as const;
 export type ButtonPlace = (typeof BUTTON_PLACES)[number];
 /** The places a button can be put in today, by what it starts. */
 const STANDING_PLACES: Readonly<
-  Record<'task' | 'record' | 'line' | 'row' | 'list', readonly ButtonPlace[]>
+  Record<
+    'task' | 'record' | 'line' | 'row' | 'list' | 'page',
+    readonly ButtonPlace[]
+  >
 > = {
   task: ['record'],
   record: ['record', 'part'],
   line: ['line'],
   row: ['row', 'part'],
   list: ['list'],
+  page: ['record', 'part', 'list', 'everyPage'],
 };
 const version = z.literal('v6');
 const id = z
@@ -81,15 +102,42 @@ const source = z.discriminatedUnion('kind', [
     value: z.string().max(2000),
   }),
 ]);
+/**
+ * SCAN-1: the button is also started by a scan. `page`: on this very page, and
+ * what was scanned answers one of its questions. `record`: a record of this
+ * type was scanned, on any page or by a link on a tag or a QR code; `when`
+ * keeps it to records that meet a condition. A scan opens what the button opens
+ * and no more: whatever writes still waits for the one press.
+ */
+export const ScanStartSchema = z.discriminatedUnion('on', [
+  z.strictObject({
+    schemaVersion: version,
+    on: z.literal('page'),
+    fills: id,
+  }),
+  z.strictObject({
+    schemaVersion: version,
+    on: z.literal('record'),
+    at: z
+      .array(z.enum(['anyPage', 'link']))
+      .min(1)
+      .max(2)
+      .refine((all) => new Set(all).size === all.length),
+    when: PlainBoundConditionSchema.optional(),
+  }),
+]);
+export type ScanStart = z.infer<typeof ScanStartSchema>;
 /** BUTTON-ACTS-1: an entry of `STEP_CATALOG` that has a `button`. The name
  * stays readable when the entry is gone: the button is idle then. */
 export const EngineActionTarget = z.strictObject({
   schemaVersion: version,
   kind: z.literal('engineAction'),
   action: z.string().regex(/^[a-z][A-Za-z0-9]{0,59}$/u),
-  /** The operations it rests on; their rights are asked at every press.
-   * None: its entry asks for each row (`rightsByRow`). */
-  operationIds: z.array(id).max(8),
+  /** The operations it rests on; their rights are asked at every press. */
+  operationIds: z.array(id).max(64),
+  /** Absent, all of them. `any`: the engine asks the exact right of what was
+   * answered, and there may be no operation at all. */
+  needs: z.literal('any').optional(),
   /** What the entry was when the company agreed to it. */
   contractVersion: digest,
 });
@@ -115,6 +163,8 @@ export const PopupRevisionSchema = z.strictObject({
       yes: LayoutTextSchema.optional(),
     })
     .optional(),
+  /** SCAN-1: a scan starts it too. */
+  scan: ScanStartSchema.optional(),
   target: z.discriminatedUnion('kind', [
     z.strictObject({
       schemaVersion: version,
@@ -165,6 +215,7 @@ export const EngineButtonSchema = PopupRevisionSchema.extend({
  * everything. */
 export const BroughtButtonSchema = PopupRevisionSchema.omit({
   words: true,
+  scan: true,
 }).extend({
   target: EngineActionTarget,
   predecessor: z.null(),
@@ -195,7 +246,23 @@ type Field = {
   /** Asked again in each line of this group. */
   within?: string;
   maximumLength?: number;
+  /** SCAN-1: a scanned record may answer it. */
+  scanned?: true;
 };
+/** SCAN-1: what a condition can go by, worked out when somebody asks. Options of
+ * two designs that are alike stay alike, and it is no part of what is sent. */
+export class ComparedValues {
+  readonly #read: () => readonly ConditionValue[];
+  constructor(read: () => readonly ConditionValue[]) {
+    this.#read = read;
+  }
+  values(): readonly ConditionValue[] {
+    return this.#read();
+  }
+  toJSON(): undefined {
+    return undefined;
+  }
+}
 export interface PopupOption {
   surface: string;
   page: string;
@@ -212,9 +279,14 @@ export interface PopupOption {
   engine?: StepButtonEntry;
   /** Where its button stands. */
   place?: ButtonPlace;
+  /** SCAN-1: it can stand on every page. */
+  everyPage?: true;
   /** RECORD-PARTS-1: the parts of this page it can stand in: every part for an
    * act on the record, else the ones that show the rows it acts on. */
   parts?: readonly { readonly id: string; readonly label: string }[];
+  /** SCAN-1: what a condition on a scanned record of this page can go by; worked
+   * out when somebody looks. Absent: a scanned record does not start it. */
+  compared?: ComparedValues;
   /** Why its buttons do nothing now; they can only be taken off. */
   idle?: string;
   /** Its place on the page has the most buttons it can have. */
@@ -247,8 +319,17 @@ export const hasRoomForButton = (
   ).length < MOST_IN_A_PLACE;
 
 /** Where what an entry acts on is found on a page. */
-export const placeOf = (on: StepOn): 'record' | 'line' | 'row' | 'list' =>
-  typeof on === 'string' ? on : 'row';
+export const placeOf = (
+  on: StepOn,
+  role: unknown,
+): 'record' | 'line' | 'row' | 'list' =>
+  typeof on !== 'string'
+    ? 'row'
+    : on !== 'page'
+      ? on
+      : role === 'list'
+        ? 'list'
+        : 'record';
 
 /** What a company agrees to with a button: what it acts on and asks for. The
  * words of the entry are ours to better, and are not in it. */
@@ -330,10 +411,7 @@ export function stepOptions(
   const slot = (surface.slots as { slot: string; slotId: string }[]).find(
     (s) => s.slot === (role === 'list' ? 'title' : 'commandBar'),
   )?.slotId;
-  // A list whose rows an engine gives has no record type: SMART-LIST-1 says
-  // which source it is over.
-  const over = entity ?? (surface.list as Row | undefined)?.sourceId;
-  if (typeof over !== 'string' || !slot) return [];
+  if (!entity || !slot) return [];
   const surfaceId = String(surface.surfaceId);
   const buttons = ((surface.popupActions ?? []) as PopupRevision[]).filter(
     (r) => r.target.kind === 'engineAction',
@@ -348,9 +426,23 @@ export function stepOptions(
     slot,
     sources: [] as Field[],
   };
-  const there = (offers.get(over) ?? []).filter(
-    ({ entry }) => (entry.button.on === 'list') === (role === 'list'),
-  );
+  const compared = comparedOf(def, entity);
+  const { source } = (surface.list ?? {}) as {
+    readonly source?: { readonly sourceId?: string };
+  };
+  const there = [
+    ...(offers.get(entity) ?? []).filter(
+      ({ entry }) =>
+        entry.button.on === 'page' ||
+        (entry.button.on === 'list') === (role === 'list'),
+    ),
+    // SOURCES-MORE-1: beside the rows an engine gives, what acts on such a row.
+    ...(role === 'list' && source?.sourceId
+      ? (offers.get(source.sourceId) ?? []).filter(
+          ({ entry }) => placeOf(entry.button.on, role) === 'row',
+        )
+      : []),
+  ];
   const sources =
     withSources && role === 'record' && there.length
       ? def.fields
@@ -366,6 +458,7 @@ export function stepOptions(
     arranged
       .filter(
         ({ entries }) =>
+          (on === 'page' && role === 'record') ||
           on === 'record' ||
           (typeof on === 'object' &&
             entries.some(({ source: shown }) => shown === on.row)),
@@ -373,7 +466,7 @@ export function stepOptions(
       .map((part) => ({ id: part.id, label: part.label.text }));
   const option = ({ entry, offer }: OfferedStep): PopupOption => ({
     ...common,
-    ...(!hasRoomForButton(all, { place: placeOf(entry.button.on) }) && {
+    ...(!hasRoomForButton(all, { place: placeOf(entry.button.on, role) }) && {
       full: true as const,
     }),
     label: entry.button.label,
@@ -383,13 +476,16 @@ export function stepOptions(
     ),
     existing: existingOf(entry.kind),
     engine: entry,
-    place: placeOf(entry.button.on),
+    ...(entry.button.on === 'record' && { compared }),
+    place: placeOf(entry.button.on, role),
+    ...(entry.button.window && { everyPage: true as const }),
     parts: partsFor(entry.button.on),
     target: {
       kind: 'engineAction',
       schemaVersion: 'v6',
       action: entry.kind,
       operationIds: [...offer.operationIds],
+      ...(offer.needs && { needs: offer.needs }),
       contractVersion: buttonContract(entry),
     },
     fields: flatAsks(entry.button.asks).map(({ path, ask }) => ({
@@ -404,6 +500,7 @@ export function stepOptions(
         required: ask.type === 'lines' || ask.required,
       }),
       ...(path.length > 1 ? { within: stepAskId(surfaceId, path[0]!) } : {}),
+      ...(ask.type !== 'lines' && ask.scanned && { scanned: ask.scanned }),
       ...(ask.type !== 'lines' && ask.maximumLength
         ? { maximumLength: ask.maximumLength }
         : {}),
@@ -460,6 +557,12 @@ export function popupOptions(
 ): PopupOption[] {
   return [...taskOptions(def, surface), ...stepOptions(def, surface, offers)];
 }
+
+/** The stored values of a record, as a condition asks of them. */
+const comparedOf = (def: LayoutDefinition, entity: string | undefined) =>
+  new ComparedValues(() =>
+    entity ? listConditionValues(def as never, entity, []) : [],
+  );
 
 const fieldOf = (field: Row, entity: string | undefined): Field => {
   const type = field.fieldType as Row;
@@ -524,6 +627,7 @@ function taskOptions(def: LayoutDefinition, surface: Row): PopupOption[] {
     slot,
     sources,
     existing: (surface.popupActions ?? []) as PopupRevision[],
+    compared: comparedOf(def, entity),
   };
   const options: PopupOption[] = [];
   const ops = def.operations ?? [];
@@ -710,7 +814,8 @@ export function checkEngineButton(
       throw new Error('This button starts no engine action.');
     if (
       revision.target.kind !== 'engineAction' ||
-      revision.target.operationIds.join() !== target.operationIds.join()
+      revision.target.operationIds.join() !== target.operationIds.join() ||
+      revision.target.needs !== target.needs
     )
       throw new Error('The operation contract changed.');
     for (const { binding, source, asked } of revision.inputs) {
@@ -752,6 +857,28 @@ export function checkButtonShape(surface: Row, revision: PopupRevision): void {
     throw new Error('The page has no such place for a button.');
   if ((buttonPlace(revision) === 'part') !== (revision.part !== undefined))
     throw new Error('Say which part of the page the button stands in.');
+  // Without an operation nothing would ask a right: only an engine may say that
+  // it asks the whole of it itself.
+  if (
+    revision.target.kind === 'engineAction' &&
+    !revision.target.operationIds.length &&
+    revision.target.needs !== 'any'
+  )
+    throw new Error('The button names no operation whose right is asked.');
+  const { scan, target } = revision;
+  const asked =
+    scan?.on === 'page' &&
+    revision.inputs.find(({ binding }) => binding === scan.fills);
+  if (
+    scan &&
+    (scan.on === 'page'
+      ? target.kind !== 'engineAction' ||
+        !asked ||
+        asked.source.kind !== 'userEntry'
+      : target.kind === 'tickedRows' ||
+        !['record', 'part'].includes(buttonPlace(revision)))
+  )
+    throw new Error('A scan cannot start this button in that way.');
   if (
     !revision.actionId.startsWith(
       revision.surface.split(':')[0] + ':action.custom_',
@@ -780,10 +907,16 @@ function checkedPopup<T>(
     throw new Error('The operation contract changed.');
   checkButtonShape({ slots: [{ slotId: option.slot }] }, revision);
   const place = buttonPlace(revision);
+  const on = option.engine?.button.on;
   if (
     !STANDING_PLACES[
-      option.engine ? placeOf(option.engine.button.on) : 'task'
-    ].includes(place)
+      !on ? 'task' : typeof on === 'string' ? on : 'row'
+    ].includes(place) ||
+    // Of a page, the place that page has.
+    (on === 'page' &&
+      ['record', 'list'].includes(place) &&
+      place !== option.place) ||
+    (place === 'everyPage' && !option.everyPage)
   )
     throw new Error('A button of this action does not stand in that place.');
   if (
@@ -801,8 +934,97 @@ function checkedPopup<T>(
     })
   )
     throw new Error('A bound input was removed or changed.');
+  const problem = scanProblem(option, revision);
+  if (problem) throw new Error(problem);
   return resolved(option);
 }
+
+/** Why a scan cannot start a button of this option, in words, or null. */
+function scanProblem(
+  option: PopupOption,
+  { scan }: PopupRevision,
+): string | null {
+  if (!scan) return null;
+  if (scan.on === 'page')
+    return option.fields.some(({ id, scanned }) => id === scan.fills && scanned)
+      ? null
+      : 'What this button asks cannot be answered by a scan.';
+  if (!option.compared)
+    return 'A scanned record does not start a button that stands beside a line, a row or a list.';
+  return scan.when
+    ? conditionProblem(scan.when.where, option.compared.values(), {
+        rowLabel: option.page,
+        ofCompany: true,
+      })
+    : null;
+}
+/** Two buttons that a scan would start alike, or null: neither would be the one
+ * that is meant. Buttons with other conditions may stand beside each other; where
+ * a record meets several, the person is asked. */
+export function sameScanStart(
+  buttons: readonly PopupRevision[],
+): readonly [PopupRevision, PopupRevision] | null {
+  const live = buttons.filter(
+    ({ status, scan }) => status === 'active' && scan,
+  );
+  for (const [at, one] of live.entries())
+    for (const other of live.slice(at + 1)) {
+      const [a, b] = [one.scan!, other.scan!];
+      if (
+        a.on === 'record' &&
+        b.on === 'record' &&
+        a.at.some((where) => b.at.includes(where)) &&
+        layoutDigest(a.when ?? null) === layoutDigest(b.when ?? null)
+      )
+        return [one, other];
+      if (
+        a.on === 'page' &&
+        b.on === 'page' &&
+        one.target.kind === 'engineAction' &&
+        other.target.kind === 'engineAction' &&
+        one.target.action === other.target.action
+      )
+        return [one, other];
+    }
+  return null;
+}
+/** The buttons that stand on every page: of each act the first, wherever it is
+ * kept, while the release has what it opens. */
+export function everyPageButtons(
+  surfacePayload: unknown,
+): readonly { readonly revision: PopupRevision; readonly address: string }[] {
+  const found = new Map<
+    string,
+    { readonly revision: PopupRevision; readonly address: string }
+  >();
+  for (const surface of ((surfacePayload as Row | null)?.surfaces ??
+    []) as readonly Row[])
+    for (const { revision } of (surface.lifecycle === 'retired'
+      ? []
+      : (surface.popupActions ?? [])) as readonly CompiledPopup[]) {
+      const kind = engineOf(revision);
+      const window =
+        kind === null ? undefined : buttonEntry(kind)?.button.window;
+      if (
+        kind !== null &&
+        window &&
+        revision.status === 'active' &&
+        buttonPlace(revision) === 'everyPage' &&
+        !found.has(kind) &&
+        buttonStands(revision) &&
+        window.there(surfacePayload)
+      )
+        found.set(kind, { revision, address: window.address });
+    }
+  return [...found.values()];
+}
+/** Whether any page has a button that a scan starts, or one for every page. */
+export const hasScanStart = (surfaces: readonly unknown[]): boolean =>
+  surfaces.some((surface) =>
+    ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
+      ({ scan, place }) => scan ?? place === 'everyPage',
+    ),
+  );
 
 function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
   // Nothing would read them: a Task is worded where it is made.
@@ -908,11 +1130,27 @@ function taskOfPopup(option: PopupOption, revision: PopupRevision): Task {
 const startsTask = ({ kind }: PopupRevision['target']): boolean =>
   kind !== 'engineAction' && kind !== 'tickedRows';
 
-/** Whether any page has, or had, a button of an engine's action. */
-export const hasEngineButton = (surfaces: readonly unknown[]): boolean =>
-  surfaces.some((surface) =>
-    ((surface as Row).popupActions as PopupRevision[] | undefined)?.some(
-      ({ target }) => target.kind === 'engineAction',
+/** The reader the engine buttons of one page need; 0 where it has none. */
+export const engineButtonReader = (buttons: readonly PopupRevision[]) => {
+  const acts = buttons.filter(({ target }) => target.kind === 'engineAction');
+  if (!acts.length) return 0;
+  const places = new Map<string, number>();
+  for (const one of buttons)
+    if (one.status === 'active' && one.target.kind !== 'tickedRows')
+      places.set(placeKey(one), (places.get(placeKey(one)) ?? 0) + 1);
+  return acts.some(
+    ({ target }) => target.kind === 'engineAction' && target.needs,
+  ) || [...places.values()].some((count) => count > 3)
+    ? OWN_RIGHT_ACTION_SURFACE_READER
+    : ENGINE_ACTION_SURFACE_READER;
+};
+export const engineButtonsReader = (surfaces: readonly unknown[]): number =>
+  Math.max(
+    0,
+    ...surfaces.map((surface) =>
+      engineButtonReader(
+        ((surface as Row).popupActions as PopupRevision[] | undefined) ?? [],
+      ),
     ),
   );
 

@@ -1,6 +1,7 @@
 /**
  * CLOCK-FIX-1: the clock of a person's whole day, as the form, the assistant,
- * the approver, the compiler and My time see it.
+ * the approver and the compiler see it. What of a day is on jobs is worked out by
+ * the list “Whole days” (`test/postgres/time-sources.test.ts`).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,11 +17,6 @@ import { postingOperationReaderFloors } from '../../packages/canonical-model/src
 import * as customization from '../../packages/customization/src/index.js';
 import { dayClockKind } from '../../packages/customization/src/change-kinds/index.js';
 import { labourCostHosts } from '../../packages/customization/src/apply/declare-labour-cost.js';
-import { renderMyTimeEntries } from '../../apps/web/src/surface-composition.js';
-import {
-  daysOf,
-  type MyTimeRow,
-} from '../../packages/postgres-provider/src/time-clock.js';
 import {
   BEFORE_BUTTONS,
   JOB,
@@ -215,130 +211,4 @@ test('the form and the assistant propose the same change', async () => {
     JSON.stringify(drafted).slice(0, 400),
   );
   assert.deepEqual(drafted.patch, built);
-});
-
-// ---- The time of a day that is on no job ----
-
-const at = (time: string, day = '2027-05-03') => `${day}T${time}:00.000Z`;
-const own = (
-  entryId: string,
-  from: string,
-  to: string | null,
-  day = false,
-) => ({
-  entryId,
-  entityId: day ? DAY_ID : `${NS}:entity.${JOB}`,
-  recordId: entryId,
-  companyId: null,
-  day,
-  startedAt: from,
-  endedAt: to,
-});
-const row = (entry: ReturnType<typeof own>) =>
-  ({
-    ...entry,
-    zone: 'UTC',
-    workDay: '2027-05-03',
-    marks: [],
-    note: null,
-    title: 'Monday',
-    state: entry.endedAt ? 'closed' : 'open',
-  }) as unknown as MyTimeRow;
-const work = (
-  day: ReturnType<typeof own>,
-  jobs: readonly ReturnType<typeof own>[],
-  { unread = [] as string[], more = false, now = at('23:00') } = {},
-) => {
-  const [one] = daysOf(
-    [row(day)],
-    [day, ...jobs],
-    new Set(
-      [day, ...jobs].map((e) => e.entryId).filter((id) => !unread.includes(id)),
-    ),
-    more,
-    now,
-  );
-  return [
-    one!.daySeconds / 60,
-    one!.jobSeconds === null ? null : one!.jobSeconds / 60,
-  ];
-};
-const DAY_ENTRY = own('day', at('08:00'), at('16:30'), true);
-const JOBS = [
-  own('a', at('08:15'), at('10:15')),
-  own('b', at('11:00'), at('14:30')),
-];
-
-test('8 h 30 min with 5 h 30 min on jobs leaves 3 h on no job', () => {
-  assert.deepEqual(work(DAY_ENTRY, JOBS), [510, 330]);
-  // Only what lies inside the day counts: 07:00 to 08:15 gives 15 minutes,
-  // 16:00 to 18:00 gives 30.
-  assert.deepEqual(
-    work(DAY_ENTRY, [
-      own('c', at('07:00'), at('08:15')),
-      own('d', at('16:00'), at('18:00')),
-    ]),
-    [510, 45],
-  );
-  // A running day and a running job count up to now.
-  assert.deepEqual(
-    work({ ...DAY_ENTRY, endedAt: null }, [own('c', at('09:00'), null)], {
-      now: at('12:00'),
-    }),
-    [240, 180],
-  );
-  // A night shift stays one day.
-  assert.deepEqual(
-    work(own('n', at('22:00'), at('06:00', '2027-05-04'), true), [
-      own('c', at('23:30'), at('01:00', '2027-05-04')),
-    ]),
-    [480, 90],
-  );
-});
-
-test('time that is not the viewer’s to read, or was not looked at, makes no number', () => {
-  assert.deepEqual(
-    work(DAY_ENTRY, JOBS, { unread: ['b'] }),
-    [510, null],
-    'time on a record withheld from the viewer was called time on no job',
-  );
-  // Hidden time of another day says nothing about this one.
-  assert.deepEqual(
-    work(
-      DAY_ENTRY,
-      [...JOBS, own('c', at('08:00', '2027-05-04'), at('09:00', '2027-05-04'))],
-      { unread: ['c'] },
-    ),
-    [510, 330],
-  );
-  assert.deepEqual(work(DAY_ENTRY, JOBS, { more: true }), [510, null]);
-  assert.deepEqual(
-    work(
-      DAY_ENTRY,
-      [own('z', at('08:00', '2027-05-02'), at('09:00', '2027-05-02')), ...JOBS],
-      { more: true },
-    ),
-    [510, 330],
-  );
-});
-
-test('My time shows the day, on jobs and on no job; without a day it is what it was', () => {
-  const rows = JOBS.map(row) as never;
-  const plain = { rows, archived: 0, hidden: 0, more: false };
-  const page = (more: object) =>
-    renderMyTimeEntries({ ...plain, ...more } as never, () => null);
-  assert.ok(!page({}).includes('Your days'));
-  const text = (jobSeconds: number | null) =>
-    page({
-      days: [{ ...row(DAY_ENTRY), daySeconds: 30_630, jobSeconds }],
-    })
-      .replace(/<[^>]+>/gu, ' ')
-      .replace(/\s+/gu, ' ');
-  // 8:30:30 and 5:30:45: the minutes shown still add up.
-  assert.match(
-    text(19_845),
-    /Monday 2027-05-03 08:00 16:30 8 h 30 min 5 h 30 min 3 h 0 min/u,
-  );
-  assert.match(text(null), /8 h 30 min Not worked out Not worked out/u);
-  assert.match(text(null), /on a record whose time you may not see/u);
 });

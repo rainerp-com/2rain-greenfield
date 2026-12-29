@@ -1,6 +1,7 @@
 import {
   hasSharedName,
   isListChoice,
+  pressOfOperation,
   pressTickOf,
   sharedRecordPermissionId,
   choiceOfRecordMark,
@@ -54,7 +55,7 @@ export function idleRoleRights(
   for (const operation of rows(definition, 'operations')) {
     // What a press changed is read back in its company, or in none.
     const readBack = byId.get(target(operation.readBack));
-    const tick = pressTickOf(String(operation.operationId));
+    const tick = pressTickOf(pressOfOperation(operation));
     use(
       target(operation.permission),
       readBack === undefined ||
