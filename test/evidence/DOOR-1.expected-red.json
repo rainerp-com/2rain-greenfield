@@ -169,8 +169,8 @@
       "name": "door-1-trail-of-its-company",
       "claim": "A program's row names its own company.",
       "file": "db/migrations/0404_program_door.sql",
-      "original": "AND written IS DISTINCT FROM own.company_id::text THEN",
-      "replacement": "AND false THEN",
+      "original": "IF written IS DISTINCT FROM own.company_id::text AND written IS NOT NULL THEN",
+      "replacement": "IF false THEN",
       "test": {
         "files": ["test/postgres/program-door.test.ts"]
       },
