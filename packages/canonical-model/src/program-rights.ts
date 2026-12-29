@@ -13,3 +13,10 @@
  */
 export const programSharedReadPermissionId = (entityId: string): string =>
   `northstar.programs:permission.shared_read_${entityId.slice(entityId.indexOf(':entity.') + ':entity.'.length)}`;
+
+/** The mark of a role that is for an app and not for a person. The database lets
+ * no person hold a role with it, and no app one of the company's without it. */
+export const APP_ROLE_GRANT = [
+  'northstar.programs:permission.app_role',
+  'northstar.programs:scope.app_role',
+] as const;

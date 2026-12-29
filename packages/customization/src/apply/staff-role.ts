@@ -166,6 +166,21 @@ export function saveStaffRole(
       'CUSTOMIZE_TARGET_NOT_FOUND',
       `Choose permissions this application declares; ${undeclared} is not one of them.`,
     );
+  // DOOR-1: a role for an app reads and does nothing else, until acts of an app
+  // are built.
+  if (role.choices?.includes('app')) {
+    const reads = new Set(
+      list(authored, 'permissions').flatMap((permission) =>
+        permission.action === 'read' ? [String(permission.permissionId)] : [],
+      ),
+    );
+    const other = role.applicationPermissions.find((id) => !reads.has(id));
+    if (other !== undefined || role.sharedNames)
+      return refusal(
+        'CUSTOMIZE_TARGET_NOT_FOUND',
+        `A role for an app may only read${other === undefined ? ', and “names only” is for people' : `; ${other} does more`}.`,
+      );
+  }
   const existing = roles.find((entry) => entry.roleKey === role.roleKey);
   if (
     existing &&

@@ -434,6 +434,8 @@ export const STAFF_PARTS_CLOSED: Readonly<
  *   roleMonthPrepare the tick by which it books due costs and prepares the bank
  * and ROLE-SEND-1 (migration 0379), another of them, with its own as well:
  *   roleSends      a role sends customers the papers it can open
+ * and DOOR-1 (migration 0404), another of them, with its own as well:
+ *   roleForApps    a role is for an app that reads lists of the company
  * and SHOP-STOCK-1, no part of a design, asked by its own reads (migration 0306):
  *   lotExpiry      a date on a lot, and a yes with a reason for an expired one
  *   pickList       one list by place of what is to be taken next
@@ -461,6 +463,7 @@ export const STAFF_PARTS_OPENABLE = Object.freeze([
   'roleMonthPrepare',
   'rolePartiesAdd',
   'roleSends',
+  'roleForApps',
   'lotExpiry',
   'pickList',
   'directDelivery',
@@ -473,6 +476,8 @@ export type StaffPart = (typeof STAFF_PARTS_OPENABLE)[number];
 export const ROLE_TICK_PARTS: Readonly<Partial<Record<RoleChoice, StaffPart>>> =
   Object.freeze({
     addParties: 'rolePartiesAdd',
+    app: 'roleForApps',
+    appShared: 'roleForApps',
     makePapers: 'rolePapers',
     ownResult: 'ownResult',
     prepareMonth: 'roleMonthPrepare',

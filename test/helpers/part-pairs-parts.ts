@@ -2338,7 +2338,9 @@ part(
           `${NS}:permission.${JOB}_read`,
           `${NS}:permission.legal_entity_read`,
         ],
-        ticks: ROLE_CHOICES,
+        ticks: ROLE_CHOICES.filter(
+          (tick) => tick !== 'app' && tick !== 'appShared',
+        ),
       },
     );
     assert.equal(composed.status, 'proposed', JSON.stringify(composed));

@@ -11,8 +11,10 @@ import test from 'node:test';
 
 import {
   ROLE_CHOICES,
+  RoleChoicesSchema,
   ROLE_CHOICES_OPERATION_READER,
   ROLE_PAPERS_OPERATION_READER,
+  ROLE_APPS_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
   VersionedNormalizedApplicationPackageSchema,
   normalizeApplicationPackage,
@@ -62,6 +64,73 @@ const rendered = (from: unknown, to: unknown) =>
     to,
     storage: [],
   } as never).text;
+
+/** DOOR-1: two of them are of a role for an app, which has no other. */
+const FOR_PEOPLE = ROLE_CHOICES.filter(
+  (tick) => tick !== 'app' && tick !== 'appShared',
+);
+
+test('a role for an app reads, and has nothing that is for a person', () => {
+  const role = (choices: readonly RoleChoice[], permissions: string[]) => ({
+    kind: 'saveStaffRole',
+    role: {
+      roleKey: 'yard-planner',
+      label: 'Yard planner',
+      applicationPermissions: permissions,
+      choices,
+    },
+  });
+  for (const no of [['appShared'], ['app', 'openFiles'], ['app', 'customers']])
+    assert.equal(RoleChoicesSchema.safeParse(no).success, false, no.join());
+  const made = applyCustomizationPatches(authored, [
+    CustomizationPatchSchema.parse(
+      role(['app', 'appShared'], [read('item'), read('sales_order')]),
+    ),
+  ]);
+  assert.ok(made.status === 'applied', JSON.stringify(made));
+  // Its mark, and one for the type that no company owns.
+  assert.deepEqual(
+    roleChoiceGrants(normalizeApplicationPackage(made.authored), {
+      applicationPermissions: [read('item'), read('sales_order')],
+      choices: ['app', 'appShared'],
+    }),
+    [
+      [
+        'northstar.programs:permission.app_role',
+        'northstar.programs:scope.app_role',
+      ],
+      ['northstar.programs:permission.shared_read_item', `${ns}entity.item`],
+    ],
+  );
+  assert.ok(
+    postingOperationReaderFloors(
+      normalizeApplicationPackage(made.authored),
+    ).includes(ROLE_APPS_OPERATION_READER),
+  );
+  const text = rendered(definition, normalizeApplicationPackage(made.authored));
+  assert.match(text, /for an app of your company, never for a person/u);
+  assert.match(text, /every field, also those your company added/u);
+  const does = applyCustomizationPatches(authored, [
+    CustomizationPatchSchema.parse(
+      role(
+        ['app'],
+        [read('sales_order'), `${ns}permission.sales_order_create`],
+      ),
+    ),
+  ]);
+  assert.equal(does.status, 'refused');
+  assert.match(JSON.stringify(does), /A role for an app may only read/u);
+  const named = role(['app'], [read('sales_order')]);
+  assert.equal(
+    applyCustomizationPatches(authored, [
+      CustomizationPatchSchema.parse({
+        ...named,
+        role: { ...named.role, sharedNames: true },
+      }),
+    ]).status,
+    'refused',
+  );
+});
 
 test('a shared record shows the release’s own fields and never a cost', () => {
   for (const type of ['party', 'party_address', 'party_role', 'location'])
@@ -265,7 +334,7 @@ test('the approver reads who will see and do what, and which own fields stay hid
   assert.ok(own.status === 'applied', JSON.stringify(own));
   const before = normalizeApplicationPackage(own.authored);
   const added = applyCustomizationPatches(own.authored, [
-    changeOf(compose(ROLE_CHOICES)),
+    changeOf(compose(FOR_PEOPLE)),
   ]);
   assert.ok(added.status === 'applied', JSON.stringify(added));
   const after = normalizeApplicationPackage(added.authored);
@@ -323,10 +392,10 @@ test('the approver reads who will see and do what, and which own fields stay hid
   assert.doesNotMatch(text, /makes the PDF/u);
   assert.match(text, /a stock button this role may press/u);
   assert.match(text, /given again after each new field or report/u);
-  for (const tick of ROLE_CHOICES)
+  for (const tick of FOR_PEOPLE)
     assert.ok(
       text.includes(
-        roleChoiceOpens(after, tick, [read('sales_order')], ROLE_CHOICES),
+        roleChoiceOpens(after, tick, [read('sales_order')], FOR_PEOPLE),
       ),
       tick,
     );

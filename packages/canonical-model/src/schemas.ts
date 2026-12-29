@@ -4343,6 +4343,16 @@ export const RoleChoicesSchema = z
   .refine(
     (ticks) => !ticks.includes('sendPapers') || ticks.includes('makePapers'),
     { message: 'Who may send papers may open them' },
+  )
+  // DOOR-1: a role for an app has nothing that is for a person.
+  .refine((ticks) => !ticks.includes('appShared') || ticks.includes('app'), {
+    message: 'Only a role for an app reads what all companies share as one',
+  })
+  .refine(
+    (ticks) =>
+      !ticks.includes('app') ||
+      ticks.every((tick) => tick === 'app' || tick === 'appShared'),
+    { message: 'A role for an app has no tick that is for a person' },
   );
 
 const staffRoles = z
@@ -4381,6 +4391,14 @@ const staffRoles = z
           role.applicationPermissions !== 'all',
       ),
     { message: 'Only a role made of selected permissions sees shared names' },
+  )
+  .refine(
+    (roles) =>
+      roles.every(
+        ({ choices, sharedNames }) =>
+          !choices?.includes('app') || sharedNames === undefined,
+      ),
+    { message: 'A role for an app has nothing that is for a person' },
   )
   .refine(
     (roles) =>

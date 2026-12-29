@@ -20,6 +20,11 @@ import {
 } from './documents.js';
 import costInputs from './stock-cost-inputs.json' with { type: 'json' };
 import { isItemEntity, standardCostFieldIds } from './item-costs.js';
+import {
+  APP_ROLE_GRANT,
+  programSharedReadPermissionId,
+} from './program-rights.js';
+import { sharedReads } from './shared-names.js';
 
 type Json = unknown;
 
@@ -27,6 +32,8 @@ type Json = unknown;
 export const ROLE_CHOICES = [
   'addFiles',
   'addParties',
+  'app',
+  'appShared',
   'customers',
   'items',
   'locations',
@@ -46,6 +53,9 @@ export const ROLE_CHOICES_OPERATION_READER = 226;
 export const ROLE_PAPERS_OPERATION_READER = 268;
 /** ROLE-SEND-1: nor the tick for sending them to customers. */
 export const ROLE_SENDS_OPERATION_READER = 273;
+/** DOOR-1: nor that a role is for an app, and would give it to a person.
+ * Provisional; renumbered at integration. */
+export const ROLE_APPS_OPERATION_READER = 292;
 
 const MARK = 'northstar.roles:permission.';
 /** Stock at cost, taken and put back by a person who is not shown the cost. */
@@ -482,6 +492,13 @@ export function declaresPartiesAdd(definition: Json): boolean {
   );
 }
 
+/** DOOR-1: true when any staff role of the package is for an app. */
+export function declaresRoleApps(definition: Json): boolean {
+  return rows(definition, 'staffRoles').some(
+    ({ choices }) => Array.isArray(choices) && choices.includes('app'),
+  );
+}
+
 /** ROLE-SEND-1: true when any staff role may send papers by a tick. */
 export function declaresRoleSends(definition: Json): boolean {
   return rows(definition, 'staffRoles').some(
@@ -565,6 +582,11 @@ export function roleChoiceGrants(
       STOCK_COST_UNSEEN_RESOURCE_ID,
     ]);
   if (has('ownResult')) grants.push(OWN_RESULT_GRANT);
+  if (has('app')) grants.push(APP_ROLE_GRANT);
+  if (has('appShared'))
+    for (const { entityId } of sharedReads(definition, applicationPermissions))
+      if (reads.has(entityId))
+        grants.push([programSharedReadPermissionId(entityId), entityId]);
   // A role that may not see contacts whole adds none.
   for (const tick of PRESS_TICK_NAMES)
     if (has(tick) && (tick !== 'addParties' || has('customers')))

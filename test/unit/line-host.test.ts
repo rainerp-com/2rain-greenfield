@@ -91,6 +91,7 @@ import {
 import {
   ROLE_PAPERS_OPERATION_READER,
   ROLE_SENDS_OPERATION_READER,
+  ROLE_APPS_OPERATION_READER,
 } from '../../packages/canonical-model/src/role-choices.js';
 import { COMPANY_RULE_OPERATION_READER } from '../../packages/canonical-model/src/company-rule.js';
 import {
@@ -509,6 +510,8 @@ test('an older runtime refuses a release that adds the hours of lines, by its nu
     OWN_RIGHT_ACTION_SURFACE_READER,
     // ROLE-SEND-1, in the family of operations.
     ROLE_SENDS_OPERATION_READER,
+    // DOOR-1, in the family of operations.
+    ROLE_APPS_OPERATION_READER,
     // INTERCO-BILL-1, in the family of operations.
     OWN_COMPANY_BILLS_OPERATION_READER,
     TICK_ACTIONS_OPERATION_READER,

@@ -114,6 +114,19 @@ DO $$ DECLARE x record; BEGIN
     ('platform', 'connection_add', 'north_star_internal.connection_guard(scope_company,''manage'')', 'north_star_internal.connection_owner(scope_company)'),
     ('platform', 'connection_set_status', 'PERFORM north_star_internal.connection_guard(scope_company,''manage'');',
       'PERFORM north_star_internal.connection_may_turn(scope_company, next_status);'),
+    -- A role for an app (1c): two more ticks, with the yes of its own for staff. The
+    -- twin of the grants is `roleChoiceGrants` (role-choices.ts).
+    ('north_star_internal', 'staff_choice_grants', '    -- ROLE-SHARED-1: a role that may not see contacts whole adds none.',
+      '    -- DOOR-1: the mark of a role for an app, and one for each read type that no company owns.
+    UNION SELECT ''northstar.programs:permission.app_role'',''northstar.programs:scope.app_role'' FROM ticks WHERE t ? ''app''
+    UNION SELECT ''northstar.programs:permission.shared_read_''||split_part(read.id,'':entity.'',2),read.id FROM read CROSS JOIN ticks WHERE t ? ''appShared''
+      AND EXISTS (SELECT FROM jsonb_array_elements(coalesce(definition->''queries'',''[]'')) q WHERE q #>> ''{sourceEntity,targetId}''=read.id
+        AND q->>''lifecycle'' IS DISTINCT FROM ''retired'' AND NOT q ? ''legalEntityScope''
+        AND role->''applicationPermissions'' ? (q #>> ''{permission,targetId}''))
+    -- ROLE-SHARED-1: a role that may not see contacts whole adds none.'),
+    ('north_star_internal', 'staff_part_waits', '      -- ROLE-SEND-1: and so does sending them, also where papers are open.',
+      '      (''roleForApps'',jsonb_path_exists(change,''$.role.choices[*] ? (@ == "app" || @ == "appShared")'')),
+      -- ROLE-SEND-1: and so does sending them, also where papers are open.'),
     -- Two checks of scope that name the logins they hold to their own scope.
     ('north_star_internal', 'inventory_business_period', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'','),
     ('north_star_internal', 'advance_semantic_aggregate_generation', '''north_star_runtime'',', '''north_star_runtime'', ''north_star_program'',')
