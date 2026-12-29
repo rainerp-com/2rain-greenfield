@@ -67,6 +67,11 @@
           "file": "test/postgres/paper-record.test.ts",
           "name": "lines that do not add up to the paper’s total are told, ours stays",
           "expected": "doubts|ready|status"
+        },
+        {
+          "file": "test/postgres/paper-record.test.ts",
+          "name": "every line is linked, and the sums of paper and design agree",
+          "expected": "doubts|ready|status"
         }
       ]
     },
