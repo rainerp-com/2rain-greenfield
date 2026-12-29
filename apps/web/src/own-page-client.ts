@@ -228,8 +228,7 @@ export const OWN_PAGE_SCRIPT = String.raw`(() => {
       naming(at.pathname + at.search);
       aside.querySelector('[data-own-whole]').href = at.pathname + at.search;
     }
-    // A step that asks once more: nothing of it is saved yet.
-    if (sentTyped && view.document.querySelector('[data-confirmation-step], button[name="tickStep"][value="press"]')) view.northstarStillTyped?.();
+    if (sentTyped) view.northstarStillTyped?.();
     sentTyped = false;
     opened();
     view.focus();
@@ -510,10 +509,13 @@ export const OWN_FRAME_SCRIPT = String.raw`(() => {
   if (!page || document.documentElement.hasAttribute('data-own-away')) return;
   let typed = false;
   let waiting = false;
+  let had = false;
   const refused = () => document.querySelector('[data-form-error-summary], form[method=post] [aria-invalid="true"]') !== null;
   const goesOn = () => document.querySelector('form[data-step-go-on]') !== null;
   window.northstarTyped = () => typed;
-  window.northstarStillTyped = () => { typed = true; };
+  // A step that asks once more: what was typed before it is not saved yet.
+  const asksAgain = () => document.querySelector('[data-confirmation-step], [data-task-prepared], button[name="tickStep"][value="press"]') !== null;
+  window.northstarStillTyped = () => { typed = refused() || asksAgain(); };
   window.northstarGoesOn = goesOn;
   typed = refused();
   const mark = (event) => { if (event.target.closest?.('form')?.method === 'post' || event.target.form?.method === 'post') typed = true; };
@@ -536,8 +538,7 @@ export const OWN_FRAME_SCRIPT = String.raw`(() => {
     const form = event.target;
     if (native || !(form instanceof HTMLFormElement) || form.method === 'dialog') return;
     const to = new URL(form.action, location.href);
-    const had = typed;
-    if (form.method === 'post') { typed = false; }
+    if (form.method === 'post') { had = typed; typed = false; }
     if (event.defaultPrevented) {
       if (form.method === 'post') { waiting = true; page.sent(had); }
       return;
@@ -559,7 +560,7 @@ export const OWN_FRAME_SCRIPT = String.raw`(() => {
     if (!waiting) return;
     if (document.querySelector('form[aria-busy="true"]')) { setTimeout(settled, 50); return; }
     waiting = false;
-    typed = refused();
+    typed = refused() || (had && asksAgain());
     page.answered(goesOn());
   };
   const ask = window.fetch.bind(window);
