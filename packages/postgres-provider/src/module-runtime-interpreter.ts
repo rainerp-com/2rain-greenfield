@@ -407,6 +407,8 @@ import {
 import {
   REPORT_READER_POLICY,
   reportCsv,
+  reportFilterWords,
+  reportRows,
   reportHash,
   reportPage,
   voidPapersLeftOut,
@@ -417,7 +419,17 @@ import {
   type ReportResult,
 } from '../../runtime/src/declared-report.js';
 import type { SourceReport } from '../../canonical-model/src/source-report-body.js';
-import { sourceReportCsv } from '../../runtime/src/source-report.js';
+import {
+  periodWords,
+  saidWith,
+  sourceReportRows,
+} from '../../runtime/src/source-report.js';
+import {
+  dayCell,
+  excelFile,
+  momentCell,
+} from '../../runtime/src/excel-file.js';
+import { csvOfCells } from '../../runtime/src/report-csv-cell.js';
 import {
   runSourceReport,
   sourceReadable,
@@ -1654,8 +1666,25 @@ export class PostgresModuleRuntimeInterpreter
     }
     // The file holds what the page showed; when that changed, look again.
     if (input.export.resultDigest !== resultDigest) return { kind: 'refresh' };
-    const bytes = sourceReportCsv(engine, page, input.company);
-    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    const rows = sourceReportRows(engine, page, input.company);
+    const written = csvOfCells(rows);
+    // One limit for both files: what a CSV may hold, an Excel file holds too.
+    if (Buffer.byteLength(written) > limits.bytes) return { kind: 'narrow' };
+    const bytes =
+      input.export.format === 'xlsx'
+        ? excelFile({
+            title: report.label,
+            rows,
+            about: [
+              ['Made', page.made],
+              ...page.times.map((_, at) => ['Period', periodWords(page, at)]),
+              ...(page.times.length
+                ? []
+                : [['As it is on', dayCell(page.today)]]),
+              ...saidWith(page).map((words) => ['Note', words]),
+            ],
+          })
+        : written;
     return this.#issueReportCsv(request, bytes, verifyAuthority, {
       source: engine.source.sourceId,
       times: page.times,
@@ -1883,13 +1912,30 @@ export class PostgresModuleRuntimeInterpreter
         ? page
         : { kind: 'narrow' };
     }
-    const bytes = reportCsv(
-      report,
-      snapshot,
-      input.company,
-      voidPapersLeftOut(report, input),
-    );
-    if (Buffer.byteLength(bytes) > limits.bytes) return { kind: 'narrow' };
+    const voidLeftOut = voidPapersLeftOut(report, input);
+    const written = reportCsv(report, snapshot, input.company, voidLeftOut);
+    if (Buffer.byteLength(written) > limits.bytes) return { kind: 'narrow' };
+    const { zone } = snapshot.horizon;
+    const bytes =
+      input.export.format === 'xlsx'
+        ? excelFile({
+            title: report.label,
+            rows: reportRows(
+              report,
+              snapshot,
+              input.company,
+              voidLeftOut,
+              (instant) => momentCell(instant, zone),
+            ),
+            about: [
+              ['Business date', dayCell(snapshot.horizon.businessDate)],
+              ['Made', momentCell(snapshot.horizon.readInstant, zone)],
+              ['Times', zone],
+              ...reportFilterWords(report, used),
+              ...Object.values(moved).map(({ said }) => ['Note', said]),
+            ],
+          })
+        : written;
     const issued = { ...request, input: used };
     return this.#issueReportCsv(issued, bytes, verifyAuthority, {
       measures: report.revision.body.measures.map((m) => m.measureId),
@@ -1903,7 +1949,7 @@ export class PostgresModuleRuntimeInterpreter
   /** The file is handed over only once its receipt is stored. */
   async #issueReportCsv(
     { view, input, report, remaining }: GroupedExecution,
-    bytes: string,
+    bytes: string | Buffer,
     verifyAuthority: (client: PoolClient) => Promise<void>,
     counted: Readonly<Record<string, unknown>>,
   ): Promise<ReportResult> {
@@ -1923,7 +1969,7 @@ export class PostgresModuleRuntimeInterpreter
             : input.parameters,
         ),
         ...counted,
-        format: 'csv',
+        format: typeof bytes === 'string' ? 'csv' : 'xlsx',
         byteCount: Buffer.byteLength(bytes),
         outputDigest: digest,
       }).map(([k, value]) => [k, classified('INTERNAL', value)]),
@@ -1972,7 +2018,9 @@ export class PostgresModuleRuntimeInterpreter
       verifyAuthority,
     );
     remaining();
-    return { kind: 'csv', bytes, receiptId };
+    return typeof bytes === 'string'
+      ? { kind: 'csv', bytes, receiptId }
+      : { kind: 'xlsx', bytes, receiptId };
   }
 
   async executeAggregate(

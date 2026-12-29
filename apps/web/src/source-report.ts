@@ -22,6 +22,7 @@ import type {
 } from '../../../packages/runtime/src/declared-report.js';
 import type { SourceReport } from '../../../packages/canonical-model/src/source-report-body.js';
 import {
+  periodWords,
   daysAskedBy,
   saidWith,
   type SourceReportPage,
@@ -110,15 +111,6 @@ function figure(one: SourceCell, withUnit: boolean): string {
     : '';
   return `${said.join('<br>')}${unknown}`;
 }
-
-const periodWords = (page: SourceReportPage, at: number) => {
-  const period = page.times[at];
-  return !period
-    ? page.today
-    : page.at === 'day'
-      ? period.through
-      : `${period.from} to ${period.through}`;
-};
 
 type RecordHref = (record: SourceRecord) => string | null;
 function partHtml(
@@ -292,7 +284,7 @@ export function sourceReportHtml(
   url: URL,
   /** The name of the company, for paper. */
   company: string,
-  answer: Exclude<ReportResult, { kind: 'csv' }>,
+  answer: Exclude<ReportResult, { kind: 'csv' | 'xlsx' }>,
   canExport: boolean,
   /** Where a record a name stands for has its page, if it has one. */
   hrefOf: RecordHref = () => null,
@@ -387,6 +379,8 @@ export function sourceReportHtml(
   const csv = new URLSearchParams(kept);
   csv.set('export', 'csv');
   csv.set('result', page.resultDigest);
+  const excel = new URLSearchParams(csv);
+  excel.set('export', 'xlsx');
   const empty = page.parts.every((part) =>
     part.rows.every((row) => row.kind === 'total'),
   );
@@ -406,7 +400,7 @@ export function sourceReportHtml(
       .map((one) => `<li>${h(one)}</li>`)
       .join('')}</ul></details></div>${
       canExport
-        ? `<a download href="/?${h(csv.toString())}">Export CSV</a>`
+        ? `<a download href="/?${h(csv.toString())}">Export CSV</a> <a download href="/?${h(excel.toString())}">Export Excel</a>`
         : ''
     }`,
   );

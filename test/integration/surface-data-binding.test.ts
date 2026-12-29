@@ -10377,7 +10377,8 @@ test('PURCHASING-PARITY: Expected receipts sums, counts and marks late orders in
   );
   assert.equal(exported.statusCode, 200);
   const rows = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(
@@ -10894,7 +10895,8 @@ test('ORDER-PARITY: order Lists sum their lines, link each row to its work, and 
   );
   assert.equal(exported.statusCode, 200);
   const csv = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(
@@ -11483,7 +11485,8 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
   );
   assert.equal(exported.statusCode, 200);
   const csv = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(
@@ -11577,7 +11580,8 @@ test('SUPPLY-WARNINGS: the Sales orders List counts Blocked by supply and Reserv
     assert.equal(file.statusCode, 200);
     assert.ok(
       file
-        .download!.body.split('\r\n')
+        .download!.body.toString()
+        .split('\r\n')
         .some((line) => /^SO-SHORT,.*,14,0,14,,CAD$/u.test(line)),
     );
     const refusedFile = await renderSurfaceRuntimeWithData(
@@ -14829,7 +14833,8 @@ test('REPLENISHMENT: Stock by item and the Buying worklist add up each item in o
   );
   assert.equal(exported.statusCode, 200);
   const rows = exported
-    .download!.body.replace(/^\uFEFF/u, '')
+    .download!.body.toString()
+    .replace(/^\uFEFF/u, '')
     .trimEnd()
     .split('\r\n');
   assert.equal(

@@ -434,6 +434,7 @@ import {
   readTaxReportAsk,
   TAX_REPORT_TITLE,
   taxReportCsv,
+  taxReportRows,
   taxReportHref,
   type TaxReportGateway,
 } from './tax-report.js';
@@ -549,11 +550,13 @@ import {
   declaredViewFilters,
   csvSheet,
   declaredListCsv,
+  declaredListTable,
   exportFileName,
   figureBandLabel,
   moneyText,
   ONLY_RECORDS,
   orderedColumns,
+  orderedFilters,
   orderedViews,
   readDeclaredListState,
   viewNeedsProgress,
@@ -561,7 +564,17 @@ import {
   withheldProgressQuery,
   withheldSupplyQuery,
   type DeclaredListState,
+  type FieldPresenter,
 } from './list-declaration.js';
+import { fieldFileCell } from './field-value-format.js';
+import {
+  dayCell,
+  EXCEL_CONTENT_TYPE,
+  excelFile,
+  figureCell,
+  fileText,
+  momentCell,
+} from '../../../packages/runtime/src/excel-file.js';
 import {
   missingWords,
   NAME_NOT_SHOWN,
@@ -903,6 +916,7 @@ import {
 import { hasSource } from '../../../packages/canonical-model/src/source-list.js';
 import {
   engineColumnsOf,
+  engineFileCell,
   engineRowsWritten,
   hiddenInList,
   mayOpenList,
@@ -1029,8 +1043,8 @@ export interface SurfaceRuntimeResponse {
   readonly location?: string;
   /** A generated file (a declared List's export) instead of a page. */
   readonly download?: {
-    readonly body: string;
-    readonly contentType: 'text/csv; charset=utf-8';
+    readonly body: string | Buffer;
+    readonly contentType: 'text/csv; charset=utf-8' | typeof EXCEL_CONTENT_TYPE;
     readonly fileName: string;
   };
   /** TASKS-SURVIVE-1: HttpOnly same-site cookies to set (a Task's token). */
@@ -3453,14 +3467,21 @@ async function renderSurfaceRuntimeWithDataInContext(
     }
     const answer = await gateways.queryGateway.invokeGrouped(view, request);
     if (answer.kind === 'unavailable') return unavailable();
-    if (answer.kind === 'csv')
+    if (answer.kind === 'csv' || answer.kind === 'xlsx')
       return {
         statusCode: 200,
         html: '',
         download: {
           body: answer.bytes,
-          contentType: 'text/csv; charset=utf-8',
-          fileName: exportFileName(selection.selected.label, new Date()),
+          contentType:
+            answer.kind === 'csv'
+              ? 'text/csv; charset=utf-8'
+              : EXCEL_CONTENT_TYPE,
+          fileName: exportFileName(
+            selection.selected.label,
+            new Date(),
+            answer.kind,
+          ),
         },
       };
     if (overSource)
@@ -3650,7 +3671,8 @@ async function renderSurfaceRuntimeWithDataInContext(
           state: readDeclaredListState(selection.selected.list, url),
         }
       : null;
-  if (declaredList && url.searchParams.get('export') === 'csv') {
+  const exportKind = url.searchParams.get('export');
+  if (declaredList && (exportKind === 'csv' || exportKind === 'xlsx')) {
     return exportDeclaredList(
       view,
       selection.selected,
@@ -3658,8 +3680,9 @@ async function renderSurfaceRuntimeWithDataInContext(
       declaredList.list,
       declaredList.state,
       url,
-      gateways.queryGateway,
+      gateways,
       declaredList.now,
+      exportKind,
     );
   }
   const draftId = url.searchParams.get(DRAWING_DRAFT);
@@ -8916,9 +8939,11 @@ async function exportDeclaredList(
   list: SurfaceList,
   state: DeclaredListState,
   url: URL,
-  queryGateway: SemanticQueryGateway,
+  gateways: SurfaceRuntimeGateways,
   now: Date,
+  kind: 'csv' | 'xlsx',
 ): Promise<SurfaceRuntimeResponse> {
+  const { queryGateway } = gateways;
   const source = sourceOfList(view, list);
   if (source === null)
     return renderApplicationDiagnostic(422, { code: 'LIST_SOURCE_GONE' });
@@ -8979,49 +9004,123 @@ async function exportDeclaredList(
     return renderApplicationDiagnostic(422, { code: 'QUERY_UNAVAILABLE' });
   if (coverage.hasMore || coverage.returnedCount !== coverage.totalCount)
     return renderApplicationDiagnostic(422, { code: 'LIST_EXPORT_OVER_LIMIT' });
+  const records = engine.length
+    ? engineRowsWritten(engine, result.records, {
+        file: new Set(
+          orderedColumns(list, state.viewId).map(({ field }) => field),
+        ),
+      })
+    : result.records;
+  const addressIds = new Set(
+    AddressProjectionSchema.safeParse(
+      view.projections.connector?.payload,
+    ).data?.bindings.map((b) => b.fieldId),
+  );
+  const present: FieldPresenter = (record, fieldId, value) => {
+    // A band's value is a code; its declared label is what it means.
+    const band = figureBandLabel(list, fieldId, value);
+    if (band !== null) return band;
+    return valueInFile(view, record, fieldId, value);
+  };
+  const told = {
+    onePage: new Set(
+      engine.flatMap(({ columnId, known }) =>
+        known === 'shown' ? [columnId] : [],
+      ),
+    ),
+    partly: coverage.partly === true,
+    notAll: missingWords(coverage, source?.answersText),
+    untold: coverage.untold,
+    reaches: coverage.reaches,
+    workedOut: coverage.workedOut,
+  };
+  let body: string | Buffer;
+  if (kind === 'csv')
+    body = declaredListCsv(
+      list,
+      records,
+      present,
+      state.viewId,
+      addressIds,
+      withheld.labels,
+      told,
+    );
+  else {
+    const company =
+      legalEntitySelectionForSurface(binding, url)[0] ??
+      url.searchParams.get('company');
+    const zone =
+      (await gateways.pressTold?.zoneOf(view, company ?? null)) ?? null;
+    const table = declaredListTable(
+      list,
+      records,
+      present,
+      state.viewId,
+      addressIds,
+      withheld.labels,
+      told,
+      (column, record, words) => {
+        const declared = engine.find((one) => one.columnId === column.field);
+        if (declared)
+          return engineFileCell(declared, record.values, words, zone);
+        const value = record.values[column.field];
+        return column.reference ||
+          value === undefined ||
+          figureBandLabel(list, column.field, value) !== null
+          ? words
+          : fieldFileCell(view, record, column.field, value, words, zone);
+      },
+    );
+    const companyName = company
+      ? (await openAccountsCompanies(view, queryGateway)).find(
+          ({ recordId }) => recordId === company,
+        )?.label
+      : undefined;
+    body = excelFile({
+      title: surface.label,
+      rows: [
+        table.head,
+        ...table.rows.map((row) => row.cells()),
+        ...table.notes.map((note) => [note]),
+      ],
+      about: [
+        ...(companyName ? [['Company', companyName]] : []),
+        ['Made', momentCell(now.toISOString(), zone)],
+        ['Times', zone ?? 'UTC'],
+        ...narrowedBy(list, state),
+        ['Rows', figureCell(String(table.rows.length))],
+        ...table.notes.map((note) => ['Note', note]),
+      ],
+    });
+  }
   return Object.freeze({
     download: Object.freeze({
-      body: declaredListCsv(
-        list,
-        engine.length
-          ? engineRowsWritten(engine, result.records, {
-              file: new Set(
-                orderedColumns(list, state.viewId).map(({ field }) => field),
-              ),
-            })
-          : result.records,
-        (record, fieldId, value) => {
-          // A band's value is a code; its declared label is what it means.
-          const band = figureBandLabel(list, fieldId, value);
-          if (band !== null) return band;
-          return valueInFile(view, record, fieldId, value);
-        },
-        state.viewId,
-        new Set(
-          AddressProjectionSchema.safeParse(
-            view.projections.connector?.payload,
-          ).data?.bindings.map((b) => b.fieldId),
-        ),
-        withheld.labels,
-        {
-          onePage: new Set(
-            engine.flatMap(({ columnId, known }) =>
-              known === 'shown' ? [columnId] : [],
-            ),
-          ),
-          partly: coverage.partly === true,
-          notAll: missingWords(coverage, source?.answersText),
-          untold: coverage.untold,
-          reaches: coverage.reaches,
-          workedOut: coverage.workedOut,
-        },
-      ),
-      contentType: 'text/csv; charset=utf-8' as const,
-      fileName: exportFileName(surface.label, now),
+      body,
+      contentType:
+        kind === 'csv'
+          ? ('text/csv; charset=utf-8' as const)
+          : EXCEL_CONTENT_TYPE,
+      fileName: exportFileName(surface.label, now, kind),
     }),
     html: '',
     statusCode: 200,
   });
+}
+
+/** What narrows a list, in the words of its own controls. */
+function narrowedBy(list: SurfaceList, state: DeclaredListState): string[][] {
+  const view = list.views.find((one) => one.viewId === state.viewId);
+  return [
+    ...(view ? [['View', view.label]] : []),
+    ...(state.search ? [['Search', state.search]] : []),
+    ...orderedFilters(list).flatMap((filter) => {
+      const value = state.filterValues[filter.filterId];
+      const option = filter.options.find((one) => one.value === value);
+      return option ? [[filter.label, option.label]] : [];
+    }),
+    ...(state.only ? [['Only', 'the records you chose']] : []),
+    ...(state.includeArchived ? [['Archived records', 'Included']] : []),
+  ];
 }
 
 /**
@@ -12873,17 +12972,29 @@ async function submitStepButton(
       to.searchParams.set(COUNT, `${count.field}:${scannedText(count)}`);
     return { html: '', statusCode: 303, location: to.pathname + to.search };
   }
-  if (answer.kind === 'done' && answer.file)
+  if (answer.kind === 'done' && answer.file) {
+    const { name, rows } = answer.file;
+    const excel = submission.fileFormat === 'xlsx';
+    const plain = name.replace(/\.csv$/u, '');
     return Object.freeze({
       // A spreadsheet reads the names right only with the mark in front.
-      download: Object.freeze({
-        body: `\uFEFF${csvSheet(answer.file.rows)}`,
-        contentType: 'text/csv; charset=utf-8' as const,
-        fileName: answer.file.name,
-      }),
+      download: Object.freeze(
+        excel
+          ? {
+              body: excelFile({ title: plain, rows, about: [] }),
+              contentType: EXCEL_CONTENT_TYPE,
+              fileName: `${plain}.xlsx`,
+            }
+          : {
+              body: `\uFEFF${csvSheet(rows.map((row) => row.map(fileText)))}`,
+              contentType: 'text/csv; charset=utf-8' as const,
+              fileName: name,
+            },
+      ),
       html: '',
       statusCode: 200,
     });
+  }
   await loadShellMenu(view, gateways);
   const { title, html, status } = stepPage(answer, asked, {
     url: url.pathname + url.search,
@@ -19297,24 +19408,44 @@ export async function renderTaxReport(
     const surface = recordSurface(type);
     return surface ? entityLabel(surface) : 'Document';
   };
-  if (ask.output === 'csv' && answer?.kind === 'report')
+  if (
+    (ask.output === 'csv' || ask.output === 'xlsx') &&
+    answer?.kind === 'report'
+  ) {
+    const named = companies.find((c) => c.recordId === company)?.label ?? '';
+    const written = [answer, named, typeName, ask.behind] as const;
+    const { from, through, readInstant, zone } = answer.meta;
     return Object.freeze({
       download: Object.freeze({
-        body: taxReportCsv(
-          answer,
-          companies.find((c) => c.recordId === company)?.label ?? '',
-          typeName,
-          ask.behind,
-        ),
-        contentType: 'text/csv; charset=utf-8' as const,
+        ...(ask.output === 'csv'
+          ? {
+              body: taxReportCsv(...written),
+              contentType: 'text/csv; charset=utf-8' as const,
+            }
+          : {
+              body: excelFile({
+                title: TAX_REPORT_TITLE,
+                rows: taxReportRows(...written),
+                about: [
+                  ['Company', named],
+                  ['From', dayCell(from)],
+                  ['Through', dayCell(through)],
+                  ['Made', momentCell(readInstant, zone)],
+                  ['Times', zone],
+                ],
+              }),
+              contentType: EXCEL_CONTENT_TYPE,
+            }),
         fileName: exportFileName(
-          `${TAX_REPORT_TITLE} ${answer.meta.from} ${answer.meta.through}`,
-          new Date(answer.meta.readInstant),
+          `${TAX_REPORT_TITLE} ${from} ${through}`,
+          new Date(readInstant),
+          ask.output,
         ),
       }),
       html: '',
       statusCode: 200,
     });
+  }
   const { title, html } = taxReportBody(ask, answer, companies, {
     typeName,
     link: (type, recordId) => {

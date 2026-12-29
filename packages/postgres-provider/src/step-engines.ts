@@ -19,6 +19,7 @@
  * `commitConfirmedSteps`: all of a list or none, an imported record with its
  * step. An entry that goes on in parts never does: it commits by itself.
  */
+import type { FileCell } from '../../runtime/src/excel-file.js';
 import type { Pool } from 'pg';
 
 import {
@@ -241,7 +242,8 @@ export interface StepDone {
    * It is whole, or the act was refused. */
   readonly file?: {
     readonly name: string;
-    readonly rows: readonly (readonly string[])[];
+    /** A cell says what it is, so the file can be CSV or Excel. */
+    readonly rows: readonly (readonly FileCell[])[];
   };
 }
 /** Something the run will hold, said beforehand. Whoever runs several acts in
@@ -277,6 +279,8 @@ export type StepLock =
 export interface StepReading {
   readonly kind: 'review';
   readonly parts: readonly StepPart[];
+  /** The act answers with a file: the person says which kind with the yes. */
+  readonly givesFile?: true;
   /** Everything the yes is given to, in canonical values. */
   readonly agreed: unknown;
   /** What the run locks; null where it cannot be said beforehand, and then the
@@ -532,6 +536,7 @@ export type StepAnswer =
       readonly parts: readonly StepPart[];
       readonly digest: string;
       readonly proof: string | null;
+      readonly givesFile?: true;
     })
   | (Named &
       Omit<StepDone, 'carry'> & {
@@ -1633,6 +1638,7 @@ export function createStepButtonGateway(options: {
       parts: seen.parts,
       digest: digestOf(view, button, press, answers, seen.agreed),
       proof: seen.proof?.() ?? null,
+      ...(seen.givesFile && { givesFile: true as const }),
     };
   }
 

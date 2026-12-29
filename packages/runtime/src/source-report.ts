@@ -20,7 +20,8 @@ import type {
   SourceReportPart,
   SourceReportRow,
 } from '../../canonical-model/src/source-report-read.js';
-import { csvCell } from './report-csv-cell.js';
+import { dayCell, figureCell, type FileCell } from './excel-file.js';
+import { csvOfCells } from './report-csv-cell.js';
 import { isReportDay } from './report-period.js';
 
 export interface SourceReportPage {
@@ -136,17 +137,39 @@ const KIND_WORDS = {
   group: 'Row',
 } as const;
 
+/** A period as the page and its files name it. */
+export const periodWords = (page: SourceReportPage, at: number) => {
+  const period = page.times[at];
+  return !period
+    ? page.today
+    : page.at === 'day'
+      ? period.through
+      : `${period.from} to ${period.through}`;
+};
+
 /** The report as a file: every figure of the page, one row for each. */
-export function sourceReportCsv(
+export const sourceReportCsv = (
+  ...args: Parameters<typeof sourceReportRows>
+): string => csvOfCells(sourceReportRows(...args));
+
+/** The same, row by row, with what each value is. */
+export function sourceReportRows(
   { choices, source }: SourceReport,
   page: SourceReportPage,
   company: string,
-): string {
+): FileCell[][] {
   const label = (id: string) => sourceColumn(source, id).label;
   const names =
     choices.rows.kind === 'by'
       ? choices.rows.columns.map((c) => c.label ?? label(c.columnId))
       : ['Line'];
+  // EXCEL-OUT-1: a key that is a day is a day in the file.
+  const dated =
+    choices.rows.kind === 'by'
+      ? choices.rows.columns.map(
+          (c) => sourceColumn(source, c.columnId).value.kind === 'date',
+        )
+      : [];
   const header = [
     'Row',
     'Company',
@@ -160,10 +183,9 @@ export function sourceReportCsv(
     ]),
   ];
   const at = (period: SourcePeriod | undefined) => [
-    period?.from ?? '',
-    period?.through ?? page.today,
+    dayCell(period?.from ?? null),
+    dayCell(period?.through ?? page.today),
   ];
-  const numeric = (text: string) => ({ text, numeric: true });
   const cells = (row: SourceReportRow, index: number) => {
     // A figure in two currencies takes two rows; nothing is added together.
     const deep = Math.max(
@@ -171,28 +193,17 @@ export function sourceReportCsv(
       ...row.cells[index]!.map((cell) => cell.amounts.length),
     );
     return Array.from({ length: deep }, (_, i) =>
-      row.cells[index]!.flatMap((cell) => [
-        numeric(
-          cell.hidden && !i
-            ? 'Not shown to you'
-            : (cell.amounts[i]?.value ?? ''),
-        ),
+      row.cells[index]!.flatMap((cell): FileCell[] => [
+        cell.hidden && !i
+          ? 'Not shown to you'
+          : figureCell(cell.amounts[i]?.value ?? null, cell.amounts[i]?.per),
         cell.amounts[i]?.per ?? '',
-        numeric(i ? '' : String(cell.unknown)),
+        figureCell(i ? null : String(cell.unknown)),
       ]),
     );
   };
-  const text: string[] = [];
-  const push = (
-    row: readonly (string | { text: string; numeric: boolean })[],
-  ) =>
-    text.push(
-      row
-        .map((c) =>
-          typeof c === 'string' ? csvCell(c) : csvCell(c.text, c.numeric),
-        )
-        .join(','),
-    );
+  const rows: FileCell[][] = [];
+  const push = (row: FileCell[]) => rows.push(row);
   push(header);
   const blanks = (count: number) => Array.from({ length: count }, () => '');
   const note = (words: string, period: SourcePeriod | undefined) =>
@@ -213,18 +224,20 @@ export function sourceReportCsv(
             KIND_WORDS[row.kind],
             company,
             ...at(period),
-            ...row.keys.map((key) => key ?? ''),
+            ...row.keys.map((key, at) =>
+              dated[at] ? dayCell(key) : (key ?? ''),
+            ),
             ...line,
           ]);
         for (const one of row.bundles?.[index]?.listed ?? [])
           push([
             'Not sorted, one by one',
             company,
-            one.day ?? '',
-            one.day ?? '',
+            dayCell(one.day ?? null),
+            dayCell(one.day ?? null),
             `${source.together ? label(source.together.columnId) : ''} ${one.number}`,
             ...blanks(names.length - 1),
-            numeric(one.value),
+            figureCell(one.value, part.per),
             part.per ?? '',
             ...blanks(width - 6 - names.length),
           ]);
@@ -241,7 +254,7 @@ export function sourceReportCsv(
             ...at(period),
             one.keys?.map((key) => key ?? '').join(' ') ?? '',
             ...blanks(names.length - 1),
-            numeric(value),
+            figureCell(value, part.per),
             part.per ?? '',
             ...blanks(width - 6 - names.length),
           ]);
@@ -250,5 +263,5 @@ export function sourceReportCsv(
     });
   }
   for (const one of saidWith(page)) note(one, page.times[0]);
-  return `${text.join('\r\n')}\r\n`;
+  return rows;
 }

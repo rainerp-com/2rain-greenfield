@@ -10090,8 +10090,14 @@ function listExportControl(
   if (coverage.totalCount > input.exportLimit)
     return `<p class="list-export list-export--refused" data-list-export="over-limit">Export is limited to ${escapeHtml(String(input.exportLimit))} records; narrow the view to export.</p>`;
   const file = list.views.find((view) => view.viewId === state.viewId)?.file;
+  const link = (kind: 'csv' | 'xlsx', says: string) =>
+    `<a class="secondary-action list-${kind === 'csv' ? 'export' : 'excel'}" data-list-export="${kind}" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=${kind}`)}" download>${says}</a>`;
+  const count = ` (${escapeHtml(String(coverage.totalCount))})`;
+  // EXCEL-OUT-1: whatever leaves as CSV leaves as an Excel file too.
   return coverage.totalCount > 0
-    ? `<a class="secondary-action list-export" data-list-export="csv" href="${escapeHtml(`/?${declaredListParameters(state, base, { page: 1 }).toString()}&export=csv`)}" download>${file ? 'Download the file' : 'Export CSV'} (${escapeHtml(String(coverage.totalCount))})</a>`
+    ? link('csv', (file ? 'Download the file' : 'Export CSV') + count) +
+        // Short, and without the count again: the filter row stays one row.
+        link('xlsx', 'Excel')
     : '';
 }
 
@@ -11897,7 +11903,7 @@ export function taxReportBody(
     };
   return {
     title,
-    html: `<header><h1>${escapeHtml(title)}</h1><p>${facts}</p></header><p>${behind ? `<a href="${escapeHtml(taxReportHref({ ...at, behind: null }))}">${TAX_REPORT_TITLE}</a> · ` : ''}<a href="${escapeHtml(taxReportHref({ ...at, output: 'print' }))}">Print</a> · <a download href="${escapeHtml(taxReportHref({ ...at, output: 'csv' }))}">Export CSV</a></p>${behind ? '' : form + opened}${tie}${body}${guidance}`,
+    html: `<header><h1>${escapeHtml(title)}</h1><p>${facts}</p></header><p>${behind ? `<a href="${escapeHtml(taxReportHref({ ...at, behind: null }))}">${TAX_REPORT_TITLE}</a> · ` : ''}<a href="${escapeHtml(taxReportHref({ ...at, output: 'print' }))}">Print</a> · <a download href="${escapeHtml(taxReportHref({ ...at, output: 'csv' }))}">Export CSV</a> · <a download href="${escapeHtml(taxReportHref({ ...at, output: 'xlsx' }))}">Export Excel</a></p>${behind ? '' : form + opened}${tie}${body}${guidance}`,
   };
 }
 
@@ -12090,7 +12096,7 @@ export function groupedReportHtml(
   url: URL,
   /** As people call it. */
   company: string,
-  answer: Exclude<ReportResult, { kind: 'csv' }>,
+  answer: Exclude<ReportResult, { kind: 'csv' | 'xlsx' }>,
   canExport: boolean,
   /** REPORT-OPENS-1: what the report does with void papers, in words. */
   note = '',
@@ -12304,6 +12310,8 @@ export function groupedReportHtml(
   const csv = new URLSearchParams(base);
   csv.set('export', 'csv');
   csv.set('result', answer.resultDigest);
+  const excel = new URLSearchParams(csv);
+  excel.set('export', 'xlsx');
   return (
     '<section class="report-page">' +
     form +
@@ -12326,7 +12334,13 @@ export function groupedReportHtml(
     (answer.next
       ? '<a rel="next" href="' + href(next) + '">Next page</a>'
       : '') +
-    (canExport ? ' <a download href="' + href(csv) + '">Export CSV</a>' : '') +
+    (canExport
+      ? ' <a download href="' +
+        href(csv) +
+        '">Export CSV</a> <a download href="' +
+        href(excel) +
+        '">Export Excel</a>'
+      : '') +
     '</section>'
   );
 }

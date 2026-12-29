@@ -261,6 +261,8 @@ const BUTTON_INVENTORY: Record<string, Record<string, number>> = {
     // TIME-RULES-1: another act that has to come first, offered filled in.
     // BUTTON-ACTS-2: one more way back.
     '<button class="secondary-action">': 5,
+    // EXCEL-OUT-1: the yes of an act that answers with a file, as Excel.
+    '<button class="secondary-action" name="fileFormat" value="xlsx">': 1,
     '<button class="secondary-action" name="stepStage" value="edit" formnoval': 2,
   },
   'apps/web/src/surface-composition.ts': {
