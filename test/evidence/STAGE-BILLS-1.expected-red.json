@@ -329,7 +329,7 @@
     {
       "name": "sb-closed-in-sql",
       "claim": "Nor by the database, through a worker that does not ask.",
-      "file": "db/migrations/0409_stock_holds.sql",
+      "file": "db/migrations/0410_stock_holds.sql",
       "original": " || @.kind == \"rules\")",
       "replacement": ")",
       "test": {

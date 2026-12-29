@@ -72,6 +72,11 @@ import { bookingOwnerUsageReadModel } from './booking-owner-usage.js';
 import { createViewerGateway } from './work-log.js';
 import { createWorkflowAnswers } from './workflow-answers.js';
 import { workflowEngines } from './workflow-acts.js';
+import {
+  serveWorkflowClocks,
+  workflowClockEngines,
+} from './workflow-clock-acts.js';
+import { createWorkflowClocks } from './workflow-clocks.js';
 import { mayReadEngine } from './workflow-engine-reads.js';
 import { workflowReadsThen } from './workflow-read-then.js';
 import { createTimeClockGateway, timeEntriesReadModel } from './time-clock.js';
@@ -143,7 +148,10 @@ import {
   formReceipts,
   stepEngines,
 } from './step-engines.js';
-import { WORKFLOW_OPEN_SOURCE } from '../../canonical-model/src/workflow-sources.js';
+import {
+  WORKFLOW_CLOCK_PART,
+  WORKFLOW_OPEN_SOURCE,
+} from '../../canonical-model/src/workflow-sources.js';
 import { approvalAnswerEngines } from './approval-answers.js';
 import {
   APPROVAL_SOURCES,
@@ -1030,7 +1038,7 @@ export function composeServingGateways(
         elsewhere: (await workflowAnswers.open(view)).rows.filter(
           (one) =>
             one.company !== company ||
-            !partIds.includes(one.record.recordTypeId),
+            !partIds.includes(one.record?.recordTypeId ?? WORKFLOW_CLOCK_PART),
         ).length,
       }),
       // The same worklist and right as the record's page asks.
@@ -1169,6 +1177,10 @@ export function composeServingGateways(
     readStep: async (view, step) =>
       (await recordApprovals.readStep!(view as never, step)) ?? null,
   });
+  const workflowClocks = serveWorkflowClocks(
+    runtimePool,
+    createWorkflowClocks(runtimePool),
+  );
   // BUTTON-ACTS-1: every engine whose acts a company may put behind a button of
   // its own; the catalogue says what each is, this list only hands it over.
   const receipts = formReceipts(runtimePool);
@@ -1199,6 +1211,7 @@ export function composeServingGateways(
         recordMerges.landing(view as never, documents),
     }),
     ...workflowEngines(workflowAnswers),
+    ...workflowClockEngines(workflowClocks),
     lineCostMoveEngine({ ...acting, pool: runtimePool, queryGateway }),
     mergeDuplicateEngine({ merges: recordMerges, queryGateway, receipts }),
     lotEngine('dateLot', { lots: expiringLots, queryGateway }),

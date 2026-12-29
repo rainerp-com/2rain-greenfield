@@ -12,6 +12,7 @@ import {
   PostgresWorkflowExecution,
   type WorkflowBusinessClock,
 } from './workflow-execution.js';
+import { CLOCK_LANES, registerWorkflowClocks } from './workflow-clock.js';
 import { PostgresWorkflowGateway } from './workflow-gateway.js';
 import type { ModuleWriteInvariantProvider } from './module-write-invariants.js';
 
@@ -20,6 +21,7 @@ export class PostgresWorkflowWorker {
   readonly #consumer: PostgresWorkflowConsumer;
   readonly #execution: PostgresWorkflowExecution;
   readonly #gateway: PostgresWorkflowGateway;
+  readonly #clocks: ScheduledWorker;
 
   constructor(
     private readonly workerPool: Pool,
@@ -35,6 +37,9 @@ export class PostgresWorkflowWorker {
       undefined,
       companyCodeHere,
     );
+    this.#clocks = registerWorkflowClocks((run, each, start) =>
+      this.#gateway.found(run, each, start),
+    )(workerPool);
     this.#execution = new PostgresWorkflowExecution(
       workerPool,
       runtimePool,
@@ -46,7 +51,16 @@ export class PostgresWorkflowWorker {
 
   async poll(): Promise<void> {
     const failures: unknown[] = [];
-    for (const scope of await this.#consumer.scopes()) {
+    const scopes = await this.#consumer.scopes();
+    // START-1: what a clock starts, goes on in the same pass; what takes long
+    // goes on beside it. Where no company has a live version there is no clock.
+    if (scopes.length)
+      try {
+        await this.#clocks.poll();
+      } catch (error) {
+        failures.push(error);
+      }
+    for (const scope of scopes) {
       try {
         await this.#consumer.claim(scope);
       } catch (error) {
@@ -118,12 +132,12 @@ export function startWorkflowScheduler(
   const workerPool = new pg.Pool({
     connectionString: config.workerDatabaseUrl,
     connectionTimeoutMillis: 5_000,
-    max: 2,
+    max: 2 + CLOCK_LANES,
   });
   const runtimePool = new pg.Pool({
     connectionString: config.runtimeDatabaseUrl,
     connectionTimeoutMillis: 5_000,
-    max: 4,
+    max: 4 + CLOCK_LANES,
   });
   workerPool.on('error', reportFailure);
   runtimePool.on('error', reportFailure);

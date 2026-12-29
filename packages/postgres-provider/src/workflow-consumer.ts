@@ -26,6 +26,7 @@ import {
 } from '../../canonical-model/src/workflow-condition.js';
 import { ConditionOnRecordTriggerSchema } from '../../canonical-model/src/schemas.js';
 import {
+  CLOCK_DUE_EVENT_TYPE,
   CONDITION_TRUE_EVENT_TYPE,
   ENGINE_FACT_CHANGED_EVENT_TYPE,
   RECORD_CREATED_EVENT_TYPE,
@@ -65,6 +66,8 @@ export function workflowTriggerSource(trigger: WorkflowTrigger): {
     readonly rearm: string;
     readonly fieldIds: readonly string[];
   };
+  /** START-1: what a clock looks for, `{}` for nothing. */
+  readonly clock?: { readonly each?: unknown };
 } {
   const none = { fieldId: null, schedule: null } as const;
   if (typeof trigger === 'string')
@@ -75,6 +78,16 @@ export function workflowTriggerSource(trigger: WorkflowTrigger): {
       fromState: null,
       factId: null,
       ...none,
+    };
+  if (trigger.kind === 'clock')
+    return {
+      eventType: CLOCK_DUE_EVENT_TYPE,
+      recordType: null,
+      toState: null,
+      fromState: null,
+      factId: null,
+      ...none,
+      clock: trigger.each ? { each: trigger.each } : {},
     };
   if (trigger.kind === 'recordCreated')
     return {
@@ -202,7 +215,7 @@ export interface WorkflowPointer {
   readonly release_id: string | null;
 }
 
-interface Watermark {
+export interface Watermark {
   readonly release_root: string;
   /** When the activation captured this watermark (ADR-0073 A1 pre-activation). */
   readonly captured_at: Date;
@@ -446,7 +459,7 @@ export class PostgresWorkflowConsumer {
   }
 }
 
-async function startRun(
+export async function startRun(
   client: PoolClient,
   scope: WorkflowScope,
   pointer: WorkflowPointer,

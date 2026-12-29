@@ -350,6 +350,7 @@ export const reachabilityProducers = [
     'test/unit/picture.test.ts',
     'test/unit/rate-asks.test.ts',
     'test/unit/stock-hold-customize.test.ts',
+    'test/unit/workflow-clock.test.ts',
   ]),
   nodeProducer('unit-6', 'unit', 'test:unit:core:6', [
     'test/unit/part-pairs-4.test.ts',
@@ -475,6 +476,7 @@ export const reachabilityProducers = [
     'test/unit/brought-buttons-saved.test.ts',
     'test/unit/tax-in-cost.test.ts',
     'test/unit/enough-customize.test.ts',
+    'test/unit/workflow-picture.test.ts',
   ]),
   nodeProducer('unit-8', 'unit', 'test:unit:core:8', [
     'test/unit/part-pairs-2.test.ts',

@@ -75,6 +75,7 @@ import {
   type WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { ClockViewTarget } from '../../canonical-model/src/clock-start.js';
 import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   DRAFTER_CATALOG_KINDS,
@@ -1711,6 +1712,7 @@ export function workflowPromptSection(
   scheduleFields: readonly WorkflowScheduleFieldTarget[] = [],
   conditionFields: readonly WorkflowConditionFieldTarget[] = [],
   oldStart = false,
+  clockViews: readonly ClockViewTarget[] = [],
 ): string {
   return [
     'For a workflow use saveWorkflow with workflow {schemaVersion:"v6", workflowId, trigger, grants:{operations,queries,proposes?,reads?}}, a TypeScript body and fixtures. grants.reads names the rows and figures of engines the body reads with sdk.query (those whose query call below answers with columns). The trigger is one of these members:',
@@ -1721,6 +1723,7 @@ export function workflowPromptSection(
       scheduleFields,
       conditionFields,
       oldStart,
+      clockViews,
     ).map((line) => `- ${line}`),
     `workflowId matches ${WORKFLOW_ID_PATTERN}: lowercase letters, digits and hyphens, starting with a letter (no underscores).`,
     ...rules,
@@ -2413,6 +2416,15 @@ async function draftWithKinds<T>(
               ),
           ),
           targets.workflowOldStart,
+          // Only saved views of such a type that keep to something.
+          (targets.workflowClockViewTargets ?? []).filter(({ recordTypeId }) =>
+            (targets.linkTargets ?? []).some(
+              ({ companyOwned, entityId }) =>
+                companyOwned &&
+                entityId === recordTypeId &&
+                (targets.workflowRecordTypeIds ?? []).includes(entityId),
+            ),
+          ),
         )}${workflowOffLine(targets.workflowIds)}`
       : '');
   const context: DraftContext = {

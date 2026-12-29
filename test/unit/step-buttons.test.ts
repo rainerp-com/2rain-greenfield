@@ -44,6 +44,8 @@ import {
   type StepCatalogEntry,
   type StepEffect,
 } from '../../packages/canonical-model/src/step-catalog.js';
+import { CLOCK_SOURCE } from '../../packages/canonical-model/src/clock-source.js';
+import { WORKFLOW_FAILED_SOURCE } from '../../packages/canonical-model/src/workflow-sources.js';
 import { startsOfRecord } from '../../apps/web/src/scan-starts.js';
 import {
   STOCK_HOLDS_SOURCE,
@@ -200,20 +202,38 @@ const writtenOff = () => {
   return booksAuthored(chain) as Row;
 };
 /** CODE-FLOW-1: two made-up trades with a workflow that proposes and waits. */
-const flows = () => {
-  const { workflowId, trigger, grants } = levyOver250();
+const flows = (started: unknown = levyOver250().trigger) => {
+  const { workflowId, grants } = levyOver250();
   return flowRelease([
     {
       kind: 'saveWorkflow',
       workflow: {
         schemaVersion: 'v6',
         workflowId,
-        trigger,
+        trigger: started,
         bodyDigest: 'a'.repeat(64),
         grants,
       },
     },
   ]).authored as Row;
+};
+/** START-1: the same with one that starts by the clock, and its two lists. */
+const byClock = () => {
+  const authored = flows({ kind: 'clock', triggerVersion: 'v1' });
+  const lists = customizationTargets(defOf(authored) as never).lists;
+  return [CLOCK_SOURCE, WORKFLOW_FAILED_SOURCE].reduce(
+    (design, source) =>
+      applied(
+        design,
+        // Without its buttons: each has room.
+        ...lists
+          .find(({ surfaceId }) => surfaceId === source)!
+          .ofSource!.ready![0]!.patches.filter(
+            (one) => (one as Row).kind === 'saveListView',
+          ),
+      ),
+    authored,
+  );
 };
 const DESIGNS = [
   kilns,
@@ -312,7 +332,7 @@ const clocked = [
     approveFrom: '2025-01-06',
   },
 ];
-DESIGNS.push(applied(kilns, ...clocked));
+DESIGNS.push(applied(kilns, ...clocked), byClock());
 // MADE-COST-1: jobs that gather hours and other costs for what they make.
 DESIGNS.push(madeCostDesign() as Row);
 /** A trade that makes numbered goods, with the two lists a trace and a hold are
@@ -554,7 +574,18 @@ test('CODE-FLOW-1: what a workflow may prepare is a closed list, and no answer t
       typeof one.button !== 'string' && one.button.rightsByRow === true;
     assert.equal(
       answers,
-      ['sayYes', 'sayNo', 'stopRun', 'tryAgain'].includes(one.kind),
+      [
+        'sayYes',
+        'sayNo',
+        'stopRun',
+        'tryAgain',
+        // START-1: what a person does with a clock and with a run that failed.
+        'setClock',
+        'startNow',
+        'holdClock',
+        'giveWorkflow',
+        'answerFailed',
+      ].includes(one.kind),
       one.kind,
     );
     if (answers)

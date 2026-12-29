@@ -715,7 +715,7 @@ export async function toldScenarios(t: TestContext, desk: FlowDesk) {
         assert.deepEqual(
           waits.map(({ workflowId, record, dropped }) => [
             workflowId,
-            record.recordId,
+            record!.recordId,
             dropped,
           ]),
           [['levy-over-250', second.outing, false]],

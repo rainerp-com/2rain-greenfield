@@ -1134,11 +1134,25 @@ test('every place that asks whether somebody is a person answers no for a robot'
         [],
       ],
       'platform.workflow_run_rows': [
-        'nullif(EXISTS (SELECT FROM platform.workflow_run_rows(NULL,NULL,NULL,10)),false)',
+        'nullif(EXISTS (SELECT FROM platform.workflow_run_rows(NULL,NULL,NULL,10,false)),false)',
         [],
       ],
       'platform.workflow_may_stop': ['platform.workflow_may_stop()', []],
       'platform.workflow_stop_run': ['platform.workflow_stop_run($1)', [some]],
+      // START-1: who has a clock that starts a workflow, looks after one, or
+      // lets a failed run go on.
+      'north_star_internal.workflow_clock_may': [
+        "north_star_internal.workflow_clock_may($1,$2,$3,$4,'none')",
+        [tenantId, environmentId, p, w.west],
+      ],
+      'platform.workflow_own': [
+        "platform.workflow_own($1,'none',$2)",
+        [w.west, p],
+      ],
+      'platform.workflow_try_again': [
+        'platform.workflow_try_again($1)',
+        [some],
+      ],
       'north_star_internal.workflow_somebody_may': [
         "north_star_internal.workflow_somebody_may($1,$2,'northstar.app:permission.only_a_robot',NULL)",
         [tenantId, environmentId],
@@ -1183,6 +1197,8 @@ test('every place that asks whether somebody is a person answers no for a robot'
       'platform.workflow_date_occurrence',
       'platform.workflow_definition_digest',
       'platform.workflow_record_trigger_scope',
+      // For a workflow's own robot alone: by which roles its approver held a right.
+      'platform.workflow_approved_roles',
     ]);
     const { rows } = await w.admin.query<{ name: string }>(
       `SELECT DISTINCT p.pronamespace::regnamespace::text||'.'||p.proname AS name FROM pg_proc p

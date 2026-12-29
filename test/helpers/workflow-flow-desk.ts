@@ -30,20 +30,9 @@ import { PostgresWorkflowGateway } from '../../packages/postgres-provider/src/wo
 import { generateWorkflowSdk } from '../../packages/postgres-provider/src/workflow-sdk.js';
 import type { RequestRuntimeView } from '../../packages/runtime/src/request-runtime-view.js';
 import { worldOver } from '../agent/agent-world.js';
-import { entity, flowRelease } from './workflow-flow-world.js';
+import { entity, flowRelease, type FlowMade } from './workflow-flow-world.js';
 
-export interface FlowMade {
-  readonly workflowId: string;
-  readonly trigger: unknown;
-  readonly grants: {
-    readonly operations: readonly string[];
-    readonly queries: readonly string[];
-    readonly proposes?: readonly string[];
-    readonly reads?: readonly string[];
-  };
-  readonly body: string;
-  readonly fixtures: readonly unknown[];
-}
+export type { FlowMade } from './workflow-flow-world.js';
 export type Actor = 'manager' | 'buyer';
 /** Types of ours that these tests need a right on, beside the company's own. */
 const OURS = new Set(['party', 'inventory_movement']);
@@ -216,11 +205,16 @@ export async function flowDesk(
     environmentId,
     service,
     execution,
+    gateway,
     automate,
     publish,
     work,
+    /** What waits for its turn, or for the worker, begins. */
+    claim: () => consumer.claim(scope),
     as,
     engines: runtime.engines,
+    answers: runtime.workflowAnswers,
+    queryGateway: runtime.queryGateway,
     /** Somebody with exactly these rights, in this company. */
     async person(
       name: string,
@@ -307,6 +301,7 @@ export async function flowDesk(
         'read committed',
       );
     },
+    now: () => now.getTime(),
     /** The worker's own clock, moved on. */
     later(milliseconds: number) {
       now = new Date(now.getTime() + milliseconds);

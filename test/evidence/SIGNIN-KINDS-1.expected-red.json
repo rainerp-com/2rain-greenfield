@@ -149,7 +149,7 @@
     {
       "name": "kinds-one-customer",
       "claim": "Crossed company boundary: a kind opened for one customer is open for no other.",
-      "file": "db/migrations/0409_stock_holds.sql",
+      "file": "db/migrations/0410_stock_holds.sql",
       "original": "      FROM north_star_internal.staff_change_admissions a WHERE (a.tenant_id,a.environment_id)=(t,e)\n",
       "replacement": "      FROM north_star_internal.staff_change_admissions a WHERE (t,e) IS NOT NULL\n",
       "test": {
@@ -203,7 +203,7 @@
     {
       "name": "kinds-no-second-writer",
       "claim": "Nothing changes while off: no migration, starter or release opens a kind.",
-      "file": "db/migrations/0409_stock_holds.sql",
+      "file": "db/migrations/0410_stock_holds.sql",
       "original": "-- The kinds opened for this customer now.\n",
       "replacement": "INSERT INTO north_star_internal.staff_change_admissions(tenant_id,environment_id,change_kind,opened,ruling)\n  SELECT tenant_id,environment_id,'saveListView',true,'opened by a migration' FROM platform.staff_relying_parties;\n",
       "test": {

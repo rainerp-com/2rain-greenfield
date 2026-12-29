@@ -266,6 +266,7 @@ import type {
   WorkflowTransitionTarget,
 } from '../../canonical-model/src/workflow-trigger-events.js';
 import type { WorkflowScheduleFieldTarget } from '../../canonical-model/src/workflow-schedule.js';
+import type { ClockViewTarget } from '../../canonical-model/src/clock-start.js';
 import type { WorkflowConditionFieldTarget } from '../../canonical-model/src/workflow-condition.js';
 import {
   presentationTargets,
@@ -760,6 +761,8 @@ export interface CustomizationTargets {
   readonly workflowConditionFieldTargets?: readonly WorkflowConditionFieldTarget[];
   /** Whether something here posts the receipt of `goodsReceiptPosted`. */
   readonly workflowOldStart?: boolean;
+  /** START-1: the saved views a clock may start one run for each record of. */
+  readonly workflowClockViewTargets?: readonly ClockViewTarget[];
   readonly linkTargets?: readonly {
     readonly entityId: string;
     readonly label: string;

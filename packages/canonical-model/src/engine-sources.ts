@@ -265,6 +265,8 @@ export interface ReadySourceList {
     }[];
     readonly conditions?: Condition;
     readonly totals?: readonly string[];
+    /** The words it tells whom its condition is about (`notice-source.ts`). */
+    readonly tells?: string;
   }[];
   /** TICK-ACT-1: its buttons, by the kind of act in `step-catalog.ts`: over its
    * ticked rows, or above the list where the act is on the whole of it and
@@ -622,7 +624,12 @@ function sourceProblem(source: EngineSourceDeclaration): string | null {
   if (
     parts.length === 0 ||
     !distinct(parts.map(({ partId }) => partId)) ||
-    parts.some(({ rests }) => rests.queryIds.length === 0)
+    // START-1: a source whose engine asks who may be told of each row may rest on
+    // no list: what it tells is of no record type. So may one that asks other
+    // lists, each by its own rights, for what is the person's own.
+    (!source.judged &&
+      source.rows !== 'mine' &&
+      parts.some(({ rests }) => rests.queryIds.length === 0))
   )
     return 'rests on no right';
   const kindOf = (columnId: string) =>

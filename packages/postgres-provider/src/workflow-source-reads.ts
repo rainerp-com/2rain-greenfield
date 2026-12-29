@@ -5,11 +5,19 @@
  * connection. A row that is not told of leaves no trace, not even in a count.
  */
 import {
+  WORKFLOW_CLOCK_PART,
   WORKFLOW_COLUMN,
+  WORKFLOW_FAILED_SOURCE,
   WORKFLOW_OPEN_SOURCE,
   WORKFLOW_SOURCE_PROVIDER,
   WORKFLOW_STANDS,
+  WORKFLOW_YOURS,
 } from '../../canonical-model/src/workflow-sources.js';
+import {
+  NOBODY,
+  begunForGone,
+  runEnd,
+} from '../../canonical-model/src/run-ends.js';
 import type { RequestRuntimeView } from '../../runtime/src/request-runtime-view.js';
 import {
   registerEngineSourceReader,
@@ -32,6 +40,12 @@ type SourceAsk = Pick<
   'view' | 'company' | 'sourceId' | 'partIds' | 'only'
 >;
 const TOO_MANY = { kind: 'tooMany' } as const;
+/** In the place of a record's name. */
+const BY_THE_CLOCK = 'By the clock';
+const typeOf = (record: FlowRecordNamed | null) =>
+  record?.recordTypeId ?? WORKFLOW_CLOCK_PART;
+const namedAs = (record: FlowRecordNamed | null) =>
+  record && `${record.recordTypeId} ${record.recordId}`;
 const recordIdOf = (value: string) => value.split(' ').at(-1)!;
 
 /** What each record is called, asked once for a record. */
@@ -68,7 +82,7 @@ async function openRows(
     if (found.more) return TOO_MANY;
     for (const one of found.rows) {
       if (
-        !partIds.includes(one.record.recordTypeId) ||
+        !partIds.includes(typeOf(one.record)) ||
         (only?.rowIds && !only.rowIds.includes(one.proposalId))
       )
         continue;
@@ -77,8 +91,10 @@ async function openRows(
         // An open proposal never changes: it is answered, and then it is gone.
         version: 'open',
         values: {
-          [WORKFLOW_COLUMN.record]: `${one.record.recordTypeId} ${one.record.recordId}`,
-          [WORKFLOW_COLUMN.title]: await title(one.record),
+          [WORKFLOW_COLUMN.record]: namedAs(one.record),
+          [WORKFLOW_COLUMN.title]: one.record
+            ? await title(one.record)
+            : BY_THE_CLOCK,
           [WORKFLOW_COLUMN.act]: actLabel(view, one.act),
           [WORKFLOW_COLUMN.says]: one.nobody
             ? 'Nobody here may do this. Give somebody the right, or answer it with no.'
@@ -98,6 +114,12 @@ const ENDED: Readonly<Record<string, string>> = {
   SUSPENDED: WORKFLOW_STANDS.suspended,
   QUARANTINED: WORKFLOW_STANDS.failed,
 };
+/** Of the reasons a run stands still for, a new version is one: any other is
+ * no change of the design, and says so (`run-ends.ts`). */
+const endedOf = ({ status, reason }: FlowRunTold): string =>
+  status === 'SUSPENDED' && reason !== null && runEnd(reason).told
+    ? WORKFLOW_STANDS.failed
+    : (ENDED[status] ?? WORKFLOW_STANDS.waits);
 /** How one step stands: an answer as it was given, else as its run does. */
 const standsOf = (run: FlowRunTold, step: FlowStep): string => {
   if (step.kind === 'propose' && step.answer)
@@ -105,7 +127,7 @@ const standsOf = (run: FlowRunTold, step: FlowStep): string => {
       ? WORKFLOW_STANDS.waits
       : WORKFLOW_STANDS[step.answer];
   if (step.finished) return WORKFLOW_STANDS.done;
-  return ENDED[run.status] ?? WORKFLOW_STANDS.waits;
+  return endedOf(run);
 };
 
 async function runRows(
@@ -127,7 +149,7 @@ async function runRows(
     const found = await answers.runs(view, { company, ...narrowed });
     if (found.more) return TOO_MANY;
     for (const run of found.runs) {
-      if (!partIds.includes(run.record.recordTypeId)) continue;
+      if (!partIds.includes(typeOf(run.record))) continue;
       const version = `${run.status} ${String(run.steps.length)}`;
       const push = (
         step: number,
@@ -152,8 +174,10 @@ async function runRows(
         });
       };
       const values: EngineRow = {
-        [WORKFLOW_COLUMN.record]: `${run.record.recordTypeId} ${run.record.recordId}`,
-        [WORKFLOW_COLUMN.title]: await title(run.record),
+        [WORKFLOW_COLUMN.record]: namedAs(run.record),
+        [WORKFLOW_COLUMN.title]: run.record
+          ? await title(run.record)
+          : BY_THE_CLOCK,
         [WORKFLOW_COLUMN.workflow]: run.workflowId,
         [WORKFLOW_COLUMN.run]: run.runId,
       };
@@ -178,7 +202,7 @@ async function runRows(
           ]
             .filter(Boolean)
             .join(' '),
-          ENDED[run.status] ?? WORKFLOW_STANDS.waits,
+          endedOf(run),
           null,
         );
     }
@@ -194,21 +218,22 @@ async function runRows(
         })),
       );
   for (const one of waiting) {
-    if (!partIds.includes(one.record.recordTypeId)) continue;
-    const record = `${one.record.recordTypeId} ${one.record.recordId}`;
+    if (!partIds.includes(typeOf(one.record))) continue;
     rows.push({
       rowId: `${one.instanceId}.start`,
       version: one.dropped ? 'dropped' : 'waits',
       values: {
-        [WORKFLOW_COLUMN.record]: record,
-        [WORKFLOW_COLUMN.title]: await title(one.record),
+        [WORKFLOW_COLUMN.record]: namedAs(one.record),
+        [WORKFLOW_COLUMN.title]: one.record
+          ? await title(one.record)
+          : BY_THE_CLOCK,
         [WORKFLOW_COLUMN.workflow]: one.workflowId,
         [WORKFLOW_COLUMN.run]: one.instanceId,
         [WORKFLOW_COLUMN.since]: one.notBefore,
         [WORKFLOW_COLUMN.step]: '0',
         [WORKFLOW_COLUMN.what]: one.dropped
           ? 'It has not started: too many starts were waiting already. Whoever runs this system must let it start.'
-          : 'It has not started yet: too many of its runs are open. It tries again by itself.',
+          : 'It has not started yet: the one before it still runs, or too many are open. It starts by itself when its turn comes.',
         [WORKFLOW_COLUMN.who]: null,
         [WORKFLOW_COLUMN.stands]: WORKFLOW_STANDS.waits,
       },
@@ -217,14 +242,66 @@ async function runRows(
   return { kind: 'rows', rows };
 }
 
-/** The rows of either source, for the answers of one server. */
+/** One row for each run that failed. */
+async function failedRows(
+  answers: WorkflowAnswers,
+  ask: SourceAsk,
+): Promise<EngineRelation> {
+  const { view, company, partIds, only } = ask;
+  const title = titles(answers, view, company);
+  const records = only?.by?.values.map(recordIdOf);
+  const rows: { rowId: string; version: string; values: EngineRow }[] = [];
+  for (const narrowed of records?.map((record) => ({ record })) ??
+    only?.rowIds?.map((run) => ({ run })) ?? [{}]) {
+    const found = await answers.runs(view, {
+      company,
+      failed: true,
+      ...narrowed,
+    });
+    if (found.more) return TOO_MANY;
+    for (const run of found.runs) {
+      if (!run.kept && !partIds.includes(typeOf(run.record))) continue;
+      rows.push({
+        rowId: run.runId,
+        version: `${run.status} ${String(run.reason)}`,
+        values: {
+          [WORKFLOW_COLUMN.record]: namedAs(run.record),
+          [WORKFLOW_COLUMN.title]: run.record
+            ? await title(run.record)
+            : run.kept
+              ? 'A record that is not shown to you'
+              : BY_THE_CLOCK,
+          [WORKFLOW_COLUMN.workflow]: run.workflowId,
+          [WORKFLOW_COLUMN.since]: run.beganAt,
+          [WORKFLOW_COLUMN.what]: [
+            stopWords(run.reason),
+            ...(run.gone === null ? [] : [begunForGone(run.gone)]),
+          ].join(' '),
+          [WORKFLOW_COLUMN.step]: String(
+            run.steps.filter(({ finished }) => finished).length,
+          ),
+          [WORKFLOW_COLUMN.goesOn]: String(run.mayGoOn),
+          [WORKFLOW_COLUMN.yours]: run.mine
+            ? WORKFLOW_YOURS.yours
+            : WORKFLOW_YOURS.others,
+          [WORKFLOW_COLUMN.owner]: run.ownerName ?? NOBODY,
+        },
+      });
+    }
+  }
+  return { kind: 'rows', rows };
+}
+
+/** The rows of each source, for the answers of one server. */
 export const workflowSourceRows = (
   answers: WorkflowAnswers,
   ask: SourceAsk,
 ): Promise<EngineRelation> =>
   ask.sourceId === WORKFLOW_OPEN_SOURCE
     ? openRows(answers, ask)
-    : runRows(answers, ask);
+    : ask.sourceId === WORKFLOW_FAILED_SOURCE
+      ? failedRows(answers, ask)
+      : runRows(answers, ask);
 
 registerEngineSourceReader({
   provider: WORKFLOW_SOURCE_PROVIDER,

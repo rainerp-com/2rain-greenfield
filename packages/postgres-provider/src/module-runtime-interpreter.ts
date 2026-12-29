@@ -19876,8 +19876,16 @@ async function assertWorkflowWriteFence(
           ],
         )
         .catch((error: unknown) => {
+          const { code } = error as { code?: unknown };
+          // START-1: the account of the clock's person is being changed now.
+          if (code === 'PZ003')
+            throw failure(
+              'WORKFLOW_PERSON_BUSY',
+              'The account of the clock’s person is being changed',
+              request.definition.operationId,
+            );
           // SIGNIN-YES-1: the step's signed yes is asked again there.
-          if ((error as { code?: unknown }).code !== 'PZ002') throw error;
+          if (code !== 'PZ002') throw error;
           throw failure(
             'WORKFLOW_APPROVAL_LAPSED',
             'The approval of this workflow step no longer stands',

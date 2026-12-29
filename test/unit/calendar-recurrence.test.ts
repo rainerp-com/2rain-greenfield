@@ -710,6 +710,9 @@ const SHAPES = [
   { kind: 'weekly', weekdays: [7], everyWeeks: 4 },
   { kind: 'monthly', day: 31, everyMonths: 1 },
   { kind: 'monthly', day: 'last', everyMonths: 3 },
+  // The last working day, and the last Friday.
+  { kind: 'monthly', day: { lastOf: [1, 2, 3, 4, 5] }, everyMonths: 1 },
+  { kind: 'monthly', day: { lastOf: [5] }, everyMonths: 2 },
   { kind: 'monthly', day: 29, everyMonths: 12 },
   { kind: 'monthly', day: 15, everyMonths: 6 },
 ] as const;
@@ -747,7 +750,22 @@ function oracleMatches(
   const last = new Date(
     Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
   ).getUTCDate();
-  const wanted = shape.day === 'last' ? last : Math.min(shape.day, last);
+  const isoOf = (one: number) =>
+    ((new Date(
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), one),
+    ).getUTCDay() +
+      6) %
+      7) +
+    1;
+  const { day: asked } = shape;
+  const wanted =
+    typeof asked === 'object'
+      ? Array.from({ length: last }, (_, at) => last - at).find((one) =>
+          (asked.lastOf as readonly number[]).includes(isoOf(one)),
+        )
+      : asked === 'last'
+        ? last
+        : Math.min(asked, last);
   return (
     day >= start &&
     months % shape.everyMonths === 0 &&
@@ -978,7 +996,7 @@ test('import guard: a type-only import of CalendarVersion is allowed, any other 
     assert.equal(importsCalendarRecurrence(refused), true, refused);
 });
 
-test('one source outside canonical-model reads the rule: the daily run that prepares bills', () => {
+test('three sources outside canonical-model read the rule: the daily run that prepares bills, and the clocks of a workflow', () => {
   // REPEAT-BILL-1 was the first caller, JOURNAL-READY-1 the second. Existing companies see no change: only
   // the local demo may start its run (test/unit/daily-work.test.ts, off 1).
   // Finding 2: an import is matched, not text, so SCHED-2a's parameter named
@@ -1008,6 +1026,8 @@ test('one source outside canonical-model reads the rule: the daily run that prep
     .filter((path) => importsCalendarRecurrence(readFileSync(path, 'utf8')));
   assert.deepEqual(offenders, [
     'packages/postgres-provider/src/daily-items.ts',
+    'packages/postgres-provider/src/workflow-clock-acts.ts',
+    'packages/postgres-provider/src/workflow-clocks.ts',
   ]);
   assert.equal(typeof canonicalModel.calendarRecurrence, 'function');
 });
