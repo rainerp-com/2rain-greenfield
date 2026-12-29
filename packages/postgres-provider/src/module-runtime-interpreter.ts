@@ -20811,7 +20811,15 @@ async function listRecords(
 ): Promise<RawRecord[]> {
   const values: unknown[] = [];
   const predicates = archivePredicate(entity, includeArchived);
-  appendLegalEntityReadScopePredicate(entity, readScope, values, predicates);
+  const [company, ...others] = readScope?.legalEntityIds ?? [];
+  const owned = legalEntityReadScopeRequirement(entity)?.column;
+  if (company !== undefined && others.length === 0 && owned)
+    // ENTRY-SPEED-1: said as one value and not as a list of one, the company's
+    // index gives its records in their order, and the read ends at the last one
+    // asked for; else all of them are read and sorted first.
+    predicates.push(`${quoted(owned)} = ${parameter(values, company)}::uuid`);
+  else
+    appendLegalEntityReadScopePredicate(entity, readScope, values, predicates);
   if (afterRecordId) {
     predicates.push(
       `${quoted(entity.recordIdentity.column)} > ${parameter(values, afterRecordId)}`,
@@ -24040,15 +24048,19 @@ const foldedId = (text: string): string =>
  * else, whatever PostgreSQL expects of the rest. Where many companies share a
  * table it expects one row of any condition on a company, and would as soon
  * read all of that company's rows. What else the row must meet is asked of it
- * after, by whoever joins it.
+ * after, by whoever joins it. ENTRY-SPEED-1: only the company goes with the ID,
+ * where the table has one and it is known: the index of such a table holds the
+ * ID behind the company, and without it is walked from end to end.
  */
 const byIdSql = (
   from: string,
   alias: string,
   idSql: string,
   id: string,
+  /** That the row is of the same company, as a condition begun with AND. */
+  sameCompany = '',
 ): string => `LATERAL (SELECT * FROM ${from}
-         WHERE ${idSql} = ${id}
+         WHERE ${idSql} = ${id}${sameCompany}
          OFFSET 0) AS ${quoted(alias)}`;
 
 /** Whether a column holds IDs as IDs: a link's own, or one stored as one. */
@@ -24133,7 +24145,7 @@ function figureParentJoinSql(
     within.through === 'reference' &&
     !holdsIds(rows.entity, within.relationColumn);
   return `
-         JOIN ${byIdSql(`north_star_module.${quoted(within.parent.physicalTableName)} AS ${quoted(alias)}`, alias, qualified(alias, within.parent.recordIdentity.column), asText ? beforehand(recordIdOf(held)) : held)}
+         JOIN ${byIdSql(`north_star_module.${quoted(within.parent.physicalTableName)} AS ${quoted(alias)}`, alias, qualified(alias, within.parent.recordIdentity.column), asText ? beforehand(recordIdOf(held)) : held, sameCompanySql(alias, within.parent, rowsAlias, rows.entity))}
            ON ${qualified(alias, 'tenant_id')} = ${qualified(rowsAlias, 'tenant_id')}
           AND ${qualified(alias, 'environment_id')} = ${qualified(rowsAlias, 'environment_id')}
           AND ${qualified(alias, within.parent.archive.archivedAtColumn)} IS NULL${sameCompanySql(alias, within.parent, rowsAlias, rows.entity)}${legalEntityReadScopeJoinConjunction(within.parent, readScope, values, alias)}
@@ -24142,11 +24154,15 @@ function figureParentJoinSql(
 
 /**
  * LIST-SPEED-1: the same of the rows of every record together: that a row's
- * parent is among those that hold a kept value, which are read once and looked
- * up by hash. `IS TRUE` keeps PostgreSQL from making it a join, whose way it
- * would choose by how many rows it expects.
+ * parent is among those that hold a kept value. These are read once and stand
+ * in one map, named `as` ahead of the statement, where each row looks its own
+ * up, as the sums do (`totalOfAllSql`). ENTRY-SPEED-1: PostgreSQL looks a list
+ * of them up by hash only while it expects it to fit in its working memory; of
+ * 200,000 parents it compared every row with every one.
  */
 function figureParentAmongSql(
+  as: string,
+  ahead: string[],
   within: FigureWithinPlan,
   rows: FigureRowsPlan,
   rowsAlias: string,
@@ -24163,13 +24179,18 @@ function figureParentAmongSql(
     companyFor(within.parent, alias),
   ];
   const together = own !== null && company !== null;
+  ahead.push(`${quoted(as)} AS MATERIALIZED (
+    SELECT jsonb_object_agg(${mapKeySql([
+      qualified(alias, within.parent.recordIdentity.column),
+      ...(together ? [company] : []),
+    ])}, true) AS "map"
+      FROM north_star_module.${quoted(within.parent.physicalTableName)} AS ${quoted(alias)}
+     WHERE ${ofTheAskerSql(alias)}
+       AND ${qualified(alias, within.parent.archive.archivedAtColumn)} IS NULL${legalEntityReadScopeJoinConjunction(within.parent, readScope, values, alias)}
+       AND ${qualified(alias, within.stateColumn.physicalName)}::text = ANY(${parameter(values, [...within.values])}::text[])
+  )`);
   return `
-       AND ((${held}${together ? `, ${own}` : ''}) IN (
-         SELECT ${qualified(alias, within.parent.recordIdentity.column)}${together ? `, ${company}` : ''}
-           FROM north_star_module.${quoted(within.parent.physicalTableName)} AS ${quoted(alias)}
-          WHERE ${ofTheAskerSql(alias)}
-            AND ${qualified(alias, within.parent.archive.archivedAtColumn)} IS NULL${legalEntityReadScopeJoinConjunction(within.parent, readScope, values, alias)}
-            AND ${qualified(alias, within.stateColumn.physicalName)}::text = ANY(${parameter(values, [...within.values])}::text[]))) IS TRUE`;
+       AND ((SELECT "map" FROM ${quoted(as)}) ? (${mapKeySql([held, ...(together ? [own] : [])])})) IS TRUE`;
 }
 
 /** What the active related rows pointing at one figure row add up. */
@@ -24359,6 +24380,10 @@ const ofTheAskerSql = (alias: string): string =>
   `${qualified(alias, 'tenant_id')} = north_star_internal.trusted_tenant_id()
             AND ${qualified(alias, 'environment_id')} = north_star_internal.trusted_environment_id()`;
 
+/** Under what a map ahead of a statement keeps a record, and its company. */
+const mapKeySql = (parts: readonly string[]): string =>
+  parts.map((part) => `${part}::text`).join(" || ' ' || ");
+
 /**
  * LIST-SPEED-1: a sum of one table's rows for each record a column of theirs
  * holds, and of these the one of `onto`; 0 where no row counts. The rows are
@@ -24387,18 +24412,16 @@ function totalOfAllSql(
 ): string {
   const company = onto.company === null ? null : companyFor(entity, rowsAlias);
   const by = [heldId, ...(company === null ? [] : [company])];
-  const key = (parts: readonly string[]) =>
-    parts.map((part) => `${part}::text`).join(" || ' ' || ");
   ahead.push(`${quoted(as)} AS MATERIALIZED (
     SELECT jsonb_object_agg("sums"."key", "sums"."total") AS "map"
-      FROM (SELECT ${key(by)} AS "key", sum(${term}) AS "total"
+      FROM (SELECT ${mapKeySql(by)} AS "key", sum(${term}) AS "total"
       FROM north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(rowsAlias)}${joins}
      WHERE ${ofTheAskerSql(rowsAlias)}
        AND ${heldId} IS NOT NULL${among}
        AND ${qualified(rowsAlias, entity.archive.archivedAtColumn)} IS NULL${legalEntityReadScopeJoinConjunction(entity, readScope, values, rowsAlias)}
      GROUP BY ${by.join(', ')}) AS "sums"
   )`);
-  return `coalesce(((SELECT "map" FROM ${quoted(as)}) ->> (${key([onto.recordId, ...(company === null ? [] : [onto.company!])])}))::numeric, 0)`;
+  return `coalesce(((SELECT "map" FROM ${quoted(as)}) ->> (${mapKeySql([onto.recordId, ...(company === null ? [] : [onto.company!])])}))::numeric, 0)`;
 }
 
 /** The company of a row, where both it and those joined to it have one. */
@@ -24450,6 +24473,8 @@ function figureTotalSql(
       : [
           '',
           figureParentAmongSql(
+            `table_total_${String(index)}_parents`,
+            ahead,
             within,
             sum.rows,
             aliases.rows,
@@ -26217,6 +26242,7 @@ function listPageByRowSql(
     table: `north_star_module.${quoted(entity.physicalTableName)} AS ${quoted(alias)}`,
     alias,
     recordId: entity.recordIdentity.column,
+    company: legalEntityReadScopeRequirement(entity)?.column,
     keys: entity.primaryKey.columns.map((column, index) => ({
       column,
       sql: qualified(alias, column),
@@ -26263,8 +26289,22 @@ function listPageByRowSql(
     FROM list_counts LEFT JOIN list_page ON true
     ${tables
       .map(
-        ({ table, alias, recordId, keys }) =>
-          `LEFT JOIN ${byIdSql(table, alias, qualified(alias, recordId), qualified('list_page', keys.find(({ column }) => column === recordId)!.as))} ON ${keys.map(({ sql, as }) => `${sql} = ${qualified('list_page', as)}`).join(' AND ')}`,
+        ({ table, alias, recordId, company, keys }) =>
+          `LEFT JOIN ${byIdSql(
+            table,
+            alias,
+            qualified(alias, recordId),
+            qualified(
+              'list_page',
+              keys.find(({ column }) => column === recordId)!.as,
+            ),
+            keys
+              .filter(({ column }) => column === company)
+              .map(
+                ({ sql, as }) => ` AND ${sql} = ${qualified('list_page', as)}`,
+              )
+              .join(''),
+          )} ON ${keys.map(({ sql, as }) => `${sql} = ${qualified('list_page', as)}`).join(' AND ')}`,
       )
       .join('\n    ')}
     ${page.figures()}
